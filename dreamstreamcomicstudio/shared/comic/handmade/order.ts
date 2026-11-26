@@ -225,10 +225,12 @@ export function solveOrder(pages: OrderPage[], scores: JoinScores | null): Order
   const nodes = [...storyNodes, ...nodesOf(ends)];
   const captureIndex = new Map(ids.map((id, i) => [id, i]));
   const cue = (a: Node, b: Node) => cueScore(a.last, b.first);
+  // With the call's answer, a join it did not rank is one it does not believe in (score 0); without it, cues alone.
   const joinScore = (a: Node, b: Node): number => {
-    const s = scores?.[a.last.photoId]?.[b.first.photoId];
     const c = cue(a, b);
-    return typeof s === 'number' && Number.isFinite(s) ? 0.7 * Math.min(1, Math.max(0, s)) + 0.3 * c : c;
+    if (!scores) return c;
+    const s = scores[a.last.photoId]?.[b.first.photoId];
+    return 0.7 * (typeof s === 'number' && Number.isFinite(s) ? Math.min(1, Math.max(0, s)) : 0) + 0.3 * c;
   };
   const titleNode = storyNodes.findIndex((nd) => nd.first.repeatsTitle);
   const start = titleNode >= 0 ? titleNode : null;

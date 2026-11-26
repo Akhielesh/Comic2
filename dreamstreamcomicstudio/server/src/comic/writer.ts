@@ -170,6 +170,8 @@ export async function completeStructured<T>(args: {
   fallback?: () => T;
   temperature?: number;
   maxTokens?: number;
+  /** The images' input tokens on the model (the billing hold's hint; LlmRequest.imageTokens). */
+  imageTokens?: number;
   signal?: AbortSignal;
 }): Promise<{ value: T; costUsd?: number; model: string; attempts: number; fellBack?: boolean }> {
   const messages: ChatMessage[] = [
@@ -190,6 +192,7 @@ export async function completeStructured<T>(args: {
         temperature: args.temperature,
         maxTokens: args.maxTokens,
         signal: args.signal,
+        ...(args.imageTokens !== undefined ? { imageTokens: args.imageTokens } : {}),
         ...(attempt > 1 ? { repair: true } : {})
       });
     } catch (err) {

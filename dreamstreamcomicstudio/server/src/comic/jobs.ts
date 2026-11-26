@@ -748,7 +748,9 @@ export function billedLlm(
   async function metered(req: Parameters<LlmClient['complete']>[0], size: ReturnType<typeof textOf>, route: ReturnType<typeof resolveTextRoute>, signal?: AbortSignal) {
       // Cancelled before we even reserved: nothing to bill or release.
       if (signal?.aborted) throw new StudioError('CANCELLED', 'Cancelled.', { status: 499 });
-      const approxPrompt = Math.ceil(size.chars / 4) + size.images * 1100;
+      // Images: the request's own hint (imageTokensFor on its model) when it has one, else the old flat 1100 each.
+      const imageTokens = size.images && typeof req.imageTokens === 'number' && Number.isFinite(req.imageTokens) && req.imageTokens > 0 ? Math.ceil(req.imageTokens) : size.images * 1100;
+      const approxPrompt = Math.ceil(size.chars / 4) + imageTokens;
       let projectedDraftSpend = 0;
       if (args.draft) {
         args.draft.assertActive();
@@ -1195,6 +1197,18 @@ export function gateDecision(
   }
 }
 
+/**
+ * A direct ask that must still wait for Approve: confirm 'always', or this spend with what the same turn already
+ * started passes the big-spend line (default $0.50). Under confirm 'never' nothing waits (budgets still apply).
+ */
+export const directAskWaits = (doc: ComicDoc, estimate: SpendEstimate, priorUsd?: number): boolean => {
+  const policy = doc.settings.confirm;
+  if (policy === 'never') return false;
+  if (policy === 'always') return true;
+  const line = Number.isFinite(doc.settings.bigSpendUsd) ? doc.settings.bigSpendUsd : 0.5;
+  return round4((priorUsd || 0) + estimate.usd) > line;
+};
+
 // ── Run options & outcomes ───────────────────────────────────────────────────
 
 export interface RunActionOptions {
@@ -1396,7 +1410,10 @@ export async function runFeatureAction(ctx: StudioContext, handler: ActionHandle
   if (!handler.spend || !handler.estimate || !isGatedSpend(action)) return handler.run(ctx, action, opts);
   const estimate = await handler.estimate(ctx, action as SpendAction);
   const stale = opts.confirmed && quoteIsStale(action.quotedUsd, estimate);
-  const reason = gateDecision(ctx.session.doc, estimate, opts.confirmed && !stale, {
+  // A small direct ask (ActionHandler.directAsk) is its own confirmation only within the big-spend line and while the
+  // person has not asked to approve every spend; past either it waits for the approval card like any other spend.
+  const asked = opts.confirmed && !stale && !(handler.directAsk && directAskWaits(ctx.session.doc, estimate, opts.priorUsd));
+  const reason = gateDecision(ctx.session.doc, estimate, asked, {
     budgetApproved: opts.budgetApproved,
     pendingUsd: pendingUsdOf(ctx.session),
     priorUsd: opts.priorUsd,
@@ -1641,6 +1658,13 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
       return names
         ? { what: `a translation into ${names}`, title: `Translate into ${names}?`, kind: 'page' }
         : { what: 'a translation', title: 'Translate?', kind: 'page' };
+    }
+    case 'handmade_read': {
+      // Handmade Books: what the read reads, in words (photos, never their words).
+      const n = action.photoIds?.length ?? (doc.handmade ? doc.handmade.photos.filter((p) => p.role !== 'blank' && p.role !== 'other').length : 0);
+      return action.photoIds?.length === 1
+        ? { what: 'reading one page of your book again', title: 'Read this page again?', kind: 'page' }
+        : { what: `reading your handmade book (${plural(n, 'photo')})`, title: 'Read your book?', kind: 'page' };
     }
     case 'recheck_page': {
       const page = findPage(doc, action.pageId);

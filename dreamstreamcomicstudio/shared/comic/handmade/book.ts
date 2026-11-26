@@ -4,7 +4,7 @@
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
-import { normalizeBookText, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead } from './reading.js';
+import { coverReadIsCurrent, hash16, normalizeBookText, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -208,3 +208,35 @@ export const handmadeCoverLocked = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): 
 export const HANDMADE_COVER_REFUSAL = "This cover is the artist's own drawing, so it's never redrawn. You can re-clean it for free.";
 /** The reader's description of an adopted handmade cover (no name). */
 export const HANDMADE_COVER_ALT = 'The original hand-drawn cover';
+
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const KIND_WORDS: Record<string, string> = { animal: 'an animal', creature: 'a creature', robot: 'a robot', toy: 'a toy', vehicle: 'a vehicle', object: 'a thing' };
+const listWords = (parts: string[]) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
+/**
+ * The reader's description of the child's cover, name-free: "The original hand-drawn cover: two people, a car and a
+ * flag." from the cover's reading (counts of what is drawn and the things' short names; any word that is a name in the
+ * story, or the by-line's by its salted hash, is left out). The plain HANDMADE_COVER_ALT until the cover is read.
+ */
+export const handmadeCoverAlt = (book: HandmadeBook | undefined, salt?: string): string => {
+  const c = book?.cover;
+  if (!book || !c || !coverReadIsCurrent(book)) return HANDMADE_COVER_ALT;
+  const names = new Set((book.names ?? []).map((n) => n.name.toLowerCase()));
+  const byline = new Set(c.byline?.tokenHashes ?? []);
+  const isName = (w: string) => {
+    const bare = w.toLowerCase().replace(/[^a-z]/g, '');
+    return !bare || names.has(bare) || (!!salt && byline.has(hash16(`${salt}|${bare}`)));
+  };
+  const parts: string[] = [];
+  const people = c.figures.filter((f) => f.kind === 'person').length;
+  if (people) parts.push(people === 1 ? 'a person' : `${COUNT_WORDS[people] ?? people} people`);
+  for (const f of c.figures) if (f.kind !== 'person' && parts.length < 6) parts.push(KIND_WORDS[f.kind] ?? 'a figure');
+  for (const o of c.objects) {
+    if (parts.length >= 6) break;
+    const words = o.name.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length || words.length > 3 || words.some(isName)) continue;
+    const phrase = words.join(' ');
+    parts.push(`${/^[aeiou]/.test(phrase) ? 'an' : 'a'} ${phrase}`);
+  }
+  return parts.length ? `${HANDMADE_COVER_ALT}: ${listWords(parts)}.` : HANDMADE_COVER_ALT;
+};

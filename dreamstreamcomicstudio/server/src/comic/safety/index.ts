@@ -332,6 +332,72 @@ export async function screenTurnInput(
   };
 }
 
+/** What the platform text check said about a handmade book's words, window by window (never the words). */
+export interface BookTextScreen {
+  /** Indexes of the windows it stopped. */
+  blocked: number[];
+  categories: SafetyCategory[];
+  /** Windows the classifier could not check (it was unavailable or capped): passed, as a pasted script is. */
+  unchecked: number;
+}
+
+/**
+ * The platform text check on the words of a handmade book (Handmade Books "Confirm"), the same check a pasted script
+ * gets: the pre-filter, then the classifier where it is needed, window by window, platform-paid and recorded without
+ * content. No exemption for a child's book; a window the classifier cannot check passes as a script does (the publish
+ * gate checks again, failing closed). `second` asks for the appeal's second opinion on another model family: the
+ * pre-filter's word lists are deterministic, so what they stop stays stopped.
+ */
+export async function screenBookText(ctx: StudioContext, windows: string[], rating: ContentRating, opts: { second?: boolean } = {}): Promise<BookTextScreen> {
+  const deps = safetyDeps();
+  const out: BookTextScreen = { blocked: [], categories: [], unchecked: 0 };
+  if (!deps.enabled()) return out;
+  const llm = deps.platformLlm();
+  const categories = new Set<SafetyCategory>();
+  for (let i = 0; i < windows.length; i += 1) {
+    const text = windows[i];
+    if (!text.trim()) continue;
+    const detail = prefilterDetail(text, rating);
+    const base = { userId: ctx.userId, projectId: ctx.projectId, surface: 'script' as const, effective: rating, contentHash: contentHash(text) };
+    if (detail.decision === 'block') {
+      await recordDecision({ ...base, layer: 'prefilter', decision: 'block', categories: detail.categories, severity: detail.severity });
+      out.blocked.push(i);
+      detail.categories.forEach((c) => categories.add(c));
+      continue;
+    }
+    const route = opts.second || detail.decision === 'ambiguous' || needsClassifier(text, { file: true });
+    if (!route) continue;
+    const capped = !takeSlot(`text:${ctx.userId}`, CAPS.textPerHour, HOUR);
+    const verdict = llm && deps.classifierOn() && !capped ? await classifyText(llm, { text, rating, surface: 'script', signal: ctx.signal, ...(opts.second ? { role: 'writer' as const } : {}) }) : null;
+    if (!verdict) {
+      out.unchecked += 1;
+      await recordDecision({ ...base, layer: 'classifier_unavailable', decision: 'allow', categories: detail.categories, severity: 0 });
+      continue;
+    }
+    const decided = decideInput(verdict, rating);
+    await recordDecision({
+      ...base,
+      layer: opts.second ? 'second_opinion' : 'classifier',
+      decision: decided.decision,
+      categories: decided.categories,
+      assessed: verdict.assessed,
+      severity: decided.decision === 'block' ? decided.severity : 0,
+      model: verdict.model,
+      costUsd: verdict.costUsd ?? SAFETY_TEXT_USD,
+      operation: opts.second ? 'comic.safety.second_opinion' : 'comic.safety.text'
+    });
+    if (decided.decision === 'block') {
+      out.blocked.push(i);
+      decided.categories.forEach((c) => categories.add(c));
+    }
+  }
+  out.categories = [...categories];
+  return out;
+}
+
+/** The appeal's daily allowance (5 second looks a day, shared with picture appeals): false when it is used up. */
+export const takeAppealSlot = (ctx: Pick<StudioContext, 'userId'>): boolean => takeSlot(`appeal:${ctx.userId}`, CAPS.appealsPerDay, DAY);
+
 /** Deterministic reply for a hard block (no director call, $0, never silent, never echoes the text). */
 export async function respondBlocked(ctx: StudioContext, _prepared: { userMsgId: string }, result: ScreenResult): Promise<void> {
   const copy = redirectFor(result.categories || []);

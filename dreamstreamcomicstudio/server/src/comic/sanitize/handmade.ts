@@ -1,18 +1,25 @@
-// Client-patch sanitizers of a handmade book: the three free edits a family makes on the Book bench.
+// Client-patch sanitizers of a handmade book: the free edits a family makes on the Book bench.
 //
-//   handmade_order   the story order: a full permutation of the book's photos (and suspected gaps), nothing added
-//   handmade_role    one photo's role (the cover, a page, a drawing, a blank page, something else)
-//   handmade_recipe  one photo's cleanup: corners (convex, ≥ 10 % of the photo, inside [-0.05, 1.05]), a quarter turn,
-//                    the half of a spread, art/text, "Just crop it", "Use the photo as it is", Reset
+//   handmade_order    the story order: a full permutation of the book's photos (and suspected gaps), nothing added
+//   handmade_role     one photo's role (the cover, a page, a drawing, a blank page, something else)
+//   handmade_recipe   one photo's cleanup: corners (convex, ≥ 10 % of the photo, inside [-0.05, 1.05]), a quarter turn,
+//                     the half of a spread, art/text, "Just crop it", "Use the photo as it is", Reset
+//   handmade_line     one read line: the family's words, checked, a page turn or a title, who says a quote (and the
+//                     exact restore an Undo sends: its unclear words, quote anchors, edited and cut marks)
+//   handmade_choices  the spelling (as written / tidy), speech tags (keep / drop), who the "I" is
+//   handmade_gap      a suspected missing page: Nothing's missing (dismissed), Continue without it, or suspected again
 //
-// Each op is rebuilt from known keys only: a client can never write a photo's flat, public flat, reading, the cover
-// reading, the paper or the artist's hand (those are server ops), and any unknown key rejects the batch with a 400
-// that says what to fix. Photos are added by uploading them to the book or with "Use these photos" (free actions);
+// Each op is rebuilt from known keys only: a client can never write a photo's flat, public flat, a page's reading as
+// such (its boxes, confidence, tidy text or key), the cover's reading, the names, the order's reasons, the read's lease,
+// the confirmed words, the paper or the artist's hand (those are server ops), and any unknown key rejects the batch
+// with a 400 that says what to fix. Photos are added by uploading them to the book or with "Use these photos" (free actions);
 // a client may remove one with ref_remove (sanitize/refs.ts).
 
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { quadProblem, RECIPE_PATCH_KEYS, type RecipePatch } from '../../../../shared/comic/handmade/recipe.js';
-import { HANDMADE_ROLES, ROTATIONS, type HandmadeRole, type Quad } from '../../../../shared/comic/handmade/types.js';
+import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, UNCLEAR_WHYS, type HandmadeRole, type LineKind, type LineQuote, type Quad, type UnclearWord } from '../../../../shared/comic/handmade/types.js';
+import { CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, type ChoicesPatch, type GapState, type LinePatch } from '../../../../shared/comic/handmade/ops.js';
+import { READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import type { OpSanitizer } from '../extensions.js';
 import { StudioError } from '../types.js';
@@ -104,4 +111,118 @@ const recipe: OpSanitizer<Op<'handmade_recipe'>> = {
   }
 };
 
-export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe] as unknown as OpSanitizer[];
+const intIn = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+const idArg = (v: unknown, what: string): string => {
+  if (typeof v !== 'string' || !SAFE_ID.test(v)) throw bad(what);
+  return v;
+};
+
+const line: OpSanitizer<Op<'handmade_line'>> = {
+  op: 'handmade_line',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'photoId', 'lineId', 'patch'], 'a line of the book');
+    const photoId = photoIdArg(doc, op.photoId);
+    const lineId = idArg(op.lineId, 'Which line?');
+    const read = bookOf(doc).photos.find((p) => p.id === photoId)?.read;
+    const current = read?.lines.find((l) => l.id === lineId);
+    if (!current) throw new StudioError('CONFLICT', 'That page was read again meanwhile. Check the line once more.', { status: 409, retryable: true });
+    if (!isObject(op.patch) || !Object.keys(op.patch).length) throw bad('Nothing to change.');
+    onlyKeys(op.patch, LINE_PATCH_KEYS, 'the words of a line, whether it is checked, a page turn, a title and who is speaking');
+    const p = op.patch as Record<string, unknown>;
+    const patch: LinePatch = {};
+    if (p.text !== undefined) {
+      if (typeof p.text !== 'string') throw bad('Type the words of the line.');
+      if (p.text.length > READ_LIMITS.lineChars) throw bad(`A line holds up to ${READ_LIMITS.lineChars} characters.`);
+      patch.text = p.text;
+    }
+    const len = (patch.text ?? current.text).length;
+    for (const k of ['checked', 'breakAfter', 'edited'] as const) {
+      if (p[k] === undefined) continue;
+      if (typeof p[k] !== 'boolean') throw bad('That choice is not readable.');
+      patch[k] = p[k] as boolean;
+    }
+    if (p.kind !== undefined) {
+      if (!(LINE_KINDS as readonly unknown[]).includes(p.kind)) throw bad('Say whether the line is words, a page turn, the title or The End.');
+      patch.kind = p.kind as LineKind;
+    }
+    if (p.resolve !== undefined) {
+      if (!intIn(p.resolve, 0, READ_LIMITS.unclearPerLine)) throw bad('Which word?');
+      patch.resolve = p.resolve;
+    }
+    if (p.speaker !== undefined) {
+      const sp = p.speaker;
+      if (!isObject(sp)) throw bad('Who is speaking?');
+      onlyKeys(sp, ['at', 'speakerId', 'unsure'], 'who is speaking');
+      if (!intIn(sp.at, 0, len)) throw bad('Which quote?');
+      if (sp.speakerId !== null && (typeof sp.speakerId !== 'string' || !SAFE_ID.test(sp.speakerId))) throw bad('Who is speaking?');
+      if (sp.unsure !== undefined && typeof sp.unsure !== 'boolean') throw bad('Who is speaking?');
+      patch.speaker = { at: sp.at, speakerId: sp.speakerId as string | null, ...(sp.unsure ? { unsure: true } : {}) };
+    }
+    if (p.cut !== undefined) {
+      if (p.cut !== null && p.cut !== 'start' && p.cut !== 'end') throw bad('That cut-off mark is not readable.');
+      patch.cut = p.cut as LinePatch['cut'];
+    }
+    if (p.unclear !== undefined) {
+      if (!Array.isArray(p.unclear) || p.unclear.length > READ_LIMITS.unclearPerLine) throw bad('Those words to check are not readable.');
+      patch.unclear = p.unclear.map((u): UnclearWord => {
+        if (!isObject(u)) throw bad('Those words to check are not readable.');
+        onlyKeys(u, ['start', 'end', 'guess', 'alts', 'why'], 'a word to check');
+        if (!intIn(u.start, 0, len) || !intIn(u.end, 0, len) || u.end <= u.start || typeof u.guess !== 'string' || u.guess.length > 60 || !(UNCLEAR_WHYS as readonly unknown[]).includes(u.why)) {
+          throw bad('Those words to check are not readable.');
+        }
+        const alts = u.alts === undefined ? undefined : Array.isArray(u.alts) && u.alts.length <= READ_LIMITS.alts && u.alts.every((a) => typeof a === 'string' && a.length <= 60) ? (u.alts as string[]) : null;
+        if (alts === null) throw bad('Those words to check are not readable.');
+        return { start: u.start, end: u.end, guess: u.guess, why: u.why as UnclearWord['why'], ...(alts?.length ? { alts } : {}) };
+      });
+    }
+    if (p.quotes !== undefined) {
+      if (!Array.isArray(p.quotes) || p.quotes.length > READ_LIMITS.quotesPerLine) throw bad('Those speakers are not readable.');
+      patch.quotes = p.quotes.map((q): LineQuote => {
+        if (!isObject(q)) throw bad('Those speakers are not readable.');
+        onlyKeys(q, ['start', 'end', 'speakerId', 'unsure'], 'who is speaking');
+        if (!intIn(q.start, 0, len) || !intIn(q.end, 0, len) || q.end < q.start) throw bad('Those speakers are not readable.');
+        if (q.speakerId !== undefined && (typeof q.speakerId !== 'string' || !SAFE_ID.test(q.speakerId))) throw bad('Those speakers are not readable.');
+        return { start: q.start, end: q.end, ...(typeof q.speakerId === 'string' ? { speakerId: q.speakerId } : {}), ...(q.unsure === true ? { unsure: true } : {}) };
+      });
+    }
+    return { op: 'handmade_line', photoId, lineId, patch };
+  }
+};
+
+const choices: OpSanitizer<Op<'handmade_choices'>> = {
+  op: 'handmade_choices',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'patch'], 'the choices about the words');
+    bookOf(doc);
+    if (!isObject(op.patch) || !Object.keys(op.patch).length) throw bad('Nothing to change.');
+    onlyKeys(op.patch, CHOICES_PATCH_KEYS, 'the spelling, the speech tags and who the “I” is');
+    const p = op.patch as Record<string, unknown>;
+    const patch: ChoicesPatch = {};
+    if (p.spelling !== undefined) {
+      if (p.spelling !== 'as_written' && p.spelling !== 'tidy') throw bad('Keep the spelling as written, or tidy it.');
+      patch.spelling = p.spelling;
+    }
+    if (p.tags !== undefined) {
+      if (p.tags !== 'keep' && p.tags !== 'drop') throw bad('Keep every word, or leave out who is talking.');
+      patch.tags = p.tags;
+    }
+    if (p.narratorId !== undefined) {
+      if (p.narratorId !== null && (typeof p.narratorId !== 'string' || !SAFE_ID.test(p.narratorId))) throw bad('Who is the “I” telling the story?');
+      patch.narratorId = p.narratorId as string | null;
+    }
+    return { op: 'handmade_choices', patch };
+  }
+};
+
+const gap: OpSanitizer<Op<'handmade_gap'>> = {
+  op: 'handmade_gap',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'gapId', 'state'], 'a missing page');
+    const gapId = idArg(op.gapId, 'Which missing page?');
+    if (!bookOf(doc).order.some((it) => 'gapId' in it && it.gapId === gapId)) throw new StudioError('CONFLICT', 'The book changed meanwhile. Look at the order once more.', { status: 409, retryable: true });
+    if (!(GAP_STATES as readonly unknown[]).includes(op.state)) throw bad('Say whether a page is missing.');
+    return { op: 'handmade_gap', gapId, state: op.state as GapState };
+  }
+};
+
+export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap] as unknown as OpSanitizer[];

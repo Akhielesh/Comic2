@@ -1,4 +1,4 @@
-// Feature actions of a handmade book. All free: software only, never a model call, never a spend.
+// Feature actions of a handmade book. All free except Read (a small text step the family asks for directly).
 //
 //   handmade_flatten {photoId}      the stored flat of one photo with its recipe (idempotent by recipe hash). A photo
 //                                   the phone could not analyse is found on the server first. The cover's flat is
@@ -8,12 +8,25 @@
 //   handmade_take_inbox {paths}     composer photos move into the book without a new upload (ref_transfer), each one
 //                                   found on the server, and the likeliest cover is marked. Starts the book on a comic
 //                                   with no pages.
+//   handmade_read {photoIds?}       SPEND (text): reads the cover and every story page not read yet for its photo, recipe
+//                                   and model (a page already read costs nothing), three at a time, one op per page as it
+//                                   lands; a second look at uncertain lines; the story order from the writing. Quoted by
+//                                   shared/comic/handmade/readQuote.ts (the button's own quote), so jobs.ts
+//                                   runFeatureAction gates it exactly like translate: the tap is the confirmation unless
+//                                   it passes the big-spend line with this turn's prior spend, a budget, or confirm
+//                                   'always'. Every call goes through billedLlm (stage read, operation
+//                                   comic.handmade.read) and the spend settles to actuals: a page the provider failed to
+//                                   read costs nothing, Stop keeps the finished pages. A 10-minute lease, renewed with
+//                                   every page, lets session.ts recoveryOps say "interrupted" after a restart.
+//   handmade_confirm {secondLook?}  free (the platform pays the text check): the family's words become the comic's source,
+//                                   its title, its title page and a name-free cover description; words the check stops
+//                                   say which page, and "Ask for a second look" asks another model (5 a day).
 //
-// Logs carry counts and milliseconds only (never a photo's content).
+// Logs carry counts and milliseconds only (never a photo's content, never a word of the story).
 
 import { newId } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
-import { HANDMADE_COVER_ALT, currentFlat, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
+import { HANDMADE_COVER_ALT, currentFlat, handmadeCoverAlt, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
 import { COVER_LIKE, coverScore } from '../../../../shared/comic/handmade/detect.js';
 import { handmadeStartOps, handmadeStartProblem } from '../../../../shared/comic/handmade/start.js';
 import { refInboxOf } from '../../../../shared/comic/doc.js';
@@ -21,12 +34,15 @@ import { REF_LIMITS } from '../../../../shared/comic/refs.js';
 import { logger } from '../../lib/logger.js';
 import type { ActionHandler } from '../extensions.js';
 import { detectStored, flattenPhoto } from '../handmade/flatten.js';
+import { estimateHandmadeReadAction, handmadeReadUnavailable, runHandmadeConfirm, runHandmadeRead } from '../handmade/readRun.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import { StudioError, type StudioContext } from '../types.js';
 
 type FlattenAction = Extract<StudioAction, { type: 'handmade_flatten' }>;
 type CoverAction = Extract<StudioAction, { type: 'handmade_cover' }>;
 type TakeInboxAction = Extract<StudioAction, { type: 'handmade_take_inbox' }>;
+type ReadAction = Extract<StudioAction, { type: 'handmade_read' }>;
+type ConfirmAction = Extract<StudioAction, { type: 'handmade_confirm' }>;
 
 const finished = (outcome: StartedAction['outcome']): StartedAction => ({ outcome, done: Promise.resolve() });
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -67,8 +83,10 @@ export const adoptHandmadeCover = (ctx: StudioContext, photoId: string, origin: 
   const render = doc.cover.render;
   if (render.status === 'queued' || render.status === 'rendering') return 'The cover is being drawn right now. The child’s cover takes its place when it finishes.';
   if (render.asset?.path !== shown.path) ops.push({ op: 'render_use', target: { kind: 'cover' }, path: shown.path, at: Date.now() });
-  // The child's own lettering is on the cover: no title is laid over it, and the reader describes it without a name.
-  if (doc.cover.lettering !== 'in_art' || doc.cover.readerAlt !== HANDMADE_COVER_ALT) ops.push({ op: 'cover', patch: { lettering: 'in_art', readerAlt: HANDMADE_COVER_ALT } });
+  // The child's own lettering is on the cover: no title is laid over it, and the reader describes it without a name
+  // (what is drawn on it, once the cover is read).
+  const alt = handmadeCoverAlt(photoById(doc.handmade, photoId) && doc.handmade ? { ...doc.handmade, coverPhotoId: photoId } : undefined, ctx.projectId);
+  if (doc.cover.lettering !== 'in_art' || doc.cover.readerAlt !== alt) ops.push({ op: 'cover', patch: { lettering: 'in_art', readerAlt: alt } });
   if (!ops.length) return null;
   ctx.session.commit(ops, { origin: origin ?? 'user', label: 'Use the handmade cover' });
   void ctx.publishUrls([shown.path, ...(shown.variants || []).map((v) => v.path)]).catch(() => undefined);
@@ -186,4 +204,15 @@ const flattenHandler: ActionHandler<FlattenAction> = { type: 'handmade_flatten',
 const coverHandler: ActionHandler<CoverAction> = { type: 'handmade_cover', spend: false, run: runHandmadeCover };
 const takeInboxHandler: ActionHandler<TakeInboxAction> = { type: 'handmade_take_inbox', spend: false, run: runHandmadeTakeInbox };
 
-export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler] as unknown as ActionHandler[];
+/** Read: a text spend with its own quote, so jobs.ts runFeatureAction gates it (and re-gates a stale tap) like translate. */
+const readHandler: ActionHandler<ReadAction> = {
+  type: 'handmade_read',
+  spend: true,
+  directAsk: true,
+  unavailable: (ctx) => handmadeReadUnavailable(ctx),
+  estimate: (ctx, action) => estimateHandmadeReadAction(ctx, action),
+  run: runHandmadeRead
+};
+const confirmHandler: ActionHandler<ConfirmAction> = { type: 'handmade_confirm', spend: false, run: runHandmadeConfirm };
+
+export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler, readHandler, confirmHandler] as unknown as ActionHandler[];

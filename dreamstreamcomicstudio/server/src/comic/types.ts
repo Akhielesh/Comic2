@@ -123,6 +123,11 @@ export interface LlmRequest {
    * its problems. Billing marks the call so the observed text rates leave repairs out of a pass's cost.
    */
   repair?: boolean;
+  /**
+   * The input tokens this request's images cost on its model (shared/comic/models.ts imageTokensFor), for the billing
+   * hold; absent ⇒ the flat 1100 per image. Settling still uses the tokens the provider reports.
+   */
+  imageTokens?: number;
 }
 
 export interface LlmResult {

@@ -539,3 +539,18 @@ export const tidyList = (book: HandmadeBook): { photoId: string; lineId: string;
   }
   return out;
 };
+
+/** Each story page's words as the comic will use them (title and page-turn lines left out), in story order. */
+export const pageTextsOf = (book: HandmadeBook, spelling: BookText['spelling'] = book.text?.spelling ?? 'as_written'): { photoId: string; page: number; text: string }[] => {
+  const titles = new Set<string>();
+  const src = buildSource(book, { spelling });
+  for (const [key, m] of Object.entries(src.lines)) if (m.title) titles.add(key);
+  return storyPhotos(book).map((p, i) => ({
+    photoId: p.id,
+    page: i + 1,
+    text: (p.read?.status === 'ready' ? p.read.lines : [])
+      .filter((l) => l.kind !== 'break' && !titles.has(`${p.id}:${l.id}`) && !isBreakText(l.text))
+      .map((l) => lineTextFor(l, spelling))
+      .join('\n')
+  }));
+};

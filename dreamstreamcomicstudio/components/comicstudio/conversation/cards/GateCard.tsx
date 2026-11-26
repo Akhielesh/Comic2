@@ -133,7 +133,13 @@ export const gateClosedCopy = (stamp: GateClosed, cost: CostFormat, current: boo
 
 /** "drawing now" / "translating now" — what an approved gate is doing. */
 export const approvedCopy = (gate: Gate): string =>
-  gate.action.type === 'translate' ? 'Approved — translating now.' : gate.action.type === 'edit_page' ? 'Approved — editing now.' : 'Approved — drawing now.';
+  gate.action.type === 'translate'
+    ? 'Approved — translating now.'
+    : gate.action.type === 'edit_page'
+      ? 'Approved — editing now.'
+      : gate.action.type === 'handmade_read'
+        ? 'Approved — reading now.'
+        : 'Approved — drawing now.';
 
 /**
  * The big quote. Dollars count up ("≈ $0.21"); a share of the usage reads "≈2%" large with
