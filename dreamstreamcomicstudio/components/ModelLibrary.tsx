@@ -20,7 +20,11 @@ import { useModelDialogFocus } from './models/useModelDialogFocus';
 import { ImageModels } from './models/ImageModels';
 import { PricePerformance } from './models/PricePerformance';
 import { ProviderIcon, SourceIcon } from './models/ProviderIcon';
-import { focusedTextModels, formatContext, formatDate, formatLatency, modelCapabilities, modelKey, modelMaker, modelPrice } from './models/workspaceData';
+import { focusedTextModels, formatContext, formatDate, formatLatency, modelCapabilities, modelKey, modelMaker } from './models/workspaceData';
+import { textPriceAnchor, tokenPriceText } from './models/priceWords';
+import { useUsageAllowance } from './usage/useUsageAllowance';
+import { costContextFromAllowance } from '../services/costDisplay';
+import type { AllowanceStatus } from '../services/usageAllowance';
 
 const ApiConfiguration = lazy(() => import('./ApiConfiguration').then((m) => ({ default: m.ApiConfiguration })));
 const ModelsUsagePanel = lazy(() => import('./models/ModelsUsagePanel').then((m) => ({ default: m.ModelsUsagePanel })));
@@ -31,6 +35,8 @@ export interface ModelsWorkspaceData {
   speed: ModelSpeedReport;
   showcase: ModelShowcaseResponse;
   usageRows?: ModelUsageRow[];
+  /** The usage status the preview stands for (QA scenes). Absent: governed with no known share, as for a guest. */
+  allowance?: AllowanceStatus | null;
 }
 interface ModelLibraryProps {
   onBack: () => void;
@@ -71,6 +77,11 @@ export const ModelLibrary: React.FC<ModelLibraryProps> = ({ onBack, onStartChat,
   const request = useRef(0);
   const detailFocus = useModelDialogFocus();
   const comparisonFocus = useModelDialogFocus();
+  // How prices read for this person (ux-app-models-dollars-governed): dollars only when the usage status positively
+  // says no limit applies (an admin, an exempt account, metering off). A governed person, a guest (who has no usage
+  // status, and never asks for one) and a status not loaded yet read prices relative to a named model instead.
+  const allowance = useUsageAllowance({ enabled: Boolean(user) && !previewData });
+  const costs = useMemo(() => costContextFromAllowance(previewData ? previewData.allowance ?? null : user ? allowance : null), [previewData, user, allowance]);
 
   useEffect(() => {
     const changed = () => setKeyRevision((v) => v + 1);
@@ -99,6 +110,11 @@ export const ModelLibrary: React.FC<ModelLibraryProps> = ({ onBack, onStartChat,
   useEffect(() => { if (!previewData) setShowcase(null); }, [user?.id, previewData]);
 
   const models = useMemo(() => (catalog?.models ?? []).filter((model) => isProviderEnabled(model.source)), [catalog, keyRevision]);
+  const textAnchor = useMemo(() => textPriceAnchor(models), [models]);
+  const tokenPrice = (model: CatalogModel, axis: 'input' | 'output', compact = false) => {
+    const words = tokenPriceText(model, axis, textAnchor, costs);
+    return compact ? words.compact : words.text;
+  };
   const comparableKeys = useMemo(() => new Set(focusedTextModels(models).map(modelKey)), [models]);
   const selectedCompareKeys = compareKeys.filter((key) => comparableKeys.has(key));
   const compared = models.filter((model) => selectedCompareKeys.includes(modelKey(model)));
@@ -145,11 +161,11 @@ export const ModelLibrary: React.FC<ModelLibraryProps> = ({ onBack, onStartChat,
       <Tabs value={tab} onValueChange={setTab} className="gap-7">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ds-hairline)] pb-4"><TabsList label="Model comparisons"><TabsTrigger value="images" className={COMPARISON_TAB}>Image models</TabsTrigger><TabsTrigger value="language" className={COMPARISON_TAB}>Language models</TabsTrigger><TabsTrigger value="usage" className={COMPARISON_TAB}>Usage</TabsTrigger></TabsList><p className={['text-xs', MUTED].join(' ')}>{loading ? 'Refreshing catalog…' : 'Catalog checked ' + formatDate(catalog?.fetchedAt)}</p></div>
         <div role="status" aria-live="polite" className={notice ? 'text-sm' : 'sr-only'}>{notice}</div>
-        <TabsContent value="images"><ImageModels key={user?.id || 'public'} data={previewData || showcaseUser === user?.id ? showcase : null} loading={imageLoading} error={imageError} onRetry={() => setRevision((v) => v + 1)} /></TabsContent>
+        <TabsContent value="images"><ImageModels key={user?.id || 'public'} data={previewData || showcaseUser === user?.id ? showcase : null} loading={imageLoading} error={imageError} costs={costs} onRetry={() => setRevision((v) => v + 1)} /></TabsContent>
         <TabsContent value="language">
           {(catalogError || catalog?.stale || catalog?.degraded) && <p className={['mb-5 border-l-2 border-[var(--ds-hairline)] pl-3 text-sm', MUTED].join(' ')} role="status">{catalogError || 'Some catalog data is cached or partial. Open a model for its source and last observation.'}</p>}
           {compared.length > 0 && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ds-hairline)] pb-4"><div className="flex flex-wrap gap-2">{compared.map((model) => <Button key={modelKey(model)} size="sm" variant="secondary" onClick={() => toggleCompare(model)} aria-label={'Remove ' + model.name + ' from comparison'}>{model.name}<X /></Button>)}</div><Button size="sm" disabled={compared.length < 2} onClick={(event) => { comparisonFocus.remember(event.currentTarget); setComparing(true); }}>Compare {compared.length} models<ArrowRight /></Button></div>}
-          <LanguageModels models={models} speeds={speeds} loading={loading} selected={selectedCompareKeys} onToggle={toggleCompare} onOpen={(model, opener) => { detailFocus.remember(opener); setDetail(model); }} />
+          <LanguageModels models={models} speeds={speeds} loading={loading} selected={selectedCompareKeys} costs={costs} onToggle={toggleCompare} onOpen={(model, opener) => { detailFocus.remember(opener); setDetail(model); }} />
           <p className={['mt-4 text-xs', MUTED].join(' ')}>{speed?.status === 'unavailable' ? 'Performance observations are currently unavailable.' : 'Performance window: ' + (speed?.windowDays ?? 7) + ' days.' + (speed?.capped ? ' Based on a capped sample of recent responses.' : '')}</p>
         </TabsContent>
         <TabsContent value="usage"><Suspense fallback={<p className={MUTED}>Loading usage…</p>}><ModelsUsagePanel revision={revision} previewRows={previewData ? previewData.usageRows ?? [] : undefined} /></Suspense></TabsContent>
@@ -159,10 +175,10 @@ export const ModelLibrary: React.FC<ModelLibraryProps> = ({ onBack, onStartChat,
     <Dialog open={connections && !previewData} onOpenChange={(open) => setConnections(open && !previewData)}><DialogContent size="lg" className="max-h-[90dvh] max-w-6xl overflow-y-auto"><DialogTitle>Connections</DialogTitle><DialogDescription>Connect a provider once. Each studio uses the models and capabilities it supports.</DialogDescription><div className="my-5 grid gap-x-6 gap-y-3 sm:grid-cols-2">{PROVIDERS_ORDERED.map((provider) => <div key={provider.id} className="flex items-center gap-3 border-b border-[var(--ds-hairline)] py-3"><SourceIcon source={provider.id} className="size-5 shrink-0" /><span className="min-w-0 flex-1 text-sm">{provider.label}</span><span className={['text-xs', MUTED].join(' ')}>{connectionState(provider.id).label}</span></div>)}</div>{!previewData && <Suspense fallback={<p className={MUTED}>Loading key settings…</p>}><ApiConfiguration /></Suspense>}</DialogContent></Dialog>
 
     <Dialog open={Boolean(detail)} onOpenChange={(open) => { if (!open) setDetail(null); }}><DialogContent size="lg" onCloseAutoFocus={detailFocus.restore} className="max-h-[90dvh] overflow-y-auto">{detail && <><div className="mb-4 flex items-center gap-3"><ProviderIcon vendorId={modelMaker(detail).id} className="size-7" /><span className={['text-sm', MUTED].join(' ')}>{modelMaker(detail).label}</span></div><DialogTitle>{detail.name}</DialogTitle><DialogDescription>Served via {sourceLabel(detail.source)}</DialogDescription>{detail.description && <p className={['mt-4 text-sm leading-relaxed', MUTED].join(' ')}>{detail.description}</p>}<div className="my-5 flex flex-wrap gap-2">{modelCapabilities(detail).map((capability) => <Badge key={capability} variant="secondary">{capability}</Badge>)}</div><dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-y border-[var(--ds-hairline)] py-5 text-sm">{[
-      ['Input / 1M tokens', modelPrice(detail, 'input')], ['Output / 1M tokens', modelPrice(detail, 'output')], ['Context window', formatContext(detail.contextLength)], ['Typical response time', formatLatency(speeds[detail.id]?.p50Ms)], ['Catalog origin', detail.catalogOrigin || 'Not reported'], ['Pricing source', detail.pricingOrigin || 'Not reported'], ['Model last observed', formatDate(detail.catalogCheckedAt)], ['Authentication', connectionState(detail.source).label]
+      ['Input / 1M tokens', tokenPrice(detail, 'input')], ['Output / 1M tokens', tokenPrice(detail, 'output')], ['Context window', formatContext(detail.contextLength)], ['Typical response time', formatLatency(speeds[detail.id]?.p50Ms)], ['Catalog origin', detail.catalogOrigin || 'Not reported'], ['Pricing source', detail.pricingOrigin || 'Not reported'], ['Model last observed', formatDate(detail.catalogCheckedAt)], ['Authentication', connectionState(detail.source).label]
     ].map(([label, value]) => <div key={label}><dt className={['text-xs', MUTED].join(' ')}>{label}</dt><dd className="mt-1 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl><p className={['my-5 text-xs leading-relaxed', MUTED].join(' ')}>The text default applies to new Chat selections and supported legacy workflows. Existing conversation pins and Comic Studio’s Director roles keep their own model choices.</p><div className="flex flex-wrap gap-2"><Button disabled={!canUse(detail)} onClick={() => useModel(detail)}>Set text default</Button>{onStartChat && <Button variant="outline" disabled={!canUse(detail)} onClick={() => { if (canUse(detail)) onStartChat(detail); }}>Open in Chat<ArrowRight /></Button>}<Button variant="ghost" disabled={Boolean(previewData)} onClick={() => { if (!previewData) { setDetail(null); setConnections(true); } }}>Manage connection</Button></div>{!canUse(detail) && <p className={['mt-3 text-xs', MUTED].join(' ')}>{unavailableReason(detail)}</p>}</>}</DialogContent></Dialog>
 
-    <Dialog open={comparing} onOpenChange={setComparing}><DialogContent size="lg" onCloseAutoFocus={comparisonFocus.restore} className="max-h-[90dvh] max-w-6xl overflow-y-auto"><DialogTitle>Compare language models</DialogTitle><DialogDescription>Listed prices and recorded performance, with unavailable values left unreported.</DialogDescription><div className="mt-6"><PricePerformance models={compared} speeds={speeds} /></div><div className={`mt-6 grid gap-6 ${compared.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>{compared.map((model) => <article key={modelKey(model)} className="min-w-0"><div className="flex items-center gap-2"><ProviderIcon vendorId={modelMaker(model).id} className="size-5" /><h3 className="font-semibold [overflow-wrap:anywhere]">{model.name}</h3></div><p className={['mt-1 text-xs', MUTED].join(' ')}>via {sourceLabel(model.source)}</p><dl className="my-5 space-y-3 text-sm">{[['Input / 1M', modelPrice(model, 'input')], ['Output / 1M', modelPrice(model, 'output')], ['Context', formatContext(model.contextLength)], ['Response observations', String(speeds[model.id]?.samples ?? 'Not recorded')]].map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt className={MUTED}>{label}</dt><dd className="text-right tabular-nums">{value}</dd></div>)}</dl><Button variant="outline" disabled={!canUse(model)} onClick={() => useModel(model)}>Set text default</Button></article>)}</div></DialogContent></Dialog>
+    <Dialog open={comparing} onOpenChange={setComparing}><DialogContent size="lg" onCloseAutoFocus={comparisonFocus.restore} className="max-h-[90dvh] max-w-6xl overflow-y-auto"><DialogTitle>Compare language models</DialogTitle><DialogDescription>{costs.governed && textAnchor ? `Listed prices compared with ${textAnchor.name}, and recorded performance, with unavailable values left unreported.` : 'Listed prices and recorded performance, with unavailable values left unreported.'}</DialogDescription><div className="mt-6"><PricePerformance models={compared} speeds={speeds} costs={costs} anchor={textAnchor} /></div><div className={`mt-6 grid gap-6 ${compared.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>{compared.map((model) => <article key={modelKey(model)} className="min-w-0"><div className="flex items-center gap-2"><ProviderIcon vendorId={modelMaker(model).id} className="size-5" /><h3 className="font-semibold [overflow-wrap:anywhere]">{model.name}</h3></div><p className={['mt-1 text-xs', MUTED].join(' ')}>via {sourceLabel(model.source)}</p><dl className="my-5 space-y-3 text-sm">{[['Input / 1M', tokenPrice(model, 'input', true)], ['Output / 1M', tokenPrice(model, 'output', true)], ['Context', formatContext(model.contextLength)], ['Response observations', String(speeds[model.id]?.samples ?? 'Not recorded')]].map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt className={MUTED}>{label}</dt><dd className="text-right tabular-nums">{value}</dd></div>)}</dl><Button variant="outline" disabled={!canUse(model)} onClick={() => useModel(model)}>Set text default</Button></article>)}</div></DialogContent></Dialog>
   </div>;
 };
 

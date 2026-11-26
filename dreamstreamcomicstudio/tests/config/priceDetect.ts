@@ -20,7 +20,10 @@ export const PRICE_CALLS: ReadonlySet<string> = new Set([
   // and the export review (steps/comicCostDisplay.ts comicCostView / localCostLabel / formatUsageShare).
   'formatLabUsd', 'formatImagePrice', 'localCostLabel', 'formatUsageShare', 'comicCostView',
   // services/costDisplay.ts: the governed share shortened for a chip, and in a sentence.
-  'compactUsageShare', 'amountInSentence'
+  'compactUsageShare', 'amountInSentence',
+  // The Models workspace (components/models): workspaceData.ts modelPrice ("$2.00" per 1M tokens) and priceWords.ts,
+  // which words every price there for the viewer ("$0.03" or "about 4× Nano Banana 2.1", "≈0.4% of your usage").
+  'modelPrice', 'imagePriceText', 'tokenPriceText', 'observedCostText', 'relativePrice'
 ]);
 /** Price constants: the governed "uses a little of your usage" while the share is unknown (costDisplay.ts, wording.ts). */
 export const PRICE_IDENTS: ReadonlySet<string> = new Set(['UNKNOWN_USAGE_SHARE', 'UNKNOWN_USAGE_SHARE_IN_SENTENCE']);

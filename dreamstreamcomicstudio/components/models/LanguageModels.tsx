@@ -10,7 +10,9 @@ import { Checkbox } from '../ds/Checkbox';
 import { EmptyState } from '../ds/EmptyState';
 import { MUTED, FOCUS_RING, RADIUS_CONTROL } from '../chat/studioDesign';
 import { ProviderIcon } from './ProviderIcon';
-import { FEATURED_MAKERS, focusedTextModels, recentModelsByMaker, modelMaker, modelKey, modelPrice, knownTokenPrice, formatContext, formatLatency } from './workspaceData';
+import { FEATURED_MAKERS, focusedTextModels, recentModelsByMaker, modelMaker, modelKey, knownTokenPrice, formatContext, formatLatency } from './workspaceData';
+import { textPriceAnchor, tokenPriceText } from './priceWords';
+import type { CostDisplayContext } from '../../services/costDisplay';
 
 interface Props {
   models: CatalogModel[];
@@ -19,9 +21,11 @@ interface Props {
   selected: string[];
   onToggle: (model: CatalogModel) => void;
   onOpen: (model: CatalogModel, opener: HTMLButtonElement) => void;
+  /** The viewer's display context: dollars only for a dollar view; everyone else reads prices relative to a named model. */
+  costs: CostDisplayContext;
 }
 
-export function LanguageModels({ models, speeds, loading, selected, onToggle, onOpen }: Props) {
+export function LanguageModels({ models, speeds, loading, selected, onToggle, onOpen, costs }: Props) {
   const [maker, setMaker] = useState('all');
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query.trim().toLowerCase());
@@ -29,6 +33,9 @@ export function LanguageModels({ models, speeds, loading, selected, onToggle, on
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const focused = useMemo(() => focusedTextModels(models), [models]);
+  const anchor = useMemo(() => textPriceAnchor(models), [models]);
+  const price = (model: CatalogModel, axis: 'input' | 'output') => tokenPriceText(model, axis, anchor, costs).compact;
+  const unit = costs.governed ? (anchor ? `per 1M tokens, compared with ${anchor.name}` : 'per 1M tokens') : 'USD per 1M tokens';
   const counts = useMemo(() => new Map(FEATURED_MAKERS.map((m) => [m.id, focused.filter((model) => modelMaker(model).id === m.id).length])), [focused]);
   const rows = useMemo(() => {
     let list = focused.filter((m) => (maker === 'all' || modelMaker(m).id === maker)
@@ -60,7 +67,7 @@ export function LanguageModels({ models, speeds, loading, selected, onToggle, on
         <div className="relative min-w-0 flex-1 basis-60"><Search aria-hidden="true" className={`absolute left-3 top-3 size-4 ${MUTED}`} /><Input aria-label="Search language models" placeholder="Search models…" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} className="pl-9" /></div>
         <Select aria-label="Sort language models" wrapperClassName="w-full sm:w-48" value={sort} onChange={(e) => { setSort(e.target.value); setPage(0); }} options={[{ value: 'recent', label: 'Newest listed' }, { value: 'price', label: 'Lowest output price' }, { value: 'speed', label: 'Fastest observed' }, { value: 'context', label: 'Largest context' }]} />
       </div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className={`text-xs ${MUTED}`}>{loading ? 'Refreshing catalog…' : `${rows.length} models`} · USD per 1M tokens</p>{maker === 'all' && !search && <Button size="sm" variant="ghost" onClick={() => { setExpanded(!expanded); setPage(0); }}>{expanded ? 'Show recent selection' : 'Show all from these providers'}</Button>}</div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className={`text-xs ${MUTED}`}>{loading ? 'Refreshing catalog…' : `${rows.length} models`} · {unit}</p>{maker === 'all' && !search && <Button size="sm" variant="ghost" onClick={() => { setExpanded(!expanded); setPage(0); }}>{expanded ? 'Show recent selection' : 'Show all from these providers'}</Button>}</div>
       {!shown.length ? <EmptyState title={loading ? 'Loading models' : 'No models match'} description={loading ? 'Fetching the latest available catalog.' : 'Try another provider or search term.'} action={!loading ? { label: 'Clear filters', onClick: () => { setQuery(''); selectMaker('all'); } } : undefined} /> : <>
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
@@ -69,7 +76,7 @@ export function LanguageModels({ models, speeds, loading, selected, onToggle, on
             <tbody>{shown.map((model) => <tr key={modelKey(model)} className="group border-b border-[var(--ds-hairline)] hover:bg-[var(--ds-hover)]">
               <td className="px-3 py-5"><Checkbox aria-label={`Compare ${model.name} via ${sourceLabel(model.source)}`} checked={selected.includes(modelKey(model))} disabled={selected.length >= 3 && !selected.includes(modelKey(model))} onCheckedChange={() => onToggle(model)} /></td>
               <th scope="row" className="max-w-80 py-4 font-normal"><button className={`flex min-h-11 w-full items-center gap-3 text-left ${FOCUS_RING} ${RADIUS_CONTROL}`} onClick={(event) => onOpen(model, event.currentTarget)}><ProviderIcon vendorId={modelMaker(model).id} className="size-5 shrink-0" /><span className="min-w-0"><span className="block font-medium [overflow-wrap:anywhere]">{model.name}</span><span className={`mt-1 block text-xs ${MUTED}`}>via {sourceLabel(model.source)}{model.catalogOrigin === 'curated' ? ' · Reference listing' : ''}</span></span></button></th>
-              <td className="px-4 text-right tabular-nums">{modelPrice(model, 'input')}</td><td className="px-4 text-right tabular-nums">{modelPrice(model, 'output')}</td><td className="px-4 text-right tabular-nums">{formatContext(model.contextLength)}</td>
+              <td className="px-4 text-right tabular-nums">{price(model, 'input')}</td><td className="px-4 text-right tabular-nums">{price(model, 'output')}</td><td className="px-4 text-right tabular-nums">{formatContext(model.contextLength)}</td>
               <td className="py-4 pl-4 text-right tabular-nums">{formatLatency(speeds[model.id]?.p50Ms)}<span className={`mt-1 block text-xs ${MUTED}`}>{speeds[model.id] ? `${speeds[model.id].samples} observations` : 'No measurement'}</span></td>
               <td className="pl-2"><Button variant="ghost" size="icon" aria-label={`Details for ${model.name}`} onClick={(event) => onOpen(model, event.currentTarget)}><ArrowRight /></Button></td>
             </tr>)}</tbody>
@@ -77,7 +84,7 @@ export function LanguageModels({ models, speeds, loading, selected, onToggle, on
         </div>
         <div className="divide-y divide-[var(--ds-hairline)] border-y border-[var(--ds-hairline)] md:hidden">{shown.map((model) => <article key={modelKey(model)} className="py-5">
           <div className="flex items-start gap-3"><ProviderIcon vendorId={modelMaker(model).id} className="mt-1 size-5 shrink-0" /><button className={`min-h-11 min-w-0 flex-1 text-left ${FOCUS_RING}`} onClick={(event) => onOpen(model, event.currentTarget)}><h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{model.name}</h3><p className={`mt-1 text-xs ${MUTED}`}>via {sourceLabel(model.source)}</p></button><Checkbox aria-label={`Compare ${model.name} via ${sourceLabel(model.source)}`} checked={selected.includes(modelKey(model))} disabled={selected.length >= 3 && !selected.includes(modelKey(model))} onCheckedChange={() => onToggle(model)} /></div>
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">{[['Input / 1M', modelPrice(model, 'input')], ['Output / 1M', modelPrice(model, 'output')], ['Context', formatContext(model.contextLength)], ['Response time', formatLatency(speeds[model.id]?.p50Ms)]].map(([label, value]) => <div key={label}><dt className={`text-xs ${MUTED}`}>{label}</dt><dd className="mt-1 tabular-nums">{value}</dd></div>)}</dl>
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">{[['Input / 1M', price(model, 'input')], ['Output / 1M', price(model, 'output')], ['Context', formatContext(model.contextLength)], ['Response time', formatLatency(speeds[model.id]?.p50Ms)]].map(([label, value]) => <div key={label}><dt className={`text-xs ${MUTED}`}>{label}</dt><dd className="mt-1 tabular-nums">{value}</dd></div>)}</dl>
         </article>)}</div>
         <footer className="mt-4 flex items-center justify-between gap-3 text-xs"><span className={MUTED}>{currentPage * 20 + 1}–{Math.min((currentPage + 1) * 20, rows.length)} of {rows.length}</span><div className="flex gap-2"><Button size="sm" variant="ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button><Button size="sm" variant="ghost" disabled={currentPage === pages - 1} onClick={() => setPage(currentPage + 1)}>Next</Button></div></footer>
       </>}

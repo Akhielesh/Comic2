@@ -10,10 +10,17 @@ import { addKey, recordKeyUsage, setKeyValidation, updateKey } from '../../servi
 import { setProviderEnabled } from '../../services/sourceGovernance';
 import { getSelectedTextModel } from '../../services/modelSelection';
 import { FEATURED_MAKERS, focusedTextModels, knownTokenPrice, modelKey, modelMaker, modelPrice, recentModelsByMaker } from './workspaceData';
+import { DOLLAR_CONTEXT } from '../../services/costDisplay';
+import type { AllowanceStatus } from '../../services/usageAllowance';
 
 const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
 const modelServices = vi.hoisted(() => ({ catalog: vi.fn(), speed: vi.fn(), showcase: vi.fn() }));
+/** The signed-in viewer's usage status (ModelLibrary reads it only when signed in): an admin unless a test says otherwise. */
+const usage = vi.hoisted(() => ({ status: null as AllowanceStatus | null, reads: [] as Array<{ enabled?: boolean }> }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: session.user }) }));
+vi.mock('../usage/useUsageAllowance', () => ({
+  useUsageAllowance: (opts: { enabled?: boolean } = {}) => { usage.reads.push(opts); return opts.enabled === false ? null : usage.status; }
+}));
 vi.mock('../../services/modelCatalog', async (original) => ({
   ...(await original<typeof import('../../services/modelCatalog')>()),
   fetchModelCatalog: modelServices.catalog,
@@ -64,9 +71,16 @@ const workspacePreview = (models: CatalogModel[]): ModelsWorkspaceData => ({
   showcase: showcase([])
 });
 
+const ADMIN_STATUS: AllowanceStatus = {
+  enabled: true, governed: false, pctUsed: 0, pctLeft: 100, exhausted: false, crossed: [], resetsAt: null, friendlyUnits: null,
+  usePlatformAllowance: true, byokFallbackMode: 'ask', byokAvailable: false
+};
+
 beforeEach(() => {
   localStorage.clear();
   session.user = null;
+  usage.status = ADMIN_STATUS;
+  usage.reads = [];
   modelServices.catalog.mockReset().mockResolvedValue({ models: [], count: 0, total: 0, fetchedAt: null, degraded: false });
   modelServices.speed.mockReset().mockResolvedValue({ models: {}, measuredAt: null, windowDays: 7, sampleLimit: 8000, capped: false, status: 'empty', measurement: 'chat_turn_latency_without_tools', sourceScope: 'pooled' });
   modelServices.showcase.mockReset().mockResolvedValue(showcase([]));
@@ -215,7 +229,7 @@ describe('Language model discovery and comparison', () => {
       model('anthropic/fixture-b', { name: 'Fixture B', source: 'nvidia' }),
       ...Array.from({ length: 5 }, (_, i) => model(`openai/fixture-${i}`, { name: `OpenAI fixture ${i}`, createdAt: i + 1 }))
     ];
-    render(<LanguageModels models={models} speeds={{}} loading={false} selected={[]} onToggle={vi.fn()} onOpen={vi.fn()} />);
+    render(<LanguageModels models={models} speeds={{}} loading={false} costs={DOLLAR_CONTEXT} selected={[]} onToggle={vi.fn()} onOpen={vi.fn()} />);
     const table = within(screen.getByRole('table'));
     expect(table.queryByText('OpenAI fixture 0')).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Search language models' }), { target: { value: 'OpenAI fixture 0' } });
@@ -234,7 +248,7 @@ describe('Language model discovery and comparison', () => {
     const models = Array.from({ length: 4 }, (_, i) => model(`openai/fixture-${i}`, { name: `Fixture ${i}`, createdAt: i }));
     function Controlled() {
       const [selected, setSelected] = useState<string[]>([]);
-      return <LanguageModels models={models} speeds={{}} loading={false} selected={selected} onOpen={vi.fn()} onToggle={(entry) => setSelected((previous) => previous.includes(modelKey(entry)) ? previous.filter((id) => id !== modelKey(entry)) : [...previous, modelKey(entry)])} />;
+      return <LanguageModels models={models} speeds={{}} loading={false} costs={DOLLAR_CONTEXT} selected={selected} onOpen={vi.fn()} onToggle={(entry) => setSelected((previous) => previous.includes(modelKey(entry)) ? previous.filter((id) => id !== modelKey(entry)) : [...previous, modelKey(entry)])} />;
     }
     render(<Controlled />);
     fireEvent.click(screen.getByRole('button', { name: 'Show all from these providers' }));
@@ -255,7 +269,7 @@ describe('Image model outputs use recorded evidence', () => {
       thumbnailUrl: kind === 'thumbnail' ? 'https://artwork.test/thumb.png?signature=expired' : ''
     });
     const dataFor = (output: ModelShowcaseExample) => showcase([imageRow('refresh', { examples: [output], sampleState: 'available' })]);
-    const view = render(<ImageModels data={dataFor(sample)} loading={false} error={null} onRetry={vi.fn()} />);
+    const view = render(<ImageModels data={dataFor(sample)} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     fireEvent.error(screen.getByRole('img', { name: sample.alt }));
     expect(screen.getByText('Examples couldn’t load')).toBeInTheDocument();
     const refreshed = {
@@ -263,7 +277,7 @@ describe('Image model outputs use recorded evidence', () => {
       url: 'https://artwork.test/output.png?signature=renewed',
       thumbnailUrl: kind === 'thumbnail' ? 'https://artwork.test/thumb.png?signature=renewed' : ''
     };
-    view.rerender(<ImageModels data={dataFor(refreshed)} loading={false} error={null} onRetry={vi.fn()} />);
+    view.rerender(<ImageModels data={dataFor(refreshed)} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     expect(screen.getByRole('img', { name: sample.alt })).toHaveAttribute('src', refreshed.thumbnailUrl || refreshed.url);
     expect(screen.queryByText('Examples couldn’t load')).not.toBeInTheDocument();
   });
@@ -271,12 +285,12 @@ describe('Image model outputs use recorded evidence', () => {
   it('keeps the displayed image, counter and navigation in sync when a refreshed list shrinks', () => {
     const outputs = [1, 2, 3].map((n) => example('shrinking', { id: `output-${n}`, alt: `Recorded output ${n}` }));
     const dataFor = (examples: ModelShowcaseExample[]) => showcase([imageRow('shrinking', { examples, sampleState: 'available' })]);
-    const view = render(<ImageModels data={dataFor(outputs)} loading={false} error={null} onRetry={vi.fn()} />);
+    const view = render(<ImageModels data={dataFor(outputs)} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     const card = within(screen.getByRole('article', { name: 'Fixture shrinking' }));
     fireEvent.click(card.getByRole('button', { name: 'Next Fixture shrinking output' }));
     fireEvent.click(card.getByRole('button', { name: 'Next Fixture shrinking output' }));
     expect(card.getByText('Published platform output · 3/3')).toBeInTheDocument();
-    view.rerender(<ImageModels data={dataFor(outputs.slice(0, 2))} loading={false} error={null} onRetry={vi.fn()} />);
+    view.rerender(<ImageModels data={dataFor(outputs.slice(0, 2))} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     expect(card.getByRole('img', { name: 'Recorded output 2' })).toBeInTheDocument();
     expect(card.getByText('Published platform output · 2/2')).toBeInTheDocument();
     expect(card.getByRole('button', { name: 'Next Fixture shrinking output' })).toBeDisabled();
@@ -284,7 +298,7 @@ describe('Image model outputs use recorded evidence', () => {
     expect(card.getByRole('img', { name: 'Recorded output 1' })).toBeInTheDocument();
     expect(card.getByText('Published platform output · 1/2')).toBeInTheDocument();
     fireEvent.click(card.getByRole('button', { name: 'Next Fixture shrinking output' }));
-    view.rerender(<ImageModels data={dataFor(outputs.slice(0, 1))} loading={false} error={null} onRetry={vi.fn()} />);
+    view.rerender(<ImageModels data={dataFor(outputs.slice(0, 1))} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     expect(card.getByText('Published platform output · 1/1')).toBeInTheDocument();
     expect(card.queryByRole('button', { name: /(?:Next|Previous) Fixture shrinking output/ })).not.toBeInTheDocument();
   });
@@ -295,7 +309,7 @@ describe('Image model outputs use recorded evidence', () => {
       ownMetrics: [{ ...base, medianCostUsd: 0.015, medianLatencyMs: 8500, latencySamples: 7 }], ownMetricState: 'available',
       metrics: [{ ...base, medianCostUsd: 0.025, medianLatencyMs: null, latencySamples: 0 }], metricState: 'available'
     })], { scope: 'platform_and_yours' });
-    render(<ImageModels data={data} loading={false} error={null} onRetry={vi.fn()} />);
+    render(<ImageModels data={data} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     const card = within(screen.getByRole('article', { name: 'Fixture personal' }));
     expect(card.getByText('Your provider cost')).toBeInTheDocument();
     expect(card.getByText('$0.015')).toBeInTheDocument();
@@ -333,7 +347,7 @@ describe('Image model outputs use recorded evidence', () => {
   });
 
   it('caps the gallery at five, limits comparisons to three and opens a genuine side-by-side dialog', () => {
-    render(<ImageModels data={showcase(Array.from({ length: 6 }, (_, i) => imageRow(String(i))))} loading={false} error={null} onRetry={vi.fn()} />);
+    render(<ImageModels data={showcase(Array.from({ length: 6 }, (_, i) => imageRow(String(i))))} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     expect(screen.getAllByRole('article')).toHaveLength(5);
     const boxes = screen.getAllByRole('checkbox');
     boxes.slice(0, 3).forEach((box) => fireEvent.click(box));
@@ -347,7 +361,7 @@ describe('Image model outputs use recorded evidence', () => {
 
   it('uses the recorded image and exposes its real model identity and resolution when inspected', () => {
     const sample = example('fixture-model');
-    render(<ImageModels data={showcase([imageRow('fixture-model', { examples: [sample], publishedExampleCount: 1, sampleState: 'available' })])} loading={false} error={null} onRetry={vi.fn()} />);
+    render(<ImageModels data={showcase([imageRow('fixture-model', { examples: [sample], publishedExampleCount: 1, sampleState: 'available' })])} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     expect(screen.getByRole('img', { name: sample.alt })).toHaveAttribute('src', sample.thumbnailUrl);
     fireEvent.click(screen.getByRole('button', { name: /Inspect Fixture fixture-model .*output/ }));
     const dialog = within(screen.getByRole('dialog', { name: 'Generated in Comic Studio' }));
@@ -364,7 +378,7 @@ describe('Image model outputs use recorded evidence', () => {
         { kind: 'character', resolution: '2K', calls: 2, successfulCalls: 2, failedCalls: 0, medianCostUsd: 0.001, costSamples: 2, costFrom: '2026-11-01', costTo: '2026-11-13', medianLatencyMs: null, latencySamples: 0 }
       ], metricState: 'available'
     })]);
-    render(<ImageModels data={data} loading={false} error={null} onRetry={vi.fn()} />);
+    render(<ImageModels data={data} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     const card = within(screen.getByRole('article', { name: 'Fixture priced' }));
     expect(card.getByText('$0.05')).toBeInTheDocument();
     expect(card.getByText('$0.025')).toBeInTheDocument();
@@ -379,7 +393,7 @@ describe('Image model outputs use recorded evidence', () => {
 
   it('does not mislabel the signed-in owner’s private output as a published platform example', () => {
     const sample = example('owned-fixture', { source: 'your_comic', projectId: 'private-test-project', alt: 'Test fixture: your private comic' });
-    render(<ImageModels data={showcase([imageRow('owned-fixture', { examples: [sample], ownExampleCount: 1, sampleState: 'available' })], { scope: 'platform_and_yours' })} loading={false} error={null} onRetry={vi.fn()} />);
+    render(<ImageModels data={showcase([imageRow('owned-fixture', { examples: [sample], ownExampleCount: 1, sampleState: 'available' })], { scope: 'platform_and_yours' })} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     const card = within(screen.getByRole('article', { name: 'Fixture owned-fixture' }));
     expect(card.getByText(/your comic|your output/i)).toBeInTheDocument();
     expect(card.queryByText(/platform output/i)).not.toBeInTheDocument();
@@ -390,7 +404,7 @@ describe('Image model outputs use recorded evidence', () => {
     render(<ImageModels data={showcase([
       imageRow('empty', { listPrices: [] }),
       imageRow('unavailable', { sampleState: 'source_unavailable', metricState: 'source_unavailable' })
-    ])} loading={false} error={null} onRetry={vi.fn()} />);
+    ])} loading={false} error={null} costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     const empty = within(screen.getByRole('article', { name: 'Fixture empty' }));
     expect(empty.getByText('No attributed output yet')).toBeInTheDocument();
     expect(empty.getAllByText('Not reported').length).toBeGreaterThanOrEqual(2);
@@ -403,7 +417,7 @@ describe('Image model outputs use recorded evidence', () => {
 
   it('shows a retryable service error without fabricating examples or prices', () => {
     const retry = vi.fn();
-    render(<ImageModels data={null} loading={false} error="The model service is unavailable." onRetry={retry} />);
+    render(<ImageModels data={null} loading={false} error="The model service is unavailable." costs={DOLLAR_CONTEXT} onRetry={retry} />);
     expect(screen.getByText('Image comparison couldn’t load')).toBeInTheDocument();
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -411,8 +425,107 @@ describe('Image model outputs use recorded evidence', () => {
   });
 
   it('keeps a last-loaded gallery visible with a refresh failure notice', () => {
-    render(<ImageModels data={showcase([imageRow('cached')])} loading={false} error="Refresh failed." onRetry={vi.fn()} />);
+    render(<ImageModels data={showcase([imageRow('cached')])} loading={false} error="Refresh failed." costs={DOLLAR_CONTEXT} onRetry={vi.fn()} />);
     expect(screen.getByRole('article', { name: 'Fixture cached' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Refresh failed. Showing the last loaded comparison.');
+  });
+});
+
+// ux-app-models-dollars-governed: a governed member (on DreamStream's included usage) opened Models and read
+// "$0.03 / image", "Your provider cost $0.041" and "$x per 1M tokens". Nothing there read the usage status.
+describe('Models workspace for people on the included usage', () => {
+  const GOVERNED: AllowanceStatus = {
+    enabled: true, governed: true, pctUsed: 20, pctLeft: 80, exhausted: false, crossed: [], resetsAt: null,
+    friendlyUnits: { standardPages: 90, draftPages: 200, pctPerStandardPage: 1.2, label: 'about 90 standard comic pages left' },
+    usePlatformAllowance: true, byokFallbackMode: 'ask', byokAvailable: false
+  };
+  const page = { kind: 'page', resolution: '1K', calls: 9, successfulCalls: 9, failedCalls: 0, costSamples: 9, costFrom: '2026-11-01', costTo: '2026-11-13' };
+  const rows = [
+    imageRow('nano-banana-2.1', { name: 'Fixture Standard', listPrices: [{ resolution: '1K', usd: 0.02, basis: 'per_image' }] }),
+    imageRow('pricier', {
+      listPrices: [{ resolution: '1K', usd: 0.08, basis: 'per_image' }],
+      ownMetrics: [{ ...page, medianCostUsd: 0.041, medianLatencyMs: 8500, latencySamples: 7 }], ownMetricState: 'available',
+      metrics: [{ ...page, medianCostUsd: 0.025, medianLatencyMs: null, latencySamples: 0 }], metricState: 'available'
+    })
+  ];
+  const texts = [model('openai/a', { name: 'Text A' }), model('anthropic/b', { name: 'Text B', pricing: { promptPerToken: 0.000004, completionPerToken: 0.000008, imagePerImage: 0, requestFlat: 0 } }), model('google/c', { name: 'Text C', pricing: { promptPerToken: 0.00001, completionPerToken: 0.00004, imagePerImage: 0, requestFlat: 0 } })];
+  const noMoney = () => expect(document.body.textContent ?? '').not.toMatch(/\$|¢|\bUSD\b/);
+
+  const open = async () => {
+    modelServices.showcase.mockResolvedValue(showcase(rows, { scope: 'platform_and_yours' }));
+    modelServices.catalog.mockResolvedValue(workspacePreview(texts).catalog);
+    render(<ModelLibrary onBack={vi.fn()} />);
+    return within(await screen.findByRole('article', { name: 'Fixture pricier' }));
+  };
+
+  it('image cards read relative to the Standard model and a share of usage; no provider cost, no $', async () => {
+    session.user = { id: 'governed-member' };
+    usage.status = GOVERNED;
+    const card = await open();
+    expect(card.getByText('about 4× Fixture Standard')).toBeInTheDocument();
+    expect(card.getByText(/^(?:≈[\d.]+%|<0\.1%) of your usage per image$/)).toBeInTheDocument();
+    expect(within(screen.getByRole('article', { name: 'Fixture Standard' })).getByText('Baseline for comparison')).toBeInTheDocument();
+    expect(card.queryByText('Your provider cost')).not.toBeInTheDocument();
+    expect(card.queryByText(/Median of \d+ priced/)).not.toBeInTheDocument();
+    // Only the observed provider cost differs between Your and Platform results here, so the choice is not offered.
+    expect(screen.queryByRole('combobox', { name: 'Observed image results' })).not.toBeInTheDocument();
+    expect(card.getByText('8.5 s')).toBeInTheDocument();
+    noMoney();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Compare outputs' }));
+    expect(within(screen.getByRole('dialog', { name: 'Compare image outputs' })).getByText('about 4× Fixture Standard')).toBeInTheDocument();
+    noMoney();
+  });
+
+  it('language models, their detail and the comparison read relative to the middle model; no $', async () => {
+    session.user = { id: 'governed-member' };
+    usage.status = GOVERNED;
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Language models' }));
+    const table = within(await screen.findByRole('table'));
+    expect(screen.getByText(/per 1M tokens, compared with Text B/)).toBeInTheDocument();
+    expect(table.getAllByText('Baseline')).toHaveLength(2);
+    expect(table.getByText('about 5×')).toBeInTheDocument();
+    noMoney();
+    fireEvent.click(table.getByRole('button', { name: 'Details for Text C' }));
+    const detail = within(screen.getByRole('dialog', { name: 'Text C' }));
+    expect(detail.getByText('about 2.5× Text B')).toBeInTheDocument();
+    noMoney();
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Text C' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    for (const name of ['Text A', 'Text B', 'Text C']) fireEvent.click(table.getByLabelText(new RegExp(`Compare ${name} via`)));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare 3 models' }));
+    const compare = within(screen.getByRole('dialog', { name: 'Compare language models' }));
+    expect(compare.getByText('Output price · compared with Text B')).toBeInTheDocument();
+    noMoney();
+  });
+
+  it('a guest never asks for a usage status and reads relative words only (no share, no $)', async () => {
+    session.user = null;
+    usage.status = ADMIN_STATUS; // what a status read would say; a guest must not make one
+    const card = await open();
+    expect(usage.reads.length).toBeGreaterThan(0);
+    expect(usage.reads.every((read) => read.enabled === false)).toBe(true);
+    expect(card.getByText('about 4× Fixture Standard')).toBeInTheDocument();
+    expect(screen.queryByText(/of your usage/)).not.toBeInTheDocument();
+    noMoney();
+  });
+
+  it('a status that has not loaded yet is treated as governed', async () => {
+    session.user = { id: 'loading-member' };
+    usage.status = null;
+    const card = await open();
+    expect(card.getByText('about 4× Fixture Standard')).toBeInTheDocument();
+    noMoney();
+  });
+
+  it('an admin (no usage limit) keeps the dollar view', async () => {
+    session.user = { id: 'admin' };
+    usage.status = ADMIN_STATUS;
+    const card = await open();
+    expect(card.getByText('$0.08')).toBeInTheDocument();
+    expect(card.getByText('Your provider cost')).toBeInTheDocument();
+    expect(card.getByText('$0.041')).toBeInTheDocument();
   });
 });
