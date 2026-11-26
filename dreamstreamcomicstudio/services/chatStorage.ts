@@ -80,6 +80,11 @@ export interface ChatTurnVariant {
   error?: boolean;
   /** Connected-account content entered this answer (the server's `connectorData` on the reply). */
   connectorData?: boolean;
+  /**
+   * The follow-up chips bought for THIS answer, once, right after it finished
+   * (components/chat/followUps.ts). Never fetched again: not on open, switch or reload.
+   */
+  followUps?: string[];
 }
 
 /**
@@ -174,6 +179,8 @@ export interface ChatTurn {
   connectorData?: boolean;
   /** Set on a calm notice turn instead of an answer (never together with `error`). */
   notice?: ChatTurnNotice;
+  /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
+  followUps?: string[];
   /**
    * Outcomes of this turn's acting artifacts, keyed by `artifactStateKey(version, index)`, so a
    * regenerated answer's cards start fresh while flipping back shows the old version's outcome.

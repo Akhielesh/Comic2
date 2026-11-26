@@ -134,8 +134,9 @@ import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } f
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
 import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart, UniversalAssistantContext } from '../../apiTypes';
 import type { Project } from '../../types';
-import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError } from '../../services/chatApi';
+import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError, fetchFollowUps } from '../../services/chatApi';
 import { interruptedNoticeOf } from '../../services/chatErrors';
+import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
@@ -297,6 +298,7 @@ export const applyVariant = (turn: ChatTurn, v: ChatTurnVariant): ChatTurn => ({
   durationMs: v.durationMs,
   error: v.error,
   connectorData: v.connectorData,
+  followUps: v.followUps,
   notice: undefined
 });
 
@@ -1226,6 +1228,29 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       });
   };
 
+  // Follow-up chips are bought ONCE per fresh answer (code-chat-followups-rebought): right after it is
+  // finalized, for that answer version, and stored on it with the chat. FollowUpChips only renders
+  // them, so opening, switching back to or reloading a chat never pays for them again. Best-effort:
+  // a failure (or used-up usage: the server answers with none) leaves the answer without chips.
+  const loadFollowUps = async (sessionId: string, turnId: string, source?: string) => {
+    try {
+      const s = latestSession(sessionId);
+      const idx = s ? s.turns.findIndex((t) => t.id === turnId) : -1;
+      const turn = s && idx >= 0 ? s.turns[idx] : undefined;
+      if (!s || !isAnswerTurn(turn)) return;
+      const version = shownVariantIndex(turn);
+      const res = await fetchFollowUps(followUpMessages({ turns: s.turns.slice(0, idx + 1) }), source);
+      const chips = cleanFollowUps(res?.suggestions);
+      updateSession(sessionId, (cur) => ({
+        ...cur,
+        turns: cur.turns.map((t) => (t.id === turnId ? withFollowUps(t, version, chips) : t)),
+        updatedAt: Date.now()
+      }));
+    } catch {
+      /* best-effort: no chips */
+    }
+  };
+
   // Core streaming generation, shared by first-send, regenerate and edit-resend.
   // `regenerateTurnId` reuses (and archives the prior answer of) an existing
   // assistant turn; otherwise a fresh assistant turn is appended.
@@ -1280,7 +1305,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         ...s,
         turns: s.turns.map((t) =>
           t.id === aiTurnId
-            ? { ...t, content: '', reasoning: undefined, error: false, notice: undefined, startedAt: turnStartedAt, durationMs: undefined }
+            ? // The previous version's chips stay on that version (a stopped regenerate shows none).
+              { ...t, content: '', reasoning: undefined, error: false, notice: undefined, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined }
             : t
         )
       }));
@@ -1476,6 +1502,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       if (mapArtifact && sessionId === activeIdRef.current) setPanel(mapArtifact);
       // Learn durable facts about the user from this exchange (background, throttled).
       updateMemoryInBackground(baseTurns, res.text || '', session.ownerUserId, res.connectorData === true, reqSource);
+      // The chips for this answer, bought once (on the source the turn ran on, as the memory merge).
+      if ((res.text || '').trim()) void loadFollowUps(sessionId, aiTurnId, reqSource);
     } catch (err) {
       if (controller.signal.aborted) {
         // Stopped mid-run: settle the live agent trace so its card doesn't spin forever, and keep the
@@ -1670,7 +1698,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         artifacts: target.artifacts,
         createdAt: target.createdAt,
         error: target.error,
-        connectorData: target.connectorData
+        connectorData: target.connectorData,
+        ...(target.followUps ? { followUps: target.followUps } : {})
       };
       updateSession(activeSession.id, (s) => ({
         ...s,
