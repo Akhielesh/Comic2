@@ -19,7 +19,7 @@ vi.mock('../services/googleSignIn', () => ({ googleSignInAvailable: vi.fn(async 
 vi.mock('./Turnstile', () => ({ Turnstile: () => null, resetTurnstile: vi.fn() }));
 vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => false, buildApiUrl: (p: string) => p }));
 
-import { AuthPage } from './AuthPage';
+import { AuthPage, inviteCodeClass } from './AuthPage';
 import { googleSignInAvailable, startGoogleSignIn } from '../services/googleSignIn';
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -33,7 +33,8 @@ describe('AuthPage on Atlas', () => {
     const { container } = render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
     const main = screen.getByRole('main');
     expect(within(main).getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Email or username/)).toHaveAttribute('placeholder', 'user@example.com or username');
+    // Short enough to show whole in the 320 px field (it read "user@example.com or userna").
+    expect(screen.getByLabelText(/Email or username/)).toHaveAttribute('placeholder', 'Email or username');
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute('type', 'password');
     expect(container.innerHTML).not.toMatch(LEGACY);
     // The two choices are one radio group (the DS Segmented), not two loose buttons.
@@ -86,6 +87,14 @@ describe('AuthPage on Atlas', () => {
     const { container } = render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={onOpenPrivacy} onOpenTerms={onOpenTerms} pendingInviteCode="DS-ABCD-EFGH" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Create your account' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/check your invite code DS-ABCD-EFGH/);
+    // The code is one unbreakable monospace word: never "DS-" on one line and "ABCD-EFGH" on the next.
+    const code = container.querySelector('[data-slot="invite-code"]')!;
+    expect(code).toHaveTextContent('DS-ABCD-EFGH');
+    for (const c of ['whitespace-nowrap', 'font-mono']) expect(code.classList.contains(c)).toBe(true);
+    expect(code.className).not.toContain('overflow-wrap:anywhere');
+    // An odd, much longer code may wrap rather than push the card past a phone's width.
+    expect(inviteCodeClass('A'.repeat(40))).toContain('[overflow-wrap:anywhere]');
+    expect(inviteCodeClass('A'.repeat(40))).not.toContain('whitespace-nowrap');
     const terms = screen.getByRole('link', { name: 'Terms and Conditions' });
     expect(terms).toHaveAttribute('href', '/?view=terms');
     fireEvent.click(terms);

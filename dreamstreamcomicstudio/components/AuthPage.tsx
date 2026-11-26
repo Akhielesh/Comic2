@@ -48,6 +48,14 @@ interface AuthPageProps {
     pendingInviteCode?: string | null;
 }
 
+/**
+ * The invite code in the notice: monospace, and never split at its hyphens (DS-QA00-SCNE read as "DS-" / "QA00-SCNE" on a
+ * 320 px phone). Real codes are DS-XXXX-XXXX; an odd longer one (the link accepts up to 40 characters) may still wrap, so
+ * it can never push the card wider than the screen.
+ */
+export const inviteCodeClass = (code: string): string =>
+    code.length <= 16 ? 'whitespace-nowrap font-mono font-medium' : 'font-mono font-medium [overflow-wrap:anywhere]';
+
 export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivacy, onOpenTerms, initialMode = 'signin', onModeChange, pendingInviteCode = null, returnToWorkspace, returnToOriginal, checkGoogleAvailability = googleSignInAvailable }) => {
     const [takenUsername, setTakenUsername] = useState('');
     const [googleConflict, setGoogleConflict] = useState(false);
@@ -404,7 +412,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                             <Ticket aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--ds-muted)]" />
                             <span className="min-w-0">
                                 Create an account or sign in to check your invite code{' '}
-                                <span className="font-mono font-medium [overflow-wrap:anywhere]">{pendingInviteCode}</span>.
+                                <span data-slot="invite-code" className={inviteCodeClass(pendingInviteCode)}>{pendingInviteCode}</span>.
                             </span>
                         </div>
                     )}
@@ -493,7 +501,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                                 autoComplete={mode === 'signin' ? 'username' : 'email'}
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                placeholder={mode === 'signin' ? "user@example.com or username" : "user@example.com"}
+                                placeholder={mode === 'signin' ? 'Email or username' : 'user@example.com'}
                             />
                         </Field>
 
