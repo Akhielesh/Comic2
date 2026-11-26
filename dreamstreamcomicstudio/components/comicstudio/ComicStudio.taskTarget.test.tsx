@@ -3,7 +3,7 @@
 // fake studio's act and send are never called.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices } from './conversation/testing/fixtures';
 import { createEmptyDoc } from '../../shared/comic/doc';
@@ -16,8 +16,12 @@ vi.mock('./board/BoardPane', () => ({
   BoardPane: ({ studio }: { studio: ComicStudioController }) => <div data-testid="board">Board · {studio.tab}</div>
 }));
 vi.mock('./features', async (importOriginal) => ({ ...(await importOriginal<typeof import('./features')>()), registeredCard: () => undefined }));
+// The real studio (useStudio) for the opening-from-AI-activity cases: its load answered here.
+const api = vi.hoisted(() => ({ loadStudioProject: vi.fn(), streamStudio: vi.fn(), signStudioUrls: vi.fn(), cancelStudio: vi.fn() }));
+vi.mock('./studioApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./studioApi')>()), ...api }));
 
-import { ComicStudioShell } from './ComicStudio';
+import { ComicStudio, ComicStudioShell } from './ComicStudio';
+import { makeSampleDoc } from './conversation/testing/fixtures';
 import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import { requestTaskTarget } from './home/workspaceTaskTarget';
@@ -75,5 +79,38 @@ describe('a next step from My comics, arriving in the studio', () => {
     requestTaskTarget('someone-else', 'c1', 'story');
     mount(studio);
     expect(studio.setTab).not.toHaveBeenCalledWith('story');
+  });
+});
+
+describe('opening a comic from AI activity lands on the task’s tab (the real studio, not a fake)', () => {
+  beforeEach(() => {
+    api.loadStudioProject.mockReset().mockImplementation(async () => ({ doc: makeSampleDoc(), urls: {} }));
+    api.signStudioUrls.mockReset().mockResolvedValue({});
+    window.history.replaceState({}, '', '/');
+  });
+  afterEach(() => window.history.replaceState({}, '', '/'));
+
+  const board = async () => {
+    await waitFor(() => expect(screen.getByTestId('board').textContent).toMatch(/Board · /));
+    await new Promise((r) => setTimeout(r, 30)); // the load's effects have all run
+    return screen.getByTestId('board').textContent;
+  };
+
+  it('"Reference art ready" from My comics opens on Cast, not the default Pages (the sweep saw Pages)', async () => {
+    requestTaskTarget('author-1', 'proj_1', 'cast');
+    render(<ComicStudio projectId="proj_1" onBack={vi.fn()} />);
+    expect(await board()).toBe('Board · cast');
+  });
+
+  it('the cold link (?view=studio&id=…&task=languages, a new tab) opens on Languages', async () => {
+    window.history.replaceState({}, '', '/?view=studio&id=proj_1&task=languages');
+    render(<ComicStudio projectId="proj_1" onBack={vi.fn()} />);
+    expect(await board()).toBe('Board · languages');
+    expect(window.location.search).not.toContain('task=');
+  });
+
+  it('with no task, a comic with pages still opens on Pages', async () => {
+    render(<ComicStudio projectId="proj_1" onBack={vi.fn()} />);
+    expect(await board()).toBe('Board · pages');
   });
 });

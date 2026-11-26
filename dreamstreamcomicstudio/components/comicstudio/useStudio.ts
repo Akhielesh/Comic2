@@ -673,10 +673,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (liveBase) liveSyncMirror(liveKeyRef.current, liveBase);
   }, [liveBase]);
 
-  // Pick a sensible board tab once the doc first arrives.
+  // Pick a sensible board tab once the doc first arrives, unless a tab was already chosen for this comic: an AI activity
+  // task (ComicStudio openTask, a child whose effect runs first in the same commit) or a tap while it loaded.
   const loadedDocId = state.base?.id;
   useEffect(() => {
-    if (!loadedDocId) return;
+    if (!loadedDocId || manualTabAtRef.current > 0) return;
     setTabState(initialTabFor(stateRef.current));
   }, [loadedDocId]);
 
