@@ -34,6 +34,22 @@ analysis input.
    images); add prompt caching where the provider supports it.
 5. **Avoid redundant re-analysis** — only re-run a stage when its inputs changed.
 
+## Reading a handmade book (SpendKind `read`)
+
+Reading a photographed book is one small text step (docs/features/handmade-books.md § Read), quoted by the same
+function on the button and the server (`quoteHandmadeRead` → `estimateHandmadeRead`):
+
+- **Image tokens are estimated per model** (`imageTokensFor`: Gemini 258 per 768 px tile with the 1120 floor, Claude
+  w·h/750 after its resize, GPT 85 + 170 per 512 px tile), and `billedLlm` holds with that hint instead of the flat
+  1100 per image. A 2048 px page flat on the reading model is 1,548 tokens.
+- **Prices** are the dearest model of the vision role's chain ($0.825 in / $4.125 out per 1M tokens), locked to the
+  server's text price table by a test. Per page about $0.013 provider (2,800 output tokens on a dense page), the cover
+  about $0.007, the second look at unclear lines about $0.005, the order call about $0.003.
+- **A book is read once**: each page's reading is keyed to its original, its cleanup recipe and the model, so a
+  resume, Stop and pick up, or a second device never pays twice, and a page read again costs only that page.
+- **The owner's example** (cover plus 7 dense pages): about $0.11 provider, about $0.14 charged (×1.3), worded
+  *Read my book · ≈1% of your usage* for the allowance.
+
 ## Status
 
 - ✅ Telemetry capture (per stage/model/provider, real OpenRouter cost).

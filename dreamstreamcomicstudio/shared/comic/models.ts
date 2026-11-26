@@ -647,8 +647,8 @@ export const imageTokensFor = (model: string, w: number, h: number): number => {
 };
 
 /**
- * Provider prices (USD per 1M tokens) of the reading model: the dearest of the vision chain (gemini-3.8-flash, then
- * gemini-3.7-flash), so a quote is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
+ * Provider prices (USD per 1M tokens) of the reading model: the dearest model of the vision role's chain, so a quote
+ * is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
  */
 export const HANDMADE_READ_PRICES_PER_M = { input: 0.825, output: 4.125 } as const;
 /** The words around each call (instructions, schema). */

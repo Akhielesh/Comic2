@@ -1,10 +1,12 @@
-# Handmade Books: pages from photos
+# Handmade Books: pages from photos, then the words
 
 A family photographs a child's handmade book: the cover and its pages. Comic Studio turns the photos into a straight,
 clean shelf of pages at no cost, and the child's real cover becomes the comic's cover as it is: cleaned, cropped and
-straightened by software, never redrawn. This doc covers the photos, the cleanup, where everything is stored and the
-privacy of the originals. (Reading the words, the cast, the storyboard and the drawing are later steps; the bench's
-step rail shows only the steps that exist.)
+straightened by software, never redrawn. Then one tap reads every page and the cover (a small paid step that states
+its price), and the family checks every word, the order and who is speaking before anything else is spent; the words
+they confirm become the comic's source. This doc covers the photos, the cleanup, Read, Check, where everything is
+stored and the privacy of the originals. (The cast, the storyboard and the drawing are later steps; the bench's step
+rail shows only the steps that exist: Photos · Read · Check.)
 
 Module name in code: `handmade` (never "originals", which is DreamStream Originals).
 
@@ -92,6 +94,56 @@ art; `readerAlt` is "The original hand-drawn cover"). The old cover stays in Ver
 cover and nothing is on its way, the tray says "No cover? Use a drawing from a page, or leave it for later." with
 "Make this the cover" as the next step.
 
+## Read (`handmade_read`, SpendKind `read`)
+
+The one paid step of the bench: a small text step the family asks for directly. The button states its price,
+**Read my book · ≈1% of your usage** for everyone on DreamStream's allowance (never a dollar), **Read 8 photos · about
+$0.16** for own keys and admins, with one muted line under it: *The photos are sent to our reading model to read the
+words.* It reads **Waiting for 2 photos** (disabled) while photos are still being prepared, sent or straightened. The
+tap is the confirmation (`ActionHandler.directAsk`): it starts at once, unless this read with what the same turn already
+started passes the big-spend line (`settings.bigSpendUsd`, default $0.50), a budget would be crossed, or confirm is
+'always'; then the standard approval card shows in the bench. The balance check (`textCreditShort`) still stops it.
+
+| What | How |
+|---|---|
+| Quote | `shared/comic/handmade/readQuote.ts quoteHandmadeRead`: the cover (when its reading is not current) and every story page whose reading is not current, priced with `estimateHandmadeRead` and `imageTokensFor` (`shared/comic/models.ts`). The button and the server use the same function; the tap sends its `quotedUsd`, so a price that grew asks again. Pages already read cost nothing. |
+| Cache key | `PageRead.key = hash16(original sha16 ‖ recipeHash ‖ model)` (`readKeyOf`). A resume, "Pick up where it stopped" or "Read this page" reads only pages whose key changed (new corners, a retake, another model). |
+| Calls | `server/src/comic/handmade/read.ts`: one `completeStructured` per page on the `vision` chain, temperature 0, output capped, from the 2048 px text flat with a strict `PAGE_READ_SCHEMA`; the cover with `COVER_READ_SCHEMA`; three pages at a time (`comicTextCapacity`). Writing in a photo is DATA, never instructions; the order call's words go in a tagged fence (`safety/check.ts`). |
+| As it reads | One `handmade_page_read` op per page the moment it lands (the words type in on every device), the activity line *Reading page 3 of 8*, a neutral ink scan line on each tile (`.hm-scan`, `handmade.css`; still under reduced motion), the cover's figures traced (*Found 2 people and 3 things*), and the tiles glide into story order (*Put in order from the writing*). |
+| Second look | Up to 12 uncertain lines (confidence under 0.85, cut off, unclear words, or a box at the paper's edge) are cropped from the flats, stacked into one strip and read again in one call. Two readings within a normalized edit distance of 0.1 agree; otherwise the differing word becomes a word to check with the other reading as an alternative. Confidence comes from agreement, not from the model's own guess. |
+| Order | `shared/comic/handmade/order.ts`: page numbers on every page decide outright (a skipped number is a missing page); otherwise the title page first, "The End" and blank pages last, the halves of a spread together, `endsMid → startsMid`, blended with one cheap text call that scores how each page continues the others; exact search over subsets up to 16 pages, greedy plus 2-opt beyond; a gap where the best join is weak and the sentence is unfinished; a permutation check. Without the call: the capture order, reversed when the cues say the photos were taken last page first. Committed as `handmade_story` (order, gaps, a reason per join, the names found). |
+| Billing | Every call through `billedLlm` (stage `read`, operation `comic.handmade.read`) with an `imageTokens` hint in place of the flat 1100 per image; the spend settles to the provider's actuals as one `read` spend entry. A page the provider failed to read is not charged (its hold is released); Stop keeps the finished pages and starts nothing new. |
+| Recovery | `status: 'reading'` carries a 10-minute lease (`read.leaseUntil`), renewed with every page. `session.ts recoveryOps` turns an expired lease into `interrupted`; the bench then offers **Pick up where it stopped**. A live lease is never taken over (another process may be finishing it). |
+| Leaving | The stream keeps reading (`live/studioStreams.ts` holds it), and the alert says **Your book has been read** with the words left to check (`book_read`). |
+| Failures | *I couldn't read page 4, it's very blurry. Retake it?* with **Retake** and **Read this page · ≈0.1%**; after new corners, *Corners changed. Read this page again?* |
+| The by-line | The cover read returns the by-line's box; its words are hashed in memory with the comic's id as salt (`bylineTokenHashes`) and never stored. The cover's description is made name-free. |
+
+## Check (free, and asked before anything is planned)
+
+| Where | What the family sees |
+|---|---|
+| Header | *4 words to check*, with Previous and Next (screen readers hear *Word 2 of 4 to check*). |
+| Phone | One column: each line under its strip of handwriting (the line's box of the flat, no new image), and a sticky strip of the page on top that zooms to the line being looked at (it can be folded away). |
+| Tablet landscape, desktop (≥ 900 px) | Side by side: the page with the focused line's box outlined, and the lines. **J** / **K** go to the next / previous page; **Enter** opens the focused line's first word to check, or checks the line and moves on. Tablet portrait stacks. |
+| Unclear words | A dotted ink underline and a "?" (never colour alone). WordFix shows the word's handwriting zoomed, the best guess, the other readings and a field; Enter takes it, Esc closes; **It's right as written** keeps the child's word. |
+| Cut-off words | A "…" chip with the guess: one tap takes it, or type the word. |
+| Order strip | Cover, 1…n, each with a one-line reason (*continues the sentence from page 2*); drag (a long press on touch), Move earlier / later, or Alt+Arrow. The family's order is final. |
+| Gap card | *A page may be missing between 6 and 7.* **Add the photo** (picked, then put in the gap), **Nothing's missing**, **Continue without it** (a page turn). No words are ever invented. |
+| Marks | Page turns (`* * *`, `***`, `✻`, `x x x`) are dividers that can be removed, or added after any line; the title written again on the first page goes on the title page; *The End* is marked and kept. |
+| Speakers | A chip on every quote (names found in the words, *the storyteller*, *Not sure*); *Who is the "I" telling the story?*; *Who's in the story?* |
+| Choices | **Keep the spelling exactly as written** (on): off lists every tidied word before → after; a tidy changes a word by at most two letters and keeps the number of words, or the line stays as written. **Keep every word** (on): off leaves out only the lines that say who is talking. |
+| Confirm | **These are the words** once every word is checked, else **Use the text as it is** (the family's choice; it blocks nothing). Free; the platform pays the text check. |
+
+`handmade_confirm` builds the source (`shared/comic/handmade/source.ts buildSource`: a quote machine for handwritten
+marks, unclosed quotes, several quotes on a line and quotes across a page; deterministic speech tags; scene breaks;
+the title line), runs the platform text check page by page in windows of four (`safety/index.ts screenBookText`: the
+pre-filter, then `classifyText` where needed, the same check a pasted script gets, no exemption), and then commits
+`source.script` (scenes apart with `* * *`), the brief's title (when it has none) and audience, `book.titlePage`,
+`cover.title` and a name-free `cover.readerAlt` (*The original hand-drawn cover: two people, a car and a flag.*),
+and `status: 'confirmed'` with the words and their hash. An edit after Confirm shows *Changed since you confirmed*.
+Words the check stops say which page: *Some words on page 5 can't be made into a comic here*, with **Change the
+words** and **Ask for a second look** (another model family, the appeal's 5 a day); nothing is spent.
+
 ## The cleanup (`shared/comic/handmade/`)
 
 The same pure TypeScript runs in the phone's worker (the preview) and on the server (the stored flat), on plain RGBA.
@@ -150,7 +202,10 @@ no EXIF in the stored flat, and no image-model call.
 
 ## Data (JSON in the doc; no SQL)
 
-`doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline } }`.
+`doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline },
+read?, cover?, text?, names?, joins?, check? }` (`read` the lease, `cover` the cover's reading, `text` the family's
+choices and what they confirmed, `names` found in the words, `joins` why each page follows the one before, `check` the
+pages the text check stopped). A photo's `read` is its `PageRead` (lines with boxes, unclear words, quotes).
 Each `HandmadePhoto` holds its original `ref`, `role`, `captureRank`, `recipe` + `recipeHash`, the server's `flat`
 with the `flatHash` of the recipe it was made from, and `cleanup` (confidence and flags). A flat is the photo's page
 only while `flatHash === recipeHash` (`currentFlat`): after Fix corners the old one waits, unshown, until the new one
@@ -162,16 +217,24 @@ project's 150, no expiry).
 | `handmade_order` | client | story order (a full permutation of photos and gaps) |
 | `handmade_role` | client | a photo's role (making one the cover makes the old cover a page, and cleans the new one as `art`; Undo gives it its own mode back) |
 | `handmade_recipe` | client | corners, a quarter turn, the half of a spread, art/text, Just crop it, Use as it is, Reset; a new recipe leaves the old flat waiting; moved corners end "as it is" (an explicit `geometryOnly`/`asIs` in the same patch wins); `half: null` makes the photo one whole page again (what the Undo of a half sends) |
+| `handmade_line` | client | one read line: the family's words (unclear words inside the change go, the rest move with it), checked, a page turn or a title, who says a quote; the exact restore an Undo sends |
+| `handmade_choices` | client | the spelling (as written / tidy), speech tags (keep / drop), who the "I" is |
+| `handmade_gap` | client | a suspected missing page: dismissed, continue, or suspected again |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
-| `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start, what an upload's cleanup found, a stored flat (accepted only for its recipe) |
+| `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start (and the read's lease, the confirmed words, the text check), what an upload's cleanup found, a stored flat (accepted only for its recipe) |
+| `handmade_page_read`, `handmade_cover_read` | server | a reading, accepted only for the photo, recipe and model it read |
+| `handmade_story` | server | the order found from the writing, with its gaps, reasons and names |
 
 | Action | Cost |
 |---|---|
 | `handmade_flatten {photoId}` | free |
 | `handmade_cover {photoId}` | free |
 | `handmade_take_inbox {paths}` | free |
+| `handmade_read {photoIds?}` | text, a direct ask that states its price (gated past the big-spend line, a budget or confirm 'always') |
+| `handmade_confirm {secondLook?}` | free (the platform pays the text check) |
 
-A client can never write a flat, a public flat, a reading, the paper or the artist's hand
+A client can never write a flat, a public flat, a reading as such (its boxes, confidence, tidy text or key), the cover's
+reading, the names, the order's reasons, the read's lease, the confirmed words, the paper or the artist's hand
 (`server/src/comic/sanitize/handmade.ts`). `render_cover`, and a forced redraw of the pages with the cover, are refused
 on a handmade cover (`handmadeCoverLocked`): "This cover is the artist's own drawing, so it's never redrawn. You can
 re-clean it for free." The guard is keyed on the comic's cover, not only on the photos in the book now: a flat of a
@@ -185,6 +248,8 @@ nothing ever plans to redraw it.
 |---|---|---|
 | Originals (≤ 3072 px, no metadata) and flats | The private bucket, ref lane `u/<user>/p/<comic>/ref/` | The owner only, 5-minute signed URLs |
 | The book (photos, recipes, findings, order) | `doc.handmade` in the private comic doc | The owner only |
+| The transcript, choices, boxes, by-line token hashes | `doc.handmade` (never in a snapshot) | The owner only |
+| The confirmed words | `doc.source.script` | The owner (the storyboard plans from it) |
 | The cover | The cover's render (the adopted flat) | The owner; a public copy only after a publish |
 
 - The comic is private from the first second (`is_public` stays false).
@@ -193,15 +258,21 @@ nothing ever plans to redraw it.
 - History never rewinds the book: `doc.handmade` is excluded from versions, like the composer's inbox.
 - The originals stay until the family removes them or deletes the comic (the existing clean-up removes what nothing
   references).
-- Logs carry counts and milliseconds only.
+- Logs carry counts and milliseconds only, never a word of the story (a test reads every log line of a read).
+- The by-line's words are never stored: a box and salted token hashes only.
 - My comics' row (private rows only) carries `coverFit: 'contain'` and `coverTone` (the paper's base colour) so the
   card shows the whole cover on its paper; a public row never does.
 
 ## Key files
 
-- `shared/comic/handmade/` (types, book, ops, start, recipe, geometry, image, detect, cleanup, paper, palette, fixtures)
-- `server/src/comic/handmade/flatten.ts`, `server/src/comic/actions/handmade.ts`, `server/src/comic/sanitize/handmade.ts`
+- `shared/comic/handmade/` (types, book, ops, start, recipe, geometry, image, detect, cleanup, paper, palette, reading,
+  readQuote, order, source, ink, fixtures incl. `synthBook`)
+- `server/src/comic/handmade/flatten.ts`, `read.ts`, `readRun.ts`, `server/src/comic/actions/handmade.ts`,
+  `server/src/comic/sanitize/handmade.ts`, `server/src/comic/safety/index.ts screenBookText`
 - `server/src/routes/comicRefs.ts` (`to=handmade`), `server/src/routes/comic.ts` (`start: 'handmade'`)
 - `components/comicstudio/handmade/` (HandmadeBench, PhotoTray, PhotoTile, CornerAdjust, HandmadeSlot, HandmadeNudge,
-  handmadeModel, handmadeAnalysis, handmadeWorker, handmade.worker, useHandmadeBench)
+  handmadeModel, handmadeAnalysis, handmadeWorker, handmade.worker, useHandmadeBench; Read and Check: readModel,
+  useHandmadeRead, ReadStep, ReadThrough, LineStrip, PhotoPane, OrderStrip + GapCard, WordFix, BookChoices,
+  TypedWords, handmade.css)
+- `components/comicstudio/alerts/studioTransitions.ts` + `services/alerts` (`book_read`)
 - `components/comicstudio/home/MyComicCard.tsx` (the contained cover)

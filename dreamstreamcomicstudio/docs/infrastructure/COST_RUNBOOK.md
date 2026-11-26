@@ -152,6 +152,11 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
   `GET /api/usage/providers`.
 - Keep `COINGECKO_API_PLAN` on the free/demo tier unless you truly need commercial crypto
   display ($35/mo Basic).
+- **Handmade Books' Read** (SpendKind `read`, operation `comic.handmade.read`): about $0.11 provider / $0.14 charged
+  for a cover and 7 dense pages; every call is reserved with a per-model image-token hint (`imageTokensFor`) and
+  settles to the provider's actuals; a book is never read twice for the same photos, corners and model (the page key).
+  The transcript's text check on Confirm is platform-paid (about $0.0002 per window of four pages). See
+  `docs/features/handmade-books.md` § Read and `docs/features/cost-optimization.md`.
 
 ---
 
@@ -231,4 +236,5 @@ Then run this once a month (or when a bill looks off):
 | 2026-10-22 | Stream Studio cost metering (ADR 0007 Phase A): rooms count usage in memory + WebSocket attachments and write ≤ 1 `use:YYYY-MM` row + 1 Analytics Engine point per room per hour; Admin → Costs gets a Stream Studio tab (measured DO / R2 / TURN month to date + estimated per-feature, per-path, top consumers, headroom, alerts); daily `stream-cost-watch` GitHub job (needs the read-only `CF_ANALYTICS_API_TOKEN` secret). §1 gains the DO rows, server relay and TURN lines. |
 | 2026-10-22 | Code Studio retired (ADR 0005): the `studio-worker` sandbox Containers (`standard-3`) — the old cost landmine — removed from the repo; Workers Paid stays for the backend container. Cost centre labels the sandbox line "(retired)" and keeps reading `studio_runs` as history. |
 | 2026-10-29 | ADR 0006 WS-8: the Stream Studio tab judges Phase 0 on **7-day medians** per active nursery-day (invocations / rows / GB-s vs 2,600 / 1,800 / 40 — the request budget in the unit Cloudflare's analytics count, ≈ 1,000 billed; new `request_diet` alert), reads Durable Object **storage** (`durableObjectsStorageGroups`, its own headroom row), and shows TURN GB, relay share, Glance bumps and pushes per night. The DO datasets reach back 7 days before the 1st so the medians and the hibernation check work early in a month. New **Security** tab (CSP counts, sign-in alerts, the live Worker's refusal / disconnect signals). The daily watch reads six datasets (storage added). |
+| 2026-11-26 | Handmade Books Read: a new `read` SpendKind (one spend entry per read, settled to actuals); `billedLlm` holds images with a per-model token estimate instead of the flat 1100. No new service or timer. |
 | 2026-11-12 | S2a (CHAT-0): §1 gains the chat sync row. A Chat Studio mount reads a key manifest and fetches only changed bodies (about 10 KB when nothing changed, from 6.3 MB for the heaviest account); one upload per chat in flight, newest only. |
