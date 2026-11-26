@@ -74,8 +74,8 @@ describe('the stored flat', () => {
     const doc = bookDoc();
     const photo = doc.handmade!.photos[0];
     const [a, b] = await Promise.all([
-      flattenPhoto({ assets, userId: USER, projectId: DOC, photo, cover: true }),
-      flattenPhoto({ assets, userId: USER, projectId: DOC, photo, cover: true })
+      flattenPhoto({ assets, userId: USER, projectId: DOC, photo }),
+      flattenPhoto({ assets, userId: USER, projectId: DOC, photo })
     ]);
     expect(b.flat.path).toBe(a.flat.path);
     expect(a.flat.path).toMatch(new RegExp(`^u/${USER}/p/${DOC}/ref/`));

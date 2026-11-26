@@ -81,7 +81,7 @@ export interface FlattenResult {
   flags: CleanupFlag[];
   edgeAgreement: number | null;
   geometryOnly: boolean;
-  /** The cover only: its notebook paper and crayon palette. */
+  /** The page's notebook paper and crayon palette (kept for the cover). */
   paper?: PaperSpec;
   palette?: string[];
 }
@@ -91,7 +91,6 @@ export interface FlattenArgs {
   userId: string;
   projectId: string;
   photo: HandmadePhoto;
-  cover: boolean;
   now?: () => number;
 }
 
@@ -138,11 +137,10 @@ export function flattenPhoto(args: FlattenArgs): Promise<FlattenResult> {
       // The same picture straightened and evened out: the original's content verdict travels with it.
       ...(args.photo.ref.safety ? { safety: args.photo.ref.safety } : {})
     };
-    const out: FlattenResult = { flat, recipeHash, flags: res.flags, edgeAgreement: res.edgeAgreement, geometryOnly: res.geometryOnly };
-    if (args.cover) {
-      if (res.paper) out.paper = res.paper;
-      out.palette = paletteOf(res.image);
-    }
+    // The paper and the crayons are measured on every flat (cheap): the caller keeps the cover's, or the first page's
+    // until there is a cover.
+    const out: FlattenResult = { flat, recipeHash, flags: res.flags, edgeAgreement: res.edgeAgreement, geometryOnly: res.geometryOnly, palette: paletteOf(res.image) };
+    if (res.paper) out.paper = res.paper;
     return out;
   });
   inFlight.set(key, run);

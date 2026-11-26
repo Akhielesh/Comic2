@@ -95,7 +95,7 @@ export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenActi
   }
   const end = activity(ctx, `Straightening page ${pageNumberOf(ctx, photo.id)}…`);
   try {
-    const result = await flattenPhoto({ assets: ctx.assets, userId: ctx.userId, projectId: ctx.projectId, photo, cover: isCover });
+    const result = await flattenPhoto({ assets: ctx.assets, userId: ctx.userId, projectId: ctx.projectId, photo });
     const now = photoById(ctx.session.doc.handmade, photo.id);
     if (!now || now.recipeHash !== result.recipeHash) {
       // The family moved a corner (or removed the photo) meanwhile: this flat is nobody's.
@@ -105,6 +105,8 @@ export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenActi
     }
     const flags = [...new Set([...now.cleanup.flags.filter((f) => f !== 'finger_on_art'), ...result.flags])];
     const coverNow = ctx.session.doc.handmade?.coverPhotoId === photo.id;
+    // The book's paper and crayons come from the cover (or from the first page straightened until there is one).
+    const keepLook = coverNow || !ctx.session.doc.handmade?.paper;
     ctx.session.commit(
       [
         {
@@ -113,8 +115,8 @@ export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenActi
           recipeHash: result.recipeHash,
           flat: result.flat,
           cleanup: { confidence: now.cleanup.confidence, flags },
-          ...(coverNow && result.paper ? { paper: result.paper } : {}),
-          ...(coverNow && result.palette ? { palette: result.palette } : {})
+          ...(keepLook && result.paper ? { paper: result.paper } : {}),
+          ...(keepLook && result.palette ? { palette: result.palette } : {})
         }
       ],
       { origin: 'job', label: 'Straighten page' }

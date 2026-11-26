@@ -9,7 +9,7 @@
 // Nothing here spends: every photo is cleaned by software, here for the preview and on the server for good.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Camera, Crop, RotateCw, Star, Trash2 } from 'lucide-react';
+import { Camera, Crop, RotateCw, Star, Trash2 } from 'lucide-react';
 import { shownAssetOf } from '../../../shared/comic/handmade/book';
 import { defaultRecipe } from '../../../shared/comic/handmade/recipe';
 import type { Quad } from '../../../shared/comic/handmade/types';
@@ -248,12 +248,9 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     />
   );
 
+  // The sheet's own header names the bench; the rail says where in the book's steps it is.
   const header = (
     <div className="flex min-w-0 flex-col gap-3 px-4 pt-1 sm:px-5">
-      <div className="flex min-w-0 items-center gap-2">
-        <BookOpen className="size-5 shrink-0 text-[var(--ds-ink)]" aria-hidden />
-        <p className="m-0 min-w-0 truncate text-[15px] font-semibold text-[var(--ds-ink)]">Your handmade book</p>
-      </div>
       <StepRail />
     </div>
   );
