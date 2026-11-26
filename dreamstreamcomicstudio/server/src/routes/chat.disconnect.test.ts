@@ -54,7 +54,7 @@ vi.mock('../services/modelCatalog.js', async (importOriginal) => {
   return {
     ...actual,
     getCatalog: async () => ({
-      models: [textModel('meta-llama/llama-3.3-70b-instruct:free'), textModel('vendor/pricey', 0.000015, 0.000075)],
+      models: [textModel('vendor/small:free'), textModel('vendor/pricey', 0.000015, 0.000075)],
       fetchedAt: Date.now(),
       degraded: false
     })

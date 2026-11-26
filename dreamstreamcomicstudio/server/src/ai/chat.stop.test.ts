@@ -163,7 +163,7 @@ describe('a stopped chat turn starts nothing more and keeps only what it spent',
       () => ({ text: 'Never asked for.', usage: { promptTokens: 600, completionTokens: 60 } })
     ];
     const err = await stoppedError(
-      runChat({ ...base, provider: 'anthropic', model: 'claude-x', tools: [search], signal: stop.signal })
+      runChat({ ...base, provider: 'anthropic', model: 'direct/model', tools: [search], signal: stop.signal })
     );
     expect(isTurnStopped(err)).toBe(true);
     expect(fake.requests).toHaveLength(1);
