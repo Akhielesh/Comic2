@@ -61,10 +61,16 @@ const normalizePhoto = (raw: unknown): HandmadePhoto | null => {
   };
   if (!finite(raw.captureRank) || raw.captureRank < 0) delete out.captureRank;
   else out.captureRank = Math.floor(raw.captureRank);
-  // A flat made from another recipe than the stored one is not this photo's flat.
+  // A flat keeps the hash of the recipe it was made from (a flat stored without one was made from the stored recipe).
   const flat = asAsset(raw.flat);
-  if (flat && raw.recipeHash === hash) out.flat = flat;
-  else delete out.flat;
+  const flatHash = typeof raw.flatHash === 'string' && raw.flatHash ? raw.flatHash : flat && raw.recipeHash === hash ? hash : undefined;
+  if (flat && flatHash) {
+    out.flat = flat;
+    out.flatHash = flatHash;
+  } else {
+    delete out.flat;
+    delete out.flatHash;
+  }
   const publicFlat = asAsset(raw.publicFlat);
   if (publicFlat) out.publicFlat = publicFlat;
   else delete out.publicFlat;
@@ -151,8 +157,11 @@ export const handmadeAssets = (book: HandmadeBook | undefined): AssetRef[] => {
   return out;
 };
 
+/** The photo's flat for its recipe as it is now (a flat from an earlier recipe waits for the new one). */
+export const currentFlat = (p: HandmadePhoto | undefined): AssetRef | undefined => (p?.flat && p.flatHash === p.recipeHash ? p.flat : undefined);
+
 /** The image a photo shows as its page: the flat, or the original "as it is". */
-export const shownAssetOf = (p: HandmadePhoto): AssetRef | undefined => (p.recipe.asIs ? p.flat ?? p.ref : p.flat);
+export const shownAssetOf = (p: HandmadePhoto): AssetRef | undefined => (p.recipe.asIs ? currentFlat(p) ?? p.ref : currentFlat(p));
 
 /** The comic's cover is the child's own cover (a handmade flat or original), so it is never redrawn. */
 export const isHandmadeCover = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): boolean => {

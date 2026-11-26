@@ -13,7 +13,7 @@
 
 import { newId } from '../../../../shared/comic/doc.js';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
-import { HANDMADE_COVER_ALT, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
+import { HANDMADE_COVER_ALT, currentFlat, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
 import { COVER_LIKE, coverScore } from '../../../../shared/comic/handmade/detect.js';
 import { handmadeStartOps, handmadeStartProblem } from '../../../../shared/comic/handmade/start.js';
 import { refInboxOf } from '../../../../shared/comic/doc.js';
@@ -89,7 +89,7 @@ export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenActi
     }
   }
   const isCover = ctx.session.doc.handmade?.coverPhotoId === photo.id;
-  if (photo.flat) {
+  if (currentFlat(photo)) {
     if (isCover) adoptHandmadeCover(ctx, photo.id, origin);
     return finished({ status: 'done', message: 'That page is already straight.' });
   }

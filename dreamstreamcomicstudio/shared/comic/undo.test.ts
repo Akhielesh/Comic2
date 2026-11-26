@@ -4,6 +4,8 @@ import { createEmptyDoc, normalizeDoc, trashOf, type ComicDoc, type RefOwner } f
 import { applyOp, applyOps, CLIENT_PATCHABLE_OPS, type DocOp } from './ops';
 import { describeOps, inverseOps, isUndoable } from './undo';
 import { refsOf } from './refs';
+import { defaultRecipe, recipeHashOf, type RecipePatch } from './handmade/recipe';
+import { HANDMADE_ROLES, ROTATIONS, type Quad } from './handmade/types';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -103,8 +105,17 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Ship 2 (K2b): the ten panels/consistency ops, client-patchable since PRO_PAGE_OPS_PATCHABLE (shapes from
     //     comic.contract.test.ts k2Op) ---
     'k2_frames', 'k2_mode', 'k2_style', 'k2_cuts', 'k2_order', 'k2_add', 'k2_remove', 'k2_layer', 'k2_continuity', 'k2_scene',
-    'k2_consistency', 'k2_finding'
+    'k2_consistency', 'k2_finding',
+    // --- Handmade Books (NB-1): story order, a photo's role, its cleanup recipe (corners, turn, half, mode) ---
+    'handmade_order', 'handmade_role', 'handmade_recipe'
   ] as const;
+  const photos = doc.handmade?.photos || [];
+  const photoId = photos.length ? pick(photos).id : 'ghost';
+  const pageQuad = (): Quad => {
+    const a = Math.round((0.02 + r() * 0.15) * 1000) / 1000;
+    const b = Math.round((0.02 + r() * 0.15) * 1000) / 1000;
+    return [[a, b], [1 - b, a], [1 - a, 1 - b], [b, 1 - a]];
+  };
   const k2Box = () => {
     const w = 0.1 + r() * 0.5;
     const h = 0.1 + r() * 0.4;
@@ -282,6 +293,27 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
       const f = p?.render.qc?.findings?.length ? pick(p.render.qc.findings) : undefined;
       return { op: 'finding', pageId: p?.id || 'ghost', id: f?.id ?? 'ghost', patch: { dismissed: chance(0.5) ? true : null } };
     }
+    case 'handmade_order': {
+      const keys = (doc.handmade?.order || []).map((it) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`));
+      return { op: 'handmade_order', order: [...keys].sort(() => r() - 0.5) };
+    }
+    case 'handmade_role':
+      return { op: 'handmade_role', photoId, role: pick(HANDMADE_ROLES) };
+    case 'handmade_recipe':
+      return {
+        op: 'handmade_recipe',
+        photoId,
+        patch: pick<RecipePatch>([
+          { quad: pageQuad() },
+          { reset: true, quad: pageQuad() },
+          { rotate: pick(ROTATIONS) },
+          { mode: chance(0.5) ? 'art' : 'text' },
+          { geometryOnly: chance(0.7) },
+          { asIs: chance(0.7) },
+          { half: pick(['left', 'right', null] as const) },
+          { quad: pageQuad(), rotate: pick(ROTATIONS), asIs: false }
+        ])
+      };
     default:
       return { op: 'note_add', text: 'x' };
   }
@@ -298,7 +330,24 @@ describe('inverseOps (contract §6)', () => {
           ? { ...p, render: { ...p.render, qc: { score: 0.8, issues: [], checkedAt: 1, ...(p.render.qc || {}), checkV: 2 as const, findings: [{ id: 'f_1', kind: 'identity' as const, panel: 1, severity: 'minor' as const, note: 'Scarf colour' }, { id: 'f_2', kind: 'beat' as const, panel: 2, severity: 'major' as const, note: 'Panel 2 shows another moment', dismissed: true as const }] } } }
           : p
       );
-      return normalizeDoc({ ...doc, pages, scenes: [{ id: 'sc_a', name: 'Market' }] });
+      return withHandmadeSeed(normalizeDoc({ ...doc, pages, scenes: [{ id: 'sc_a', name: 'Market' }] }));
+    };
+    // Handmade Books (NB-1): a book of three photos, one the cover, one straightened (its flat waits after a recipe
+    // change and is current again after the Undo), one a spread's left half.
+    const withHandmadeSeed = (doc: ComicDoc): ComicDoc => {
+      const ref = (n: number) => ({ path: `u/u1/p/${doc.id}/ref/book-${n}.webp`, source: 'upload' as const, at: n });
+      let out = applyOps(doc, [{ op: 'handmade_status', status: 'collecting' }, ...[1, 2, 3].map((n): DocOp => ({ op: 'ref_add', owner: { kind: 'handmade' }, ref: ref(n) }))], 1);
+      const [a, b, c] = out.handmade!.photos;
+      const found: Quad = [[0.08, 0.06], [0.93, 0.05], [0.95, 0.94], [0.06, 0.95]];
+      const recipe = defaultRecipe('text', found);
+      out = applyOps(out, [
+        { op: 'handmade_photo', photoId: a.id, patch: { recipe: defaultRecipe('art', found), cleanup: { confidence: 0.9, flags: [] }, role: 'cover' } },
+        { op: 'handmade_photo', photoId: b.id, patch: { recipe, cleanup: { confidence: 0.8, flags: ['cut_edge'] }, captureRank: 2 } },
+        { op: 'handmade_flat', photoId: b.id, recipeHash: recipeHashOf(recipe), flat: { path: `u/u1/p/${doc.id}/ref/flat-2.webp`, source: 'derived', at: 2, derivedFrom: ref(2).path } },
+        { op: 'handmade_photo', photoId: c.id, patch: { recipe: { ...recipe, half: 'left' } } }
+      ], 1);
+      expect(out.handmade!.photos[1].flat).toBeTruthy();
+      return out;
     };
     const fixtures = [withShip2Seed(sampleV5()), withShip2Seed(ownerV4())];
     let checked = 0;

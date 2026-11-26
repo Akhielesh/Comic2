@@ -83,8 +83,14 @@ export interface HandmadePhoto {
   captureRank?: number;
   recipe: CleanupRecipe;
   recipeHash: string;
-  /** SERVER-ONLY. The cleaned page (derived, ref lane, 2048 px + 480/1080 variants), made from `recipeHash`. */
+  /**
+   * SERVER-ONLY. The cleaned page (derived, ref lane, 2048 px + 480/1080 variants), made from the recipe `flatHash`
+   * names. It is the photo's page only while `flatHash === recipeHash` (book.ts currentFlat); after Fix corners it
+   * waits, stale, for the new one, so an Undo brings the straightened page straight back.
+   */
   flat?: AssetRef;
+  /** SERVER-ONLY. The recipe hash `flat` was made from. */
+  flatHash?: string;
   /** SERVER-ONLY. The cover with the by-line hidden (shared copies). */
   publicFlat?: AssetRef;
   /** What the cleanup found (server-written; the client shows it in words). */

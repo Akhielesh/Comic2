@@ -124,15 +124,17 @@ no EXIF in the stored flat, and no image-model call.
 ## Data (JSON in the doc; no SQL)
 
 `doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline } }`.
-Each `HandmadePhoto` holds its original `ref`, `role`, `captureRank`, `recipe` + `recipeHash`, the server's `flat`,
-and `cleanup` (confidence and flags). The photos are the `handmade` ref owner (24 per book, counted toward the
+Each `HandmadePhoto` holds its original `ref`, `role`, `captureRank`, `recipe` + `recipeHash`, the server's `flat`
+with the `flatHash` of the recipe it was made from, and `cleanup` (confidence and flags). A flat is the photo's page
+only while `flatHash === recipeHash` (`currentFlat`): after Fix corners the old one waits, unshown, until the new one
+lands, and an Undo makes it current again at once with no new flatten (undo is exact, as for every client op). The photos are the `handmade` ref owner (24 per book, counted toward the
 project's 150, no expiry).
 
 | Op | Who | What |
 |---|---|---|
 | `handmade_order` | client | story order (a full permutation of photos and gaps) |
 | `handmade_role` | client | a photo's role (making one the cover makes the old cover a page) |
-| `handmade_recipe` | client | corners, a quarter turn, the half of a spread, art/text, Just crop it, Use as it is, Reset; a new recipe drops the old flat |
+| `handmade_recipe` | client | corners, a quarter turn, the half of a spread, art/text, Just crop it, Use as it is, Reset; a new recipe leaves the old flat waiting; `half: null` makes the photo one whole page again (what the Undo of a half sends) |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
 | `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start, what an upload's cleanup found, a stored flat (accepted only for its recipe) |
 

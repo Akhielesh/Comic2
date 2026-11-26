@@ -90,8 +90,11 @@ export const parseRecipe = (raw: unknown): { recipe: CleanupRecipe } | { error: 
   return { recipe: canonicalRecipe(raw as unknown as CleanupRecipe) };
 };
 
-/** A patch the family may make (corners, turn, half, mode, "Just crop it", "Use the photo as it is"). */
-export type RecipePatch = Partial<Pick<CleanupRecipe, 'quad' | 'rotate' | 'half' | 'mode' | 'geometryOnly' | 'asIs'>> & { reset?: true };
+/**
+ * A patch the family may make (corners, turn, half, mode, "Just crop it", "Use the photo as it is"). `half: null`
+ * makes the photo one whole page again (what an Undo of picking a half sends).
+ */
+export type RecipePatch = Partial<Pick<CleanupRecipe, 'quad' | 'rotate' | 'mode' | 'geometryOnly' | 'asIs'>> & { half?: 'left' | 'right' | null; reset?: true };
 export const RECIPE_PATCH_KEYS: readonly string[] = ['quad', 'rotate', 'half', 'mode', 'geometryOnly', 'asIs', 'reset'];
 
 /**
@@ -116,7 +119,8 @@ export const patchRecipe = (r: CleanupRecipe, patch: RecipePatch): CleanupRecipe
     if (!ROTATIONS.includes(patch.rotate)) return null;
     next.rotate = patch.rotate;
   }
-  if (patch.half !== undefined) {
+  if (patch.half === null) delete next.half;
+  else if (patch.half !== undefined) {
     if (patch.half !== 'left' && patch.half !== 'right') return null;
     next.half = patch.half;
   }

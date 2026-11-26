@@ -87,8 +87,8 @@ const recipe: OpSanitizer<Op<'handmade_recipe'>> = {
       patch.rotate = p.rotate as RecipePatch['rotate'];
     }
     if (p.half !== undefined) {
-      if (p.half !== 'left' && p.half !== 'right') throw bad('Pick the left or the right page.');
-      patch.half = p.half;
+      if (p.half !== null && p.half !== 'left' && p.half !== 'right') throw bad('Pick the left or the right page.');
+      patch.half = p.half as RecipePatch['half'];
     }
     if (p.mode !== undefined) {
       if (p.mode !== 'art' && p.mode !== 'text') throw bad('Clean it as a drawing or as a page of writing.');

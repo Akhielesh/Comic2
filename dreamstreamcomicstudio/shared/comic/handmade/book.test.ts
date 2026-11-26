@@ -9,7 +9,7 @@ import { capFor, parseRefOwnerKey, refOwnerKey, refsOf, totalRefs, REF_LIMITS } 
 import { effectiveRating } from '../safety';
 import { inverseOps, isUndoable } from '../undo';
 import { TOP_LEVEL_SECTIONS } from '../history/sections';
-import { emptyBook, HANDMADE_COVER_REFUSAL, isHandmadeCover, normalizeHandmade, orderedPhotos, photoIdOf } from './book';
+import { currentFlat, emptyBook, HANDMADE_COVER_REFUSAL, isHandmadeCover, normalizeHandmade, orderedPhotos, photoIdOf, shownAssetOf } from './book';
 import { defaultRecipe, recipeHashOf } from './recipe';
 import { handmadeStartOps, handmadeStartProblem } from './start';
 import type { Quad } from './types';
@@ -94,7 +94,7 @@ describe('photos as the handmade ref owner', () => {
 });
 
 describe('handmade ops', () => {
-  it('a new recipe drops the old flat; a flat only lands for the recipe it was made from', () => {
+  it('a flat only lands for the recipe it was made from; a new recipe leaves it waiting and an Undo makes it current again', () => {
     let doc = withPhotos(1);
     const id = doc.handmade!.photos[0].id;
     const recipe = defaultRecipe('text', QUAD);
@@ -108,9 +108,24 @@ describe('handmade ops', () => {
     expect(doc.handmade!.photos[0].flat).toEqual(flat);
     expect(doc.handmade!.paper?.base).toBe('#f6f4ef');
     expect(doc.handmade!.hand?.palette).toEqual(['#d43a48']);
-    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: id, patch: { rotate: 90 } }]);
-    expect(doc.handmade!.photos[0].recipe.rotate).toBe(90);
-    expect(doc.handmade!.photos[0].flat).toBeUndefined();
+    expect(currentFlat(doc.handmade!.photos[0])).toEqual(flat);
+    const straight = doc;
+    const turn: DocOp = { op: 'handmade_recipe', photoId: id, patch: { rotate: 90 } };
+    doc = applyOps(doc, [turn]);
+    const turned = doc.handmade!.photos[0];
+    expect(turned.recipe.rotate).toBe(90);
+    // The old flat is kept with its own recipe's hash, but it is not this recipe's page.
+    expect(turned).toMatchObject({ flat, flatHash: hash });
+    expect(currentFlat(turned)).toBeUndefined();
+    expect(shownAssetOf(turned)).toBeUndefined();
+    // Undo: the straightened page is back at once (no new flatten), exactly as it was.
+    const undone = applyOps(doc, inverseOps(straight, [turn]));
+    expect(undone.handmade).toEqual(straight.handmade);
+    expect(currentFlat(undone.handmade!.photos[0])).toEqual(flat);
+    // A flat for the new recipe replaces the waiting one.
+    const flat2 = { ...flat, path: 'u/user-1/p/doc-1/ref/flat-2.webp' };
+    doc = applyOps(doc, [{ op: 'handmade_flat', photoId: id, recipeHash: turned.recipeHash, flat: flat2 }]);
+    expect(doc.handmade!.photos[0]).toMatchObject({ flat: flat2, flatHash: turned.recipeHash });
   });
 
   it('moving a corner makes the quad manual; Reset puts the detected corners back', () => {
@@ -188,6 +203,10 @@ describe('the book in the doc', () => {
     expect((out as unknown as { text: unknown }).text).toEqual({ spelling: 'as_written' });
     expect(out.photos[0].flat).toBeUndefined();
     expect(out.coverPhotoId).toBeUndefined();
+    // A flat stored with the hash it was made from survives a later recipe, waiting.
+    const kept = normalizeHandmade({ ...raw, photos: [{ ...p, flat: { path: 'x/flat.webp', source: 'derived', at: 1 }, flatHash: 'old' }] })!;
+    expect(kept.photos[0]).toMatchObject({ flat: { path: 'x/flat.webp' }, flatHash: 'old' });
+    expect(currentFlat(kept.photos[0])).toBeUndefined();
   });
 
   it('every image of the book is protected, shown and rewritable; History never rewinds the book', () => {

@@ -3,7 +3,7 @@
 // device sees it) and the photos this device is still preparing or sending (only this device sees those).
 
 import type { HandmadeBook, HandmadePhoto, Pt, Quad } from '../../../shared/comic/handmade/types';
-import { orderedPhotos } from '../../../shared/comic/handmade/book';
+import { currentFlat, orderedPhotos } from '../../../shared/comic/handmade/book';
 import { COVER_LIKE } from '../../../shared/comic/handmade/detect';
 import type { CleanupRecipe, CleanupFlag } from '../../../shared/comic/handmade/types';
 import { REF_LIMITS } from '../../../shared/comic/refs';
@@ -176,7 +176,7 @@ export interface TilesInput {
   dismissed: ReadonlySet<string>;
 }
 
-const ready = (p: HandmadePhoto) => !!p.flat || !!p.recipe.asIs;
+const ready = (p: HandmadePhoto) => !!currentFlat(p) || !!p.recipe.asIs;
 
 /** The tray: the cover first, then the book's photos in story order, then this device's unsent photos. */
 export const tilesOf = ({ book, locals, flattening, failed, dismissed }: TilesInput): TileView[] => {

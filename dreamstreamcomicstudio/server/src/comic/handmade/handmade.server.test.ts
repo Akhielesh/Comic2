@@ -203,6 +203,8 @@ describe('the Book bench’s edits (sanitizer)', () => {
     const doc = bookDoc();
     const id = doc.handmade!.photos[0].id;
     expect(sanitize(doc, { op: 'handmade_recipe', photoId: id, patch: { quad: nb.truth.quad, rotate: 90 } })).toEqual({ op: 'handmade_recipe', photoId: id, patch: { quad: nb.truth.quad, rotate: 90 } });
+    // An Undo of picking a half makes the photo one whole page again.
+    expect(sanitize(doc, { op: 'handmade_recipe', photoId: id, patch: { half: null } })).toEqual({ op: 'handmade_recipe', photoId: id, patch: { half: null } });
     expect(sanitize(doc, { op: 'handmade_order', order: [id] })).toEqual({ op: 'handmade_order', order: [id] });
     expect(sanitize(doc, { op: 'handmade_role', photoId: id, role: 'page' })).toEqual({ op: 'handmade_role', photoId: id, role: 'page' });
   });
@@ -217,6 +219,7 @@ describe('the Book bench’s edits (sanitizer)', () => {
     reject({ op: 'handmade_recipe', photoId: id, patch: { flat: { path: 'x' } } }, /Only/);
     reject({ op: 'handmade_recipe', photoId: id, patch: { light: { radius: 0.5, gainCap: 9 } } }, /Only/);
     reject({ op: 'handmade_recipe', photoId: id, patch: { reset: true } }, /corners found/);
+    reject({ op: 'handmade_recipe', photoId: id, patch: { half: 'top' } }, /left or the right/);
     reject({ op: 'handmade_recipe', photoId: id, patch: { geometryOnly: true, asIs: true } }, /either/);
     reject({ op: 'handmade_role', photoId: id, role: 'cover', flat: { path: 'x' } }, /Only/);
     reject({ op: 'handmade_role', photoId: 'nope', role: 'cover' }, /isn’t in the book/);

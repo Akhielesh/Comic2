@@ -5,6 +5,7 @@
 // photos added on another device appear when this tab is looked at again (one reload on visibilitychange).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { currentFlat } from '../../../shared/comic/handmade/book';
 import type { HandmadeBook } from '../../../shared/comic/handmade/types';
 import type { RecipePatch } from '../../../shared/comic/handmade/recipe';
 import { actOutcomeOf } from '../useStudio';
@@ -305,7 +306,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
     if (!id) return;
     void studio.patch([{ op: 'handmade_role', photoId: id, role: 'cover' }], { label: 'choose the cover photo' }).then(() => {
       const photo = studioRef.current.doc?.handmade?.photos.find((p) => p.id === id);
-      if (photo?.flat) void studioRef.current.act({ type: 'handmade_cover', photoId: id });
+      if (currentFlat(photo)) void studioRef.current.act({ type: 'handmade_cover', photoId: id });
     });
   }, [open, book, preparing, studio]);
 

@@ -57,13 +57,13 @@ const mapPhoto = (book: HandmadeBook, id: string, fn: (p: HandmadePhoto) => Hand
   return { ...book, photos };
 };
 
-/** A new recipe on a photo: a changed hash makes the old flat someone else's (it is dropped; the server makes one). */
+/**
+ * A new recipe on a photo. The flat stays with the hash it was made from: stale until the server's new one lands
+ * (book.ts currentFlat), current again when an Undo puts the recipe back.
+ */
 const withRecipe = (p: HandmadePhoto, recipe: CleanupRecipe): HandmadePhoto => {
   const hash = recipeHashOf(recipe);
-  if (hash === p.recipeHash) return { ...p, recipe };
-  const next: HandmadePhoto = { ...p, recipe, recipeHash: hash };
-  delete next.flat;
-  return next;
+  return hash === p.recipeHash ? { ...p, recipe } : { ...p, recipe, recipeHash: hash };
 };
 
 /** Makes `id` the cover (the previous cover becomes a page), or, for another role, takes the cover off it. */
@@ -154,8 +154,13 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       if (!photo || photo.recipeHash !== op.recipeHash) return doc;
       let next = mapPhoto(book, op.photoId, (p) => {
         const out: HandmadePhoto = { ...p };
-        if (op.flat && typeof op.flat.path === 'string' && op.flat.path) out.flat = op.flat;
-        else delete out.flat;
+        if (op.flat && typeof op.flat.path === 'string' && op.flat.path) {
+          out.flat = op.flat;
+          out.flatHash = op.recipeHash;
+        } else {
+          delete out.flat;
+          delete out.flatHash;
+        }
         if (isObject(op.cleanup) && finite(op.cleanup.confidence) && Array.isArray(op.cleanup.flags)) {
           out.cleanup = { confidence: Math.min(1, Math.max(0, op.cleanup.confidence)), flags: [...new Set(op.cleanup.flags.filter((f) => (CLEANUP_FLAGS as readonly unknown[]).includes(f)))] };
         }
@@ -220,7 +225,7 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
         mode: r.mode,
         geometryOnly: !!r.geometryOnly,
         asIs: !!r.asIs,
-        ...(r.half ? { half: r.half } : {}),
+        half: r.half ?? null,
         ...(r.quadSource === 'auto' ? { reset: true as const } : {})
       };
       return [{ op: 'handmade_recipe', photoId: op.photoId, patch }];

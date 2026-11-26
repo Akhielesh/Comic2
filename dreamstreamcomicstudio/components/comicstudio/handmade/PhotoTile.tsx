@@ -9,6 +9,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, CornerDownRight, Crop, Eye, ImageOff, Loader2, MoreHorizontal, RotateCw, Camera, Star, Trash2 } from 'lucide-react';
+import { currentFlat } from '../../../shared/comic/handmade/book';
 import { cssMatrix3d } from '../../../shared/comic/handmade/geometry';
 import type { Pt } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
@@ -96,7 +97,8 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTile
   const [confirmRemove, setConfirmRemove] = useState(false);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { photo, local } = tile;
-  const flatUrl = photo?.flat ? urlFor(photo.flat.path, 360) : undefined;
+  const flat = currentFlat(photo);
+  const flatUrl = flat ? urlFor(flat.path, 360) : undefined;
   const originalUrl = local?.originalUrl ?? (photo ? urlFor(photo.ref.path, 360) : undefined);
   const previewUrl = local?.previewUrl;
   const shown = comparing ? originalUrl : flatUrl ?? previewUrl ?? (photo?.recipe.asIs ? originalUrl : undefined);
