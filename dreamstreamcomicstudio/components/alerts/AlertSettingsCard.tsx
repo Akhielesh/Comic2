@@ -1,6 +1,6 @@
 /**
  * The "Alerts" card in Settings → Preferences (notify SPEC §6 NF-5): one place to turn the chime off, pick its volume,
- * choose "only when I'm needed", and hear both chimes. Saved per browser (services/alerts/prefs.ts), never on the
+ * choose "only when needed", and hear both chimes. Saved per browser (services/alerts/prefs.ts), never on the
  * account, so the card says so. Composed from the ds primitives on the Settings section recipe; ink only (no hue, no
  * spark, no price). A change is counted (`alert_settings`, the new values only). Where the card is narrower than
  * STACK_BELOW (Settings' nested cards on a phone), "Alert me for" is a vertical radio list instead of the Segmented, so
