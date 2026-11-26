@@ -13,7 +13,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, CornerDownRight, Crop, Eye, ImageOff, Loader2, MoreHorizontal, RotateCw, Camera, Star, Trash2 } from 'lucide-react';
 import { currentFlat } from '../../../shared/comic/handmade/book';
 import { cssMatrix3d } from '../../../shared/comic/handmade/geometry';
-import type { Pt } from '../../../shared/comic/handmade/types';
+import type { Box1000, Pt } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
 import { IconButton } from '../../ds/IconButton';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../ds/Menu';
@@ -21,6 +21,18 @@ import { useReducedMotion } from '../../ds/useReducedMotion';
 import { CHIP, FOCUS_RING, MUTED, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import type { ProblemAction, TileView } from './handmadeModel';
+import type { TileRead } from './readModel';
+import { TypedWords } from './TypedWords';
+
+/** What the Read step shows on a tile: the scan line while it is read, its words, a failure, the cover's figures. */
+export interface TileReadView extends TileRead {
+  /** The read is running on the server right now. */
+  reading: boolean;
+  /** "Read this page · ≈0.1%" for a failed or changed page. */
+  again?: { label: string; onRead(): void };
+  /** The cover: boxes of what was found on it, and the words for them. */
+  traced?: { boxes: Box1000[]; found: string };
+}
 
 export interface PhotoTileProps {
   tile: TileView;
@@ -29,6 +41,19 @@ export interface PhotoTileProps {
   onProblem(tile: TileView, action: ProblemAction): void;
   onMenu(tile: TileView, action: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove'): void;
   onMove(tile: TileView, dir: -1 | 1): void;
+  /** The Read step's layer (absent on the Photos step). */
+  read?: TileReadView;
+}
+
+/** The figures and things found on the cover, traced (SVG; the shared .ds-draw stroke animation, still under reduced motion). */
+function Traced({ boxes }: { boxes: Box1000[] }) {
+  return (
+    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="ds-draw pointer-events-none absolute inset-0 size-full" aria-hidden>
+      {boxes.map(([x, y, w, h], i) => (
+        <path key={i} d={`M${x} ${y}h${w}v${h}h${-w}z`} fill="none" stroke="var(--ds-ink)" strokeWidth={6} strokeLinejoin="round" vectorEffect="non-scaling-stroke" opacity={0.7} />
+      ))}
+    </svg>
+  );
 }
 
 const STATUS_ICON = {
@@ -93,7 +118,7 @@ function LiftedPage({ src, quad, alt }: { src: string; quad?: [Pt, Pt, Pt, Pt]; 
   return <img ref={box} src={src} alt={alt} draggable={false} className="absolute inset-0 size-full object-contain" style={style} />;
 }
 
-export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTileProps) {
+export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove, read }: PhotoTileProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -136,6 +161,7 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTile
   return (
     <li
       data-slot="handmade-tile"
+      data-tile-key={tile.key}
       data-status={tile.status}
       className="flex min-w-0 flex-col gap-2"
       aria-label={`${name}: ${tile.statusLabel}${tile.problem ? `. ${tile.problem.message}` : ''}`}
@@ -171,6 +197,8 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTile
             <ImageOff className="size-6" aria-hidden />
           </span>
         )}
+        {read?.state === 'reading' && <span className="hm-scan" aria-hidden />}
+        {read?.traced && read.traced.boxes.length > 0 && <Traced boxes={read.traced.boxes} />}
         {tile.isCover && (
           <span className={cn(CHIP, 'absolute left-1.5 top-1.5 border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]')}>
             <Star className="size-3" aria-hidden />
@@ -240,6 +268,29 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTile
           <Eye className="size-3.5" aria-hidden />
           Hold to compare
         </button>
+      )}
+      {read?.traced?.found && <p className={cn('m-0 text-[12px] leading-4', MUTED)}>{read.traced.found}</p>}
+      {read?.state === 'reading' && <p className={cn('m-0 text-[12px] leading-4', MUTED)}>Reading…</p>}
+      {read?.state === 'read' && read.words && <TypedWords text={read.words} className="m-0 line-clamp-3 text-[12px] leading-4 text-[var(--ds-ink)]" />}
+      {(read?.state === 'failed' || read?.state === 'changed') && read.message && (
+        <div data-slot="tile-read-problem" className="flex min-w-0 flex-col gap-1.5">
+          <p className="m-0 flex items-start gap-1.5 text-[13px] leading-5 text-[var(--ds-ink)]">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span className="min-w-0">{read.message}</span>
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {read.state === 'failed' && (
+              <Button size="sm" variant="outline" onClick={() => onMenu(tile, 'retake')}>
+                Retake
+              </Button>
+            )}
+            {read.again && (
+              <Button size="sm" variant={read.state === 'failed' ? 'ghost' : 'outline'} onClick={read.again.onRead}>
+                {read.again.label}
+              </Button>
+            )}
+          </div>
+        </div>
       )}
       {confirmRemove ? (
         <div role="group" aria-label="Remove this photo?" className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ds-ink)]">

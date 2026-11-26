@@ -1,0 +1,35 @@
+/* The Book bench's two read moments (Handmade Books, the Read step). Tokens only; one reduced-motion block below.
+ *
+ *   .hm-scan     a slow, neutral ink line that moves down a page tile while it is read (a list: no spark, no hue).
+ *   .hm-typed    the page's words fade in as they type (the typing itself is frame-paced in TypedWords).
+ */
+.hm-scan {
+  position: absolute;
+  inset-inline: 6%;
+  top: 0;
+  height: 2px;
+  border-radius: var(--ds-radius-chip);
+  background: var(--ds-ink);
+  opacity: 0.45;
+  animation: hm-scan calc(var(--ds-motion-slow) * 9) var(--ds-ease) infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes hm-scan {
+  from { top: 0; }
+  to { top: calc(100% - 2px); }
+}
+
+.hm-typed {
+  animation: hm-typed var(--ds-motion-enter) var(--ds-ease-enter) both;
+}
+
+@keyframes hm-typed {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-scan { animation: none; top: auto; bottom: 0; }
+  .hm-typed { animation: none; }
+}

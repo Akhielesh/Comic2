@@ -290,7 +290,8 @@ const streamOf = (book: HandmadeBook, spelling: BookText['spelling']): { scenes:
     for (const line of lines) {
       const text = lineTextFor(line, spelling);
       const key = `${photo.id}:${line.id}`;
-      const looksTitle = firstPage && firstLine && !!coverTitle && normTitle(text) === coverTitle && !!text.trim();
+      // The cover's title written again on the first line is the title page's, unless the family said it is the story's.
+      const looksTitle = firstPage && firstLine && !!coverTitle && line.kind === 'text' && !line.checked && normTitle(text) === coverTitle && !!text.trim();
       if (text.trim()) firstLine = false;
       if (line.kind === 'title' || looksTitle) {
         titleKeys.add(key);

@@ -2,14 +2,15 @@
 // and paste, with a link to open the comic on the phone) and the tray of tiles. The camera is the phone's own camera
 // (`capture="environment"`): after each photo the button offers the next one at once, until the family taps Done.
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useReducedMotion } from '../../ds/useReducedMotion';
 import { Camera, FolderOpen, ImagePlus, Link2 } from 'lucide-react';
 import { RASTER_ACCEPT_ATTR } from '../refs/downscale';
 import { Button } from '../../ds/Button';
 import { FOCUS_RING, MUTED, RADIUS_PANEL } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { MESSAGES, type ProblemAction, type TileView } from './handmadeModel';
-import { PhotoTile } from './PhotoTile';
+import { PhotoTile, type TileReadView } from './PhotoTile';
 
 export interface PhotoTrayProps {
   tiles: TileView[];
@@ -24,6 +25,10 @@ export interface PhotoTrayProps {
   onProblem(tile: TileView, action: ProblemAction): void;
   onMenu(tile: TileView, action: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove'): void;
   onMove(tile: TileView, dir: -1 | 1): void;
+  /** The Read step: each tile's read layer (the ways to add photos stay away while the book is read). */
+  readOf?: (tile: TileView) => TileReadView | undefined;
+  /** Hide the ways to add photos (the Read step shows the tray only). */
+  trayOnly?: boolean;
 }
 
 /** A paste meant for something else: a field took it already, or it is going into a field or editable text. */
@@ -36,7 +41,47 @@ const pasteIsElsewhere = (e: ClipboardEvent): boolean => {
 
 const imagesOf = (list: FileList | File[] | null | undefined): File[] => [...(list || [])].filter((f) => !f.type || f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i.test(f.name));
 
-export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFiles, onProblem, onMenu, onMove }: PhotoTrayProps) {
+/** A token's duration in ms (e.g. --ds-motion-enter), read once per shuffle; 0 when unknown. */
+const tokenMs = (name: string): number => {
+  if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return 0;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? (raw.endsWith('ms') ? n : n * 1000) : 0;
+};
+
+/**
+ * The tiles glide to their new places when the order changes (the read puts them in story order): each tile starts
+ * where it was and moves on --ds-motion-enter (FLIP). Under reduced motion they are simply in their places.
+ */
+function useShuffle(list: React.RefObject<HTMLUListElement | null>, order: string) {
+  const reduced = useReducedMotion();
+  const last = useRef(new Map<string, DOMRect>());
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const items = [...el.querySelectorAll<HTMLElement>('[data-tile-key]')];
+    const before = last.current;
+    const now = new Map(items.map((it) => [it.dataset.tileKey!, it.getBoundingClientRect()]));
+    last.current = now;
+    if (reduced || !before.size) return;
+    const ms = tokenMs('--ds-motion-enter');
+    if (!ms) return;
+    const easing = getComputedStyle(document.documentElement).getPropertyValue('--ds-ease-enter').trim() || 'ease-out';
+    for (const it of items) {
+      const was = before.get(it.dataset.tileKey!);
+      const is = now.get(it.dataset.tileKey!);
+      if (!was || !is || typeof it.animate !== 'function') continue;
+      const dx = was.left - is.left;
+      const dy = was.top - is.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      it.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: ms, easing });
+    }
+  }, [order, reduced, list]);
+}
+
+export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFiles, onProblem, onMenu, onMove, readOf, trayOnly }: PhotoTrayProps) {
+  const grid = useRef<HTMLUListElement>(null);
+  useShuffle(grid, tiles.map((t) => t.key).join('|'));
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -50,7 +95,7 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFi
   // Paste (desktop): images on the clipboard join the book, unless they were pasted into a field (the composer beside
   // the bench takes its own pastes).
   useEffect(() => {
-    if (!desktop) return undefined;
+    if (!desktop || trayOnly) return undefined;
     const onPaste = (e: ClipboardEvent) => {
       if (pasteIsElsewhere(e)) return;
       const files = imagesOf([...(e.clipboardData?.files || [])]);
@@ -61,7 +106,7 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFi
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [desktop, onFiles]);
+  }, [desktop, onFiles, trayOnly]);
 
   const take = (list: FileList | null, fromCamera = false) => {
     const files = imagesOf(list);
@@ -90,6 +135,7 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFi
           e.target.value = '';
         }}
       />
+      {!trayOnly && (
       <div
         className={cn(
           'flex flex-col gap-3 border border-dashed border-[var(--ds-hairline)] p-4',
@@ -151,10 +197,11 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFi
           </p>
         )}
       </div>
+      )}
       {tiles.length > 0 && (
-        <ul role="list" aria-label="Photos of the book" className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-4 p-0 sm:grid-cols-3 lg:grid-cols-4">
+        <ul ref={grid} role="list" aria-label="Photos of the book" className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-4 p-0 sm:grid-cols-3 lg:grid-cols-4">
           {tiles.map((tile) => (
-            <PhotoTile key={tile.key} tile={tile} urlFor={urlFor} onProblem={onProblem} onMenu={onMenu} onMove={onMove} />
+            <PhotoTile key={tile.key} tile={tile} urlFor={urlFor} onProblem={onProblem} onMenu={onMenu} onMove={onMove} read={readOf?.(tile)} />
           ))}
         </ul>
       )}

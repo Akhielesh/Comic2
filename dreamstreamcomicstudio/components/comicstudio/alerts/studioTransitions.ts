@@ -11,7 +11,8 @@
 //    error with a server code, never Stop, BUSY or a lost connection), a new needs-you, drawn / drawn with issues (a
 //    picture counts as drawn by the progress card's rule, renderOutcome.ts progressState: never a withheld take, which
 //    needs a look, nor an earlier picture put back),
-//    translated / a translation that needs a look, published / couldn't publish, a reply nobody alerted yet.
+//    translated / a translation that needs a look, a handmade book read ("Your book has been read": a read stream that
+//    read pages), published / couldn't publish, a reply nobody alerted yet.
 //    Translation alerts come only from a stream that translated (a translate action, an approved translate gate, or a
 //    turn that posted a translation card), and name only the languages it wrote: an edit that leaves an edition stale is
 //    not a translation.
@@ -24,6 +25,7 @@ import { renderTargetKey, type Card, type ComicDoc, type LanguageEdition, type M
 import { editionProgress } from '../../../shared/comic/i18n';
 import { progressState } from '../../../shared/comic/renderOutcome';
 import { anyRenderBusy, needsYouOf, type NeedsWhy, type NeedsYou } from '../../../shared/comic/attention';
+import { wordsToCheck } from '../../../shared/comic/handmade/source';
 import type { AlertDraft, AlertKind } from '../../../services/alerts/types';
 import type { StreamInfo, StudioState } from '../studioReducer';
 
@@ -243,6 +245,23 @@ const translateDraft = (frame: StudioAlertFrame, s: StreamInfo, start: ComicDoc 
   return { kind: 'translated', key, ...draftBase(frame), languages: changed };
 };
 
+/** A handmade book read: a read stream (the tap, or its approved card) that left pages read that were not before. */
+const bookReadDraft = (frame: StudioAlertFrame, s: StreamInfo, start: ComicDoc | null): AlertDraft | null => {
+  const read = s.actionType === 'handmade_read' || (s.actionType === 'approve_gate' && start?.gate?.action?.type === 'handmade_read');
+  const book = frame.doc?.handmade;
+  if (!read || !book || !Array.isArray(book.photos)) return null;
+  const before = new Map((start?.handmade?.photos ?? []).map((p) => [p.id, p.read?.key ?? '']));
+  const fresh = book.photos.filter((p) => p.read?.status === 'ready' && p.id !== book.coverPhotoId && before.get(p.id) !== p.read.key);
+  if (!fresh.length) return null;
+  let toCheck = 0;
+  try {
+    toCheck = wordsToCheck(book).length;
+  } catch {
+    toCheck = 0;
+  }
+  return { kind: 'book_read', key: `comic:${frame.projectId}:book_read:${fresh.map((p) => p.read!.key).sort().join(',')}`, ...draftBase(frame), pages: fresh.length, toCheck };
+};
+
 const publishDraft = (frame: StudioAlertFrame, start: ComicDoc | null): AlertDraft | null => {
   const statusById = new Map<string, string>();
   for (const m of conv(start)) for (const c of Array.isArray(m?.cards) ? (m.cards as Card[]) : []) if (c?.type === 'publish') statusById.set(c.id, c.status);
@@ -309,6 +328,7 @@ export function studioTransitions(prev: StudioAlertFrame | null, next: StudioAle
     }
     if (!draft) draft = drawnDraft(next, memo, start);
     if (!draft) draft = translateDraft(next, s, start);
+    if (!draft) draft = bookReadDraft(next, s, start);
     if (!draft) draft = publishDraft(next, start);
     if (!draft && s.kind === 'message' && !alerted && !s.errored) {
       const msgId = newestAssistantId(next.doc);

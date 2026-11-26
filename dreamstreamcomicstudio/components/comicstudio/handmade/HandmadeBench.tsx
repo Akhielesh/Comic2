@@ -4,11 +4,13 @@
 //   Tablet (touch, ≥ 640 px)              a two-pane sheet: the tray on one side, the chosen page on the other.
 //   Desktop                               it fills the studio's stage; the conversation keeps its column.
 //
-// A step rail shows the steps that exist (this release: Photos) with the current one marked; the bottom bar has one
-// action, Done. Done only hides the sheet: its slot keeps the bench alive, so photos still being prepared or sent go on
-// and pages still waiting are straightened (the cover first). Everything lives in doc.handmade, so nothing that was
-// sent is ever lost. Nothing here spends: every photo is cleaned by software, here for the preview and on the server
-// for good. Removing a photo that is in the book always asks first (it cannot be undone).
+// A step rail shows the steps that exist (Photos · Read · Check) with the current one marked; a step opens once the one
+// before it is done. The bottom bar has one primary action per step: Read (the one paid step here: a small direct ask
+// that states its price, ReadStep), then Confirm the words (free, ReadThrough). Done only hides the sheet: its slot
+// keeps the bench alive, so photos still being prepared or sent go on and pages still waiting are straightened (the
+// cover first); a read keeps going on the server and its stream (live/studioStreams.ts). Everything lives in
+// doc.handmade, so nothing that was sent is ever lost. Removing a photo that is in the book always asks first (it
+// cannot be undone).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Crop, RotateCw, Star, Trash2 } from 'lucide-react';
@@ -28,6 +30,10 @@ import { CornerAdjust, type CornerChoice } from './CornerAdjust';
 import { summaryOf, type ProblemAction, type TileView } from './handmadeModel';
 import { PhotoTray } from './PhotoTray';
 import { useHandmadeBench } from './useHandmadeBench';
+import { ReadBarView, ReadStep } from './ReadStep';
+import { ConfirmBar, ReadThrough } from './ReadThrough';
+import { stepOfBook, stepsOf, type BenchStep, type StepView } from './readModel';
+import { useHandmadeRead } from './useHandmadeRead';
 
 export interface HandmadeBenchProps {
   studio: StudioController;
@@ -38,23 +44,28 @@ export interface HandmadeBenchProps {
 /** A step on the rail: SEGMENTED_ITEM's shape, with the ink SEGMENTED_ACTIVE gives the current one (no second ink). */
 const STEP_ITEM = 'relative inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--ds-radius-control)-2px)] px-3 text-[13px] font-medium';
 
-/** The steps that exist in this release (the rail never shows one that does not). */
-const STEPS = [{ id: 'photos', label: 'Photos' }] as const;
 
 /** How the bench presents on this device. */
 export const benchPresentationOf = (ff: { width: number; coarse: boolean; layout: Parameters<typeof isPhoneLayout>[0] }): 'phone' | 'tablet' | 'desktop' =>
   ff.width < 640 || isPhoneLayout(ff.layout) ? 'phone' : ff.coarse ? 'tablet' : 'desktop';
 
-function StepRail() {
+/** The rail: the steps that exist, the current one in SEGMENTED_ACTIVE; a step opens once the one before it is done. */
+function StepRail({ steps, current, onStep }: { steps: StepView[]; current: BenchStep; onStep(step: BenchStep): void }) {
   return (
     <nav aria-label="Book steps">
       <ol className={cn(SEGMENTED_TRACK, 'm-0 list-none')}>
-        {STEPS.map((s, i) => (
-          <li key={s.id} className="flex min-w-0">
-            <span aria-current="step" className={cn(STEP_ITEM, SEGMENTED_ACTIVE)}>
+        {steps.map((s, i) => (
+          <li key={s.id} className="flex min-w-0 flex-1">
+            <button
+              type="button"
+              aria-current={s.id === current ? 'step' : undefined}
+              disabled={!s.reachable}
+              onClick={() => onStep(s.id)}
+              className={cn(STEP_ITEM, 'disabled:cursor-not-allowed disabled:opacity-50', s.id === current ? SEGMENTED_ACTIVE : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]')}
+            >
               <span className={MUTED}>{i + 1}</span>
               {s.label}
-            </span>
+            </button>
           </li>
         ))}
       </ol>
@@ -130,6 +141,21 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const ff = useFormFactor();
   const presentation = benchPresentationOf(ff);
   const bench = useHandmadeBench(studio, open);
+  const onTheirWay = bench.tiles.filter((t) => t.status === 'preparing' || t.status === 'uploading' || t.status === 'straightening').length;
+  const reader = useHandmadeRead(studio, bench.book, onTheirWay);
+  const [step, setStep] = useState<BenchStep>(() => stepOfBook(bench.book));
+  const steps = stepsOf(bench.book);
+  const status = bench.book?.status;
+  // A read that starts (here or on another device) shows the Read step; reopening the bench opens where the book is.
+  useEffect(() => {
+    if (status === 'reading') setStep('read');
+  }, [status]);
+  useEffect(() => {
+    if (open) setStep(stepOfBook(studio.doc?.handmade));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const gapFill = useRef<{ gapId: string; known: Set<string> } | null>(null);
+  const gapInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [editSrc, setEditSrc] = useState<string | undefined>(undefined);
@@ -217,6 +243,27 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     retakeInput.current?.click();
   };
 
+  // "Add the photo" for a missing page: the photo picked is put in the gap once it is in the book, and the gap is answered.
+  const photoIds = bench.book?.photos.map((p) => p.id).join('|') ?? '';
+  useEffect(() => {
+    const fill = gapFill.current;
+    const book = bench.book;
+    if (!fill || !book) return;
+    const added = book.photos.find((p) => !fill.known.has(p.id));
+    if (!added) return;
+    gapFill.current = null;
+    const at = book.order.findIndex((it) => 'gapId' in it && it.gapId === fill.gapId);
+    void (async () => {
+      if (at >= 0) await reader.moveTo(added.id, at);
+      await reader.answerGap(fill.gapId, 'dismissed');
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoIds]);
+  const addForGap = (gapId: string) => {
+    gapFill.current = { gapId, known: new Set(bench.book?.photos.map((p) => p.id) ?? []) };
+    gapInput.current?.click();
+  };
+
   const onMenu = (tile: TileView, action: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove') => {
     const id = tile.photoId;
     if (!id) {
@@ -274,6 +321,19 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     return undefined;
   }, [editingLocal, editingPhoto]);
 
+  const trayProps = {
+    tiles,
+    room: bench.room,
+    desktop: presentation === 'desktop',
+    comicUrl,
+    notice: bench.coverHint,
+    urlFor,
+    onFiles: (files: File[]) => bench.addFiles(files),
+    onProblem,
+    onMenu,
+    onMove: (tile: TileView, dir: -1 | 1) => tile.photoId && void bench.moveBy(tile.photoId, dir)
+  };
+
   const tray = (
     <PhotoTray
       tiles={tiles}
@@ -292,17 +352,58 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   // The sheet's own header names the bench; the rail says where in the book's steps it is.
   const header = (
     <div className="flex min-w-0 flex-col gap-3 px-4 pt-1 sm:px-5">
-      <StepRail />
+      <StepRail steps={steps} current={step} onStep={setStep} />
     </div>
   );
 
+  const startRead = () => {
+    setStep('read');
+    void reader.read();
+  };
+  const check = reader.check;
+  const barContent =
+    step === 'check' && check ? (
+      <ConfirmBar check={check} reader={reader} onDone={onClose} />
+    ) : step === 'read' ? (
+      <ReadBarView reader={reader} onCheck={() => setStep('check')} />
+    ) : (
+      <>
+        <p className={cn('m-0 hidden min-w-0 flex-1 truncate text-[13px] sm:block', MUTED)} aria-live="polite">
+          {summary}
+        </p>
+        {reader.bar.label && !reader.bar.running ? (
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
+            <Button variant="ghost" onClick={onClose}>
+              Done
+            </Button>
+            <ReadBarView reader={{ ...reader, read: async () => startRead() }} onCheck={() => setStep('check')} />
+          </div>
+        ) : (
+          <Button onClick={reader.bar.running ? () => setStep('read') : onClose}>{reader.bar.running ? 'See it read' : 'Done'}</Button>
+        )}
+      </>
+    );
   const bottom = (
     <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-4 py-3 sm:px-5" style={{ paddingBottom: 'calc(0.75rem + var(--sa-bottom-eff, 0px))' }}>
-      <p className={cn('m-0 min-w-0 truncate text-[13px]', MUTED)} aria-live="polite">
-        {summary}
-      </p>
-      <Button onClick={onClose}>Done</Button>
+      {barContent}
     </div>
+  );
+
+  const gapPicker = (
+    <input
+      ref={gapInput}
+      type="file"
+      accept={RASTER_ACCEPT_ATTR}
+      className="sr-only"
+      tabIndex={-1}
+      aria-hidden
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) bench.addFiles([file]);
+        else gapFill.current = null;
+      }}
+    />
   );
 
   const retake = (
@@ -340,8 +441,17 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     />
   ) : null;
 
+  const wide = ff.width >= 900 && !(ff.coarse && ff.orientation === 'portrait') && presentation !== 'phone';
   const body =
-    presentation === 'tablet' ? (
+    step === 'check' && check && bench.book ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <ReadThrough book={bench.book} check={check} reader={reader} wide={wide} urlFor={urlFor} onAddForGap={addForGap} />
+      </div>
+    ) : step === 'read' ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <ReadStep studio={studio} reader={reader} tray={trayProps} />
+      </div>
+    ) : presentation === 'tablet' ? (
       <div className="grid min-h-0 flex-1 grid-cols-2 overflow-hidden">
         <div className="min-h-0 overflow-y-auto px-4 py-4" onClickCapture={(e) => {
           const li = (e.target as HTMLElement).closest('[data-slot="handmade-tile"]');
@@ -365,6 +475,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
       {body}
       {bottom}
       {retake}
+      {gapPicker}
       {editor}
     </div>
   );

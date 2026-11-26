@@ -28,6 +28,7 @@ export type AlertKind =
   | 'drawn_issues'
   | 'translated'
   | 'translate_issues'
+  | 'book_read'
   | 'published'
   | 'publish_failed'
   | 'failed'
@@ -47,6 +48,7 @@ export const ALERT_KINDS: readonly AlertKind[] = [
   'drawn_issues',
   'translated',
   'translate_issues',
+  'book_read',
   'published',
   'publish_failed',
   'failed',
@@ -90,6 +92,9 @@ export interface AlertDraft {
   pictures?: boolean;
   /** approval: pictures waiting to be drawn (omitted when unknown). */
   imageCount?: number;
+  /** book_read: pages of a handmade book read; words left to check. */
+  pages?: number;
+  toCheck?: number;
   /** translated / translate_issues: language tags (copy names them). */
   languages?: readonly string[];
 }
