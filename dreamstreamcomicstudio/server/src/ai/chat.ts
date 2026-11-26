@@ -958,11 +958,11 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         final = stripToolCallJson(closing.text || '') || (closing.text || '');
         break;
       }
+      // The budget check above can take a moment: a turn stopped meanwhile runs no tool.
+      throwIfStopped(signal);
       const query = typeof call.arguments.query === 'string' ? call.arguments.query : undefined;
       // Announce the tool as it STARTS so the client can show the agent working live.
       params.onToolEvent?.({ phase: 'start', tool: call.name, query, index: 0, iteration: i });
-      // The budget check above can take a moment: a turn stopped meanwhile runs no tool.
-      throwIfStopped(signal);
       const toolDef = tools.find((t) => t.name === call.name);
       if (!toolDef) {
         params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary: 'Unknown tool', index: 0, iteration: i });
