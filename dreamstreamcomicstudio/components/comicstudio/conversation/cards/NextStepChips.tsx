@@ -30,8 +30,8 @@ import { SPEND_ACTION_TYPES, type DocOp } from '../../../../shared/comic/ops';
 import type { ComicStudioController } from '../../useStudio';
 import { DOLLAR_CONTEXT } from '../../../../services/costDisplay';
 import { costFormat, useCostFormat, type CostFormat } from '../cost';
-import { MUTED, TONE_CHIP } from '../../../chat/studioDesign';
-import { ChipButton, cx } from '../ui';
+import { MUTED } from '../../../chat/studioDesign';
+import { ChipBadge, ChipButton, cx } from '../ui';
 import { hasRecap } from './recap';
 import { patchStateOf, type PatchState } from './patchState';
 
@@ -290,19 +290,23 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
             disabled={disabled}
             aria-busy={busy || undefined}
             title={queuesNow ? 'Adds to Up next. The director reads it when it finishes this step' : disabled && queueMode && turnLocked ? 'Available once the director finishes this step' : undefined}
-            className="min-w-0"
+            // The badge wraps under the label when both no longer fit on one line ("uses a little of your usage" is
+            // ~150 px), so the label keeps whole words instead of breaking letter by letter beside it.
+            className="min-w-0 flex-wrap"
           >
             {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />}
-            <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+            {/* At least 8 characters wide (or the whole chip, if narrower); a word longer than the line still breaks. */}
+            <span data-next-step-label="" className="min-w-[min(100%,8ch)] [overflow-wrap:break-word]">
+              {label}
+            </span>
             {/* The name a screen reader announces is the visible text: "Make the cover, ≈2% of your usage". */}
             {badge && <span className="sr-only">,</span>}
             {badge && ' '}
+            {/* The shared chip badge (ui.tsx): ink on the well for a price or a share of usage, never a hue beside it; a
+                one-word badge never wraps, a longer one only between words. */}
             {badge && (
-              <span
-                className={cx(
-                  'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-semibold tabular-nums',
-                  badge === 'Free' ? TONE_CHIP.success : 'bg-[var(--ds-well-strong)] text-[var(--ds-muted)]'
-                )}
+              <ChipBadge
+                tone={badge === 'Free' ? 'free' : 'paid'}
                 title={
                   badge === 'Free'
                     ? freeTitle(chip.step)
@@ -312,7 +316,7 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
                 }
               >
                 {badge}
-              </span>
+              </ChipBadge>
             )}
           </ChipButton>
         );
