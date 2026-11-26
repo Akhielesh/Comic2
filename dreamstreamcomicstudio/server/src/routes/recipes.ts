@@ -14,7 +14,8 @@ import {
   conversationMayCarryConnectorData,
   preparedInputTokens,
   prepareChat,
-  settleSpentOrRelease
+  settleSpentOrRelease,
+  stopOnClose
 } from './chat.js';
 import { safeClientMessage } from '../ai/providers/errors.js';
 import { logger } from '../lib/logger.js';
@@ -207,7 +208,13 @@ recipesRouter.post('/run', async (req, res, next) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no'
   });
-  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  // Stop, delete, reload or a closed tab ends the run (routes/chat.ts stopOnClose): it starts no
+  // further model call or tool, settles what it spent, and nothing more is written to the socket.
+  const stop = stopOnClose(res);
+  const send = (event: string, data: unknown) => {
+    if (stop.aborted || res.writableEnded || res.destroyed) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
   // `connectorPrivacy`: the run may carry connected content; the client keeps it for a run the user
   // stops before `final`, so the stopped reply still goes back marked.
   send('meta', {
@@ -240,6 +247,7 @@ recipesRouter.post('/run', async (req, res, next) => {
       fallbackModel: p.noPaidRetry ? undefined : TEXT_FALLBACK,
       ...(p.noPaidRetry ? { noPaidRetry: true } : {}),
       timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
+      signal: stop,
       onDelta: (d) => {
         if (d.content) send('delta', { content: d.content });
         else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
@@ -257,9 +265,14 @@ recipesRouter.post('/run', async (req, res, next) => {
             model: result.model,
             seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
             usage: result.usage,
-            metadata: { route: req.path, recipe: recipe.id }
+            metadata: { route: req.path, recipe: recipe.id, ...(stop.aborted ? { stopped: true } : {}) }
           })
         : null;
+    // A stopped run settled what it spent (runRecipe returns that usage); nobody is listening.
+    if (stop.aborted) {
+      logger.info('chat_turn_stopped', { route: req.path, recipe: recipe.id });
+      return;
+    }
 
     const payload: Record<string, unknown> = {
       text: result.text,
@@ -295,14 +308,14 @@ recipesRouter.post('/run', async (req, res, next) => {
         provider: p.resolved.provider,
         model: p.model,
         byok: reserve.reservation.byokBypass,
-        reason: 'recipe_run_failed',
-        metadata: { route: req.path, recipe: recipe.id }
+        reason: stop.aborted ? 'recipe_stopped' : 'recipe_run_failed',
+        metadata: { route: req.path, recipe: recipe.id, ...(stop.aborted ? { stopped: true } : {}) }
       }).catch(() => undefined);
     } else if (reserve && reserve.allowed) {
       logger.error('recipe_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }
     send('error', { message: safeClientMessage(error, 'The recipe failed. Please try again.') });
-    res.end();
+    if (!res.writableEnded) res.end();
   }
 });
 

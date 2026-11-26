@@ -14,6 +14,7 @@ import {
   type TurnBudget
 } from '../ai/chat.js';
 import { spentUsageOf, type MeteredUsage } from '../ai/usage.js';
+import { isTurnStopped } from '../ai/abort.js';
 import { CHAT_TOOL_OUTPUT_MAX } from '../ai/tools/capToolOutput.js';
 import { buildSettleEstimateFromUsage } from '../services/costEstimator.js';
 import { runSwarm } from '../ai/agents/orchestrator.js';
@@ -1173,8 +1174,9 @@ export const chatPricedModels = (p: {
 /**
  * The engine params of a chat turn. `reserve` is the turn's hold: for a GOVERNED hold it becomes
  * the engine's per-turn spend cap (turnBudgetFor); admins, BYOK and signed-out turns pass none.
+ * `signal` is the turn's stop (stopOnClose): the engine starts nothing once it fired.
  */
-const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null) => ({
+const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, signal?: AbortSignal) => ({
   provider: p.resolved.provider,
   apiKey: p.resolved.apiKey,
   model: p.model,
@@ -1215,7 +1217,8 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null) 
   fallbackModels: p.fallbackModels,
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
-  budget: turnBudgetFor(reserve, p)
+  budget: turnBudgetFor(reserve, p),
+  ...(signal ? { signal } : {})
 });
 
 // ── Hold sizing (S9) ────────────────────────────────────────────────────────────────────────────
@@ -2485,11 +2488,13 @@ chatRouter.post('/', async (req, res, next) => {
     // no guard, so a throw after a successful settle (building/sending the payload) would erase a
     // real turn's spend. A failed settle leaves the hold counting for its window (and is logged).
     let settleStarted = false;
+    // The person stopped (their connection closed): the engine starts nothing more (stopOnClose).
+    const stop = stopOnClose(res);
     try {
       // Connected-account turns run every model call in the privacy scope (ai/privacy/scope.ts); the
       // probe learns whether connector content was actually sent (it decides the reply's mark).
       const probe = connectorEgressProbe();
-      const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat(runChatParams(p, reserve)), probe);
+      const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat(runChatParams(p, reserve, stop)), probe);
       if (p.resolved.provider === 'openrouter' && result.model && p.model && result.model !== p.model) {
         markModelDown(p.model);
       }
@@ -2502,16 +2507,20 @@ chatRouter.post('/', async (req, res, next) => {
             model: result.model,
             seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
             usage: result.usage,
-            metadata: { route: req.path, historyLength: p.messages.length }
+            metadata: { route: req.path, historyLength: p.messages.length, ...(stop.aborted ? { stopped: true } : {}) }
           })
         : null;
+      // Finished just as the connection closed: settled at its real usage, nobody to answer.
+      if (stop.aborted) return logStoppedTurn(req);
 
       const payload = withAllowanceNotices(req, withFreeModelsNotice(buildPayload(p, result, probe), gate, result.model));
       maybeAutoRemember(req, p, result.text || '', (payload as { connectorData?: boolean }).connectorData === true);
       recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
       res.json(reserve ? attachBillingToPayload(payload as unknown as Record<string, unknown>, reserve.reservation, settled) : payload);
     } catch (error) {
+      const stopped = stop.aborted || isTurnStopped(error);
       if (reserve && !settleStarted) {
+        // A stopped turn settles what it had spent (the error carries it) and releases the rest.
         await settleSpentOrRelease({
           req,
           error,
@@ -2519,12 +2528,13 @@ chatRouter.post('/', async (req, res, next) => {
           provider: p.resolved.provider,
           model: p.model,
           byok: reserve.reservation.byokBypass,
-          reason: 'chat_request_failed',
-          metadata: { route: req.path, historyLength: p.messages.length }
+          reason: stopped ? 'chat_stopped' : 'chat_request_failed',
+          metadata: { route: req.path, historyLength: p.messages.length, ...(stopped ? { stopped: true } : {}) }
         });
       } else if (reserve) {
         logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
       }
+      if (stopped) return logStoppedTurn(req);
       throw error;
     }
   } catch (err) {
@@ -2532,8 +2542,31 @@ chatRouter.post('/', async (req, res, next) => {
   }
 });
 
-/** Open an SSE response; `send` writes one event. */
-const openEventStream = (res: any) => {
+/**
+ * The turn's stop (ai/abort.ts). Aborted when the client's connection closes before the response
+ * ended: Stop, deleting the chat, a reload, a closed tab or a dropped network. Its signal reaches
+ * every provider request, tool call and agent of the turn, which then starts nothing new; the route
+ * settles only what was already spent and releases the rest of the hold. A response that ended
+ * normally closes with `writableEnded` set, which is not a stop.
+ */
+export const stopOnClose = (res: any): AbortSignal => {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort();
+  });
+  return controller.signal;
+};
+
+/** A stopped turn is a normal outcome (info, no error telemetry): nobody is listening for an answer. */
+const logStoppedTurn = (req: any): void => {
+  logger.info('chat_turn_stopped', { route: req.path });
+};
+
+/**
+ * Open an SSE response; `send` writes one event. Once the turn is stopped (`stop`) or the response
+ * ended, `send` writes nothing: no `final` or `error` goes to a closed socket.
+ */
+const openEventStream = (res: any, stop?: AbortSignal) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -2541,6 +2574,7 @@ const openEventStream = (res: any) => {
     'X-Accel-Buffering': 'no'
   });
   return (event: string, data: unknown) => {
+    if (stop?.aborted || res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 };
@@ -2555,6 +2589,7 @@ const openEventStream = (res: any) => {
  */
 const startHeartbeat = (res: any) =>
   setInterval(() => {
+    if (res.writableEnded || res.destroyed) return;
     try {
       res.write(': keep-alive\n\n');
     } catch {
@@ -2574,7 +2609,9 @@ const streamChatTurn = async (
   opts: { swarm?: boolean } = {}
 ): Promise<void> => {
   const { p, reserve } = gate;
-  const send = openEventStream(res);
+  // Stop, delete, reload or a closed tab ends the turn's work here (stopOnClose).
+  const stop = stopOnClose(res);
+  const send = openEventStream(res, stop);
   // `connectorPrivacy`: this turn may carry connected content (deny). The client keeps it for a reply
   // the user stops before `final`, so a stopped connector reply still goes back marked.
   send('meta', { model: p.model, requestedModel: p.requestedModel || p.model, source: p.resolved.provider, connectorPrivacy: connectorTurn(p) });
@@ -2586,7 +2623,7 @@ const streamChatTurn = async (
   const probe = connectorEgressProbe();
   try {
     const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat({
-      ...runChatParams(p, reserve),
+      ...runChatParams(p, reserve, stop),
       onDelta: (d) => {
         if (d.content) send('delta', { content: d.content });
         else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
@@ -2616,16 +2653,20 @@ const streamChatTurn = async (
           model: result.model,
           seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
           usage: result.usage,
-          metadata
+          metadata: stop.aborted ? { ...metadata, stopped: true } : metadata
         })
       : null;
+    // Finished just as the connection closed: settled at its real usage; no `final`, no auto-memory.
+    if (stop.aborted) return logStoppedTurn(req);
 
     const payload = withAllowanceNotices(req, withFreeModelsNotice(buildPayload(p, result, probe), gate, result.model, opts));
     maybeAutoRemember(req, p, result.text || '', (payload as { connectorData?: boolean }).connectorData === true);
     recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
     send('final', reserve ? attachBillingToPayload(payload as unknown as Record<string, unknown>, reserve.reservation, settled) : payload);
   } catch (error) {
+    const stopped = stop.aborted || isTurnStopped(error);
     if (reserve && !settleStarted) {
+      // A stopped turn settles what it had spent (the error carries it) and releases the rest.
       await settleSpentOrRelease({
         req,
         error,
@@ -2633,16 +2674,17 @@ const streamChatTurn = async (
         provider: p.resolved.provider,
         model: p.model,
         byok: reserve.reservation.byokBypass,
-        reason: 'chat_request_failed',
-        metadata
+        reason: stopped ? 'chat_stopped' : 'chat_request_failed',
+        metadata: stopped ? { ...metadata, stopped: true } : metadata
       }).catch((err) => logger.error('chat_hold_cleanup_failed', { message: (err as Error)?.message }));
     } else if (reserve) {
       logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }
-    send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
+    if (stopped) logStoppedTurn(req);
+    else send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
   } finally {
     clearInterval(heartbeat);
-    res.end();
+    if (!res.writableEnded) res.end();
   }
 };
 
@@ -2700,9 +2742,12 @@ chatRouter.post('/swarm', async (req, res, next) => {
   }
 
   const { p, reserve } = gate;
-  const send = openEventStream(res);
+  // Stop, delete, reload or a closed tab ends the planner, every agent and the synthesis (stopOnClose).
+  const stop = stopOnClose(res);
+  const send = openEventStream(res, stop);
   send('meta', { model: p.model, requestedModel: p.requestedModel || p.model, source: p.resolved.provider, connectorPrivacy: connectorTurn(p) });
   const heartbeat = startHeartbeat(res);
+  const swarmMetadata = { route: req.path, historyLength: p.messages.length, swarm: true };
 
   // Once the settle has started, never release (see POST /).
   let settleStarted = false;
@@ -2725,6 +2770,7 @@ chatRouter.post('/swarm', async (req, res, next) => {
       // never reads an account and never moves to a paid model for privacy.
       ...(p.connectorPrivacy?.freeTurn ? { withholdConnectorTools: true } : {}),
       timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
+      signal: stop,
       onDelta: (d) => {
         if (d.content) send('delta', { content: d.content });
         else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
@@ -2741,9 +2787,11 @@ chatRouter.post('/swarm', async (req, res, next) => {
           model: result.model,
           seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
           usage: result.usage,
-          metadata: { route: req.path, historyLength: p.messages.length, swarm: true }
+          metadata: stop.aborted ? { ...swarmMetadata, stopped: true } : swarmMetadata
         })
       : null;
+    // Finished just as the connection closed: settled at its real usage; no `final`, no auto-memory.
+    if (stop.aborted) return logStoppedTurn(req);
 
     const payload: ChatResponse = withAllowanceNotices(req, markConnectorData(p, connectorContentEntered(p, result, probe), {
       text: result.text,
@@ -2764,7 +2812,9 @@ chatRouter.post('/swarm', async (req, res, next) => {
     recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
     send('final', reserve ? attachBillingToPayload(payload as unknown as Record<string, unknown>, reserve.reservation, settled) : payload);
   } catch (error) {
+    const stopped = stop.aborted || isTurnStopped(error);
     if (reserve && !settleStarted) {
+      // A stopped swarm settles what its planner and agents had spent (the error carries it).
       await settleSpentOrRelease({
         req,
         error,
@@ -2772,15 +2822,16 @@ chatRouter.post('/swarm', async (req, res, next) => {
         provider: p.resolved.provider,
         model: p.model,
         byok: reserve.reservation.byokBypass,
-        reason: 'swarm_request_failed',
-        metadata: { route: req.path, historyLength: p.messages.length, swarm: true }
+        reason: stopped ? 'swarm_stopped' : 'swarm_request_failed',
+        metadata: stopped ? { ...swarmMetadata, stopped: true } : swarmMetadata
       }).catch((err) => logger.error('chat_hold_cleanup_failed', { message: (err as Error)?.message }));
     } else if (reserve) {
       logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }
-    send('error', { message: safeClientMessage(error, 'The swarm failed. Please try again.') });
+    if (stopped) logStoppedTurn(req);
+    else send('error', { message: safeClientMessage(error, 'The swarm failed. Please try again.') });
   } finally {
     clearInterval(heartbeat);
-    res.end();
+    if (!res.writableEnded) res.end();
   }
 });
