@@ -8,6 +8,7 @@
 // P1-CLIENTSTATE (undo stack, variants, upload progress, publication). Members added after the
 // contract froze are OPTIONAL so every existing consumer and test fake keeps compiling.
 
+import type { HandmadeUploadParams } from './studioApi';
 import type { AssetRef, ClientAction, ComicDoc, NextStep, RefAsset, RefLabel, RefOwner, RenderTarget, StudioTab } from '../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { AttachmentTarget, StudioFocus } from '../../shared/comic/events';
@@ -159,6 +160,8 @@ export interface RefUploadResult {
   ref?: RefAsset;
   duplicateOf?: string;
   notice?: { kind: 'near_duplicate'; of: string };
+  /** A handmade book's photo: its id in the book. */
+  photoId?: string;
 }
 
 export interface RefUploadOptions {
@@ -172,6 +175,8 @@ export interface RefUploadOptions {
   signal?: AbortSignal;
   /** sha256(original bytes) first 16 hex — exact-duplicate hint (the server re-checks). */
   hash?: string;
+  /** A handmade book's photo (target `handmade`): what this phone found about it. */
+  handmade?: HandmadeUploadParams;
 }
 
 export interface StudioController {

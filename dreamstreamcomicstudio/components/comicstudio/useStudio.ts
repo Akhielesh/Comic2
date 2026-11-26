@@ -1683,7 +1683,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           ...(opts.label ? { label: opts.label } : {}),
           ...(opts.name ? { name: opts.name } : {}),
           ...(typeof opts.index === 'number' ? { index: opts.index } : {}),
-          ...(opts.hash ? { hash: opts.hash } : {})
+          ...(opts.hash ? { hash: opts.hash } : {}),
+          ...(opts.handmade ? { handmade: opts.handmade } : {})
         },
         { signal: opts.signal, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) }
       );
@@ -1698,7 +1699,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       return {
         ...(res.ref ? { ref: res.ref } : {}),
         ...(res.duplicateOf ? { duplicateOf: res.duplicateOf } : {}),
-        ...(res.notice ? { notice: res.notice } : {})
+        ...(res.notice ? { notice: res.notice } : {}),
+        ...(res.photoId ? { photoId: res.photoId } : {})
       };
     },
     [refresh]

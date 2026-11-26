@@ -111,6 +111,7 @@ import { feature as modelsFeature } from './models/index';
 import { feature as insightsFeature } from './insights/index';
 import { feature as reliabilityFeature } from './reliability/index';
 import { feature as historyFeature } from './history/index';
+import { feature as handmadeFeature } from './handmade/index';
 import { CARD_TYPES, CardRenderer } from './conversation/cards/CardRenderer';
 import { BoardPane } from './board/BoardPane';
 import { makeFakeStudio, makeSampleDoc } from './conversation/testing/fixtures';
@@ -128,7 +129,8 @@ describe('features registry', () => {
     // usage (real, P1-LIMITS) sits at 220 and the own key's balance (real, credit-safety.md) right after it at 221:
     // after the mocked mode/broken slots, before the mocked share (250); Comic History's button (240) right after them.
     // …then M1-RELIABILITY's model-status banner (1000) and M1-PICKER-UI's picker host (1010) after every header control.
-    expect(registeredHeaderSlots().map((s) => s.id)).toEqual(['mode', 'broken', 'usage', 'key-balance', 'history', 'share', 'model-status', 'model-picker']);
+    // Handmade Books' "Handmade book" button (260) follows the mocked share.
+    expect(registeredHeaderSlots().map((s) => s.id)).toEqual(['mode', 'broken', 'usage', 'key-balance', 'history', 'share', 'handmade', 'model-status', 'model-picker']);
     expect(registeredHeaderSlots().find((s) => s.id === 'history')?.order).toBe(240);
     expect(registeredHeaderSlots().find((s) => s.id === 'usage')?.order).toBe(220);
     expect(registeredHeaderSlots().find((s) => s.id === 'key-balance')?.order).toBe(221);
@@ -144,8 +146,9 @@ describe('features registry', () => {
 
   it('W-M seams: models, insights and reliability are registered last (lowest precedence) with their real registrations', () => {
     const mods = featureModules();
-    // …followed only by Comic History (versions plan §8), the very last module.
-    expect(mods.slice(-4, -1)).toEqual([modelsFeature, insightsFeature, reliabilityFeature]);
+    // …followed only by Handmade Books (the newest folder) and Comic History (versions plan §8), the very last module.
+    expect(mods.slice(-5, -2)).toEqual([modelsFeature, insightsFeature, reliabilityFeature]);
+    expect(mods[mods.length - 2]).toBe(handmadeFeature);
     expect(mods[mods.length - 1]).toBe(historyFeature);
     // M1-PICKER-UI: the picker host under the header; M1-MODEL-LAB: the admin Model Lab. Insights lives inside the
     // Cost card and the Spending sheet, so it registers nothing.

@@ -1,10 +1,11 @@
 // First-run state of the conversation: one inviting question, four starters that show
-// the range (genre idea, script adaptation, kids' story, a strip), and the two other
-// ways in — paste a script, or start from character photos.
+// the range (genre idea, script adaptation, kids' story, a strip), and the other ways
+// in — paste a script, start from character photos, or bring a handmade book (the Book bench).
 
 import React from 'react';
-import { ArrowUpRight, ClipboardPaste, ImagePlus } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ClipboardPaste, ImagePlus } from 'lucide-react';
 import { composeInStudio } from './composerBus';
+import { openHandmadeBench } from '../handmade/HandmadeSlot';
 import { DirectorMark } from './MessageItem';
 
 import { FOCUS_RING } from '../../chat/studioDesign';
@@ -88,6 +89,14 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
         className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50 coarse:min-h-[44px]"
       >
         <ImagePlus className="h-4 w-4" aria-hidden /> Add character photos
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={openHandmadeBench}
+        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50 coarse:min-h-[44px]"
+      >
+        <BookOpen className="h-4 w-4" aria-hidden /> Bring a handmade book
       </button>
     </div>
   </div>

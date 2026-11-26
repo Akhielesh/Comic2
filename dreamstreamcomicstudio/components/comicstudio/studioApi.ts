@@ -1,3 +1,4 @@
+import type { CleanupFlag, CleanupRecipe } from '../../shared/comic/handmade/types';
 import { isFriendlyMessage } from '../../services/apiErrors';
 // HTTP + SSE client for Comic Studio (v4) — `/api/comic/*` (server/src/routes/comic.ts).
 //
@@ -356,6 +357,8 @@ export async function createStudioProject(input: {
   creationId?: string;
   title?: string;
   importFromProjectId?: string;
+  /** "From a handmade book": the comic starts as a handmade book (private, 3:4, overlay lettering, kids). */
+  start?: 'handmade';
 }, expectedAccountId?: string): Promise<StudioProjectResponse & { projectId: string }> {
   try {
     const res = await post<typeof input, { projectId?: unknown; doc?: unknown; urls?: unknown; caps?: unknown }>('/api/comic/projects', input, expectedAccountId ? { expectedAccountId } : undefined);
@@ -855,6 +858,16 @@ export interface RefUploadParams {
   hash?: string;
   /** 0-based insert position (0 = main ref). */
   index?: number;
+  /** A handmade book's photo (to = handmade): what this phone found (the server validates the recipe again). */
+  handmade?: HandmadeUploadParams;
+}
+
+/** What the phone sends with a photo of a handmade book: never the photo's time, only its rank among the photos. */
+export interface HandmadeUploadParams {
+  recipe: CleanupRecipe;
+  confidence: number;
+  flags: CleanupFlag[];
+  rank?: number;
 }
 
 export interface RefUploadResponse {
@@ -865,9 +878,11 @@ export interface RefUploadResponse {
   rev?: number;
   ops: DocOp[];
   urls: Record<string, string>;
+  /** A handmade book's photo: its id in the book. */
+  photoId?: string;
 }
 
-/** Parse a refs upload answer (201 `{ref, rev, ops, urls, notice?}` · 200 `{duplicateOf}`). */
+/** Parse a refs upload answer (201 `{ref, rev, ops, urls, notice?, photoId?}` · 200 `{duplicateOf}`). */
 const asRefUploadResponse = (raw: unknown): RefUploadResponse => {
   const body = isObject(raw) ? raw : {};
   const ref = isObject(body.ref) && typeof body.ref.path === 'string' ? (body.ref as unknown as RefAsset) : undefined;
@@ -881,7 +896,8 @@ const asRefUploadResponse = (raw: unknown): RefUploadResponse => {
     ...(notice ? { notice } : {}),
     ...(typeof body.rev === 'number' && Number.isFinite(body.rev) ? { rev: body.rev } : {}),
     ops: asOps(body.ops),
-    urls: asUrls(body.urls)
+    urls: asUrls(body.urls),
+    ...(typeof body.photoId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(body.photoId) ? { photoId: body.photoId } : {})
   };
 };
 
@@ -891,6 +907,12 @@ const refUploadPath = (id: string, params: RefUploadParams): string => {
   if (params.name) q.set('name', params.name);
   if (params.hash && /^[0-9a-f]{16}$/.test(params.hash)) q.set('hash', params.hash);
   if (typeof params.index === 'number' && Number.isInteger(params.index) && params.index >= 0) q.set('index', String(params.index));
+  if (params.handmade) {
+    q.set('recipe', JSON.stringify(params.handmade.recipe));
+    q.set('conf', String(Math.round(Math.min(1, Math.max(0, params.handmade.confidence)) * 1000) / 1000));
+    if (params.handmade.flags.length) q.set('flags', params.handmade.flags.join(','));
+    if (typeof params.handmade.rank === 'number' && Number.isInteger(params.handmade.rank) && params.handmade.rank >= 0) q.set('rank', String(params.handmade.rank));
+  }
   return `${projectPath(id)}/refs?${q.toString()}`;
 };
 
