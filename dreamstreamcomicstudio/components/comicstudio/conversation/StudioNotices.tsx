@@ -171,7 +171,8 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
     return (
       <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={shell('px-2.5')}>
         <div className="flex min-w-0 items-center gap-1">
-          {TONE_ICON[p.tone]}
+          {/* The tone icons carry a top margin for the multi-line banner; on one centred line they sit level. */}
+          <span className="flex shrink-0 [&>svg]:mt-0">{TONE_ICON[p.tone]}</span>
           <button
             type="button"
             aria-expanded={open}
