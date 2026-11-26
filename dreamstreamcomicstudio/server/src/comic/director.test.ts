@@ -397,15 +397,16 @@ describe('summaries', () => {
     doc.format = { ...doc.format, pageCount: 6 };
     const dollars = summarizeDocForDirector(doc);
     expect(dollars).toContain(`Planning the pages: ${planPagesQuoteText(doc, costFormatter(), false)}`);
-    expect(dollars).toMatch(/Planning the pages: ≈ \$\d+\.\d\d for 6 pages \(up to ≈ \$\d+\.\d\d if the plan needs its one writer repair\)/);
-    // The exact figures the docs quote (comic-studio-v4.md §6.10): 0.012 × 6 × 1.3 = $0.0936, bound 2 × that.
-    expect(dollars).toContain('Planning the pages: ≈ $0.09 for 6 pages (up to ≈ $0.19 if the plan needs its one writer repair)');
+    expect(dollars).toMatch(/Planning the pages: ≈ \$\d+\.\d\d for 6 pages \(up to ≈ \$\d+\.\d\d if the writer has to repair the plan\)/);
+    // The exact figures the docs quote (comic-studio-v4.md §6.10): 0.012 × 6 × 1.3 = $0.0936, bound 3 × that (the pass,
+    // its repair round and one page-count repair).
+    expect(dollars).toContain('Planning the pages: ≈ $0.09 for 6 pages (up to ≈ $0.28 if the writer has to repair the plan)');
     // The tail is never clipped: the line sits with the money lines, after the body.
     expect(dollars.indexOf('Planning the pages:')).toBeGreaterThan(dollars.indexOf('Settings:'));
     // BYOK quotes the provider price (no platform markup).
     expect(summarizeDocForDirector(doc, true)).toContain(`Planning the pages: ${planPagesQuoteText(doc, costFormatter(), true)}`);
     const governed = summarizeDocForDirector(doc, false, [], { cost: costFormatter(costViewFor({ ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 50, exhausted: false, pctPerStandardPage: 1 } })) });
-    expect(governed).toMatch(/Planning the pages: (≈[\d.]+|<0\.1)% of your usage for 6 pages \(up to (≈[\d.]+|<0\.1)% of your usage if the plan needs its one writer repair\)/);
+    expect(governed).toMatch(/Planning the pages: (≈[\d.]+|<0\.1)% of your usage for 6 pages \(up to (≈[\d.]+|<0\.1)% of your usage if the writer has to repair the plan\)/);
     expect(governed).not.toMatch(/\$/);
     // Once planned, the line goes away (the "Plan" body line and the draw quotes take over).
     expect(summarizeDocForDirector(plannedDoc())).not.toContain('Planning the pages:');

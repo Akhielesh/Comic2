@@ -82,9 +82,10 @@ numbers only; `server/src/comic/billing.ts`):
 The base is always the constant or the token estimate, never a calibrated quote, so a rate never feeds on itself.
 A rewrite of some pages (`revise_pages`, a written insert) is not tagged: it sends the whole brief, cast and source for
 one or two pages, so its cost per page says nothing about a whole plan's. A repair round (`writer.ts`
-`completeStructured` sends a reply back once with its problems) rides its operation's tag marked `repair: true` and is
-left out of the operation's cost: the rate is one pass, and the planning quote bounds the repair on top ("up to twice
-this", and twice it in the draft's budget check). Page checks and re-checks use the observed QC median
+`completeStructured` sends a reply back once with its problems, and a whole plan whose page count is still wrong gets
+one targeted repair after it) rides its operation's tag marked `repair: true` and is left out of the operation's cost:
+the rate is one pass, and the planning quote bounds the repairs on top ("up to `PLAN_WRITER_PASSES` (3) times this" for
+a whole plan, in the balance check and the draft's budget check too; twice for a rewrite of chosen pages). Page checks and re-checks use the observed QC median
 (`comic_image_calls` kind `qc`, already recorded).
 
 `server/src/comic/models/textRates.ts` reads the newest ≤ 1000 tagged `SETTLE` / `BYOK_SETTLED` rows of
