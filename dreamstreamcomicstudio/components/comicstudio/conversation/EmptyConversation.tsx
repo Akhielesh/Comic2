@@ -43,8 +43,9 @@ export const STARTERS: Starter[] = [
 export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disabled?: boolean }> = ({ onSend, disabled }) => (
   // flex-1 (not min-h-full): the log is a flex column, so this fills it and centres for real.
   // `safe center`: on a short phone the content starts at the top instead of overflowing upward
-  // past the heading (visualqa P2-1).
-  <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-[safe_center] px-2 pb-[6vh] pt-6 studio-reveal sm:pt-10">
+  // past the heading (visualqa P2-1). It is the size container of what it holds: the starters go two to a row by the
+  // width the conversation really gives them, not the viewport's (a 768 px iPad puts the chat in a ~280 px column).
+  <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-[safe_center] px-2 pb-[6vh] pt-6 studio-reveal [container-type:inline-size] sm:pt-10">
     <DirectorMark className="mb-4 h-9 w-9" />
     <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-[var(--ds-ink)] sm:text-[26px]">What's your comic about?</h2>
     <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">
@@ -52,7 +53,7 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
       you say go.
     </p>
 
-    <div className="mt-6 grid gap-2 sm:grid-cols-2" role="group" aria-label="Starter ideas">
+    <div className="mt-6 grid gap-2 [@container(min-width:26rem)]:grid-cols-2" role="group" aria-label="Starter ideas">
       {STARTERS.map((s) => (
         <button
           key={s.label}
