@@ -65,3 +65,23 @@ describe('privacy policy: research and live data services', () => {
     }
   });
 });
+
+describe('privacy policy: the artwork backup', () => {
+  it('names the backup and its processor among the third parties', () => {
+    render(<PrivacyPolicy />);
+    const list = screen.getByText('Supabase:').closest('ul') as HTMLElement;
+    const li = within(list).getByText('Artwork backup (Cloudflare R2):').closest('li') as HTMLElement;
+    expect(li).toHaveTextContent(/a private backup copy of Comic Studio artwork, including your drafts and the reference photos/i);
+    // What the worker and the manifest SQL enforce: no quarantine, no Image Studio pictures.
+    expect(li).toHaveTextContent(/does not copy images held for safety review or Image Studio pictures/i);
+    expect(li).toHaveTextContent(/never public/i);
+  });
+
+  it('says how long copies of deleted artwork stay', () => {
+    render(<PrivacyPolicy />);
+    const retention = screen.getByText(/When artwork is deleted from Comic Studio/).closest('p') as HTMLElement;
+    // RETENTION_MS in artwork-backup/worker/index.mjs.
+    expect(retention).toHaveTextContent(/its backup copies are removed about 30 days later/i);
+    expect(retention).toHaveTextContent(/Images held for safety review are not backed up/i);
+  });
+});
