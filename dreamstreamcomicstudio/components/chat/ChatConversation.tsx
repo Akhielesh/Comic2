@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PanelLeftOpen, PanelLeftClose, ChevronDown, Sparkles, Pencil, Check, X, Hash, Braces } from 'lucide-react';
 import type { ChatSession, ChatAttachment } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
@@ -15,9 +15,12 @@ import { ChatModelSuggester } from './ChatModelSuggester';
 import { ChatModelChip } from './ChatModelChip';
 import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
+import { CHAT_COLUMN } from './chatColumn';
+import { IconButton } from '../ds/IconButton';
+import { isCommitEnter } from '../ds/enterKey';
 import {
   CANVAS_BG, GLASS, HAIRLINE, MENU, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  CONTROL_BTN, PILL, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT
+  CONTROL_BTN, PILL, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, TONE_TEXT
 } from './studioDesign';
 
 interface ChatConversationProps {
@@ -59,9 +62,36 @@ interface ChatConversationProps {
 const SUGGESTIONS = [
   'Compare three options in a Markdown table',
   'Explain a concept with a code example',
-  'Draft a plan with numbered steps',
-  'Summarize the latest on a topic (turn on Web)'
+  'Draft a plan with numbered steps'
 ];
+/** The web suggestion names the composer's Web pill only while that pill exists and is off. */
+export const webSuggestion = (webAvailable: boolean, webOn: boolean): string =>
+  webAvailable && !webOn ? 'Summarize the latest on a topic (turn on Web)' : 'Summarize the latest on a topic';
+
+/** Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message). */
+export const CHAT_SCROLL_KEY = 'ds.chat.scroll.v1';
+type SavedScroll = number | 'bottom';
+const readScrollStore = (): Record<string, SavedScroll> => {
+  try {
+    const raw = JSON.parse(window.sessionStorage.getItem(CHAT_SCROLL_KEY) ?? '{}') as unknown;
+    return raw && typeof raw === 'object' ? (raw as Record<string, SavedScroll>) : {};
+  } catch {
+    return {};
+  }
+};
+const readSavedScroll = (id: string): SavedScroll | undefined => {
+  const v = readScrollStore()[id];
+  return v === 'bottom' || (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : undefined;
+};
+const writeSavedScroll = (id: string, v: SavedScroll) => {
+  try {
+    const store = readScrollStore();
+    store[id] = v;
+    window.sessionStorage.setItem(CHAT_SCROLL_KEY, JSON.stringify(store));
+  } catch {
+    /* private mode — position just isn't remembered */
+  }
+};
 
 // Copy a chat handle for support/analysis. The PRIMARY action copies just the short
 // session ID (one click) — that alone is enough to look the chat up. The big JSON
@@ -99,7 +129,7 @@ const ChatDebugMenu: React.FC<{ session: ChatSession }> = ({ session }) => {
         onClick={() => copy('id')}
         title={`Copy chat ID (${session.id})`}
         aria-label="Copy chat ID"
-        className={`hidden sm:flex items-center gap-1 rounded-l-xl border border-r-0 border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1.5 sm:py-1 text-[11px] font-semibold ${MUTED} ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`}
+        className={`hidden sm:flex items-center gap-1 rounded-l-xl border border-r-0 border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1.5 sm:py-1 ${DENSITY.coarse} text-[11px] font-semibold ${MUTED} ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`}
       >
         {done === 'id' ? <Check className="h-3.5 w-3.5 text-[var(--ds-success-text)]" /> : <Hash className="h-3.5 w-3.5" />}
         {done === 'id' ? 'Copied' : 'ID'}
@@ -112,17 +142,17 @@ const ChatDebugMenu: React.FC<{ session: ChatSession }> = ({ session }) => {
         // A disclosure (plain buttons inside), not an ARIA menu — so no aria-haspopup="menu",
         // which would promise arrow-key menu navigation the popup doesn't have.
         aria-expanded={open}
-        className={`tap-target flex items-center gap-0.5 rounded-xl sm:rounded-l-none sm:rounded-r-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-1.5 sm:px-1 py-1.5 sm:py-1 ${MUTED} ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`}
+        className={`tap-target flex items-center justify-center gap-0.5 rounded-xl sm:rounded-l-none sm:rounded-r-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-1.5 sm:px-1 py-1.5 sm:py-1 ${DENSITY.coarseSquare} ${MUTED} ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`}
       >
         {done === 'id' ? <Check className="h-3.5 w-3.5 text-[var(--ds-success-text)] sm:hidden" /> : <Hash className="h-3.5 w-3.5 sm:hidden" />}
         <ChevronDown className="h-3.5 w-3.5" />
       </button>
       {open && (
         <div className={`absolute right-0 top-full z-30 mt-1 w-56 overflow-hidden ${MENU} animate-fade-in`}>
-          <button onClick={() => copy('id')} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold hover:bg-[var(--ds-hover)]">
+          <button onClick={() => copy('id')} className={`flex w-full items-center gap-2 px-3 py-2 ${DENSITY.coarse} text-left text-xs font-semibold hover:bg-[var(--ds-hover)]`}>
             <Hash className="h-3.5 w-3.5 shrink-0" /> Copy chat ID
           </button>
-          <button onClick={() => copy('bundle')} className="flex w-full items-center gap-2 border-t border-[var(--ds-hairline)] px-3 py-2 text-left text-xs font-semibold hover:bg-[var(--ds-hover)]">
+          <button onClick={() => copy('bundle')} className={`flex w-full items-center gap-2 border-t border-[var(--ds-hairline)] px-3 py-2 ${DENSITY.coarse} text-left text-xs font-semibold hover:bg-[var(--ds-hover)]`}>
             <Braces className="h-3.5 w-3.5 shrink-0" /> Copy full debug bundle
             <span className="ml-auto text-[9px] font-normal text-[var(--ds-muted)]">large</span>
           </button>
@@ -174,46 +204,33 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior });
+    // Optional call: environments without scrolling (jsdom: the QA harness test mounts every scene) have no scrollTo.
+    el?.scrollTo?.({ top: el.scrollHeight, behavior });
   };
 
-  // Track scroll position to toggle the "jump to latest" button, AND remember the
-  // reading position per session (sessionStorage). Tab switches / window changes can
-  // remount this component — without the restore below, returning to the tab dumped
-  // the user at the top of the thread instead of where they left off.
+  // Where I left off. On mount and on a session switch the saved reading position comes back BEFORE anything
+  // listens or paints (a layout effect, declared first): a saved number restores it; 'bottom', or nothing saved
+  // (a first open), lands on the latest message. Tab switches, Home and Library and reloads remount this view.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const saved = readSavedScroll(session.id);
+    el.scrollTop = typeof saved === 'number' ? saved : el.scrollHeight;
+    setAtBottom(isNearBottom(el));
+  }, [session.id]);
+
+  // Then only real scroll events save it (and toggle "Jump to latest"). Nothing is saved at mount: the 0 a fresh
+  // scroller starts at is not the person's position.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
       const nearBottom = isNearBottom(el);
       setAtBottom(nearBottom);
-      try {
-        const store = JSON.parse(window.sessionStorage.getItem('ds.chat.scroll.v1') ?? '{}') as Record<string, number | 'bottom'>;
-        store[session.id] = nearBottom ? 'bottom' : el.scrollTop;
-        window.sessionStorage.setItem('ds.chat.scroll.v1', JSON.stringify(store));
-      } catch {
-        /* private mode — position just isn't remembered */
-      }
+      writeSavedScroll(session.id, nearBottom ? 'bottom' : el.scrollTop);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
     return () => el.removeEventListener('scroll', onScroll);
-  }, [session.id]);
-
-  // On mount / session switch: restore the saved reading position ("where I left off").
-  // Unsaved (first open) defaults to the latest message.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    let saved: number | 'bottom' | undefined;
-    try {
-      saved = (JSON.parse(window.sessionStorage.getItem('ds.chat.scroll.v1') ?? '{}') as Record<string, number | 'bottom'>)[session.id];
-    } catch {
-      saved = undefined;
-    }
-    if (typeof saved === 'number') el.scrollTo({ top: saved, behavior: 'auto' });
-    else scrollToBottom('auto');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.id]);
 
   // Auto-scroll on new content only when the user is already near the bottom.
@@ -260,8 +277,10 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
       <div className={`relative z-20 flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-[var(--ds-hairline)] ${GLASS}`}>
         <button
           onClick={onToggleSidebar}
-          className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target`}
+          className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target grid shrink-0 place-items-center ${DENSITY.coarseSquare}`}
           title={sidebarOpen ? 'Hide chats' : 'Show chats'}
+          aria-label={sidebarOpen ? 'Hide chats' : 'Show chats'}
+          aria-expanded={sidebarOpen}
         >
           {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
         </button>
@@ -291,18 +310,20 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
                 value={titleDraft}
                 onChange={(e) => setTitleDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitTitle();
-                  if (e.key === 'Escape') setEditingTitle(false);
+                  // An IME commit (Japanese, Chinese, Korean…) picks a candidate; it never renames.
+                  if (isCommitEnter(e)) commitTitle();
+                  else if (e.key === 'Escape') setEditingTitle(false);
                 }}
+                aria-label="Chat title"
                 className={`flex-1 min-w-0 text-sm font-semibold ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-2 py-1 outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)]`}
               />
-              <button onClick={commitTitle} className="text-[var(--ds-success-text)] hover:scale-110"><Check className="w-4 h-4" /></button>
-              <button onClick={() => setEditingTitle(false)} className="text-[var(--ds-muted)] hover:scale-110"><X className="w-4 h-4" /></button>
+              <IconButton label="Save title" size="sm" onClick={commitTitle} className={TONE_TEXT.success}><Check className="size-4" /></IconButton>
+              <IconButton label="Cancel rename" size="sm" onClick={() => setEditingTitle(false)} className={MUTED}><X className="size-4" /></IconButton>
             </div>
           ) : (
             <button
               onClick={() => { setTitleDraft(session.title); setEditingTitle(true); }}
-              className={`group flex items-center gap-1.5 min-w-0 ${MUTED} hover:text-[var(--ds-ink)] ${TRANSITION}`}
+              className={`group flex items-center gap-1.5 min-w-0 ${DENSITY.coarse} ${MUTED} hover:text-[var(--ds-ink)] ${TRANSITION}`}
               title="Rename this chat"
             >
               <span className="font-semibold text-sm truncate">{session.title}</span>
@@ -330,8 +351,10 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
           causing page-level horizontal scroll on phones. */}
       <div
         ref={scrollRef}
-        className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 space-y-5 ${CANVAS_BG}`}
+        className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 ${CANVAS_BG}`}
       >
+        {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. */}
+        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'h-full' : ''}`}>
         {session.turns.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
             <div className={`w-16 h-16 ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl flex items-center justify-center mb-4`}>
@@ -343,11 +366,11 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               tables, code, links and images. Switch models anytime.
             </p>
             <div className="grid sm:grid-cols-2 gap-2 w-full">
-              {SUGGESTIONS.map((s) => (
+              {[...SUGGESTIONS, webSuggestion(features.webSearch, session.webSearch)].map((s) => (
                 <button
                   key={s}
                   onClick={() => onSend(s, [])}
-                  className={`text-left text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
+                  className={`text-left text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} coarse:text-[13px] ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
                 >
                   {s}
                 </button>
@@ -379,7 +402,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         {session.turns.length > 0 && (
           <FollowUpChips session={session} busy={busy} onSend={(text) => onSend(text, [])} />
         )}
-
+        </div>
       </div>
 
       {/* Jump-to-latest — a quiet arrow-only button; hidden whenever the user is
@@ -387,7 +410,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
       {!atBottom && session.turns.length > 0 && (
         <button
           onClick={() => scrollToBottom()}
-          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full ${PILL} ${SHADOW_SOFT} hover:bg-[var(--ds-raised)] animate-fade-in`}
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full ${DENSITY.coarseSquare} ${PILL} ${SHADOW_SOFT} hover:bg-[var(--ds-raised)] animate-fade-in`}
           title="Jump to latest"
           aria-label="Jump to latest"
         >
