@@ -271,7 +271,8 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
               aria-label="Collapse page tools"
               aria-expanded
               onClick={() => onOpenChange(false)}
-              className={cn('mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]', FOCUS)}
+              // Exactly the header's 44 px (no top margin): it never reaches over the tools scrolling under the header.
+              className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]', FOCUS)}
             >
               <ChevronDown className="h-4 w-4" aria-hidden />
             </button>
