@@ -113,8 +113,11 @@ test.describe('layout smoke @smoke', () => {
             if (r.height < 44) out.push(`${label}: ${Math.round(r.width)}x${Math.round(r.height)}`);
             const cx = r.left + r.width / 2;
             const cy = r.top + r.height / 2;
-            // Only a header fully on screen and on top at its centre is probed (one scrolled under chrome is not).
+            // Only a header fully on screen, fully inside the board's scroller (one half scrolled under the Book dock or
+            // the tab bar is scrolled into view first, as the detector rules) and on top at its centre is probed.
             if (r.top < 0 || r.bottom > window.innerHeight) continue;
+            const scroller = el.closest('#board-panel')?.getBoundingClientRect();
+            if (scroller && (r.top + r.height / 2 - 22 < scroller.top - 1 || r.top + r.height / 2 + 22 > scroller.bottom + 1)) continue;
             const centre = document.elementFromPoint(cx, cy);
             if (!centre || !(centre === el || el.contains(centre))) continue;
             for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21], [-15, -15], [15, -15], [-15, 15], [15, 15]]) {
