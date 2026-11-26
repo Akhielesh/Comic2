@@ -208,6 +208,25 @@ describe('MediaBin', () => {
     expect(screen.getByText('Archive 240/300')).toBeInTheDocument();
     expect(screen.getByText(/Starred images are never removed/)).toBeInTheDocument();
   });
+
+  // ux-studio-media-group-header-target: the header was a 24 px row (py-1) whose 44 px ::after zone reached under the
+  // thumbnails, and the grid (later in the DOM, 4 px below) took the tap. The browser probe lives in the layout smoke
+  // (tests/e2e/layout.smoke.spec.ts, "board: Assets group headers"); this pins the classes that make it pass.
+  it('a group header is a real 44 px box and its thumbnails start clear of it', () => {
+    setup();
+    const header = screen.getByRole('region', { name: 'Page 1' }).querySelector<HTMLButtonElement>('h3 > button[aria-expanded]')!;
+    expect(header).not.toBeNull();
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(header.closest('h3')).not.toBeNull();
+    expect(header.className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    // No ::after zone to fall back on, and no vertical padding that would let the box shrink below 44 px.
+    expect(header.className).not.toMatch(/(^|\s)(tap-target|py-1)(\s|$)/);
+    const grid = header.closest('section')!.querySelector(':scope > div')!;
+    expect(grid.className).toMatch(/(^|\s)mt-2(\s|$)/);
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(header.closest('section')!.querySelector(':scope > div')).toBeNull();
+  });
 });
 
 describe('MediaPreview — page/cover use follows the server’s render_use rule (gate follow-up)', () => {
