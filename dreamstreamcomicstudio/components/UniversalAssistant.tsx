@@ -8,7 +8,10 @@ import { MessageCard } from './MessageCard';
 import { queryUniversalAssistant } from '../services/geminiService';
 import { ApiError } from '../services/apiClient';
 import { Project } from '../types';
-import { buildProjectSnapshot, summarizeAllProjects, summarizeProject } from '../services/assistantContext';
+import { assistantProjectSnapshot, summarizeAllProjects, summarizeProject } from '../services/assistantContext';
+import { isStudioV4Project } from '../services/studioDeepLink';
+import { refreshAllowanceStatus } from '../services/usageAllowance';
+import { costContextFromAllowance } from '../services/costDisplay';
 import { loadArtifactsForProject } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
 import { captureError, captureEvent } from '../services/telemetry';
@@ -159,33 +162,40 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
     const base: UniversalAssistantContext = { view: currentView };
     if (!isAuthenticated || !shareWorkspace) return base;
 
-    const [activeSummary, allSummaries, artifacts] = await Promise.all([
+    const [activeSummary, allSummaries, artifacts, allowance] = await Promise.all([
       activeProject ? summarizeProject(activeProject) : Promise.resolve(undefined),
       summarizeAllProjects(projects.slice(0, 12)),
-      activeProject ? loadArtifactsForProject(activeProject.id) : Promise.resolve([])
+      activeProject ? loadArtifactsForProject(activeProject.id) : Promise.resolve([]),
+      // Read on this send (never polled), only when there is a project cost to decide about.
+      activeProject ? refreshAllowanceStatus() : Promise.resolve(null)
     ]);
 
-    const generatedPanels = activeProject
-      ? activeProject.state.panels.filter((panel) => !!panel.imageId || !!panel.imageUrl).length
+    // A comic's cost is money: sent only when the usage status positively says no limit applies (an admin, an
+    // exempt account). Governed people, and a status that is unknown, never send it (the server drops it too).
+    const showCost = !costContextFromAllowance(allowance).governed;
+    // A Comic Studio (v4) comic has no classic panels: its pages travel in its summary and snapshot instead.
+    const classicActive = activeProject && !isStudioV4Project(activeProject) ? activeProject : undefined;
+    const generatedPanels = classicActive
+      ? classicActive.state.panels.filter((panel) => !!panel.imageId || !!panel.imageUrl).length
       : undefined;
 
     return {
       ...base,
       reportSummary: activeSummary ? {
-        cost: activeSummary.cost,
+        ...(showCost ? { cost: activeSummary.cost } : {}),
         storage: activeSummary.storage,
         aiUsage: {
           totalArtifacts: activeSummary.artifacts
         }
       } : undefined,
       artifactSummary: getArtifactSummary(artifacts),
-      panelPlanSummary: activeProject ? {
-        plannedPanels: activeProject.state.panels.length,
+      panelPlanSummary: classicActive ? {
+        plannedPanels: classicActive.state.panels.length,
         generatedPanels,
-        textLayout: activeProject.state.textLayout
+        textLayout: classicActive.state.textLayout
       } : undefined,
       allProjectsSummary: allSummaries,
-      projectSnapshot: activeProject ? buildProjectSnapshot(activeProject) : undefined,
+      projectSnapshot: activeProject ? assistantProjectSnapshot(activeProject) : undefined,
       appSnapshot: {
         view: currentView,
         totalProjects: projects.length,

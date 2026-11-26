@@ -138,6 +138,7 @@ import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTi
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
+import { toAssistantProjectSummary } from '../../services/assistantRows';
 import { toggleConnector, type ChatConnector } from '../../services/chatConnectors';
 import { recommendModels, detectTools } from '../../services/chatSuggest';
 import { isSourceInScope } from '../../services/sourceGovernance';
@@ -185,18 +186,12 @@ interface AIChatPlatformProps {
 }
 
 // Lightweight, read-only DreamStream workspace context. Sent only when the connector
-// toggle is on; the server re-sanitizes it through the assistant allowlist.
-const buildDreamStreamContext = (projects: Project[]): UniversalAssistantContext => ({
+// toggle is on; the server re-sanitizes it through the assistant allowlist. A Comic Studio
+// comic is described from its listing mirror (title, logline, pages planned and drawn, style),
+// not the classic step and panels the mirror leaves empty (services/assistantContext.ts).
+export const buildDreamStreamContext = (projects: Project[]): UniversalAssistantContext => ({
   view: 'chat',
-  allProjectsSummary: projects.slice(0, 30).map((p) => ({
-    id: p.id,
-    name: p.name,
-    step: p.state.step,
-    scenes: p.state.scenes.length,
-    panels: p.state.panels.length,
-    updatedAt: p.updatedAt,
-    isGenerating: !!p.state.generationStatus?.isActive
-  })) as UniversalAssistantContext['allProjectsSummary'],
+  allProjectsSummary: projects.slice(0, 30).map(toAssistantProjectSummary),
   appSnapshot: {
     view: 'chat',
     totalProjects: projects.length,

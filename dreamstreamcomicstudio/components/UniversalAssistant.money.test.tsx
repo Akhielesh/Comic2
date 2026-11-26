@@ -1,0 +1,91 @@
+// code-chat-assistant-dollars (client half): with "Include my workspace summaries" ticked, the assistant sent the
+// active comic's cost ({ currency: 'USD', totalCost }) for everyone, so a governed person could be told "this comic has
+// cost $0.83". The cost now goes only when the usage status positively says no limit applies; a governed or unknown
+// status never sends it. code-chat-v4-context-blank: a Comic Studio comic travels as its mirror facts.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComicState, Project } from '../types';
+import type { AllowanceStatus } from '../services/usageAllowance';
+
+const auth = vi.hoisted(() => ({ user: { id: 'synthetic-account' } as null | { id: string } }));
+const usage = vi.hoisted(() => ({ status: null as AllowanceStatus | null }));
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
+vi.mock('../services/geminiService', () => ({ queryUniversalAssistant: vi.fn(async () => ({ text: 'ok', model: 'fixture', policy: { scope: 'conversation', offTopicBlocked: false } })) }));
+vi.mock('../services/db', () => ({
+  loadArtifactsForProject: vi.fn(async () => [{ id: 'a1', projectId: 'classic', timestamp: 1, type: 'text', model: 'some/model', prompt: 'p', usage: { promptTokens: 1000, candidatesTokens: 1000, totalTokens: 2000 } }]),
+  countArtifactsForProject: vi.fn(async () => 0)
+}));
+vi.mock('../services/usageAllowance', async (original) => ({
+  ...(await original<typeof import('../services/usageAllowance')>()),
+  refreshAllowanceStatus: vi.fn(async () => usage.status)
+}));
+vi.mock('../services/telemetry', () => ({ captureError: vi.fn(), captureEvent: vi.fn() }));
+vi.mock('../services/feedback', () => ({ detectSentiment: vi.fn(() => null), submitFeedback: vi.fn() }));
+
+const { UniversalAssistant } = await import('./UniversalAssistant');
+const { queryUniversalAssistant } = await import('../services/geminiService');
+
+const status = (governed: boolean): AllowanceStatus => ({
+  enabled: true, governed, pctUsed: 40, pctLeft: 60, exhausted: false, crossed: [30], resetsAt: null,
+  friendlyUnits: governed ? { standardPages: 50, draftPages: 120, pctPerStandardPage: 1.2, label: 'about 50 standard comic pages left' } : null,
+  usePlatformAllowance: true, byokFallbackMode: 'ask', byokAvailable: false
+});
+const classic: Project = {
+  id: 'classic', name: 'Classic comic', createdAt: 1, updatedAt: 3,
+  state: {
+    step: 3, script: 'A script', scenes: [], panels: [{ id: 'p1', imageId: 'u/p1.png' }], characters: [], items: [], locations: [], styleVariants: [], comments: [],
+    pricingConfig: { currency: 'USD', models: { 'some/model': { inputPer1k: 0.01, outputPer1k: 0.02 } } }
+  } as unknown as ComicState
+};
+const studio: Project = {
+  id: 'v4', name: 'Studio comic', createdAt: 1, updatedAt: 2,
+  state: { studioVersion: 4, step: 0, scenes: [], panels: [], characters: [], items: [], locations: [], styleVariants: [], overview: 'A storm.', studioPages: 8, studioRendered: 3 } as unknown as ComicState
+};
+
+const send = async (activeProject: Project) => {
+  Element.prototype.scrollIntoView = vi.fn();
+  render(<UniversalAssistant currentView="dashboard" activeProject={activeProject} projects={[studio, classic]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Include my workspace summaries/ }));
+  const box = screen.getByPlaceholderText('Ask a question…');
+  fireEvent.change(box, { target: { value: 'How much has this comic cost?' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  const query = vi.mocked(queryUniversalAssistant);
+  await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+  return query.mock.calls[0][2];
+};
+
+beforeEach(() => { usage.status = null; });
+afterEach(() => vi.clearAllMocks());
+
+describe('the assistant’s workspace context and money', () => {
+  it('a governed person sends no cost, and no dollar figure anywhere', async () => {
+    usage.status = status(true);
+    const context = await send(classic);
+    expect(context.reportSummary).toBeDefined();
+    expect(context.reportSummary).not.toHaveProperty('cost');
+    expect(JSON.stringify(context)).not.toMatch(/USD|totalCost|currency/);
+  });
+
+  it('a status that has not loaded (or failed) is treated as governed', async () => {
+    usage.status = null;
+    const context = await send(classic);
+    expect(context.reportSummary).not.toHaveProperty('cost');
+  });
+
+  it('an account no usage limit applies to (an admin) still sends the cost', async () => {
+    usage.status = status(false);
+    const context = await send(classic);
+    expect(context.reportSummary?.cost).toMatchObject({ currency: 'USD' });
+  });
+
+  it('a Comic Studio comic travels as its mirror facts: all-projects row and snapshot, no classic panel plan', async () => {
+    usage.status = status(true);
+    const context = await send(studio);
+    expect(context.panelPlanSummary).toBeUndefined();
+    expect(context.projectSnapshot).toMatchObject({ kind: 'comic_studio', title: 'Studio comic', logline: 'A storm.', pages: { planned: 8, drawn: 3 } });
+    expect(context.allProjectsSummary?.[0]).toMatchObject({ id: 'v4', kind: 'comic_studio', title: 'Studio comic', pagesPlanned: 8, pagesDrawn: 3 });
+    expect(context.allProjectsSummary?.[1]).toMatchObject({ id: 'classic', panelCount: 1, generatedPanels: 1 });
+  });
+});
