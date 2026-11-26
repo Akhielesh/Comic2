@@ -1,20 +1,39 @@
 import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import { readAttachmentBatch } from '../../services/attachmentBatch';
-import React, { useEffect, useRef, useState } from 'react';
-import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server, Globe } from 'lucide-react';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatAttachment } from '../../services/chatStorage';
 import { enhancePrompt } from '../../services/chatApi';
-import { REASONING_LEVELS, type ChatModelFeatures } from '../../services/chatFeatures';
+import { FEATURE_BLURBS, REASONING_LEVELS, type ChatModelFeatures } from '../../services/chatFeatures';
 import type { ChatConnector } from '../../services/chatConnectors';
 import { CHAT_CONNECTORS } from '../../services/chatConnectors';
 import { ComposerSlashMenu, filterSlashCommands, type SlashCommand } from './ComposerSlashMenu';
 import type { McpServerConfig } from '../../apiTypes';
 import { DictationButton } from './DictationButton';
+import { IconButton } from '../ds/IconButton';
+import { enterAction, isImeComposing } from '../ds/enterKey';
+import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
+import { CHAT_COLUMN } from './chatColumn';
 import {
-  CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  RADIUS_PANEL, PILL, CONTROL_BTN, ACCENT_BG, ACCENT_BG_HOVER, ACCENT_TEXT, ACCENT_SOFT_BG, DANGER_FILL, DANGER_FILL_HOVER
+  CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, SHADOW_SOFT,
+  RADIUS_PANEL, PILL, ACCENT_TEXT, ACCENT_SOFT_BG, DENSITY, FOCUS_RING
 } from './studioDesign';
+
+// Layout (contract §13.4, the StudioComposer pattern): the composer's own width decides, through a CSS container query
+// on the box (not the viewport — the inline sidebar and the side panel narrow the pane on tablets and desktops). Under
+// 40rem of content the message box is a full-width row and Attach, Improve, the mic and Send sit on a tool row under
+// it; from 40rem they share one row and the box keeps at least 60 % of it (the row wraps rather than squeeze it).
+// The DOM order is the visual order in both: box, tools, Send. On a coarse pointer every control is 44 px.
+
+/** A toggle pill (Web, DreamStream, an MCP server): 44 px tall on touch, the soft accent when on. */
+const togglePill = (on: boolean) =>
+  `flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:px-3 coarse:text-[12px] ${FOCUS_RING} ${
+    on ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`
+  }`;
+
+/** Attach and Improve: quiet outlined squares, 36 px with a mouse and 44 px on touch. */
+const TOOL_BTN = `${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`;
 
 interface ChatComposerProps {
   busy: boolean;
@@ -120,6 +139,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [enhanceNote, setEnhanceNote] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // The whole box: the voice boxes open above it, so the words being dictated stay in view.
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Touch (phones AND tablets): Enter is a newline and the Send button sends (contract §13.4).
+  const coarse = useFormFactor().coarse;
   // Draft snapshot taken when a dictation take starts, so streamed partials replace
   // only the dictated segment instead of clobbering typed text.
   const dictationBaseRef = useRef('');
@@ -138,8 +161,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     });
   };
 
-  // Prefill from a suggested follow-up, then focus the box.
-  useEffect(() => {
+  // Prefill from a suggested follow-up, then focus the box. A layout effect: the box (and Send) appear already filled,
+  // never empty for a frame first.
+  useLayoutEffect(() => {
     if (!seedText) return;
     setText(seedText);
     onSeedConsumed?.();
@@ -303,6 +327,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // An open IME composition (Japanese, Chinese, Korean…) owns every key: its Enter picks a candidate, its
+    // arrows move through them and Escape cancels it — never a send, a slash pick or a cleared draft.
+    if (isImeComposing(e)) return;
     if (slashOpen) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -325,10 +352,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      submit();
-    }
+    // A newline is the textarea's own default; only a send is ours.
+    if (enterAction(e, coarse) !== 'send') return;
+    e.preventDefault();
+    submit();
   };
 
   const handleFiles = async (files: FileList | null) => {
@@ -389,16 +416,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   return (
     <div className={`${CANVAS_BG} px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}>
-      <div className={`${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}>
-      {/* Feature toggles */}
+      <div
+        ref={boxRef}
+        data-chat-composer=""
+        className={`${CHAT_COLUMN} [container-type:inline-size] ${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}
+      >
+      {/* Feature toggles: what this chat may use. Each is a real toggle (aria-pressed) and 44 px on touch. */}
       <div className="flex flex-wrap items-center gap-2 mb-2">
         {features.reasoning && (
-          <label className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${MUTED}`}>
-            <Brain className="w-3.5 h-3.5" /> Reasoning
+          <label className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:py-0 coarse:pl-3 coarse:text-[12px] ${MUTED} focus-within:ring-2 focus-within:ring-[var(--ds-focus)]`}>
+            <Brain className="w-3.5 h-3.5" aria-hidden /> Reasoning
             <select
               value={reasoningLevel}
               onChange={(e) => onReasoningChange(e.target.value as ChatReasoningLevel)}
-              className="bg-transparent outline-none font-medium cursor-pointer"
+              aria-label="Reasoning"
+              // The select fills the pill's height on touch, so the whole pill is one 44 px target.
+              className={`self-stretch bg-transparent outline-none font-medium cursor-pointer ${DENSITY.coarse}`}
             >
               {REASONING_LEVELS.map((lvl) => (
                 <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
@@ -406,12 +439,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </select>
           </label>
         )}
+        {/* Web search (OpenRouter's web plugin): the one place to ground a pinned model's answers on the live web. */}
+        {features.webSearch && (
+          <button
+            type="button"
+            onClick={() => onWebToggle(!webSearch)}
+            aria-pressed={webSearch}
+            className={togglePill(webSearch)}
+            title={`Web search: ${FEATURE_BLURBS.webSearch}`}
+          >
+            <Globe className="w-3.5 h-3.5" aria-hidden /> Web {webSearch ? 'on' : 'off'}
+          </button>
+        )}
         <button
+          type="button"
           onClick={() => onDreamstreamToggle(!dreamstreamAccess)}
-          className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${dreamstreamAccess ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`}`}
+          aria-pressed={dreamstreamAccess}
+          className={togglePill(dreamstreamAccess)}
           title="DreamStream connector: let this chat see your own projects, account and usage (read-only, sanitized). Off by default."
         >
-          <LayoutGrid className="w-3.5 h-3.5" /> DreamStream {dreamstreamAccess ? 'on' : 'off'}
+          <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> DreamStream {dreamstreamAccess ? 'on' : 'off'}
         </button>
 
         {toolsSupported &&
@@ -419,21 +466,24 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             const on = enabledMcpServers.includes(server.id);
             return (
               <button
+                type="button"
                 key={server.id}
                 onClick={() => onToggleMcpServer(server.id, !on)}
-                className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${on ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`}`}
+                aria-pressed={on}
+                className={`${togglePill(on)} min-w-0 max-w-full`}
                 title={`Custom MCP server: ${server.url}`}
               >
-                <Server className="w-3.5 h-3.5" /> {server.name} {on ? 'on' : 'off'}
+                <Server className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{server.name}</span> {on ? 'on' : 'off'}
               </button>
             );
           })}
       </div>
 
       {fileNote && <p role="status" className={`mb-2 text-xs ${MUTED}`}>{fileNote}</p>}
-      {/* Attachment previews */}
+      {/* Attachment previews. On touch each ✕ is a 44 px target centred near its corner, so the chips space out
+          (and the row clears the pills above) far enough that no ✕ reaches a neighbour. */}
       {attachments.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-2">
+        <div role="group" aria-label="Attachments" className="flex flex-wrap gap-2 mb-2 coarse:gap-5 coarse:pt-2.5">
           {attachments.map((att) => (
             <div key={att.id} className="relative">
               {att.kind === 'text' ? (
@@ -452,13 +502,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ) : (
                 <img src={att.dataUrl} alt={att.name} className={`w-14 h-14 object-cover rounded-xl ${HAIRLINE}`} />
               )}
-              <button
-                aria-label={`Remove ${att.name}`}
-                onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
-                className={`absolute -top-1.5 -right-1.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white rounded-full ${SHADOW_SOFT} w-5 h-5 flex items-center justify-center ${TRANSITION}`}
-              >
-                <X className="w-3 h-3" />
-              </button>
+              {/* The visible ✕ stays a small ink dot; the button around it is the target (28 px, 44 on touch). */}
+              <span className="absolute -right-2.5 -top-2.5 flex coarse:-right-[18px] coarse:-top-[18px]">
+                <IconButton
+                  label={`Remove ${att.name}`}
+                  size="sm"
+                  onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                  className="rounded-full hover:bg-transparent"
+                >
+                  <span className={`grid size-5 place-items-center rounded-full bg-[var(--ds-ink)] text-[var(--ds-canvas)] ${SHADOW_SOFT}`}>
+                    <X className="size-3" />
+                  </span>
+                </IconButton>
+              </span>
             </div>
           ))}
         </div>
@@ -473,59 +529,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       )}
 
       {beforeEnhance !== null && (
-        <div className={`flex items-center gap-1.5 mb-1.5 text-[11px] ${ACCENT_TEXT}`}>
-          <Wand2 className="w-3.5 h-3.5" />
+        <div className={`flex flex-wrap items-center gap-x-1.5 mb-1.5 text-[11px] ${ACCENT_TEXT}`}>
+          <Wand2 className="w-3.5 h-3.5" aria-hidden />
           <span className="font-semibold">Prompt enhanced.</span>
           <span className={MUTED}>Review it, then send — or</span>
-          <button onClick={undoEnhance} className="flex items-center gap-0.5 font-semibold hover:text-[var(--ds-ink)] underline">
-            <Undo2 className="w-3 h-3" /> undo
+          <button type="button" onClick={undoEnhance} className={`flex items-center gap-0.5 font-semibold hover:text-[var(--ds-ink)] underline ${DENSITY.coarse} ${FOCUS_RING}`}>
+            <Undo2 className="w-3 h-3" aria-hidden /> undo
           </button>
         </div>
       )}
 
-      <div className="relative flex items-end gap-2">
+      {/* The box, then its tools, then Send — stacked under 40rem of composer, one row from 40rem. */}
+      <div className="relative flex flex-wrap items-end gap-2" data-composer-row="">
         {slashOpen && (
           <ComposerSlashMenu items={slashItems} activeIndex={slashIndex} onPick={pickSlash} onHover={setSlashIndex} />
-        )}
-        {(
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={`${features.vision ? 'image/*,' : ''}application/pdf,text/csv,application/json,text/plain,.csv,.tsv,.json,.txt`}
-              multiple
-              className="hidden"
-              onChange={(e) => handleFiles(e.target.files)}
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={readingFiles || attachments.length >= MAX_ATTACHMENTS}
-              className={`shrink-0 ${CONTROL_BTN} p-2.5 ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
-              title={features.vision ? 'Attach up to 10 images or files (6 MB total)' : 'Attach a PDF'}
-            >
-              <Paperclip className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handleEnhance}
-              disabled={!canEnhance}
-              className={`hidden sm:block shrink-0 ${CONTROL_BTN} p-2.5 ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
-              title="Improve my prompt (keeps your intent — review before sending)"
-            >
-              {enhancing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-            </button>
-            <DictationButton
-              focusOnEntry={new URLSearchParams(window.location.search).get('voice') === '1'}
-              disabled={busy}
-              onStart={() => {
-                dictationBaseRef.current = text;
-              }}
-              onPartial={applyDictation}
-              onFinal={(spoken) => {
-                applyDictation(spoken);
-                textareaRef.current?.focus();
-              }}
-            />
-          </>
         )}
 
         <textarea
@@ -541,24 +558,79 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}
-          placeholder="Message the model…  (Enter to send)"
-          className="flex-1 resize-none bg-transparent rounded-xl px-3 py-2.5 text-base sm:text-sm text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] outline-none max-h-[200px]"
+          aria-label="Message the model"
+          // Touch: Enter is a newline (the Send button sends), and the keyboard's key says so.
+          enterKeyHint={coarse ? 'enter' : 'send'}
+          placeholder={coarse ? 'Message the model…' : 'Message the model…  (Enter to send)'}
+          // 16 px on every touch device (iOS never zooms into the field); 14 px with a mouse from sm.
+          className={`min-w-0 basis-full [@container(min-width:40rem)]:min-w-[60%] [@container(min-width:40rem)]:flex-1 [@container(min-width:40rem)]:basis-0 resize-none bg-transparent rounded-xl px-3 py-2.5 text-base sm:text-sm coarse:text-base ${DENSITY.coarse} text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] outline-none max-h-[200px]`}
         />
 
-        {busy ? (
-          <button onClick={onStop} className={`shrink-0 rounded-full p-2.5 ${DANGER_FILL} ${DANGER_FILL_HOVER} ${TRANSITION}`} title="Stop">
-            <Square className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            onClick={submit}
-            disabled={!canSend}
-            className={`shrink-0 rounded-full p-2.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white disabled:opacity-40 ${TRANSITION} hover:-translate-y-px`}
-            title="Send"
+        <div className="flex shrink-0 items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={`${features.vision ? 'image/*,' : ''}application/pdf,text/csv,application/json,text/plain,.csv,.tsv,.json,.txt`}
+            multiple
+            className="hidden"
+            onChange={(e) => handleFiles(e.target.files)}
+          />
+          <IconButton
+            label="Attach files"
+            title={features.vision ? 'Attach up to 10 images or files (6 MB total)' : 'Attach a PDF or a data file (CSV, JSON, text)'}
+            variant="outline"
+            size="lg"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={readingFiles || attachments.length >= MAX_ATTACHMENTS}
+            className={TOOL_BTN}
           >
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          </button>
-        )}
+            <Paperclip className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Improve my prompt"
+            title="Improve my prompt (keeps your intent — review before sending)"
+            variant="outline"
+            size="lg"
+            onClick={handleEnhance}
+            disabled={!canEnhance}
+            className={`hidden sm:inline-flex ${TOOL_BTN}`}
+          >
+            {enhancing ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
+          </IconButton>
+          <DictationButton
+            focusOnEntry={new URLSearchParams(window.location.search).get('voice') === '1'}
+            disabled={busy}
+            stackAboveRef={boxRef}
+            onStart={() => {
+              dictationBaseRef.current = text;
+            }}
+            onPartial={applyDictation}
+            onFinal={(spoken) => {
+              applyDictation(spoken);
+              textareaRef.current?.focus();
+            }}
+          />
+        </div>
+
+        {/* Send sits at the end of the tool row (stacked) or of the one row (wide). */}
+        <div className="ml-auto flex shrink-0 items-center">
+          {busy ? (
+            <IconButton label="Stop" variant="destructive" size="lg" onClick={onStop} className="rounded-full">
+              <Square className="size-4" />
+            </IconButton>
+          ) : (
+            <IconButton
+              label="Send"
+              title={coarse ? 'Send' : 'Send (Enter)'}
+              size="lg"
+              onClick={submit}
+              disabled={!canSend}
+              className="rounded-full disabled:opacity-40 motion-safe:hover:-translate-y-px"
+            >
+              <Send className="size-4" />
+            </IconButton>
+          )}
+        </div>
       </div>
       </div>
     </div>
