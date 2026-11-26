@@ -77,8 +77,15 @@ export const readBarOf = (book: HandmadeBook | undefined, opts: { byok: boolean;
   }
   if (!photos && !quote.work.orderPages) return { ...none, quote };
   // "≈1% of your usage" (or "a little of your usage" while the share is unknown) for the allowance; "about $0.16" else.
-  const price = opts.cost.governed ? amountInSentence(opts.cost.approx(quote.estimate.usd)) : `about ${opts.cost.exact(quote.estimate.usd)}`;
-  const label = resume ? `Pick up where it stopped · ${opts.cost.governed ? price : opts.cost.approx(quote.estimate.usd)}` : opts.cost.governed ? `Read my book · ${price}` : `Read ${plural(photos, 'photo')} · ${price}`;
+  const usd = quote.estimate.usd;
+  const price = opts.cost.governed ? amountInSentence(opts.cost.approx(usd)) : usd > 0 && usd < 0.01 ? 'under $0.01' : `about ${opts.cost.exact(usd)}`;
+  const label = resume
+    ? `Pick up where it stopped · ${opts.cost.governed ? price : opts.cost.approx(quote.estimate.usd)}`
+    : !photos
+      ? `Put the pages in order · ${price}`
+      : opts.cost.governed
+        ? `Read my book · ${price}`
+        : `Read ${plural(photos, 'photo')} · ${price}`;
   return { label, spoken: `${resume ? 'Pick up where it stopped' : 'Read the book'}, ${opts.cost.spoken(quote.estimate.usd)}`, disabled: false, waiting: null, quote, running: false, resume };
 };
 

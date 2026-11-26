@@ -38,6 +38,11 @@ describe('the Read bar', () => {
     expect(stopped.resume).toBe(true);
   });
 
+  it('every page read but never put in order: only the order call is offered', () => {
+    const bar = readBarOf(synthBook({ cover: 'The Moon Picnic' }), { byok: false, cost: DOLLARS, onTheirWay: 0 });
+    expect(bar.label).toBe('Put the pages in order · under $0.01');
+  });
+
   it('has nothing to do once every page and the cover are read', () => {
     const book = synthBook({ cover: 'The Moon Picnic' });
     const withJoins = { ...book, joins: { page2: 'sentence' as const } };
