@@ -5,6 +5,13 @@ import { getMemberReferral } from '../services/memberReferrals';
 import { Button, FIELD_LABEL, Input } from './ds';
 import { INK, MUTED } from './chat/studioDesign';
 
+/**
+ * What the link has done, in plain words: how many people made an account with it and verified it. Nothing more is
+ * promised (referrals grant no reward today), so the card never says "coming soon".
+ */
+export const joinedLine = (count: number): string =>
+  count === 0 ? 'No one has joined with your link yet.' : `${count.toLocaleString()} ${count === 1 ? 'friend' : 'friends'} joined with your link.`;
+
 export function InviteFriends() {
   const { user } = useAuth();
   return user ? <MemberReferralCard key={user.id} ownerId={user.id} /> : null;
@@ -58,7 +65,7 @@ function MemberReferralCard({ ownerId }: { ownerId: string }) {
           {typeof navigator.share === 'function' && <Button type="button" size="sm" variant="outline" onClick={() => void share()}><Share2 size={14} />Share link</Button>}
           {feedback && <p role="status" className={`text-xs ${MUTED}`}>{feedback}</p>}
         </div>
-        <p className={`border-t border-[var(--ds-hairline)] pt-3 text-sm ${INK}`}><strong className="tabular-nums">{referral.verifiedSignups.toLocaleString()}</strong> verified {referral.verifiedSignups === 1 ? 'signup' : 'signups'} · <span className={MUTED}>Rewards coming soon</span></p>
+        <p data-slot="referral-count" className={`border-t border-[var(--ds-hairline)] pt-3 text-sm tabular-nums ${INK}`}>{joinedLine(referral.verifiedSignups)}</p>
       </>}
     </div>
   );
