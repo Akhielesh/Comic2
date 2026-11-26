@@ -1,47 +1,58 @@
+// What the Universal Assistant knows about DreamStream, in every system prompt (ai/assistant.ts).
+//
+// It speaks the way the product does: usage is a share of DreamStream's included usage, shown as a percent
+// left. No money amount, currency, Comic Token (CT) figure or conversion rate appears here, for anyone: most
+// people the assistant talks to are on the included usage, and they never see money (docs/features/universal-assistant.md).
+// The setup steps follow the Comic Director flow (docs/features/comic-stages.md), not the retired classic wizard.
+
 export const PUBLIC_FAQ_ENTRIES = [
   {
-    question: 'Is DreamStream free?',
-    answer: 'Free Starter is available with monthly/daily Comic Token (CT) limits and no required card to begin.'
+    question: 'Is DreamStream free to start?',
+    answer: "Yes. Every new account starts with DreamStream's included usage, and no card is needed to begin."
   },
   {
-    question: 'What is the platform usage metric?',
-    answer: 'DreamStream uses Comic Tokens (CT). 10,000 CT equals $1.00 billable value.'
+    question: 'How is usage shown?',
+    answer: 'As a share of your included usage. The usage meter shows the percent left and a plain estimate such as "about 150 standard comic pages left". Usage is never shown as a money amount.'
   },
   {
-    question: 'How are costs shown?',
-    answer: 'Users see estimated CT before generation and actual CT + USD settlement after generation.'
+    question: 'How do I know what a step will use?',
+    answer: 'Before drawing, the Comic Director shows what it will use as a share of your usage, for example "≈2% of your usage". The usage meter updates afterwards.'
   },
   {
-    question: 'How do credit purchases work?',
-    answer: 'Credit packs require explicit Stripe Checkout confirmation; DreamStream does not auto-add credits without payment confirmation.'
+    question: 'Does anything use my usage without asking?',
+    answer: 'Drawing pages waits for you to approve the estimate. A small step you ask for directly, such as redrawing one page, starts at once and says what it uses; the usage check still stops it when too little is left.'
   },
   {
-    question: 'How does subscription cancellation work?',
-    answer: 'Cancellation is end-of-period by default. Access remains active until the current billing period end timestamp.'
+    question: 'What happens when my usage runs out?',
+    answer: 'Nothing more is used past the limit. Unless your usage resets monthly, it does not reset on its own: ask DreamStream for a top-up by replying to your welcome email, or add your own API key in Settings → API keys to keep going.'
   },
   {
-    question: 'Can users bring their own API keys?',
-    answer: 'Yes. Users can configure Gemini and Flux/Pixazo keys in Settings. BYOK usage is tracked but does not deduct platform CT.'
+    question: 'Can I use my own API keys?',
+    answer: 'Yes, in Settings → API keys. Calls on your own key are billed by that provider to you and never use your DreamStream usage.'
   },
   {
-    question: 'Do users own comics created on the platform?',
-    answer: 'DreamStream states users own their generated comics, subject to provider terms.'
+    question: 'Does chatting with this assistant use my usage?',
+    answer: 'No. The assistant runs on a free model.'
   },
   {
-    question: 'Which export formats are supported?',
-    answer: 'ZIP (raw images), HTML (web reader), and PDF (print-ready).'
+    question: 'Do I own the comics I make?',
+    answer: 'DreamStream states that you own the comics you create, subject to the AI providers’ terms.'
+  },
+  {
+    question: 'How do I download a comic?',
+    answer: 'Open it in the reader and choose More → Download (PDF). People reading a link you shared can download it too; shared links are read-only.'
   }
 ];
 
 export const PUBLIC_SETUP_STEPS = [
-  'Sign in or create an account.',
-  'Review your CT wallet, daily guardrail, and plan limits in Account Settings > Billing.',
-  'Open Studio and create a project.',
-  'Write/paste a script, then run analysis.',
-  'Build references, choose layout, and check estimated CT before generating.',
-  'Generate panels and review actual CT usage after each operation.',
-  'Review/export when generation is complete.',
-  'If limits are reached, upgrade, add credits, or wait for reset.'
+  'Sign in or create an account. The usage meter shows how much of your included usage is left, as a percent.',
+  'Start a new comic: describe your idea or paste a script, then choose "Draft it for me" or "Work step by step".',
+  'Talk it through with the Comic Director. It shapes the story, the cast and the look with you, and asks before anything is drawn.',
+  'Review the page plan: the pages, their panels and their words. Ask the Director for changes, or edit the plan yourself.',
+  'Approve the drawing estimate. It shows what drawing will use as a share of your usage, and nothing is drawn until you approve.',
+  'Watch the pages draw, then read the comic in the reader. Redraw or edit any page you want to change.',
+  'Share or publish it from the Share sheet. Shared links are read-only, and public pages show only published comics.',
+  'If your usage runs out, ask for a top-up by replying to your welcome email, or add your own API key in Settings → API keys.'
 ];
 
 export const PUBLIC_LEGAL_POINTERS = [
@@ -72,7 +83,7 @@ export const buildPublicKnowledgeBlock = () => {
     'Public product facts:',
     faq,
     '',
-    'Common setup flow:',
+    'How to make a comic (Comic Studio with the Comic Director):',
     setup,
     '',
     'Policy/legal pointers:',
