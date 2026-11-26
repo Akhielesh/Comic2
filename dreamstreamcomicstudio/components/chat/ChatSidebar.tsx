@@ -150,7 +150,8 @@ const SessionRow: React.FC<{
     <div
       draggable
       onDragStart={(e) => { e.dataTransfer.setData('text/session', session.id); e.dataTransfer.effectAllowed = 'move'; }}
-      className={`group relative flex items-center gap-1.5 cursor-pointer coarse:min-h-11 ${active ? RAIL_ROW_ACTIVE : RAIL_ROW}`}
+      // Touch: the row is 44 px and its button fills it (no padding band above or below that the button does not own).
+      className={`group relative flex items-center gap-1.5 cursor-pointer coarse:min-h-11 ${active ? RAIL_ROW_ACTIVE : RAIL_ROW} coarse:py-0`}
       onClick={onSelect}
     >
       {/* The row is a real button (keyboard: Tab to it, Enter/Space to open the chat); the

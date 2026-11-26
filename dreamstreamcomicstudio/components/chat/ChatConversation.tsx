@@ -197,6 +197,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(session.title);
   const [atBottom, setAtBottom] = useState(true);
+  // Reading the latest message (within 120 px of the end), as of the last restore or scroll.
+  const pinnedRef = useRef(true);
 
   // Consider "at bottom" when within 120px of the end, so we don't yank the view
   // up while the user is reading scrollback.
@@ -216,7 +218,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     if (!el) return;
     const saved = readSavedScroll(session.id);
     el.scrollTop = typeof saved === 'number' ? saved : el.scrollHeight;
-    setAtBottom(isNearBottom(el));
+    pinnedRef.current = typeof saved !== 'number' || isNearBottom(el);
+    setAtBottom(pinnedRef.current);
   }, [session.id]);
 
   // Then only real scroll events save it (and toggle "Jump to latest"). Nothing is saved at mount: the 0 a fresh
@@ -226,11 +229,21 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     if (!el) return;
     const onScroll = () => {
       const nearBottom = isNearBottom(el);
+      pinnedRef.current = nearBottom;
       setAtBottom(nearBottom);
       writeSavedScroll(session.id, nearBottom ? 'bottom' : el.scrollTop);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
+    // The thread's pane changes height under the reader (the composer grows with a long draft or attachments, the
+    // phone keyboard opens): someone reading the latest message stays on it. An observer, never a timer.
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    });
+    resize?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      resize?.disconnect();
+    };
   }, [session.id]);
 
   // Auto-scroll on new content only when the user is already near the bottom.
@@ -325,7 +338,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
           ) : (
             <button
               onClick={() => { setTitleDraft(session.title); setEditingTitle(true); }}
-              className={`group flex items-center gap-1.5 min-w-0 ${DENSITY.coarse} ${MUTED} hover:text-[var(--ds-ink)] ${TRANSITION}`}
+              className={`group flex items-center gap-1.5 min-w-0 ${DENSITY.coarseSquare} ${MUTED} hover:text-[var(--ds-ink)] ${TRANSITION}`}
               title="Rename this chat"
             >
               <span className="font-semibold text-sm truncate">{session.title}</span>

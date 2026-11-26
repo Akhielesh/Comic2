@@ -145,6 +145,37 @@ describe('ChatConversation reading position', () => {
     expect(saved()).toEqual({ A: 900, B: 'bottom' });
   });
 
+  it('when the pane changes height (a growing draft, attachments, the keyboard), a reader at the latest message stays on it', () => {
+    const callbacks: Array<() => void> = [];
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: () => void) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      render(view(longChat('A')));
+      const el = scroller();
+      expect(el.scrollTop).toBe(BOTTOM);
+      // The composer grew: the same scrollTop now leaves the last lines under it (no scroll event fires).
+      el.scrollTop = BOTTOM - 300;
+      act(() => callbacks.forEach((cb) => cb()));
+      expect(el.scrollTop).toBe(BOTTOM);
+      // Someone reading further up is left where they are.
+      el.scrollTop = 800;
+      act(() => {
+        fireEvent.scroll(el);
+      });
+      act(() => callbacks.forEach((cb) => cb()));
+      expect(el.scrollTop).toBe(800);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
   it('a corrupt store is ignored (the latest message), never a crash', () => {
     window.sessionStorage.setItem(CHAT_SCROLL_KEY, '{not json');
     render(view(longChat('A')));

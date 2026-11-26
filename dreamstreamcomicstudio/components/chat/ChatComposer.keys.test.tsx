@@ -134,6 +134,18 @@ describe('layout and touch targets', () => {
     expect(order.indexOf('Attach files')).toBeLessThan(order.indexOf('Send'));
   });
 
+  it('on a phone the toggles are one sideways-scrolling row of 44 px pills; with a mouse or from 40rem they wrap', () => {
+    setup();
+    const row = document.querySelector('[data-composer-toggles]') as HTMLElement;
+    expect(row.className).toMatch(/(^|\s)flex-wrap(\s|$)/);
+    expect(row.className).toContain('coarse:[@container(max-width:39.99rem)]:flex-nowrap');
+    expect(row.className).toContain('coarse:[@container(max-width:39.99rem)]:overflow-x-auto');
+    // In that row nothing shrinks (a squeezed pill would cut its own words).
+    for (const pill of Array.from(row.children)) expect((pill as HTMLElement).className, pill.textContent ?? '').toContain('shrink-0');
+    // The Reasoning select is a 24 px target with a mouse (axe target-size), 44 on touch.
+    expect(screen.getByRole('combobox', { name: 'Reasoning' }).className).toContain('min-h-6');
+  });
+
   it('shares the 1440 px reading column with the message list', () => {
     const { box } = setup();
     const composer = box.closest('[data-chat-composer]') as HTMLElement;

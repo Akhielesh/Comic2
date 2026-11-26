@@ -28,7 +28,7 @@ import {
 
 /** A toggle pill (Web, DreamStream, an MCP server): 44 px tall on touch, the soft accent when on. */
 const togglePill = (on: boolean) =>
-  `flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:px-3 coarse:text-[12px] ${FOCUS_RING} ${
+  `flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:px-3 coarse:text-[12px] ${FOCUS_RING} ${
     on ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`
   }`;
 
@@ -421,17 +421,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         data-chat-composer=""
         className={`${CHAT_COLUMN} [container-type:inline-size] ${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}
       >
-      {/* Feature toggles: what this chat may use. Each is a real toggle (aria-pressed) and 44 px on touch. */}
-      <div className="flex flex-wrap items-center gap-2 mb-2">
+      {/* Feature toggles: what this chat may use. Each is a real toggle (aria-pressed) and 44 px on touch. On a phone
+          they are one row that scrolls sideways (44 px pills would otherwise stack three rows deep and leave the thread
+          a sliver above the keyboard); from 40rem, or with a mouse, they wrap. */}
+      <div className="flex flex-wrap items-center gap-2 mb-2 coarse:[@container(max-width:39.99rem)]:-mx-1 coarse:[@container(max-width:39.99rem)]:flex-nowrap coarse:[@container(max-width:39.99rem)]:overflow-x-auto coarse:[@container(max-width:39.99rem)]:px-1 coarse:[@container(max-width:39.99rem)]:py-1 coarse:[@container(max-width:39.99rem)]:[scrollbar-width:none]" data-composer-toggles="">
         {features.reasoning && (
-          <label className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:py-0 coarse:pl-3 coarse:text-[12px] ${MUTED} focus-within:ring-2 focus-within:ring-[var(--ds-focus)]`}>
+          <label className={`flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${PILL} pl-2.5 pr-1.5 ${DENSITY.coarse} coarse:pl-3 coarse:text-[12px] ${MUTED} focus-within:ring-2 focus-within:ring-[var(--ds-focus)]`}>
             <Brain className="w-3.5 h-3.5" aria-hidden /> Reasoning
             <select
               value={reasoningLevel}
               onChange={(e) => onReasoningChange(e.target.value as ChatReasoningLevel)}
               aria-label="Reasoning"
-              // The select fills the pill's height on touch, so the whole pill is one 44 px target.
-              className={`self-stretch bg-transparent outline-none font-medium cursor-pointer ${DENSITY.coarse}`}
+              // The select fills the pill's height (24 px with a mouse, 44 on touch), so the whole pill is its target.
+              className={`self-stretch min-h-6 bg-transparent outline-none font-medium cursor-pointer ${DENSITY.coarse}`}
             >
               {REASONING_LEVELS.map((lvl) => (
                 <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
