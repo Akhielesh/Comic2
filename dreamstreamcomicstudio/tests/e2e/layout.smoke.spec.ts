@@ -268,6 +268,29 @@ test.describe('composer fits @smoke @composer', () => {
     await qa.check('studio', 'composer-ask-sheet', { checks: COMPOSER_CHECKS });
   });
 
+  // ux-studio-chat-cards-viewport-breakpoints: the style tiles used `sm:grid-cols-3`, so the 768 px iPad's ~215 px card
+  // got three 60 px tiles with taglines cut mid-word (self-clip: `block` cancelled the line clamp).
+  test('the style picker sizes its tiles to its card', async ({ qa, page }) => {
+    await qa.open({ surface: 'studio', fixture: 'heist-12p', state: 'looks' });
+    await qa.toChat();
+    const group = page.getByRole('radiogroup', { name: 'Pick a style' }).first();
+    await expect(group, 'the looks state shows the style picker').toBeAttached();
+    await group.scrollIntoViewIfNeeded();
+    await qa.settle(300);
+    const grid = await group.evaluate((el) => {
+      const tiles = el.querySelectorAll('[role="radio"]').length;
+      const container = (el.parentElement as HTMLElement).clientWidth;
+      const columns = getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length;
+      const clamps = Array.from(el.querySelectorAll<HTMLElement>('[data-style-tagline]')).map((t) => getComputedStyle(t).webkitLineClamp);
+      return { tiles, container, columns, clamps };
+    });
+    qa.testInfo.annotations.push({ type: 'style-grid', description: JSON.stringify(grid) });
+    // 22rem = 352 px of card: three across from there (when there are three or more), else two.
+    expect(grid.columns, `${grid.container} px card`).toBe(grid.tiles > 2 && grid.container >= 352 ? 3 : 2);
+    expect(grid.clamps.every((c) => c === '2'), 'every tagline clamps to two lines (with its ellipsis)').toBe(true);
+    await qa.check('studio', 'style-picker', { checks: [...COMPOSER_CHECKS, 'self-clip'] });
+  });
+
   test('a mouse reaches every option chip', async ({ qa, page, device }) => {
     test.skip(device.coarse, 'touch swipes the chips; this is the mouse’s path');
     // The stress fixture's style name is the longest the chip shows.
