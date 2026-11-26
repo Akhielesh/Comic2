@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { legacyArtScope, migratedArtPaths } from './legacyArtLocation.js';
+import { forgetUnmigrated, isArtLocationFailure, legacyArtScope, migratedArtPaths, referencesUnavailable } from './legacyArtLocation.js';
+import { StudioError } from './types.js';
 
 const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const project = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -42,6 +43,62 @@ describe('trusted project artwork locations', () => {
     expect((await migratedArtPaths(admin, keys)).size).toBe(80);
     expect(rpc).toHaveBeenCalledTimes(2);
     await expect(migratedArtPaths(admin, [one.replace(owner, project)])).rejects.toMatchObject({ status: 503 });
+  });
+  it('reads reuse a "not migrated" answer for a minute; writes still ask, and a migrated answer or a 404 ends it', async () => {
+    vi.useFakeTimers();
+    try {
+      let rows: { project_id: string; owner_id: string }[] = [];
+      const rpc = vi.fn(() => ({ abortSignal: async () => ({ data: rows, error: null }) }));
+      const client = { rpc } as unknown as SupabaseClient;
+      const admin = () => client;
+      const two = img(project, 'two.webp');
+      // Six sequential reads of one unmigrated project: one database call.
+      for (let i = 0; i < 6; i += 1) expect(await migratedArtPaths(admin, [i % 2 ? one : two], { forReading: true })).toEqual(new Set());
+      expect(rpc).toHaveBeenCalledTimes(1);
+      // A write (the default) always asks, and sees a cutover at once…
+      rows = [{ project_id: project, owner_id: owner }];
+      expect(await migratedArtPaths(admin, [one])).toEqual(new Set([one]));
+      expect(rpc).toHaveBeenCalledTimes(2);
+      // …which replaces the "not migrated" answer for reads too.
+      expect(await migratedArtPaths(admin, [two], { forReading: true })).toEqual(new Set([two]));
+      expect(rpc).toHaveBeenCalledTimes(2);
+
+      // Expiry: after a minute a read asks again.
+      const other = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const far = img(other, 'far.webp');
+      rows = [];
+      await migratedArtPaths(admin, [far], { forReading: true });
+      await migratedArtPaths(admin, [far], { forReading: true });
+      expect(rpc).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(60_001);
+      await migratedArtPaths(admin, [far], { forReading: true });
+      expect(rpc).toHaveBeenCalledTimes(4);
+      // A public 404 forgets it: the next read asks.
+      forgetUnmigrated(admin, other);
+      await migratedArtPaths(admin, [far], { forReading: true });
+      expect(rpc).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a failed lookup is never cached and never reads as "not migrated"', async () => {
+    const responses = vi
+      .fn()
+      .mockResolvedValueOnce({ data: null, error: { code: '55000' } })
+      .mockResolvedValueOnce({ data: [], error: null });
+    const client = { rpc: () => ({ abortSignal: responses }) } as unknown as SupabaseClient;
+    const failure = await migratedArtPaths(() => client, [one], { forReading: true }).catch((err: unknown) => err);
+    expect(isArtLocationFailure(failure)).toBe(true);
+    expect(await migratedArtPaths(() => client, [one], { forReading: true })).toEqual(new Set());
+    expect(responses).toHaveBeenCalledTimes(2);
+  });
+  it('names a location failure and says plainly that nothing was spent', () => {
+    expect(isArtLocationFailure(new StudioError('NOT_AVAILABLE', 'x', { status: 503 }))).toBe(true);
+    expect(isArtLocationFailure(new StudioError('NOT_FOUND', 'x', { status: 404 }))).toBe(false);
+    expect(isArtLocationFailure(new Error('x'))).toBe(false);
+    expect(referencesUnavailable('page')).toMatchObject({ code: 'NOT_AVAILABLE', retryable: true, userMessage: "Couldn't load the references for this page. Nothing was spent — try again." });
+    expect(referencesUnavailable('cover').userMessage).toBe("Couldn't load the references for the cover. Nothing was spent — try again.");
+    expect(referencesUnavailable('sheet').userMessage).toBe("Couldn't load the references for this drawing. Nothing was spent — try again.");
   });
   it('limits each database read to 128 distinct projects', async () => {
     const projects = Array.from({ length: 132 }, (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`);

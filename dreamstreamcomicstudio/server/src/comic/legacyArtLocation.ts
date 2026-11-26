@@ -14,12 +14,31 @@ type Scope = { owner: string; project: string };
 type Locations = Map<string, string>;
 type Cache = {
   active: Map<string, { owner: string; until: number }>;
+  /** Projects a lookup found not migrated, until when a read may reuse that answer. */
+  inactive: Map<string, number>;
   pending: Map<string, Promise<Locations>>;
 };
 
 const unavailable = () =>
   new StudioError('NOT_AVAILABLE', 'Artwork storage could not be verified. Please try again.', { status: 503, retryable: true });
 const caches = new WeakMap<SupabaseClient, Cache>();
+const trim = (map: Map<string, unknown>) => {
+  while (map.size > CACHE_LIMIT) map.delete(map.keys().next().value!);
+};
+
+/** A location that could not be verified (a database error, the 5 s timeout, an inconsistent scope): retry, never "missing". */
+export const isArtLocationFailure = (err: unknown): boolean => err instanceof StudioError && err.code === 'NOT_AVAILABLE';
+
+/**
+ * What a drawing says when its references' locations can't be verified. It stops before anything is reserved, so a
+ * paid page is never drawn off-model because a lookup hiccupped; trying again is the fix.
+ */
+export const referencesUnavailable = (target: string, cause?: unknown): StudioError =>
+  new StudioError(
+    'NOT_AVAILABLE',
+    `Couldn't load the references for ${target === 'page' ? 'this page' : target === 'cover' ? 'the cover' : 'this drawing'}. Nothing was spent — try again.`,
+    { status: 503, retryable: true, ...(cause !== undefined ? { cause } : {}) }
+  );
 
 async function loadOwners(db: SupabaseClient, ids: string[], cache: Cache): Promise<Locations> {
   try {
@@ -30,16 +49,40 @@ async function loadOwners(db: SupabaseClient, ids: string[], cache: Cache): Prom
       if (!row || !ids.includes(row.project_id) || !UUID_RE.test(row.owner_id) || owners.has(row.project_id)) throw unavailable();
       owners.set(row.project_id, row.owner_id);
     }
-    for (const [project, owner] of owners) cache.active.set(project, { owner, until: Date.now() + CACHE_MS });
-    while (cache.active.size > CACHE_LIMIT) cache.active.delete(cache.active.keys().next().value!);
+    const until = Date.now() + CACHE_MS;
+    // A migrated answer is the cutover, observed: it replaces any "not migrated" one at once.
+    for (const [project, owner] of owners) {
+      cache.active.set(project, { owner, until });
+      cache.inactive.delete(project);
+    }
+    for (const project of ids) {
+      if (owners.has(project)) continue;
+      cache.inactive.delete(project);
+      cache.inactive.set(project, until);
+    }
+    trim(cache.active);
+    trim(cache.inactive);
     return owners;
   } catch {
     throw unavailable();
   }
 }
 
-/** One query per batch of distinct project IDs, coalesced across concurrent requests. A negative result is never cached. */
-export async function migratedArtPaths(admin: () => SupabaseClient, paths: readonly string[]): Promise<Set<string>> {
+/**
+ * Forget that a project was found not migrated (a public read of its artwork came back 404: it may have been cut
+ * over since), so the next lookup asks the database.
+ */
+export function forgetUnmigrated(admin: () => SupabaseClient, project: string): void {
+  caches.get(admin())?.inactive.delete(project);
+}
+
+/**
+ * One query per batch of distinct project IDs, coalesced across concurrent requests. A migrated location is cached for
+ * a minute. A "not migrated" answer is reused for a minute only by reads (`forReading`), whose bytes are identical in
+ * either bucket while a cutover keeps both copies; writes, signing and routes always ask, so they see a cutover at once.
+ * A migrated answer from any lookup replaces the "not migrated" one, and `forgetUnmigrated` drops it.
+ */
+export async function migratedArtPaths(admin: () => SupabaseClient, paths: readonly string[], opts: { forReading?: boolean } = {}): Promise<Set<string>> {
   const scoped = new Map<string, Scope>();
   for (const path of paths) {
     const scope = legacyArtScope(path);
@@ -50,7 +93,7 @@ export async function migratedArtPaths(admin: () => SupabaseClient, paths: reado
   const db = admin();
   let cache = caches.get(db);
   if (!cache) {
-    cache = { active: new Map(), pending: new Map() };
+    cache = { active: new Map(), inactive: new Map(), pending: new Map() };
     caches.set(db, cache);
   }
   const owners: Locations = new Map();
@@ -63,6 +106,8 @@ export async function migratedArtPaths(admin: () => SupabaseClient, paths: reado
       continue;
     }
     cache.active.delete(project);
+    const unmigratedUntil = cache.inactive.get(project);
+    if (opts.forReading && unmigratedUntil !== undefined && unmigratedUntil > Date.now()) continue;
     const ongoing = cache.pending.get(project);
     if (ongoing) pending.add(ongoing);
     else missing.push(project);
