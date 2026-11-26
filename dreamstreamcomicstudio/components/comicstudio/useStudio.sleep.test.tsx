@@ -289,6 +289,24 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     back.unmount();
   });
 
+  it('a dropped attach shows no error line; the studio holding it then (here one that adopted it) reads once and attaches again', async () => {
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
+    const first = renderHook(() => useStudio('proj_1'));
+    await loaded(first.result);
+    const s = attaches()[0];
+    first.unmount();
+    const back = renderHook(() => useStudio('proj_1'));
+    await loaded(back.result);
+    expect(attaches()).toHaveLength(1);
+    const reads = api.loadStudioProject.mock.calls.length;
+    await act(async () => s.reject(new StudioApiError('connection_lost', 'The connection dropped.')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(back.result.current.error).toBeNull();
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(reads + 1);
+    expect(attaches()).toHaveLength(2);
+    back.unmount();
+  });
+
   it(`a connection that keeps breaking is tried ${ATTACH_MAX_BREAKS} times, then waits for the person to come back`, async () => {
     api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
     api.streamStudio.mockImplementation(async () => {

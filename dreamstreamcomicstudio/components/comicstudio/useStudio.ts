@@ -811,9 +811,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         }
       } finally {
         controllersRef.current.delete(streamId);
-        // An attach that broke is no failure of the person's: no error line (the attach resyncs itself, below).
-        const shown = request.kind === 'attach' ? {} : { ...(error ? { error } : {}), ...(code ? { code } : {}) };
-        if (liveKind) liveEnd(liveKey, streamId, { ...shown, aborted, ...(lost ? { lost } : {}) });
+        // An attach that broke is no failure of the person's: no error line, only `lost`, so whichever studio holds it
+        // then (this one, or one that adopted it) reads the comic once it is idle and may attach again.
+        const shown = request.kind === 'attach' ? (error ? { lost: true } : {}) : { ...(error ? { error } : {}), ...(code ? { code } : {}), ...(lost ? { lost } : {}) };
+        if (liveKind) liveEnd(liveKey, streamId, { ...shown, aborted });
         else d({ type: 'stream_end', streamId, ...(error ? { error } : {}), ...(code ? { code } : {}), aborted, now: Date.now() });
       }
       const finalCode = error ? code : reportedCode;
@@ -846,16 +847,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (generation !== generationRef.current) return;
       if (attachingRef.current === streamId) attachingRef.current = null;
       if (outcome.aborted) return;
-      if (outcome.ok) {
-        attachBreaksRef.current = 0;
-        return;
-      }
-      // It broke (a dropped connection): it may have missed ops, so read the comic once; that read says whether to
-      // attach again (bounded by ATTACH_MAX_BREAKS).
-      attachBreaksRef.current += 1;
-      if (mountedRef.current) void refresh();
+      // A break (a dropped connection) ends as `lost`: the resync reads the comic once the studio is idle, and that read
+      // says whether to attach again (bounded by ATTACH_MAX_BREAKS).
+      attachBreaksRef.current = outcome.ok ? 0 : attachBreaksRef.current + 1;
     });
-  }, [runStream, refresh]);
+  }, [runStream]);
 
   useEffect(() => {
     if (!serverLive || serverLive.generation !== generationRef.current || !hasLiveWork(serverLive.live)) return;

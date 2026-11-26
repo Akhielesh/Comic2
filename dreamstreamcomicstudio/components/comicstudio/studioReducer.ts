@@ -287,7 +287,7 @@ export type StudioReducerAction =
   | { type: 'refresh_error'; message?: string }
   | { type: 'stream_start'; streamId: string; kind: StreamKind; actionType?: string; now: number }
   | { type: 'stream_event'; streamId: string; event: StudioEvent; now: number }
-  | { type: 'stream_end'; streamId: string; error?: string; code?: string; aborted?: boolean; now: number }
+  | { type: 'stream_end'; streamId: string; error?: string; code?: string; aborted?: boolean; lost?: boolean; now: number }
   /** Ops the server committed outside a stream (e.g. a ref upload answer); same revision guard. */
   | { type: 'server_ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string; now: number }
   /** The hook pushed every queued director batch up to this revision onto the undo stack. */
@@ -840,8 +840,8 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
     drafts,
     activity,
     draftFeeds,
-    // A stream that broke (not cancelled by us) may have missed ops: resync once idle.
-    syncDue: state.syncDue || (!!action.error && !action.aborted),
+    // A stream that broke (not cancelled by us) may have missed ops: resync once idle. An attach breaks with `lost` only.
+    syncDue: state.syncDue || ((!!action.error || !!action.lost) && !action.aborted),
     cancelling: anyLeft ? state.cancelling : false
   };
 };
