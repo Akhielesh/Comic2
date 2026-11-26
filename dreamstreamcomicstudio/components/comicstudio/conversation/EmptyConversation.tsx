@@ -45,7 +45,8 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
   // `safe center`: on a short phone the content starts at the top instead of overflowing upward
   // past the heading (visualqa P2-1). It is the size container of what it holds: the starters go two to a row by the
   // width the conversation really gives them, not the viewport's (a 768 px iPad puts the chat in a ~280 px column).
-  <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-[safe_center] px-2 pb-[6vh] pt-6 studio-reveal [container-type:inline-size] sm:pt-10">
+  // Its padding is trimmed so the whole invitation still fits one screen above the composer's chips row at 1280 × 800.
+  <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-[safe_center] px-2 pb-[4vh] pt-6 studio-reveal [container-type:inline-size] sm:pt-8">
     <DirectorMark className="mb-4 h-9 w-9" />
     <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-[var(--ds-ink)] sm:text-[26px]">What's your comic about?</h2>
     <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">
