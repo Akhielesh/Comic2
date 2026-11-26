@@ -434,9 +434,11 @@ export type StudioAction =
   | { type: 'handmade_take_inbox'; paths: string[] }
   /**
    * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
-   * second opinion on words the check stopped (the appeal's daily cap applies).
+   * second opinion on words the check stopped (the appeal's daily cap applies). `noTitle` confirms the words without the
+   * cover's title (the family's way past a cover title the check stopped, since the cover's own writing is not theirs to
+   * edit here).
    */
-  | { type: 'handmade_confirm'; secondLook?: boolean }
+  | { type: 'handmade_confirm'; secondLook?: boolean; noTitle?: boolean }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }

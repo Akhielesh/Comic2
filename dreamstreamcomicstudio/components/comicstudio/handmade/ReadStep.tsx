@@ -1,9 +1,9 @@
-// The Read step of the Book bench: the tray with each page's read layer (a neutral ink scan line while it is read,
-// its words typing in as they land, a page that could not be read in words with Retake and "Read this page", the
-// cover's figures traced), the live line ("Reading page 3 of 8"), the standard approval card when the read must wait
-// for one, and the bottom bar: the Read button that states its price (ink; never a hue or the spark), or Stop while it
-// reads, with one muted line saying the photos go to our reading model. Leaving is safe: the stream keeps reading
-// (live/studioStreams.ts) and the alert says "Your book has been read".
+// The Read step of the Book bench: the tray with each page's read layer (a neutral ink scan line on the photos this read
+// reads, its words typing in as they land, a picture page said in words, a page or a cover that could not be read in
+// words with Retake and "Read this page", the cover's figures traced), the live line ("Reading page 3 of 8"), the
+// standard approval card when the read must wait for one, and the bottom bar: the Read button that states its price
+// (ink; never a hue or the spark), or Stop while it reads, with one muted line saying the photos go to our reading
+// model. Leaving is safe: the stream keeps reading (live/studioStreams.ts holds it) and the doc carries every page.
 
 import React, { useMemo } from 'react';
 import { BookOpenText, Square } from 'lucide-react';
@@ -18,7 +18,7 @@ import type { StudioController } from '../types';
 import type { TileView } from './handmadeModel';
 import { PhotoTray, type PhotoTrayProps } from './PhotoTray';
 import type { TileReadView } from './PhotoTile';
-import { coverFoundOf, pageReadLabel, READ_NOTE, tileReadOf } from './readModel';
+import { coverFoundOf, pageReadLabel, READ_NOTE, readingNow, tileReadOf } from './readModel';
 import type { HandmadeRead } from './useHandmadeRead';
 import './handmade.css';
 
@@ -54,16 +54,22 @@ export function ReadStep({ studio, reader, tray }: ReadStepProps) {
   const readOf = (tile: TileView): TileReadView | undefined => {
     const photo = tile.photo;
     if (!book || !photo) return undefined;
+    const now = readingNow(book, photo);
     if (photo.id === book.coverPhotoId) {
+      if (now) return { state: 'reading', reading: true };
       const c = book.cover;
-      if (c && c.photoId === photo.id) return { state: 'read', reading: false, traced: { boxes: [...c.figures.map((f) => f.box), ...c.objects.map((o) => o.box)], found: found ?? '' } };
-      return running ? { state: 'reading', reading: true } : undefined;
+      if (!c || c.photoId !== photo.id) return undefined;
+      if (c.failed) {
+        const again = pageReadLabel(book, photo.id, { byok: reader.byok, cost: reader.cost });
+        return { state: 'failed', reading: false, message: "I couldn't read the cover.", ...(!running ? { again: { label: again.label, onRead: () => void reader.read([photo.id]) } } : {}), retake: false };
+      }
+      return { state: 'read', reading: false, traced: { boxes: [...c.figures.map((f) => f.box), ...c.objects.map((o) => o.box)], found: found ?? '' } };
     }
     const n = numberOf.get(photo.id);
     if (!n) return undefined;
-    const view = tileReadOf(photo, book, n, running);
+    const view = tileReadOf(photo, book, n, now);
     const again = view.state === 'failed' || view.state === 'changed' ? pageReadLabel(book, photo.id, { byok: reader.byok, cost: reader.cost }) : null;
-    return { ...view, reading: running, ...(again && !running ? { again: { label: again.label, onRead: () => void reader.read([photo.id]) } } : {}) };
+    return { ...view, reading: now, ...(again && !running ? { again: { label: again.label, onRead: () => void reader.read([photo.id]) } } : {}) };
   };
 
   return (

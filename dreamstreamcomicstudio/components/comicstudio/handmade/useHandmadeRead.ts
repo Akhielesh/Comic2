@@ -24,7 +24,8 @@ export interface HandmadeRead {
   sending: 'read' | 'confirm' | null;
   read(photoIds?: string[]): Promise<void>;
   stop(): Promise<void>;
-  confirm(secondLook?: boolean): Promise<void>;
+  /** Confirm the words; `secondLook` asks for the appeal, `noTitle` leaves a stopped cover title out. */
+  confirm(opts?: { secondLook?: boolean; noTitle?: boolean }): Promise<void>;
   patchLine(photoId: string, lineId: string, patch: LinePatch, label?: string): Promise<void>;
   setChoices(patch: ChoicesPatch): Promise<void>;
   answerGap(gapId: string, state: GapState): Promise<void>;
@@ -62,11 +63,11 @@ export function useHandmadeRead(studio: StudioController, book: HandmadeBook | u
   }, [studio]);
 
   const confirm = useCallback(
-    async (secondLook?: boolean) => {
+    async (opts?: { secondLook?: boolean; noTitle?: boolean }) => {
       setProblem(null);
       setSending('confirm');
       try {
-        const out = actOutcomeOf(await studio.act({ type: 'handmade_confirm', ...(secondLook ? { secondLook: true } : {}) }));
+        const out = actOutcomeOf(await studio.act({ type: 'handmade_confirm', ...(opts?.secondLook ? { secondLook: true } : {}), ...(opts?.noTitle ? { noTitle: true } : {}) }));
         if (out && !out.ok && !out.aborted) setProblem(out.error || "The words couldn't be confirmed just now. Try again in a moment.");
       } finally {
         setSending(null);

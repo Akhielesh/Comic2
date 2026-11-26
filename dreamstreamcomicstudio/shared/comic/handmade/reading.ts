@@ -41,7 +41,6 @@ export const READ_LIMITS = {
   figures: 12,
   objects: 16,
   objectChars: 40,
-  altChars: 200,
   titleChars: 120,
   bylineHashes: 8
 } as const;
@@ -75,7 +74,7 @@ export const readIsCurrent = (photo: HandmadePhoto): boolean => {
 /** The cover's reading is current for the photo that is the cover now. */
 export const coverReadIsCurrent = (book: HandmadeBook): boolean => {
   const cover = book.coverPhotoId ? book.photos.find((p) => p.id === book.coverPhotoId) : undefined;
-  return !!cover && !!book.cover && book.cover.photoId === cover.id && book.cover.key === readKeyOf(cover, book.cover.model);
+  return !!cover && !!book.cover && !book.cover.failed && book.cover.photoId === cover.id && book.cover.key === readKeyOf(cover, book.cover.model);
 };
 
 /** The story's photos in order: pages and drawings (never the cover, a blank page or something else). */
@@ -89,6 +88,29 @@ export const storyPhotos = (book: HandmadeBook): HandmadePhoto[] => {
   }
   return out;
 };
+
+/**
+ * The family set the story order themselves: they moved a page from where the writing put it, or answered a suspected
+ * missing page. "The family's order is final": a later read places nothing and asks nothing about the order then.
+ */
+export const familyOrdered = (book: HandmadeBook): boolean => {
+  if (book.order.some((it) => 'gapId' in it && it.state !== 'suspected')) return true;
+  const solved = book.solvedOrder;
+  if (!solved?.length) return false;
+  const rank = new Map(solved.map((id, i) => [id, i]));
+  let last = -1;
+  for (const p of storyPhotos(book)) {
+    const r = rank.get(p.id);
+    if (r === undefined) continue;
+    if (r < last) return true;
+    last = r;
+  }
+  return false;
+};
+
+/** Pages that read with no words at all and are pictures: a finished reading, never a failure. */
+export const isPicturePage = (r: PageRead | undefined): boolean =>
+  !!r && r.status === 'ready' && (r.kind === 'drawing' || r.kind === 'blank') && !r.lines.some((l) => l.kind !== 'break' && /[\p{L}\p{N}]/u.test(l.text));
 
 // ── Normalizers ──────────────────────────────────────────────────────────────
 
@@ -135,7 +157,7 @@ export const normalizeReadLine = (raw: unknown): ReadLine | null => {
   const out: ReadLine = { ...(raw as unknown as ReadLine), id: raw.id, text, box, conf: finite(raw.conf) ? Math.min(1, Math.max(0, raw.conf)) : 0, kind };
   if (typeof raw.tidy === 'string' && raw.tidy.trim()) out.tidy = clip(raw.tidy, READ_LIMITS.lineChars);
   else delete out.tidy;
-  for (const k of ['agree', 'edited', 'checked', 'breakAfter'] as const) {
+  for (const k of ['agree', 'edited', 'checked', 'breakAfter', 'story'] as const) {
     if (raw[k] === true) out[k] = true;
     else delete out[k];
   }
@@ -187,7 +209,7 @@ const normalizeFigure = (raw: unknown): CoverFigure | null => {
 
 export const normalizeCoverRead = (raw: unknown): CoverRead | undefined => {
   if (!isObject(raw) || typeof raw.key !== 'string' || typeof raw.model !== 'string' || typeof raw.photoId !== 'string' || !SAFE_ID.test(raw.photoId)) return undefined;
-  const out: CoverRead = { key: raw.key.slice(0, 64), model: raw.model.slice(0, 120), photoId: raw.photoId, figures: [], objects: [], alt: clip(raw.alt, READ_LIMITS.altChars) };
+  const out: CoverRead = { key: raw.key.slice(0, 64), model: raw.model.slice(0, 120), photoId: raw.photoId, figures: [], objects: [], ...(raw.failed === true ? { failed: true as const } : {}) };
   if (isObject(raw.title)) {
     const box = normalizeBox(raw.title.box);
     const text = clip(raw.title.text, READ_LIMITS.titleChars).trim();
@@ -217,8 +239,18 @@ export const normalizeCoverRead = (raw: unknown): CoverRead | undefined => {
   return out;
 };
 
-export const normalizeLease = (raw: unknown): ReadLease | undefined =>
-  isObject(raw) && finite(raw.startedAt) && finite(raw.leaseUntil) && typeof raw.model === 'string' ? { startedAt: raw.startedAt, leaseUntil: raw.leaseUntil, model: raw.model.slice(0, 120) } : undefined;
+export const normalizeLease = (raw: unknown): ReadLease | undefined => {
+  if (!isObject(raw) || !finite(raw.startedAt) || !finite(raw.leaseUntil) || typeof raw.model !== 'string') return undefined;
+  const ids = Array.isArray(raw.photoIds) ? [...new Set(raw.photoIds.filter((id): id is string => typeof id === 'string' && SAFE_ID.test(id)))].slice(0, 30) : [];
+  return { startedAt: raw.startedAt, leaseUntil: raw.leaseUntil, model: raw.model.slice(0, 120), ...(ids.length ? { photoIds: ids } : {}) };
+};
+
+/** The story order a read found (photo ids of this book, each once), or undefined. */
+export const normalizeSolvedOrder = (raw: unknown, photoIds: ReadonlySet<string>): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out = [...new Set(raw.filter((id): id is string => typeof id === 'string' && photoIds.has(id)))];
+  return out.length ? out : undefined;
+};
 
 export const defaultBookText = (): BookText => ({ spelling: 'as_written', tags: 'keep', words: 0 });
 
@@ -264,8 +296,10 @@ export const normalizeJoins = (raw: unknown, photoIds: ReadonlySet<string>): Rec
 
 export const normalizeCheck = (raw: unknown): BookCheck | undefined => {
   if (!isObject(raw) || !finite(raw.at) || typeof raw.hash !== 'string') return undefined;
-  const pages = (Array.isArray(raw.blockedPages) ? raw.blockedPages : []).filter((n): n is number => finite(n) && n >= 0).map(Math.floor).slice(0, 30);
-  return { blockedPages: [...new Set(pages)], at: raw.at, hash: raw.hash.slice(0, 32), ...(raw.second === true ? { second: true as const } : {}) };
+  const pagesOf = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).filter((n): n is number => finite(n) && n >= 0).map(Math.floor))].slice(0, 30);
+  const blockedPages = pagesOf(raw.blockedPages);
+  const finalPages = pagesOf(raw.finalPages).filter((n) => blockedPages.includes(n));
+  return { blockedPages, ...(finalPages.length ? { finalPages } : {}), at: raw.at, hash: raw.hash.slice(0, 32), ...(raw.second === true ? { second: true as const } : {}) };
 };
 
 /** A name's id: lowercase letters and digits of the name (stable, so the same name read on two pages is one name). */
@@ -279,6 +313,19 @@ export const nameIdOf = (name: string): string => {
     .slice(0, 40);
   return slug ? `n_${slug}` : `n_${hash16(name).slice(0, 8)}`;
 };
+
+/**
+ * A word's name tokens, the same on every side (the by-line's hashes, the cover's looks, the reader's description):
+ * lowercase letters with accents taken off, split at anything else, a possessive "'s" left off ("Zoë's" → "zoe").
+ */
+export const nameTokensOf = (text: string): string[] =>
+  text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’]s\b/g, '')
+    .split(/[^a-z]+/)
+    .filter(Boolean);
 
 /** The speaker id of the story's teller ("I"), when no name is picked. */
 export const NARRATOR_ID = 'narrator';

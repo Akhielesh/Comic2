@@ -63,10 +63,6 @@ export function alertCopy(draft: AlertDraft): AlertCopy {
       return { title: 'Translation ready', message: withDetail(name, languageList(draft.languages)) };
     case 'translate_issues':
       return { title: 'A translation needs a look', message: withDetail(name, draft.languages?.length ? languageName(draft.languages[0]) : '') };
-    case 'book_read': {
-      const left = count(draft.toCheck);
-      return { title: 'Your book has been read', message: `${name}: ${left ? `${left} word${left === 1 ? '' : 's'} to check` : 'the words are ready to check'}` };
-    }
     case 'published':
       return { title: 'Your comic is live', message: name };
     case 'publish_failed':
@@ -110,8 +106,6 @@ export function alertShort(draft: AlertDraft): string {
       return 'translation ready';
     case 'translate_issues':
       return 'a translation needs a look';
-    case 'book_read':
-      return 'book read';
     case 'published':
       return 'live';
     case 'publish_failed':

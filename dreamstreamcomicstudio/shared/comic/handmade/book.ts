@@ -4,7 +4,7 @@
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
-import { coverReadIsCurrent, hash16, normalizeBookText, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead } from './reading.js';
+import { coverReadIsCurrent, hash16, nameTokensOf, normalizeBookText, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -134,7 +134,7 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
     out.hand = { ...(input.hand as unknown as HandmadeBook['hand']), palette: input.hand.palette.filter(isHex).slice(0, 12) };
   } else delete out.hand;
   // --- The Read step (each absent on a book that was never read) ---
-  const optional = <K extends 'read' | 'cover' | 'text' | 'names' | 'joins' | 'check'>(key: K, value: HandmadeBook[K] | undefined) => {
+  const optional = <K extends 'read' | 'cover' | 'text' | 'names' | 'joins' | 'solvedOrder' | 'check'>(key: K, value: HandmadeBook[K] | undefined) => {
     if (value === undefined) delete out[key];
     else out[key] = value;
   };
@@ -144,6 +144,7 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
   optional('text', normalizeBookText(input.text));
   optional('names', normalizeNames(input.names));
   optional('joins', normalizeJoins(input.joins, seen));
+  optional('solvedOrder', normalizeSolvedOrder(input.solvedOrder, seen));
   optional('check', normalizeCheck(input.check));
   return out;
 };
@@ -221,11 +222,11 @@ const listWords = (parts: string[]) => (parts.length <= 1 ? parts.join('') : `${
 export const handmadeCoverAlt = (book: HandmadeBook | undefined, salt?: string): string => {
   const c = book?.cover;
   if (!book || !c || !coverReadIsCurrent(book)) return HANDMADE_COVER_ALT;
-  const names = new Set((book.names ?? []).map((n) => n.name.toLowerCase()));
+  const names = new Set((book.names ?? []).flatMap((n) => nameTokensOf(n.name)));
   const byline = new Set(c.byline?.tokenHashes ?? []);
   const isName = (w: string) => {
-    const bare = w.toLowerCase().replace(/[^a-z]/g, '');
-    return !bare || names.has(bare) || (!!salt && byline.has(hash16(`${salt}|${bare}`)));
+    const tokens = nameTokensOf(w);
+    return !tokens.length || tokens.some((t) => names.has(t) || (!!salt && byline.has(hash16(`${salt}|${t}`))));
   };
   const parts: string[] = [];
   const people = c.figures.filter((f) => f.kind === 'person').length;

@@ -46,7 +46,11 @@ function on the button and the server (`quoteHandmadeRead` → `estimateHandmade
   server's text price table by a test. Per page about $0.013 provider (2,800 output tokens on a dense page), the cover
   about $0.007, the second look at unclear lines about $0.005, the order call about $0.003.
 - **A book is read once**: each page's reading is keyed to its original, its cleanup recipe and the model, so a
-  resume, Stop and pick up, or a second device never pays twice, and a page read again costs only that page.
+  resume, Stop and pick up, or a second device never pays twice, and a page read again costs only that page. A
+  picture page (no words) is a finished reading, a page too blurry to read is read again only when asked for by name,
+  and the order call is skipped once the family has set the order.
+- **Held while it runs**: the quote counts as spend under way (`holdPendingSpend`) until the read's one spend entry
+  lands, so a budget is never crossed by a render started meanwhile.
 - **The owner's example** (cover plus 7 dense pages): about $0.11 provider, about $0.14 charged (×1.3), worded
   *Read my book · ≈1% of your usage* for the allowance.
 

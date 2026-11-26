@@ -432,23 +432,3 @@ describe('what stays silent', () => {
     expect(s.kinds()).toEqual(['question']);
   });
 });
-
-describe('a handmade book read', () => {
-  it('a read stream that read pages: "Your book has been read", with the words left to check, once', async () => {
-    const { synthBook, synthRead } = await import('../../../shared/comic/handmade/__fixtures__/synthBook');
-    const book = synthBook({ docId: 'x' });
-    const fresh = { ...book, photos: book.photos.map(({ read: _r, ...p }) => p) };
-    const s = new Studio({ ...baseDoc(), handmade: fresh });
-    const p = fresh.photos[1];
-    const read = synthRead(p, ['Once there was a fox', 'who wanted a picnic']);
-    read.lines[1] = { ...read.lines[1], unclear: [{ start: 4, end: 10, guess: 'wanted', why: 'faint' }] };
-    s.start('r1', 'action', 'handmade_read').ops('r1', [{ op: 'handmade_page_read', photoId: p.id, read }], 'job');
-    expect(s.alerts).toEqual([]);
-    s.end('r1');
-    expect(s.alerts).toHaveLength(1);
-    expect(s.alerts[0]).toMatchObject({ kind: 'book_read', pages: 1, toCheck: 1 });
-    // A stream that read nothing new says nothing.
-    s.start('r2', 'action', 'handmade_read').end('r2');
-    expect(s.alerts).toHaveLength(1);
-  });
-});

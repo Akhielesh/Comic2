@@ -51,17 +51,29 @@ const tokenMs = (name: string): number => {
 
 /**
  * The tiles glide to their new places when the order changes (the read puts them in story order): each tile starts
- * where it was and moves on --ds-motion-enter (FLIP). Under reduced motion they are simply in their places.
+ * where it was and moves on --ds-motion-enter (FLIP). Where it was is measured again whenever the tray changes size (a
+ * page's words typing in make its row taller), so a tile never jumps first. Under reduced motion they are simply in
+ * their places.
  */
 function useShuffle(list: React.RefObject<HTMLUListElement | null>, order: string) {
   const reduced = useReducedMotion();
   const last = useRef(new Map<string, DOMRect>());
+  const measure = (el: HTMLElement) => new Map([...el.querySelectorAll<HTMLElement>('[data-tile-key]')].map((it) => [it.dataset.tileKey!, it.getBoundingClientRect()]));
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver(() => {
+      last.current = measure(el);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [list]);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
     const items = [...el.querySelectorAll<HTMLElement>('[data-tile-key]')];
     const before = last.current;
-    const now = new Map(items.map((it) => [it.dataset.tileKey!, it.getBoundingClientRect()]));
+    const now = measure(el);
     last.current = now;
     if (reduced || !before.size) return;
     const ms = tokenMs('--ds-motion-enter');

@@ -314,6 +314,7 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
           { checked: chance(0.7) },
           { kind: pick(LINE_KINDS) },
           { breakAfter: chance(0.6) },
+          { story: chance(0.5) },
           { resolve: Math.floor(r() * 3) },
           { speaker: { at: Math.floor(r() * Math.max(1, text.length)), speakerId: chance(0.8) ? pick(['n_pip', 'n_tam', 'narrator']) : null, ...(chance(0.3) ? { unsure: true } : {}) } }
         ])

@@ -19,14 +19,15 @@ import { effectiveRating } from '../../../../shared/comic/safety.js';
 import { currentFlat, handmadeCoverAlt, photoById } from '../../../../shared/comic/handmade/book.js';
 import { pageEnds, solveOrder, type JoinScores, type OrderPage } from '../../../../shared/comic/handmade/order.js';
 import { quoteHandmadeRead } from '../../../../shared/comic/handmade/readQuote.js';
-import { hash16, nameIdOf, READ_LEASE_MS, READ_PARALLEL, readKeyOf, storyPhotos } from '../../../../shared/comic/handmade/reading.js';
-import { buildSource, isTheEnd, pageTextsOf, sourceHashOf, sourceScript, wordsOf, wordsToCheck } from '../../../../shared/comic/handmade/source.js';
-import type { BookName, HandmadeBook, HandmadeOrderItem, PageRead } from '../../../../shared/comic/handmade/types.js';
+import { familyOrdered, hash16, isPicturePage, nameIdOf, READ_LEASE_MS, READ_PARALLEL, readKeyOf, storyPhotos } from '../../../../shared/comic/handmade/reading.js';
+import { buildSource, isTheEnd, normTitle, pageTextsOf, sourceHashOf, sourceScript, wordsOf, wordsToCheck } from '../../../../shared/comic/handmade/source.js';
+import type { BookName, CoverRead, HandmadeBook, HandmadeOrderItem, PageRead } from '../../../../shared/comic/handmade/types.js';
 import { STRIP_LINES_MAX, type SpendEstimate } from '../../../../shared/comic/models.js';
 import { logger } from '../../lib/logger.js';
 import { costFormatter, costViewFor, governCard, governDollars } from '../costText.js';
-import { billedLlm, newTextSpendTracker, recordTextSpend, spendIsByok, type RunActionOptions, type StartedAction } from '../jobs.js';
-import { screenBookText, takeAppealSlot } from '../safety/index.js';
+import { billedLlm, holdPendingSpend, newTextSpendTracker, recordTextSpend, spendIsByok, type RunActionOptions, type StartedAction, type TextSpendTracker } from '../jobs.js';
+import { commitAdaptNotes, screenBookText, secondLookBookText } from '../safety/index.js';
+import { blockedCopy, pagesWords } from '../../../../shared/comic/handmade/copy.js';
 import { resolveTextRoute } from '../textModels.js';
 import { StudioError, type StudioContext } from '../types.js';
 import { flatPixels, needsSecondLook, readCover, readOrder, readPage, readStrips, stripImage, withSecondLook } from './read.js';
@@ -105,10 +106,15 @@ const say = (ctx: StudioContext, opts: RunActionOptions, text: string, tone: 'in
 
 // ── Order ────────────────────────────────────────────────────────────────────
 
-const normTitle = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const keyOfItem = (it: HandmadeOrderItem) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`);
+const sameOrder = (a: HandmadeOrderItem[], b: HandmadeOrderItem[]) => a.length === b.length && a.every((it, i) => keyOfItem(it) === keyOfItem(b[i]));
 
-/** The book's photos in the order the writing says, with suspected gaps, after the cover; other photos keep their places at the end. */
-const storyOrderItems = (book: HandmadeBook, solved: string[], gaps: number[], unread: string[]): HandmadeOrderItem[] => {
+/**
+ * The book's photos in the order the writing says, with suspected gaps, after the cover. Pages the order could not be
+ * found for (not read, failed, a picture page with no words) keep their places: each goes straight after the page it
+ * followed before. Other photos keep their places at the end.
+ */
+const storyOrderItems = (book: HandmadeBook, solved: string[], gaps: number[], keep: string[]): HandmadeOrderItem[] => {
   const was = new Map(book.order.filter((it): it is { gapId: string; state: 'suspected' | 'dismissed' | 'continue' } => 'gapId' in it).map((g) => [g.gapId, g.state]));
   const items: HandmadeOrderItem[] = [];
   if (book.coverPhotoId) items.push({ photoId: book.coverPhotoId });
@@ -120,13 +126,47 @@ const storyOrderItems = (book: HandmadeBook, solved: string[], gaps: number[], u
       items.push({ gapId, state: was.get(gapId) ?? 'suspected' });
     }
   });
-  for (const id of unread) items.push({ photoId: id });
+  const kept = new Set(keep);
+  for (const id of book.order.flatMap((it) => ('photoId' in it && kept.has(it.photoId) ? [it.photoId] : []))) {
+    const at = book.order.findIndex((it) => 'photoId' in it && it.photoId === id);
+    // The nearest page before it that is placed already.
+    let after = -1;
+    for (let j = at - 1; j >= 0 && after < 0; j -= 1) {
+      const it = book.order[j];
+      if ('photoId' in it) after = items.findIndex((x) => 'photoId' in x && x.photoId === it.photoId);
+    }
+    const to = after >= 0 ? after + 1 : book.coverPhotoId ? 1 : 0;
+    items.splice(Math.min(to, items.length), 0, { photoId: id });
+  }
   const placed = new Set(items.flatMap((it) => ('photoId' in it ? [it.photoId] : [])));
   for (const it of book.order) if ('photoId' in it && !placed.has(it.photoId)) items.push({ photoId: it.photoId });
   return items;
 };
 
+const mergedNames = (book: HandmadeBook, found: Map<string, string>): BookName[] => {
+  const known = new Map((book.names ?? []).map((n) => [n.id, n.name]));
+  for (const [id, name] of found) if (!known.has(id)) known.set(id, name);
+  return [...known].map(([id, name]) => ({ id, name }));
+};
+
 // ── Read ─────────────────────────────────────────────────────────────────────
+
+const FAILED_COVER = (key: string, model: string, photoId: string, prev?: CoverRead): CoverRead => ({
+  ...(prev && prev.photoId === photoId ? prev : { figures: [], objects: [] }),
+  key,
+  model,
+  photoId,
+  failed: true
+});
+
+const addInto = (into: TextSpendTracker, from: TextSpendTracker) => {
+  if (!from.calls) return;
+  into.usd = Math.round((into.usd + from.usd) * 1e4) / 1e4;
+  into.calls += from.calls;
+  into.byok = from.byok;
+  into.estimated = into.estimated || from.estimated;
+  into.model = from.model ?? into.model;
+};
 
 export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, opts: RunActionOptions): Promise<StartedAction> {
   const book = ctx.session.doc.handmade;
@@ -135,8 +175,9 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
     const text = say(ctx, opts, handmadeReadUnavailable(ctx) ?? 'This comic has no handmade book to read.', 'warn');
     return finished({ status: 'blocked', message: text, code: book ? 'NO_TEXT_KEY' : 'NOT_FOUND' });
   }
+  // Thrown, so a tap hears it (a UI tap's outcome message is not shown).
   if (reading.has(ctx.session) || (book.status === 'reading' && (book.read?.leaseUntil ?? 0) > Date.now())) {
-    return finished({ status: 'blocked', message: 'Your book is being read right now. The words appear as each page is read.', code: 'CONFLICT' });
+    throw new StudioError('CONFLICT', 'Your book is being read right now. The words appear as each page is read.', { status: 409, retryable: true });
   }
   const model = readModelOf(route.model);
   const byok = route.key.byok;
@@ -144,22 +185,25 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
   const photoIds = photoIdsOf(action.photoIds);
   const quote = quoteHandmadeRead(book, { byok, model, photoIds });
   if (!quote.pageIds.length && !quote.cover && !quote.work.orderPages) {
-    if (quote.waiting.length) return finished({ status: 'blocked', message: `Waiting for ${plural(quote.waiting.length, 'photo')} to be straightened first.`, code: 'NOT_READY' });
+    if (quote.waiting.length) throw new StudioError('NOT_READY', `Waiting for ${plural(quote.waiting.length, 'photo')} to be straightened first.`, { status: 409, retryable: true });
     return finished({ status: 'nothing', message: 'Every page is read already. Nothing was spent.', nextSteps: [] });
   }
 
   const runAt = Date.now();
   const prior = book.status === 'reading' || book.status === 'interrupted' ? 'collecting' : book.status;
-  const lease = () => ({ startedAt: runAt, leaseUntil: Date.now() + READ_LEASE_MS, model });
+  const readingIds = [...quote.pageIds, ...(quote.cover && book.coverPhotoId ? [book.coverPhotoId] : [])];
+  const lease = () => ({ startedAt: runAt, leaseUntil: Date.now() + READ_LEASE_MS, model, ...(readingIds.length ? { photoIds: readingIds } : {}) });
   ctx.session.commit([{ op: 'handmade_status', status: 'reading', read: lease() }], { origin: 'job', label: 'Read the book' });
   // Captured now: a Stop pressed during this read stays pressed even if a later request resets the session abort.
   const signal = ctx.session.abort.signal;
   reading.set(ctx.session, true);
+  // The quote counts as spend under way until the read's one spend entry lands: other spends are gated against it.
+  const release = holdPendingSpend(ctx.session, quote.estimate.usd);
   const tracker = newTextSpendTracker();
-  const llm = billedLlm(ctx, { stage: 'read', operation: 'comic.handmade.read', tracker });
-  const call = { llm, model, signal };
+  const callWith = (t: TextSpendTracker) => ({ llm: billedLlm(ctx, { stage: 'read', operation: 'comic.handmade.read', tracker: t }), model, signal });
+  const call = callWith(tracker);
   const total = quote.pageIds.length;
-  const counts = { pages: 0, failed: 0, unreadable: 0, cover: 0, strips: 0, agreed: 0, gaps: 0, orderCall: 0, attempted: 0 };
+  const counts = { pages: 0, pictures: 0, failedFree: 0, failedCharged: 0, unreadable: 0, cover: 0, coverFailed: 0, strips: 0, agreed: 0, gaps: 0, orderCall: 0, kept: 0 };
   let billingStop = false;
   const halted = () => signal.aborted || billingStop;
   const started = Date.now();
@@ -176,24 +220,34 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
         const end = activity(ctx, 'Reading the cover');
         const photo = photoById(ctx.session.doc.handmade, book.coverPhotoId);
         const flat = currentFlat(photo);
+        const key = photo ? readKeyOf(photo, model) : '';
         try {
           if (!photo || !flat) throw new StudioError('NOT_READY', 'The cover is not straight yet.', { status: 409 });
           const dataUrl = await ctx.assets.loadDataUrl(flat.path);
           const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
           const pixels = await flatPixels(bytes).catch(() => undefined);
-          const cover = await readCover(call, { dataUrl, w: flat.w ?? 1536, h: flat.h ?? 2048 }, { salt: ctx.projectId, photoId: photo.id, key: readKeyOf(photo, model), ...(pixels ? { pixels } : {}) });
+          const known = (ctx.session.doc.handmade?.names ?? []).map((n) => n.name);
+          const cover = await readCover(call, { dataUrl, w: flat.w ?? 1536, h: flat.h ?? 2048 }, { salt: ctx.projectId, photoId: photo.id, key, names: known, ...(pixels ? { pixels } : {}) });
           ctx.session.commit([{ op: 'handmade_cover_read', cover }], { origin: 'job' });
           counts.cover = 1;
           end(true);
         } catch (err) {
           end(false);
           if (isBilling(err)) billingStop = true;
-          else if (!isCancel(err)) logger.warn('comic_handmade_cover_read_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code });
+          else if (!isCancel(err)) {
+            logger.warn('comic_handmade_cover_read_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code });
+            // The cover tile says so and offers to read it again (nothing found is stored as found).
+            if (photo && key) {
+              counts.coverFailed = 1;
+              ctx.session.commit([{ op: 'handmade_cover_read', cover: FAILED_COVER(key, model, photo.id, ctx.session.doc.handmade?.cover) }], { origin: 'job' });
+            }
+          }
         }
         renew();
       }
 
-      // 2. The story pages, three at a time; each lands as its own op.
+      // 2. The story pages, three at a time; each lands as its own op, and each is metered on its own (what a page that
+      //    could not be read cost is known exactly).
       let k = 0;
       await pool(
         quote.pageIds,
@@ -203,18 +257,19 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
           const photo = photoById(ctx.session.doc.handmade, id);
           const flat = currentFlat(photo);
           if (!photo || !flat) return;
-          counts.attempted += 1;
           k += 1;
           const end = activity(ctx, `Reading page ${k} of ${total}`);
           const key = readKeyOf(photo, model);
+          const own = newTextSpendTracker();
           try {
             const dataUrl = await ctx.assets.loadDataUrl(flat.path);
-            const r = await readPage(call, { dataUrl, w: flat.w ?? 1536, h: flat.h ?? 2048 });
+            const r = await readPage(callWith(own), { dataUrl, w: flat.w ?? 1536, h: flat.h ?? 2048 });
             for (const n of r.names) names.set(nameIdOf(n), names.get(nameIdOf(n)) ?? n);
             const read: PageRead = { ...r.read, key, model };
             ctx.session.commit([{ op: 'handmade_page_read', photoId: id, read }], { origin: 'job' });
-            if (read.status === 'ready') counts.pages += 1;
-            else counts.unreadable += 1;
+            if (read.status !== 'ready') counts.unreadable += 1;
+            else if (isPicturePage(read)) counts.pictures += 1;
+            else counts.pages += 1;
             end(true);
           } catch (err) {
             end(false);
@@ -223,10 +278,14 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
               billingStop = true;
               return;
             }
-            counts.failed += 1;
-            // Not charged (billedLlm released the hold): the tile asks for a retake or another try.
+            // A provider error releases its hold (not charged); an answer that could not be used, or a timeout, still
+            // counts for the model's time, and the summary says which.
+            if (own.usd > 0) counts.failedCharged += 1;
+            else counts.failedFree += 1;
             const failed: PageRead = { key, model, status: 'failed', kind: 'story', startsMid: false, endsMid: false, lines: [], why: 'error' };
             ctx.session.commit([{ op: 'handmade_page_read', photoId: id, read: failed }], { origin: 'job' });
+          } finally {
+            addInto(tracker, own);
           }
           renew();
         },
@@ -279,13 +338,16 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
         }
       }
 
-      // 4. The story order from the writing (the cover first, a missing page marked).
-      if (!halted() && quote.work.orderPages > 1) {
+      // 4. The story order from the writing (the cover first, a missing page marked). An order the family set is final:
+      //    it is never solved again, and new pages stay where they are.
+      const familyNow = () => familyOrdered(ctx.session.doc.handmade!);
+      if (!halted() && quote.work.orderPages > 1 && !familyNow()) {
         const now = ctx.session.doc.handmade!;
         const coverTitle = now.cover?.title?.text ? normTitle(now.cover.title.text) : '';
         const story = storyPhotos(now);
-        const read = story.filter((p) => p.read?.status === 'ready');
-        const unread = story.filter((p) => p.read?.status !== 'ready').map((p) => p.id);
+        // Pages with words take part; the rest (not read, failed, a picture page) keep their places.
+        const read = story.filter((p) => p.read?.status === 'ready' && !(isPicturePage(p.read) && p.read.kind === 'drawing'));
+        const keep = story.filter((p) => !read.includes(p)).map((p) => p.id);
         const pages: OrderPage[] = read.map((p) => {
           const lines = p.read!.lines;
           const text = lines.filter((l) => l.kind === 'text' || l.kind === 'the_end').map((l) => l.text);
@@ -323,17 +385,23 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
             // The call failed: the capture order stands (reversed when the cues say so).
           }
         }
-        const solved = solveOrder(pages, scores);
-        counts.gaps = solved.gaps.length;
-        const known = new Map((now.names ?? []).map((n) => [n.id, n.name]));
-        for (const [id, name] of names) if (!known.has(id)) known.set(id, name);
-        const bookNames: BookName[] = [...known].map(([id, name]) => ({ id, name }));
-        ctx.session.commit([{ op: 'handmade_story', order: storyOrderItems(now, solved.order, solved.gaps, unread), joins: solved.joins, names: bookNames }], { origin: 'job', label: 'Put the pages in order' });
+        const latest = ctx.session.doc.handmade!;
+        // The family moved a page (or answered a gap) while the order was being read: theirs stands.
+        if (!sameOrder(latest.order, now.order) || familyNow()) {
+          counts.kept = 1;
+          if (names.size) ctx.session.commit([{ op: 'handmade_story', order: latest.order, names: mergedNames(latest, names) }], { origin: 'job' });
+        } else {
+          const solved = solveOrder(pages, scores);
+          counts.gaps = solved.gaps.length;
+          ctx.session.commit(
+            [{ op: 'handmade_story', order: storyOrderItems(now, solved.order, solved.gaps, keep), joins: solved.joins, names: mergedNames(now, names), solved: solved.order }],
+            { origin: 'job', label: 'Put the pages in order' }
+          );
+        }
       } else if (names.size) {
         const now = ctx.session.doc.handmade!;
-        const known = new Map((now.names ?? []).map((n) => [n.id, n.name]));
-        for (const [id, name] of names) if (!known.has(id)) known.set(id, name);
-        ctx.session.commit([{ op: 'handmade_story', order: now.order, names: [...known].map(([id, name]) => ({ id, name })) }], { origin: 'job' });
+        counts.kept = familyOrdered(now) ? 1 : 0;
+        ctx.session.commit([{ op: 'handmade_story', order: now.order, names: mergedNames(now, names) }], { origin: 'job' });
       }
     } catch (err) {
       logger.error('comic_handmade_read_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code });
@@ -350,30 +418,26 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
         const status = halted() && left > 0 ? 'interrupted' : anyRead ? 'review' : prior;
         ctx.session.commit([{ op: 'handmade_status', status, read: null }], { origin: 'job' });
       }
+      release();
       recordTextSpend(ctx, tracker, 'read', photoIds ? (total === 1 ? 'Read a page again' : `Read ${plural(total, 'page')} again`) : `Read the book (${plural(total + (quote.cover ? 1 : 0), 'photo')})`);
-      // The book in words: what was read, what to check, what it cost (worded for this person).
-      const toCheck = now ? wordsToCheck(now).length : 0;
-      const parts = [
-        counts.pages ? `Read ${plural(counts.pages, 'page')}${counts.cover ? ' and the cover' : ''}` : counts.cover ? 'Read the cover' : '',
-        counts.failed + counts.unreadable ? `${plural(counts.failed + counts.unreadable, 'page')} couldn't be read (not charged when the reading failed)` : '',
-        counts.gaps ? (counts.gaps === 1 ? 'a page may be missing' : `${counts.gaps} pages may be missing`) : '',
-        toCheck ? `${plural(toCheck, 'word')} to check` : ''
-      ].filter(Boolean);
-      const cost = tracker.calls ? ` (${fmt.approx(tracker.usd)})` : '';
-      const stopped = signal.aborted ? ' Stopped: the pages already read are kept.' : billingStop ? ' Stopped: there was no more credit for reading.' : '';
-      if (parts.length || stopped) say(ctx, opts, `${parts.join('; ') || 'Nothing was read'}${cost}.${stopped}`, counts.failed || billingStop ? 'warn' : 'success', runAt);
+      const summary = summaryOf(now, counts, { cost: tracker.calls ? fmt.approx(tracker.usd) : '', stopped: signal.aborted ? 'user' : billingStop ? 'billing' : null });
+      if (summary) say(ctx, opts, summary.text, summary.tone, runAt);
       // Counts and milliseconds only: never a word of the story.
       logger.info('comic_handmade_read', {
         projectId: ctx.projectId,
         byok,
         ms: Date.now() - started,
         pages: counts.pages,
+        pictures: counts.pictures,
         cover: counts.cover,
-        failed: counts.failed,
+        coverFailed: counts.coverFailed,
+        failed: counts.failedFree + counts.failedCharged,
+        failedCharged: counts.failedCharged,
         unreadable: counts.unreadable,
         strips: counts.strips,
         agreed: counts.agreed,
         orderCall: counts.orderCall,
+        orderKept: counts.kept,
         gaps: counts.gaps,
         calls: tracker.calls,
         stoppedBy: signal.aborted ? 'user' : billingStop ? 'billing' : null
@@ -388,11 +452,40 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
   return { outcome: { status: 'started', message: governDollars(`Reading ${what} (${fmt.approx(quote.estimate.usd)}).`, costViewFor(opts.caps ?? ctx.caps)), estimate: quote.estimate }, done };
 }
 
+type ReadCounts = { pages: number; pictures: number; failedFree: number; failedCharged: number; unreadable: number; cover: number; coverFailed: number; gaps: number };
+
+/** The read in words: what was read, what could not be, what to check, what it cost (worded for this person later). */
+const summaryOf = (book: HandmadeBook | undefined, c: ReadCounts, o: { cost: string; stopped: 'user' | 'billing' | null }): { text: string; tone: 'warn' | 'success' } | null => {
+  const toCheck = book ? wordsToCheck(book).length : 0;
+  const failed = c.failedFree + c.failedCharged;
+  const parts = [
+    c.pages ? `Read ${plural(c.pages, 'page')}${c.cover ? ' and the cover' : ''}` : c.cover ? 'Read the cover' : '',
+    c.pictures ? `${plural(c.pictures, 'picture page')} with no words` : '',
+    c.coverFailed ? "I couldn't read the cover" : '',
+    c.unreadable ? `${plural(c.unreadable, 'page')} too blurry or dark to read` : '',
+    failed
+      ? `${plural(failed, 'page')} couldn't be read${c.failedCharged ? ` (the reading model's time on ${c.failedCharged === failed ? (failed === 1 ? 'it' : 'them') : c.failedCharged === 1 ? 'one of them' : `${c.failedCharged} of them`} still counts)` : ' (not charged)'}`
+      : '',
+    c.gaps ? (c.gaps === 1 ? 'a page may be missing' : `${c.gaps} pages may be missing`) : '',
+    toCheck ? `${plural(toCheck, 'word')} to check` : ''
+  ].filter(Boolean);
+  const stopped = o.stopped === 'user' ? ' Stopped: the pages already read are kept.' : o.stopped === 'billing' ? ' Stopped: there was no more credit for reading.' : '';
+  if (!parts.length && !stopped) return null;
+  const text = `${parts.join('; ') || 'Nothing was read'}${o.cost ? ` (${o.cost})` : ''}.${stopped}`;
+  return { text, tone: failed || c.coverFailed || c.unreadable || o.stopped === 'billing' ? 'warn' : 'success' };
+};
+
 // ── Confirm ──────────────────────────────────────────────────────────────────
 
-/** Story pages in windows of up to four (the check's unit), each with its page numbers. */
-const pageWindows = (pages: { page: number; text: string }[]): { text: string; pages: number[] }[] => {
-  const out: { text: string; pages: number[] }[] = [];
+interface ConfirmWindow {
+  text: string;
+  /** Story pages from 1; 0 is the title. */
+  pages: number[];
+}
+
+/** Story pages in windows of up to four (the check's unit), each with its page numbers; the title is its own window. */
+const pageWindows = (pages: { page: number; text: string }[], title: string): ConfirmWindow[] => {
+  const out: ConfirmWindow[] = title ? [{ text: title, pages: [0] }] : [];
   for (let i = 0; i < pages.length; i += 4) {
     const group = pages.slice(i, i + 4).filter((p) => p.text.trim());
     if (group.length) out.push({ text: group.map((p) => p.text).join('\n\n'), pages: group.map((p) => p.page) });
@@ -400,47 +493,64 @@ const pageWindows = (pages: { page: number; text: string }[]): { text: string; p
   return out;
 };
 
-const pagesWords = (pages: number[]) => (pages.length === 1 ? `page ${pages[0]}` : `pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`);
+const sortedPages = (pages: Iterable<number>) => [...new Set(pages)].sort((a, b) => a - b);
 
 export async function runHandmadeConfirm(ctx: StudioContext, action: ConfirmAction, opts: RunActionOptions): Promise<StartedAction> {
   const doc = ctx.session.doc;
   const book = doc.handmade;
   if (!book) return finished({ status: 'blocked', message: 'This comic has no handmade book.', code: 'NOT_FOUND' });
-  if (book.status === 'reading' || reading.has(ctx.session)) return finished({ status: 'blocked', message: 'Your book is still being read. Its words can be confirmed once every page is in.', code: 'CONFLICT' });
+  // Thrown, so a tap hears it (a UI tap's outcome message is not shown).
+  if (book.status === 'reading' || reading.has(ctx.session)) throw new StudioError('CONFLICT', 'Your book is still being read. Its words can be confirmed once every page is in.', { status: 409, retryable: true });
   const src = buildSource(book);
   if (!src.words) throw new StudioError('NOT_READY', 'There are no words to use yet. Read the book first.', { status: 409 });
   const hash = sourceHashOf(src);
   const rating = ctx.rating ?? effectiveRating(doc, (opts.caps ?? ctx.caps ?? DEFAULT_CAPS).ratingCeiling).rating;
   const second = action.secondLook === true;
+  // The title the comic will carry: the family's title line, else the cover's (unless they chose to leave it out). It is
+  // checked like every other word before it goes on the brief and the cover.
+  const title = (src.title || (action.noTitle === true ? '' : book.cover?.title?.text) || '').trim().slice(0, 120);
   const pages = pageTextsOf(book);
-  let windows = pageWindows(pages);
+  let windows = pageWindows(pages, title);
+  const prior = book.check && book.check.hash === hash ? book.check : null;
   if (second) {
-    // The appeal: only the pages the check stopped, each on its own, looked at by another model.
-    if (!book.check || book.check.hash !== hash) throw new StudioError('CONFLICT', 'The words changed since the check. Confirm them again first.', { status: 409, retryable: true });
-    if (!takeAppealSlot(ctx)) throw new StudioError('RATE_LIMIT', "You've asked for 5 second looks today. Try again tomorrow, or change those words now.", { status: 429 });
-    windows = pages.filter((p) => book.check!.blockedPages.includes(p.page) && p.text.trim()).map((p) => ({ text: p.text, pages: [p.page] }));
+    // The appeal: only the windows the check stopped that a second look can clear, each page on its own, on another model.
+    if (!prior) throw new StudioError('CONFLICT', 'The words changed since the check. Confirm them again first.', { status: 409, retryable: true });
+    const open = prior.blockedPages.filter((n) => !(prior.finalPages ?? []).includes(n));
+    if (!open.length) throw new StudioError('CONFLICT', 'A second look cannot change this. Change those words and confirm again.', { status: 409 });
+    windows = [...(open.includes(0) && title ? [{ text: title, pages: [0] }] : []), ...pages.filter((p) => open.includes(p.page) && p.text.trim()).map((p) => ({ text: p.text, pages: [p.page] }))];
   }
   const started = Date.now();
   const end = activity(ctx, second ? 'Asking for a second look' : 'Checking the words');
-  const screened = await screenBookText(ctx, windows.map((w) => w.text), rating, { second });
+  const asked = windows.map((w) => ({ text: w.text, where: w.pages[0] === 0 ? 'the title' : pagesWords(w.pages) }));
+  let screened: Awaited<ReturnType<typeof screenBookText>>;
+  try {
+    screened = second ? await secondLookBookText(ctx, asked, rating) : await screenBookText(ctx, asked, rating);
+  } catch (err) {
+    end(false);
+    throw err;
+  }
   end(!screened.blocked.length);
-  const blockedPages = [...new Set(screened.blocked.flatMap((i) => windows[i]?.pages ?? []))].sort((a, b) => a - b);
+  const pagesAt = (idx: number[]) => idx.flatMap((i) => windows[i]?.pages ?? []);
+  // After a second look the final pages stay stopped as they were; the rest are what it says now.
+  const blockedPages = sortedPages([...(second && prior ? prior.finalPages ?? [] : []), ...pagesAt(screened.blocked)]);
+  const finalPages = sortedPages([...(second && prior ? prior.finalPages ?? [] : []), ...pagesAt(screened.final)]);
   logger.info('comic_handmade_confirm', { projectId: ctx.projectId, windows: windows.length, blocked: screened.blocked.length, unchecked: screened.unchecked, second, words: src.words, ms: Date.now() - started });
   if (blockedPages.length) {
-    ctx.session.commit([{ op: 'handmade_status', status: book.status === 'confirmed' ? 'confirmed' : 'review', check: { blockedPages, at: Date.now(), hash, ...(second ? { second: true as const } : {}) } }], { origin: 'job', label: 'Check the words' });
-    const message = second
-      ? `The second look agrees: some words on ${pagesWords(blockedPages)} can't be made into a comic here. Change those words and confirm again.`
-      : `Some words on ${pagesWords(blockedPages)} can't be made into a comic here. Change those words, or ask for a second look.`;
-    return finished({ status: 'blocked', message, code: 'CONTENT_POLICY' });
+    // A second look that could not look at every page leaves the rest open to another try.
+    const agreed = second && !screened.unchecked;
+    const check = { blockedPages, ...(finalPages.length ? { finalPages } : {}), at: Date.now(), hash, ...(agreed ? { second: true as const } : {}) };
+    ctx.session.commit([{ op: 'handmade_status', status: book.status === 'confirmed' ? 'confirmed' : 'review', check }], { origin: 'job', label: 'Check the words' });
+    return finished({ status: 'blocked', message: blockedCopy({ pages: blockedPages, second: agreed, final: finalPages }), code: 'CONTENT_POLICY' });
   }
 
-  const title = (src.title || book.cover?.title?.text || '').trim().slice(0, 120);
+  // Over-rating scenes the writer adapts within the rating (neutral locators, as a pasted script gets).
+  if (screened.adaptNotes.length) commitAdaptNotes(ctx, sourceScript(src), screened.adaptNotes, screened.categories);
   const ops: DocOp[] = [{ op: 'source', patch: { script: sourceScript(src), updatedAt: Date.now() } }];
   const brief: Record<string, string> = {};
   if (title && (!doc.brief.title || doc.brief.title === 'Untitled comic')) brief.title = title;
   if (!doc.brief.audience) brief.audience = 'kids';
   if (Object.keys(brief).length) ops.push({ op: 'brief', patch: brief });
-  if (!doc.book.titlePage) ops.push({ op: 'book', patch: { titlePage: true } });
+  if (title && !doc.book.titlePage) ops.push({ op: 'book', patch: { titlePage: true } });
   const readerAlt = handmadeCoverAlt(book, ctx.projectId);
   const cover: Record<string, string> = {};
   if (title && doc.cover.title !== title) cover.title = title;

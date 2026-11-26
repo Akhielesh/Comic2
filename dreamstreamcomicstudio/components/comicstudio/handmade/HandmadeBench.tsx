@@ -361,27 +361,32 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     void reader.read();
   };
   const check = reader.check;
+  const summaryIsButton = !!reader.bar.label && !reader.bar.running && reader.bar.label === summary;
   const barContent =
     step === 'check' && check ? (
       <ConfirmBar check={check} reader={reader} onDone={onClose} />
     ) : step === 'read' ? (
       <ReadBarView reader={reader} onCheck={() => setStep('check')} />
     ) : (
-      <>
-        <p className={cn('m-0 hidden min-w-0 flex-1 truncate text-[13px] sm:block', MUTED)} aria-live="polite">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        {/* Where the photos are, on every screen and for screen readers; on a phone it is only kept for screen readers
+            when the Read button already says the same ("Waiting for 2 photos"). */}
+        <p className={cn('m-0 min-w-0 text-[13px] leading-5 sm:flex-1 sm:truncate', MUTED, summaryIsButton && 'sr-only sm:not-sr-only')} aria-live="polite">
           {summary}
         </p>
         {reader.bar.label && !reader.bar.running ? (
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
+          <div className="flex min-w-0 items-center justify-end gap-2 sm:flex-none">
             <Button variant="ghost" onClick={onClose}>
               Done
             </Button>
             <ReadBarView reader={{ ...reader, read: async () => startRead() }} onCheck={() => setStep('check')} />
           </div>
         ) : (
-          <Button onClick={reader.bar.running ? () => setStep('read') : onClose}>{reader.bar.running ? 'See it read' : 'Done'}</Button>
+          <div className="flex justify-end">
+            <Button onClick={reader.bar.running ? () => setStep('read') : onClose}>{reader.bar.running ? 'See it read' : 'Done'}</Button>
+          </div>
         )}
-      </>
+      </div>
     );
   const bottom = (
     <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-4 py-3 sm:px-5" style={{ paddingBottom: 'calc(0.75rem + var(--sa-bottom-eff, 0px))' }}>

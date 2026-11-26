@@ -85,6 +85,18 @@ describe('buildSource: breaks, titles, The End and words', () => {
     expect(src.lines['page1:l1'].title).toBe(true);
   });
 
+  it('checking the title line keeps it the title; only "It’s part of the story" moves it into the words', async () => {
+    const { applyHandmadeOp } = await import('./ops');
+    const { createEmptyDoc } = await import('../doc');
+    const doc = { ...createEmptyDoc('c1'), handmade: synthBook({ cover: 'The Moon Picnic' }) };
+    const checked = applyHandmadeOp(doc, { op: 'handmade_line', photoId: 'page1', lineId: 'l1', patch: { checked: true } }).handmade!;
+    expect(buildSource(checked).title).toBe('The Moon Picnic');
+    expect(buildSource(checked).tokens[0]).toBe('Once');
+    const story = applyHandmadeOp(doc, { op: 'handmade_line', photoId: 'page1', lineId: 'l1', patch: { kind: 'text', story: true } }).handmade!;
+    expect(buildSource(story).title).toBeUndefined();
+    expect(buildSource(story).tokens.slice(0, 3)).toEqual(['The', 'Moon', 'Picnic']);
+  });
+
   it('keeps "The End" (the child wrote it) and recognizes it', () => {
     const src = buildSource(synthBook({ cover: 'The Moon Picnic' }));
     expect(src.tokens.slice(-2)).toEqual(['The', 'End']);

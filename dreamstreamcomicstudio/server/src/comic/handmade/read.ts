@@ -6,7 +6,8 @@
 //               spelling), its box, unclear and cut-off words with guesses, quotes with who says them, names, page
 //               number, whether it starts or ends mid-sentence.
 //   readCover   the cover from its art flat: the title, the by-line's box (its words become salted token hashes here,
-//               in memory, and are never returned), the figures and things drawn, a name-free alt.
+//               in memory, and are never returned), the figures and things drawn (their looks with the by-line's
+//               names taken out). The reader's description is built from the counts (book.ts handmadeCoverAlt).
 //   readStrips  a second look at up to 12 uncertain lines, cropped from the flats and stacked into one strip image:
 //               two readings that agree (normalized edit distance ≤ 0.1) are sure; otherwise the word is marked.
 //   readOrder   one text-only call: each page's first and last 30 words → how well each page continues each other.
@@ -27,7 +28,7 @@ import {
 } from '../../../../shared/comic/models.js';
 import { tightenToInk } from '../../../../shared/comic/handmade/ink.js';
 import { type JoinScores } from '../../../../shared/comic/handmade/order.js';
-import { hash16, nameIdOf, NARRATOR_ID, normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
+import { hash16, nameIdOf, nameTokensOf, NARRATOR_ID, normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import { isBreakText, isTheEnd, readingsAgree, wordsOf } from '../../../../shared/comic/handmade/source.js';
 import {
   LINE_KINDS,
@@ -85,8 +86,7 @@ export const COVER_READ_SCHEMA = obj({
   title: obj({ text: str, box }),
   byline: obj({ text: str, box }),
   figures: list(obj({ kind: en(CAST_KINDS), box, hair: str, outfit: str, summary: str, colors: strs })),
-  objects: list(obj({ name: str, box })),
-  alt: str
+  objects: list(obj({ name: str, box }))
 });
 
 export const STRIP_READ_SCHEMA = obj({ lines: list(obj({ n: { type: 'integer' }, text: str })) });
@@ -118,7 +118,6 @@ const COVER_SYSTEM = [
   'byline: the line that names who made the book (such as "by …") as written, and its box; "" and [0, 0, 0, 0] when there is none.',
   'figures: each person, animal or creature drawn: kind, box, hair (colour, length, style), outfit (clothing colours), summary (one short sentence about the drawing, with no names), colors (up to 4 hex colours of its crayons).',
   'objects: each other thing drawn (a car, a flag, a tree): a one or two word name and its box.',
-  'alt: one sentence describing the drawing for someone who cannot see it, with no names of anyone.',
   'Boxes are [x, y, w, h] on a 0-1000 scale of the image.',
   DATA_RULE,
   'Reply with JSON only, matching the schema.'
@@ -238,13 +237,17 @@ const checkPage = (json: unknown): StructuredCheck<PageReading> => {
   const badBoxes = json.lines.filter((l) => isObject(l) && !(Array.isArray(l.box) && l.box.length === 4)).length;
   if (badBoxes) problems.push(`${badBoxes} line boxes are not [x, y, w, h] on the 0-1000 scale.`);
   const lines = toLines(json.lines);
-  const readable = json.readable === 'blurry' || json.readable === 'dark' || json.readable === 'no_text' ? (json.readable as ReadFailure) : null;
-  const kind: PageKind = ['story', 'cover', 'drawing', 'blank', 'other'].includes(json.kind as string) ? (json.kind as PageKind) : 'story';
+  const readable = json.readable === 'blurry' || json.readable === 'dark' ? (json.readable as ReadFailure) : null;
+  const modelKind: PageKind = ['story', 'cover', 'drawing', 'blank', 'other'].includes(json.kind as string) ? (json.kind as PageKind) : 'story';
+  // A page with no writing on it (a picture page) is read: it has no words, which is an answer, not a failure.
+  const noWords = !lines.some((l) => l.kind !== 'break' && wordsOf(l.text).length > 0);
+  const picture = !readable && noWords && (json.readable === 'no_text' || modelKind === 'drawing' || modelKind === 'blank');
+  const kind: PageKind = picture && modelKind !== 'blank' ? 'drawing' : modelKind;
   const read: PageReading['read'] = {
     status: readable && !lines.length ? 'unreadable' : 'ready',
     kind,
-    startsMid: json.startsMid === true,
-    endsMid: json.endsMid === true,
+    startsMid: !picture && json.startsMid === true,
+    endsMid: !picture && json.endsMid === true,
     lines,
     ...(readable && !lines.length ? { why: readable } : {})
   };
@@ -287,17 +290,19 @@ const BYLINE_STOP = new Set(['by', 'and', 'the', 'written', 'illustrated', 'draw
 
 /** The by-line's name tokens, hashed with the comic's id as salt (its words never leave this function). */
 export const bylineTokenHashes = (byline: string, salt: string): string[] =>
-  [...new Set(byline.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z]+/).filter((t) => t.length >= 2 && !BYLINE_STOP.has(t)))]
-    .map((t) => hash16(`${salt}|${t}`))
-    .slice(0, READ_LIMITS.bylineHashes);
+  [...new Set(nameTokensOf(byline).filter((t) => t.length >= 2 && !BYLINE_STOP.has(t)))].map((t) => hash16(`${salt}|${t}`)).slice(0, READ_LIMITS.bylineHashes);
 
-/** Words of `text` that are the by-line's names (by their salted hash), taken out. */
-export const withoutByline = (text: string, hashes: readonly string[], salt: string): string => {
-  if (!hashes.length) return text;
+/**
+ * Words of `text` that are a name: the by-line's (by their salted hash, accents and a possessive aside: "Zoë's") or a
+ * name found in the story's words. Such a word is taken out whole.
+ */
+export const withoutByline = (text: string, hashes: readonly string[], salt: string, names: readonly string[] = []): string => {
+  if (!hashes.length && !names.length) return text;
   const set = new Set(hashes);
+  const known = new Set(names.flatMap(nameTokensOf));
   return text
     .split(/(\s+)/)
-    .filter((w) => !set.has(hash16(`${salt}|${w.toLowerCase().replace(/[^a-z]/g, '')}`)))
+    .filter((w) => !nameTokensOf(w).some((t) => set.has(hash16(`${salt}|${t}`)) || known.has(t)))
     .join('')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -308,12 +313,11 @@ interface CoverReading {
   byline?: { box: Box1000; text: string };
   figures: { kind: CastKind; box: Box1000; look: Partial<CharacterLook>; palette: string[] }[];
   objects: { name: string; box: Box1000 }[];
-  alt: string;
 }
 
 const checkCover = (json: unknown): StructuredCheck<CoverReading> => {
-  if (!isObject(json)) return { problems: ['Reply with the cover object: title, byline, figures, objects and alt.'] };
-  const out: CoverReading = { figures: [], objects: [], alt: clean(json.alt, READ_LIMITS.altChars) };
+  if (!isObject(json)) return { problems: ['Reply with the cover object: title, byline, figures and objects.'] };
+  const out: CoverReading = { figures: [], objects: [] };
   const tb = isObject(json.title) ? normalizeBox(json.title.box) : null;
   const tt = isObject(json.title) ? clean(json.title.text, READ_LIMITS.titleChars) : '';
   if (tb && tt) out.title = { box: tb, text: tt };
@@ -342,22 +346,15 @@ const checkCover = (json: unknown): StructuredCheck<CoverReading> => {
   return { value: out, problems: [] };
 };
 
-/** A name-free description of the cover (figure and object counts), when the model's own sentence is not usable. */
-const coverAltOf = (r: Pick<CoverReading, 'figures' | 'objects'>): string => {
-  const people = r.figures.filter((f) => f.kind === 'person').length;
-  const others = r.figures.length - people;
-  const parts = [people ? `${people === 1 ? 'a person' : `${people} people`}` : '', others ? `${others === 1 ? 'an animal or creature' : `${others} animals or creatures`}` : '', ...r.objects.slice(0, 3).map((o) => `a ${o.name.toLowerCase()}`)].filter(Boolean);
-  return parts.length ? `A hand-drawn cover with ${parts.join(', ')}.` : 'A hand-drawn cover.';
-};
-
 /**
  * The cover's reading. `salt` is the comic's id: the by-line's words become salted token hashes and are gone when this
- * returns. Figure boxes are tightened to the ink of `pixels` (the decoded flat) when given.
+ * returns; they, and the story's `names`, are taken out of every figure's look. Figure boxes are tightened to the ink of
+ * `pixels` (the decoded flat) when given.
  */
 export async function readCover(
   call: ReadCall,
   image: { dataUrl: string; w: number; h: number },
-  opts: { salt: string; photoId: string; key: string; pixels?: Parameters<typeof tightenToInk>[0] }
+  opts: { salt: string; photoId: string; key: string; names?: readonly string[]; pixels?: Parameters<typeof tightenToInk>[0] }
 ): Promise<CoverRead> {
   const res = await completeStructured({
     llm: call.llm,
@@ -382,17 +379,19 @@ export async function readCover(
     id: `fig${i + 1}`,
     box: opts.pixels ? tightenToInk(opts.pixels, f.box) : f.box,
     kind: f.kind,
-    look: Object.fromEntries(Object.entries(f.look).map(([k, v]) => [k, withoutByline(String(v), hashes, opts.salt)])) as Partial<CharacterLook>,
+    look: Object.fromEntries(
+      Object.entries(f.look)
+        .map(([k, v]) => [k, withoutByline(String(v), hashes, opts.salt, opts.names)])
+        .filter(([, v]) => !!v)
+    ) as Partial<CharacterLook>,
     palette: f.palette
   }));
-  const alt = withoutByline(r.alt, hashes, opts.salt);
   const out: CoverRead = {
     key: opts.key,
     model: call.model,
     photoId: opts.photoId,
     figures,
-    objects: r.objects.map((o, i) => ({ id: `obj${i + 1}`, box: o.box, name: o.name })),
-    alt: alt && wordsOf(alt).length >= 3 ? alt : coverAltOf(r)
+    objects: r.objects.map((o, i) => ({ id: `obj${i + 1}`, box: o.box, name: o.name }))
   };
   if (r.title) out.title = r.title;
   if (r.byline) out.byline = { box: r.byline.box, tokenHashes: hashes };

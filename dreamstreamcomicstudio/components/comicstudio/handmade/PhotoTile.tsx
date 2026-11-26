@@ -30,6 +30,8 @@ export interface TileReadView extends TileRead {
   reading: boolean;
   /** "Read this page · ≈0.1%" for a failed or changed page. */
   again?: { label: string; onRead(): void };
+  /** A failed read offers Retake (not the cover's: it is read again as it is). */
+  retake?: boolean;
   /** The cover: boxes of what was found on it, and the words for them. */
   traced?: { boxes: Box1000[]; found: string };
 }
@@ -47,10 +49,11 @@ export interface PhotoTileProps {
 
 /** The figures and things found on the cover, traced (SVG; the shared .ds-draw stroke animation, still under reduced motion). */
 function Traced({ boxes }: { boxes: Box1000[] }) {
+  // pathLength matches the shared stroke's dash length (--ds-draw-length, 24): each box draws in as one stroke.
   return (
     <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="ds-draw pointer-events-none absolute inset-0 size-full" aria-hidden>
       {boxes.map(([x, y, w, h], i) => (
-        <path key={i} d={`M${x} ${y}h${w}v${h}h${-w}z`} fill="none" stroke="var(--ds-ink)" strokeWidth={6} strokeLinejoin="round" vectorEffect="non-scaling-stroke" opacity={0.7} />
+        <path key={i} d={`M${x} ${y}h${w}v${h}h${-w}z`} pathLength={24} fill="none" stroke="var(--ds-ink)" strokeWidth={6} strokeLinejoin="round" vectorEffect="non-scaling-stroke" opacity={0.7} />
       ))}
     </svg>
   );
@@ -272,6 +275,7 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove, read }: Pho
       {read?.traced?.found && <p className={cn('m-0 text-[12px] leading-4', MUTED)}>{read.traced.found}</p>}
       {read?.state === 'reading' && <p className={cn('m-0 text-[12px] leading-4', MUTED)}>Reading…</p>}
       {read?.state === 'read' && read.words && <TypedWords text={read.words} className="m-0 line-clamp-3 text-[12px] leading-4 text-[var(--ds-ink)]" />}
+      {read?.state === 'picture' && <p className={cn('m-0 text-[12px] leading-4', MUTED)}>{read.message}</p>}
       {(read?.state === 'failed' || read?.state === 'changed') && read.message && (
         <div data-slot="tile-read-problem" className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 flex items-start gap-1.5 text-[13px] leading-5 text-[var(--ds-ink)]">
@@ -279,13 +283,14 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove, read }: Pho
             <span className="min-w-0">{read.message}</span>
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {read.state === 'failed' && (
+            {read.state === 'failed' && read.retake !== false && (
               <Button size="sm" variant="outline" onClick={() => onMenu(tile, 'retake')}>
                 Retake
               </Button>
             )}
             {read.again && (
-              <Button size="sm" variant={read.state === 'failed' ? 'ghost' : 'outline'} onClick={read.again.onRead}>
+              // The price wraps under a narrow tile (two tiles a row on a phone) instead of running past it.
+              <Button size="sm" variant={read.state === 'failed' && read.retake !== false ? 'ghost' : 'outline'} className="h-auto min-h-8 whitespace-normal py-1 text-left" onClick={read.again.onRead}>
                 {read.again.label}
               </Button>
             )}

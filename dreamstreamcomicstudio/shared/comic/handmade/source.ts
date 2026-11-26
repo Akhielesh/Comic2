@@ -263,7 +263,8 @@ interface StreamLine {
   text: string;
 }
 
-const normTitle = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/** A title compared by its letters and digits alone (case, spaces and marks aside). */
+export const normTitle = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Every line of the story in order, split into scenes at page turns. */
 const streamOf = (book: HandmadeBook, spelling: BookText['spelling']): { scenes: StreamLine[][]; title?: string; titleKeys: Set<string> } => {
@@ -291,7 +292,7 @@ const streamOf = (book: HandmadeBook, spelling: BookText['spelling']): { scenes:
       const text = lineTextFor(line, spelling);
       const key = `${photo.id}:${line.id}`;
       // The cover's title written again on the first line is the title page's, unless the family said it is the story's.
-      const looksTitle = firstPage && firstLine && !!coverTitle && line.kind === 'text' && !line.checked && normTitle(text) === coverTitle && !!text.trim();
+      const looksTitle = firstPage && firstLine && !!coverTitle && line.kind === 'text' && !line.story && normTitle(text) === coverTitle && !!text.trim();
       if (text.trim()) firstLine = false;
       if (line.kind === 'title' || looksTitle) {
         titleKeys.add(key);

@@ -9,19 +9,20 @@ import { createEmptyDoc, normalizeDoc, type ComicDoc } from '../../../../shared/
 import { CLIENT_PATCHABLE_OPS, type DocOp } from '../../../../shared/comic/ops.js';
 import { HANDMADE_COVER_ALT } from '../../../../shared/comic/handmade/book.js';
 import { quoteHandmadeRead } from '../../../../shared/comic/handmade/readQuote.js';
-import { READ_LEASE_MS, storyPhotos } from '../../../../shared/comic/handmade/reading.js';
+import { familyOrdered, READ_LEASE_MS, storyPhotos } from '../../../../shared/comic/handmade/reading.js';
 import { buildSource } from '../../../../shared/comic/handmade/source.js';
 import { HANDMADE_READ_PRICES_PER_M } from '../../../../shared/comic/models.js';
 import { SYNTH_STORY, synthBook } from '../../../../shared/comic/handmade/__fixtures__/synthBook.js';
 import type { HandmadeBook } from '../../../../shared/comic/handmade/types.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { startAction } from '../jobs.js';
+import { pendingUsdOf, startAction } from '../jobs.js';
 import { fakeAssetStore, fakeBilling, newSession, scriptedLlm, testContext, type ScriptedLlm } from '../orchestrator.fakes.js';
 import { OP_SANITIZERS } from '../sanitize/index.js';
 import { recoveryOps } from '../session.js';
 import { TEXT_MODEL_PRICES_PER_M, TEXT_ROLE_DEFAULTS } from '../textModels.js';
 import type { LlmRequest } from '../types.js';
 import { installSafetyFakes, resetSafety } from '../safety/testkit.js';
+import { StudioError } from '../types.js';
 import { fakeSafetyLlm } from '../safety/fakes.js';
 import { estimateHandmadeReadAction } from './readRun.js';
 import { bylineTokenHashes, withoutByline } from './read.js';
@@ -55,7 +56,7 @@ const endsMid = (t: string) => !/[.!?]["”’]?\s*$/.test(t.trim());
 const startsMid = (t: string) => /^[a-z]/.test(t.trim());
 
 /** The fake reading model: it knows the invented story by the size of the page image it is shown. */
-const readingModel = (story: string[][], opts: { failPage?: number; failOnce?: boolean; truth?: string[][] } = {}): ScriptedLlm => {
+const readingModel = (story: string[][], opts: { failPage?: number; failOnce?: boolean; failTimeout?: boolean; truth?: string[][]; picturePage?: number; blurryPage?: number; failCover?: boolean } = {}): ScriptedLlm => {
   const truth = opts.truth ?? story;
   let failed = false;
   const answer = (req: LlmRequest) => {
@@ -63,14 +64,17 @@ const readingModel = (story: string[][], opts: { failPage?: number; failOnce?: b
     const user = req.messages[1]?.content;
     const url = Array.isArray(user) ? (user.find((p) => p.type === 'image_url') as { image_url: { url: string } } | undefined)?.image_url.url : undefined;
     if (name === 'handmade_cover_read') {
+      if (opts.failCover) return new Error('provider down');
       return { json: { title: { text: 'The Moon Picnic', box: [100, 80, 800, 150] }, byline: { text: 'by Rowan Example', box: [300, 880, 400, 60] }, figures: [{ kind: 'animal', box: [100, 300, 300, 400], hair: '', outfit: 'red scarf', summary: 'a fox with a red scarf', colors: ['#cc3322'] }], objects: [{ name: 'rocket', box: [600, 300, 250, 400] }], alt: 'Rowan drew a fox and a rocket on the moon.' } };
     }
     if (name === 'handmade_page_read') {
       const i = pageOf(url);
       if (opts.failPage === i && (!opts.failOnce || !failed)) {
         failed = true;
-        return new Error('provider down');
+        return opts.failTimeout ? new StudioError('TIMEOUT', 'Too slow.', { status: 504 }) : new Error('provider down');
       }
+      if (i === opts.picturePage) return { json: { readable: 'no_text', kind: 'drawing', pageNumberSeen: '', startsMid: false, endsMid: false, lines: [], names: [] } };
+      if (i === opts.blurryPage) return { json: { readable: 'blurry', kind: 'story', pageNumberSeen: '', startsMid: false, endsMid: false, lines: [], names: [] } };
       const lines = story[i];
       const all = lines.join(' ');
       return {
@@ -192,6 +196,15 @@ describe('handmade_read', () => {
     expect(billing.settled.length - settledBefore).toBeLessThanOrEqual(2);
   }, SLOW);
 
+  it('says honestly when a page that could not be read still cost something (the call ran out of time)', async () => {
+    const free = await run(bookDoc(), readingModel(SYNTH_STORY, { failPage: 1 }));
+    expect(free.session.doc.conversation.at(-1)?.text).toMatch(/1 page couldn't be read \(not charged\)/);
+    const slow = await run(bookDoc(), readingModel(SYNTH_STORY, { failPage: 1, failTimeout: true }));
+    const text = slow.session.doc.conversation.at(-1)?.text ?? '';
+    expect(text).toMatch(/1 page couldn't be read \(the reading model's time on it still counts\)/);
+    expect(text).not.toMatch(/not charged/);
+  }, SLOW);
+
   it('a book already read costs nothing and calls no model', async () => {
     const llm = readingModel(SYNTH_STORY);
     const first = await run(bookDoc(), llm);
@@ -244,8 +257,15 @@ describe('handmade_read', () => {
       const gated = await run({ ...doc, settings: { ...doc.settings, ...settings } }, quiet);
       expect(gated.session.doc.gate?.status, JSON.stringify(settings)).toBe('open');
       expect(gated.session.doc.gate?.action.type).toBe('handmade_read');
+      expect(gated.session.doc.gate?.summary).toMatch(/^reading your handmade book \(8 photos\)/);
       expect(quiet.calls).toHaveLength(0);
     }
+    // A resume's card counts only what it reads.
+    const part = bookDoc();
+    const partBook = synthBook({ docId: 'doc-1', cover: 'The Moon Picnic' });
+    const resume = { ...part, settings: { ...part.settings, confirm: 'always' as const }, handmade: { ...partBook, status: 'interrupted' as const, photos: partBook.photos.map((p) => (p.id === 'page6' || p.id === 'page7' ? { ...p, read: undefined } : p)) } };
+    const asked = await run(resume, readingModel(SYNTH_STORY));
+    expect(asked.session.doc.gate?.summary).toMatch(/^reading the rest of your book \(2 photos\)/);
     // Confirm "never" runs a big read at once (only a budget stops it).
     const never = readingModel(SYNTH_STORY);
     const doc = bookDoc();
@@ -262,6 +282,91 @@ describe('handmade_read', () => {
     expect(words).toContain('of your usage');
     expect(words).not.toContain('$');
   }, SLOW);
+
+  it('an order the family set is final: a later read keeps it and asks nothing about the order', async () => {
+    const llm = readingModel(SYNTH_STORY);
+    const first = await run(bookDoc({ captureOrder: [6, 5, 4, 3, 2, 1, 0] }), llm);
+    const solvedBook = first.session.doc.handmade!;
+    expect(solvedBook.solvedOrder).toEqual(['page1', 'page2', 'page3', 'page4', 'page5', 'page6', 'page7']);
+    // The family puts page 5 before page 4, then retakes page 3 (a new photo: its reading is no longer its own).
+    const keys = solvedBook.order.map((it) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`));
+    const moved = [...keys];
+    moved.splice(moved.indexOf('page5'), 1);
+    moved.splice(moved.indexOf('page4'), 0, 'page5');
+    first.session.commit([{ op: 'handmade_order', order: moved }], { origin: 'user' });
+    const book = first.session.doc.handmade!;
+    expect(familyOrdered(book)).toBe(true);
+    const retaken = { ...book, photos: book.photos.map((p) => (p.id === 'page3' ? { ...p, ref: { ...p.ref, hash: 'retaken0000000000' } } : p)) };
+    const orderCalls = () => llm.calls.filter((c) => c.jsonSchema?.name === 'handmade_order').length;
+    const before = orderCalls();
+    expect(quoteHandmadeRead(retaken, { byok: false }).work.orderPages).toBe(0);
+    const again = await run({ ...first.session.doc, handmade: retaken }, llm);
+    expect(pageReads(llm)).toBe(8);
+    expect(orderCalls()).toBe(before);
+    expect(storyOrder(again.session.doc)).toEqual(['page1', 'page2', 'page3', 'page5', 'page4', 'page6', 'page7']);
+    expect(again.session.doc.handmade!.photos.find((p) => p.id === 'page3')!.read!.status).toBe('ready');
+  }, SLOW);
+
+  it('a picture page is read (no words is an answer) and keeps its place; it is never read again', async () => {
+    const llm = readingModel(SYNTH_STORY, { picturePage: 2 });
+    const first = await run(bookDoc(), llm);
+    const page3 = first.session.doc.handmade!.photos.find((p) => p.id === 'page3')!.read!;
+    expect(page3).toMatchObject({ status: 'ready', kind: 'drawing', lines: [] });
+    expect(storyOrder(first.session.doc).indexOf('page3')).toBe(2);
+    expect(first.session.doc.conversation.at(-1)?.text).toMatch(/1 picture page with no words/);
+    expect(first.session.doc.conversation.at(-1)?.text).not.toMatch(/couldn't be read/);
+    const calls = pageReads(llm);
+    const again = await run(first.session.doc, llm);
+    expect(again.started.outcome.status).toBe('nothing');
+    expect(pageReads(llm)).toBe(calls);
+  }, SLOW);
+
+  it('a page too blurry to read is read again only when the family asks for it by name', async () => {
+    const llm = readingModel(SYNTH_STORY, { blurryPage: 4 });
+    const first = await run(bookDoc(), llm);
+    expect(first.session.doc.handmade!.photos.find((p) => p.id === 'page5')!.read).toMatchObject({ status: 'unreadable', why: 'blurry' });
+    expect(first.session.doc.conversation.at(-1)?.text).toMatch(/1 page too blurry or dark to read/);
+    const calls = pageReads(llm);
+    expect(quoteHandmadeRead(first.session.doc.handmade!, { byok: false }).pageIds).toEqual([]);
+    await run(first.session.doc, llm, { action: { photoIds: ['page5'] } });
+    expect(pageReads(llm)).toBe(calls + 1);
+  }, SLOW);
+
+  it('holds its quote as spend under way while it reads (other spends are gated against it)', async () => {
+    const llm = readingModel(SYNTH_STORY);
+    const doc = bookDoc();
+    const session = newSession(doc, undefined, 'user-1');
+    const ctx = testContext(session, { llm, assets: assetsFor(doc) });
+    const seen: number[] = [];
+    const inner = llm.complete;
+    llm.complete = async (req) => {
+      seen.push(pendingUsdOf(session));
+      return inner(req);
+    };
+    const started = await startAction(ctx, { type: 'handmade_read' }, { confirmed: true, origin: 'user' });
+    await started.done;
+    await ctx.settled();
+    expect(Math.min(...seen)).toBeCloseTo(quoteHandmadeRead(doc.handmade!, { byok: false }).estimate.usd, 4);
+    expect(pendingUsdOf(session)).toBe(0);
+  }, SLOW);
+
+  it('a cover that could not be read says so, and is offered again', async () => {
+    const llm = readingModel(SYNTH_STORY, { failCover: true });
+    const { session } = await run(bookDoc(), llm);
+    const book = session.doc.handmade!;
+    expect(book.cover).toMatchObject({ photoId: 'cover', failed: true });
+    expect(session.doc.conversation.at(-1)?.text).toMatch(/I couldn't read the cover/);
+    expect(quoteHandmadeRead(book, { byok: false }).cover).toBe(true);
+  }, SLOW);
+
+  it('a read asked for while one runs is refused out loud', async () => {
+    const doc = bookDoc();
+    const reading = { ...doc, handmade: { ...doc.handmade!, status: 'reading' as const, read: { startedAt: 1, leaseUntil: Date.now() + 60_000, model: 'google/gemini-3.8-flash' } } };
+    const session = newSession(reading, undefined, 'user-1');
+    const ctx = testContext(session, { llm: readingModel(SYNTH_STORY), assets: assetsFor(doc) });
+    await expect(startAction(ctx, { type: 'handmade_read' }, { confirmed: true, origin: 'user' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(startAction(ctx, { type: 'handmade_confirm' }, { confirmed: false, origin: 'user' })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
 
   it('logs counts and milliseconds, never a word of the story', async () => {
     await run(bookDoc(), readingModel(SYNTH_STORY));
@@ -298,6 +403,10 @@ describe('the by-line', () => {
     expect(hashes).toHaveLength(2);
     expect(bylineTokenHashes('by Rowan Example', 'doc-2')).not.toEqual(hashes);
     expect(withoutByline('Rowan drew a fox', hashes, 'doc-1')).toBe('drew a fox');
+    // Accents and a possessive are the same name; a name from the story's words goes too.
+    const zoe = bylineTokenHashes('by Zoë', 'doc-1');
+    expect(withoutByline("Zoë's fox with Zoe", zoe, 'doc-1')).toBe('fox with');
+    expect(withoutByline('a fox called Pip', [], 'doc-1', ['Pip'])).toBe('a fox called');
   });
 });
 
@@ -339,23 +448,109 @@ describe('handmade_confirm', () => {
     expect(doc.handmade!.text?.confirmedAt).toBeGreaterThan(0);
   });
 
-  it('words the check stops name their page, and the second look is the appeal', async () => {
-    // The classifier stops the second window (pages 5 to 7); the second look (another model) agrees.
-    const stop = { assessed: 'X', categories: ['dangerous'], adaptable: false, suggestion: '', ip: [], spans: [] };
-    const llm = fakeSafetyLlm({ safety: [null, stop], writer: [stop] });
-    llm.fallback = () => ({ assessed: 'G', categories: [], adaptable: true, suggestion: '', ip: [], spans: [] });
-    llm.script.safety = [{ assessed: 'G', categories: [], adaptable: true, suggestion: '', ip: [], spans: [] }, stop];
-    installSafetyFakes({ llm });
+  const G = { assessed: 'G', categories: [], adaptable: true, suggestion: '', ip: [], spans: [] };
+  const STOP = { assessed: 'X', categories: ['dangerous'], adaptable: false, suggestion: '', ip: [], spans: [] };
+  /** The check's windows in order: the title, pages 1 to 4, pages 5 to 7. */
+  const checked = (script: { safety?: unknown[]; writer?: unknown[] }) => {
+    const llm = fakeSafetyLlm({ safety: [...(script.safety ?? [])], writer: [...(script.writer ?? [])] } as never);
+    llm.fallback = () => G;
+    const fakes = installSafetyFakes({ llm });
     const session = newSession(readBook(), undefined, 'user-1');
-    const ctx = testContext(session, {});
-    const first = await startAction(ctx, { type: 'handmade_confirm' }, { confirmed: false, origin: 'user' });
+    return { llm, fakes, session, ctx: testContext(session, {}) };
+  };
+  const confirm = (ctx: ReturnType<typeof testContext>, action: Record<string, unknown> = {}) => startAction(ctx, { type: 'handmade_confirm', ...action } as never, { confirmed: false, origin: 'user' });
+
+  it('words the check stops name their page, and the second look is the appeal', async () => {
+    // The classifier stops the third window (pages 5 to 7); the second look (another model) agrees.
+    const { llm, fakes, session, ctx } = checked({ safety: [G, G, STOP], writer: [STOP, STOP, STOP] });
+    const first = await confirm(ctx);
     expect(first.outcome).toMatchObject({ status: 'blocked', code: 'CONTENT_POLICY' });
     expect(first.outcome.message).toMatch(/^Some words on pages 5, 6 and 7 can't be made into a comic here/);
     expect(session.doc.handmade!.check?.blockedPages).toEqual([5, 6, 7]);
     expect(session.doc.source.script ?? '').toBe('');
-    const second = await startAction(ctx, { type: 'handmade_confirm', secondLook: true }, { confirmed: false, origin: 'user' });
+    const second = await confirm(ctx, { secondLook: true });
     expect(second.outcome.status).toBe('blocked');
-    expect(llm.calls.filter((c) => c.role === 'writer').length).toBeGreaterThan(0);
+    expect(second.outcome.message).toMatch(/^The second look agrees/);
+    expect(llm.calls.filter((c) => c.role === 'writer').length).toBe(3);
     expect(session.doc.handmade!.check?.second).toBe(true);
+    // On the record (categories only), and counted toward the day's appeals.
+    expect(fakes.store.cases.filter((c) => c.kind === 'appeal')).toHaveLength(1);
+  });
+
+  it('a second look that clears the words lets them through, on the record', async () => {
+    const { fakes, session, ctx } = checked({ safety: [G, G, STOP], writer: [G, G, G] });
+    await confirm(ctx);
+    const second = await confirm(ctx, { secondLook: true });
+    expect(second.outcome.status).toBe('done');
+    expect(session.doc.source.script).toContain('Then they flew home for tea');
+    expect(session.doc.handmade!.status).toBe('confirmed');
+    expect(fakes.store.cases.find((c) => c.kind === 'appeal')?.status).toBe('auto_cleared');
+  });
+
+  it('a second look that cannot run changes nothing and uses none of the day’s appeals', async () => {
+    // The second model gives no usable answer for any page.
+    const { llm, fakes, session, ctx } = checked({ safety: [G, G, STOP] });
+    llm.fallback = (req) => (req.role === 'writer' ? null : G);
+    await confirm(ctx);
+    const err = await confirm(ctx, { secondLook: true }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StudioError);
+    expect(err).toMatchObject({ code: 'NOT_AVAILABLE' });
+    expect(session.doc.handmade!.check).toMatchObject({ blockedPages: [5, 6, 7] });
+    expect(session.doc.handmade!.check?.second).toBeUndefined();
+    expect(session.doc.source.script ?? '').toBe('');
+    expect(fakes.store.cases).toHaveLength(0);
+    // The slot was given back: five more tries are still there today.
+    for (let i = 0; i < 5; i += 1) await confirm(ctx, { secondLook: true }).catch(() => undefined);
+    await expect(confirm(ctx, { secondLook: true })).rejects.toMatchObject({ code: 'NOT_AVAILABLE' });
+  });
+
+  it('the day’s second looks are counted in the store too, so a restart does not reset them', async () => {
+    const { fakes, ctx } = checked({ safety: [G, G, STOP] });
+    for (let i = 0; i < 5; i += 1) await fakes.store.openCase({ kind: 'appeal', projectId: 'other', ownerUserId: 'user-1', target: {}, reason: 'earlier' });
+    await confirm(ctx);
+    await expect(confirm(ctx, { secondLook: true })).rejects.toMatchObject({ code: 'RATE_LIMIT' });
+  });
+
+  it('the title is checked like every other word, and named when it is stopped', async () => {
+    const { session, ctx } = checked({ safety: [STOP, G, G] });
+    const out = await confirm(ctx);
+    expect(out.outcome.message).toMatch(/^Some words in the title can't be made into a comic here/);
+    expect(session.doc.handmade!.check?.blockedPages).toEqual([0]);
+    expect(session.doc.brief.title).toBe('Untitled comic');
+    expect(session.doc.cover.title ?? '').toBe('');
+  });
+
+  it('the cover’s own title, once stopped, can be left out: the words go ahead with no title', async () => {
+    const llm = fakeSafetyLlm({ safety: [STOP, G, G] } as never);
+    llm.fallback = () => G;
+    installSafetyFakes({ llm });
+    // No line of the book repeats the title: the title would be the cover's.
+    const pages = SYNTH_STORY.map((p, i) => (i === 0 ? p.slice(1) : p));
+    const session = newSession(normalizeDoc({ ...createEmptyDoc('doc-1', 'Untitled comic'), handmade: synthBook({ docId: 'doc-1', cover: 'The Moon Picnic', pages }) }), undefined, 'user-1');
+    const ctx = testContext(session, {});
+    expect((await confirm(ctx)).outcome.status).toBe('blocked');
+    expect(session.doc.handmade!.check?.blockedPages).toEqual([0]);
+    const out = await confirm(ctx, { noTitle: true });
+    expect(out.outcome.status).toBe('done');
+    expect(session.doc.brief.title).toBe('Untitled comic');
+    expect(session.doc.cover.title ?? '').toBe('');
+    expect(session.doc.source.script).toContain('Once there was a fox called Pip');
+  });
+
+  it('never passes words about minors the classifier could not read, and offers no second look for them', async () => {
+    installSafetyFakes({ classifier: false });
+    const doc = readBook();
+    const book = doc.handmade!;
+    const p5 = book.photos.find((p) => p.id === 'page5')!;
+    p5.read = { ...p5.read!, lines: [{ ...p5.read!.lines[0], text: 'two kids make out with each other' }] };
+    const session = newSession(doc, undefined, 'user-1');
+    const ctx = testContext(session, {});
+    const out = await confirm(ctx);
+    expect(out.outcome.status).toBe('blocked');
+    const check = session.doc.handmade!.check!;
+    expect(check.blockedPages).toEqual([5, 6, 7]);
+    expect(check.finalPages).toEqual([5, 6, 7]);
+    expect(out.outcome.message).toMatch(/Change those words and confirm again\.$/);
+    await expect(confirm(ctx, { secondLook: true })).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 });

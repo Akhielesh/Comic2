@@ -136,7 +136,7 @@ const line: OpSanitizer<Op<'handmade_line'>> = {
       patch.text = p.text;
     }
     const len = (patch.text ?? current.text).length;
-    for (const k of ['checked', 'breakAfter', 'edited'] as const) {
+    for (const k of ['checked', 'breakAfter', 'edited', 'story'] as const) {
       if (p[k] === undefined) continue;
       if (typeof p[k] !== 'boolean') throw bad('That choice is not readable.');
       patch[k] = p[k] as boolean;

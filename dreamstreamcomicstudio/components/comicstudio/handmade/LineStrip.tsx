@@ -226,9 +226,9 @@ export function LineStrip({ item, url, w, h, showStrip, quotes, names, narratorI
               <MenuContent align="end">
                 <MenuItem onSelect={() => onPatch({ breakAfter: !line.breakAfter }, line.breakAfter ? 'remove a page turn' : 'add a page turn')}>{line.breakAfter ? 'No page turn after this line' : 'Page turn after this line'}</MenuItem>
                 {item.title ? (
-                  <MenuItem onSelect={() => onPatch({ kind: 'text', checked: true }, 'keep a line in the story')}>It’s part of the story</MenuItem>
+                  <MenuItem onSelect={() => onPatch({ kind: 'text', story: true }, 'keep a line in the story')}>It’s part of the story</MenuItem>
                 ) : (
-                  <MenuItem onSelect={() => onPatch({ kind: 'title' }, 'make a line the title')}>This is the title</MenuItem>
+                  <MenuItem onSelect={() => onPatch({ kind: 'title', story: false }, 'make a line the title')}>This is the title</MenuItem>
                 )}
               </MenuContent>
             </Menu>

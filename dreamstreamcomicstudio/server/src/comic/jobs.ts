@@ -23,6 +23,7 @@
 // the reply, with next steps computed after the run. Nothing is ever left "queued".
 
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
+import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import {
   CAST_KINDS,
   archiveOf,
@@ -680,6 +681,20 @@ const pendingSpend = new WeakMap<StudioSessionApi, number>();
 /** Spend reserved by runs still under way on this session (budget checks count it). */
 export const pendingUsdOf = (s: StudioSessionApi) => pendingSpend.get(s) || 0;
 const addPending = (s: StudioSessionApi, delta: number) => pendingSpend.set(s, Math.max(0, round4(pendingUsdOf(s) + delta)));
+/**
+ * Hold `usd` as spend under way on this session until the returned release runs (once): the budget gate and the
+ * balance check of any other spend count it meanwhile (a handmade read, whose spend lands only when it ends).
+ */
+export const holdPendingSpend = (s: StudioSessionApi, usd: number): (() => void) => {
+  const held = Math.max(0, usd || 0);
+  addPending(s, held);
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    addPending(s, -held);
+  };
+};
 
 // The part of pendingSpend whose billing hold is already made: images on the wire (RenderRun.holdOnWire). The usage
 // status a governed request reads already counts those holds (usage_budget_status inflight_usd), so the allowance
@@ -1660,10 +1675,15 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
         : { what: 'a translation', title: 'Translate?', kind: 'page' };
     }
     case 'handmade_read': {
-      // Handmade Books: what the read reads, in words (photos, never their words).
-      const n = action.photoIds?.length ?? (doc.handmade ? doc.handmade.photos.filter((p) => p.role !== 'blank' && p.role !== 'other').length : 0);
-      return action.photoIds?.length === 1
-        ? { what: 'reading one page of your book again', title: 'Read this page again?', kind: 'page' }
+      // Handmade Books: what this read reads, in words (photos, never their words), counted from the read's own quote.
+      if (action.photoIds?.length === 1) return { what: 'reading one page of your book again', title: 'Read this page again?', kind: 'page' };
+      const quote = doc.handmade ? quoteHandmadeRead(doc.handmade, { byok: false, ...(action.photoIds?.length ? { photoIds: action.photoIds } : {}) }) : null;
+      const n = (quote?.pageIds.length ?? 0) + (quote?.cover ? 1 : 0);
+      if (!n) return { what: "putting your book's pages in order", title: 'Put the pages in order?', kind: 'page' };
+      // Some pages are read already: this read is the rest of the book.
+      const rest = !!quote && quote.pageIds.length < quote.storyPages && !action.photoIds?.length;
+      return rest
+        ? { what: `reading the rest of your book (${plural(n, 'photo')})`, title: 'Read the rest of your book?', kind: 'page' }
         : { what: `reading your handmade book (${plural(n, 'photo')})`, title: 'Read your book?', kind: 'page' };
     }
     case 'recheck_page': {

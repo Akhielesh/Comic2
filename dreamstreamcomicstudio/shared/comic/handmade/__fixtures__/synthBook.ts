@@ -97,7 +97,7 @@ export function synthBook(opts: SynthOptions = {}): HandmadeBook {
   };
   if (opts.cover !== false && typeof opts.cover === 'string') {
     const c = photos[0];
-    book.cover = { key: readKeyOf(c, SYNTH_MODEL), model: SYNTH_MODEL, photoId: 'cover', title: { box: [100, 80, 800, 160], text: opts.cover }, figures: [], objects: [], alt: 'A drawing of a fox and a rocket' };
+    book.cover = { key: readKeyOf(c, SYNTH_MODEL), model: SYNTH_MODEL, photoId: 'cover', title: { box: [100, 80, 800, 160], text: opts.cover }, figures: [], objects: [] };
   }
   return book;
 }

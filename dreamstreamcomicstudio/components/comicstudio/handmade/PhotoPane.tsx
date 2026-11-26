@@ -1,7 +1,8 @@
-// The cleaned page beside (or above) its typed lines in the Check step, with the line being looked at outlined, and the
-// crops of handwriting the lines sit under. A box is per-mille of the flat (the 3:4 straightened page), so a crop is
-// the flat as a background, sized and placed so the box fills the strip: no new image is made, nothing is fetched
-// twice. The outline is ink, never a hue; the zoom eases on --ds-motion-medium (still under reduced motion).
+// The cleaned page beside its typed lines in the Check step, with the line being looked at outlined; the crops of
+// handwriting the lines sit under; and the phone's sticky strip of the line being looked at. A box is per-mille of the
+// flat (the 3:4 straightened page), so a crop is the flat as a background, sized and placed so the box fills the strip:
+// no new image is made, nothing is fetched twice. The outline is ink, never a hue; the strip moves on
+// --ds-motion-medium (still under reduced motion).
 
 import React from 'react';
 import type { Box1000 } from '../../../shared/comic/handmade/types';
@@ -40,33 +41,64 @@ export interface PhotoPaneProps {
   w?: number;
   h?: number;
   alt: string;
-  /** The line being looked at (outlined, and zoomed to when `zoom`). */
+  /** The line being looked at (outlined). */
   focus?: Box1000 | null;
   /** Other line boxes, faint (where the words were found). */
   boxes?: Box1000[];
-  zoom?: boolean;
   className?: string;
 }
 
-/** The whole page with the focused line outlined (and, when `zoom`, brought up to the width). */
-export function PhotoPane({ url, w = 1536, h = 2048, alt, focus, boxes = [], zoom, className }: PhotoPaneProps) {
-  const scale = zoom && focus ? Math.min(3, Math.max(1, 900 / Math.max(1, focus[2]))) : 1;
-  const cx = focus ? (focus[0] + focus[2] / 2) / 10 : 50;
-  const cy = focus ? (focus[1] + focus[3] / 2) / 10 : 50;
+/** The whole page with the focused line outlined. */
+export function PhotoPane({ url, w = 1536, h = 2048, alt, focus, boxes = [], className }: PhotoPaneProps) {
   return (
     <div className={cn('relative w-full overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)]', RADIUS_CONTROL, className)} style={{ aspectRatio: `${w} / ${h}` }}>
-      <div
-        className="absolute inset-0 transition-transform duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none"
-        style={{ transformOrigin: `${cx}% ${cy}%`, transform: scale > 1 ? `scale(${scale})` : 'none' }}
-      >
-        {url && <img src={url} alt={alt} draggable={false} className="absolute inset-0 size-full object-fill" />}
-        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full" aria-hidden>
-          {boxes.map(([x, y, bw, bh], i) => (
-            <rect key={i} x={x} y={y} width={bw} height={bh} fill="none" stroke="var(--ds-ink)" strokeOpacity={0.18} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-          ))}
-          {focus && <rect x={focus[0]} y={focus[1]} width={focus[2]} height={focus[3]} rx={6} fill="none" stroke="var(--ds-ink)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />}
-        </svg>
-      </div>
+      {url && <img src={url} alt={alt} draggable={false} className="absolute inset-0 size-full object-fill" />}
+      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full" aria-hidden>
+        {boxes.map(([x, y, bw, bh], i) => (
+          <rect key={i} x={x} y={y} width={bw} height={bh} fill="none" stroke="var(--ds-ink)" strokeOpacity={0.18} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        ))}
+        {focus && <rect x={focus[0]} y={focus[1]} width={focus[2]} height={focus[3]} rx={6} fill="none" stroke="var(--ds-ink)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />}
+      </svg>
+    </div>
+  );
+}
+
+/** The strip's widest shape (its height over its width, in pixels): a phone's sticky strip stays a strip. */
+const ZOOM_MAX_TALL = 0.42;
+
+/**
+ * The part of the page around one line, for the phone's sticky strip: the line with a little to each side and about a
+ * line above and below, never taller than ZOOM_MAX_TALL of its width (in pixels of a `w`×`h` page), so the line is always
+ * in the middle of what shows, at the strip's own width.
+ */
+export const zoomRegion = ([x, y, bw, bh]: Box1000, w = 1536, h = 2048): Box1000 => {
+  const rx = Math.max(0, x - 40);
+  const rw = Math.min(1000 - rx, bw + 80);
+  const maxH = Math.max(bh, Math.floor((ZOOM_MAX_TALL * rw * w) / Math.max(1, h)));
+  const rh = Math.min(1000, Math.min(maxH, bh * 3));
+  const cy = y + bh / 2;
+  const ry = Math.round(Math.max(0, Math.min(1000 - rh, cy - rh / 2)));
+  return [rx, ry, rw, rh];
+};
+
+/** The phone's sticky strip: the line being looked at, at the strip's width, outlined in ink, with its neighbours. */
+export function ZoomStrip({ url, box, w = 1536, h = 2048, label }: { url: string | undefined; box: Box1000; w?: number; h?: number; label: string }) {
+  const region = zoomRegion(box, w, h);
+  const [rx, ry, rw, rh] = region;
+  const pct = (v: number, of: number) => `${Math.max(0, Math.min(100, (v / Math.max(1, of)) * 100))}%`;
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      data-slot="handmade-zoom"
+      className={cn('relative w-full overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)] transition-[background-position] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none', RADIUS_CONTROL)}
+      style={cropStyle(url, region, w, h)}
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute rounded-[var(--ds-radius-sm)] border-2 border-[var(--ds-ink)]"
+        style={{ left: pct(box[0] - rx, rw), top: pct(box[1] - ry, rh), width: pct(box[2], rw), height: pct(box[3], rh) }}
+      />
     </div>
   );
 }

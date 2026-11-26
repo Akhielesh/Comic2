@@ -22,6 +22,7 @@ import {
   normalizeLease,
   normalizeNames,
   normalizePageRead,
+  normalizeSolvedOrder,
   readKeyOf,
   READ_LIMITS
 } from './reading.js';
@@ -71,6 +72,8 @@ export interface LinePatch {
   checked?: boolean;
   kind?: LineKind;
   breakAfter?: boolean;
+  /** "It's part of the story": the line is never taken for the title. */
+  story?: boolean;
   resolve?: number;
   speaker?: { at: number; speakerId: string | null; unsure?: boolean };
   unclear?: UnclearWord[];
@@ -78,7 +81,7 @@ export interface LinePatch {
   cut?: 'start' | 'end' | null;
   quotes?: LineQuote[];
 }
-export const LINE_PATCH_KEYS: readonly string[] = ['text', 'checked', 'kind', 'breakAfter', 'resolve', 'speaker', 'unclear', 'edited', 'cut', 'quotes'];
+export const LINE_PATCH_KEYS: readonly string[] = ['text', 'checked', 'kind', 'breakAfter', 'story', 'resolve', 'speaker', 'unclear', 'edited', 'cut', 'quotes'];
 
 export interface ChoicesPatch {
   spelling?: BookText['spelling'];
@@ -111,7 +114,8 @@ export type HandmadeOp =
   | { op: 'handmade_gap'; gapId: string; state: GapState }
   | { op: 'handmade_page_read'; photoId: string; read: PageRead | null }
   | { op: 'handmade_cover_read'; cover: CoverRead | null }
-  | { op: 'handmade_story'; order: HandmadeOrderItem[]; joins?: Record<string, JoinWhy>; names?: BookName[] };
+  /** `solved`: the story pages in the order the writing gave (familyOrdered compares the family's order with it). */
+  | { op: 'handmade_story'; order: HandmadeOrderItem[]; joins?: Record<string, JoinWhy>; names?: BookName[]; solved?: string[] };
 
 export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap'] as const;
 export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story'] as const;
@@ -281,6 +285,11 @@ export const patchLine = (line: ReadLine, patch: LinePatch): ReadLine | null => 
     if (typeof patch.breakAfter !== 'boolean') return null;
     if (patch.breakAfter) out.breakAfter = true;
     else delete out.breakAfter;
+  }
+  if (patch.story !== undefined) {
+    if (typeof patch.story !== 'boolean') return null;
+    if (patch.story) out.story = true;
+    else delete out.story;
   }
   if (patch.speaker !== undefined) {
     const sp = patch.speaker as unknown as Record<string, unknown>;
@@ -557,6 +566,11 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
         if (names?.length) next.names = names;
         else delete next.names;
       }
+      if (op.solved !== undefined) {
+        const solved = normalizeSolvedOrder(op.solved, ids);
+        if (solved) next.solvedOrder = solved;
+        else delete next.solvedOrder;
+      }
       return withBook(doc, next);
     }
     default:
@@ -609,6 +623,7 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
             checked: !!line.checked,
             kind: line.kind,
             breakAfter: !!line.breakAfter,
+            story: !!line.story,
             unclear: line.unclear ?? [],
             edited: !!line.edited,
             cut: line.cut ?? null,

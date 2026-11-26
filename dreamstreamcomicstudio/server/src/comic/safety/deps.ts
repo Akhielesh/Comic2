@@ -183,6 +183,11 @@ export const takeSlot = (key: string, max: number, windowMs: number): boolean =>
   return true;
 };
 
+/** Give back the slot `takeSlot` just counted (the work it allowed never ran). */
+export const giveBackSlot = (key: string): void => {
+  windows.get(key)?.pop();
+};
+
 export function clearSafetyCaches(): void {
   statusCache.clear();
   ceilingCache.clear();

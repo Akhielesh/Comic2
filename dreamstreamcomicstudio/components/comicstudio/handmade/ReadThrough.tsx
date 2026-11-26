@@ -1,8 +1,8 @@
 // The Check step of the Book bench (free, and asked before anything is planned): the family reads the words against
 // the handwriting, fixes what is unclear, settles the order and who is speaking, and confirms.
 //
-//   Phone                       one column: each line under its strip of handwriting, and a sticky strip of the whole
-//                               page on top (it can be folded away) that zooms to the line being looked at.
+//   Phone                       one column: each line under its strip of handwriting, and a sticky strip on top (it can
+//                               be folded away) showing the line being looked at, outlined, with its neighbours.
 //   Tablet landscape, desktop   side by side: the page with the line's box outlined, and the lines. J / K go to the
 //                               next / previous page, Enter takes the focused line's first word to check (or checks
 //                               the line and moves on).
@@ -23,8 +23,8 @@ import { announce } from '../../ds/announce';
 import { BookChoices } from './BookChoices';
 import { LineStrip, LINES_FRAME } from './LineStrip';
 import { GapCard, OrderStrip } from './OrderStrip';
-import { PhotoPane } from './PhotoPane';
-import { blockedCopy, pageImageOf, type CheckView } from './readModel';
+import { PhotoPane, ZoomStrip } from './PhotoPane';
+import { blockedCopy, pageImageOf, pageReadLabel, PICTURE_PAGE, secondLookOffered, type CheckView } from './readModel';
 import type { HandmadeRead } from './useHandmadeRead';
 
 export interface ReadThroughProps {
@@ -142,9 +142,20 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
     const url = flat ? urlFor(flat.path, 1080) : undefined;
     const fw = flat?.w ?? 1536;
     const fh = flat?.h ?? 2048;
+    const readIt = page.state === 'unread' || page.state === 'failed' ? pageReadLabel(book, page.photo.id, { byok: reader.byok, cost: reader.cost }) : null;
     const lines = (
       <div className={LINES_FRAME}>
-        {page.failed && <p className={cn('m-0 p-2 text-[13px]', MUTED)}>This page couldn’t be read. Retake it or read it again on the Read step.</p>}
+        {page.state === 'picture' && <p className={cn('m-0 p-2 text-[13px]', MUTED)}>{PICTURE_PAGE}.</p>}
+        {readIt && (
+          <div className="flex flex-col items-start gap-2 p-2" data-slot="handmade-check-unread">
+            <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]">
+              {page.state === 'unread' ? 'Not read yet.' : 'This page couldn’t be read. Read it again, or retake it on the Read step.'}
+            </p>
+            <Button size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left" disabled={reader.bar.running || reader.sending === 'read'} onClick={() => void reader.read([page.photo.id])}>
+              {readIt.label}
+            </Button>
+          </div>
+        )}
         {page.lines.map((item) => (
           <div key={item.line.id} data-line-key={`${page.photo.id}:${item.line.id}`}>
             <LineStrip
@@ -187,7 +198,10 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
     );
   };
 
-  const firstBlocked = check.blocked ? pages.find((p) => check.blocked!.pages.includes(p.number)) : undefined;
+  // "Change the words" goes to the first stopped page (the title's line, when the title is what stopped).
+  const titlePage = pages.find((p) => p.lines.some((l) => l.title));
+  const firstBlocked = check.blocked ? (check.blocked.pages.includes(0) && titlePage ? titlePage : pages.find((p) => check.blocked!.pages.includes(p.number))) : undefined;
+  const coverTitleStopped = !!check.blocked?.pages.includes(0) && check.titleFromCover;
   const stripFlat = focusedPage ? pageImageOf(focusedPage.photo) : undefined;
 
   return (
@@ -220,8 +234,14 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
                 Change the words
               </Button>
             )}
-            {!check.blocked.second && (
-              <Button size="sm" variant="ghost" loading={reader.sending === 'confirm'} onClick={() => void reader.confirm(true)}>
+            {coverTitleStopped && (
+              // The cover's own title is not the family's to edit here: the words can go ahead without it.
+              <Button size="sm" variant="outline" loading={reader.sending === 'confirm'} onClick={() => void reader.confirm({ noTitle: true })}>
+                Leave the title out
+              </Button>
+            )}
+            {secondLookOffered(check.blocked) && (
+              <Button size="sm" variant="ghost" loading={reader.sending === 'confirm'} onClick={() => void reader.confirm({ secondLook: true })}>
                 Ask for a second look
               </Button>
             )}
@@ -249,16 +269,14 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
           ))}
       </div>
 
-      {!wide && focusedPage && (
+      {!wide && focusedPage && focusedBox && (
         <div className={cn('sticky top-0 flex flex-col gap-1 bg-[var(--ds-surface)] pb-2', Z.stage)} data-slot="handmade-zoom-strip">
           <button type="button" className={cn('inline-flex min-h-10 items-center gap-1.5 self-start text-[13px] font-medium', MUTED)} aria-expanded={stripOpen} onClick={() => setStripOpen((o) => !o)}>
             {stripOpen ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
             {stripOpen ? `Hide page ${focusedPage.number}` : `Show page ${focusedPage.number}`}
           </button>
-          {stripOpen && (
-            <div className="max-h-48 overflow-hidden">
-              <PhotoPane url={stripFlat ? urlFor(stripFlat.path, 1080) : undefined} w={stripFlat?.w} h={stripFlat?.h} alt={`Page ${focusedPage.number}`} focus={focusedBox} zoom />
-            </div>
+          {stripOpen && focusedBox && (
+            <ZoomStrip url={stripFlat ? urlFor(stripFlat.path, 1080) : undefined} w={stripFlat?.w} h={stripFlat?.h} box={focusedBox} label={`The handwriting of the line being checked, page ${focusedPage.number}`} />
           )}
         </div>
       )}
@@ -277,18 +295,25 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
   );
 }
 
-/** The Check step's bottom bar: confirm the words (free). */
+/** The Check step's bottom bar: confirm the words (free; once every page is in). */
 export function ConfirmBar({ check, reader, onDone }: { check: CheckView; reader: HandmadeRead; onDone(): void }) {
   const done = check.confirmed && !check.changedSinceConfirm;
+  const reading = reader.bar.running;
   return (
     <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
-      <p className={cn('m-0 min-w-0 flex-1 truncate text-[13px]', MUTED)} aria-live="polite">
-        {done ? `These are the words: ${check.source.words} words.` : check.toCheck.length ? `${check.counter}. Free.` : 'Free.'}
+      <p className={cn('m-0 min-w-0 flex-1 text-[13px] leading-5', MUTED)} aria-live="polite">
+        {done
+          ? `These are the words: ${check.source.words} words.`
+          : reading
+            ? 'You can confirm once every page is read.'
+            : check.toCheck.length
+              ? `${check.counter}. Free.`
+              : 'Free.'}
       </p>
       {done ? (
         <Button onClick={onDone}>Done</Button>
       ) : (
-        <Button loading={reader.sending === 'confirm'} disabled={reader.sending === 'confirm' || !check.source.words} onClick={() => void reader.confirm()}>
+        <Button loading={reader.sending === 'confirm'} disabled={reading || reader.sending === 'confirm' || !check.source.words} onClick={() => void reader.confirm()}>
           {check.confirmLabel}
         </Button>
       )}

@@ -89,6 +89,8 @@ export interface ReadLine {
   quotes?: LineQuote[];
   /** A page turn the family added after this line. */
   breakAfter?: boolean;
+  /** The family said this line is part of the story (never the title page's, even when it reads as the title). */
+  story?: boolean;
 }
 
 export type PageReadStatus = 'ready' | 'failed' | 'unreadable';
@@ -132,8 +134,8 @@ export interface CoverRead {
   byline?: { box: Box1000; tokenHashes: string[] };
   figures: CoverFigure[];
   objects: { id: string; box: Box1000; name: string; cropPath?: string }[];
-  /** Name-free. */
-  alt: string;
+  /** The last try to read this cover failed (nothing new was found; the cover tile says so and offers to read it again). */
+  failed?: true;
 }
 
 /** Why a page follows the one before it in the story order (the order strip words it). */
@@ -151,6 +153,8 @@ export interface ReadLease {
   startedAt: number;
   leaseUntil: number;
   model: string;
+  /** The photos this read reads (the cover among them when it is read too): only their tiles show the scan line. */
+  photoIds?: string[];
 }
 
 /** The family's choices about the words, and what they confirmed. */
@@ -169,7 +173,10 @@ export interface BookText {
 
 /** The platform text check on the words (server only): which pages it stopped, never the words. */
 export interface BookCheck {
+  /** Story pages from 1; 0 is the book's title. */
   blockedPages: number[];
+  /** Stopped pages no second look can clear (a word-list stop, or a category only people decide). */
+  finalPages?: number[];
   at: number;
   /** The source hash it checked. */
   hash: string;
@@ -246,6 +253,11 @@ export interface HandmadeBook {
   names?: BookName[];
   /** SERVER-ONLY. Why each page follows the one before it (photo id → reason). */
   joins?: Record<string, JoinWhy>;
+  /**
+   * SERVER-ONLY. The story pages in the order the writing gave them (the order `joins` were found for). Pages the family
+   * moved since then are in their order, not the writing's: a later read keeps it (familyOrdered).
+   */
+  solvedOrder?: string[];
   /** SERVER-ONLY. The last text check that stopped the words. */
   check?: BookCheck;
 }

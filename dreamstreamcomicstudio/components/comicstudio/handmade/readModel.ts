@@ -6,8 +6,11 @@
 import type { HandmadeBook, HandmadePhoto, JoinWhy, ReadLine } from '../../../shared/comic/handmade/types';
 import { currentFlat, orderedPhotos } from '../../../shared/comic/handmade/book';
 import { quoteHandmadeRead, type HandmadeReadQuote } from '../../../shared/comic/handmade/readQuote';
-import { NARRATOR_ID, readKeyOf, storyPhotos } from '../../../shared/comic/handmade/reading';
+import { isPicturePage, NARRATOR_ID, readIsCurrent, readKeyOf, storyPhotos } from '../../../shared/comic/handmade/reading';
 import { buildSource, sourceHashOf, tagCount, tidyList, wordsToCheck, type SourceBook, type WordToCheck } from '../../../shared/comic/handmade/source';
+import { blockedCopy, pagesWords, secondLookOffered } from '../../../shared/comic/handmade/copy';
+
+export { blockedCopy, pagesWords, secondLookOffered };
 import type { CostFormat } from '../conversation/cost';
 import { amountInSentence } from '../../../services/costDisplay';
 
@@ -89,34 +92,48 @@ export const readBarOf = (book: HandmadeBook | undefined, opts: { byok: boolean;
   return { label, spoken: `${resume ? 'Pick up where it stopped' : 'Read the book'}, ${opts.cost.spoken(quote.estimate.usd)}`, disabled: false, waiting: null, quote, running: false, resume };
 };
 
-/** One page's quote alone ("Read this page · ≈0.1%"). */
+/** One page's quote alone ("Read this page · ≈0.1%"), or the cover's ("Read the cover again · ≈0.1%"). */
 export const pageReadLabel = (book: HandmadeBook, photoId: string, opts: { byok: boolean; cost: CostFormat }): { label: string; usd: number } => {
   const usd = quoteHandmadeRead(book, { byok: opts.byok, photoIds: [photoId] }).estimate.usd;
-  return { label: `Read this page · ${opts.cost.governed ? amountInSentence(opts.cost.approx(usd)) : opts.cost.approx(usd)}`, usd };
+  const what = photoId === book.coverPhotoId ? 'Read the cover again' : 'Read this page';
+  return { label: `${what} · ${opts.cost.governed ? amountInSentence(opts.cost.approx(usd)) : opts.cost.approx(usd)}`, usd };
 };
 
-export type TileReadState = 'unread' | 'reading' | 'read' | 'failed' | 'changed';
+/** The read running now reads this photo (its lease names it; an older lease: any photo whose reading is not current). */
+export const readingNow = (book: HandmadeBook, photo: HandmadePhoto, now = Date.now()): boolean => {
+  if (book.status !== 'reading' || (book.read?.leaseUntil ?? 0) <= now) return false;
+  const ids = book.read?.photoIds;
+  if (ids) return ids.includes(photo.id);
+  return photo.id === book.coverPhotoId ? !book.cover || book.cover.photoId !== photo.id || book.cover.key !== readKeyOf(photo, book.cover.model) || !!book.cover.failed : !readIsCurrent(photo);
+};
+
+export type TileReadState = 'unread' | 'reading' | 'read' | 'picture' | 'failed' | 'changed';
 
 export interface TileRead {
   state: TileReadState;
   /** The first words of the page as read (the tile types them in). */
   words?: string;
-  /** A failed or changed page, in words. */
+  /** A failed, changed or picture page, in words. */
   message?: string;
 }
 
 const FAILURE_WORDS: Record<string, string> = {
   blurry: "it's very blurry",
   dark: "it's too dark",
-  no_text: "I can't find any writing on it",
   error: 'the reading model did not answer'
 };
 
-/** What a story photo says about its reading. `pageNumber` is its place in the story (1-based). */
-export const tileReadOf = (photo: HandmadePhoto, book: HandmadeBook, pageNumber: number, running: boolean): TileRead => {
+/** A page with a picture and no writing (read, nothing to check). */
+export const PICTURE_PAGE = 'A picture page, no words';
+
+/** What a story photo says about its reading. `pageNumber` is its place in the story (1-based); `reading`: the read running now reads it. */
+export const tileReadOf = (photo: HandmadePhoto, book: HandmadeBook, pageNumber: number, reading: boolean): TileRead => {
+  if (reading) return { state: 'reading' };
   const r = photo.read;
-  if (!r) return { state: running ? 'reading' : 'unread' };
-  if (r.key !== readKeyOf(photo, r.model)) return { state: running ? 'reading' : 'changed', message: 'Corners changed. Read this page again?' };
+  if (!r) return { state: 'unread' };
+  if (r.key !== readKeyOf(photo, r.model)) return { state: 'changed', message: 'Corners changed. Read this page again?' };
+  // An older reading said "no writing" as a failure: it is a picture page.
+  if (isPicturePage(r) || (r.status === 'unreadable' && r.why === 'no_text')) return { state: 'picture', message: PICTURE_PAGE };
   if (r.status !== 'ready') {
     const why = FAILURE_WORDS[r.why ?? 'error'] ?? FAILURE_WORDS.error;
     return { state: 'failed', message: `I couldn't read page ${pageNumber}, ${why}. Retake it?` };
@@ -128,14 +145,28 @@ export const tileReadOf = (photo: HandmadePhoto, book: HandmadeBook, pageNumber:
   return { state: 'read', words };
 };
 
-/** "Found 2 people and 3 things" (null until the cover is read). */
+const COUNTED: { kinds: string[]; one: string; many: string }[] = [
+  { kinds: ['person'], one: 'person', many: 'people' },
+  { kinds: ['animal'], one: 'animal', many: 'animals' },
+  { kinds: ['creature'], one: 'creature', many: 'creatures' },
+  { kinds: ['robot'], one: 'robot', many: 'robots' },
+  { kinds: ['toy'], one: 'toy', many: 'toys' },
+  { kinds: ['vehicle'], one: 'vehicle', many: 'vehicles' }
+];
+
+/** "Found 2 people, a robot and 3 things" (null until the cover is read; the cover's own failure in words). */
 export const coverFoundOf = (book: HandmadeBook | undefined): string | null => {
   const c = book?.cover;
   if (!c || c.photoId !== book?.coverPhotoId) return null;
-  const people = c.figures.filter((f) => f.kind === 'person').length;
-  const others = c.figures.length - people;
-  const things = c.objects.length;
-  const parts = [people ? plural(people, 'person', 'people') : '', others ? plural(others, 'animal or creature', 'animals or creatures') : '', things ? plural(things, 'thing') : ''].filter(Boolean);
+  if (c.failed) return "I couldn't read the cover";
+  const parts: string[] = [];
+  for (const k of COUNTED) {
+    const n = c.figures.filter((f) => k.kinds.includes(f.kind)).length;
+    if (n) parts.push(plural(n, k.one, k.many));
+  }
+  // Figures of any other kind (an object drawn as a figure) are things, with the things found.
+  const things = c.objects.length + c.figures.filter((f) => !COUNTED.some((k) => k.kinds.includes(f.kind))).length;
+  if (things) parts.push(plural(things, 'thing'));
   if (!parts.length) return 'Found the cover';
   return `Found ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`}`;
 };
@@ -157,7 +188,8 @@ export interface CheckPage {
   /** 1-based place in the story. */
   number: number;
   lines: CheckLine[];
-  failed: boolean;
+  /** read: its lines; picture: read, no words; unread: not read yet (or its corners changed since); failed: could not be read. */
+  state: 'read' | 'picture' | 'unread' | 'failed';
 }
 
 export interface OrderItem {
@@ -187,8 +219,10 @@ export interface CheckView {
   confirmed: boolean;
   /** Words changed since the family confirmed them. */
   changedSinceConfirm: boolean;
-  /** The text check stopped these story pages (for these very words). */
-  blocked: { pages: number[]; second: boolean } | null;
+  /** The text check stopped these story pages (0: the title) for these very words; `final` ones no second look can clear. */
+  blocked: { pages: number[]; second: boolean; final: number[] } | null;
+  /** The title the comic would carry comes from the cover (no line of the book is the title). */
+  titleFromCover: boolean;
   hash: string;
 }
 
@@ -215,10 +249,16 @@ export const checkViewOf = (book: HandmadeBook): CheckView => {
   const source = buildSource(book);
   const story = storyPhotos(book);
   const numberOf = new Map(story.map((p, i) => [p.id, i + 1]));
+  const stateOf = (photo: HandmadePhoto): CheckPage['state'] => {
+    const r = photo.read;
+    if (!r || r.key !== readKeyOf(photo, r.model)) return 'unread';
+    if (isPicturePage(r) || (r.status === 'unreadable' && r.why === 'no_text')) return 'picture';
+    return r.status === 'ready' ? 'read' : 'failed';
+  };
   const pages: CheckPage[] = story.map((photo, i) => ({
     photo,
     number: i + 1,
-    failed: photo.read?.status !== 'ready',
+    state: stateOf(photo),
     lines: (photo.read?.status === 'ready' ? photo.read.lines : []).map((line) => {
       const m = source.lines[`${photo.id}:${line.id}`];
       return { photoId: photo.id, line, spans: m?.spans ?? [], breakLine: !!m?.breakLine, title: !!m?.title, theEnd: !!m?.theEnd };
@@ -228,6 +268,10 @@ export const checkViewOf = (book: HandmadeBook): CheckView => {
   const all = orderedPhotos(book);
   const order: OrderItem[] = [];
   let prevStory: HandmadePhoto | null = null;
+  // The order the reasons were found for: a page whose page before it is another one now is where the family put it.
+  const solved = book.solvedOrder;
+  const solvedPrev = new Map((solved ?? []).map((id, i) => [id, i > 0 ? solved![i - 1] : null]));
+  let prevSolved: string | null = null;
   for (const it of book.order) {
     if ('gapId' in it) {
       if (it.state === 'suspected') order.push({ key: `gap:${it.gapId}`, gapId: it.gapId, gapState: it.state, label: '?', isCover: false });
@@ -242,9 +286,12 @@ export const checkViewOf = (book: HandmadeBook): CheckView => {
     if (!isCover) {
       const stored = book.joins?.[p.id];
       const prevN = prevStory ? numberOf.get(prevStory.id) ?? null : null;
-      // A sentence join is checked against the pages as they sit now (the family may have moved them).
-      const sentence = stored === 'sentence' && prevStory?.read?.endsMid && p.read?.startsMid;
-      why = stored ? JOIN_WORDS(stored === 'sentence' && !sentence ? 'family' : stored, prevN) : undefined;
+      let moved: boolean;
+      if (solved) moved = solvedPrev.has(p.id) && solvedPrev.get(p.id) !== prevSolved;
+      // An order found before the reasons kept their order: a sentence join is checked against the pages as they sit now.
+      else moved = stored === 'sentence' && !(prevStory?.read?.endsMid && p.read?.startsMid);
+      why = stored || moved ? JOIN_WORDS(moved ? 'family' : stored!, prevN) : undefined;
+      if (solvedPrev.has(p.id)) prevSolved = p.id;
       prevStory = p;
     }
     order.push({ key: p.id, photoId: p.id, label: isCover ? 'Cover' : String(n), ...(why ? { why } : {}), isCover });
@@ -258,7 +305,7 @@ export const checkViewOf = (book: HandmadeBook): CheckView => {
   });
   const hash = sourceHashOf(source);
   const confirmed = !!book.text?.confirmedAt;
-  const check = book.check && book.check.hash === hash ? { pages: book.check.blockedPages, second: !!book.check.second } : null;
+  const check = book.check && book.check.hash === hash ? { pages: book.check.blockedPages, second: !!book.check.second, final: book.check.finalPages ?? [] } : null;
   return {
     source,
     pages,
@@ -273,18 +320,10 @@ export const checkViewOf = (book: HandmadeBook): CheckView => {
     confirmed,
     changedSinceConfirm: confirmed && !!book.text?.hash && book.text.hash !== hash,
     blocked: check,
+    titleFromCover: !source.title && !!book.cover?.title?.text,
     hash
   };
 };
-
-/** "pages 5, 6 and 7" / "page 5". */
-export const pagesWords = (pages: number[]): string => (pages.length === 1 ? `page ${pages[0]}` : `pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`);
-
-/** The words the check's answer says, with its next steps. */
-export const blockedCopy = (b: { pages: number[]; second: boolean }): string =>
-  b.second
-    ? `The second look agrees: some words on ${pagesWords(b.pages)} can't be made into a comic here. Change those words and confirm again.`
-    : `Some words on ${pagesWords(b.pages)} can't be made into a comic here. Change those words, or ask for a second look.`;
 
 /** Who a speaker id names ("Pip", "the storyteller"). */
 export const speakerName = (id: string | undefined, names: { id: string; name: string }[], narratorId?: string): string | null => {

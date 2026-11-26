@@ -159,6 +159,37 @@ describe('the Check step', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'handmade_confirm', secondLook: true });
   });
 
+  it('a stopped cover title can be left out; while pages are still read, the words wait to be confirmed', async () => {
+    // The story without its title line: the title would be the cover's.
+    const base = synthBook({ cover: 'The Moon Picnic' });
+    base.photos[1].read!.lines = base.photos[1].read!.lines.slice(1);
+    const { buildSource, sourceHashOf } = await import('../../../shared/comic/handmade/source');
+    const hash = sourceHashOf(buildSource(base));
+    const { studio, unmount } = bench(docWith({ ...base, check: { blockedPages: [0], at: 1, hash } }));
+    expect(screen.getByText("Some words in the title can't be made into a comic here. Change those words, or ask for a second look.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Leave the title out' }));
+    });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'handmade_confirm', noTitle: true });
+    unmount();
+    const reading = { ...base, status: 'reading' as const, read: { startedAt: Date.now(), leaseUntil: Date.now() + 60_000, model: 'google/gemini-3.8-flash', photoIds: ['page7'] } };
+    bench(docWith(reading));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Book steps' })).getByText('Check'));
+    expect(screen.getByText('You can confirm once every page is read.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'These are the words' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a page not read yet says so in Check, with its own Read this page', async () => {
+    const book = synthBook({ cover: 'The Moon Picnic' });
+    const { read: _r, ...fresh } = book.photos[5];
+    const { studio } = bench(docWith({ ...book, photos: book.photos.map((p) => (p.id === fresh.id ? fresh : p)) }));
+    expect(screen.getByText('Not read yet.')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Read this page · / }));
+    });
+    expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'handmade_read', photoIds: [fresh.id] }));
+  });
+
   it('on a phone each line sits under its strip of handwriting; on a desktop the page sits beside the lines', () => {
     const phone = bench(docWith(checkBook()), ff(390, 844, true));
     expect(document.querySelectorAll('[role="img"][aria-label="The handwriting of this line"]').length).toBeGreaterThan(10);

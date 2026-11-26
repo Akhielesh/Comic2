@@ -138,7 +138,8 @@ the preview, on the server for good). The child's cover becomes the comic's cove
   `handmade_cover_read`, `handmade_story` (server). Photos are the `handmade` ref owner (24 per book). A retake is one
   upload with `replaces=<photoId>` (the server swaps it in, in its story place and role).
 - Actions: `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`, `handmade_confirm` (free; a refusal is a stream
-  error in words) and `handmade_read` (SpendKind `read`: a small text step asked for directly, `ActionHandler.directAsk`;
+  error in words; `secondLook` asks another model about stopped words, `noTitle` leaves a stopped cover title out) and
+  `handmade_read` (SpendKind `read`: a small text step asked for directly, `ActionHandler.directAsk`;
   it shows the approval card past the big-spend line, a budget or confirm 'always').
 - The rail is Photos · Read · Check: Read states its price and reads every page and the cover (words type in as each
   page lands, the order comes from the writing, a missing page is flagged); Check puts every line beside its

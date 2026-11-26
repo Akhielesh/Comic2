@@ -26,13 +26,6 @@ describe('alertCopy', () => {
     }
   });
 
-  it('says a handmade book was read, with the words left to check', () => {
-    expect(alertCopy(comic('book_read', { pages: 7, toCheck: 4 }))).toEqual({ title: 'Your book has been read', message: 'Spice Market: 4 words to check' });
-    expect(alertCopy(comic('book_read', { pages: 7, toCheck: 1 })).message).toBe('Spice Market: 1 word to check');
-    expect(alertCopy(comic('book_read', { pages: 7 })).message).toBe('Spice Market: the words are ready to check');
-    expect(alertShort(comic('book_read'))).toBe('book read');
-  });
-
   it('uses the fixed phrases of the table', () => {
     expect(alertCopy(comic('reply'))).toEqual({ title: 'The Director replied', message: 'Spice Market' });
     expect(alertCopy(comic('question'))).toEqual({ title: 'The Director has a question', message: 'Spice Market' });

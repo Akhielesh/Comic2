@@ -2,11 +2,12 @@
 // server gates and charges against (handmade_read), so the two never disagree (tests lock them). Pure.
 //
 // A read takes the cover (when its reading is not current) and every story page whose reading is not current for its
-// photo, recipe and model; pages already read cost nothing. A page still on its way (no straight page yet) waits.
+// photo, recipe and model; pages already read cost nothing (a page too blurry to read is read again only when asked
+// for by name). A page still on its way (no straight page yet) waits.
 
 import { estimateHandmadeRead, type HandmadeReadWork, type SpendEstimate } from '../models.js';
 import { currentFlat } from './book.js';
-import { coverReadIsCurrent, readKeyOf, storyPhotos } from './reading.js';
+import { coverReadIsCurrent, familyOrdered, readKeyOf, storyPhotos } from './reading.js';
 import type { HandmadeBook, HandmadePhoto } from './types.js';
 
 export interface HandmadeReadQuote {
@@ -27,10 +28,15 @@ const sizeOf = (p: HandmadePhoto) => {
   return { w: flat?.w ?? 1536, h: flat?.h ?? 2048 };
 };
 
-/** A photo's reading is current for `model` (or, without one, for the model that read it). */
-const isRead = (p: HandmadePhoto, model?: string): boolean => {
+/**
+ * A photo needs no read now: its reading is current for `model` (or, without one, for the model that read it) and
+ * finished. A page the model found too blurry or dark is finished too (the same photo reads the same way again: a
+ * retake or new corners give it a new key), unless the family asks for that page by name ("Read this page").
+ */
+const isDone = (p: HandmadePhoto, model: string | undefined, named: boolean): boolean => {
   const r = p.read;
-  return !!r && r.status === 'ready' && r.key === readKeyOf(p, model ?? r.model);
+  if (!r || r.key !== readKeyOf(p, model ?? r.model)) return false;
+  return r.status === 'ready' || (r.status === 'unreadable' && !named);
 };
 
 /**
@@ -45,7 +51,7 @@ export function quoteHandmadeRead(book: HandmadeBook, opts: { byok: boolean; mod
   const pages: HandmadePhoto[] = [];
   for (const p of story) {
     if (only && !only.has(p.id)) continue;
-    if (isRead(p, opts.model)) continue;
+    if (isDone(p, opts.model, !!only)) continue;
     if (!currentFlat(p)) waiting.push(p.id);
     else pages.push(p);
   }
@@ -61,8 +67,8 @@ export function quoteHandmadeRead(book: HandmadeBook, opts: { byok: boolean; mod
     pages: pages.map(sizeOf),
     cover: cover && coverPhoto ? sizeOf(coverPhoto) : null,
     strips: pages.length > 0,
-    // The order is read again with the whole book (a single page read again keeps the family's order).
-    orderPages: !only && story.length > 1 && (pages.length > 0 || !book.joins) ? story.length : 0
+    // The order is read again with the whole book; a single page read again, or an order the family set, keeps it.
+    orderPages: !only && story.length > 1 && !familyOrdered(book) && (pages.length > 0 || !book.joins) ? story.length : 0
   };
   return {
     estimate: estimateHandmadeRead(work, { byok: opts.byok, ...(opts.model ? { model: opts.model } : {}) }),
