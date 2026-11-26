@@ -19,7 +19,7 @@ vi.mock('../services/googleSignIn', () => ({ googleSignInAvailable: vi.fn(async 
 vi.mock('./Turnstile', () => ({ Turnstile: () => null, resetTurnstile: vi.fn() }));
 vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => false, buildApiUrl: (p: string) => p }));
 
-import { AuthPage, inviteCodeClass } from './AuthPage';
+import { AuthPage, INVITE_CODE } from './AuthPage';
 import { googleSignInAvailable, startGoogleSignIn } from '../services/googleSignIn';
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -87,14 +87,12 @@ describe('AuthPage on Atlas', () => {
     const { container } = render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={onOpenPrivacy} onOpenTerms={onOpenTerms} pendingInviteCode="DS-ABCD-EFGH" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Create your account' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/check your invite code DS-ABCD-EFGH/);
-    // The code is one unbreakable monospace word: never "DS-" on one line and "ABCD-EFGH" on the next.
+    // The code is one monospace block that moves to the next line whole: never "DS-" on one line and "ABCD-EFGH" on the
+    // next. Only a code longer than a whole line may wrap inside it, so the card never grows past a phone's width.
     const code = container.querySelector('[data-slot="invite-code"]')!;
     expect(code).toHaveTextContent('DS-ABCD-EFGH');
-    for (const c of ['whitespace-nowrap', 'font-mono']) expect(code.classList.contains(c)).toBe(true);
-    expect(code.className).not.toContain('overflow-wrap:anywhere');
-    // An odd, much longer code may wrap rather than push the card past a phone's width.
-    expect(inviteCodeClass('A'.repeat(40))).toContain('[overflow-wrap:anywhere]');
-    expect(inviteCodeClass('A'.repeat(40))).not.toContain('whitespace-nowrap');
+    expect(code.className).toBe(INVITE_CODE);
+    for (const c of ['inline-block', 'max-w-full', 'font-mono', '[overflow-wrap:anywhere]']) expect(code.classList.contains(c), c).toBe(true);
     const terms = screen.getByRole('link', { name: 'Terms and Conditions' });
     expect(terms).toHaveAttribute('href', '/?view=terms');
     fireEvent.click(terms);
