@@ -12,7 +12,8 @@ const results = {
   },
   invalid: {
     heading: 'This confirmation link is no longer valid',
-    detail: 'Try the newest confirmation email. If you still want updates, you can request a new confirmation.'
+    detail:
+      'It may have expired or been used already. Use the newest confirmation email from us, or add your email to the list again on the DreamStream home page.'
   },
   'unsub-invalid': {
     heading: 'This unsubscribe link is no longer valid',
@@ -21,6 +22,13 @@ const results = {
 } as const;
 
 type ResultStatus = keyof typeof results;
+
+/**
+ * Where a person whose confirmation link is spent can ask again: the home page's list card (HomePage `#stay-updated`,
+ * the same POST /api/newsletter/subscribe). The page sends them there rather than offering a resend button, because the
+ * list only mails a new confirmation while interest emails are on, and its reply never says (by design).
+ */
+export const JOIN_AGAIN_HREF = '/#stay-updated';
 
 /** The API redirects to this exact form. Leave invitations, shared projects and auth callbacks to their own handlers. */
 export function newsletterLinkStatus(url: URL): ResultStatus | null {
@@ -39,6 +47,9 @@ export function NewsletterLinkResult({ status }: { status: ResultStatus }) {
         <p className="leading-relaxed text-[var(--ds-muted)]">{detail}</p>
         <div className="flex flex-wrap items-center gap-x-6">
           <a className="ds-link inline-flex min-h-11 items-center font-semibold underline underline-offset-4" href="/">Continue to DreamStream</a>
+          {status === 'invalid' && (
+            <a className="ds-link inline-flex min-h-11 items-center underline underline-offset-4" href={JOIN_AGAIN_HREF}>Add my email again</a>
+          )}
           {(status === 'invalid' || status === 'unsub-invalid') && (
             <a className="ds-link inline-flex min-h-11 items-center underline underline-offset-4" href={`mailto:${SUPPORT_EMAIL}`}>Contact support</a>
           )}
