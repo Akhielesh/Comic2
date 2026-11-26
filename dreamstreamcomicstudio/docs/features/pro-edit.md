@@ -315,6 +315,40 @@ pinned by `board/PageEditor.flagOff.test.tsx`).
   touch); a polite live region.
 - The Pro half is a lazy chunk (`lettering/pro/*`, `lettering/proStyleOps.ts`).
 
+## 9a. Where the lettering inspector goes (fx-editor, 2026-11-26)
+
+The lettering inspector never covers the page. `editorLayoutFor` (`mobile/editor/editorModel.ts`) names its presentation
+in `EditorLayout.inspector`, and the page editor reads only that. Flag on or off, Easy or Pro, the same rule holds; the Pro
+workspace's own inspector part (Properties tab, the 768 tool row's sheet) keeps its place.
+
+| Layout (`editorLayoutFor`) | When | Lettering inspector | Page tools while a balloon is selected |
+| --- | --- | --- | --- |
+| `phone` | narrower than 600 px | bottom sheet; the page holds still and slides up only when the selection would sit under it | hidden (the toolbar's Tools brings them back and puts the sheet away) |
+| `tablet-portrait` | portrait, below 1024 px or touch (iPad Pro portrait too) | bottom sheet standing on the tools handle (`TOOLS_HANDLE_CSS`), centred at 720 px at most; same page rule | collapsed to their 44 px handle; the handle puts the inspector away and opens them; they come back as they were on deselect |
+| `desktop` (the aside) | landscape from 1024 px (tablets in landscape), or a wide portrait window with a mouse | docked in the Page tools aside, first, in place of the comic's lettering styles (`data-presentation="aside"`): its own close button, free footer and (flag off) Easy \| Pro switch | the aside, which gets the lettering styles back on deselect or close |
+| `phone-landscape` | shorter than 480 px | floating beside the page's bounds (`placeBeside`: right, else left, else the roomier side narrowed to 260 px; only then beside the selection), inside the editor | the side sheet as it is |
+| `fold-book`, `fold-tabletop` | two screens | floating on the tools screen, beside the page | the tools screen as it is |
+| Pro docked workspace (≥ 1024) | the Pro view with the inspector part | the Properties tab (unchanged); while the part loads, floating inside the dock column | the dock |
+| Pro 768 tool row | the Pro view with the inspector part | the Pro inspector sheet (≤ 40 %, unchanged) | collapsed to the handle under it |
+
+Keyboard: Esc inside the inspector (or its close button) closes it, keeps the selection and puts focus back on the
+balloon; F6 moves between the selected balloon and the inspector (`aria-keyshortcuts="F6"`); a status chip (crowded,
+dense, overflow, too much text) or the balloon menu's "Style…" moves focus into it. Selecting on the balloon itself
+never takes focus away (the arrows keep nudging).
+
+Tablet chrome (fx-editor): on tablets in portrait and on any touch layout above a phone the mode switch, the lettering
+tools (+ Speech … Easy | Pro), the chips and the language switch are one line that scrolls sideways
+(`editor-tool-line`); a mouse keeps the wrapping row. A touch tablet in portrait opens with the Page tools collapsed to
+their handle unless the person opened them last time (`cs.editor.tools`), so the page keeps at least 60 % of a 768 × 1024
+screen. The touch hint is one line inside the canvas (never above the stage, so it moves nothing), and the hint for the
+current mode (+ Speech, Mark up) shows there too; "Got it" is remembered per account (`cs.coach.editor:<account>`, the
+device key when signed out; storage in try/catch).
+
+Tests: `board/PageEditor.presentation.test.tsx` (presentation per width, focus, tablet chrome, the hint),
+`lettering/LetteringInspector.test.tsx` (`placeBeside`), `mobile/editor/editor.test.tsx` (the handle), and the
+`editor-inspector` layout check (`tests/e2e/helpers/layoutAsserts.ts`) on the layout smoke's balloon-selected scenes at
+768, 1024, 1180, 1280 and 1440 plus the 768 × 1024 touch-tablet scene.
+
 ## 10. Lead decisions at the S2b integration (2026-11-12)
 
 - **D1 (a):** PE-SERVER's switch-off re-assert of layer fields stays as built (§6). `PRO_EDIT_OPS_PATCHABLE` stays
