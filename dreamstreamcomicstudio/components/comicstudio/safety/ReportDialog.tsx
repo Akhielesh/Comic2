@@ -11,7 +11,7 @@ import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import { StudioApiError, reportPublicComic, type ReportReason } from '../studioApi';
 
 import { cn } from '../../../lib/utils';
-import { FIELD, FOCUS_RING } from '../../chat/studioDesign';
+import { FIELD, FOCUS_RING, WRAP_TEXT } from '../../chat/studioDesign';
 import { Checkbox } from '../../ds/Checkbox';
 import { FILTER_CHIP, FILTER_CHIP_ON } from '../../ds/FilterChips';
 
@@ -186,7 +186,7 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
             )}
 
             {error && (
-              <p role="alert" className="mt-2 break-words text-[13px] text-[var(--ds-ink)]">
+              <p role="alert" className={cn('mt-2 text-[13px] text-[var(--ds-ink)]', WRAP_TEXT)}>
                 {error}
               </p>
             )}
