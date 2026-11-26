@@ -248,21 +248,65 @@ describe('ProjectInfoModal — cost reads the way this user should see it', () =
   });
 });
 
-describe('ProjectInfoModal — the Library setting', () => {
-  it('is a switch with one name (never “Public” or “Private” as its name), its state in aria-checked', async () => {
+describe('ProjectInfoModal — a classic comic’s visibility', () => {
+  const NOTICE = 'Anyone with the link can read this. It is not checked or listed.';
+  const olderPublic = { ...project, isPublic: true, publishedAt: 1_690_000_000_000 } as Project;
+
+  it('a private classic comic has no switch and never claims a place in the Library: it reads Private', async () => {
     const onUpdateProject = vi.fn();
     render(<ProjectInfoModal project={project} onClose={vi.fn()} onUpdateProject={onUpdateProject} />);
     await screen.findByText('Artifacts');
-    const toggle = screen.getByRole('switch', { name: 'Public in the Library' });
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(screen.queryByRole('button', { name: /^(Public|Private)$/ })).toBeNull();
-    fireEvent.click(toggle);
-    expect(screen.getByRole('switch', { name: 'Public in the Library' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Make private' })).toBeNull();
+    const dialog = screen.getByRole('dialog', { name: 'The Lantern Keeper' });
+    expect(dialog.textContent).not.toMatch(/in the Library/i);
+    expect(onUpdateProject).not.toHaveBeenCalled();
+  });
+
+  it('an older public one says what it is, and Make private asks once before it acts', async () => {
+    const onUpdateProject = vi.fn();
+    render(<ProjectInfoModal project={olderPublic} onClose={vi.fn()} onUpdateProject={onUpdateProject} />);
+    await screen.findByText('Artifacts');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Anyone with the link');
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'The Lantern Keeper' }).textContent).not.toMatch(/in the Library/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
+    expect(onUpdateProject).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('button', { name: 'Make it private' });
+    expect(confirm).toHaveFocus();
+    expect(confirm).toHaveAccessibleDescription("It can't be made public again.");
+
+    // Keep the link: nothing changes and focus returns to Make private.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the link' }));
+    expect(onUpdateProject).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Make private' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make it private' }));
     expect(onUpdateProject).toHaveBeenCalledTimes(1);
-    const [id, update] = onUpdateProject.mock.calls[0];
-    expect(id).toBe('p1');
-    expect(update({ ...project, publishedAt: undefined })).toMatchObject({ isPublic: true });
-    // A setting, not a status: no status tone on it.
-    expect(toggle.closest('label')?.className).not.toMatch(/healthy|success|--ds-success/);
+    expect(onUpdateProject).toHaveBeenCalledWith('p1', { isPublic: false });
+    const done = screen.getByTestId('classic-made-private');
+    expect(done).toHaveTextContent('Private now. Only you can see it.');
+    expect(done).toHaveAttribute('role', 'status');
+    expect(done).toHaveFocus();
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+    // No way back: no switch, no publish control.
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /public/i })).toBeNull();
+    // Read-only: no status tone on it.
+    expect(screen.getByTestId('classic-visibility').className).not.toMatch(/healthy|success|--ds-success/);
+  });
+
+  it('a Comic Studio comic still points to the studio', async () => {
+    const studio = { ...project, isPublic: true, state: { ...project.state, studioVersion: 4 } } as unknown as Project;
+    render(<ProjectInfoModal project={studio} onClose={vi.fn()} onUpdateProject={vi.fn()} />);
+    await screen.findByText('Artifacts');
+    expect(screen.getByTestId('studio-publish-hint')).toHaveTextContent('Public · Publish from the studio');
+    expect(screen.queryByTestId('classic-visibility')).toBeNull();
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });

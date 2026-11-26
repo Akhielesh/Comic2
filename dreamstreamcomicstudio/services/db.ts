@@ -586,6 +586,9 @@ export const saveProject = async (
   // Comic Studio (v4) visibility is server-owned (published from the studio Share sheet; the
   // database guard refuses client is_public changes on v4 rows), so a v4 upsert never carries
   // is_public — an omitted column is left untouched on conflict — and never stamps publishedAt.
+  // A classic comic is never made public (it has no publish check or rating; the database refuses
+  // it too, classic_publish_gate_2026_11.sql): its save carries is_public only as false (a new
+  // comic, Make private), so an older public comic's save leaves the stored value as it is.
   const isStudioComic = isStudioV4Project(project) || isStudioV4Project({ state });
   const effectivePublishedAt =
     normalizeTimestamp(publishedAt)
@@ -609,7 +612,7 @@ export const saveProject = async (
     user_id: user.id,
     name,
     cover_image_url: coverImage,
-    ...(isStudioComic ? {} : { is_public: !!isPublic }),
+    ...(isStudioComic || isPublic ? {} : { is_public: false }),
     state: stateWithPublishMeta, // JSONB
     updated_at: revision,
     created_at: new Date(createdAt).toISOString()

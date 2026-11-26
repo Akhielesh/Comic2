@@ -1092,18 +1092,23 @@ export const useProjectManager = () => {
       return;
     }
     if (!original || isStudioV4Project(original)) return;
+    // A copy is a new comic, and a classic comic is never made public: it starts private even when the original is an
+    // older public one (the database refuses a public insert of a classic comic anyway).
     const copy: Project = {
       ...original,
       id: crypto.randomUUID(),
       name: `${original.name} (Copy)`,
       createdAt: Date.now(),
       updatedAt: Date.now(),
+      isPublic: false,
+      publishedAt: undefined,
       state: {
         ...original.state,
         panels: [], // Reset generated panels on duplicate? Or keep? Let's keep for "forking".
         generationStatus: undefined // Reset active generation
       }
     };
+    delete (copy.state as ComicState & { publishedAt?: number }).publishedAt;
     commitProjects(prev => [copy, ...prev]);
     persist(copy);
   };

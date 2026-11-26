@@ -1,6 +1,7 @@
 // P0-SEC: a Comic Studio (v4) projects upsert never carries is_public — visibility of v4
 // comics is server-owned (studio Share sheet), and the database guard refuses client
-// is_public changes on them. Classic projects keep sending it.
+// is_public changes on them. A classic comic is never made public: its save carries is_public
+// only as false (a new comic, Make private), never true.
 // EGRESS-DB E1: a comic listed as a card (a state subset) is never upserted over its full row,
 // whatever object carries its id, until its full state has been loaded.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,11 +56,20 @@ describe('saveProject visibility', () => {
     expect((sb.upserts[0].state as Record<string, unknown>).publishedAt).toBeUndefined();
   });
 
-  it('keeps sending is_public for classic rows', async () => {
+  it('never sends is_public: true for a classic row; a private one sends false', async () => {
+    // An older public comic saved again: the column is left as it is stored (an omitted column is untouched).
     await saveProject(project({}, true));
-    expect(sb.upserts[0].is_public).toBe(true);
+    expect('is_public' in sb.upserts[0]).toBe(false);
+    // A new comic, or Make private.
     await saveProject(project({}, false));
     expect(sb.upserts[1].is_public).toBe(false);
+  });
+
+  it('an older public comic keeps its stored visibility through a save', async () => {
+    fakeSupabase.state.tables.projects = [{ id: 'p-1', user_id: 'user-1', name: 'Comic', is_public: true, state: baseState, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-02T00:00:00Z' }];
+    await saveProject(project({ overview: 'Edited' }, true));
+    expect(fakeSupabase.state.tables.projects[0].is_public).toBe(true);
+    expect((fakeSupabase.state.tables.projects[0].state as Record<string, unknown>).overview).toBe('Edited');
   });
 });
 
