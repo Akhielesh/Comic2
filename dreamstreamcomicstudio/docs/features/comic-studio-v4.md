@@ -655,6 +655,14 @@ reading order never change. Checked in the layout smoke at 1920×1080 and 2560×
 that the thumbnail grid, later in the DOM, covered, so a tap under the words opened an image. The layout smoke probes
 every header at 320, 360 and 390 px.
 
+**Continuity review: where focus goes** (`consistency/ContinuityReview.tsx`, "Continuity · Page N"). Dismissing or
+restoring a review note moves it to the other list, so the pressed button goes away. While the free save runs, every
+note button stays disabled; once it settles, focus lands on a stable target and the status line says what happened:
+after Dismiss, the next active note's button (else the one before it), or, when none is left, the "Dismissed findings"
+summary, opened; after Restore, the next dismissed note's button, or, when that list empties, the restored note's own
+Dismiss button; after a save that was not confirmed, the same button where the note still is. Focus only moves from
+the page body or from inside the notes, never from somewhere the person went meanwhile.
+
 **Motion comic video** (Read › Motion comic, 9:16 / 1:1 / 16:9): free, made in the browser. Panels play in the order the page reads (right to left for manga books, the same order as Guided View). Each panel holds at least its shot's minimum (establishing 3.5 s … insert 1.8 s; splash +1 s), and reading time wins when the lines need longer. Colours come from the reader-room tokens. The 'Made with DreamStream' end card can be turned off (timeline.outro). Each export logs one `motion_comic_export` telemetry event with counts and timings only.
 S2a lead decisions (AV-0): the end card's brand line is paper, not the legacy terracotta (under the Atlas skin
 `--ds-accent` is ink, which would not show on the dark room; terracotta can return through a theme-independent brand
