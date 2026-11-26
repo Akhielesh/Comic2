@@ -13,7 +13,7 @@ import type { ChatMessage } from '../ai/providers/types.js';
 
 const db = vi.hoisted(() => ({
   roleAdmins: [] as { role: string; is_active: boolean }[],
-  billing: null as null | { plan: { id: string }; usage: { dailyRemainingCt: number }; wallet: { availableCt: number } } | Error,
+  billing: null as null | { plan: { id: string }; usage: { dailyRemainingCt: number; dailyGuardrailCt?: number; dailyResetAt?: string }; wallet: { availableCt: number } } | Error,
   calls: [] as ChatMessage[][]
 }));
 
@@ -59,6 +59,7 @@ vi.mock('../services/usageEnforcer.js', async (importOriginal) => ({
 
 const allowance = await import('../services/platformAllowance.js');
 const { assistantRouter, resolveSafeAccountSummary } = await import('./assistant.js');
+const { assistantLimits, clearAssistantLimitBuckets } = await import('../middleware/assistantLimits.js');
 const { buildAssistantMessages, ASSISTANT_MONEY_RULE } = await import('../ai/assistant.js');
 
 /** The budget database: governed with $4 of $10 used, unless a test changes it. */
@@ -72,7 +73,11 @@ allowance.setUsageBudgetRpc({
   adminList: async () => []
 });
 
-const WALLET = { plan: { id: 'free' }, usage: { dailyRemainingCt: 12_345 }, wallet: { availableCt: 45_000 } };
+const WALLET = {
+  plan: { id: 'free' },
+  usage: { dailyRemainingCt: 12_345, dailyGuardrailCt: 50_000, dailyResetAt: '2030-01-02T00:00:00.000Z' },
+  wallet: { availableCt: 45_000 }
+};
 /** What the browser sends with "Include my workspace summaries" ticked (an older tab included a comic's USD cost). */
 const BROWSER_CONTEXT = {
   view: 'dashboard',
@@ -90,7 +95,8 @@ app.use((req, _res, next) => {
   r.apiKeys = { openRouterKey: 'sk-platform-test', providerKeys: { openrouter: { key: 'sk-platform-test', byok: false } } };
   next();
 });
-app.use('/api/assistant', assistantRouter);
+// The production mount order (server/src/index.ts): the assistant limits run before the route.
+app.use('/api/assistant', assistantLimits, assistantRouter);
 
 let server: Server;
 let base = '';
@@ -112,6 +118,7 @@ beforeEach(() => {
   db.billing = WALLET;
   db.calls = [];
   budget.row = { governed: true, budget_usd: 10, spent_usd: 4.5, inflight_usd: 0, period: 'lifetime' };
+  clearAssistantLimitBuckets();
 });
 /** A fresh user per test: the allowance and admin lookups are cached per user for a minute. */
 const nextUser = () => `synthetic-user-${++userSeq}`;
@@ -129,7 +136,7 @@ const ask = async (user: string | null, message = 'How do tokens, plans, and usa
 };
 
 /** Anything that reads as money or a CT balance. */
-const MONEY = /\$|\bUSD\b|totalCost|availableCt|dailyRemainingCt|45,?000|12,?345|0\.83/i;
+const MONEY = /\$|\bUSD\b|totalCost|availableCt|dailyRemainingCt|45,?000|12,?345|50,?000|0\.83/i;
 
 describe('the governed assistant hears percent, never money', () => {
   it("the product's own 'Tokens & limits' question: no $, USD or CT balance anywhere in what the model is sent", async () => {
@@ -177,6 +184,59 @@ describe('the governed assistant hears percent, never money', () => {
   });
 });
 
+// The panel's own footer: the assistant limits read the CT wallet (remaining = min(daily guardrail left, wallet)) and the
+// panel showed it as "45000/50000 left" to a governed person — the same money as "$4.50", in the UI instead of the reply.
+describe('what the browser receives about the assistant limit', () => {
+  const post = (user: string | null) => fetch(`${base}/api/assistant/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(user ? { 'x-test-user': user } : {}) },
+    body: JSON.stringify({ message: 'How much of my usage is left?', history: [], context: { view: 'dashboard' } })
+  });
+  const limitHeaders = (res: Response) => ({ limit: res.headers.get('x-assistant-limit'), remaining: res.headers.get('x-assistant-remaining') });
+
+  it('a governed account gets no CT figure in the body or the headers (scope and reset only)', async () => {
+    const res = await post(nextUser());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.limitInfo).toMatchObject({ scope: 'free', by: 'user' });
+    expect(body.limitInfo).not.toHaveProperty('limit');
+    expect(body.limitInfo).not.toHaveProperty('remaining');
+    expect(JSON.stringify(body)).not.toMatch(MONEY);
+    expect(limitHeaders(res)).toEqual({ limit: null, remaining: null });
+    expect(res.headers.get('x-assistant-limit-scope')).toBe('free');
+  });
+
+  it('an account below the assistant minimum is refused in words, with no CT figure', async () => {
+    db.billing = { ...WALLET, usage: { ...WALLET.usage, dailyRemainingCt: 80 } };
+    const res = await post(nextUser());
+    expect(res.status).toBe(402);
+    const body = await res.json();
+    expect(body.error.code).toBe('ASSISTANT_TOKEN_LIMIT_REACHED');
+    expect(body.error.message).not.toMatch(/\bCT\b|\d/);
+    expect(body.error.details).not.toHaveProperty('limit');
+    expect(body.error.details).not.toHaveProperty('remaining');
+    expect(body.error.details).not.toHaveProperty('minRequiredCt');
+    expect(JSON.stringify(body)).not.toMatch(/\b(80|120|50000)\b/);
+    expect(limitHeaders(res)).toEqual({ limit: null, remaining: null });
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it('an account no usage limit applies to keeps its figures in the body (never in a header)', async () => {
+    db.roleAdmins = [{ role: 'admin', is_active: true }];
+    const res = await post(nextUser());
+    const body = await res.json();
+    expect(body.limitInfo).toMatchObject({ scope: 'free', limit: 50_000, remaining: 12_345 });
+    expect(limitHeaders(res)).toEqual({ limit: null, remaining: null });
+  });
+
+  it('a guest keeps the request count (5 an hour), in the body and the headers', async () => {
+    const res = await post(null);
+    const body = await res.json();
+    expect(body.limitInfo).toMatchObject({ scope: 'guest', limit: 5, remaining: 4 });
+    expect(limitHeaders(res)).toEqual({ limit: '5', remaining: '4' });
+  });
+});
+
 describe('accounts no usage limit applies to keep the figures', () => {
   it('a usage-exempt admin keeps the CT figures, the browser cost, and no money rule', async () => {
     db.roleAdmins = [{ role: 'admin', is_active: true }];
@@ -186,6 +246,16 @@ describe('accounts no usage limit applies to keep the figures', () => {
     expect(sent.account).toMatchObject({ governed: false, usage: { availableCt: 45_000, dailyRemainingCt: 12_345 } });
     expect(sent.account).not.toHaveProperty('allowance');
     expect(sent.reportSummary.cost).toEqual({ currency: 'USD', totalCost: 0.83, estimatedArtifacts: 4 });
+  });
+
+  it('a billing summary that cannot be read follows the same money rule (plan free, no CT figure invented)', async () => {
+    db.billing = new Error('billing database down');
+    expect(await resolveSafeAccountSummary({ id: nextUser() })).toMatchObject({ governed: true, planTier: 'free', isAdmin: false, allowance: { pctLeft: 55 } });
+    budget.row = { governed: false, exempt: true };
+    const exempt = await resolveSafeAccountSummary({ id: nextUser() });
+    expect(exempt).toMatchObject({ governed: false, planTier: 'free' });
+    expect(exempt).not.toHaveProperty('allowance');
+    expect(exempt).not.toHaveProperty('usage');
   });
 
   it('an exempt budget row and a deployment with metering off are ungoverned too', async () => {

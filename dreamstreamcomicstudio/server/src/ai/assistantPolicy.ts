@@ -57,14 +57,14 @@ const sanitizeCount = (value: unknown): number | undefined => {
 /**
  * One project row of `allProjectsSummary`. A Comic Studio (v4) comic (`kind: 'comic_studio'`) is described from its
  * listing mirror: title, logline, pages planned and drawn, style category. It never keeps the classic step, panel or
- * generated counts: the mirror writes 0 for each, which would read as an empty comic. Exported for tests.
+ * generated counts: the mirror writes 0 for each, which would read as an empty comic. Nor a cover flag: the mirror's
+ * coverImageId falls back to the first drawn page, so it cannot tell a cover from a page thumbnail. Exported for tests.
  */
 export const sanitizeProjectSummary = (value: unknown): AssistantProjectSummary | undefined => {
   if (!isRecord(value)) return undefined;
   const summary: AssistantProjectSummary = {};
   const id = sanitizeText(value.id, 120);
   const updatedAt = sanitizeNumber(value.updatedAt);
-  const hasCover = sanitizeBoolean(value.hasCover);
   if (id) summary.id = id;
   if (value.kind === 'comic_studio') {
     summary.kind = 'comic_studio';
@@ -83,13 +83,14 @@ export const sanitizeProjectSummary = (value: unknown): AssistantProjectSummary 
     const step = sanitizeNumber(value.step);
     const panelCount = sanitizeNumber(value.panelCount);
     const generatedPanels = sanitizeNumber(value.generatedPanels);
+    const hasCover = sanitizeBoolean(value.hasCover);
     if (name) summary.name = name;
     if (step !== undefined) summary.step = step;
     if (panelCount !== undefined) summary.panelCount = panelCount;
     if (generatedPanels !== undefined) summary.generatedPanels = generatedPanels;
+    if (hasCover !== undefined) summary.hasCover = hasCover;
   }
   if (updatedAt !== undefined) summary.updatedAt = updatedAt;
-  if (hasCover !== undefined) summary.hasCover = hasCover;
   return Object.keys(summary).length ? summary : undefined;
 };
 

@@ -18,7 +18,7 @@ Every price on the page goes through `components/models/priceWords.ts` with one 
 | Viewer | Context | What a price reads |
 | --- | --- | --- |
 | Admin, exempt account, metering off (the usage status says `governed: false`) | dollars | As before: "$0.03 / image", "Your provider cost $0.041", "$2.00" per 1M tokens. |
-| Signed in on the included usage | governed, share known | Image: "about 4× Nano Banana 2.1" and "≈0.4% of your usage per image". Text: "about 4×" in the table, "about 4× {model}" in the detail. |
+| Signed in on the included usage | governed, share known | Image: "about 4× {comparison model}" and "≈0.4% of your usage per image". Text: "about 4×" in the table, "about 4× {model}" in the detail. |
 | Guest, or a status not loaded or unreadable | governed, share unknown | The relative words only. A guest never calls `/api/usage/allowance` (`useUsageAllowance({ enabled })`). |
 
 - **Image comparison point:** the model Comic Studio's Standard pages use (`TIER_PRESETS.standard.model`) when it is
@@ -28,6 +28,12 @@ Every price on the page goes through `components/models/priceWords.ts` with one 
 - **Text comparison point:** the middle-priced featured model with both prices known, named in the caption ("per 1M
   tokens, compared with …"), the detail and the comparison dialog. Free models read "Free", unknown prices "Not
   reported". Text models get no share: a share per million tokens reads as more than all of someone's usage.
+  `ModelLibrary` computes it once (`textPriceAnchor`) and passes it to the table, the detail and the comparison, so
+  the page names one comparison point.
+- **Whose status:** the usage status store (`services/usageAllowance.ts`) belongs to the account the tab acts as. A
+  sign-out, or another account signing in, empties it and tells every mounted surface (read as governed until the
+  next read), and a read still on its way for the previous account is dropped. On a shared device an admin's "no
+  limit applies" is never reused for the next person, even inside the 30-second reuse window.
 - **Observed provider cost** ("Your provider cost" / "Platform provider cost" and its "Median of N priced page calls")
   is the platform's bill, not the viewer's, so governed viewers do not see it. The Your / Platform results choice only
   changes that figure for them, so it is not offered; their cards keep their own generation time.

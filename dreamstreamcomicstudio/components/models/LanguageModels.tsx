@@ -11,7 +11,7 @@ import { EmptyState } from '../ds/EmptyState';
 import { MUTED, FOCUS_RING, RADIUS_CONTROL } from '../chat/studioDesign';
 import { ProviderIcon } from './ProviderIcon';
 import { FEATURED_MAKERS, focusedTextModels, recentModelsByMaker, modelMaker, modelKey, knownTokenPrice, formatContext, formatLatency } from './workspaceData';
-import { textPriceAnchor, tokenPriceText } from './priceWords';
+import { tokenPriceText, type TextPriceAnchor } from './priceWords';
 import type { CostDisplayContext } from '../../services/costDisplay';
 
 interface Props {
@@ -23,9 +23,11 @@ interface Props {
   onOpen: (model: CatalogModel, opener: HTMLButtonElement) => void;
   /** The viewer's display context: dollars only for a dollar view; everyone else reads prices relative to a named model. */
   costs: CostDisplayContext;
+  /** The page's one comparison point (ModelLibrary textPriceAnchor), shared with the detail and compare dialogs. */
+  anchor: TextPriceAnchor | null;
 }
 
-export function LanguageModels({ models, speeds, loading, selected, onToggle, onOpen, costs }: Props) {
+export function LanguageModels({ models, speeds, loading, selected, onToggle, onOpen, costs, anchor }: Props) {
   const [maker, setMaker] = useState('all');
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query.trim().toLowerCase());
@@ -33,7 +35,6 @@ export function LanguageModels({ models, speeds, loading, selected, onToggle, on
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const focused = useMemo(() => focusedTextModels(models), [models]);
-  const anchor = useMemo(() => textPriceAnchor(models), [models]);
   const price = (model: CatalogModel, axis: 'input' | 'output') => tokenPriceText(model, axis, anchor, costs).compact;
   const unit = costs.governed ? (anchor ? `per 1M tokens, compared with ${anchor.name}` : 'per 1M tokens') : 'USD per 1M tokens';
   const counts = useMemo(() => new Map(FEATURED_MAKERS.map((m) => [m.id, focused.filter((model) => modelMaker(model).id === m.id).length])), [focused]);

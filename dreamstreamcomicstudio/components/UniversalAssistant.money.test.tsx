@@ -85,8 +85,58 @@ describe('the assistant’s workspace context and money', () => {
     const context = await send(studio);
     expect(context.panelPlanSummary).toBeUndefined();
     expect(context.projectSnapshot).toMatchObject({ kind: 'comic_studio', title: 'Studio comic', logline: 'A storm.', pages: { planned: 8, drawn: 3 } });
+    // The mirror's coverImageId is page 1's thumbnail when no cover is made: no cover fact is sent for a v4 comic.
+    expect(context.projectSnapshot).not.toHaveProperty('cover');
+    expect(context.allProjectsSummary?.[0]).not.toHaveProperty('hasCover');
+    // The classic report's panel and image counts (0 panels, 1 image: the thumbnail) never sit beside "3 of 8 drawn".
+    expect(context.reportSummary?.storage).toBeDefined();
+    expect(context.reportSummary?.storage).not.toHaveProperty('panelsCount');
+    expect(context.reportSummary?.storage).not.toHaveProperty('imageCount');
     expect(context.allProjectsSummary?.[0]).toMatchObject({ id: 'v4', kind: 'comic_studio', title: 'Studio comic', pagesPlanned: 8, pagesDrawn: 3 });
     expect(context.allProjectsSummary?.[1]).toMatchObject({ id: 'classic', panelCount: 1, generatedPanels: 1 });
+  });
+
+  it('a classic comic keeps its storage counts', async () => {
+    usage.status = status(true);
+    const context = await send(classic);
+    expect(context.reportSummary?.storage).toMatchObject({ panelsCount: 1 });
+  });
+});
+
+// The panel's footer showed the assistant limit as "{remaining}/{limit} left" for every signed-in account, and a
+// signed-in account's figures are its CT wallet: "45000/50000 left" is the "$4.50" this package keeps out of the reply.
+describe('the limit line under the composer', () => {
+  const ask = async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
+    const box = screen.getByPlaceholderText('Ask a question…');
+    fireEvent.change(box, { target: { value: 'How much is left?' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await screen.findByText('ok');
+  };
+
+  it('never shows a signed-in account’s CT figures, even if a server sent them', async () => {
+    vi.mocked(queryUniversalAssistant).mockResolvedValueOnce({
+      text: 'ok', model: 'fixture', policy: { scope: 'conversation', offTopicBlocked: false },
+      limitInfo: { scope: 'free', by: 'user', limit: 50_000, remaining: 45_000 }
+    });
+    await ask();
+    expect(screen.queryByText(/45000|50000|\d+\/\d+ left/)).toBeNull();
+  });
+
+  it('shows a guest how many of the hour’s questions are left', async () => {
+    auth.user = null;
+    try {
+      vi.mocked(queryUniversalAssistant).mockResolvedValueOnce({
+        text: 'ok', model: 'fixture', policy: { scope: 'conversation', offTopicBlocked: false },
+        limitInfo: { scope: 'guest', by: 'ip', limit: 5, remaining: 4 }
+      });
+      await ask();
+      expect(screen.getByText('4/5 left')).toBeTruthy();
+    } finally {
+      auth.user = { id: 'synthetic-account' };
+    }
   });
 });
 

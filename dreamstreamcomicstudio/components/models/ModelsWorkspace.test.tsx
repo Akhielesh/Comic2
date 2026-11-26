@@ -229,7 +229,7 @@ describe('Language model discovery and comparison', () => {
       model('anthropic/fixture-b', { name: 'Fixture B', source: 'nvidia' }),
       ...Array.from({ length: 5 }, (_, i) => model(`openai/fixture-${i}`, { name: `OpenAI fixture ${i}`, createdAt: i + 1 }))
     ];
-    render(<LanguageModels models={models} speeds={{}} loading={false} costs={DOLLAR_CONTEXT} selected={[]} onToggle={vi.fn()} onOpen={vi.fn()} />);
+    render(<LanguageModels models={models} speeds={{}} loading={false} costs={DOLLAR_CONTEXT} anchor={null} selected={[]} onToggle={vi.fn()} onOpen={vi.fn()} />);
     const table = within(screen.getByRole('table'));
     expect(table.queryByText('OpenAI fixture 0')).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Search language models' }), { target: { value: 'OpenAI fixture 0' } });
@@ -248,7 +248,7 @@ describe('Language model discovery and comparison', () => {
     const models = Array.from({ length: 4 }, (_, i) => model(`openai/fixture-${i}`, { name: `Fixture ${i}`, createdAt: i }));
     function Controlled() {
       const [selected, setSelected] = useState<string[]>([]);
-      return <LanguageModels models={models} speeds={{}} loading={false} costs={DOLLAR_CONTEXT} selected={selected} onOpen={vi.fn()} onToggle={(entry) => setSelected((previous) => previous.includes(modelKey(entry)) ? previous.filter((id) => id !== modelKey(entry)) : [...previous, modelKey(entry)])} />;
+      return <LanguageModels models={models} speeds={{}} loading={false} costs={DOLLAR_CONTEXT} anchor={null} selected={selected} onOpen={vi.fn()} onToggle={(entry) => setSelected((previous) => previous.includes(modelKey(entry)) ? previous.filter((id) => id !== modelKey(entry)) : [...previous, modelKey(entry)])} />;
     }
     render(<Controlled />);
     fireEvent.click(screen.getByRole('button', { name: 'Show all from these providers' }));

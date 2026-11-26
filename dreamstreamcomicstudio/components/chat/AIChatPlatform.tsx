@@ -132,13 +132,14 @@ import { deriveModelFeatures } from '../../services/chatFeatures';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } from '../../services/modelCatalog';
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
-import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart, UniversalAssistantContext } from '../../apiTypes';
+import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart } from '../../apiTypes';
 import type { Project } from '../../types';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError } from '../../services/chatApi';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
-import { toAssistantProjectSummary } from '../../services/assistantRows';
+// Lightweight, read-only DreamStream workspace context (Comic Studio comics by their mirror facts).
+import { buildDreamStreamContext } from '../../services/assistantRows';
 import { toggleConnector, type ChatConnector } from '../../services/chatConnectors';
 import { recommendModels, detectTools } from '../../services/chatSuggest';
 import { isSourceInScope } from '../../services/sourceGovernance';
@@ -184,22 +185,6 @@ interface AIChatPlatformProps {
   /** The user's projects — used to build sanitized DreamStream context when the connector is on. */
   projects: Project[];
 }
-
-// Lightweight, read-only DreamStream workspace context. Sent only when the connector
-// toggle is on; the server re-sanitizes it through the assistant allowlist. A Comic Studio
-// comic is described from its listing mirror (title, logline, pages planned and drawn, style),
-// not the classic step and panels the mirror leaves empty (services/assistantContext.ts).
-export const buildDreamStreamContext = (projects: Project[]): UniversalAssistantContext => ({
-  view: 'chat',
-  allProjectsSummary: projects.slice(0, 30).map(toAssistantProjectSummary),
-  appSnapshot: {
-    view: 'chat',
-    totalProjects: projects.length,
-    lastUpdatedProject: projects[0]
-      ? { id: projects[0].id, name: projects[0].name, updatedAt: projects[0].updatedAt }
-      : undefined
-  } as UniversalAssistantContext['appSnapshot']
-});
 
 // Decode a base64 data: URL back to its text (UTF-8 safe). Used to inline 'text'
 // (pasted-block) attachments into the message so the model reads them.

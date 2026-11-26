@@ -175,16 +175,23 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
     // exempt account). Governed people, and a status that is unknown, never send it (the server drops it too).
     const showCost = !costContextFromAllowance(allowance).governed;
     // A Comic Studio (v4) comic has no classic panels: its pages travel in its summary and snapshot instead.
-    const classicActive = activeProject && !isStudioV4Project(activeProject) ? activeProject : undefined;
+    const studioActive = !!activeProject && isStudioV4Project(activeProject);
+    const classicActive = activeProject && !studioActive ? activeProject : undefined;
     const generatedPanels = classicActive
       ? classicActive.state.panels.filter((panel) => !!panel.imageId || !!panel.imageUrl).length
       : undefined;
+
+    // The classic report counts the mirror's panels (always 0 for a v4 comic) and its images (only the cover thumbnail):
+    // beside "3 of 8 pages drawn" they would read as an empty comic, so a v4 comic sends neither.
+    const storage = studioActive
+      ? { artifactsCount: activeSummary?.storage?.artifactsCount, indexedDb: activeSummary?.storage?.indexedDb }
+      : activeSummary?.storage;
 
     return {
       ...base,
       reportSummary: activeSummary ? {
         ...(showCost ? { cost: activeSummary.cost } : {}),
-        storage: activeSummary.storage,
+        storage,
         aiUsage: {
           totalArtifacts: activeSummary.artifacts
         }
@@ -310,6 +317,11 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
   };
 
   const showEmptyState = messages.length === 0 && !isSending;
+  // The footer counts a guest's questions this hour (5). A signed-in account's limit is its usage, which the usage
+  // meter shows as a percent: its CT wallet figures are money and never shown here (the server drops them too).
+  const guestRequestsLeft = lastLimitInfo?.scope === 'guest' && typeof lastLimitInfo.remaining === 'number' && typeof lastLimitInfo.limit === 'number'
+    ? { remaining: lastLimitInfo.remaining, limit: lastLimitInfo.limit }
+    : null;
 
   // Opaque Atlas panel (OVERLAY: the raised step, the overlay edge and shadow). Phones: a bottom sheet on the sheet
   // layer; from sm a floating panel bottom-left on the same layer, above the page chrome.
@@ -495,12 +507,12 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
                 </Button>
               </div>
 
-              {(statusMessage || (lastLimitInfo?.scope !== 'bypass' && typeof lastLimitInfo?.remaining === 'number' && typeof lastLimitInfo?.limit === 'number')) && (
+              {(statusMessage || guestRequestsLeft) && (
                 <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px]">
                   <span className={cn('min-w-0 truncate', TONE_TEXT.danger)}>{statusMessage}</span>
-                  {lastLimitInfo?.scope !== 'bypass' && typeof lastLimitInfo?.remaining === 'number' && typeof lastLimitInfo?.limit === 'number' && (
-                    <span className={cn('shrink-0 tabular-nums', lastLimitInfo.remaining <= 5 ? `font-semibold ${TONE_TEXT.danger}` : MUTED)}>
-                      {lastLimitInfo.remaining}/{lastLimitInfo.limit} left
+                  {guestRequestsLeft && (
+                    <span className={cn('shrink-0 tabular-nums', guestRequestsLeft.remaining <= 5 ? `font-semibold ${TONE_TEXT.danger}` : MUTED)}>
+                      {guestRequestsLeft.remaining}/{guestRequestsLeft.limit} left
                     </span>
                   )}
                 </div>

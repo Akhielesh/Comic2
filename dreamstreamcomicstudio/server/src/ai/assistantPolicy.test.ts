@@ -105,9 +105,15 @@ describe('sanitizeProjectSummary', () => {
   it('keeps the v4 allowlist: title, logline, pages planned and drawn, style category', () => {
     expect(sanitizeProjectSummary({
       id: 'v4', kind: 'comic_studio', name: 'The Lighthouse', logline: 'A keeper and a storm.', pagesPlanned: 12, pagesDrawn: 6,
-      styleCategory: 'Ink wash', hasCover: true, updatedAt: 5,
+      styleCategory: 'Ink wash', updatedAt: 5,
       step: 0, panelCount: 0, generatedPanels: 0, scenes: 0, cast: ['Ada'], openApproval: true
-    })).toEqual({ id: 'v4', kind: 'comic_studio', title: 'The Lighthouse', logline: 'A keeper and a storm.', pagesPlanned: 12, pagesDrawn: 6, styleCategory: 'Ink wash', hasCover: true, updatedAt: 5 });
+    })).toEqual({ id: 'v4', kind: 'comic_studio', title: 'The Lighthouse', logline: 'A keeper and a storm.', pagesPlanned: 12, pagesDrawn: 6, styleCategory: 'Ink wash', updatedAt: 5 });
+  });
+
+  it('never says a v4 comic has a cover: the mirror falls back to its first drawn page', () => {
+    // 3 of 8 pages drawn and no cover made: the mirror's coverImageId is page 1's thumbnail.
+    const out = sanitizeProjectSummary({ id: 'v4', kind: 'comic_studio', title: 'T', pagesPlanned: 8, pagesDrawn: 3, hasCover: true, coverReady: true });
+    expect(out).toEqual({ id: 'v4', kind: 'comic_studio', title: 'T', pagesPlanned: 8, pagesDrawn: 3 });
   });
 
   it('clamps drawn to planned, drops negative or fractional nonsense, and caps the logline', () => {

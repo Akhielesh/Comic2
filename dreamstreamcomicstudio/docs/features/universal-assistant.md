@@ -54,9 +54,16 @@ exempt budget row, or metering off. Everyone else is governed, an unreadable usa
   cost is sent only when the usage status (read on that send, never polled) says no limit applies. The suggestion
   chip is "Usage & limits" ("How much of my usage is left, and how do limits work on my account?"), not "Tokens &
   limits".
+- **The limit line** (`server/src/middleware/assistantLimits.ts`, the route's `limitInfo`, the panel footer): a
+  signed-in account's assistant limit is read from its CT wallet and daily guardrail, which are money. Those figures
+  stay on the request for the route; the `X-Assistant-Limit` / `X-Assistant-Remaining` headers carry only a guest's
+  request count (5 an hour), the response's `limitInfo` keeps them only for an ungoverned account, and the 402 for an
+  account below the assistant minimum says "The assistant has reached its limit on your account for now. Try again
+  later." with no CT figure. The footer shows "{n}/{limit} left" for a guest only.
 
-Tested by `server/src/routes/assistant.money.test.ts` (the real route: a governed "Tokens & limits" question sends no
-`$`, `USD` or CT balance; unreadable and guest stay governed; admins, exempt rows and metering off keep the figures),
+Tested by `server/src/routes/assistant.money.test.ts` (the real route behind the real assistant limits: a governed
+"Tokens & limits" question sends no `$`, `USD` or CT balance to the model, and the body, headers and 402 carry no CT
+figure; unreadable, billing down and guest stay governed; admins, exempt rows and metering off keep the figures),
 `server/src/ai/assistantKnowledge.test.ts`, `server/src/ai/assistantPolicy.test.ts` and
 `components/UniversalAssistant.money.test.tsx`.
 
@@ -66,16 +73,18 @@ A Comic Studio (v4) comic's listing row is a mirror (`server/src/comic/store.ts`
 classic step, scenes, panels and cast are always empty. The summaries describe it from what the mirror carries:
 
 - `services/assistantRows.ts` `toAssistantProjectSummary` (pure, no reads): a v4 comic is
-  `{ id, kind: 'comic_studio', title, logline, pagesPlanned, pagesDrawn, styleCategory, hasCover, updatedAt }` from
-  `name`, `overview`, `studioPages`, `studioRendered`, `styleCategory` and `coverImageId`; a classic project is
-  `{ id, name, step, panelCount, generatedPanels, hasCover, updatedAt }`.
-- Chat's DreamStream connector (`AIChatPlatform.tsx` `buildDreamStreamContext`) sends these rows for up to 30 comics.
+  `{ id, kind: 'comic_studio', title, logline, pagesPlanned, pagesDrawn, styleCategory, updatedAt }` from `name`,
+  `overview`, `studioPages`, `studioRendered` and `styleCategory`; a classic project is
+  `{ id, name, step, panelCount, generatedPanels, hasCover, updatedAt }`. A v4 comic carries no cover fact: the
+  mirror's `coverImageId` is the cover or else the first drawn page, so it cannot say whether a cover exists.
+- Chat's DreamStream connector (`services/assistantRows.ts` `buildDreamStreamContext`, used by `AIChatPlatform.tsx`)
+  sends these rows for up to 30 comics; the server re-sanitizes them with no `showMoney`.
 - The assistant's all-projects summary (`services/assistantContext.ts` `summarizeProject`) carries the same fields;
-  the active v4 comic's snapshot is `assistantProjectSnapshot` (title, logline, pages planned and drawn, style, cover),
-  and it sends no classic panel plan.
+  the active v4 comic's snapshot is `assistantProjectSnapshot` (title, logline, pages planned and drawn, style), and
+  it sends no classic panel plan and no classic storage counts (the mirror's 0 panels and its one thumbnail image).
 - The server allowlist (`assistantPolicy.ts` `sanitizeProjectSummary`) keeps exactly those fields for a
   `kind: 'comic_studio'` row (logline ≤ 400 characters, whole non-negative page counts, drawn never above planned)
-  and never its step or panel counts.
+  and never its step, panel counts or a cover flag.
 
 Not sent (deliberately): the cast, the stage and an open approval. They live in the comic's doc, and reading it per
 message would cost a read for every comic.

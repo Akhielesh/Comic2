@@ -19,6 +19,7 @@ import {
 } from '../services/usageEnforcer.js';
 import { assertModelAllowedForTier } from '../services/modelAccessPolicy.js';
 import { getAllowanceStatus, isUsageExemptAdmin, type AllowanceStatus } from '../services/platformAllowance.js';
+import { publicLimitInfo } from '../middleware/assistantLimits.js';
 
 export const assistantRouter = Router();
 
@@ -78,8 +79,10 @@ export const resolveSafeAccountSummary = async (
     .then((isAdmin) => getAllowanceStatus(user.id, { isAdmin }))
     .catch(() => null);
 
+  let usageResult: Awaited<ReturnType<typeof getBillingSummary>> | null = null;
+  let allowance: AllowanceStatus | null;
   try {
-    const [profileResult, usageResult, allowance] = await Promise.all([
+    const [profileResult, billing, status] = await Promise.all([
       supabase
         .from('profiles')
         .select('username')
@@ -88,41 +91,40 @@ export const resolveSafeAccountSummary = async (
       getBillingSummary(user.id),
       allowanceP
     ]);
+    allowance = status;
+    usageResult = billing ?? null;
 
     const username = profileResult.data?.username;
     if (typeof username === 'string' && username.trim()) {
       account.username = username.trim();
     }
-
-    const governed = allowance?.governed !== false;
-    account.governed = governed;
-    if (governed && allowance?.enabled) account.allowance = allowanceForAssistant(allowance);
-
-    if (usageResult) {
-      const tier = usageResult.plan.id;
-      account.planTier = tier;
-      account.isAdmin = tier === 'admin';
-      const isPremium = tier === 'pro' || tier === 'studio' || tier === 'admin';
-      account.usage = governed
-        ? { isPremium }
-        : {
-            dailyRemainingCt: usageResult.usage.dailyRemainingCt,
-            availableCt: usageResult.wallet.availableCt,
-            isPremium
-          };
-      // The provider only receives the allowlisted usage and tier above. The billing
-      // summary also contains payment preferences and external subscription identifiers.
-    } else {
-      account.planTier = 'free';
-      account.isAdmin = false;
-    }
   } catch {
-    // No billing answer: the safe default, never a guess from the email.
+    // No billing answer: the safe default below (free, not admin), never a guess from the email.
+    allowance = await allowanceP;
+  }
+
+  // One money rule for both paths: CT figures only on a positive "no limit applies".
+  const governed = allowance?.governed !== false;
+  account.governed = governed;
+  if (governed && allowance?.enabled) account.allowance = allowanceForAssistant(allowance);
+
+  const tier = usageResult?.plan?.id;
+  if (usageResult && tier) {
+    account.planTier = tier;
+    account.isAdmin = tier === 'admin';
+    const isPremium = tier === 'pro' || tier === 'studio' || tier === 'admin';
+    account.usage = governed
+      ? { isPremium }
+      : {
+          dailyRemainingCt: usageResult.usage?.dailyRemainingCt,
+          availableCt: usageResult.wallet?.availableCt,
+          isPremium
+        };
+    // The provider only receives the allowlisted usage and tier above. The billing
+    // summary also contains payment preferences and external subscription identifiers.
+  } else {
     account.planTier = 'free';
     account.isAdmin = false;
-    const allowance = await allowanceP;
-    account.governed = allowance?.governed !== false;
-    if (account.governed && allowance?.enabled) account.allowance = allowanceForAssistant(allowance);
   }
 
   return account;
@@ -218,7 +220,8 @@ assistantRouter.post('/chat', async (req, res, next) => {
         text: result.text,
         usage: publicUsage,
         model: result.model,
-        limitInfo: req.assistantLimitInfo,
+        // A guest's request count, or an ungoverned account's figures; a governed account's CT wallet never.
+        limitInfo: req.assistantLimitInfo && account.governed !== false ? publicLimitInfo(req.assistantLimitInfo) : req.assistantLimitInfo,
         policy: {
           scope: ASSISTANT_POLICY_SCOPE,
           offTopicBlocked: false

@@ -16,6 +16,7 @@
 // window focus, and after something was spent.
 
 import { get, patch, put } from './apiClient';
+import { supabase } from './supabase';
 
 export type ByokFallbackMode = 'ask' | 'auto' | 'never';
 
@@ -130,7 +131,8 @@ export const USAGE_EXHAUSTED_COPY =
 // mount, on window focus and after a spend (refreshAllowanceStatus) — never polled.
 // ---------------------------------------------------------------------------
 
-type AllowanceListener = (status: AllowanceStatus) => void;
+/** A status, or null when the account changed and the last one no longer applies (show nothing until the next read). */
+type AllowanceListener = (status: AllowanceStatus | null) => void;
 
 let lastStatus: AllowanceStatus | null = null;
 const listeners = new Set<AllowanceListener>();
@@ -152,12 +154,16 @@ export const subscribeAllowanceStatus = (fn: AllowanceListener): (() => void) =>
 
 let lastFetchAt = 0;
 let inflight: Promise<AllowanceStatus | null> | null = null;
+/** Bumped when the account changes: a read that started for the previous account is never published. */
+let storeEpoch = 0;
 
 /** Current allowance status, or null when the endpoint is missing/erroring (hide the UI). */
 export const fetchAllowanceStatus = async (options?: { signal?: AbortSignal }): Promise<AllowanceStatus | null> => {
+  const epoch = storeEpoch;
   try {
     lastFetchAt = Date.now();
     const status = normalize(await get<unknown>('/api/usage/allowance', options));
+    if (epoch !== storeEpoch) return null; // the account changed while this was on its way: not this account's
     if (status) publishAllowanceStatus(status); // keep the last good status on transient failures
     return status;
   } catch {
@@ -172,18 +178,45 @@ export const fetchAllowanceStatus = async (options?: { signal?: AbortSignal }): 
 export const refreshAllowanceStatus = (minAgeMs = 30_000): Promise<AllowanceStatus | null> => {
   if (inflight) return inflight;
   if (lastStatus && Date.now() - lastFetchAt < minAgeMs) return Promise.resolve(lastStatus);
-  inflight = fetchAllowanceStatus().finally(() => {
-    inflight = null;
+  const request: Promise<AllowanceStatus | null> = fetchAllowanceStatus().finally(() => {
+    if (inflight === request) inflight = null;
   });
-  return inflight;
+  inflight = request;
+  return request;
 };
 
-/** Test-only: forget the shared store. */
-export const __resetAllowanceStore = (): void => {
+/**
+ * Forget the stored status: subscribers are told (null, read as governed with no share until the next read) and the
+ * next read asks the server for the account now signed in.
+ */
+const forgetAllowanceStatus = (): void => {
+  const had = lastStatus !== null;
   lastStatus = null;
   lastFetchAt = 0;
   inflight = null;
+  storeEpoch += 1;
+  if (had) for (const fn of [...listeners]) fn(null);
+};
+
+// The status belongs to the account this tab acts as. Whether a person is shown dollars or shares is read from it
+// (services/costDisplay.ts costContextFromAllowance: the Models workspace, Comic Studio's prices), so a sign-out, or a
+// different account signing in, empties it: an admin's "no limit applies" must never be read for the next person on a
+// shared device. This only listens; auth is never changed here.
+let storeAccount: string | null | undefined;
+try {
+  supabase.auth.onAuthStateChange?.((_event, session) => {
+    const account = session?.user?.id ?? null;
+    if (storeAccount !== undefined && account !== storeAccount) forgetAllowanceStatus();
+    storeAccount = account;
+  });
+} catch {
+  /* no auth client in this environment: nothing to follow */
+}
+
+/** Test-only: forget the shared store. */
+export const __resetAllowanceStore = (): void => {
   listeners.clear();
+  forgetAllowanceStatus();
 };
 
 /** Persist billing prefs; returns the fresh status, or null when the PATCH failed. */
