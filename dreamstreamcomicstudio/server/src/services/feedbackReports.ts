@@ -2,6 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import sharp from 'sharp';
 import { FEEDBACK_CATEGORIES } from '../../../apiTypes.js';
 import { REPORT_LIMITS, type FeedbackReportInput } from '../../../shared/feedbackReports.js';
+import { SHARP_INPUT, withSharpSlot } from '../comic/imageMeasure.js';
 import { sniffImageType } from './sharpGuard.js';
 import { getSupabaseAdmin, getSupabaseCapabilityStatus } from './supabase.js';
 
@@ -67,8 +68,16 @@ async function normalizeImage(encoded: string): Promise<string> {
   if (input.length > REPORT_LIMITS.uploadBytes || !allowedFormats.has(sniffImageType(input)))
     return bad('Choose a PNG, JPEG or WebP screenshot.');
   try {
-    const options = { limitInputPixels: REPORT_LIMITS.maxPixels, failOn: 'error' as const, pages: 1 };
-    const metadata = await sharp(input, options).metadata();
+    // The process-wide decode limits, tightened for a screenshot: 16 MP, a corrupt file refused, one page. Every
+    // pipeline holds a slot of the 3-slot sharp gate (comic/imageMeasure.ts), so a burst of reports waits behind
+    // Studio renders instead of adding its own decodes on top of them on the 1 GiB container.
+    const options = {
+      ...SHARP_INPUT,
+      limitInputPixels: Math.min(SHARP_INPUT.limitInputPixels, REPORT_LIMITS.maxPixels),
+      failOn: 'error' as const,
+      pages: 1
+    };
+    const metadata = await withSharpSlot(() => sharp(input, options).metadata());
     if (
       !metadata.width ||
       !metadata.height ||
@@ -81,11 +90,13 @@ async function normalizeImage(encoded: string): Promise<string> {
       [1600, 72],
       [1280, 62]
     ]) {
-      const bytes = await sharp(input, options)
-        .rotate()
-        .resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality, effort: 3 })
-        .toBuffer();
+      const bytes = await withSharpSlot(() =>
+        sharp(input, options)
+          .rotate()
+          .resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
+          .webp({ quality, effort: 3 })
+          .toBuffer()
+      );
       if (bytes.length <= REPORT_LIMITS.storedBytes) return bytes.toString('base64');
     }
     return bad('Crop this screenshot or choose a smaller image.');
