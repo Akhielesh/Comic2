@@ -427,6 +427,58 @@ describe('runAction render_pages', () => {
     expect(session.doc.pages[1].render.status).toBe('ready');
   });
 
+  it("a reference whose location can't be verified stops the page before anything is reserved, never drawn off-model", async () => {
+    const doc = plannedDoc();
+    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'maya.webp', source: 'generated', at: 1 } };
+    doc.cast[1].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'arjun.webp', source: 'generated', at: 1 } };
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    const load = ctx.assetsFake.loadDataUrl;
+    // The artwork location lookup timed out (or answered 55000): NOT_AVAILABLE, never "missing".
+    ctx.assetsFake.loadDataUrl = async (path) => {
+      if (path === 'maya.webp') throw new StudioError('NOT_AVAILABLE', 'Artwork storage could not be verified. Please try again.', { status: 503, retryable: true });
+      return load(path);
+    };
+    await runAction(ctx, { type: 'render_pages', pageIds: ['pg_2'], force: true }, { confirmed: true });
+    expect(ctx.imagesFake.calls).toEqual([]);
+    expect(ctx.billingFake.reserves.filter((r) => r.operation.startsWith('comic.image'))).toEqual([]);
+    expect(session.doc.pages[1].render).toMatchObject({ status: 'failed', error: "Couldn't load the references for this page. Nothing was spent — try again." });
+  });
+
+  it("looks up a page's reference locations once, before reading them, and a failed lookup stops before reservation", async () => {
+    const doc = plannedDoc();
+    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'maya.webp', source: 'generated', at: 1 } };
+    doc.cast[1].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'arjun.webp', source: 'generated', at: 1 } };
+    const order: string[] = [];
+    const located: string[][] = [];
+    const ready = testContext(newSession(structuredClone(doc)));
+    const load = ready.assetsFake.loadDataUrl;
+    ready.assetsFake.loadDataUrl = async (path) => (order.push(`load ${path}`), load(path));
+    ready.assetsFake.locate = async (paths) => {
+      order.push('locate');
+      located.push(paths);
+    };
+    await runAction(ready, { type: 'render_pages', pageIds: ['pg_2'], force: true }, { confirmed: true });
+    expect(located).toHaveLength(1);
+    expect(located[0]).toEqual(expect.arrayContaining(['maya.webp', 'arjun.webp']));
+    expect(order[0]).toBe('locate');
+    expect(ready.imagesFake.calls).toHaveLength(1);
+
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    const reads: string[] = [];
+    const base = ctx.assetsFake.loadDataUrl;
+    ctx.assetsFake.loadDataUrl = async (path) => (reads.push(path), base(path));
+    ctx.assetsFake.locate = async () => {
+      throw new StudioError('NOT_AVAILABLE', 'Artwork storage could not be verified. Please try again.', { status: 503, retryable: true });
+    };
+    await runAction(ctx, { type: 'render_pages', pageIds: ['pg_2'], force: true }, { confirmed: true });
+    expect(reads).toEqual([]);
+    expect(ctx.imagesFake.calls).toEqual([]);
+    expect(ctx.billingFake.reserves.filter((r) => r.operation.startsWith('comic.image'))).toEqual([]);
+    expect(session.doc.pages[1].render).toMatchObject({ status: 'failed', error: "Couldn't load the references for this page. Nothing was spent — try again." });
+  });
+
   it('sets a default style from the best-fitting preset when none was chosen', async () => {
     const doc = plannedDoc();
     doc.style = { status: 'empty', refs: [], options: [] };

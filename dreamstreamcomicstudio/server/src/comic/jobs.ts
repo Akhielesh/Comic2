@@ -185,6 +185,7 @@ import { enrichPagesQuote } from './actions/consistency.js';
 import { boardForCheck, boardImage } from './consistency/contactSheet.js';
 import { withFindings } from './consistency/findings.js';
 import { isProjectPageArt } from './assets.js';
+import { isArtLocationFailure, referencesUnavailable } from './legacyArtLocation.js';
 import { previousPageFor, runDrawsAnchors, scheduleRun, type RunSchedule } from './consistency/schedule.js';
 import { cropForPanel, cropPanelContext, panelContextBox, PANEL_CROP_CONTEXT, pasteRegion, REGION_FEATHER } from './panelize/raster.js';
 import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
@@ -4506,6 +4507,10 @@ class RenderRun {
           continue;
         }
       }
+      // One location lookup for this pass's stored references; one that can't be verified stops here, before any reservation.
+      await this.ctx.assets.locate?.(compiled.references.map((r) => r.path)).catch((err: unknown) => {
+        throw isArtLocationFailure(err) ? referencesUnavailable(job.target.kind, err) : err;
+      });
       const references: ImageReference[] = [];
       const attached: string[] = [];
       let dropped = false;
@@ -4559,6 +4564,8 @@ class RenderRun {
           references.push({ label: ref.label, dataUrl: await this.ctx.assets.loadDataUrl(ref.path) });
           attached.push(ref.path);
         } catch (err) {
+          // A lookup hiccup is never a missing reference: the job stops, nothing spent, rather than draw off-model.
+          if (isArtLocationFailure(err)) throw referencesUnavailable(job.target.kind, err);
           if (job.kind === 'edit' && references.length === 0) {
             throw new StudioError('NOT_FOUND', "Couldn't load the current page image to edit. Try redrawing the page.", { status: 404, cause: err });
           }

@@ -346,6 +346,16 @@ Image 4 — STYLE BOARD. Match its rendering style, line quality and color treat
 Image 5 — PREVIOUS PAGE. Keep lighting, outfits and props continuous with it (not its layout).
 ```
 
+**Loading the references (fx-writer).** Before a job reads its references, the runner asks for all their storage
+locations in one lookup (`AssetStore.locate`: one `comic_private_art_scopes` call for every older-art key not already
+in memory). A location that can't be verified (a database error, the 5 s timeout, the "inconsistent scope" 55000) is
+never a missing reference: the job stops before anything is reserved with "Couldn't load the references for this page.
+Nothing was spent — try again." (the cover and other drawings say so in their own words). A reference that is really
+gone (404) is still left out and the job recompiled so the labels stay aligned. Bytes already in memory answer first
+under either bucket key (a cutover copies a legacy key byte for byte), and a "not migrated" answer is reused by reads
+for a minute (`legacyArtLocation.ts`; writes, signing and routes always ask). A public 404 on older art drops that
+answer and asks again, so art cut over within the minute is read from the private bucket.
+
 ### 6.2 Page
 ```
 Create one finished comic book page as a single image: a {kind} page, {aspect} portrait,
