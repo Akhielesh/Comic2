@@ -29,6 +29,15 @@ project saved on a removed step onto its live neighbour.
 | **2 · World** | Cast → Cover | Review auto-extracted characters/items/locations; optional cover (full trade dress: title masthead rendered in-image) | All optional |
 | **3 · Pages** | Layout → Build → Done | Pick a layout + answer "how many pages?"; click **Generate my comic**; review/retry/publish | Layout + generate |
 
+**Reference photos on a Cast card** (`components/steps/ReferenceBuilder.tsx`). Each photo is a thumbnail that
+enlarges it ("Enlarge reference 2 for MAYA", the shared `ImagePreviewModal`: a named dialog, focus on Close, Esc
+closes, focus back to the thumbnail) with its own labelled X beside it ("Remove reference 2 for MAYA", the ds
+`IconButton`, 44 px on touch, left out of the card's PNG/PDF). Each tooltip says exactly the control's name. Removing
+shows a toast, "Reference 2 removed from MAYA · Undo": Undo puts the photo back at the same place (the image itself
+was never deleted), unless the card filled up meanwhile, which its status line then says. Focus moves to the photo
+that took its place (or the upload control), and after Undo to the restored photo. Before, the whole thumbnail was a
+remove button with no visible cue and no undo.
+
 Minimum path to a finished comic: **analyze script → pick style → generate**
 (3 clicks). Everything else has a default. Page count drives the automatic
 panel plan: `pages × layout panels-per-page`, spread evenly across scenes

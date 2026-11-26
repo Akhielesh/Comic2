@@ -3,12 +3,15 @@ import { readLegacyReference } from '../../services/legacyReferenceImages';
 import { MAX_IMAGE_ATTACHMENTS } from '../../shared/attachmentLimits';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Users, Wand2, Check, UploadCloud, Download, Image as ImageIcon, CheckSquare, Square, Zap, Box, MapPin, AlertCircle, RefreshCw } from 'lucide-react';
+import { Users, Wand2, Check, UploadCloud, Download, Image as ImageIcon, CheckSquare, Square, Zap, Box, MapPin, AlertCircle, RefreshCw, Maximize2, X } from 'lucide-react';
 import { extractWorldDetails, checkConsistency } from '../../services/geminiService';
 import { generateImage } from '../../services/imageService';
 import { Scene, Character, Item, Location, ComicState, ContinuityState, ComicAgentSettings } from '../../types';
 import { getImageUrl, saveImage } from '../../services/db';
 import { Button } from '../ds/Button';
+import { IconButton } from '../ds/IconButton';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ds/Tooltip';
+import { toast, type ToastHandle } from '../ds/Toast';
 import { cn } from '../../lib/utils';
 import {
   DENSITY,
@@ -126,6 +129,10 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const entitiesRef = useRef({ characters: initialCharacters, items: initialItems, locations: initialLocations });
   const autoConfirmedWorldRef = useRef(false);
+  // A removed reference photo can come back from its toast's Undo (code-recent-ref-thumb-removes). The toast is the
+  // app's one slot (ds/Toast); a newer removal replaces it. Focus follows the change: see refFocus below.
+  const removalToast = useRef<ToastHandle | null>(null);
+  const [refFocus, setRefFocus] = useState<{ entityId: string; kind: 'remove' | 'preview' | 'upload'; refId?: string } | null>(null);
 
   const makeContinuity = useCallback(
     (nextCharacters: Character[], nextItems: Item[], nextLocations: Location[]) =>
@@ -219,10 +226,32 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
           }
         }
       }
-      setReferenceUrlMap(map);
+      // Merged, not replaced: a removed photo keeps its preview URL, so Undo shows it again at once.
+      setReferenceUrlMap(prev => ({ ...prev, ...map }));
     };
     loadReferenceUrls();
   }, [characters, items, locations, projectId]);
+
+  // The toast's Undo writes through this card's state; once the board is gone there is nothing to put it back into.
+  useEffect(() => () => removalToast.current?.dismiss(), []);
+
+  // After a removal the pressed X is gone: focus the photo that took its place (else the one before it, else the card's
+  // upload control). After Undo, the restored photo's preview. Only from the page body, this card's photos or the toast
+  // whose Undo was pressed (it is leaving): never from a field the person moved to.
+  useEffect(() => {
+    if (!refFocus) return;
+    setRefFocus(null);
+    const card = document.getElementById(`card-${refFocus.entityId}`);
+    if (!card) return;
+    const current = document.activeElement;
+    const movable = !current || current === document.body || !!card.querySelector('[data-ref-list]')?.contains(current) || !!current.closest('[data-slot="toast"]');
+    if (!movable) return;
+    const target = refFocus.kind === 'upload'
+      ? card.querySelector<HTMLElement>('input[type="file"]')
+      : Array.from(card.querySelectorAll<HTMLElement>(refFocus.kind === 'remove' ? '[data-ref-remove]' : '[data-ref-preview]'))
+        .find(el => (refFocus.kind === 'remove' ? el.dataset.refRemove : el.dataset.refPreview) === refFocus.refId);
+    target?.focus();
+  }, [refFocus]);
 
   // Generic handlers for updating any entity list
   const updateEntity = (type: Tab, id: string, updates: any) => {
@@ -312,6 +341,45 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
       }
       setRefNotice(prev => ({ ...prev, [id]: notice }));
     } finally { activeUploads.current.delete(id); }
+  };
+
+  const cardName = (type: Tab, entity: { name?: string }) =>
+    entity.name?.trim() || (type === 'characters' ? 'this character' : type === 'items' ? 'this item' : 'this location');
+
+  /** Puts a removed photo back where it was (its old index, clamped), unless it is back already or the card is full. */
+  const restoreReference = (type: Tab, entityId: string, refId: string, index: number) => {
+    const entity = entitiesRef.current[type].find(item => item.id === entityId);
+    if (!entity) return;
+    const ids: string[] = entity.referenceImageIds || [];
+    if (ids.includes(refId)) return;
+    if (ids.length >= MAX_IMAGE_ATTACHMENTS) {
+      setRefNotice(prev => ({ ...prev, [entityId]: `Couldn't bring the photo back: ${cardName(type, entity)} already has ${MAX_IMAGE_ATTACHMENTS} references. Remove one first.` }));
+      return;
+    }
+    const next = [...ids];
+    next.splice(Math.min(Math.max(0, index), next.length), 0, refId);
+    updateEntity(type, entityId, { referenceImageIds: next });
+    setRefFocus({ entityId, kind: 'preview', refId });
+  };
+  // The toast outlives this render: its Undo calls the newest restore (the newest props and state).
+  const restoreReferenceRef = useRef(restoreReference);
+  restoreReferenceRef.current = restoreReference;
+
+  /** Removes one reference photo (the image itself stays saved), with an Undo toast. */
+  const removeReference = (type: Tab, entityId: string, refId: string) => {
+    const entity = entitiesRef.current[type].find(item => item.id === entityId);
+    const ids: string[] = entity?.referenceImageIds || [];
+    const index = ids.indexOf(refId);
+    if (!entity || index < 0) return;
+    const next = ids.filter(ref => ref !== refId);
+    updateEntity(type, entityId, { referenceImageIds: next });
+    const neighbour = next[index] ?? next[index - 1];
+    setRefFocus(neighbour ? { entityId, kind: 'remove', refId: neighbour } : { entityId, kind: 'upload' });
+    removalToast.current = toast({
+      title: `Reference ${index + 1} removed from ${cardName(type, entity)}`,
+      tone: 'active',
+      action: { label: 'Undo', onClick: () => restoreReferenceRef.current(type, entityId, refId, index) }
+    });
   };
 
   const markGenerating = (id: string, active: boolean) => {
@@ -641,16 +709,56 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
             </div>
           </div>
 
-          {/* Refs */}
-          <div className="flex flex-wrap gap-2">
-            {(entity.referenceImageIds || []).map((id: string, i: number) => (
-              <button key={id} type="button" aria-label={`Remove reference ${i + 1} for ${entity.name}`} onClick={() => updateEntity(type, entity.id, {referenceImageIds: (entity.referenceImageIds || []).filter((ref: string) => ref !== id)})}><img alt="" src={referenceUrlMap[id]} className="h-10 w-10 rounded-[var(--ds-radius-sm)] border border-[var(--ds-hairline)] bg-[var(--ds-well)] object-cover" /></button>
-            ))}
-            <label className={cn(UPLOAD_TILE, 'h-10 min-h-10 w-10 justify-center p-0', DENSITY.coarseSquare)}>
-              <UploadCloud size={16} aria-hidden="true" />
-              <input type="file" multiple accept="image/*" className="sr-only" aria-label={`Upload references for ${entity.name}`} disabled={(entity.referenceImageIds?.length || 0) >= MAX_IMAGE_ATTACHMENTS} onChange={e => { void handleRefUpload(type, entity.id, e.target.files); e.target.value = ''; }} />
-            </label>
-          </div>
+          {/* Reference photos: the thumbnail is a preview (it enlarges the photo); removing is its own labelled X beside
+              it, and the toast can undo it. Each tooltip says exactly what the control's name says. */}
+          <TooltipProvider>
+            <ul data-ref-list className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label={`Reference photos for ${cardName(type, entity)}`}>
+              {(entity.referenceImageIds || []).map((id: string, i: number) => {
+                const who = cardName(type, entity);
+                const enlarge = `Enlarge reference ${i + 1} for ${who}`;
+                const remove = `Remove reference ${i + 1} for ${who}`;
+                const url = referenceUrlMap[id];
+                return (
+                  <li key={id} className="flex items-center gap-0.5">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={enlarge}
+                          aria-disabled={url ? undefined : true}
+                          data-ref-preview={id}
+                          onClick={() => { if (url) setPreviewImage({ url, title: `${who} · reference ${i + 1}` }); }}
+                          className={cn('group/ref relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-muted)]', url ? 'cursor-zoom-in' : 'cursor-default', 'rounded-[var(--ds-radius-sm)]', DENSITY.coarseSquare, FOCUS_RING)}
+                        >
+                          {url ? <img alt="" src={url} className="h-full w-full object-cover" /> : <ImageIcon size={16} aria-hidden="true" />}
+                          {url && (
+                            <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center bg-[var(--ds-raised)] text-[var(--ds-ink)] opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100', 'rounded-[var(--ds-radius-sm)]', TRANSITION)}>
+                              <Maximize2 className="size-3" />
+                            </span>
+                          )}
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>{enlarge}</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <IconButton label={remove} title={null} size="sm" data-ref-remove={id} data-export-ignore="true" className="text-[var(--ds-muted)] hover:text-[var(--ds-ink)]" onClick={() => removeReference(type, entity.id, id)}>
+                          <X />
+                        </IconButton>
+                      </TooltipTrigger>
+                      <TooltipContent>{remove}</TooltipContent>
+                    </Tooltip>
+                  </li>
+                );
+              })}
+              <li className="flex">
+                <label className={cn(UPLOAD_TILE, 'h-10 min-h-10 w-10 justify-center p-0', DENSITY.coarseSquare)}>
+                  <UploadCloud size={16} aria-hidden="true" />
+                  <input type="file" multiple accept="image/*" className="sr-only" aria-label={`Upload references for ${entity.name}`} disabled={(entity.referenceImageIds?.length || 0) >= MAX_IMAGE_ATTACHMENTS} onChange={e => { void handleRefUpload(type, entity.id, e.target.files); e.target.value = ''; }} />
+                </label>
+              </li>
+            </ul>
+          </TooltipProvider>
 
           {refNotice[entity.id] && <p role="status" className="text-xs">{refNotice[entity.id]}</p>}
           {(entity.referenceImageIds?.length || 0) > 3 && <p className="text-xs">Your photos are saved. The classic Flash image model uses the first three references, including the active style.</p>}
