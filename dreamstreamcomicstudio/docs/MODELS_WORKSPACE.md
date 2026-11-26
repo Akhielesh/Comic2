@@ -10,6 +10,32 @@ The `/models` page uses Atlas primitives and tokens, with the search, provider f
 - **Response time:** successful Chat turns without tools, pooled across serving connections over seven days. This measures full response time, not tokens per second, first-token latency or intelligence. Different prompts and output lengths prevent controlled speed comparisons.
 - **Usage:** monthly aggregate counters from recorded Chat responses and successful Comic calls. These are platform counts, not personal billing or provider market share. Missing records and failed reads have different UI states.
 
+## Prices: dollars only where no usage limit applies
+
+Every price on the page goes through `components/models/priceWords.ts` with one display context,
+`costContextFromAllowance(...)` (`services/costDisplay.ts`), built once in `ModelLibrary`:
+
+| Viewer | Context | What a price reads |
+| --- | --- | --- |
+| Admin, exempt account, metering off (the usage status says `governed: false`) | dollars | As before: "$0.03 / image", "Your provider cost $0.041", "$2.00" per 1M tokens. |
+| Signed in on the included usage | governed, share known | Image: "about 4× Nano Banana 2.1" and "≈0.4% of your usage per image". Text: "about 4×" in the table, "about 4× {model}" in the detail. |
+| Guest, or a status not loaded or unreadable | governed, share unknown | The relative words only. A guest never calls `/api/usage/allowance` (`useUsageAllowance({ enabled })`). |
+
+- **Image comparison point:** the model Comic Studio's Standard pages use (`TIER_PRESETS.standard.model`) when it is
+  priced at the chosen resolution, else the first priced card; its own card reads "Baseline for comparison". The share
+  is `formatCostForUser` of the provider list price, which is what the included usage counts; the section note says a
+  drawn page also plans and checks its panels, so it uses a little more.
+- **Text comparison point:** the middle-priced featured model with both prices known, named in the caption ("per 1M
+  tokens, compared with …"), the detail and the comparison dialog. Free models read "Free", unknown prices "Not
+  reported". Text models get no share: a share per million tokens reads as more than all of someone's usage.
+- **Observed provider cost** ("Your provider cost" / "Platform provider cost" and its "Median of N priced page calls")
+  is the platform's bill, not the viewer's, so governed viewers do not see it. The Your / Platform results choice only
+  changes that figure for them, so it is not offered; their cards keep their own generation time.
+- Sorting by "Lowest output price" and the comparison bars use the same numbers for everyone; only the words differ.
+- Ink only: no colour sits on or beside any of these figures. `modelPrice`, `imagePriceText`, `tokenPriceText`,
+  `observedCostText` and `relativePrice` are in the colour guards' price list (`tests/config/priceDetect.ts`), and
+  `priceWords.ts` is a cost module the spark guard checks.
+
 ## Generated examples and privacy
 
 `GET /api/models/showcase` joins registry facts with attributed published library images and privacy-approved image-call aggregates. With an authenticated session it also includes a bounded selection from that user's recent Comic documents and that owner's recorded image-call measurements. Only ready generated assets with explicit model provenance qualify; the project model lock is never substituted for an asset's model. Private images have short-lived signed URLs and are never included in a shared cache or public response.
@@ -26,6 +52,6 @@ Scheduled catalog/NVIDIA workflows authenticate to fixed backend maintenance ope
 
 ## Verification
 
-Focused tests cover source governance, account-only key validation, stale credential responses, catalog persistence and paging, exact image provenance, owner isolation, observed costs by resolution, comparison limits and account-switch clearing. Design guards retain or lower existing baselines. The QA gallery's `models` scene uses visibly marked synthetic fixtures, never production examples.
+Focused tests cover source governance, account-only key validation, stale credential responses, catalog persistence and paging, exact image provenance, owner isolation, observed costs by resolution, comparison limits and account-switch clearing, and the price words for each viewer (`components/models/priceWords.test.ts`; `ModelsWorkspace.test.tsx` checks a governed member, a guest, a status still loading and an admin, with no `$` on any tab or dialog for the first three). Design guards retain or lower existing baselines. The QA gallery's `models` scene (an admin's view, in dollars) and `models-governed` scene (the same fixtures through a governed usage status; `qa/app/scenes/models-governed.test.tsx` finds no `$` on any tab or dialog) use visibly marked synthetic fixtures, never production examples.
 
 Production and frontend/server typechecks should pass before release. Browser checks cover 320 px and 390 px layouts, desktop filtering, three-way comparison controls, image inspection, missing/error states and theme tokens. A signed-in user's private output still requires an authenticated live smoke check; unit tests do not establish provider entitlements or paid generation success.
