@@ -10,6 +10,7 @@
 import React, { useMemo } from 'react';
 import { ArrowRight, ArrowUp, LayoutDashboard, Library } from 'lucide-react';
 import type { ChatSession } from '../../services/chatStorage';
+import { DENSITY, FOCUS_RING } from './studioDesign';
 
 interface ChatHomeProps {
   userName?: string;
@@ -178,7 +179,7 @@ export const ChatHome: React.FC<ChatHomeProps> = ({
                 key={s.text}
                 type="button"
                 onClick={() => onStartChat(s.text)}
-                className="flex items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--ds-ink)] transition-all duration-200 hover:-translate-y-px hover:bg-[var(--ds-hover)]"
+                className={`flex items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3.5 py-1.5 ${DENSITY.coarse} text-[13px] font-medium text-[var(--ds-ink)] transition-all duration-200 hover:-translate-y-px hover:bg-[var(--ds-hover)] ${FOCUS_RING}`}
               >
                 <span aria-hidden="true">{s.emoji}</span>
                 {s.text}
@@ -208,7 +209,9 @@ export const ChatHome: React.FC<ChatHomeProps> = ({
         {hasRecent && (
           <section className="mt-10">
             <h2 className={SECTION_LABEL}>Pick up where you left off</h2>
-            <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3">
+            {/* Phones: a snapping row that bleeds to the screen edge; scroll-px-4 makes each card snap to the 16 px
+                gutter the rest of the page starts at (not to x = 0). */}
+            <div className="-mx-4 mt-3 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:scroll-px-0 sm:px-0 lg:grid-cols-3">
               {recent.map((s) => {
                 const snippet = lastSnippet(s);
                 const turnCount = s.turns?.length || 0;

@@ -19,6 +19,7 @@ import { MediaPanel, type MediaPanelData } from './MediaPanel';
 import type { PlaygroundData } from './MultiFilePlayground';
 import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, ACCENT_TEXT, CONTROL_BTN, TRANSITION } from './studioDesign';
+import { IconButton } from '../ds/IconButton';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { getAdminAccess } from '../../services/billing';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
@@ -1781,19 +1782,21 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         <div className="flex items-center gap-1 shrink-0">
           {/* Phones always show the panel full screen; on desktop it can expand. */}
           {isDesktop && (
-            <button
+            <IconButton
+              label={panelFullscreen ? 'Exit full screen' : 'Full screen'}
+              size="sm"
+              variant="outline"
               onClick={() => setPanelFullscreen((v) => !v)}
-              title={panelFullscreen ? 'Exit full screen' : 'Full screen'}
-              className={`${CONTROL_BTN} p-1`}
             >
               {panelFullscreen
-                ? <Minimize2 className="w-3.5 h-3.5" />
-                : <Maximize2 className="w-3.5 h-3.5" />}
-            </button>
+                ? <Minimize2 className="size-3.5" />
+                : <Maximize2 className="size-3.5" />}
+            </IconButton>
           )}
-          <button onClick={closePanel} className={`${CONTROL_BTN} p-1`}>
-            <X className="w-4 h-4" />
-          </button>
+          {/* A named close (it had none), 44 px on touch like every chat control. */}
+          <IconButton label={`Close ${panelTitle}`} size="sm" variant="outline" onClick={closePanel}>
+            <X className="size-4" />
+          </IconButton>
         </div>
       </div>
       <div className={`flex-1 min-h-0 ${CANVAS_BG}`}>

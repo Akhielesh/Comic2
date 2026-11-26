@@ -4,7 +4,7 @@ import { recommendModels, type ModelSuggestion } from '../../services/chatSugges
 import { sourceLabel, providerOrigin, costLabel, type CatalogModel } from '../../services/modelCatalog';
 import {
   GLASS, HAIRLINE, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT
+  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY
 } from './studioDesign';
 
 interface ChatModelSuggesterProps {
@@ -27,7 +27,7 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
     return (
       <button
         onClick={() => setOpen(true)}
-        className={`flex items-center gap-2 text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
+        className={`flex items-center gap-2 text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
       >
         <Wand2 className="w-4 h-4" /> Not sure which model? Describe your goal
       </button>
