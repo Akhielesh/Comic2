@@ -22,7 +22,7 @@
 // turn carries the live progress card and the completion is a NEW message appended after
 // the reply, with next steps computed after the run. Nothing is ever left "queued".
 
-import { HANDMADE_COVER_REFUSAL, isHandmadeCover } from '../../../shared/comic/handmade/book.js';
+import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
 import {
   CAST_KINDS,
   archiveOf,
@@ -1820,16 +1820,16 @@ const validateSpendAction = (doc: ComicDoc, action: GatedSpend): string | null =
     }
     case 'render_pages':
       if (!doc.pages.length) return 'There is no page plan yet — plan the pages first, then draw them.';
-      // A handmade book's cover is the child's own drawing: a forced cover redraw is refused (unforced, an adopted
-      // cover is never wanted: it has no spec to be out of date against).
-      if (action.includeCover && action.force && isHandmadeCover(doc)) return `${HANDMADE_COVER_REFUSAL} Redraw the pages on their own.`;
+      // A handmade book's cover is the child's own drawing (or is on its way from a photo marked as the cover): a forced
+      // cover redraw is refused (unforced, an adopted cover is never wanted: it has no spec to be out of date against).
+      if (action.includeCover && action.force && handmadeCoverLocked(doc)) return `${HANDMADE_COVER_REFUSAL} Redraw the pages on their own.`;
       return null;
     case 'render_style_options':
       // A second batch would replace options that are still being paid for.
       if (doc.style.options.some((o) => isBusy(o.render))) return 'Style options are still drawing — pick one when they land, then ask for more if none fits.';
       return null;
     case 'render_cover':
-      if (isHandmadeCover(doc)) return HANDMADE_COVER_REFUSAL;
+      if (handmadeCoverLocked(doc)) return HANDMADE_COVER_REFUSAL;
       if (isBusy(doc.cover.render)) return 'The cover is already drawing.';
       return null;
     case 'edit_page': {

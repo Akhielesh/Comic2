@@ -17,6 +17,8 @@ export interface PhotoTrayProps {
   /** A desktop (fine pointer, wide): drop stage, folder, paste, Copy link. */
   desktop: boolean;
   comicUrl: string;
+  /** A line under the tiles (the "No cover?" hint), or null. */
+  notice?: string | null;
   urlFor(path: string | undefined, width?: number): string | undefined;
   onFiles(files: File[]): void;
   onProblem(tile: TileView, action: ProblemAction): void;
@@ -24,9 +26,17 @@ export interface PhotoTrayProps {
   onMove(tile: TileView, dir: -1 | 1): void;
 }
 
+/** A paste meant for something else: a field took it already, or it is going into a field or editable text. */
+const pasteIsElsewhere = (e: ClipboardEvent): boolean => {
+  if (e.defaultPrevented) return true;
+  const t = e.target;
+  if (!(t instanceof HTMLElement)) return false;
+  return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || !!t.closest('[contenteditable="true"]');
+};
+
 const imagesOf = (list: FileList | File[] | null | undefined): File[] => [...(list || [])].filter((f) => !f.type || f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i.test(f.name));
 
-export function PhotoTray({ tiles, room, desktop, comicUrl, urlFor, onFiles, onProblem, onMenu, onMove }: PhotoTrayProps) {
+export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFiles, onProblem, onMenu, onMove }: PhotoTrayProps) {
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -37,10 +47,12 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, urlFor, onFiles, onP
   const helpId = useId();
   const full = room <= 0;
 
-  // Paste (desktop): images on the clipboard join the book.
+  // Paste (desktop): images on the clipboard join the book, unless they were pasted into a field (the composer beside
+  // the bench takes its own pastes).
   useEffect(() => {
     if (!desktop) return undefined;
     const onPaste = (e: ClipboardEvent) => {
+      if (pasteIsElsewhere(e)) return;
       const files = imagesOf([...(e.clipboardData?.files || [])]);
       if (files.length) {
         e.preventDefault();
@@ -145,6 +157,11 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, urlFor, onFiles, onP
             <PhotoTile key={tile.key} tile={tile} urlFor={urlFor} onProblem={onProblem} onMenu={onMenu} onMove={onMove} />
           ))}
         </ul>
+      )}
+      {notice && (
+        <p data-slot="handmade-notice" className={cn('m-0 text-[13px] leading-5', MUTED)}>
+          {notice} <span className="text-[var(--ds-ink)]">Choose “Make this the cover” on any photo.</span>
+        </p>
       )}
     </div>
   );

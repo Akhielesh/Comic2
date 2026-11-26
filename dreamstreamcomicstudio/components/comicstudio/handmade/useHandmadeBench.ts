@@ -1,20 +1,34 @@
 // The Book bench's state: photos picked on this device (prepared one at a time, sent three at a time), the stored
-// flats asked for one at a time, the cover chosen once the photos picked together are all looked at, and the family's
-// answers to each problem. Everything that matters lives in doc.handmade, so closing the tab, switching devices or a
-// phone going to sleep loses nothing but the photos not sent yet. No timers: a retry waits for the `online` event, and
-// photos added on another device appear when this tab is looked at again (one reload on visibilitychange).
+// flats asked for one at a time (the cover first), the cover chosen once the photos picked together are all looked at
+// and kept in step with the comic's cover, and the family's answers to each problem. Everything that matters lives in
+// doc.handmade, so closing the tab, switching devices or a phone going to sleep loses nothing but the photos not sent
+// yet. The bench's slot keeps this hook alive after Done (and mounts it whenever the book still has pages to
+// straighten), so closing the sheet never drops a photo on its way or a page waiting for its flat. No timers: a retry
+// waits for the `online` event, and photos added on another device appear when the studio re-reads the comic on
+// visibilitychange (useStudio).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { currentFlat } from '../../../shared/comic/handmade/book';
+import { isHandmadeCover, photoById, shownAssetOf } from '../../../shared/comic/handmade/book';
 import type { HandmadeBook } from '../../../shared/comic/handmade/types';
 import type { RecipePatch } from '../../../shared/comic/handmade/recipe';
-import { actOutcomeOf } from '../useStudio';
 import type { StudioController } from '../types';
 import { StudioApiError } from '../studioApi';
 import { HEIC_HELP, isHeicFile } from '../refs/heic';
 import { HANDMADE_EDGE, PrepareError, captureRanks, prepareImageFile, quickReject } from '../refs/downscale';
 import { createHandmadeWorker, type HandmadeWorkerClient } from './handmadeWorker';
-import { chooseCover, MESSAGES, needsFlatten, roomLeft, tilesOf, type LocalPhoto, type TileView } from './handmadeModel';
+import {
+  chooseCover,
+  coverHint,
+  failedFlats,
+  flattenTryKey,
+  MESSAGES,
+  movedOrder,
+  needsFlatten,
+  roomLeft,
+  tilesOf,
+  type LocalPhoto,
+  type TileView
+} from './handmadeModel';
 
 const PARALLEL_UPLOADS = 3;
 const DISMISSED_KEY = 'comicstudio.handmade.kept';
@@ -39,12 +53,26 @@ const writeDismissed = (bookKey: string, set: Set<string>) => {
 let localSeq = 0;
 const newKey = () => `local-${Date.now().toString(36)}-${(localSeq += 1)}`;
 
+/** One prepared photo on its way: exactly what Try again sends again (never analysed a second time). */
+interface UploadJob {
+  local: LocalPhoto;
+  blob: Blob;
+  hash?: string;
+  rank?: number;
+  /** A retake: the photo whose place it takes (the server swaps them in one commit). */
+  replaces?: string;
+}
+
+const isBusyRender = (status: string | undefined) => status === 'queued' || status === 'rendering';
+
 export interface HandmadeBench {
   book: HandmadeBook | undefined;
   tiles: TileView[];
   room: number;
   /** Photos picked together are still being looked at. */
   preparing: boolean;
+  /** The tray's "No cover?" line, or null. */
+  coverHint: string | null;
   addFiles(files: File[], opts?: { replaces?: string }): void;
   tryAgain(key: string): void;
   keepBoth(key: string): void;
@@ -55,9 +83,9 @@ export interface HandmadeBench {
   rotate(photoId: string): Promise<void>;
   setRecipe(photoId: string, patch: RecipePatch, label: string): Promise<void>;
   moveBy(photoId: string, dir: -1 | 1): Promise<void>;
-  /** The worker (corner previews); null until the bench opens. */
+  /** The worker (corner previews); null while the sheet is closed and nothing is being prepared. */
   worker: HandmadeWorkerClient | null;
-  /** The local file of a photo picked on this device, if it is still here. */
+  /** The local file of a photo picked on this device, if it is still here (stable until the photos change). */
   fileOf(photoId: string): Blob | undefined;
 }
 
@@ -66,9 +94,12 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
   const docId = studio.doc?.id ?? '';
   const [locals, setLocals] = useState<LocalPhoto[]>([]);
   const [flattening, setFlattening] = useState<ReadonlySet<string>>(() => new Set());
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  /** Flatten tries made in this visit (flattenTryKey): one per photo and recipe. */
+  const [tried, setTried] = useState<ReadonlySet<string>>(() => new Set());
   const [dismissed, setDismissed] = useState<Set<string>>(() => (docId ? readDismissed(docId) : new Set()));
   const [worker, setWorker] = useState<HandmadeWorkerClient | null>(null);
+  /** Photos in the preparation queue (the worker stays while any are, even after the sheet closes). */
+  const [analysing, setAnalysing] = useState(0);
   const scores = useRef(new Map<string, number>());
   const localsRef = useRef(locals);
   localsRef.current = locals;
@@ -76,50 +107,79 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
   studioRef.current = studio;
   const uploading = useRef(0);
   const prepQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const jobs = useRef(new Map<string, UploadJob>());
+  const pending = useRef<UploadJob[]>([]);
+  /** Photos the family let go of before they were sent ("Just this one", Remove on a photo not sent yet). */
+  const discarded = useRef(new Set<string>());
 
   useEffect(() => setDismissed(docId ? readDismissed(docId) : new Set()), [docId]);
 
-  // The worker lives while the bench is open.
+  // The worker lives while the sheet is open, or while photos picked before Done are still being prepared.
+  const workerRef = useRef<HandmadeWorkerClient | null>(null);
+  const ensureWorker = useCallback((): HandmadeWorkerClient => {
+    if (!workerRef.current) {
+      workerRef.current = createHandmadeWorker();
+      setWorker(workerRef.current);
+    }
+    return workerRef.current;
+  }, []);
   useEffect(() => {
-    if (!open) return undefined;
-    const w = createHandmadeWorker();
-    setWorker(w);
-    return () => {
-      w.terminate();
-      setWorker(null);
-    };
-  }, [open]);
-  const workerRef = useRef(worker);
-  workerRef.current = worker;
+    if (open) ensureWorker();
+  }, [open, ensureWorker]);
+  useEffect(() => {
+    if (open || analysing > 0) return;
+    const w = workerRef.current;
+    if (!w) return;
+    workerRef.current = null;
+    setWorker(null);
+    w.terminate();
+  }, [open, analysing]);
 
-  // Object URLs go when their photo does.
-  useEffect(
-    () => () => {
+  // Leaving the comic: the worker and the object URLs go with it (and nothing still queued starts a new worker).
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      workerRef.current?.terminate();
+      workerRef.current = null;
       for (const l of localsRef.current) {
         if (l.originalUrl) URL.revokeObjectURL(l.originalUrl);
         if (l.previewUrl) URL.revokeObjectURL(l.previewUrl);
       }
-    },
-    []
-  );
+    };
+  }, []);
 
   const update = useCallback((key: string, patch: Partial<LocalPhoto> | ((l: LocalPhoto) => Partial<LocalPhoto>)) => {
     setLocals((list) => list.map((l) => (l.key === key ? { ...l, ...(typeof patch === 'function' ? patch(l) : patch) } : l)));
   }, []);
 
+  const dropPhoto = useCallback(async (photoId: string) => {
+    const photo = studioRef.current.doc?.handmade?.photos.find((p) => p.id === photoId);
+    if (!photo) return;
+    await studioRef.current.patch([{ op: 'ref_remove', owner: { kind: 'handmade' }, path: photo.ref.path }], { undo: false });
+    setLocals((list) => list.filter((l) => l.photoId !== photoId));
+  }, []);
+
   const upload = useCallback(
-    async (local: LocalPhoto, blob: Blob, opts: { hash?: string; rank?: number; index?: number }) => {
+    async (job: UploadJob) => {
+      const { local, blob } = job;
       const analysis = local.analysis;
-      if (!analysis) return;
+      if (!analysis || discarded.current.has(local.key)) return;
       uploading.current += 1;
       update(local.key, { stage: 'uploading', progress: 0, error: undefined });
       try {
         const res = await studioRef.current.uploadRef(blob, { kind: 'handmade' }, {
           name: local.name,
-          ...(opts.hash ? { hash: opts.hash } : {}),
-          ...(typeof opts.index === 'number' ? { index: opts.index } : {}),
+          ...(job.hash ? { hash: job.hash } : {}),
           onProgress: (f) => update(local.key, { progress: f }),
-          handmade: { recipe: analysis.recipe, confidence: analysis.confidence, flags: analysis.flags.filter((f) => f !== 'finger_on_art'), ...(opts.rank !== undefined ? { rank: opts.rank } : {}) }
+          handmade: {
+            recipe: analysis.recipe,
+            confidence: analysis.confidence,
+            flags: analysis.flags.filter((f) => f !== 'finger_on_art'),
+            ...(job.rank !== undefined ? { rank: job.rank } : {}),
+            ...(job.replaces ? { replaces: job.replaces } : {})
+          }
         });
         if (res.duplicateOf) {
           update(local.key, { stage: 'failed', duplicateOf: res.duplicateOf, progress: 1 });
@@ -127,16 +187,13 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
         }
         const photoId = res.photoId;
         if (photoId) scores.current.set(photoId, analysis.coverScore);
-        update(local.key, { stage: 'sent', progress: 1, ...(photoId ? { photoId } : {}), ...(res.notice?.kind === 'near_duplicate' ? { nearOf: res.notice.of } : {}) });
-        // A retake takes the place (and the cover) of the photo it replaces.
-        if (local.replaces && photoId) {
-          const old = studioRef.current.doc?.handmade?.photos.find((p) => p.id === local.replaces);
-          if (old) {
-            const wasCover = studioRef.current.doc?.handmade?.coverPhotoId === old.id;
-            await studioRef.current.patch([{ op: 'ref_remove', owner: { kind: 'handmade' }, path: old.ref.path }], { undo: false });
-            if (wasCover) await studioRef.current.patch([{ op: 'handmade_role', photoId, role: 'cover' }], { undo: false });
-          }
+        jobs.current.delete(local.key);
+        // Let go of while it was on its way ("Just this one" on the other page): it leaves the book again at once.
+        if (discarded.current.has(local.key)) {
+          if (photoId) void dropPhoto(photoId);
+          return;
         }
+        update(local.key, { stage: 'sent', progress: 1, ...(photoId ? { photoId } : {}), ...(res.notice?.kind === 'near_duplicate' ? { nearOf: res.notice.of } : {}) });
       } catch (failure) {
         // StudioApiError carries calm copy already (studioApi.ts maps every server and network answer to words).
         const api = failure instanceof StudioApiError ? failure : null;
@@ -150,34 +207,39 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
         uploading.current -= 1;
       }
     },
-    [update]
+    [update, dropPhoto]
   );
 
   /** Sends what is prepared, at most three at a time. */
   const pump = useRef<() => void>(() => undefined);
-  const pending = useRef<{ local: LocalPhoto; blob: Blob; hash?: string; rank?: number; index?: number }[]>([]);
   pump.current = () => {
     while (uploading.current < PARALLEL_UPLOADS && pending.current.length) {
       const job = pending.current.shift()!;
-      void upload(job.local, job.blob, job).finally(() => pump.current());
+      void upload(job).finally(() => pump.current());
     }
   };
+  const enqueue = useCallback((job: UploadJob) => {
+    if (discarded.current.has(job.local.key)) return;
+    jobs.current.set(job.local.key, job);
+    pending.current.push(job);
+  }, []);
 
   const prepare = useCallback(
-    (batch: LocalPhoto[], files: Blob[], replaceIndex?: number) => {
+    (batch: LocalPhoto[], files: Blob[]) => {
       const base = studioRef.current.doc?.handmade?.photos.length ?? 0;
       const prepared: ({ blob: Blob; hash?: string; takenAt?: number; local: LocalPhoto; twin?: LocalPhoto } | null)[] = new Array(batch.length).fill(null);
       let left = batch.length;
+      setAnalysing((n) => n + batch.length);
       const finishBatch = () => {
         // Ranks by when the photos were taken (only the rank leaves this device), then everything prepared goes out.
         const ranks = captureRanks(prepared.map((p) => ({ takenAt: p?.takenAt })));
         batch.forEach((_, i) => {
           const p = prepared[i];
           if (!p?.local.analysis) return;
-          pending.current.push({ local: p.local, blob: p.blob, hash: p.hash, rank: base + ranks[i], ...(replaceIndex !== undefined ? { index: replaceIndex } : {}) });
+          enqueue({ local: p.local, blob: p.blob, hash: p.hash, rank: base + ranks[i], ...(p.local.replaces ? { replaces: p.local.replaces } : {}) });
           // A two-page photo: the right page follows as its own photo (the same picture, its own corners, no
           // fingerprint so it is not taken for the left page again).
-          if (p.twin) pending.current.push({ local: p.twin, blob: p.blob, rank: base + ranks[i] });
+          if (p.twin) enqueue({ local: p.twin, blob: p.blob, rank: base + ranks[i] });
         });
         pump.current();
       };
@@ -185,9 +247,10 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
         prepQueue.current = prepQueue.current.then(async () => {
           const file = files[i];
           try {
+            if (!alive.current || discarded.current.has(local.key)) return;
             const reject = await quickReject(file);
             if (reject) throw new PrepareError('type', reject);
-            const w = workerRef.current ?? createHandmadeWorker();
+            const w = ensureWorker();
             let analysis;
             try {
               analysis = await w.analyze(local.key, file);
@@ -231,17 +294,19 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
             update(local.key, { stage: 'failed', error: prep.code === 'heic' ? { kind: 'heic', message: words } : { kind: 'type', message: words } });
           } finally {
             left -= 1;
+            setAnalysing((n) => Math.max(0, n - 1));
             if (!left) finishBatch();
           }
         });
       });
     },
-    [update]
+    [update, enqueue, ensureWorker]
   );
 
   const addFiles = useCallback(
     (files: File[], opts: { replaces?: string } = {}) => {
       if (!files.length) return;
+      // A retake takes its photo's place, so it needs no room of its own.
       const room = roomLeft(studioRef.current.doc?.handmade, localsRef.current) + (opts.replaces ? 1 : 0);
       const now = Date.now();
       const taking = files.slice(0, room);
@@ -267,79 +332,99 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
       const next = [...localsRef.current, ...batch, ...refused];
       localsRef.current = next;
       setLocals(next);
-      const replaceIndex = opts.replaces ? studioRef.current.doc?.handmade?.photos.findIndex((p) => p.id === opts.replaces) : undefined;
-      prepare(batch, taking, replaceIndex !== undefined && replaceIndex >= 0 ? replaceIndex : undefined);
+      prepare(batch, taking);
     },
     [prepare]
   );
 
-  // Photos waiting for their stored flat: one at a time, each through the action stream (progress, no polling).
+  // Photos waiting for their stored flat: one at a time, the cover first, each through the action stream (progress,
+  // no polling). A try that ends without a flat for that recipe is a failed try (the action's answer may not say so),
+  // and is never asked again in this visit: no retry storm against a failing dependency.
+  const failed = useMemo(() => failedFlats(book, tried, flattening), [book, tried, flattening]);
   const flatBusy = useRef(false);
   useEffect(() => {
-    if (!open || flatBusy.current) return;
+    if (flatBusy.current) return;
     const next = needsFlatten(book, flattening, failed)[0];
-    if (!next) return;
+    const photo = photoById(book, next);
+    if (!next || !photo) return;
+    const key = flattenTryKey(photo);
     flatBusy.current = true;
     setFlattening((s) => new Set(s).add(next));
-    void studio
+    void studioRef.current
       .act({ type: 'handmade_flatten', photoId: next })
-      .then((res) => {
-        const outcome = actOutcomeOf(res);
-        if (outcome && !outcome.ok) setFailed((s) => new Set(s).add(next));
-      })
+      .catch(() => undefined)
       .finally(() => {
         flatBusy.current = false;
+        setTried((s) => new Set(s).add(key));
         setFlattening((s) => {
           const out = new Set(s);
           out.delete(next);
           return out;
         });
       });
-  }, [open, book, flattening, failed, studio]);
+  }, [book, flattening, failed]);
 
   const preparing = locals.some((l) => l.stage === 'preparing');
 
-  // The cover: once the photos picked together have all been looked at, the most cover-like one (never over a choice).
+  // The cover: once the photos picked together have all been looked at, the most cover-like one (never over a choice,
+  // and never over a comic cover that is already the child's, e.g. after the cover photo was removed). Not an Undo step:
+  // it is the bench's suggestion, changed with "Make this the cover".
   useEffect(() => {
-    if (!open) return;
+    const doc = studioRef.current.doc;
+    if (!doc || isHandmadeCover(doc)) return;
     const id = chooseCover(book, scores.current, preparing);
     if (!id) return;
-    void studio.patch([{ op: 'handmade_role', photoId: id, role: 'cover' }], { label: 'choose the cover photo' }).then(() => {
-      const photo = studioRef.current.doc?.handmade?.photos.find((p) => p.id === id);
-      if (currentFlat(photo)) void studioRef.current.act({ type: 'handmade_cover', photoId: id });
-    });
-  }, [open, book, preparing, studio]);
+    void studioRef.current.patch([{ op: 'handmade_role', photoId: id, role: 'cover' }], { undo: false });
+  }, [book, preparing]);
+
+  // The comic's cover follows the photo tagged Cover: a new cover photo, its new flat (Fix corners, Rotate, "Use the
+  // photo as it is"), an Undo or a History restore of that choice. On arrival, an earlier flat of the child's cover
+  // picked in Versions is left as it is; from then on every change of the Cover tile is followed.
+  const coverId = book?.coverPhotoId;
+  const coverShown = shownAssetOf(photoById(book, coverId))?.path;
+  const comicCover = studio.doc?.cover.render.asset?.path;
+  const synced = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const key = coverId && coverShown ? `${coverId}|${coverShown}` : null;
+    const first = synced.current === undefined;
+    if (key === synced.current) return;
+    synced.current = key;
+    const doc = studioRef.current.doc;
+    if (!key || !coverId || !doc || comicCover === coverShown || isBusyRender(doc.cover.render.status)) return;
+    if (first && isHandmadeCover(doc)) return;
+    void studioRef.current.act({ type: 'handmade_cover', photoId: coverId });
+  }, [coverId, coverShown, comicCover]);
+
+  const retryRef = useRef<(key: string) => void>(() => undefined);
+  retryRef.current = (key: string) => {
+    const local = localsRef.current.find((l) => l.key === key);
+    if (!local) return;
+    const job = jobs.current.get(key);
+    update(key, { stage: 'preparing', error: undefined, progress: 0, duplicateOf: undefined });
+    if (job) {
+      // Exactly what failed goes again: the same prepared photo, its own page of a spread, no second analysis.
+      enqueue({ ...job, local: { ...job.local, error: undefined } });
+      pump.current();
+      return;
+    }
+    if (local.file) prepare([{ ...local, stage: 'preparing', error: undefined }], [local.file]);
+  };
+  const tryAgain = useCallback((key: string) => retryRef.current(key), []);
 
   // Not sent while offline: try again when the connection is back (an event, never a timer).
   useEffect(() => {
-    if (!open || typeof window === 'undefined') return undefined;
+    if (typeof window === 'undefined') return undefined;
     const onOnline = () => {
       for (const l of localsRef.current) if (l.error?.kind === 'not_sent') retryRef.current(l.key);
     };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
-  }, [open]);
-
-  // Photos added on another device (the phone): reload once when this tab is looked at again.
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') return undefined;
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void studioRef.current.refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [open]);
-
-  const retryRef = useRef<(key: string) => void>(() => undefined);
-  retryRef.current = (key: string) => {
-    const local = localsRef.current.find((l) => l.key === key);
-    if (!local?.file) return;
-    update(key, { stage: 'preparing', error: undefined, progress: 0, duplicateOf: undefined });
-    const fresh = { ...local, stage: 'preparing' as const, error: undefined };
-    prepare([fresh], [local.file]);
-  };
+  }, []);
 
   const discard = useCallback((key: string) => {
+    discarded.current.add(key);
+    pending.current = pending.current.filter((j) => j.local.key !== key);
+    jobs.current.delete(key);
     setLocals((list) => {
       const l = list.find((x) => x.key === key);
       if (l?.originalUrl && !list.some((x) => x !== l && x.originalUrl === l.originalUrl)) URL.revokeObjectURL(l.originalUrl);
@@ -360,26 +445,13 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
     [docId]
   );
 
-  const removePhoto = useCallback(async (photoId: string) => {
-    const photo = studioRef.current.doc?.handmade?.photos.find((p) => p.id === photoId);
-    if (!photo) return;
-    await studioRef.current.patch([{ op: 'ref_remove', owner: { kind: 'handmade' }, path: photo.ref.path }], { undo: false });
-    setLocals((list) => list.filter((l) => l.photoId !== photoId));
-  }, []);
-
   const makeCover = useCallback(async (photoId: string) => {
+    // The comic's cover follows (the effect above): at once when the photo's flat is there, or the moment it lands.
     await studioRef.current.patch([{ op: 'handmade_role', photoId, role: 'cover' }], { label: 'change the cover photo' });
-    void studioRef.current.act({ type: 'handmade_cover', photoId });
   }, []);
 
   const setRecipe = useCallback(async (photoId: string, patch: RecipePatch, label: string) => {
     await studioRef.current.patch([{ op: 'handmade_recipe', photoId, patch }], { label });
-    setFailed((s) => {
-      if (!s.has(photoId)) return s;
-      const out = new Set(s);
-      out.delete(photoId);
-      return out;
-    });
   }, []);
 
   const rotate = useCallback(
@@ -393,14 +465,8 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
 
   const moveBy = useCallback(async (photoId: string, dir: -1 | 1) => {
     const b = studioRef.current.doc?.handmade;
-    if (!b) return;
-    const keys = b.order.map((it) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`));
-    const i = keys.indexOf(photoId);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= keys.length) return;
-    const next = keys.slice();
-    [next[i], next[j]] = [next[j], next[i]];
-    await studioRef.current.patch([{ op: 'handmade_order', order: next }], { label: 'reorder the book’s pages' });
+    const next = b ? movedOrder(b, photoId, dir) : null;
+    if (next) await studioRef.current.patch([{ op: 'handmade_order', order: next }], { label: 'reorder the book’s pages' });
   }, []);
 
   const keepBoth = useCallback(
@@ -411,7 +477,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
         // Send the same file again without its fingerprint: a second copy of the page.
         update(key, { duplicateOf: undefined, stage: 'uploading', progress: 0 });
         void prepareImageFile(local.file, {}, { maxEdge: HANDMADE_EDGE, alwaysReencode: true }).then((p) => {
-          pending.current.push({ local: { ...local, duplicateOf: undefined }, blob: p.blob });
+          enqueue({ local: { ...local, duplicateOf: undefined }, blob: p.blob });
           pump.current();
         });
         return;
@@ -419,27 +485,31 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
       update(key, { nearOf: undefined });
       if (local.photoId) dismiss(local.photoId, 'near_duplicate');
     },
-    [update, dismiss]
+    [update, dismiss, enqueue]
   );
 
+  const fileOf = useCallback((photoId: string) => locals.find((l) => l.photoId === photoId)?.file, [locals]);
+
   const tiles = useMemo(() => tilesOf({ book, locals, flattening, failed, dismissed }), [book, locals, flattening, failed, dismissed]);
+  const hint = studio.doc && isHandmadeCover(studio.doc) ? null : coverHint(book, tiles);
 
   return {
     book,
     tiles,
     room: roomLeft(book, locals),
     preparing,
+    coverHint: hint,
     addFiles,
-    tryAgain: (key) => retryRef.current(key),
+    tryAgain,
     keepBoth,
     dismiss,
     discard,
-    removePhoto,
+    removePhoto: dropPhoto,
     makeCover,
     rotate,
     setRecipe,
     moveBy,
     worker,
-    fileOf: (photoId) => locals.find((l) => l.photoId === photoId)?.file
+    fileOf
   };
 }

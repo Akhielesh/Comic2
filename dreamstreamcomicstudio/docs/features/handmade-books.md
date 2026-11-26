@@ -14,8 +14,8 @@ Module name in code: `handmade` (never "originals", which is DreamStream Origina
 |---|---|
 | New comic (`ComicIdeaForm`) | A third start, **From a handmade book: Photograph the cover and pages**. Ink, no price. Under the heading on a phone, beside Story starters from 741 px. Creates the comic with `start: 'handmade'` and the studio opens on its empty book. |
 | Empty conversation | A quiet starter, **Bring a handmade book**, that opens the Book bench. Nothing is written until the first photo arrives. |
-| Composer | When 3 or more photos in a comic with no pages look like paper (the free upload check described them as a drawing, handwriting or paper, or this device's paper detector reads them as a sheet), a quiet line offers **Use these photos**. It runs `handmade_take_inbox`: the photos move from the composer into the book without being sent again. |
-| Studio header | **Handmade book** reopens the bench once the comic is one. |
+| Composer | When 3 or more photos in a comic with no pages look like paper (the free upload check described them as a drawing, handwriting or paper, or this device's paper detector reads them as a sheet), a quiet line offers **Use these photos**. It runs `handmade_take_inbox`: the photos move from the composer into the book without being sent again. A refusal (the comic has pages now) comes back as an error in words, and the composer keeps its photos. |
+| Studio header | **Handmade book** reopens the bench once the comic is one. Compact headers narrower than `HANDMADE_HEADER_ICON_MIN_WIDTH` (History's measured 480 px plus one more 44 px control: 524 px) show no icon; there **Handmade book** is a row in the ⋯ menu. |
 
 Every way in makes the comic a handmade book in one commit (`shared/comic/handmade/start.ts`): the book starts
 collecting, pages are 3:4, lettering is overlay (a model never paints the child's words), the audience is kids (so the
@@ -27,7 +27,7 @@ rating caps at PG), and the comic stays private. A comic that already has pages 
 |---|---|
 | Phone (< 640 px or the phone layout) | A full-height sheet with one sticky bottom bar (Done). |
 | Tablet (touch) | A two-pane sheet: the tray, and the chosen page large with its actions. |
-| Desktop | A sheet that fills the stage; the conversation keeps its column. Adds a drop stage, a folder picker, paste, and **Copy link** to open the comic on the phone. The bench reloads the doc once when the tab is looked at again (photos added on the phone appear); it never polls. |
+| Desktop | A sheet that fills the stage; the conversation keeps its column. Adds a drop stage, a folder picker, paste (an image pasted into a field, such as the composer beside the bench, stays in that field), and **Copy link** to open the comic on the phone. Photos added on the phone appear when the tab is looked at again (the studio re-reads the comic on `visibilitychange`); nothing polls. |
 
 **Take photos** opens the phone's own camera (`capture="environment"`); after each shot the button offers the next
 one. **Choose photos** is a multi-select. The coach line says: "Cover first, then each page. Any order works." A book
@@ -35,8 +35,17 @@ holds 24 photos ("That's 24 photos, the most one book can hold.").
 
 Each tile walks **Preparing → Uploading (real progress) → Straightening → Ready**, always a word and an icon. One
 photo is prepared at a time (phone memory) and three upload at once. When this device's preview arrives, the page
-lifts out of the photo: a CSS `matrix3d` of the same homography, settling upright on `--ds-motion-enter` (a plain
-cross-fade under reduced motion).
+lifts out of the photo: a CSS `matrix3d` of the same homography, settling upright on `--ds-motion-enter` (under
+reduced motion it cross-fades in, opacity 0 to 1 on the same token).
+
+**Done only hides the sheet.** The bench's header slot keeps it mounted for that comic, so photos still being prepared
+or sent go on (the photo helper stays until the last one is prepared, then goes) and the pages are straightened. The
+slot also mounts it, hidden, whenever the book has a page without its flat (photos sent before a tab closed, or from
+another device), so the cover is straightened and adopted without the bench being opened. Flats are asked for one at
+a time, **the cover first**, on events only. A try that ends without a flat for that recipe is a failed try (the
+action's answer may not say so): the tile says "Couldn't straighten this one." and the bench does not ask again until
+the recipe changes or the comic is opened again, so a failing dependency never sees a retry storm. **Try again** sends
+exactly what failed (the same prepared photo; for a two-page photo just that page), with no second analysis.
 
 Problems are said in words with their choices:
 
@@ -44,29 +53,44 @@ Problems are said in words with their choices:
 |---|---|---|
 | A finger over the drawing | A finger covers part of the drawing. Hold the page by its edge. | Retake / Keep it |
 | Too dark, too blurry | Too dark to read well. / Too blurry to read well. | Retake / Keep it |
-| Two pages in one photo | Two pages in this photo. Keep both? | Yes (default: the right page is sent as its own photo) / Just this one |
+| Two pages in one photo | Two pages in this photo. Keep both? | Yes (default: the right page is sent as its own photo) / Just this one (the right page is never sent, or leaves the book again if it was already on its way) |
 | Words run off an edge | Words run off the right side. | Retake / Keep it; the reader will guess them |
-| A duplicate | You already added this page. | Keep both / Remove |
+| A duplicate | You already added this page. (Never for the two pages of one photo, which share their pixels, nor for the photo a retake replaces.) | Keep both / Remove (asked first) |
 | A HEIC the browser can't read | The usual HEIC help, on that tile only | Remove |
 | Not sent (offline, a failure) | Not sent. | Try again (also on the `online` event, never a timer) |
 | The server could not straighten it | Couldn't straighten this one. | Use as it is / Retake |
 | Low corner confidence | Check the corners | Fix corners / Keep it |
 
-The tile menu (also a long press or the context menu): Rotate, Fix corners, Retake, Make this the cover, Remove
-(asked first; not undoable). Press and hold **Hold to compare** to see the photo as taken. Alt+Arrow moves a page in
-the book; Delete asks to remove it.
+The tile menu (also a long press or the context menu): Rotate, Fix corners, Retake, Make this the cover, Remove.
+Every Remove of a photo in the book asks first, wherever it is (the menu, Delete, a problem's Remove, the tablet's
+chosen-page pane): it cannot be undone. Press and hold **Hold to compare** to see the photo as taken. Alt+Arrow moves
+a page in the book; Delete asks to remove it.
+
+**Retake** sends the new photo with `replaces=<photoId>`: the server swaps it in, in one commit, in the old photo's
+place in the story and with its role (a retaken cover is the cover), and it needs no room of its own, so a full book
+of 24 can still be retaken.
 
 **Fix corners** (`CornerAdjust`): a dialog, the whole screen on a phone. Four 48 px handles snap onto the corners the
 cleanup found; on touch a 2.5× loupe shows above the finger. Every handle is a button: Tab moves between them, the
 arrows nudge one pixel (Shift: ten), and each reads where it is ("Top-left corner, 12% from the left, 8% from the
-top"). The preview redraws as a corner moves (geometry only while dragging, the full cleanup on release); the server
-cleans the page again once, on Done. **Reset**, **Use the photo as it is** and **Just crop it** are always there.
+top"). Handles, outline, loupe and pointer sit on the photo as it is drawn inside its letterboxed box (the photo is
+contained), and the corners are seeded once per opening, so nothing the bench re-renders moves a corner being placed.
+The photo is loaded into the worker once per opening. The preview redraws as a corner moves (geometry only while
+dragging, the full cleanup on release); the server cleans the page again once, on Done. **Reset**, **Use the photo as
+it is** and **Just crop it** are always there. **Done** straightens and cleans with the corners placed (also after
+"Use the photo as it is" or "Just crop it"); **Just crop it** keeps every tone.
 
 **The cover** is chosen at no cost: once the photos picked together have all been looked at, the one that looks most
-like a cover (coloured drawing, big letters) becomes it, never over the family's choice. The moment its flat is ready,
-it becomes the comic's cover through `handmade_cover`. My comics then shows the whole cover contained on its paper
-tone, and the reader's cover intro plays it (cover lettering stays in the art; `readerAlt` is "The original
-hand-drawn cover"). Changing the cover photo adopts the new one; the old one stays in Versions.
+like a cover (coloured drawing, big letters) becomes it, never over the family's choice and never over a comic cover
+that is already the child's (after the cover photo was removed, say). The automatic choice is not an Undo step. A
+photo that becomes the cover, by any path, is cleaned as `art` (its recipe changes, so its flat is made again). The
+moment its flat is ready, it becomes the comic's cover through `handmade_cover`. The comic's cover then follows the
+Cover tile: a new cover photo, its new flat (Fix corners, Rotate, Use the photo as it is), an Undo or a History
+restore of the choice. On arrival, an earlier flat of the child's cover picked in Versions is left as it is. My comics
+shows the whole cover contained on its paper tone, and the reader's cover intro plays it (cover lettering stays in the
+art; `readerAlt` is "The original hand-drawn cover"). The old cover stays in Versions. When no photo looks like a
+cover and nothing is on its way, the tray says "No cover? Use a drawing from a page, or leave it for later." with
+"Make this the cover" as the next step.
 
 ## The cleanup (`shared/comic/handmade/`)
 
@@ -113,13 +137,16 @@ no EXIF in the stored flat, and no image-model call.
 - **Upload**: the existing refs route, `POST /api/comic/projects/:id/refs?to=handmade&recipe=…&conf=…&flags=…&rank=…`.
   The original keeps a 3072 px long edge (`encodeUploadBuffer({ maxEdge: 3072 })`; sharp strips metadata again), the
   platform-paid content screen runs on the preview before anything is stored, and the commit is
-  `[book start?, ref_add {owner: handmade}, handmade_photo]`.
+  `[book start?, ref_add {owner: handmade}, handmade_photo]` (a retake, `&replaces=`, adds `ref_remove` of the old
+  photo before and `handmade_order` after). The near-duplicate check skips the other page of the same picture (the
+  same dHash on a photo with the other `half`) and the photo a retake replaces.
 - **Flatten** (`server/src/comic/handmade/flatten.ts`, action `handmade_flatten`): the stored original decoded by
   sharp inside `withSharpSlot`, one flatten per container at a time, a 2048 px work size, loops that yield every 64
   rows, the recipe validated again, a WebP q92 with 480 and 1080 variants saved in the private ref lane (origin
   `derived`, `derivedFrom` the original, the original's content verdict carried), idempotent by recipe hash. The
   cover's flat also stores the paper and the crayon palette, then is adopted. A photo no device analysed (from the
-  composer, an old phone) is found on the server first.
+  composer, an old phone) is found on the server first. A photo used "as it is" gets a flat too: turned and sized,
+  never warped or toned. So a page, and the comic's cover, is always a derived image: the private original never is.
 
 ## Data (JSON in the doc; no SQL)
 
@@ -133,8 +160,8 @@ project's 150, no expiry).
 | Op | Who | What |
 |---|---|---|
 | `handmade_order` | client | story order (a full permutation of photos and gaps) |
-| `handmade_role` | client | a photo's role (making one the cover makes the old cover a page) |
-| `handmade_recipe` | client | corners, a quarter turn, the half of a spread, art/text, Just crop it, Use as it is, Reset; a new recipe leaves the old flat waiting; `half: null` makes the photo one whole page again (what the Undo of a half sends) |
+| `handmade_role` | client | a photo's role (making one the cover makes the old cover a page, and cleans the new one as `art`; Undo gives it its own mode back) |
+| `handmade_recipe` | client | corners, a quarter turn, the half of a spread, art/text, Just crop it, Use as it is, Reset; a new recipe leaves the old flat waiting; moved corners end "as it is" (an explicit `geometryOnly`/`asIs` in the same patch wins); `half: null` makes the photo one whole page again (what the Undo of a half sends) |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
 | `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start, what an upload's cleanup found, a stored flat (accepted only for its recipe) |
 
@@ -146,8 +173,11 @@ project's 150, no expiry).
 
 A client can never write a flat, a public flat, a reading, the paper or the artist's hand
 (`server/src/comic/sanitize/handmade.ts`). `render_cover`, and a forced redraw of the pages with the cover, are refused
-on a handmade cover: "This cover is the artist's own drawing, so it's never redrawn. You can re-clean it for free."
-An adopted cover has no spec hash, so nothing ever plans to redraw it.
+on a handmade cover (`handmadeCoverLocked`): "This cover is the artist's own drawing, so it's never redrawn. You can
+re-clean it for free." The guard is keyed on the comic's cover, not only on the photos in the book now: a flat of a
+photo in the book, an adopted derived flat in the ref lane (the cover photo removed, or an earlier flat picked again
+in Versions), and a book with a cover photo whose flat is still on its way. An adopted cover has no spec hash, so
+nothing ever plans to redraw it.
 
 ## Storage and privacy of the originals
 

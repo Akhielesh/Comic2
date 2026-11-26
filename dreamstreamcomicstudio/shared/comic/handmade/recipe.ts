@@ -98,8 +98,10 @@ export type RecipePatch = Partial<Pick<CleanupRecipe, 'quad' | 'rotate' | 'mode'
 export const RECIPE_PATCH_KEYS: readonly string[] = ['quad', 'rotate', 'half', 'mode', 'geometryOnly', 'asIs', 'reset'];
 
 /**
- * The recipe after a family patch. A moved corner makes the quad manual; `reset` (with the freshly detected `quad`)
- * puts the detected corners back and clears "Just crop it" and "Use the photo as it is". Invalid patches return null.
+ * The recipe after a family patch. A moved corner makes the quad manual and straightens the page again (it ends "Use
+ * the photo as it is": corners only mean something on a page that is straightened); `reset` (with the freshly detected
+ * `quad`) puts the detected corners back and clears "Just crop it" and "Use the photo as it is". An explicit
+ * `geometryOnly` / `asIs` in the same patch wins (an Undo restores both exactly). Invalid patches return null.
  */
 export const patchRecipe = (r: CleanupRecipe, patch: RecipePatch): CleanupRecipe | null => {
   if (!isObject(patch)) return null;
@@ -114,6 +116,7 @@ export const patchRecipe = (r: CleanupRecipe, patch: RecipePatch): CleanupRecipe
     if (quadProblem(patch.quad)) return null;
     next.quad = patch.quad.map(([x, y]) => [x, y]) as Quad;
     next.quadSource = 'manual';
+    next.asIs = undefined;
   }
   if (patch.rotate !== undefined) {
     if (!ROTATIONS.includes(patch.rotate)) return null;

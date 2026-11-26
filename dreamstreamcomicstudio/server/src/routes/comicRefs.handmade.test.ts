@@ -154,6 +154,47 @@ describe('POST /projects/:id/refs?to=handmade', () => {
     expect(h.doc().handmade).toBeUndefined();
   });
 
+  it('the two pages of one photo are never taken for a page added twice; a real second photo of a page is', async () => {
+    const h = await harness(createEmptyDoc('proj-spread'));
+    const half = (side: 'left' | 'right') => `to=handmade&recipe=${encodeURIComponent(JSON.stringify({ ...defaultRecipe('text', QUAD), half: side }))}`;
+    const left = await upload(h, 'proj-spread', `${half('left')}&hash=00112233445566aa`);
+    const right = await upload(h, 'proj-spread', half('right'));
+    expect(left.status).toBe(201);
+    expect(right.status).toBe(201);
+    expect(((await left.json()) as { notice?: unknown }).notice).toBeUndefined();
+    expect(((await right.json()) as { notice?: unknown }).notice).toBeUndefined();
+    expect(h.doc().handmade!.photos.map((p) => p.recipe.half)).toEqual(['left', 'right']);
+    // The same spread photographed again: its left page is the left page already in the book.
+    const again = await upload(h, 'proj-spread', half('left'));
+    expect(((await again.json()) as { notice?: { kind: string } }).notice?.kind).toBe('near_duplicate');
+  });
+
+  it('a retake takes the old photo’s place in the story and its role, even in a full book', async () => {
+    let doc = createEmptyDoc('proj-retake');
+    doc = applyOps(doc, [
+      ...handmadeStartOps(doc),
+      ...Array.from({ length: 24 }, (_, i): DocOp => ({ op: 'ref_add', owner: { kind: 'handmade' }, ref: { path: `u/user-1/p/proj-retake/ref/p${i}.webp`, source: 'upload', at: i } }))
+    ]);
+    const ids = doc.handmade!.photos.map((p) => p.id);
+    // Uploaded last page first, then put back in story order: upload order and story order differ.
+    doc = applyOps(doc, [{ op: 'handmade_order', order: [...ids].reverse() }, { op: 'handmade_role', photoId: ids[20], role: 'cover' }]);
+    const h = await harness(doc);
+    const res = await upload(h, 'proj-retake', `${recipeQuery()}&replaces=${ids[20]}`);
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { photoId: string; ops: DocOp[]; notice?: unknown };
+    expect(body.notice).toBeUndefined();
+    const book = h.doc().handmade!;
+    expect(book.photos).toHaveLength(24);
+    expect(book.photos.some((p) => p.id === ids[20])).toBe(false);
+    const story = book.order.map((it) => ('photoId' in it ? it.photoId : ''));
+    expect(story).toEqual([...ids].reverse().map((id) => (id === ids[20] ? body.photoId : id)));
+    expect(book.coverPhotoId).toBe(body.photoId);
+    expect(book.photos.find((p) => p.id === body.photoId)!.recipe.mode).toBe('art');
+    // A new photo in the same full book is still refused.
+    const more = await upload(h, 'proj-retake', recipeQuery());
+    expect(more.status).toBe(409);
+  });
+
   it('holds 24 photos, then says so', async () => {
     let doc = createEmptyDoc('proj-full');
     doc = applyOps(doc, [

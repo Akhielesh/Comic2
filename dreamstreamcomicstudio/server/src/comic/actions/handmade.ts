@@ -12,7 +12,7 @@
 // Logs carry counts and milliseconds only (never a photo's content).
 
 import { newId } from '../../../../shared/comic/doc.js';
-import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
+import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
 import { HANDMADE_COVER_ALT, currentFlat, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
 import { COVER_LIKE, coverScore } from '../../../../shared/comic/handmade/detect.js';
 import { handmadeStartOps, handmadeStartProblem } from '../../../../shared/comic/handmade/start.js';
@@ -54,9 +54,11 @@ export const adoptHandmadeCover = (ctx: StudioContext, photoId: string, origin: 
   const doc = ctx.session.doc;
   const photo = photoById(doc.handmade, photoId);
   if (!photo) return 'That photo isn’t in the book any more.';
-  const shown = shownAssetOf(photo);
   const ops: DocOp[] = [];
-  if (doc.handmade?.coverPhotoId !== photoId) ops.push({ op: 'handmade_photo', photoId, patch: { role: 'cover' } });
+  // Marking it the cover also cleans it as art (shared/comic/handmade/ops.ts withRole): a page flat made as text is not
+  // the cover's flat, so the flat is read after the role lands.
+  if (doc.handmade?.coverPhotoId !== photoId || photo.recipe.mode !== 'art') ops.push({ op: 'handmade_photo', photoId, patch: { role: 'cover' } });
+  const shown = shownAssetOf(photoById((ops.length ? applyOps(doc, ops) : doc).handmade, photoId));
   if (!shown) {
     // Not straight yet: it is the cover now, and its flatten adopts it the moment it lands.
     if (ops.length) ctx.session.commit(ops, { origin: origin ?? 'user', label: 'Choose the cover photo' });
@@ -139,14 +141,16 @@ export async function runHandmadeCover(ctx: StudioContext, action: CoverAction, 
   if (!photo) return finished({ status: 'blocked', message: 'That photo isn’t in the book any more.', code: 'NOT_FOUND' });
   const problem = adoptHandmadeCover(ctx, photo.id, opts?.origin ?? 'user');
   if (problem) return finished({ status: 'blocked', message: problem, code: 'CONFLICT' });
-  return finished({ status: 'done', message: shownAssetOf(photo) ? 'This is the comic’s cover now, exactly as drawn.' : 'This will be the comic’s cover as soon as it is straight.' });
+  const now = photoById(ctx.session.doc.handmade, photo.id);
+  return finished({ status: 'done', message: shownAssetOf(now) ? 'This is the comic’s cover now, exactly as drawn.' : 'This will be the comic’s cover as soon as it is straight.' });
 }
 
 export async function runHandmadeTakeInbox(ctx: StudioContext, action: TakeInboxAction, opts?: RunActionOptions): Promise<StartedAction> {
   const paths = Array.isArray(action?.paths) ? [...new Set(action.paths.filter((p): p is string => typeof p === 'string' && p.length <= 512))] : [];
   const doc = ctx.session.doc;
+  // A refusal the person must hear (the stream carries it as an error): the composer keeps its photos.
   const problem = handmadeStartProblem(doc);
-  if (problem) return finished({ status: 'blocked', message: problem, code: 'CONFLICT' });
+  if (problem) throw new StudioError('CONFLICT', problem, { status: 409 });
   const inbox = refInboxOf(doc);
   const taking = paths.filter((p) => inbox.some((r) => r.path === p));
   const room = REF_LIMITS.handmade - (doc.handmade?.photos.length ?? 0);

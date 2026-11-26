@@ -38,8 +38,8 @@ afterEach(() => {
 });
 
 describe('feature registries (real wave-1 modules)', () => {
-  it('fold the fifteen feature modules (eleven wave-1/2 modules + the W-M models, insights and reliability modules + Comic History) into cards, tabs, header slots and admin sections', () => {
-    expect(featureModules()).toHaveLength(15);
+  it('fold the sixteen feature modules (eleven wave-1/2 modules + the W-M models, insights and reliability modules + Handmade Books + Comic History) into cards, tabs, header slots and admin sections', () => {
+    expect(featureModules()).toHaveLength(16);
     // Feature order = precedence: breakdown, lettering, timeline, refs, share, safety, i18n, immersive, library, mobile, usage.
     // credit: the usage module's money card (credit-safety.md). model_outage: M1-RELIABILITY's outage card (the W-M
     // modules come last, lowest precedence). history: Comic History's card, tab (510, after Media) and header slot (240)
@@ -48,8 +48,9 @@ describe('feature registries (real wave-1 modules)', () => {
     expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['media', 500], ['history', 510], ['languages', 800]]);
     // share 10 → mode 60 → savings 210 → usage 220 (P1-LIMITS' meter, registered by P2-AMEND) → key-balance 221 (the
     // own OpenRouter key's balance, credit-safety.md) → history 240 (after the usage meter, before Read) → model-status
-    // 1000 (M1-RELIABILITY's one-line banner sits after every header control).
-    expect(registeredHeaderSlots().map((h) => [h.id, h.order])).toEqual([['share', 10], ['mode', 60], ['savings', 210], ['usage', 220], ['key-balance', 221], ['history', 240], ['model-status', 1000], ['model-picker', 1010]]);
+    // 1000 (M1-RELIABILITY's one-line banner sits after every header control). Handmade Books' "Handmade book" (260)
+    // follows History; it registers nothing else.
+    expect(registeredHeaderSlots().map((h) => [h.id, h.order])).toEqual([['share', 10], ['mode', 60], ['savings', 210], ['usage', 220], ['key-balance', 221], ['history', 240], ['handmade', 260], ['model-status', 1000], ['model-picker', 1010]]);
     expect(registeredAdminSections().map((a) => a.id)).toEqual(['comic-safety', 'library', 'model-lab', 'provider-status']);
     for (const reg of [...registeredTabs(), ...registeredHeaderSlots(), ...registeredAdminSections()]) expect(typeof reg.Component).toBe('function');
   });

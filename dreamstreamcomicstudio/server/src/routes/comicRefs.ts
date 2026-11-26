@@ -4,9 +4,10 @@
 //          order: owner + capacity → exact dedupe → magic bytes / encode → content screen →
 //                 near-dup → store PRIVATE (u/<user>/p/<project>/ref/…) → commit ref_add
 //          201 {ref, rev, ops, urls, notice?, photoId?} · 200 {duplicateOf} · 409 LIMIT · 413 · 415 · 422 CONTENT_POLICY
-//          to=handmade (+ recipe=<CleanupRecipe JSON>&conf=&flags=&rank=): a photo of a handmade book. It keeps a 3072 px
-//          long edge, starts the book on a comic with no pages (409 otherwise), and commits ref_add + handmade_photo;
-//          the client then asks for its flat (action handmade_flatten).
+//          to=handmade (+ recipe=<CleanupRecipe JSON>&conf=&flags=&rank=&replaces=): a photo of a handmade book. It keeps a
+//          3072 px long edge, starts the book on a comic with no pages (409 otherwise), and commits ref_add +
+//          handmade_photo; `replaces=<photoId>` (Retake) swaps that photo out in the same commit, in its story place and
+//          role, without needing room. The client then asks for its flat (action handmade_flatten).
 //   DELETE /api/comic/projects/:id/refs?owner=inbox&path=               commits ref_remove (idempotent)
 //
 // Mounted on /api/comic after requireAuth (routes/comicMounts.ts), behind requireActiveUser() and
@@ -37,8 +38,9 @@ import { HANDMADE_UPLOAD_EDGE } from '../comic/assets.js';
 import { applyOps } from '../../../shared/comic/ops.js';
 import type { ComicDoc } from '../../../shared/comic/doc.js';
 import { defaultRecipe, parseRecipe } from '../../../shared/comic/handmade/recipe.js';
+import { photoById } from '../../../shared/comic/handmade/book.js';
 import { handmadeStartOps, handmadeStartProblem } from '../../../shared/comic/handmade/start.js';
-import { CLEANUP_FLAGS, type CleanupFlag, type CleanupRecipe } from '../../../shared/comic/handmade/types.js';
+import { CLEANUP_FLAGS, type CleanupFlag, type CleanupRecipe, type HandmadeOrderItem, type HandmadePhoto } from '../../../shared/comic/handmade/types.js';
 
 export const REFS_PATHS = ['/projects/:id/refs'];
 
@@ -170,6 +172,14 @@ const handmadeFromQuery = (query: Request['query']): HandmadeUpload => {
 /** The doc as the upload sees it: a comic about to become a handmade book is counted as one already. */
 const asBook = (doc: ComicDoc, owner: RefOwner): ComicDoc => (owner.kind === 'handmade' && !doc.handmade ? applyOps(doc, handmadeStartOps(doc)) : doc);
 
+const PHOTO_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** A retake (`replaces=<photoId>`): the photo it takes the place of, while that photo is still in the book. */
+const replacedIn = (doc: ComicDoc, id: string | undefined): HandmadePhoto | undefined =>
+  id && PHOTO_ID.test(id) ? doc.handmade?.photos.find((p) => p.id === id) : undefined;
+/** The doc as the book's capacity sees a retake: the new photo takes the old one's place, so it never needs room. */
+const withoutReplaced = (doc: ComicDoc, old: HandmadePhoto | undefined): ComicDoc =>
+  old ? applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: old.ref.path }]) : doc;
+
 const withTimeout = <T>(work: Promise<T>, ms: number, fallback: T): Promise<T> =>
   new Promise<T>((resolve) => {
     const timer = setTimeout(() => resolve(fallback), ms);
@@ -261,6 +271,8 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
       const hash = hashArg && HASH_RE.test(hashArg) ? hashArg : undefined;
       const indexArg = first(req.query.index);
       const index = indexArg !== undefined && /^\d{1,3}$/.test(indexArg) ? Number(indexArg) : undefined;
+      // A retake of a photo in the book: it takes that photo's place (its story slot and its role) in one commit.
+      const replacesArg = handmade ? first(req.query.replaces) : undefined;
 
       // Expired composer drafts never count against the inbox.
       if (owner.kind === 'inbox') {
@@ -280,7 +292,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         }
       }
       // 2. Capacity (never silent): checked before any work, and again before the commit.
-      const full = capacityError(asBook(session.doc, owner), owner, session.projectId);
+      const full = capacityError(withoutReplaced(asBook(session.doc, owner), replacedIn(session.doc, replacesArg)), owner, session.projectId);
       if (full) throw full;
       const body = req.body;
       if (!Buffer.isBuffer(body) || !body.byteLength) {
@@ -335,7 +347,8 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         }
         const current = refsOf(asBook(session.doc, owner), owner);
         if (!current) throw missingOwner(owner);
-        const fullNow = capacityError(asBook(session.doc, owner), owner, session.projectId, 1);
+        const replaced = replacedIn(session.doc, replacesArg);
+        const fullNow = capacityError(withoutReplaced(asBook(session.doc, owner), replaced), owner, session.projectId, 1);
         if (fullNow) throw fullNow;
         if (hash && current.some((r) => r.hash === hash)) {
           const dup = current.find((r) => r.hash === hash)!;
@@ -348,7 +361,14 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           // The same file is being stored by a parallel request (a retry): ask the client to try again.
           throw new StudioError('CONFLICT', 'That photo is already being added — one moment.', { status: 409, retryable: true });
         }
-        const nearOf = measured.dhash ? current.find((r) => r.dhash && dhashDistance(measured.dhash, r.dhash) <= NEAR_DUP_BITS) : undefined;
+        // A near-duplicate is another photo of the same page. Not the photo a retake replaces, and not the other page of
+        // this very picture: a two-page photo is sent twice (left page, right page), with the same pixels and dHash.
+        const halfOf = new Map((session.doc.handmade?.photos ?? []).map((p) => [p.ref.path, p.recipe.half]));
+        const half = handmade?.recipe.half;
+        const otherPageOfThis = (r: RefAsset) => !!half && r.dhash === measured.dhash && !!halfOf.get(r.path) && halfOf.get(r.path) !== half;
+        const nearOf = measured.dhash
+          ? current.find((r) => r.dhash && r.path !== replaced?.ref.path && !otherPageOfThis(r) && dhashDistance(measured.dhash, r.dhash) <= NEAR_DUP_BITS)
+          : undefined;
         if (hash) slot?.storing.add(hash);
         let ref: RefAsset;
         let op: DocOp;
@@ -378,16 +398,32 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           op = { op: 'ref_add', owner, ref, ...(index !== undefined ? { index } : {}) };
           ops = [op];
           if (handmade) {
-            // The book (if this is its first photo), the photo, and what the phone found about it, in one commit.
+            // The book (if this is its first photo), the photo, and what the phone found about it, in one commit. A
+            // retake swaps the old photo out in the same commit: the new one keeps its place in the story and its role
+            // (a retaken cover is the cover, and is adopted the moment its flat lands).
             const start = handmadeStartOps(session.doc);
-            const after = applyOps(session.doc, [...start, op]);
+            const before = applyOps(session.doc, start);
+            const old = replaced ? photoById(before.handmade, replaced.id) : undefined;
+            const swap: DocOp[] = old ? [{ op: 'ref_remove', owner, path: old.ref.path }] : [];
+            if (old) op = { op: 'ref_add', owner, ref, index: before.handmade!.photos.findIndex((p) => p.id === old.id) };
+            const after = applyOps(before, [...swap, op]);
             photoId = after.handmade?.photos.find((p) => p.ref.path === ref.path)?.id;
+            const keyOf = (it: HandmadeOrderItem) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`);
+            const order = old && photoId ? before.handmade!.order.map((it) => (keyOf(it) === old.id ? photoId! : keyOf(it))) : null;
             ops = [
               ...start,
+              ...swap,
               op,
               ...(photoId
-                ? [{ op: 'handmade_photo', photoId, patch: { recipe: handmade.recipe, cleanup: handmade.cleanup, ...(handmade.rank !== undefined ? { captureRank: handmade.rank } : {}) } } as DocOp]
-                : [])
+                ? [
+                    {
+                      op: 'handmade_photo',
+                      photoId,
+                      patch: { recipe: handmade.recipe, cleanup: handmade.cleanup, ...(handmade.rank !== undefined ? { captureRank: handmade.rank } : {}), ...(old && old.role !== 'page' ? { role: old.role } : {}) }
+                    } as DocOp
+                  ]
+                : []),
+              ...(order ? [{ op: 'handmade_order', order } as DocOp] : [])
             ];
           }
           // 7. Commit. Never a stale op on the sheet: a redraw is offered, never forced.

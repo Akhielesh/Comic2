@@ -4,6 +4,11 @@
 // says where it is ("Top-left corner, 12% from the left, 8% from the top"). The preview redraws as a corner moves
 // (geometry only while dragging, the whole cleanup on release); the server cleans the page again once, on Done.
 // "Use the photo as it is" keeps the photo untouched; "Just crop it" straightens without changing a single tone.
+//
+// Handles sit on the photo as it is drawn, not on the <img> box: the photo is contained (object-contain), so a tall
+// page in a wide stage, or a wide one in a short stage, is drawn inside bars, and every handle, the outline, the loupe
+// and the pointer are offset by the drawn rect. The editor's corners are seeded once per opening: the bench
+// re-rendering (uploads ticking, the comic reloading) never moves a corner the family is placing.
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
@@ -38,27 +43,42 @@ export interface CornerAdjustProps {
 const LOUPE = 120;
 const ZOOM = 2.5;
 
+/** Where a contained image is drawn inside its box (object-contain, centred): its offset and size in px. */
+export const containedRect = (boxW: number, boxH: number, naturalW: number, naturalH: number): { x: number; y: number; w: number; h: number } => {
+  if (!(naturalW > 0) || !(naturalH > 0)) return { x: 0, y: 0, w: boxW, h: boxH };
+  const scale = Math.min(boxW / naturalW, boxH / naturalH);
+  const w = naturalW * scale;
+  const h = naturalH * scale;
+  return { x: (boxW - w) / 2, y: (boxH - h) / 2, w, h };
+};
+
 export function CornerAdjust({ open, onClose, pageName, src, quad: initial, detected, fullScreen, coarse, preview, onSave }: CornerAdjustProps) {
   const [quad, setQuad] = useState<Quad>(initial);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [rect, setRect] = useState<{ w: number; h: number } | null>(null);
+  /** The photo as drawn inside the <img> box. */
+  const [rect, setRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const stage = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const raf = useRef<number | null>(null);
   const descId = useId();
+  const quadRef = useRef(quad);
+  quadRef.current = quad;
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
 
+  // Seeded when the editor opens (not on every new array the bench hands over).
   useEffect(() => {
-    if (open) setQuad(initial);
-  }, [open, initial]);
+    if (open) setQuad(initialRef.current);
+  }, [open]);
 
-  // The shown photo's size (handles are placed on it).
+  // The drawn photo's place in its box (handles are placed on it).
   const measure = useCallback(() => {
     const el = img.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    if (r.width && r.height) setRect({ w: r.width, h: r.height });
+    if (r.width && r.height) setRect(containedRect(r.width, r.height, el.naturalWidth, el.naturalHeight));
   }, []);
   useEffect(() => {
     if (!open || typeof ResizeObserver === 'undefined' || !img.current) return undefined;
@@ -71,26 +91,27 @@ export function CornerAdjust({ open, onClose, pageName, src, quad: initial, dete
 
   // Preview: the latest corners win; geometry only while a corner moves.
   const latestPreview = useRef(0);
-  const redraw = useCallback(
-    (q: Quad, final: boolean) => {
-      if (!preview || !isConvexQuad(q)) return;
-      const mine = (latestPreview.current += 1);
-      void preview(q, final).then((url) => {
-        if (mine !== latestPreview.current) {
-          if (url) URL.revokeObjectURL(url);
-          return;
-        }
-        setPreviewUrl((old) => {
-          if (old) URL.revokeObjectURL(old);
-          return url;
-        });
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const redraw = useCallback((q: Quad, final: boolean) => {
+    const draw = previewRef.current;
+    if (!draw || !isConvexQuad(q)) return;
+    const mine = (latestPreview.current += 1);
+    void draw(q, final).then((url) => {
+      if (mine !== latestPreview.current) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      setPreviewUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return url;
       });
-    },
-    [preview]
-  );
+    });
+  }, []);
+  // Drawn when the editor opens and when its photo arrives, with the corners as they are now.
   useEffect(() => {
-    if (open) redraw(initial, true);
-  }, [open, initial, redraw]);
+    if (open) redraw(quadRef.current, true);
+  }, [open, src, redraw]);
   useEffect(
     () => () => {
       setPreviewUrl((old) => {
@@ -114,13 +135,15 @@ export function CornerAdjust({ open, onClose, pageName, src, quad: initial, dete
     const el = img.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    const drawn = containedRect(r.width, r.height, el.naturalWidth, el.naturalHeight);
+    if (!drawn.w || !drawn.h) return null;
+    return [(e.clientX - r.left - drawn.x) / drawn.w, (e.clientY - r.top - drawn.y) / drawn.h];
   };
 
   const handle = (i: number) => {
     const [x, y] = quad[i];
-    const left = rect ? x * rect.w : 0;
-    const top = rect ? y * rect.h : 0;
+    const left = rect ? rect.x + x * rect.w : 0;
+    const top = rect ? rect.y + y * rect.h : 0;
     return (
       <button
         key={i}
@@ -173,8 +196,8 @@ export function CornerAdjust({ open, onClose, pageName, src, quad: initial, dete
         style={{
           width: LOUPE,
           height: LOUPE,
-          left: x * rect.w - LOUPE / 2,
-          top: y * rect.h - LOUPE - 56,
+          left: rect.x + x * rect.w - LOUPE / 2,
+          top: rect.y + y * rect.h - LOUPE - 56,
           backgroundImage: `url("${src}")`,
           backgroundSize: `${bgW}px ${bgH}px`,
           backgroundPosition: `${LOUPE / 2 - x * bgW}px ${LOUPE / 2 - y * bgH}px`,
@@ -205,7 +228,7 @@ export function CornerAdjust({ open, onClose, pageName, src, quad: initial, dete
               <div className="relative">
                 <img ref={img} src={src} alt={`${pageName}, as photographed`} onLoad={measure} draggable={false} className="block max-h-[60vh] w-full select-none overflow-hidden object-contain" />
                 {rect && (
-                  <svg className="pointer-events-none absolute left-0 top-0" width={rect.w} height={rect.h} aria-hidden>
+                  <svg className="pointer-events-none absolute" style={{ left: rect.x, top: rect.y }} width={rect.w} height={rect.h} aria-hidden>
                     <polygon points={points} fill="none" stroke="var(--ds-canvas)" strokeWidth="4" />
                     <polygon points={points} fill="none" stroke="var(--ds-ink)" strokeWidth="2" />
                   </svg>

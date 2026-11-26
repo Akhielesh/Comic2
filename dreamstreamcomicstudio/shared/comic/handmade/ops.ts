@@ -66,11 +66,18 @@ const withRecipe = (p: HandmadePhoto, recipe: CleanupRecipe): HandmadePhoto => {
   return hash === p.recipeHash ? { ...p, recipe } : { ...p, recipe, recipeHash: hash };
 };
 
-/** Makes `id` the cover (the previous cover becomes a page), or, for another role, takes the cover off it. */
+/**
+ * Makes `id` the cover (the previous cover becomes a page), or, for another role, takes the cover off it. The cover is
+ * the child's drawing, so it is always cleaned as art (never binarized; its crayons and paper kept): a photo picked as
+ * the cover in text mode changes mode, and its flat is made again for the new recipe.
+ */
 const withRole = (book: HandmadeBook, id: string, role: HandmadeRole): HandmadeBook | null => {
   if (!book.photos.some((p) => p.id === id)) return null;
   const photos = book.photos.map((p) => {
-    if (p.id === id) return p.role === role ? p : { ...p, role };
+    if (p.id === id) {
+      const roled = p.role === role ? p : { ...p, role };
+      return role === 'cover' && roled.recipe.mode !== 'art' ? withRecipe(roled, canonicalRecipe({ ...roled.recipe, mode: 'art' })) : roled;
+    }
     if (role === 'cover' && p.role === 'cover') return { ...p, role: 'page' as const };
     return p;
   });
@@ -213,6 +220,8 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
       const out: HandmadeOp[] = [];
       if (op.role === 'cover' && book.coverPhotoId && book.coverPhotoId !== op.photoId) out.push({ op: 'handmade_role', photoId: book.coverPhotoId, role: 'cover' });
       out.push({ op: 'handmade_role', photoId: op.photoId, role: photo.role });
+      // Becoming the cover cleaned the photo as art: Undo gives it its own mode back (and so its earlier flat).
+      if (op.role === 'cover' && photo.recipe.mode !== 'art') out.push({ op: 'handmade_recipe', photoId: op.photoId, patch: { mode: photo.recipe.mode } });
       return out;
     }
     case 'handmade_recipe': {

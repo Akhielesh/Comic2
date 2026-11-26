@@ -134,9 +134,14 @@ worker, always re-encoded on the phone, sent three at a time, each cleaned by so
 the preview, on the server for good). The child's cover becomes the comic's cover as it is and is never redrawn.
 
 - Ops: `handmade_order`, `handmade_role`, `handmade_recipe` (client, free); `handmade_status`, `handmade_photo`,
-  `handmade_flat` (server). Photos are the `handmade` ref owner (24 per book).
-- Actions (free): `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`.
-- `render_cover` and a forced cover redraw are refused on a handmade cover, in words.
+  `handmade_flat` (server). Photos are the `handmade` ref owner (24 per book). A retake is one upload with
+  `replaces=<photoId>` (the server swaps it in, in its story place and role).
+- Actions (free): `handmade_flatten`, `handmade_cover`, `handmade_take_inbox` (a refusal is a stream error in words).
+- The slot keeps the bench mounted after Done, and mounts it hidden while a page waits for its flat: photos on their
+  way are sent and pages straightened (the cover first, one at a time, on events only), and the comic's cover follows
+  the Cover tile. Narrow compact headers (under 524 px) move "Handmade book" into the ⋯ menu.
+- `render_cover` and a forced cover redraw are refused on a handmade cover, and while a cover photo's flat is on its
+  way, in words.
 
 The whole feature: [`handmade-books.md`](handmade-books.md).
 

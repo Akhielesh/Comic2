@@ -100,6 +100,7 @@ import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobi
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
 import { useOpenSettingsRequests } from './openSettings';
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
+import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/HandmadeSlot';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
 import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
@@ -417,6 +418,19 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
       hint: 'Look back and restore',
       opensSheet: true,
       onSelect: () => void requestOpenHistory({ view: 'list' })
+    });
+  }
+  // Handmade Books on narrow headers: below HANDMADE_HEADER_ICON_MIN_WIDTH the "Handmade book" slot shows no icon (the
+  // same header budget as History's), so the bench opens from here; the slot still hosts it.
+  if (compact && doc.handmade && ff.width < HANDMADE_HEADER_ICON_MIN_WIDTH) {
+    rows.push({
+      id: 'handmade',
+      label: 'Handmade book',
+      action: 'handmade',
+      icon: <BookOpen className="h-4 w-4" />,
+      hint: 'The photos of the book',
+      opensSheet: true,
+      onSelect: openHandmadeBench
     });
   }
   rows.push({ id: 'settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, opensSheet: true, onSelect: onOpenSettings });

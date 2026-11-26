@@ -5,13 +5,15 @@
 //   Desktop                               it fills the studio's stage; the conversation keeps its column.
 //
 // A step rail shows the steps that exist (this release: Photos) with the current one marked; the bottom bar has one
-// action, Done. Everything lives in doc.handmade, so the bench can close at any moment and lose nothing that was sent.
-// Nothing here spends: every photo is cleaned by software, here for the preview and on the server for good.
+// action, Done. Done only hides the sheet: its slot keeps the bench alive, so photos still being prepared or sent go on
+// and pages still waiting are straightened (the cover first). Everything lives in doc.handmade, so nothing that was
+// sent is ever lost. Nothing here spends: every photo is cleaned by software, here for the preview and on the server
+// for good. Removing a photo that is in the book always asks first (it cannot be undone).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Crop, RotateCw, Star, Trash2 } from 'lucide-react';
 import { shownAssetOf } from '../../../shared/comic/handmade/book';
-import { defaultRecipe } from '../../../shared/comic/handmade/recipe';
+import { FULL_FRAME } from '../../../shared/comic/handmade/recipe';
 import type { Quad } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
 import { MUTED, OVERLINE, RADIUS_CONTROL, SEGMENTED_ACTIVE, SEGMENTED_TRACK } from '../../chat/studioDesign';
@@ -62,11 +64,15 @@ function StepRail() {
 
 /** The chosen page, large, with its menu as buttons (the tablet's second pane). */
 function ChosenPage({ tile, urlFor, onMenu }: { tile: TileView | undefined; urlFor: (p: string | undefined, w?: number) => string | undefined; onMenu: (t: TileView, a: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove') => void }) {
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const shownId = tile?.photoId;
+  useEffect(() => setConfirmRemove(false), [shownId]);
   if (!tile?.photo) {
     return <p className={cn('m-0 p-6 text-[13px] leading-5', MUTED)}>Choose a photo to see it large, turn it or fix its corners.</p>;
   }
   const shown = shownAssetOf(tile.photo);
-  const src = shown ? urlFor(shown.path, 720) : tile.local?.previewUrl ?? tile.local?.originalUrl ?? urlFor(tile.photo.ref.path, 720);
+  const original = tile.local?.originalUrl ?? urlFor(tile.photo.ref.path, 720);
+  const src = shown ? urlFor(shown.path, 720) : tile.photo.recipe.asIs ? original : tile.local?.previewUrl ?? original;
   return (
     <div className="flex min-w-0 flex-col gap-3 p-4">
       <p className={OVERLINE}>{tile.pageLabel}</p>
@@ -93,11 +99,29 @@ function ChosenPage({ tile, urlFor, onMenu }: { tile: TileView | undefined; urlF
             Make this the cover
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => onMenu(tile, 'remove')}>
+        <Button size="sm" variant="ghost" onClick={() => setConfirmRemove(true)} aria-expanded={confirmRemove}>
           <Trash2 aria-hidden />
           Remove
         </Button>
       </div>
+      {confirmRemove && (
+        <div role="group" aria-label="Remove this photo?" className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ds-ink)]">
+          <span>Remove this photo?</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setConfirmRemove(false);
+              onMenu(tile, 'remove');
+            }}
+          >
+            Remove
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setConfirmRemove(false)}>
+            Keep
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -112,6 +136,8 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const retakeInput = useRef<HTMLInputElement>(null);
   const retaking = useRef<string | null>(null);
   const urlFor = useCallback((path: string | undefined, width?: number) => (path ? studio.urlFor(path, width ? { width } : undefined) : undefined), [studio]);
+  const urlForRef = useRef(urlFor);
+  urlForRef.current = urlFor;
   const tiles = bench.tiles;
   const summary = summaryOf(tiles);
   const comicUrl = typeof window !== 'undefined' && studio.doc ? `${window.location.origin}/?view=studio&id=${encodeURIComponent(studio.doc.id)}` : '';
@@ -119,48 +145,60 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const photoOf = (id: string | null) => (id ? bench.book?.photos.find((p) => p.id === id) : undefined);
   const editingPhoto = photoOf(editing);
   const editingLocal = editing ? tiles.find((t) => t.photoId === editing)?.local : undefined;
+  const editingPath = editingPhoto?.ref.path;
+  const editFile = useMemo(() => (editing ? bench.fileOf(editing) : undefined), [editing, bench.fileOf]);
 
-  // The corner editor's photo: this device's file, or the stored original (decoded here for the preview).
+  // A closed sheet keeps no editor open behind it.
   useEffect(() => {
-    if (!editing || !editingPhoto || !bench.worker) {
+    if (!open) setEditing(null);
+  }, [open]);
+
+  // The corner editor's photo: this device's file, or the stored original (decoded here for the preview). Made once
+  // per photo and file: the bench re-renders on every upload tick, and none of that may reload the photo.
+  const loaded = useRef<Promise<unknown>>(Promise.resolve());
+  const worker = bench.worker;
+  useEffect(() => {
+    if (!editing || !editingPath || !worker) {
       setEditSrc(undefined);
       return undefined;
     }
     let live = true;
     let made: string | undefined;
-    const file = bench.fileOf(editing);
     const load = async () => {
-      if (file) {
-        made = URL.createObjectURL(file);
-        if (live) setEditSrc(made);
-        await bench.worker!.load(editing, file);
+      if (editFile) {
+        made = URL.createObjectURL(editFile);
+        setEditSrc(made);
+        await worker.load(editing, editFile);
         return;
       }
-      const signed = urlFor(editingPhoto.ref.path);
-      if (live) setEditSrc(signed);
+      const signed = urlForRef.current(editingPath);
+      setEditSrc(signed);
       if (!signed) return;
       try {
         const blob = await (await fetch(signed)).blob();
-        if (live) await bench.worker!.load(editing, blob);
+        if (live) await worker.load(editing, blob);
       } catch {
         /* no preview here: the server's flat shows when it lands */
       }
     };
-    void load();
+    loaded.current = load().catch(() => undefined);
     return () => {
       live = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [editing, editingPhoto?.ref.path, bench.worker, bench.fileOf, urlFor, editingPhoto]);
+  }, [editing, editingPath, editFile, worker]);
 
   const preview = useCallback(
     async (quad: Quad, final: boolean): Promise<string | null> => {
-      if (!editing || !editingPhoto || !bench.worker) return null;
-      const recipe = { ...editingPhoto.recipe, quad, quadSource: 'manual' as const, asIs: undefined, geometryOnly: final ? editingPhoto.recipe.geometryOnly : true };
-      const blob = await bench.worker.preview(editing, recipe, final ? 512 : 320);
+      if (!editing || !editingPhoto || !worker) return null;
+      // The photo is decoded first (the worker runs one job at a time, so a preview never races its photo).
+      await loaded.current;
+      // Dragging: geometry only (fast). Released: the whole cleanup, which is what Done saves.
+      const recipe = { ...editingPhoto.recipe, quad, quadSource: 'manual' as const, asIs: undefined, geometryOnly: final ? undefined : true };
+      const blob = await worker.preview(editing, recipe, final ? 512 : 320);
       return blob ? URL.createObjectURL(blob) : null;
     },
-    [editing, editingPhoto, bench.worker]
+    [editing, editingPhoto, worker]
   );
 
   const saveCorners = (choice: CornerChoice) => {
@@ -170,7 +208,8 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     if ('asIs' in choice) void bench.setRecipe(id, { asIs: true }, 'use a photo as it is');
     else if ('geometryOnly' in choice) void bench.setRecipe(id, { quad: choice.quad, geometryOnly: true }, 'just crop a page');
     else if ('reset' in choice) void bench.setRecipe(id, { reset: true, quad: choice.quad }, 'reset a page’s corners');
-    else void bench.setRecipe(id, { quad: choice.quad }, 'fix a page’s corners');
+    // Done straightens and cleans the page with these corners (after "Just crop it" or "as it is" too).
+    else void bench.setRecipe(id, { quad: choice.quad, geometryOnly: false }, 'fix a page’s corners');
   };
 
   const startRetake = (photoId: string) => {
@@ -216,6 +255,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
         break;
       }
       case 'remove':
+        // A photo in the book is removed by the tile after it asks (PhotoTile); one never sent just goes.
         if (id) void bench.removePhoto(id);
         else bench.discard(tile.key);
         break;
@@ -240,6 +280,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
       room={bench.room}
       desktop={presentation === 'desktop'}
       comicUrl={comicUrl}
+      notice={bench.coverHint}
       urlFor={urlFor}
       onFiles={(files) => bench.addFiles(files)}
       onProblem={onProblem}
@@ -285,11 +326,12 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
 
   const editor = editingPhoto ? (
     <CornerAdjust
+      key={editing ?? undefined}
       open
       onClose={() => setEditing(null)}
       pageName={tiles.find((t) => t.photoId === editing)?.pageLabel ?? 'Page'}
       src={editSrc}
-      quad={editingPhoto.recipe.asIs ? defaultRecipe().quad : editingPhoto.recipe.quad}
+      quad={editingPhoto.recipe.asIs ? FULL_FRAME : editingPhoto.recipe.quad}
       detected={detected}
       fullScreen={presentation === 'phone'}
       coarse={ff.coarse}

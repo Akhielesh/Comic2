@@ -106,7 +106,8 @@ export const MESSAGES = {
   flattenFailed: 'Couldn’t straighten this one.',
   corners: 'Check the corners',
   limit: `That's ${REF_LIMITS.handmade} photos, the most one book can hold.`,
-  coach: 'Cover first, then each page. Any order works.'
+  coach: 'Cover first, then each page. Any order works.',
+  noCover: 'No cover? Use a drawing from a page, or leave it for later.'
 } as const;
 
 const SIDE_WORD: Record<string, string> = { top: 'top', right: 'right side', bottom: 'bottom', left: 'left side' };
@@ -176,7 +177,8 @@ export interface TilesInput {
   dismissed: ReadonlySet<string>;
 }
 
-const ready = (p: HandmadePhoto) => !!currentFlat(p) || !!p.recipe.asIs;
+/** A photo is ready once its flat for its recipe as it is now is stored (one "as it is" too: turned and sized). */
+const ready = (p: HandmadePhoto) => !!currentFlat(p);
 
 /** The tray: the cover first, then the book's photos in story order, then this device's unsent photos. */
 export const tilesOf = ({ book, locals, flattening, failed, dismissed }: TilesInput): TileView[] => {
@@ -225,9 +227,30 @@ export const tilesOf = ({ book, locals, flattening, failed, dismissed }: TilesIn
   return out;
 };
 
-/** Photos waiting for their stored flat that nobody is straightening yet (the bench asks for them one at a time). */
-export const needsFlatten = (book: HandmadeBook | undefined, flattening: ReadonlySet<string>, failed: ReadonlySet<string>): string[] =>
-  (book?.photos ?? []).filter((p) => !ready(p) && !flattening.has(p.id) && !failed.has(p.id)).map((p) => p.id);
+/**
+ * Photos waiting for their stored flat that nobody is straightening yet (the bench asks for them one at a time), the
+ * cover first: the comic's cover is adopted the moment its flat lands, whatever order the photos were sent in.
+ */
+export const needsFlatten = (book: HandmadeBook | undefined, flattening: ReadonlySet<string>, failed: ReadonlySet<string>): string[] => {
+  const waiting = (book?.photos ?? []).filter((p) => !ready(p) && !flattening.has(p.id) && !failed.has(p.id)).map((p) => p.id);
+  const cover = book?.coverPhotoId;
+  return cover && waiting.includes(cover) ? [cover, ...waiting.filter((id) => id !== cover)] : waiting;
+};
+
+/** The key of one flatten try: a photo with its recipe as it is now (a new recipe is a new try). */
+export const flattenTryKey = (p: Pick<HandmadePhoto, 'id' | 'recipeHash'>): string => `${p.id}:${p.recipeHash}`;
+
+/**
+ * Photos whose flatten was tried in this visit for their recipe as it is now, finished, and left no flat: the server
+ * could not straighten them (its answer may not say so), so the tile says "Couldn't straighten this one." and the
+ * bench does not ask again until the recipe changes ("Use as it is", Fix corners, Rotate) or the bench is opened anew.
+ */
+export const failedFlats = (book: HandmadeBook | undefined, tried: ReadonlySet<string>, flattening: ReadonlySet<string>): Set<string> =>
+  new Set((book?.photos ?? []).filter((p) => tried.has(flattenTryKey(p)) && !ready(p) && !flattening.has(p.id)).map((p) => p.id));
+
+/** The tray's "No cover?" line: a book with photos, none of them the cover, and none still on its way. */
+export const coverHint = (book: HandmadeBook | undefined, tiles: TileView[]): string | null =>
+  book && book.photos.length > 0 && !book.coverPhotoId && !tiles.some((t) => t.status === 'preparing' || t.status === 'uploading') ? MESSAGES.noCover : null;
 
 /**
  * The photo to make the cover now, or null. Never over the family's choice (a cover is set), never while photos picked

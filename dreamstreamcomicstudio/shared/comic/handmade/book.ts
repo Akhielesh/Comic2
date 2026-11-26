@@ -3,7 +3,6 @@
 
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
-import { fromHex } from './image.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
 import {
   CLEANUP_FLAGS,
@@ -21,7 +20,8 @@ import {
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const isHex = (v: unknown): v is string => typeof v === 'string' && !!fromHex(v);
+// A local check (not image.ts): doc.ts loads this module, and the pixel library must never ride along with it.
+const isHex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 
 /** The photo id of a stored original: its file name without the extension (a UUID), safe as an id. */
 export const photoIdOf = (path: string): string => {
@@ -160,15 +160,34 @@ export const handmadeAssets = (book: HandmadeBook | undefined): AssetRef[] => {
 /** The photo's flat for its recipe as it is now (a flat from an earlier recipe waits for the new one). */
 export const currentFlat = (p: HandmadePhoto | undefined): AssetRef | undefined => (p?.flat && p.flatHash === p.recipeHash ? p.flat : undefined);
 
-/** The image a photo shows as its page: the flat, or the original "as it is". */
-export const shownAssetOf = (p: HandmadePhoto): AssetRef | undefined => (p.recipe.asIs ? currentFlat(p) ?? p.ref : currentFlat(p));
+/**
+ * The image a photo shows as its page, and what the cover adopts: always its flat. A photo used "as it is" has one too
+ * (turned and sized, never toned or warped), so the private original never becomes a page or the comic's cover.
+ */
+export const shownAssetOf = (p: HandmadePhoto | undefined): AssetRef | undefined => currentFlat(p);
 
-/** The comic's cover is the child's own cover (a handmade flat or original), so it is never redrawn. */
+/** A stored image in a comic's private ref lane (u/<user>/p/<comic>/ref/<id>.webp), where every flat is kept. */
+const REF_LANE = /^u\/[^/]+\/p\/[^/]+\/ref\/[^/]+$/;
+
+/**
+ * The comic's cover is the child's own cover, so it is never redrawn: a flat (or original) of a photo in the book, or
+ * an adopted flat of one that is no longer there (the cover photo removed for privacy, or an earlier flat picked again
+ * in Versions). Keyed on the cover itself, not only on the photos that are in the book right now.
+ */
 export const isHandmadeCover = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): boolean => {
-  const path = doc.cover?.render?.asset?.path;
-  if (!path || !doc.handmade) return false;
-  return doc.handmade.photos.some((p) => p.flat?.path === path || p.ref.path === path || p.publicFlat?.path === path);
+  const render = doc.cover?.render;
+  const asset = render?.asset;
+  const path = asset?.path;
+  if (!render || !asset || !path || !doc.handmade) return false;
+  if (doc.handmade.photos.some((p) => p.flat?.path === path || p.ref.path === path || p.publicFlat?.path === path)) return true;
+  return render.origin === 'adopted' && asset.source === 'derived' && typeof asset.derivedFrom === 'string' && REF_LANE.test(path) && REF_LANE.test(asset.derivedFrom);
 };
+
+/**
+ * No model may draw this comic's cover: it is the child's (above), or a photo of the book is marked as the cover and its
+ * flat is on its way (the comic has no protected cover yet, but it will in a moment).
+ */
+export const handmadeCoverLocked = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): boolean => isHandmadeCover(doc) || !!doc.handmade?.coverPhotoId;
 
 /** The words a refused cover redraw says (a director tool, a chip or a stale button). */
 export const HANDMADE_COVER_REFUSAL = "This cover is the artist's own drawing, so it's never redrawn. You can re-clean it for free.";

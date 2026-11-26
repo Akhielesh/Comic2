@@ -10,6 +10,9 @@ import type { Quad } from '../../../shared/comic/handmade/types';
 import {
   MESSAGES,
   chooseCover,
+  coverHint,
+  failedFlats,
+  flattenTryKey,
   cornerLabel,
   cutSidesOf,
   movedOrder,
@@ -47,7 +50,9 @@ describe('tiles', () => {
   it('walk Preparing → Uploading → Straightening → Ready, with the cover first and pages numbered after it', () => {
     let doc = book(3);
     const [a, b, c] = doc.handmade!.photos;
-    doc = applyOps(doc, [{ op: 'handmade_role', photoId: c.id, role: 'cover' }, flatOps(doc, 2), flatOps(doc, 0)]);
+    // The cover is cleaned as art, so its flat is made for that recipe.
+    doc = applyOps(doc, [{ op: 'handmade_role', photoId: c.id, role: 'cover' }]);
+    doc = applyOps(doc, [flatOps(doc, 2), flatOps(doc, 0)]);
     const locals = [local({ stage: 'uploading', progress: 0.45, addedAt: 5 }), local({ stage: 'preparing', addedAt: 6 })];
     const tiles = tilesOf({ book: doc.handmade, locals, flattening: new Set([b.id]), failed: none, dismissed: none });
     expect(tiles.map((t) => [t.pageLabel, t.status, t.statusLabel])).toEqual([
@@ -141,6 +146,51 @@ describe('the bench', () => {
     const [, b, c] = doc.handmade!.photos.map((p) => p.id);
     expect(needsFlatten(doc.handmade, none, none)).toEqual([b, c]);
     expect(needsFlatten(doc.handmade, new Set([b]), new Set([c]))).toEqual([]);
+  });
+
+  it('straightens the cover first, whatever order the photos were sent in', () => {
+    let doc = book(4);
+    const ids = doc.handmade!.photos.map((p) => p.id);
+    doc = applyOps(doc, [{ op: 'handmade_role', photoId: ids[3], role: 'cover' }]);
+    expect(needsFlatten(doc.handmade, none, none)).toEqual([ids[3], ids[0], ids[1], ids[2]]);
+    expect(needsFlatten(doc.handmade, new Set([ids[3]]), none)).toEqual([ids[0], ids[1], ids[2]]);
+  });
+
+  it('a try that left no flat is a failed one until the recipe changes; a flat that landed is never failed', () => {
+    let doc = book(2);
+    const [a, b] = doc.handmade!.photos;
+    const tried = new Set([flattenTryKey(a), flattenTryKey(b)]);
+    doc = applyOps(doc, [flatOps(doc, 1)]);
+    expect([...failedFlats(doc.handmade, tried, none)]).toEqual([a.id]);
+    // Still running: not failed yet.
+    expect([...failedFlats(doc.handmade, tried, new Set([a.id]))]).toEqual([]);
+    // A new recipe is a new try.
+    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: a.id, patch: { asIs: true } }]);
+    expect([...failedFlats(doc.handmade, tried, none)]).toEqual([]);
+    expect(needsFlatten(doc.handmade, none, failedFlats(doc.handmade, tried, none))).toEqual([a.id]);
+  });
+
+  it('a photo used as it is waits for its own flat (the original is never the page)', () => {
+    let doc = book(1);
+    const id = doc.handmade!.photos[0].id;
+    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: id, patch: { asIs: true } }]);
+    const [tile] = tilesOf({ book: doc.handmade, locals: [], flattening: none, failed: none, dismissed: none });
+    expect(tile.status).toBe('straightening');
+    expect(needsFlatten(doc.handmade, none, none)).toEqual([id]);
+    doc = applyOps(doc, [flatOps(doc, 0)]);
+    expect(tilesOf({ book: doc.handmade, locals: [], flattening: none, failed: none, dismissed: none })[0].status).toBe('ready');
+  });
+
+  it('says "No cover?" once nothing is on its way and no photo is the cover', () => {
+    const doc = book(2, (d) => [flatOps(d, 0), flatOps(d, 1)]);
+    const idle = tilesOf({ book: doc.handmade, locals: [], flattening: none, failed: none, dismissed: none });
+    expect(coverHint(doc.handmade, idle)).toBe(MESSAGES.noCover);
+    expect(MESSAGES.noCover).toBe('No cover? Use a drawing from a page, or leave it for later.');
+    const busy = tilesOf({ book: doc.handmade, locals: [local({ stage: 'uploading', progress: 0.5 })], flattening: none, failed: none, dismissed: none });
+    expect(coverHint(doc.handmade, busy)).toBeNull();
+    const covered = applyOps(doc, [{ op: 'handmade_role', photoId: doc.handmade!.photos[0].id, role: 'cover' }]);
+    expect(coverHint(covered.handmade, idle)).toBeNull();
+    expect(coverHint(book(0).handmade, [])).toBeNull();
   });
 
   it('says what it is waiting for, and how much room is left', () => {

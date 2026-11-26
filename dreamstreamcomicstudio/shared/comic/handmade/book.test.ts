@@ -9,7 +9,7 @@ import { capFor, parseRefOwnerKey, refOwnerKey, refsOf, totalRefs, REF_LIMITS } 
 import { effectiveRating } from '../safety';
 import { inverseOps, isUndoable } from '../undo';
 import { TOP_LEVEL_SECTIONS } from '../history/sections';
-import { currentFlat, emptyBook, HANDMADE_COVER_REFUSAL, isHandmadeCover, normalizeHandmade, orderedPhotos, photoIdOf, shownAssetOf } from './book';
+import { currentFlat, emptyBook, HANDMADE_COVER_REFUSAL, handmadeCoverLocked, isHandmadeCover, normalizeHandmade, orderedPhotos, photoIdOf, shownAssetOf } from './book';
 import { defaultRecipe, recipeHashOf } from './recipe';
 import { handmadeStartOps, handmadeStartProblem } from './start';
 import type { Quad } from './types';
@@ -235,5 +235,84 @@ describe('the book in the doc', () => {
     expect(doc.cover.render.specHash).toBeUndefined();
     expect(isHandmadeCover(doc)).toBe(true);
     expect(HANDMADE_COVER_REFUSAL).toMatch(/never redrawn/);
+  });
+});
+
+describe('the cover, and a page used as it is', () => {
+  const flatOf = (n: number, from: string) => ({ path: `u/user-1/p/doc-1/ref/flat-${n}.webp`, source: 'derived' as const, at: n, derivedFrom: from });
+
+  it('a photo made the cover is cleaned as art; Undo gives it its own mode, and its earlier flat, back', () => {
+    let doc = withPhotos(2);
+    const [a, b] = doc.handmade!.photos;
+    doc = applyOps(doc, [{ op: 'handmade_flat', photoId: b.id, recipeHash: b.recipeHash, flat: flatOf(1, b.ref.path) }]);
+    expect(doc.handmade!.photos[1].recipe.mode).toBe('text');
+    const op: DocOp = { op: 'handmade_role', photoId: b.id, role: 'cover' };
+    const after = applyOps(doc, [op]);
+    const cover = after.handmade!.photos[1];
+    expect(cover.recipe.mode).toBe('art');
+    // The text flat is not the cover's: it is made again, as art.
+    expect(currentFlat(cover)).toBeUndefined();
+    const undone = applyOps(after, inverseOps(doc, [op]));
+    expect(undone.handmade).toEqual(doc.handmade);
+    expect(currentFlat(undone.handmade!.photos[1])?.path).toBe(flatOf(1, b.ref.path).path);
+    // The server's role patch (take_inbox, the adopt path) does the same.
+    const server = applyOps(doc, [{ op: 'handmade_photo', photoId: a.id, patch: { role: 'cover' } }]);
+    expect(server.handmade!.photos[0].recipe.mode).toBe('art');
+  });
+
+  it('corners placed on a photo used as it is straighten it again; "Just crop it" and Done say which cleanup they want', () => {
+    let doc = withPhotos(1);
+    const id = doc.handmade!.photos[0].id;
+    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: id, patch: { asIs: true } }]);
+    expect(doc.handmade!.photos[0].recipe.asIs).toBe(true);
+    const corners: DocOp = { op: 'handmade_recipe', photoId: id, patch: { quad: QUAD } };
+    const moved = applyOps(doc, [corners]);
+    expect(moved.handmade!.photos[0].recipe).toMatchObject({ quadSource: 'manual', quad: QUAD });
+    expect(moved.handmade!.photos[0].recipe.asIs).toBeUndefined();
+    // Undo puts "as it is" back exactly.
+    expect(applyOps(moved, inverseOps(doc, [corners])).handmade).toEqual(doc.handmade);
+    const cropped = applyOps(doc, [{ op: 'handmade_recipe', photoId: id, patch: { quad: QUAD, geometryOnly: true } }]);
+    expect(cropped.handmade!.photos[0].recipe).toMatchObject({ geometryOnly: true });
+    const done = applyOps(cropped, [{ op: 'handmade_recipe', photoId: id, patch: { quad: QUAD, geometryOnly: false } }]);
+    expect(done.handmade!.photos[0].recipe.geometryOnly).toBeUndefined();
+    expect(done.handmade!.photos[0].recipe.asIs).toBeUndefined();
+  });
+
+  it('a page used as it is shows its own flat, never the private original', () => {
+    let doc = withPhotos(1);
+    const id = doc.handmade!.photos[0].id;
+    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: id, patch: { asIs: true } }]);
+    const p = doc.handmade!.photos[0];
+    expect(shownAssetOf(p)).toBeUndefined();
+    doc = applyOps(doc, [{ op: 'handmade_flat', photoId: id, recipeHash: p.recipeHash, flat: flatOf(2, p.ref.path) }]);
+    expect(shownAssetOf(doc.handmade!.photos[0])?.path).toBe(flatOf(2, p.ref.path).path);
+  });
+
+  it('the child’s cover stays protected while it is on its way, after an earlier flat is picked again, and after its photo is removed', () => {
+    let doc = withPhotos(1);
+    const id = doc.handmade!.photos[0].id;
+    doc = applyOps(doc, [{ op: 'handmade_role', photoId: id, role: 'cover' }]);
+    // Marked as the cover, its flat not there yet: nothing may draw a cover meanwhile.
+    expect(isHandmadeCover(doc)).toBe(false);
+    expect(handmadeCoverLocked(doc)).toBe(true);
+    const p1 = doc.handmade!.photos[0];
+    const first = flatOf(3, p1.ref.path);
+    doc = applyOps(doc, [{ op: 'handmade_flat', photoId: id, recipeHash: p1.recipeHash, flat: first }, { op: 'render_use', target: { kind: 'cover' }, path: first.path, at: 3 }]);
+    expect(isHandmadeCover(doc)).toBe(true);
+    // Fix corners makes a second flat; the first is picked again in Versions.
+    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: id, patch: { quad: QUAD } }]);
+    const second = flatOf(4, p1.ref.path);
+    doc = applyOps(doc, [{ op: 'handmade_flat', photoId: id, recipeHash: doc.handmade!.photos[0].recipeHash, flat: second }, { op: 'render_use', target: { kind: 'cover' }, path: second.path, at: 4 }]);
+    doc = applyOps(doc, [{ op: 'render_use', target: { kind: 'cover' }, path: first.path, at: 5 }]);
+    expect(doc.cover.render.asset?.path).toBe(first.path);
+    expect(isHandmadeCover(doc)).toBe(true);
+    // The cover photo removed (the family's privacy step): the comic's cover is still the child's own.
+    doc = applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: p1.ref.path }]);
+    expect(doc.handmade!.photos).toEqual([]);
+    expect(doc.handmade!.coverPhotoId).toBeUndefined();
+    expect(isHandmadeCover(doc)).toBe(true);
+    expect(handmadeCoverLocked(doc)).toBe(true);
+    // A comic that is not a handmade book has nothing to protect.
+    expect(handmadeCoverLocked({ ...doc, handmade: undefined })).toBe(false);
   });
 });

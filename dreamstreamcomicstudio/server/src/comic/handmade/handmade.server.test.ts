@@ -168,6 +168,51 @@ describe('the child’s cover becomes the comic’s cover, as it is', () => {
   }, SLOW);
 });
 
+describe('the cover stays the child’s, cleaned as art', () => {
+  it('a page made the cover is cleaned again as art before it becomes the comic’s cover', async () => {
+    let doc = bookDoc(false);
+    const id = doc.handmade!.photos[0].id;
+    doc = applyOps(doc, [{ op: 'handmade_photo', photoId: id, patch: { recipe: defaultRecipe('text', nb.truth.quad) } }]);
+    const session = newSession(doc, undefined, USER);
+    const ctx = testContext(session, { assets: memoryAssets() as unknown as FakeAssetStore });
+    await startAction(ctx, { type: 'handmade_flatten', photoId: id }, { confirmed: true });
+    const textFlat = session.doc.handmade!.photos[0].flat!.path;
+    const chosen = await startAction(ctx, { type: 'handmade_cover', photoId: id }, { confirmed: true });
+    expect(chosen.outcome.message).toMatch(/as soon as it is straight/);
+    expect(session.doc.handmade!.photos[0].recipe.mode).toBe('art');
+    expect(session.doc.cover.render.asset).toBeUndefined();
+    await startAction(ctx, { type: 'handmade_flatten', photoId: id }, { confirmed: true });
+    const cover = session.doc.cover.render.asset!;
+    expect(cover.path).toBe(session.doc.handmade!.photos[0].flat!.path);
+    expect(cover.path).not.toBe(textFlat);
+  }, SLOW);
+
+  it('a cover used as it is becomes the comic’s cover as its own derived image, never the private original', async () => {
+    let doc = bookDoc();
+    doc = applyOps(doc, [{ op: 'handmade_recipe', photoId: doc.handmade!.photos[0].id, patch: { asIs: true } }]);
+    const session = newSession(doc, undefined, USER);
+    const ctx = testContext(session, { assets: memoryAssets() as unknown as FakeAssetStore });
+    await startAction(ctx, { type: 'handmade_flatten', photoId: doc.handmade!.photos[0].id }, { confirmed: true });
+    const cover = session.doc.cover.render.asset!;
+    expect(cover.path).not.toBe(ORIGINAL);
+    expect(cover).toMatchObject({ source: 'derived', derivedFrom: ORIGINAL });
+    expect(cover.path).toBe(session.doc.handmade!.photos[0].flat!.path);
+  }, SLOW);
+
+  it('no cover is drawn while the child’s cover is on its way, nor after its photo is removed', async () => {
+    const session = newSession(bookDoc(), undefined, USER);
+    const ctx = testContext(session, { assets: memoryAssets() as unknown as FakeAssetStore });
+    const early = await startAction(ctx, { type: 'render_cover' }, { confirmed: true });
+    expect(early.outcome.message).toContain(HANDMADE_COVER_REFUSAL);
+    await startAction(ctx, { type: 'handmade_flatten', photoId: session.doc.handmade!.photos[0].id }, { confirmed: true });
+    session.commit([{ op: 'ref_remove', owner: { kind: 'handmade' }, path: ORIGINAL }], { origin: 'user' });
+    expect(session.doc.handmade!.photos).toEqual([]);
+    expect(isHandmadeCover(session.doc)).toBe(true);
+    const late = await startAction(ctx, { type: 'render_cover' }, { confirmed: true });
+    expect(late.outcome.message).toContain(HANDMADE_COVER_REFUSAL);
+  }, SLOW);
+});
+
 describe('composer photos into the book', () => {
   it('moves them without a new upload, finds each page and the cover, on a comic with no pages only', async () => {
     let doc = createEmptyDoc(DOC);
@@ -188,10 +233,12 @@ describe('composer photos into the book', () => {
     expect(book.photos.every((p) => p.cleanup.confidence > 0.6)).toBe(true);
     expect(book.coverPhotoId).toBeDefined();
     expect(session.doc.format.pageAspect).toBe('3:4');
+    // A comic with pages refuses in words the stream carries (the composer keeps its photos).
     const withPages = newSession({ ...plannedDoc('doc-2'), refInbox: [original(ORIGINAL)] }, undefined, USER);
-    const refused = await startAction(testContext(withPages, { assets: memoryAssets() as unknown as FakeAssetStore }), { type: 'handmade_take_inbox', paths: [ORIGINAL] }, { confirmed: true });
-    expect(refused.outcome).toMatchObject({ status: 'blocked' });
-    expect(refused.outcome.message).toMatch(/already has pages/);
+    const refused = startAction(testContext(withPages, { assets: memoryAssets() as unknown as FakeAssetStore }), { type: 'handmade_take_inbox', paths: [ORIGINAL] }, { confirmed: true });
+    await expect(refused).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(refused).rejects.toThrow(/already has pages/);
+    expect(withPages.doc.refInbox.map((r) => r.path)).toEqual([ORIGINAL]);
   }, SLOW);
 });
 

@@ -868,6 +868,8 @@ export interface HandmadeUploadParams {
   confidence: number;
   flags: CleanupFlag[];
   rank?: number;
+  /** A retake: the photo it takes the place of (its story place and role), swapped by the server in one commit. */
+  replaces?: string;
 }
 
 export interface RefUploadResponse {
@@ -912,6 +914,7 @@ const refUploadPath = (id: string, params: RefUploadParams): string => {
     q.set('conf', String(Math.round(Math.min(1, Math.max(0, params.handmade.confidence)) * 1000) / 1000));
     if (params.handmade.flags.length) q.set('flags', params.handmade.flags.join(','));
     if (typeof params.handmade.rank === 'number' && Number.isInteger(params.handmade.rank) && params.handmade.rank >= 0) q.set('rank', String(params.handmade.rank));
+    if (params.handmade.replaces && /^[A-Za-z0-9_-]{1,64}$/.test(params.handmade.replaces)) q.set('replaces', params.handmade.replaces);
   }
   return `${projectPath(id)}/refs?${q.toString()}`;
 };

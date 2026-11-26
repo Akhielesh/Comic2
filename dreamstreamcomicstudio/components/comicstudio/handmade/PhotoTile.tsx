@@ -2,10 +2,12 @@
 // while it is prepared), a status ring that is always a word plus an icon (Preparing → Uploading → Straightening →
 // Ready), the Cover tag, the one problem in words with its choices, and the tile menu (also a long press, or the
 // context menu): Rotate, Fix corners, Retake, Make this the cover, Remove. Press and hold Compare to see the photo as
-// taken. Alt+Arrow moves the page in the book; Delete asks to remove it.
+// taken. Alt+Arrow moves the page in the book; Delete asks to remove it. Every Remove of a photo in the book asks
+// first (menu, Delete, or a problem's own Remove): it cannot be undone.
 //
 // The page lifts out of the photo: the cleaned page starts where its corners sit in the photo (a CSS matrix3d of the
-// same homography) and settles upright on --ds-motion-enter; under reduced motion it simply cross-fades in.
+// same homography) and settles upright on --ds-motion-enter; under reduced motion it cross-fades in (opacity 0 → 1 on
+// the same token, after the same two frames).
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, CornerDownRight, Crop, Eye, ImageOff, Loader2, MoreHorizontal, RotateCw, Camera, Star, Trash2 } from 'lucide-react';
@@ -73,15 +75,15 @@ function LiftedPage({ src, quad, alt }: { src: string; quad?: [Pt, Pt, Pt, Pt]; 
     setFrom(cssMatrix3d(w, h, quad.map(([x, y]) => [x * w, y * h] as Pt)));
   }, [quad, reduced]);
   useEffect(() => {
-    if (reduced || !from) return undefined;
-    // Two frames: the page is painted where it lies in the photo before it lifts.
+    if (!reduced && !from) return undefined;
+    // Two frames: the page is painted where it lies in the photo (or, under reduced motion, unseen) before it moves.
     let raf = requestAnimationFrame(() => {
       raf = requestAnimationFrame(() => setSettled(true));
     });
     return () => cancelAnimationFrame(raf);
   }, [from, reduced]);
   const style: React.CSSProperties = reduced
-    ? { transition: 'opacity var(--ds-motion-enter) var(--ds-ease-enter)', opacity: 1 }
+    ? { transition: 'opacity var(--ds-motion-enter) var(--ds-ease-enter)', opacity: settled ? 1 : 0 }
     : {
         transformOrigin: '0 0',
         transform: !settled && from ? from : 'none',
@@ -100,8 +102,10 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTile
   const flat = currentFlat(photo);
   const flatUrl = flat ? urlFor(flat.path, 360) : undefined;
   const originalUrl = local?.originalUrl ?? (photo ? urlFor(photo.ref.path, 360) : undefined);
-  const previewUrl = local?.previewUrl;
-  const shown = comparing ? originalUrl : flatUrl ?? previewUrl ?? (photo?.recipe.asIs ? originalUrl : undefined);
+  // A photo used "as it is" never shows the cleaned preview: the photo itself until its own flat lands.
+  const asIs = !!photo?.recipe.asIs;
+  const previewUrl = asIs ? undefined : local?.previewUrl;
+  const shown = comparing ? originalUrl : flatUrl ?? previewUrl ?? (asIs ? originalUrl : undefined);
   const name = tile.pageLabel;
   const canMenu = !!photo;
 
@@ -255,7 +259,7 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove }: PhotoTile
           </p>
           <div className="flex flex-wrap gap-1.5">
             {tile.problem.actions.map((a, i) => (
-              <Button key={a.action} size="sm" variant={i === 0 ? 'outline' : 'ghost'} onClick={() => onProblem(tile, a.action)}>
+              <Button key={a.action} size="sm" variant={i === 0 ? 'outline' : 'ghost'} onClick={() => (a.action === 'remove' && photo ? setConfirmRemove(true) : onProblem(tile, a.action))}>
                 {a.label}
               </Button>
             ))}
