@@ -277,6 +277,16 @@ describe('the hint inside the canvas, remembered per account', () => {
     expect(screen.getByTestId('editor-coach')).toBeInTheDocument();
   });
 
+  it('steps out from under the lettering sheet while it is up, and comes back after', () => {
+    openAt(TABLET);
+    expect(screen.getByTestId('editor-coach')).toBeInTheDocument();
+    select('pg_1_l4');
+    expect(panel()).toHaveAttribute('data-presentation', 'sheet');
+    expect(screen.queryByTestId('editor-coach')).toBeNull();
+    fireEvent.keyDown(hitOf('pg_1_l4'), { key: 'Escape' });
+    expect(screen.getByTestId('editor-coach')).toBeInTheDocument();
+  });
+
   it('blocked storage: the hint still shows and “Got it” still hides it (nothing throws)', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked');

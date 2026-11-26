@@ -1691,9 +1691,10 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       : addKind
         ? `${touchWords ? 'Tap' : 'Click'} on the page to place the ${LINE_KIND_LABEL[addKind].toLowerCase()}${touchWords ? '' : ' · Esc cancels'}`
         : null;
-  // Inside the canvas: what the current mode wants (phones say it in their row), else the one-time hint.
-  const canvasModeHint = phone ? null : hint;
-  const canvasCoach = coach && !coachInSide && !canvasModeHint;
+  // Inside the canvas: what the current mode wants (phones say it in their row), else the one-time hint. Never under a
+  // lettering sheet (it covers the canvas's foot; the hint would only show through it).
+  const canvasModeHint = phone || compactInspectorOpen ? null : hint;
+  const canvasCoach = coach && !coachInSide && !canvasModeHint && !compactInspectorOpen;
   const HINT_PILL = cx('pointer-events-auto flex min-w-0 max-w-full items-center gap-1 border border-[var(--ds-overlay-edge)] bg-[var(--ds-raised)] py-0.5 pl-3 shadow-[shadow:var(--ds-shadow-soft)]', RADIUS_PILL);
   const canvasHint =
     canvasModeHint || canvasCoach ? (
