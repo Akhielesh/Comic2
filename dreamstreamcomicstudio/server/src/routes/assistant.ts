@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import type { AssistantAccountSummary, UniversalAssistantResponse } from '../../../apiTypes.js';
 import { queryUniversalAssistant } from '../ai/assistant.js';
 import { NoFreeModelAvailableError, pickTextModel } from '../ai/autoRouter.js';
@@ -18,6 +18,7 @@ import {
   settleReservedOperation
 } from '../services/usageEnforcer.js';
 import { assertModelAllowedForTier } from '../services/modelAccessPolicy.js';
+import { getAllowanceStatus, isUsageExemptAdmin, type AllowanceStatus } from '../services/platformAllowance.js';
 
 export const assistantRouter = Router();
 
@@ -45,27 +46,47 @@ const maskEmail = (email?: string) => {
   return `${visible}***@${domain}`;
 };
 
+/** The allowance figures the usage meter shows (routes/usage.ts toAllowanceResponse): percent only, never money. */
+const allowanceForAssistant = (status: AllowanceStatus): NonNullable<AssistantAccountSummary['allowance']> => ({
+  pctLeft: status.pctLeft,
+  exhausted: status.exhausted,
+  resetsAt: status.period === 'monthly' ? status.resetsAt : null
+});
+
 /**
  * The account summary the assistant sees, built server-side. Admin comes only from the billing
  * plan the server holds (tier 'admin'), never from an email address: anyone can sign up with
  * the old hard-coded test address. Exported for tests.
+ *
+ * Money (P1-LIMITS): the CT wallet figures (dollars at a fixed rate) go in only when the usage
+ * allowance positively does not govern this account (a usage-exempt admin, an exempt budget row,
+ * metering off), the rule /api/usage/allowance and the legacy reports use. Everyone else is
+ * governed, an unreadable status included, and the assistant hears only the percent left. An
+ * account with its own keys stays governed: its platform-funded calls still use the allowance.
  */
 export const resolveSafeAccountSummary = async (
-  user: { id: string; email?: string }
+  user: { id: string; email?: string },
+  req?: Request
 ): Promise<AssistantAccountSummary> => {
   const account: AssistantAccountSummary = {
     isAuthenticated: true,
     maskedEmail: maskEmail(user.email)
   };
 
+  // Never throws: a failed lookup reads as governed with no percent (getAllowanceStatus fails soft).
+  const allowanceP: Promise<AllowanceStatus | null> = isUsageExemptAdmin(req ?? { user })
+    .then((isAdmin) => getAllowanceStatus(user.id, { isAdmin }))
+    .catch(() => null);
+
   try {
-    const [profileResult, usageResult] = await Promise.all([
+    const [profileResult, usageResult, allowance] = await Promise.all([
       supabase
         .from('profiles')
         .select('username')
         .eq('id', user.id)
         .maybeSingle(),
-      getBillingSummary(user.id)
+      getBillingSummary(user.id),
+      allowanceP
     ]);
 
     const username = profileResult.data?.username;
@@ -73,15 +94,22 @@ export const resolveSafeAccountSummary = async (
       account.username = username.trim();
     }
 
+    const governed = allowance?.governed !== false;
+    account.governed = governed;
+    if (governed && allowance?.enabled) account.allowance = allowanceForAssistant(allowance);
+
     if (usageResult) {
       const tier = usageResult.plan.id;
       account.planTier = tier;
       account.isAdmin = tier === 'admin';
-      account.usage = {
-        dailyRemainingCt: usageResult.usage.dailyRemainingCt,
-        availableCt: usageResult.wallet.availableCt,
-        isPremium: tier === 'pro' || tier === 'studio' || tier === 'admin'
-      };
+      const isPremium = tier === 'pro' || tier === 'studio' || tier === 'admin';
+      account.usage = governed
+        ? { isPremium }
+        : {
+            dailyRemainingCt: usageResult.usage.dailyRemainingCt,
+            availableCt: usageResult.wallet.availableCt,
+            isPremium
+          };
       // The provider only receives the allowlisted usage and tier above. The billing
       // summary also contains payment preferences and external subscription identifiers.
     } else {
@@ -92,6 +120,9 @@ export const resolveSafeAccountSummary = async (
     // No billing answer: the safe default, never a guess from the email.
     account.planTier = 'free';
     account.isAdmin = false;
+    const allowance = await allowanceP;
+    account.governed = allowance?.governed !== false;
+    if (account.governed && allowance?.enabled) account.allowance = allowanceForAssistant(allowance);
   }
 
   return account;
@@ -118,10 +149,12 @@ assistantRouter.post('/chat', async (req, res, next) => {
 
     const isAuthenticated = !!req.user;
     const history = sanitizeAssistantHistory(req.body?.history);
-    const context = sanitizeAssistantContext(req.body?.context, { isAuthenticated });
-    context.account = isAuthenticated
-      ? await resolveSafeAccountSummary({ id: req.user!.id, email: req.user!.email })
+    // The account first: browser context keeps a money field only for an account no usage limit applies to.
+    const account: AssistantAccountSummary = isAuthenticated
+      ? await resolveSafeAccountSummary({ id: req.user!.id, email: req.user!.email }, req)
       : { isAuthenticated: false };
+    const context = sanitizeAssistantContext(req.body?.context, { isAuthenticated, showMoney: account.governed === false });
+    context.account = account;
 
     // S10: on the PLATFORM key the assistant only ever runs free models — a free-only pick (never
     // the cheapest paid model or the catalog-down TEXT_FALLBACK) and no paid retry — so the
