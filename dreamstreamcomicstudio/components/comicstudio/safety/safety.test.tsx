@@ -8,7 +8,7 @@ import { createEmptyDoc } from '../../../shared/comic/doc';
 import { RatingBadge } from './RatingBadge';
 import { RatingPicker, ratingPickerState } from './RatingPicker';
 import { SafetyVeil } from './SafetyVeil';
-import { ReportDialog } from './ReportDialog';
+import { REASON_CHIP, REASON_CHIP_OFF, REASON_CHIP_ON, REPORT_REASON_OPTIONS, ReportDialog } from './ReportDialog';
 import { SafetyCasesSection, type ComicCase } from './SafetyCasesSection';
 import { feature } from './index';
 
@@ -186,6 +186,34 @@ describe('ReportDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send report' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Couldn't send the report"));
     expect(submit).toHaveBeenCalledWith('AbCdEfGhIjKlMnOpQ', { reason: 'other' });
+  });
+
+  it('the chosen reason is the ink chip with a check, the others stay outlined; the page box is the ds Checkbox', () => {
+    render(<ReportDialog slug="AbCdEfGhIjKlMnOpQ" open onClose={vi.fn()} page={3} submit={vi.fn(async () => undefined)} />);
+    const chip = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).closest('label')!;
+    for (const o of REPORT_REASON_OPTIONS) {
+      expect(chip(o.label)).toHaveAttribute('data-state', 'off');
+      expect(chip(o.label).querySelector('[data-mark="on"]')).toBeNull();
+    }
+    fireEvent.click(screen.getByLabelText('Hate or harassment'));
+    const chosen = chip('Hate or harassment');
+    expect(chosen).toHaveAttribute('data-state', 'on');
+    for (const c of REASON_CHIP_ON.split(' ')) expect(chosen.classList.contains(c)).toBe(true);
+    expect(chosen.querySelector('svg[data-mark="on"]')).not.toBeNull();
+    // The faint accent well was the only difference before; it is gone.
+    expect(chosen.className).not.toContain('--ds-accent-soft');
+    for (const o of REPORT_REASON_OPTIONS.filter((r) => r.value !== 'hateful')) {
+      expect(chip(o.label)).toHaveAttribute('data-state', 'off');
+      expect(chip(o.label).querySelector('[data-mark="on"]')).toBeNull();
+      for (const c of REASON_CHIP_OFF.split(' ')) expect(chip(o.label).classList.contains(c)).toBe(true);
+    }
+    // Every chip is a 44 px target at any pointer and may wrap a long reason.
+    expect(REASON_CHIP).toContain('min-h-[var(--ds-density-touch)]');
+    expect(REASON_CHIP).toContain('whitespace-normal');
+    const box = screen.getByRole('checkbox', { name: 'About page 3' });
+    expect(box).toBeChecked();
+    expect(box.closest('[data-slot="checkbox-row"]')).not.toBeNull();
+    expect(box.className).not.toContain('accent-[var(--ds-accent)]');
   });
 });
 

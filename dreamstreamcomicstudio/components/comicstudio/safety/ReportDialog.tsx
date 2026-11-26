@@ -4,12 +4,32 @@
 // (the reader chrome decides; P2-READER-PUBLIC mounts it).
 
 import React, { useEffect, useId, useState } from 'react';
+import { Check } from 'lucide-react';
 import { Turnstile, resetTurnstile } from '../../Turnstile';
 import { turnstileEnabled } from '../../../services/clientConfig';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import { StudioApiError, reportPublicComic, type ReportReason } from '../studioApi';
 
+import { cn } from '../../../lib/utils';
 import { FIELD, FOCUS_RING } from '../../chat/studioDesign';
+import { Checkbox } from '../../ds/Checkbox';
+import { FILTER_CHIP, FILTER_CHIP_ON } from '../../ds/FilterChips';
+
+/**
+ * A reason chip: the kit's filter chip, 44 px tall at every pointer (the reader is mostly touch) and free to wrap a long
+ * reason; the native radio inside is hidden, so the focus ring sits on the chip.
+ */
+export const REASON_CHIP = cn(
+  FILTER_CHIP,
+  'h-auto min-h-[var(--ds-density-touch)] gap-1.5 whitespace-normal py-1.5 text-start select-none',
+  'transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none',
+  'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ds-focus)]'
+);
+/** Not chosen: ink words on the page, a control border, the hover tint. */
+export const REASON_CHIP_OFF = 'border-[var(--ds-control-border)] bg-[var(--ds-canvas)] text-[var(--ds-ink)] hover:border-[var(--ds-control-border-hover)] hover:bg-[var(--ds-hover)]';
+/** Chosen: the ink chip (FILTER_CHIP_ON) with a check, so the choice shows in shape as well as fill. */
+export const REASON_CHIP_ON = FILTER_CHIP_ON;
+
 export const REPORT_REASON_OPTIONS: { value: ReportReason; label: string }[] = [
   { value: 'sexual', label: 'Sexual content or nudity' },
   { value: 'violent', label: 'Graphic violence or gore' },
@@ -126,16 +146,10 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
                 {REPORT_REASON_OPTIONS.map((o) => {
                   const checked = reason === o.value;
                   return (
-                    <label
-                      key={o.value}
-                      className={[
-                        'inline-flex min-h-[44px] max-w-full cursor-pointer items-center rounded-full border px-3 text-[13px] transition-colors motion-reduce:transition-none',
-                        'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ds-focus)]',
-                        checked ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]'
-                      ].join(' ')}
-                    >
+                    <label key={o.value} data-state={checked ? 'on' : 'off'} className={cn(REASON_CHIP, checked ? REASON_CHIP_ON : REASON_CHIP_OFF)}>
                       <input type="radio" name="report-reason" value={o.value} checked={checked} onChange={() => setReason(o.value)} className="sr-only" />
-                      <span className="break-words">{o.label}</span>
+                      {checked ? <Check aria-hidden data-mark="on" strokeWidth={2.5} className="size-3.5 shrink-0" /> : null}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{o.label}</span>
                     </label>
                   );
                 })}
@@ -143,10 +157,9 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
             </fieldset>
 
             {page ? (
-              <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2 text-[13px]">
-                <input type="checkbox" checked={aboutPage} onChange={(e) => setAboutPage(e.target.checked)} className="h-4 w-4 accent-[var(--ds-accent)]" />
-                About page {page}
-              </label>
+              <div className="mt-3 flex min-h-[var(--ds-density-touch)] items-center">
+                <Checkbox label={`About page ${page}`} checked={aboutPage} onCheckedChange={setAboutPage} />
+              </div>
             ) : null}
 
             <label htmlFor={noteId} className="mt-3 block text-[13px] font-medium">
