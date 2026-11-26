@@ -230,13 +230,17 @@ moderationRouter.post('/projects/:projectId/approve-republish', requireModerator
     }
 
     if (approve) {
+      // The hold ends, so the row can be public again, and anyone may read a public row: it keeps no moderation
+      // bookkeeping that names the moderator or carries either side's words. The record stays in
+      // project_moderation_actions (below: reason, acted_by) and in the owner's notification.
       await admin
         .from('projects')
         .update({
           republish_request_status: 'approved',
           republish_reviewed_at: nowIso(),
-          republish_reviewed_by: actorId,
-          republish_review_reason: reason || null,
+          republish_reviewed_by: null,
+          republish_review_reason: null,
+          republish_request_reason: null,
           is_forced_private: false,
           forced_private_reason: null,
           forced_private_by: null,

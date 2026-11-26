@@ -4,17 +4,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const OWNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const sb = vi.hoisted(() => ({ row: null as Record<string, unknown> | null }));
+const sb = vi.hoisted(() => ({
+  row: null as Record<string, unknown> | null,
+  /** The columns each projects read asked for. */
+  selects: [] as string[],
+  /** Columns this database lacks: a read naming one answers 42703, as PostgREST does. */
+  missing: [] as string[]
+}));
 
 vi.mock('./supabase', () => {
   const chain = (table: string) => {
     const q: Record<string, unknown> = {};
     const self = () => q;
+    let columns = '';
     Object.assign(q, {
-      select: self,
+      select: (cols: string) => {
+        columns = cols;
+        if (table === 'projects') sb.selects.push(cols);
+        return q;
+      },
       eq: self,
       in: self,
-      single: async () => (table === 'projects' ? { data: sb.row, error: sb.row ? null : { message: 'none' } } : { data: null, error: null }),
+      single: async () => {
+        if (table !== 'projects') return { data: null, error: null };
+        const lacking = sb.missing.find((c) => columns.split(',').includes(c));
+        if (lacking) return { data: null, error: { code: '42703', message: `column projects.${lacking} does not exist` } };
+        return { data: sb.row, error: sb.row ? null : { message: 'none' } };
+      },
       then: (resolve: (v: { data: unknown; error: unknown }) => unknown) => Promise.resolve(resolve({ data: [], error: null }))
     });
     return q;
@@ -32,13 +48,16 @@ vi.mock('./supabase', () => {
 });
 
 let getPublicProject: typeof import('./db').getPublicProject;
+let PUBLIC_PROJECT_SELECT: string;
 
 const signedPaths: string[] = [];
 beforeEach(async () => {
   // db.ts caches signed URLs in a module-level map: a fresh module per test, so every test reaches the proxy itself.
   vi.resetModules();
-  ({ getPublicProject } = await import('./db'));
+  ({ getPublicProject, PUBLIC_PROJECT_SELECT } = await import('./db'));
   signedPaths.length = 0;
+  sb.selects.length = 0;
+  sb.missing = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const path = new URL(url, 'http://local').searchParams.get('path') || '';
     signedPaths.push(path);
@@ -103,5 +122,41 @@ describe('getPublicProject (a public read)', () => {
     const project = await getPublicProject('c-1');
     expect(project!.state.pageStudio).toBeUndefined();
     expect(project!.state.panels).toHaveLength(2);
+  });
+});
+
+describe('getPublicProject asks only for what a reader shows', () => {
+  const MODERATION = ['is_forced_private', 'forced_private_reason', 'forced_private_by', 'forced_private_at', 'republish_request_status',
+    'republish_request_reason', 'republish_requested_at', 'republish_requested_by', 'republish_reviewed_at', 'republish_reviewed_by',
+    'republish_review_reason'];
+
+  it('an explicit column list: never every column, never moderation bookkeeping', async () => {
+    await getPublicProject('c-1');
+    expect(sb.selects).toEqual([PUBLIC_PROJECT_SELECT]);
+    const columns = PUBLIC_PROJECT_SELECT.split(',');
+    expect(columns).not.toContain('*');
+    for (const column of MODERATION) expect(columns).not.toContain(column);
+    expect(columns).toEqual(expect.arrayContaining(['id', 'user_id', 'name', 'is_public', 'created_at', 'updated_at', 'state']));
+  });
+
+  it('reads the row it asked for: the reader still gets its name, author and rating', async () => {
+    sb.row = { ...sb.row!, content_rating: 'PG', likes_count: 3, views_count: 9 };
+    const project = await getPublicProject('c-1');
+    expect(project).toMatchObject({ id: 'c-1', name: 'Old comic', isPublic: true, contentRating: 'PG', likesCount: 3, viewsCount: 9 });
+  });
+
+  it('a database without the rating and counter columns still opens the comic, with the shorter list', async () => {
+    sb.missing = ['content_rating'];
+    const project = await getPublicProject('c-1');
+    expect(project?.name).toBe('Old comic');
+    expect(sb.selects).toHaveLength(2);
+    expect(sb.selects[1].split(',')).not.toContain('content_rating');
+    expect(sb.selects[1].split(',')).toEqual(expect.arrayContaining(['id', 'name', 'state']));
+  });
+
+  it('any other failure is "not found", with no second read', async () => {
+    sb.row = null;
+    expect(await getPublicProject('c-1')).toBeNull();
+    expect(sb.selects).toHaveLength(1);
   });
 });

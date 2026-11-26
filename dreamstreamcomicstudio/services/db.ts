@@ -733,14 +733,24 @@ const hydratePublicProjectForRead = async (project: Project): Promise<Project> =
   };
 };
 
+/**
+ * What a public read by id asks for: what the reader shows and nothing else. Never `*`: the row also carries
+ * moderation bookkeeping (is_forced_private, forced_private_*, republish_*), which never reaches a reader.
+ */
+export const PUBLIC_PROJECT_SELECT = 'id,user_id,name,cover_image_url,is_public,content_rating,likes_count,views_count,created_at,updated_at,state';
+/** The same on a database without the rating and counter columns (error 42703). */
+const PUBLIC_PROJECT_SELECT_LEGACY = 'id,user_id,name,cover_image_url,is_public,created_at,updated_at,state';
+
 export const getPublicProject = async (projectId: string): Promise<Project | null> => {
-  const { data, error } = await supabase
+  const readPublic = (columns: string) => supabase
     .from('projects')
-    .select('*')
+    .select(columns)
     .eq('id', projectId)
     .eq('is_public', true) // Security check
     .single();
 
+  let { data, error } = await readPublic(PUBLIC_PROJECT_SELECT);
+  if (error && isUndefinedColumnError(error)) ({ data, error } = await readPublic(PUBLIC_PROJECT_SELECT_LEGACY));
   if (error || !data) return null;
 
   if (!isProjectRow(data)) return null;
