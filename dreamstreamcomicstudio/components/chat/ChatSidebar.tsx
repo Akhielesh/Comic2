@@ -9,7 +9,7 @@ import type { ChatSession, ChatProject } from '../../services/chatStorage';
 import { iconByName, colorByKey } from '../../services/chatProjectStyle';
 import { useTheme, type ThemePreference } from '../../services/theme';
 import { IconButton } from '../ds/IconButton';
-import { isCommitEnter } from '../ds/enterKey';
+import { isImeComposing } from '../ds/enterKey';
 import {
   SIDEBAR_BG, HAIRLINE, MENU, MENU_ITEM, MUTED, INK, LABEL, TRANSITION,
   PRIMARY_BTN, CONTROL_BTN, NAV_ROW, NAV_ROW_ACTIVE, RAIL_ROW, RAIL_ROW_ACTIVE,
@@ -128,9 +128,11 @@ const SessionRow: React.FC<{
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             // Enter while an IME is composing (Japanese, Chinese, Korean…) picks a candidate: never commit then
-            // (keys P3-K0; Safari reports keyCode 229 with isComposing false) — the shared rule, components/ds/enterKey.ts.
-            if (isCommitEnter(e)) commitRename();
-            else if (e.key === 'Escape') {
+            // (keys P3-K0; Safari reports keyCode 229 with isComposing false), and its Escape cancels the composition,
+            // not the rename — the shared rule, components/ds/enterKey.ts.
+            if (isImeComposing(e)) return;
+            if (e.key === 'Enter') commitRename();
+            if (e.key === 'Escape') {
               // Handled here: the phone drawer around the sidebar stays open (it closes on an unhandled Escape).
               e.preventDefault();
               setEditing(false);

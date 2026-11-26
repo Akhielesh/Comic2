@@ -153,7 +153,7 @@ describe('ChatConversation reading position', () => {
 });
 
 describe('ChatConversation title rename', () => {
-  it('an IME commit picks a candidate and never renames; a plain Enter does', () => {
+  it('an IME commit picks a candidate and never renames, its Escape never cancels; a plain Enter renames', () => {
     const onRename = vi.fn();
     render(view(longChat('A', 'Trip'), onRename));
     fireEvent.click(screen.getByTitle('Rename this chat'));
@@ -161,6 +161,8 @@ describe('ChatConversation title rename', () => {
     fireEvent.change(input, { target: { value: 'とうきょう' } });
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    // The composition's Escape cancels the composition, not the rename.
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
     expect(onRename).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Chat title' })).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Enter' });

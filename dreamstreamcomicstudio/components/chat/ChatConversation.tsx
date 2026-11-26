@@ -17,7 +17,7 @@ import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
 import { CHAT_COLUMN } from './chatColumn';
 import { IconButton } from '../ds/IconButton';
-import { isCommitEnter } from '../ds/enterKey';
+import { isImeComposing } from '../ds/enterKey';
 import {
   CANVAS_BG, GLASS, HAIRLINE, MENU, MUTED, INK, TRANSITION, SHADOW_SOFT,
   CONTROL_BTN, PILL, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, TONE_TEXT
@@ -310,9 +310,11 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
                 value={titleDraft}
                 onChange={(e) => setTitleDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  // An IME commit (Japanese, Chinese, Korean…) picks a candidate; it never renames.
-                  if (isCommitEnter(e)) commitTitle();
-                  else if (e.key === 'Escape') setEditingTitle(false);
+                  // An open IME composition (Japanese, Chinese, Korean…) owns Enter (it picks a candidate, never
+                  // renames) and Escape (it cancels the composition, not the rename).
+                  if (isImeComposing(e)) return;
+                  if (e.key === 'Enter') commitTitle();
+                  if (e.key === 'Escape') setEditingTitle(false);
                 }}
                 aria-label="Chat title"
                 className={`flex-1 min-w-0 text-sm font-semibold ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-2 py-1 outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)]`}

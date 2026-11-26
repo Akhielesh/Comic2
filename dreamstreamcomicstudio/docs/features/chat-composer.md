@@ -42,8 +42,9 @@ Web)" says "(turn on Web)" only while that pill exists and Web is off (`webSugge
   `useFormFactor().coarse`) a plain Enter is a newline and the Send button sends; the keyboard's key reads "return"
   (`enterKeyHint="enter"`), the placeholder drops "(Enter to send)" and Send's title drops "(Enter)". On a fine pointer
   Enter sends and Shift+Enter is a newline.
-- **`isCommitEnter(e)`** for single-line fields (Chat's title, a sidebar rename): Enter commits unless it is an IME
-  commit.
+- **Single-line fields** (Chat's title, a sidebar rename) return early on `isImeComposing(e)` before reading Enter or
+  Escape: the composition keeps its Enter (pick a candidate, never rename) and its Escape (cancel the composition, not
+  the rename).
 - Used by ChatComposer, the ChatConversation title field and ChatSidebar's rename. StudioComposer keeps its own copy
   of the same rule for now; UniversalAssistant moves to the helper in its own package.
 

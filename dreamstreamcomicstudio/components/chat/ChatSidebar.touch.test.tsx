@@ -86,7 +86,9 @@ describe('ChatSidebar on touch', () => {
     fireEvent.change(input, { target: { value: 'たび' } });
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
     expect(onRename).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('たび')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onRename).toHaveBeenCalledWith(expect.any(String), 'たび');
   });

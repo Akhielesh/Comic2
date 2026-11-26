@@ -1,8 +1,8 @@
 // @vitest-environment node
-// The shared Enter rule (components/ds/enterKey.ts): IME commits never act, touch Enter is a newline, ⌘/Ctrl+Enter
-// always sends, and a single-line field commits on a plain Enter only.
+// The shared Enter rule (components/ds/enterKey.ts): IME commits never act, touch Enter is a newline, and ⌘/Ctrl+Enter
+// always sends.
 import { describe, expect, it } from 'vitest';
-import { enterAction, isCommitEnter, isImeComposing, IME_KEY_CODE } from './enterKey';
+import { enterAction, isImeComposing, IME_KEY_CODE } from './enterKey';
 
 describe('enterAction', () => {
   it('fine pointer: Enter sends, Shift+Enter is a newline', () => {
@@ -46,15 +46,5 @@ describe('isImeComposing', () => {
     expect(isImeComposing({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 } })).toBe(false);
     expect(isImeComposing({ key: 'Process', keyCode: 229 })).toBe(true);
     expect(isImeComposing({ key: 'Enter', isComposing: true })).toBe(true);
-  });
-});
-
-describe('isCommitEnter', () => {
-  it('commits on a plain Enter (any modifier), never on an IME commit or another key', () => {
-    expect(isCommitEnter({ key: 'Enter' })).toBe(true);
-    expect(isCommitEnter({ key: 'Enter', shiftKey: true })).toBe(true);
-    expect(isCommitEnter({ key: 'Enter', isComposing: true })).toBe(false);
-    expect(isCommitEnter({ key: 'Enter', keyCode: IME_KEY_CODE })).toBe(false);
-    expect(isCommitEnter({ key: 'Escape' })).toBe(false);
   });
 });

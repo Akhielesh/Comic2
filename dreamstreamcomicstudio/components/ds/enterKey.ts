@@ -8,7 +8,8 @@
  * - Multi-line composers (`enterAction`): ⌘/Ctrl+Enter always sends. On a coarse pointer (phones AND tablets) a plain
  *   Enter is a newline and the Send button sends, as in mainstream mobile chat apps, so a half-typed thought never
  *   goes out by accident. On a fine pointer Enter sends and Shift+Enter is a newline.
- * - Single-line fields (`isCommitEnter`): Enter commits unless it is an IME commit.
+ * - Single-line fields (a rename, a title) return early on `isImeComposing(e)` before reading Enter or Escape, so the
+ *   composition keeps its Enter (pick a candidate) and its Escape (cancel the composition, not the rename).
  *
  * Pure: pass the React event (or anything with the same fields) and, for composers, `useFormFactor().coarse`.
  */
@@ -40,6 +41,3 @@ export const enterAction = (e: EnterKeyLike, coarse: boolean): EnterAction => {
   if (coarse || e.shiftKey) return 'newline';
   return 'send';
 };
-
-/** A single-line field's Enter that commits (a rename, a title): Enter, and not an IME commit. */
-export const isCommitEnter = (e: EnterKeyLike): boolean => e.key === 'Enter' && !isImeComposing(e);
