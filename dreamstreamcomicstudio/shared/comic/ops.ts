@@ -140,6 +140,10 @@ import type { SafetyVerdict } from './safety.js';
 // --- history (versions plan §3.3; H0) ---
 import { applyHistoryRestore, type RestoreKernel } from './history/apply.js';
 import type { HistoryRestoreOp, HistoryStudioAction } from './history/types.js';
+// --- Handmade Books: the book's ops (pure appliers) and its photos as the `handmade` ref owner ---
+import { handmadeAssets } from './handmade/book.js';
+import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
+export type { HandmadeOp, HandmadePhotoPatch } from './handmade/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
 /** Keys a ref_patch may touch. `null` clears a key (applyOp deletes it); `path`, `w` and `h` can never be cleared
@@ -308,7 +312,9 @@ export type DocOp =
   | { op: 'motion'; pageId: string; id: string; patch: MotionClipPatch | null; index?: number }
   /** The page's camera moves (the list is replaced; null clears it) and hold (null clears it); patch null clears both.
    *  The clips stay (the `motion` op owns them). */
-  | { op: 'page_motion'; pageId: string; patch: PageMotionPatch | null };
+  | { op: 'page_motion'; pageId: string; patch: PageMotionPatch | null }
+  // --- Handmade Books (handmade/ops.ts): client handmade_order / _role / _recipe; server handmade_status / _photo / _flat ---
+  | HandmadeOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -415,6 +421,13 @@ export type StudioAction =
   | { type: 'show_breakdown'; pageIds?: string[] }
   | { type: 'use_preset'; presetId: string; withBoard?: boolean }
   | { type: 'ref_crop'; owner: RefOwner; path: string; box?: Box; aspect?: '1:1' | '3:4' | '4:3'; reset?: boolean }
+  // --- Handmade Books: all free, never a model call ---
+  /** Clean one photo into its flat with its recipe (idempotent by recipe hash); the cover's flat becomes the cover. */
+  | { type: 'handmade_flatten'; photoId: string }
+  /** Adopt this photo's flat as the comic's cover, as it is (render_use, origin adopted). */
+  | { type: 'handmade_cover'; photoId: string }
+  /** Move composer photos into the book (no upload again); starts the book on a comic with no pages. */
+  | { type: 'handmade_take_inbox'; paths: string[] }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }
@@ -496,6 +509,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   'render_use', 'version_star',
   'ref_add', 'ref_patch', 'ref_move', 'ref_remove', 'ref_transfer',
   'edition', 'translation', 'edition_text', 'edition_balloon', 'glossary_term',
+  // --- Handmade Books: story order, a photo's role, its cleanup recipe (server/src/comic/sanitize/handmade.ts) ---
+  ...HANDMADE_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -509,7 +524,9 @@ export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   'director_draft', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
   // --- history ---
-  'history_restore'
+  'history_restore',
+  // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
+  ...HANDMADE_SERVER_OPS
 ];
 
 /** Every op name this build applies (patchable ∪ server-only ∪ the Ship 2 ops ∪ the Pro Edit ops). A client that
@@ -854,13 +871,15 @@ const setRefs = (doc: ComicDoc, owner: RefOwner, refs: RefAsset[]): ComicDoc => 
       return { ...doc, style: { ...doc.style, refs } };
     case 'inbox':
       return { ...doc, refInbox: refs };
+    case 'handmade':
+      return setHandmadeRefs(doc, refs);
     default:
       return doc;
   }
 };
 
 const isValidOwner = (o: unknown): o is RefOwner =>
-  isObject(o) && (o.kind === 'style' || o.kind === 'inbox' || ((o.kind === 'character' || o.kind === 'place') && typeof o.id === 'string'));
+  isObject(o) && (o.kind === 'style' || o.kind === 'inbox' || o.kind === 'handmade' || ((o.kind === 'character' || o.kind === 'place') && typeof o.id === 'string'));
 
 /** First AssetRef anywhere in the doc with this path (for adoption). */
 const findAssetByPath = (doc: ComicDoc, path: string): AssetRef | undefined => {
@@ -890,6 +909,7 @@ const findAssetByPath = (doc: ComicDoc, path: string): AssetRef | undefined => {
   trashOf(doc).forEach((t) => lookRender(t.page.render));
   (doc.refInbox || []).forEach(look);
   doc.conversation.forEach((m) => m.attachments?.forEach(look));
+  handmadeAssets(doc.handmade).forEach(look);
   return found;
 };
 
@@ -2374,6 +2394,14 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyMotion(doc, op);
     case 'page_motion':
       return applyPageMotion(doc, op);
+    // --- Handmade Books ---
+    case 'handmade_status':
+    case 'handmade_photo':
+    case 'handmade_flat':
+    case 'handmade_order':
+    case 'handmade_role':
+    case 'handmade_recipe':
+      return applyHandmadeOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

@@ -35,6 +35,8 @@ import type { HistoryCard } from './history/types.js';
 //     reaches doc.ts, so every bundle that loads a comic stays as small as before) ---
 import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './fx/types.js';
 import { normalizeAssetLibRef } from './assets/index.js';
+import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
+import type { HandmadeBook } from './handmade/types.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -158,7 +160,9 @@ export type RefOwner =
   | { kind: 'character'; id: string }
   | { kind: 'place'; id: string }
   | { kind: 'style' }
-  | { kind: 'inbox' };
+  | { kind: 'inbox' }
+  /** The photos of a handmade book (doc.handmade.photos[].ref). */
+  | { kind: 'handmade' };
 
 export type VersionOrigin = 'render' | 'edit' | 'derived' | 'adopted' | 'upload' | 'reused' | 'variation';
 
@@ -1227,7 +1231,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- history (versions plan §3.3): every history path is free ---
   'history_save', 'history_restore', 'history_undo_ai', 'history_forget_photo', 'history_alternative',
   // --- live agent (agent-editor plan §3 A3; K3): answering a conflict card is free ---
-  'resolve_conflict'
+  'resolve_conflict',
+  // --- Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos into the book are free ---
+  'handmade_flatten', 'handmade_cover', 'handmade_take_inbox'
 ]);
 
 export type RenderTarget =
@@ -1315,6 +1321,9 @@ export interface ComicDoc {
   scenes?: Scene[];
   /** Read through consistencyOf(). */
   consistency?: ConsistencySettings;
+  /** A photographed handmade book (handmade/types.ts). Private: never in a public snapshot, never rewound by History.
+   *  Absent on every other comic. */
+  handmade?: HandmadeBook;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -2647,6 +2656,12 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     if (consistency) doc.consistency = consistency;
     else delete doc.consistency;
   }
+  // --- Handmade Books: absent stays absent; a malformed book is dropped ---
+  if (input.handmade !== undefined) {
+    const book = normalizeHandmade(input.handmade);
+    if (book) doc.handmade = book;
+    else delete doc.handmade;
+  }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);
 };
@@ -2970,6 +2985,13 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
     return r === t.page.render ? t : { ...t, page: { ...t.page, render: r } };
   });
   const refInbox = list(doc.refInbox);
+  const handmadePhotos = doc.handmade?.photos.map((p) => {
+    const ref = one(p.ref)!;
+    const flat = one(p.flat);
+    const publicFlat = one(p.publicFlat);
+    if (ref === p.ref && flat === p.flat && publicFlat === p.publicFlat) return p;
+    return { ...p, ref, ...(flat ? { flat } : {}), ...(publicFlat ? { publicFlat } : {}) };
+  });
   const conversation = doc.conversation.map((m) => {
     const attachments = list(m.attachments);
     return attachments === m.attachments ? m : { ...m, attachments };
@@ -2989,6 +3011,7 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
   if (doc.archive !== undefined) out.archive = archive;
   if (doc.trash !== undefined) out.trash = trash && trash.some((t, i) => t !== doc.trash![i]) ? trash : doc.trash;
   if (doc.refInbox !== undefined) out.refInbox = refInbox;
+  if (doc.handmade && handmadePhotos && handmadePhotos.some((p, i) => p !== doc.handmade!.photos[i])) out.handmade = { ...doc.handmade, photos: handmadePhotos };
   return out;
 };
 
@@ -3025,6 +3048,8 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
   archiveOf(doc).forEach(add);
   trashOf(doc).forEach((t) => addRender(t.page.render));
   refInboxOf(doc).forEach(add);
+  // Handmade Books: the originals, their flats and the cover's public flat.
+  handmadeAssets(doc.handmade).forEach(add);
   // Ship 2 (K2a): frame sources and image overlays are GC-protected on live and trashed pages (guide-only ones too).
   doc.pages.forEach((p) => pageSourcePaths(p).forEach((path) => out.add(path)));
   trashOf(doc).forEach((t) => pageSourcePaths(t.page).forEach((path) => out.add(path)));
@@ -3059,6 +3084,8 @@ export const displayAssetPaths = (doc: ComicDoc): string[] => {
   add(doc.cover.render.asset);
   refInboxOf(doc).forEach(add);
   doc.conversation.forEach((m) => m.attachments?.forEach(add));
+  // Handmade Books: the bench shows every photo and its flat.
+  handmadeAssets(doc.handmade).forEach(add);
   // Ship 2 (K2a): what a live page's frames and overlays show (the editor draws guide-only overlays too).
   doc.pages.forEach((p) => pageSourcePaths(p).forEach((path) => out.add(path)));
   return [...out];

@@ -1078,7 +1078,8 @@ describe('v5 §16.5 sets', () => {
       expect(CLIENT_PATCHABLE_OPS.has(op), op).toBe(false);
       expect(SERVER_ONLY_OPS).toContain(op);
     }
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0)); // + line_move; K2a: + Ship 2 when on
+    // + line_move; Handmade Books: + handmade_order / _role / _recipe; K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 3 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
   });
 
   it('spend and non-spend action types are disjoint and cover every StudioAction type', () => {
@@ -1096,7 +1097,9 @@ describe('v5 §16.5 sets', () => {
       // Comic History H0 (versions plan §3.3): every history path is free
       history_save: true, history_restore: true, history_undo_ai: true, history_forget_photo: true, history_alternative: true,
       // Live agent K3 (agent-editor plan §3 A3): answering a conflict card is free
-      resolve_conflict: true
+      resolve_conflict: true,
+      // Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos in are free
+      handmade_flatten: true, handmade_cover: true, handmade_take_inbox: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);
@@ -1966,7 +1969,13 @@ describe('Ship 2 contract (K2a)', () => {
     expect(TYPED_META_KEYS).not.toContain('scenes');
     expect(TYPED_META_KEYS).not.toContain('consistency');
     expect(isExtraMetaKey('scenes') && isExtraMetaKey('consistency')).toBe(true);
-    const doc = normalizeDoc({ ...historyV5Doc(), directorDraft: { status: 'ready', idea: 'Private idea' }, scenes: [{ id: 'sc_1', name: 'Market' }], consistency: { maxRefs: 7 } });
+    const doc = normalizeDoc({
+      ...historyV5Doc(),
+      directorDraft: { status: 'ready', idea: 'Private idea' },
+      scenes: [{ id: 'sc_1', name: 'Market' }],
+      consistency: { maxRefs: 7 },
+      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } }
+    });
     expect(unassignedKeys(doc)).toEqual([]);
     expect(Object.keys(doc).sort()).toEqual(Object.keys(TOP_LEVEL_SECTIONS).sort());
     const s = splitSections(doc);

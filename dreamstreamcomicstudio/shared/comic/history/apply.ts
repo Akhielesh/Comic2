@@ -681,6 +681,7 @@ const freshenAssetMeta = (before: ComicDoc, next: ComicDoc): ComicDoc => {
   // The conversation and the composer inbox are never restored and never touched (I3).
   const kept: ComicDoc = { ...out, conversation: next.conversation };
   if (next.refInbox !== undefined) kept.refInbox = next.refInbox;
+  if (next.handmade !== undefined) kept.handmade = next.handmade;
   return kept;
 };
 
@@ -734,6 +735,11 @@ const pathHomes = (doc: ComicDoc): Map<string, { asset: AssetRef; key: string; l
   };
   doc.pages.forEach((p) => sources(p, targetLabel(doc, { kind: 'page', id: p.id })));
   trashOf(doc).forEach((t) => sources(t.page, `Deleted page ${t.fromN}`));
+  // Handmade Books: the book is never restored (excluded), so its photos stay referenced; listed last for the I1 rule.
+  doc.handmade?.photos.forEach((p) => {
+    add(p.flat, 'handmade', 'Handmade book page');
+    add(p.ref, 'handmade', 'Handmade book photo');
+  });
   return out;
 };
 

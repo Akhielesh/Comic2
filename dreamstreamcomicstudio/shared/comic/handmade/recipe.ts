@@ -107,9 +107,7 @@ export const patchRecipe = (r: CleanupRecipe, patch: RecipePatch): CleanupRecipe
     next.quadSource = 'auto';
     next.geometryOnly = undefined;
     next.asIs = undefined;
-    return canonicalRecipe(next);
-  }
-  if (patch.quad !== undefined) {
+  } else if (patch.quad !== undefined) {
     if (quadProblem(patch.quad)) return null;
     next.quad = patch.quad.map(([x, y]) => [x, y]) as Quad;
     next.quadSource = 'manual';

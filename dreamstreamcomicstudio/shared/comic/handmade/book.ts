@@ -1,0 +1,167 @@
+// The handmade book in the doc: normalization (older and newer docs load), the photo a stored original becomes, and
+// the questions the studio asks of it (which photo is the cover, is the comic's cover the child's own). Pure.
+
+import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
+import { DOC_LIMITS } from '../limits.js';
+import { fromHex } from './image.js';
+import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
+import {
+  CLEANUP_FLAGS,
+  HANDMADE_ROLES,
+  HANDMADE_STATUSES,
+  type CleanupFlag,
+  type HandmadeBook,
+  type HandmadeOrderItem,
+  type HandmadePhoto,
+  type HandmadeRole,
+  type HandmadeStatus,
+  type PaperSpec
+} from './types.js';
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isHex = (v: unknown): v is string => typeof v === 'string' && !!fromHex(v);
+
+/** The photo id of a stored original: its file name without the extension (a UUID), safe as an id. */
+export const photoIdOf = (path: string): string => {
+  const base = (path.split('/').pop() || path).replace(/\.[A-Za-z0-9]{1,5}$/, '');
+  const safe = base.replace(/[^A-Za-z0-9_-]/g, '_').slice(-64);
+  return safe || 'photo';
+};
+
+export const emptyBook = (): HandmadeBook => ({ v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } });
+
+/** A new photo for a stored original: a page until the cleanup or the family says otherwise. */
+export const newPhotoFor = (ref: RefAsset, id = photoIdOf(ref.path)): HandmadePhoto => {
+  const recipe = defaultRecipe('text');
+  return { id, ref, role: 'page', recipe, recipeHash: recipeHashOf(recipe), cleanup: { confidence: 0, flags: [] } };
+};
+
+const asAsset = (v: unknown): AssetRef | undefined => (isObject(v) && typeof v.path === 'string' && v.path ? (v as unknown as AssetRef) : undefined);
+
+const normalizePhoto = (raw: unknown): HandmadePhoto | null => {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !SAFE_ID.test(raw.id)) return null;
+  const ref = asAsset(raw.ref) as RefAsset | undefined;
+  if (!ref) return null;
+  const parsed = parseRecipe(raw.recipe);
+  const recipe = 'recipe' in parsed ? parsed.recipe : defaultRecipe('text');
+  const hash = recipeHashOf(recipe);
+  const cleanupRaw = isObject(raw.cleanup) ? raw.cleanup : {};
+  const flags = Array.isArray(cleanupRaw.flags) ? (cleanupRaw.flags.filter((f) => (CLEANUP_FLAGS as readonly unknown[]).includes(f)) as CleanupFlag[]) : [];
+  const confidence = finite(cleanupRaw.confidence) ? Math.min(1, Math.max(0, cleanupRaw.confidence)) : 0;
+  const out: HandmadePhoto = {
+    ...(raw as unknown as HandmadePhoto),
+    id: raw.id,
+    ref,
+    role: (HANDMADE_ROLES as readonly unknown[]).includes(raw.role) ? (raw.role as HandmadeRole) : 'page',
+    recipe,
+    recipeHash: hash,
+    cleanup: { confidence, flags: [...new Set(flags)] }
+  };
+  if (!finite(raw.captureRank) || raw.captureRank < 0) delete out.captureRank;
+  else out.captureRank = Math.floor(raw.captureRank);
+  // A flat made from another recipe than the stored one is not this photo's flat.
+  const flat = asAsset(raw.flat);
+  if (flat && raw.recipeHash === hash) out.flat = flat;
+  else delete out.flat;
+  const publicFlat = asAsset(raw.publicFlat);
+  if (publicFlat) out.publicFlat = publicFlat;
+  else delete out.publicFlat;
+  if (raw.read !== undefined && !isObject(raw.read)) delete out.read;
+  return out;
+};
+
+const normalizePaper = (raw: unknown): PaperSpec | undefined => {
+  if (!isObject(raw) || !isHex(raw.base) || !finite(raw.aspect) || raw.aspect <= 0) return undefined;
+  const out: PaperSpec = { base: raw.base, aspect: raw.aspect };
+  const r = raw.rule;
+  if (isObject(r) && isHex(r.color) && finite(r.pitch) && r.pitch > 0 && r.pitch < 0.5 && finite(r.first) && finite(r.width) && r.width > 0) {
+    out.rule = { color: r.color, pitch: r.pitch, first: r.first, width: r.width };
+  }
+  const m = raw.margin;
+  if (isObject(m) && isHex(m.color) && finite(m.x) && m.x >= 0 && m.x <= 1) out.margin = { color: m.color, x: m.x };
+  return out;
+};
+
+/** The book from stored JSON: undefined when it is not a book; newer keys this build does not know are kept. */
+export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
+  if (!isObject(input) || input.v !== 1) return undefined;
+  const seen = new Set<string>();
+  const photos: HandmadePhoto[] = [];
+  for (const raw of Array.isArray(input.photos) ? input.photos : []) {
+    const p = normalizePhoto(raw);
+    if (!p || seen.has(p.id) || photos.length >= DOC_LIMITS.handmadePhotos) continue;
+    seen.add(p.id);
+    photos.push(p);
+  }
+  const order: HandmadeOrderItem[] = [];
+  const placed = new Set<string>();
+  for (const it of Array.isArray(input.order) ? input.order : []) {
+    if (!isObject(it)) continue;
+    if (typeof it.photoId === 'string' && seen.has(it.photoId) && !placed.has(it.photoId)) {
+      placed.add(it.photoId);
+      order.push({ photoId: it.photoId });
+    } else if (typeof it.gapId === 'string' && SAFE_ID.test(it.gapId) && !placed.has(`gap:${it.gapId}`) && ['suspected', 'dismissed', 'continue'].includes(it.state as string)) {
+      placed.add(`gap:${it.gapId}`);
+      order.push({ gapId: it.gapId, state: it.state as 'suspected' | 'dismissed' | 'continue' });
+    }
+  }
+  for (const p of photos) if (!placed.has(p.id)) order.push({ photoId: p.id });
+  const out: HandmadeBook = {
+    ...(input as unknown as HandmadeBook),
+    v: 1,
+    status: (HANDMADE_STATUSES as readonly unknown[]).includes(input.status) ? (input.status as HandmadeStatus) : 'collecting',
+    photos,
+    order,
+    share: { hideByline: isObject(input.share) && typeof input.share.hideByline === 'boolean' ? input.share.hideByline : true }
+  };
+  if (typeof input.coverPhotoId === 'string' && seen.has(input.coverPhotoId)) out.coverPhotoId = input.coverPhotoId;
+  else delete out.coverPhotoId;
+  const paper = normalizePaper(input.paper);
+  if (paper) out.paper = paper;
+  else delete out.paper;
+  if (isObject(input.hand) && Array.isArray(input.hand.palette)) {
+    out.hand = { ...(input.hand as unknown as HandmadeBook['hand']), palette: input.hand.palette.filter(isHex).slice(0, 12) };
+  } else delete out.hand;
+  return out;
+};
+
+export const handmadeOf = (doc: Pick<ComicDoc, 'handmade'>): HandmadeBook | undefined => doc.handmade;
+
+export const photoById = (book: HandmadeBook | undefined, id: string | undefined): HandmadePhoto | undefined =>
+  id ? book?.photos.find((p) => p.id === id) : undefined;
+
+/** Photos in story order. */
+export const orderedPhotos = (book: HandmadeBook): HandmadePhoto[] => {
+  const byId = new Map(book.photos.map((p) => [p.id, p]));
+  const out: HandmadePhoto[] = [];
+  for (const it of book.order) if ('photoId' in it && byId.has(it.photoId)) out.push(byId.get(it.photoId)!);
+  return out;
+};
+
+/** Every image the book holds (originals, flats, the cover's public flat) for asset traversal. */
+export const handmadeAssets = (book: HandmadeBook | undefined): AssetRef[] => {
+  const out: AssetRef[] = [];
+  for (const p of book?.photos ?? []) {
+    out.push(p.ref);
+    if (p.flat) out.push(p.flat);
+    if (p.publicFlat) out.push(p.publicFlat);
+  }
+  return out;
+};
+
+/** The image a photo shows as its page: the flat, or the original "as it is". */
+export const shownAssetOf = (p: HandmadePhoto): AssetRef | undefined => (p.recipe.asIs ? p.flat ?? p.ref : p.flat);
+
+/** The comic's cover is the child's own cover (a handmade flat or original), so it is never redrawn. */
+export const isHandmadeCover = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): boolean => {
+  const path = doc.cover?.render?.asset?.path;
+  if (!path || !doc.handmade) return false;
+  return doc.handmade.photos.some((p) => p.flat?.path === path || p.ref.path === path || p.publicFlat?.path === path);
+};
+
+/** The words a refused cover redraw says (a director tool, a chip or a stale button). */
+export const HANDMADE_COVER_REFUSAL = "This cover is the artist's own drawing, so it's never redrawn. You can re-clean it for free.";
+/** The reader's description of an adopted handmade cover (no name). */
+export const HANDMADE_COVER_ALT = 'The original hand-drawn cover';
