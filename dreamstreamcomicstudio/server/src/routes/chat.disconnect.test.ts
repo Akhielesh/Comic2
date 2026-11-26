@@ -108,7 +108,8 @@ vi.mock('../ai/tools/mcpClient.js', async (importOriginal) => ({
 type Step = { toolCall?: boolean; costUsd: number; slowDeltas?: number };
 const engine = vi.hoisted(() => ({
   script: [] as Step[],
-  calls: [] as { model: string; costUsd: number; sawStop?: boolean }[],
+  /** Every model call (`system`: the start of its system prompt, which tells the turn from a helper). */
+  calls: [] as { model: string; costUsd: number; sawStop?: boolean; system?: string }[],
   answerStarted: null as null | { resolve: () => void; promise: Promise<void> },
   swarm: vi.fn()
 }));
