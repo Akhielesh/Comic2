@@ -126,7 +126,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSeedConsumed,
   onStop
 }) => {
-  const [text, setText] = useState('');
+  // A seed (a suggested follow-up, a handoff) is the first draft, so the box and Send render filled from the first frame.
+  const [text, setText] = useState(() => seedText || '');
   const [slashIndex, setSlashIndex] = useState(0);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [fileNote, setFileNote] = useState('');
