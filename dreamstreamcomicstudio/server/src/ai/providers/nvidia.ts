@@ -16,6 +16,7 @@
 
 import { NVIDIA_BASE_URL, NVIDIA_REQUEST_TIMEOUT_MS } from '../../config.js';
 import { withRetry } from '../utils.js';
+import { TurnStoppedError, followAbort } from '../abort.js';
 import { modelTimeoutError } from './errors.js';
 import { redactSecrets } from '../../lib/redact.js';
 import { PROVIDER_REGISTRY } from '../../../../shared/providers.js';
@@ -49,12 +50,14 @@ const baseFor = (ctx?: ProviderContext): string => (ctx?.byok ? OWN_KEY_BASE_URL
 
 const nvidiaFetch = async <T = any>(
   path: string,
-  init: { method?: string; body?: string },
+  /** `signal`: the chat turn was stopped (ai/abort.ts) — cancel the call, never report a timeout. */
+  init: { method?: string; body?: string; signal?: AbortSignal },
   timeoutMs: number,
   ctx?: ProviderContext
 ): Promise<T> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const unlink = followAbort(init.signal, controller);
   try {
     const res = await fetch(`${baseFor(ctx)}${path}`, {
       method: init.method || 'GET',
@@ -70,6 +73,7 @@ const nvidiaFetch = async <T = any>(
     }
     return (await res.json()) as T;
   } catch (err) {
+    if (init.signal?.aborted) throw new TurnStoppedError();
     // Map our own timeout abort (a bare DOMException "This operation was aborted") to an
     // actionable message instead of leaking that opaque string to the user.
     if (controller.signal.aborted) {
@@ -78,6 +82,7 @@ const nvidiaFetch = async <T = any>(
     throw err;
   } finally {
     clearTimeout(timer);
+    unlink();
   }
 };
 
@@ -133,7 +138,7 @@ const generateTextOnce = async (
   const run = async (messages: GenerateTextRequest['messages']) => {
     const data = await nvidiaFetch<any>(
       '/chat/completions',
-      { method: 'POST', body: JSON.stringify({ ...baseBody, messages }) },
+      { method: 'POST', body: JSON.stringify({ ...baseBody, messages }), signal: req.signal },
       timeoutMs,
       ctx
     );

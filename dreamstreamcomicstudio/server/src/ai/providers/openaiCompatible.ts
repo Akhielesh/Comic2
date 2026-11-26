@@ -18,6 +18,7 @@
 
 import { CHAT_STREAM_MAX_TOTAL_MS } from '../../config.js';
 import { withRetry } from '../utils.js';
+import { TurnStoppedError, followAbort } from '../abort.js';
 import { modelTimeoutError, vendorHttpError } from './errors.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
@@ -87,12 +88,14 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
 
   const doFetch = async <T = any>(
     path: string,
-    init: { method?: string; body?: string },
+    /** `signal`: the chat turn was stopped (ai/abort.ts) — cancel the call, never report a timeout. */
+    init: { method?: string; body?: string; signal?: AbortSignal },
     timeoutMs: number,
     ctx?: ProviderContext
   ): Promise<T> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const unlink = followAbort(init.signal, controller);
     try {
       const res = await fetch(`${baseFor(ctx)}${path}`, {
         method: init.method || 'GET',
@@ -108,10 +111,12 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       }
       return (await res.json()) as T;
     } catch (err) {
+      if (init.signal?.aborted) throw new TurnStoppedError();
       if (controller.signal.aborted) throw modelTimeoutError(timeoutMs);
       throw err;
     } finally {
       clearTimeout(timer);
+      unlink();
     }
   };
 
@@ -184,7 +189,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     const run = async (messages: GenerateTextRequest['messages']) => {
       const data = await doFetch<any>(
         '/chat/completions',
-        { method: 'POST', body: JSON.stringify({ ...baseBody, messages }) },
+        { method: 'POST', body: JSON.stringify({ ...baseBody, messages }), signal: req.signal },
         timeoutMs,
         ctx
       );
@@ -276,6 +281,8 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       };
     };
 
+    // The turn was stopped (ai/abort.ts): what already streamed is returned so the engine meters it.
+    const unlink = followAbort(req.signal, controller);
     armIdle();
     try {
       const res = await fetch(`${baseFor(ctx)}/chat/completions`, {
@@ -348,6 +355,10 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
 
       return buildResult();
     } catch (err) {
+      if (req.signal?.aborted) {
+        if (text.trim() || toolAcc.size > 0) return buildResult();
+        throw new TurnStoppedError();
+      }
       if (idleTimedOut || controller.signal.aborted) {
         if (text.trim() || toolAcc.size > 0) return buildResult();
         throw new Error(`The model stopped responding (no output for ${Math.round(idleMs / 1000)}s). Please try again, or pick a faster model.`);
@@ -355,6 +366,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       throw err;
     } finally {
       if (idleTimer) clearTimeout(idleTimer);
+      unlink();
     }
   };
 

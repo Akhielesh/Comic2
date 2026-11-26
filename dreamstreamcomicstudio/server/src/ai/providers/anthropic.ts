@@ -27,6 +27,7 @@
 
 import { ANTHROPIC_BASE_URL, ANTHROPIC_REQUEST_TIMEOUT_MS, ANTHROPIC_VERSION, CHAT_STREAM_MAX_TOTAL_MS } from '../../config.js';
 import { withRetry } from '../utils.js';
+import { TurnStoppedError, followAbort } from '../abort.js';
 import { modelTimeoutError, vendorHttpError } from './errors.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
@@ -67,12 +68,14 @@ const buildHeaders = (ctx?: ProviderContext): Record<string, string> => {
 
 const anthropicFetch = async <T = any>(
   path: string,
-  init: { method?: string; body?: string },
+  /** `signal`: the chat turn was stopped (ai/abort.ts) — cancel the call, never report a timeout. */
+  init: { method?: string; body?: string; signal?: AbortSignal },
   timeoutMs: number,
   ctx?: ProviderContext
 ): Promise<T> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const unlink = followAbort(init.signal, controller);
   try {
     const res = await fetch(`${baseFor(ctx)}${path}`, {
       method: init.method || 'GET',
@@ -88,10 +91,12 @@ const anthropicFetch = async <T = any>(
     }
     return (await res.json()) as T;
   } catch (err) {
+    if (init.signal?.aborted) throw new TurnStoppedError();
     if (controller.signal.aborted) throw modelTimeoutError(timeoutMs);
     throw err;
   } finally {
     clearTimeout(timer);
+    unlink();
   }
 };
 
@@ -280,7 +285,7 @@ const generateTextOnce = async (req: GenerateTextRequest, ctx: ProviderContext):
   // the vendor refuses one of those settings once; from then on every round sends the plain body.
   let plain = false;
   const send = (body: Record<string, unknown>) =>
-    anthropicFetch<any>('/messages', { method: 'POST', body: JSON.stringify(body) }, timeoutMs, ctx);
+    anthropicFetch<any>('/messages', { method: 'POST', body: JSON.stringify(body), signal: req.signal }, timeoutMs, ctx);
 
   const run = async (messages: ChatMessage[]) => {
     const body = buildBody({ ...req, messages }, { thinking: true, plain });
@@ -365,6 +370,8 @@ const generateTextStream = async (
     return { text, model, usage, reasoning: reasoning || undefined, toolCalls: toolCalls.length ? toolCalls : undefined };
   };
 
+  // The turn was stopped (ai/abort.ts): what already streamed is returned so the engine meters it.
+  const unlink = followAbort(req.signal, controller);
   armIdle();
   try {
     // Never thinking here. An older model keeps Chat's temperature; a 4.6+ or 5.x model gets none.
@@ -421,6 +428,10 @@ const generateTextStream = async (
     }
     return buildResult();
   } catch (err) {
+    if (req.signal?.aborted) {
+      if (text.trim() || toolAcc.size > 0) return buildResult();
+      throw new TurnStoppedError();
+    }
     if (idleTimedOut || controller.signal.aborted) {
       if (text.trim() || toolAcc.size > 0) return buildResult();
       throw new Error(`The model stopped responding (no output for ${Math.round(idleMs / 1000)}s). Please try again, or pick a faster model.`);
@@ -428,6 +439,7 @@ const generateTextStream = async (
     throw err;
   } finally {
     if (idleTimer) clearTimeout(idleTimer);
+    unlink();
   }
 };
 

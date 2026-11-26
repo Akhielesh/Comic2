@@ -23,6 +23,7 @@ import { coerceJsonOrNull } from './jsonCoerce.js';
 import { JSON_TOOL_PROTOCOL_ENABLED, CHAT_MAX_OUTPUT_TOKENS } from '../config.js';
 import { buildUserMemoryBlock } from '../services/userMemory.js';
 import { buildConnectorContextBlock } from '../connectors/retrieval.js';
+import { throwIfStopped } from './abort.js';
 
 export type ChatReasoningLevel = 'none' | 'low' | 'medium' | 'high';
 
@@ -223,7 +224,11 @@ export interface RunChatParams {
    * "can't open the file". Heavy/binary processing still flows through run_python.
    */
   attachments?: ChatAttachmentInput[];
-  /** Abort signal for in-flight tool calls. */
+  /**
+   * The turn's stop (ai/abort.ts; routes/chat.ts aborts it when the client's connection closes). It
+   * cancels the in-flight provider request and tool calls, and no model call or tool round starts
+   * once it fired: the turn throws TurnStoppedError carrying what it had already spent.
+   */
   signal?: AbortSignal;
   /** When set, stream content/reasoning deltas as they arrive (SSE). */
   onDelta?: (delta: { content?: string; reasoning?: string }) => void;
@@ -644,6 +649,8 @@ const replyChars = (r: GenerateTextResult): number =>
   (r.text || '').length + (r.reasoning || '').length + (r.toolCalls || []).reduce((s, c) => s + c.name.length + (c.arguments || '').length, 0);
 
 const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise<RunChatResult> => {
+  const signal = params.signal;
+  throwIfStopped(signal);
   // A custom persona / durable user memory augments the rich-format base prompt
   // rather than replacing it, so structured-Markdown rules always hold.
   const base = params.systemOverride ?? CHAT_SYSTEM_PROMPT;
@@ -698,6 +705,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       connectorContextUsed = true;
     }
   }
+  // The memory and connector lookups can take a moment: a turn stopped meanwhile sends nothing.
+  throwIfStopped(signal);
   if (params.dreamstreamContextJson) {
     systemContent += '\n\n' + dreamstreamContextPolicy;
     sharedData.push(params.dreamstreamContextJson);
@@ -788,7 +797,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     ...(useWeb ? { webSearch: true } : {}),
     // A prompt carrying memory distilled from connected content follows the connected-account data
     // policy (OpenRouter: provider.data_collection 'deny', no free model; ai/providers/openrouter.ts).
-    ...(connectedMemoryUsed && params.provider === 'openrouter' ? { dataCollection: 'deny' as const } : {})
+    ...(connectedMemoryUsed && params.provider === 'openrouter' ? { dataCollection: 'deny' as const } : {}),
+    // A stopped turn cancels its in-flight request (ai/abort.ts).
+    ...(signal ? { signal } : {})
   };
 
   const toolEvents: ChatToolEvent[] = [];
@@ -835,6 +846,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   };
 
   const callModel = async (msgs: ChatMessage[], withTools: boolean, modelOverride?: string) => {
+    // A stopped turn starts no model call (no tool round, no retry, no closing answer).
+    throwIfStopped(signal);
     const sendTools = withTools && Boolean(toolSpecs);
     const r = {
       ...baseReq,
@@ -849,7 +862,18 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       trackedOnDelta && provider.generateTextStream
         ? await provider.generateTextStream(r, ctx, trackedOnDelta)
         : await provider.generateText(r, ctx);
-    return metered(result, msgs, sendTools ? toolSpecChars : 0);
+    // A stream cut by the stop returns what it streamed: it is metered, then the turn ends.
+    const out = metered(result, msgs, sendTools ? toolSpecChars : 0);
+    throwIfStopped(signal);
+    return out;
+  };
+
+  // One call of the JSON tool-protocol loop, under the same stop rule.
+  const callJson = async (msgs: ChatMessage[]): Promise<GenerateTextResult> => {
+    throwIfStopped(signal);
+    const out = metered(await provider.generateText({ ...baseReq, messages: msgs }, ctx), msgs);
+    throwIfStopped(signal);
+    return out;
   };
 
   // OpenRouter only: when the chosen model is merely SLOW (not erroring), OpenRouter's
@@ -913,7 +937,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     let final = '';
     let lastModel = params.model;
     for (let i = 0; i <= MAX_TOOL_ITERATIONS; i += 1) {
-      const r = metered(await provider.generateText({ ...baseReq, messages: convo }, ctx), convo);
+      const r = await callJson(convo);
       lastModel = r.model || lastModel;
       if (r.citations) citations.push(...r.citations);
       // On the final allowed turn, force an answer (ignore any further tool call).
@@ -928,7 +952,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         // The model gets an honest "not run" result and one tool-less closing answer.
         convo.push({ role: 'user', content: formatToolResult(call.name, TOOL_BUDGET_TOOL_RESULT) });
         addNotice({ tool: 'usage_budget', level: 'info', message: TOOL_BUDGET_NOTICE });
-        const closing = metered(await provider.generateText({ ...baseReq, messages: convo }, ctx), convo);
+        const closing = await callJson(convo);
         lastModel = closing.model || lastModel;
         if (closing.citations) citations.push(...closing.citations);
         final = stripToolCallJson(closing.text || '') || (closing.text || '');
@@ -937,6 +961,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       const query = typeof call.arguments.query === 'string' ? call.arguments.query : undefined;
       // Announce the tool as it STARTS so the client can show the agent working live.
       params.onToolEvent?.({ phase: 'start', tool: call.name, query, index: 0, iteration: i });
+      // The budget check above can take a moment: a turn stopped meanwhile runs no tool.
+      throwIfStopped(signal);
       const toolDef = tools.find((t) => t.name === call.name);
       if (!toolDef) {
         params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary: 'Unknown tool', index: 0, iteration: i });
@@ -974,7 +1000,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     // retry once (tool-less) instead of handing the user a blank bubble.
     if (!final.trim() && images.length === 0 && artifacts.length === 0) {
       const retryConvo: ChatMessage[] = [...convo, { role: 'user', content: 'Answer the request above now, in plain text.' }];
-      const retry = metered(await provider.generateText({ ...baseReq, messages: retryConvo }, ctx), retryConvo);
+      const retry = await callJson(retryConvo);
       lastModel = retry.model || lastModel;
       final = stripToolCallJson(retry.text || '') || (retry.text || '');
       if (final.trim()) {
@@ -1033,6 +1059,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       break;
     }
 
+    // A turn stopped while the budget was priced runs none of these tools.
+    throwIfStopped(signal);
     // Run all tool calls for this turn concurrently (they're independent), then
     // append their results in the original call order. This cuts latency sharply
     // when the model requests several tools at once (e.g. news + weather + map).

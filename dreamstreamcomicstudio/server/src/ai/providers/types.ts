@@ -85,6 +85,11 @@ export type GenerateTextRequest = {
    * per-request form. Other providers ignore it.
    */
   dataCollection?: 'deny';
+  /**
+   * The chat turn was stopped (ai/abort.ts): the in-flight request is cancelled. A buffered call then
+   * throws TurnStoppedError; a stream returns what already streamed (so it is metered) or throws it.
+   */
+  signal?: AbortSignal;
 };
 
 export type ProviderUsage = {
