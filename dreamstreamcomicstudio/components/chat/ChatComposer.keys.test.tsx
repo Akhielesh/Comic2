@@ -90,6 +90,37 @@ describe('Enter in the chat composer', () => {
   });
 });
 
+describe('a seeded draft', () => {
+  it('renders filled from the first frame: the box holds the seed and Send is on (nothing flips after paint)', () => {
+    const onSeedConsumed = vi.fn();
+    render(
+      <ChatComposer
+        busy={false}
+        features={FEATURES}
+        reasoningLevel={'medium'}
+        webSearch={false}
+        dreamstreamAccess={false}
+        enabledTools={[]}
+        toolsSupported
+        mcpServers={[]}
+        enabledMcpServers={[]}
+        onReasoningChange={() => undefined}
+        onWebToggle={() => undefined}
+        onDreamstreamToggle={() => undefined}
+        onToggleConnector={() => undefined}
+        onToggleMcpServer={() => undefined}
+        onSend={() => undefined}
+        onStop={() => undefined}
+        seedText="Write the lantern page"
+        onSeedConsumed={onSeedConsumed}
+      />
+    );
+    expect((screen.getByRole('textbox', { name: 'Message the model' }) as HTMLTextAreaElement).value).toBe('Write the lantern page');
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(onSeedConsumed).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Web pill', () => {
   it('sits beside DreamStream when the model can search the web, and toggles the chat’s web search', () => {
     const { onWebToggle } = setup();
