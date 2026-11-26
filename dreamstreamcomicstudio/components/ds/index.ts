@@ -52,7 +52,8 @@ export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TOOLTIP_ARROW
 export { claimToast, dismissToast, subscribeToastSlot, toast, ToastCard, ToastHost, toastSlotOwner, useToastSlot, TOAST_ACTIONS, TOAST_BODY, TOAST_CARD_WIDTH, TOAST_DURATION_MS, TOAST_HOST, TOAST_ICON, TOAST_STATUS, type ToastAction, type ToastCardProps, type ToastHandle, type ToastHostProps, type ToastOptions, type ToastTone } from './Toast';
 
 // Motion and live state (bridge: Atlas effects ported onto styles/ds-motion.css)
-export { useInViewPause, inViewAttribute, inViewRootMargin } from './useInViewPause';
+export { useInViewPause, inViewAttribute, inViewRootMargin, type InViewListener } from './useInViewPause';
+export { useRefreshWhenStale, isStale, lastReadAt, type RefreshWhenStaleOptions } from './useRefreshWhenStale';
 export { InViewPause, type InViewPauseProps } from './InViewPause';
 export { LiveDot, type LiveDotProps } from './LiveDot';
 export { CountUp, COUNT_UP_MS, type CountUpProps } from './CountUp';
