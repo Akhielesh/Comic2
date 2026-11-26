@@ -70,16 +70,16 @@ const session = (id: string, title: string, at: number, extra: Partial<ChatSessi
   ...extra
 });
 
-const ACTIVE = session('qa-chat-active', 'Harbour festival comic: pages, panels and the lantern scenes', NOW - 5 * 60_000, {
+const ACTIVE = session('qa-chat-active', 'Harbour festival comic', NOW - 5 * 60_000, {
   webSearch: true,
   turns: thread()
 });
 const SESSIONS: ChatSession[] = [
   ACTIVE,
-  session('qa-chat-2', 'Lantern colours for the night pages', NOW - 2 * HOUR),
-  session('qa-chat-3', 'Names for the lost dog', NOW - 26 * HOUR),
+  session('qa-chat-2', 'Lantern colours', NOW - 2 * HOUR),
+  session('qa-chat-3', 'Names for the dog', NOW - 26 * HOUR),
   session('qa-chat-4', 'Pier sketches', NOW - 4 * 24 * HOUR, { projectId: 'qa-project' }),
-  session('qa-chat-5', 'Festival research notes', NOW - 20 * 24 * HOUR)
+  session('qa-chat-5', 'Festival research', NOW - 20 * 24 * HOUR)
 ];
 const PROJECTS: ChatProject[] = [{ id: 'qa-project', name: 'Harbour book', icon: 'folder', color: 'blue', createdAt: NOW - 30 * 24 * HOUR, updatedAt: NOW - 4 * 24 * HOUR }];
 

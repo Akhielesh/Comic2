@@ -596,6 +596,56 @@
       },
       "reason": "Pro view at 360 px with a balloon selected (flag COMIC_PRO_EDITOR_V2 on): the rotate and height handles sit 21 px above and below the selected balloon, so the probes from a short balloon's hit box and its 20 px tail handle land on them. Found by the new @pro smoke (PE-SHELL (c)) at the S2b integration; the phone handle layout goes to PE-SHELL-2 (S3). pro-inspector-docked (the same selected balloon, a qa/pro scene added at M14) shows the same two findings.",
       "removeBy": "S3"
+    },
+    {
+      "id": "chat-reply-listen-name",
+      "check": "axe",
+      "owner": "fx-chatmodels",
+      "surfaces": ["app"],
+      "scenes": ["chat-light*", "chat-dark*"],
+      "match": {"sig": "^label-content-name-mismatch$", "ctx": "aria-label=\"(Read reply aloud|Stop reading reply)\""},
+      "reason": "Chat reply action row (components/chat/ReadReplyAloud.tsx): the button shows 'Listen' / 'Stop' but is named 'Read reply aloud' / 'Stop reading reply' (label-content-name-mismatch, WCAG 2.5.3). Found by the first Chat scene (qa/app/scenes/chat.tsx, fx-chatcompose); fx-chatmodels reworks this control in the same release.",
+      "removeBy": "wave3"
+    },
+    {
+      "id": "chat-reply-action-row-touch",
+      "check": "hit-target",
+      "owner": "CHAT-THREAD",
+      "surfaces": ["app"],
+      "scenes": ["chat-light*", "chat-dark*"],
+      "match": {"label": "^(This was helpful|This wasn't helpful)$"},
+      "reason": "Chat reply rating (components/feedback/FeedbackButtons.tsx under ChatMessageView's action row): the 44 px rating targets sit 4 px under the row of small Retry / Copy / Listen / .md / Branch links, whose tap-target areas overlap the ratings' probes on touch. Found by the first Chat scene (fx-chatcompose).",
+      "removeBy": "wave3"
+    },
+    {
+      "id": "chat-reply-action-row-target-size",
+      "check": "axe",
+      "owner": "CHAT-THREAD",
+      "surfaces": ["app"],
+      "scenes": ["chat-light*", "chat-dark*"],
+      "match": {"sig": "^target-size$", "ctx": "^<button[^>]*class=\"tap-target flex items-center gap-(0\\.5|1) (hover:text-\\[var\\(--ds-ink\\)\\] )?font-bold"},
+      "reason": "Chat reply action row (components/chat/ChatMessageView.tsx): Retry, Copy, Listen, .md and Branch are 16 px tall text links 12 px apart, under axe's 24 px target size at 320 px. Found by the first Chat scene (fx-chatcompose).",
+      "removeBy": "wave3"
+    },
+    {
+      "id": "chat-code-block-scroll-focus",
+      "check": "axe",
+      "owner": "CHAT-THREAD",
+      "surfaces": ["app"],
+      "scenes": ["chat-light*", "chat-dark*"],
+      "match": {"sig": "^scrollable-region-focusable$", "ctx": "^<pre class=\"!my-0 !rounded-none !border-0 overflow-x-auto\">"},
+      "reason": "Chat code block (components/chat/CodeBlock.tsx): the horizontally scrolling <pre> cannot be reached by keyboard (scrollable-region-focusable). Found by the first Chat scene (fx-chatcompose).",
+      "removeBy": "wave3"
+    },
+    {
+      "id": "chat-code-block-actions-touch",
+      "check": "hit-target",
+      "owner": "CHAT-THREAD",
+      "surfaces": ["app"],
+      "scenes": ["chat-light*", "chat-dark*"],
+      "match": {"sig": "^button\\.flex\\.items-center\\.gap-0\\.5\\.hover:text-white"},
+      "reason": "Chat code block header (components/chat/CodeBlock.tsx): Copy and Save are 17 px tall text buttons on touch. Found by the first Chat scene (fx-chatcompose).",
+      "removeBy": "wave3"
     }
   ],
   "knownTestFailures": [

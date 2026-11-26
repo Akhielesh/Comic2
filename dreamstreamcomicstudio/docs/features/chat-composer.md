@@ -22,7 +22,11 @@ What a person sees when they type in Chat (`/?view=chat`) on any screen, and the
   wide (`CHAT_COLUMN`: `mx-auto w-full [@media(min-width:1440px)]:max-w-3xl`). Below 1440 both keep the pane's width;
   messages stay capped at 80 % of the column from `sm`.
 - The toggles row above the box: Reasoning (a select inside its pill), **Web**, DreamStream and each MCP server. Each
-  toggle is a real button with `aria-pressed` and an on/off word.
+  toggle is a real button with `aria-pressed` and an on/off word. On a coarse pointer under 40rem they are one row that
+  scrolls sideways (no pill shrinks or cuts its words): 44 px pills would otherwise stack three rows deep on a 320 px
+  phone and leave the thread a sliver. With a mouse, or from 40rem, they wrap.
+- The header's model chip drops Auto's descriptive second line ("Auto · best per message") below 360 px instead of
+  cutting it mid-word; a pinned model keeps its line, which can carry the no-key warning.
 
 ## Web
 
@@ -70,6 +74,9 @@ rail's buttons (which now have names). The `⌘K` hint in the sidebar hides on t
   lands on the latest message. "Jump to latest" shows when the restored spot is not the bottom.
 - Only real scroll events save. Nothing is written at mount: a fresh scroller's 0 is not the person's position (that
   eager save was why a long chat used to reopen at its first message).
+- When the thread's pane changes height under the reader (the composer grows with a long draft or attachments, the
+  phone keyboard opens), someone reading the latest message stays on it (a ResizeObserver on the scroller; never a
+  timer). Someone reading further up is left where they are.
 - A corrupt or missing store reads as nothing saved; private mode just doesn't remember.
 
 ## Chat home
@@ -94,4 +101,7 @@ person's edit. The copied check reads `TONE_TEXT.success` and the Task label is 
 - `components/chat/ChatSidebar.touch.test.tsx`: sidebar and Chat home touch sizes, the rename's IME Enter, `scroll-px-4`.
 - `components/chat/artifacts/CodePlayground.test.tsx`: Reset and Undo, the touch sizes, the hint, the success ink.
 - `qa/app/scenes/chat.tsx` in the layout smoke at 320×568, 320×640, 360, 768, 1024, 1280, 1440, 852×393 and the Fold
-  (light and dark, the Atlas skin, motion on).
+  (light and dark, the Atlas skin, motion on), and in the declutter and overflow loops. The scene found five things in
+  the thread itself that predate this work; they are known failures in `tests/e2e/allowlist.json` (`chat-reply-*`,
+  `chat-code-block-*`): the Listen button's name, the reply action row's 16 px links and their overlap with the
+  rating buttons on touch, and the code block's keyboard-unreachable scroller and 17 px Copy / Save.
