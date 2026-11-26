@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { StudioNotice } from '../types';
 import { ConversationPane } from './ConversationPane';
-import { NOTICE_MS, SAVED_NOTE_MS, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast, errorPresentation } from './StudioNotices';
+import { BANNER_COMPACT_PX, BANNER_INLINE_PX, NOTICE_MS, SAVED_NOTE_MS, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast, bannerLayout, errorPresentation, resyncLead } from './StudioNotices';
+import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices, showUsagePrices } from './testing/fixtures';
 
 beforeEach(showDollarPrices);
@@ -56,6 +57,103 @@ describe('StudioErrorBanner — tailored by the server code', () => {
     fireEvent.click(screen.getByRole('button', { name: /Resync/ }));
     expect(studio.clearError).toHaveBeenCalled();
     expect(studio.refresh).toHaveBeenCalled();
+  });
+});
+
+// ux-studio-error-banner-phone: at 320 px the text was squeezed into a 110 px column (six lines) beside a 44 px Resync
+// and ✕, and the message list kept 80 px.
+describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)', () => {
+  const LOST = 'The director lost its connection mid-reply (the stream closed after 30 s). Your comic is safe — resync to pick up where it left off.';
+  /** The banner's measured width (jsdom has no layout). */
+  const bannerWidth = (width: number) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: 60, width, height: 60, toJSON: () => ({}) } as DOMRect);
+  const renderAt = (studio: ReturnType<typeof makeFakeStudio>, ff = formFactorFor({ w: 1280, h: 800, coarse: false })) =>
+    render(
+      <FormFactorProvider value={ff}>
+        <StudioErrorBanner studio={studio} />
+      </FormFactorProvider>
+    );
+
+  it('the layout by width and pointer: inline, stacked (narrow or touch), compact (under 360, resync only)', () => {
+    expect(bannerLayout(0, false, true)).toBe('inline');
+    expect(bannerLayout(0, true, true)).toBe('stacked');
+    expect(bannerLayout(BANNER_INLINE_PX, false, true)).toBe('inline');
+    expect(bannerLayout(BANNER_INLINE_PX - 1, false, true)).toBe('stacked');
+    expect(bannerLayout(600, true, false)).toBe('stacked');
+    expect(bannerLayout(BANNER_COMPACT_PX, true, true)).toBe('stacked');
+    expect(bannerLayout(BANNER_COMPACT_PX - 1, true, true)).toBe('compact');
+    // Nothing to resync: the text is the banner, so it is never folded away.
+    expect(bannerLayout(296, true, false)).toBe('stacked');
+  });
+
+  it('the compact lead says what happened, from the message or the code only', () => {
+    expect(resyncLead(LOST)).toBe('Connection lost');
+    expect(resyncLead('Connection lost — the studio stopped responding. Resyncing your comic…')).toBe('Connection lost');
+    expect(resyncLead('This comic changed somewhere else.', 'CONFLICT')).toBe('Changed elsewhere');
+    expect(resyncLead('The server had a problem.', 'INTERNAL')).toBe('Something went wrong');
+  });
+
+  it('wide with a mouse: one row, Resync beside the text', () => {
+    const spy = bannerWidth(640);
+    try {
+      renderAt(makeFakeStudio({ error: LOST }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'inline');
+      expect(screen.getByRole('button', { name: /Resync/ }).parentElement).toBe(alert);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a 366 px phone column (390 px phone): the text takes the row, Resync goes under it, ✕ stays in the corner', () => {
+    const spy = bannerWidth(366);
+    try {
+      renderAt(makeFakeStudio({ error: LOST }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'stacked');
+      const resync = screen.getByRole('button', { name: /Resync/ });
+      expect(resync.parentElement?.parentElement?.textContent).toContain(LOST);
+      expect(alert.lastElementChild).toBe(screen.getByRole('button', { name: 'Dismiss' }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a 296 px column (320 px phone; 336 px at 360): one line "Connection lost · Resync ✕", the detail behind a disclosure', () => {
+    const spy = bannerWidth(296);
+    try {
+      const studio = makeFakeStudio({ error: LOST });
+      renderAt(studio, formFactorFor({ w: 320, h: 568, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'compact');
+      const lead = screen.getByRole('button', { name: 'Connection lost' });
+      expect(lead).toHaveAttribute('aria-expanded', 'false');
+      const detail = document.getElementById(lead.getAttribute('aria-controls')!)!;
+      expect(detail).not.toBeVisible();
+      // Folded, a screen reader still gets the whole message in the alert.
+      expect(alert).toHaveTextContent(LOST);
+      fireEvent.click(lead);
+      expect(lead).toHaveAttribute('aria-expanded', 'true');
+      expect(detail).toBeVisible();
+      expect(detail).toHaveTextContent(LOST);
+      fireEvent.click(screen.getByRole('button', { name: /Resync/ }));
+      expect(studio.clearError).toHaveBeenCalled();
+      expect(studio.refresh).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a narrow banner with nothing to resync is never folded: its words are the point', () => {
+    const spy = bannerWidth(296);
+    try {
+      renderAt(makeFakeStudio({ error: 'That goes past this comic’s rating.', errorCode: 'CONTENT_POLICY' }), formFactorFor({ w: 320, h: 568, coarse: true }));
+      expect(screen.getByRole('alert')).toHaveAttribute('data-banner-layout', 'stacked');
+      expect(screen.getByRole('alert')).toHaveTextContent(/Try rewording it/);
+      expect(screen.queryByRole('button', { name: /details/i })).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
