@@ -292,7 +292,8 @@ same-origin documents only, still denied to embedded third-party frames.
 - **Placement** (`dictationPlacement.ts`): every box sits next to the mic on the side the caller names (`align`:
   `end` by default, `start` in Comic Studio, whose mic is at the left), flips below the mic when there is clearly
   more room there (the Dashboards header), and is clamped 8 px inside the visual viewport and any clipping
-  ancestor. A caller whose mic sits under its text box passes `stackAboveRef` (Comic Studio: the composer box),
+  ancestor. A caller whose mic sits under its text box passes `stackAboveRef` (Comic Studio and Chat: the composer box;
+  on a phone Chat's mic sits on the tool row under the box, `chat-composer.md`),
   and the boxes open above that whole box (`placeVoiceBoxClearOf`), falling back to the mic where they do not fit.
   The boxes come after the mic in the DOM, so Tab from the caret reaches the open settings next. Tokens only
   (`Z.popover`, `OVERLAY`, `STATUS_*`). Checked in Chromium by `tests/e2e/studio.dictation.spec.ts` at 320, 390,
