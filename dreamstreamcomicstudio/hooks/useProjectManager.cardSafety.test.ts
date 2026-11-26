@@ -399,6 +399,50 @@ describe('App after a failed open (resolveProjectOpen on the real hook): it stay
   });
 });
 
+describe('Make private (Project info) settles with the save that carries it', () => {
+  const isSave = (q: { table: string; columns: string; filters: string[] }) =>
+    q.table === 'projects' && q.columns === '' && q.filters.some((f) => f.startsWith('updated_at=eq.'));
+  const attempt = async (hook: Hook) => {
+    let outcome: 'saved' | 'refused' = 'saved';
+    await act(async () => {
+      await hook.result.current.makeProjectPrivate('c1').catch(() => {
+        outcome = 'refused';
+      });
+    });
+    return outcome;
+  };
+
+  it('a library card whose state cannot load: it rejects, nothing is saved, and the row stays public', async () => {
+    const hook = await mount();
+    expect(isCardState(listed(hook).state)).toBe(true);
+    failStateLoads(1);
+    expect(await attempt(hook)).toBe('refused');
+    expect(saves()).toHaveLength(0);
+    expect(stored().is_public).toBe(true);
+    expect(listed(hook).isPublic).toBe(true);
+  });
+
+  it('a library card: it loads the full state, saves at once (no debounce) and resolves once the row is private', async () => {
+    const hook = await mount();
+    expect(await attempt(hook)).toBe('saved');
+    expect(saves()).toHaveLength(1);
+    expect(saves()[0].is_public).toBe(false);
+    expect(stored().is_public).toBe(false);
+    // The whole comic was saved, never its card.
+    expect((stored().state as any).versions).toEqual(VERSIONS);
+    expect((stored().state as any).pageStudio).toEqual(fullState.pageStudio);
+    expect(listed(hook).isPublic).toBe(false);
+  });
+
+  it('a save that fails rejects, the row stays public, and the unsaved banner offers its retry', async () => {
+    const hook = await mount();
+    fakeSupabase.state.failures.push({ when: isSave, error: { code: '57014', message: 'statement timeout' } });
+    expect(await attempt(hook)).toBe('refused');
+    expect(stored().is_public).toBe(true);
+    expect(hook.result.current.saveIssue).toMatchObject({ id: 'c1', conflict: false });
+  });
+});
+
 describe('the notice', () => {
   it('is placed by a fixed outer element on the toast layer; the TOAST recipe (relative) styles the inner one', async () => {
     const hook = await mount();

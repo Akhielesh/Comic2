@@ -11,6 +11,24 @@ import { logger } from '../../lib/logger.js';
 import type { AssessedRating, ContentRating, SafetyCategory } from '../../../../shared/comic/safety.js';
 import type { ComicDoc, RenderTarget } from '../../../../shared/comic/doc.js';
 
+/**
+ * The projects columns a moderation hold leaves when it ends: an approved republish request
+ * (routes/moderation.ts) or an automatic hold lifted with the last open case (liftAutoHold). The
+ * comic can then be public again, and anyone may read a public row, so the row keeps no moderation
+ * bookkeeping that names the moderator or carries either side's words. The record stays in
+ * project_moderation_actions (reason, acted_by) and in the owner's notification. One patch for both
+ * ways a hold ends, so they cannot drift apart.
+ */
+export const holdEndedColumns = () => ({
+  is_forced_private: false,
+  forced_private_reason: null,
+  forced_private_by: null,
+  forced_private_at: null,
+  republish_reviewed_by: null,
+  republish_review_reason: null,
+  republish_request_reason: null
+});
+
 export type SafetySurface = 'message' | 'script' | 'file' | 'upload' | 'patch' | 'render' | 'publish' | 'report' | 'import' | 'appeal';
 export type SafetyLayer = 'prefilter' | 'classifier' | 'vision_qc' | 'vision_check' | 'provider' | 'hash' | 'admin' | 'second_opinion' | 'classifier_unavailable';
 export type SafetyDecision = 'allow' | 'adapt' | 'block' | 'withhold' | 'restore';
@@ -472,7 +490,9 @@ export function createSupabaseSafetyStore(opts: { db?: () => SupabaseClient } = 
       if (!db || !uuidOrNull(projectId)) return false;
       const { data, error } = await db
         .from('projects')
-        .update({ is_forced_private: false, forced_private_reason: null, forced_private_by: null, forced_private_at: null })
+        // No request stays open once no hold is: a pending one leaves the moderation queue (it would otherwise
+        // offer Approve and Reject on a comic that may be public again).
+        .update({ ...holdEndedColumns(), republish_request_status: 'none' })
         .eq('id', projectId)
         .eq('is_forced_private', true)
         .like('forced_private_reason', 'auto:%')

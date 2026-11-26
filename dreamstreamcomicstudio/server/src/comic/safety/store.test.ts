@@ -103,7 +103,18 @@ describe('createSupabaseSafetyStore', () => {
   it('liftAutoHold only clears an automatic hold (reason "auto: …") and reports whether it did', async () => {
     const { db, calls } = fakeDb(() => ({ data: [{ id: PROJECT }], error: null }));
     expect(await createSupabaseSafetyStore({ db: () => db }).liftAutoHold(PROJECT)).toBe(true);
-    expect(calls.find((c) => c.method === 'update')!.args[0]).toEqual({ is_forced_private: false, forced_private_reason: null, forced_private_by: null, forced_private_at: null });
+    // The hold ends the same way an approved republish request ends it: no moderator id, review note or request text
+    // stays on a row that can be public again, and no request stays open in the moderation queue.
+    expect(calls.find((c) => c.method === 'update')!.args[0]).toEqual({
+      is_forced_private: false,
+      forced_private_reason: null,
+      forced_private_by: null,
+      forced_private_at: null,
+      republish_reviewed_by: null,
+      republish_review_reason: null,
+      republish_request_reason: null,
+      republish_request_status: 'none'
+    });
     expect(calls.find((c) => c.method === 'like')!.args).toEqual(['forced_private_reason', 'auto:%']);
     expect(calls.filter((c) => c.method === 'eq').map((c) => c.args)).toEqual([
       ['id', PROJECT],

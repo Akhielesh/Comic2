@@ -71,6 +71,13 @@ describe('saveProject visibility', () => {
     expect(fakeSupabase.state.tables.projects[0].is_public).toBe(true);
     expect((fakeSupabase.state.tables.projects[0].state as Record<string, unknown>).overview).toBe('Edited');
   });
+
+  it('never makes up a publish date: an older public comic without one is saved without one; a stored one is kept', async () => {
+    await saveProject(project({ overview: 'Edited' }, true));
+    expect('publishedAt' in (sb.upserts[0].state as Record<string, unknown>)).toBe(false);
+    await saveProject(project({ publishedAt: 1_690_000_000_000 }, true));
+    expect((sb.upserts[1].state as Record<string, unknown>).publishedAt).toBe(1_690_000_000_000);
+  });
 });
 
 describe('saveProject never writes a card over a full row (EGRESS-DB E1)', () => {

@@ -110,7 +110,7 @@ const exportPayload = () => ({
 });
 
 const open = async (onClose = vi.fn()) => {
-  render(<ProjectInfoModal project={project} onClose={onClose} onUpdateProject={vi.fn()} />);
+  render(<ProjectInfoModal project={project} onClose={onClose} onUpdateProject={vi.fn()} onMakePrivate={vi.fn(async () => undefined)} />);
   await screen.findByText('Artifacts'); // the report has loaded
   return onClose;
 };
@@ -250,11 +250,23 @@ describe('ProjectInfoModal — cost reads the way this user should see it', () =
 
 describe('ProjectInfoModal — a classic comic’s visibility', () => {
   const NOTICE = 'Anyone with the link can read this. It is not checked or listed.';
+  const MADE_PRIVATE = 'Private now. The link no longer opens it. Any share links you made still work until you revoke them in Share.';
   const olderPublic = { ...project, isPublic: true, publishedAt: 1_690_000_000_000 } as Project;
+  /** A save the test answers: resolve() or reject(). */
+  const pendingSave = () => {
+    let resolve: () => void = () => undefined;
+    let reject: (error: Error) => void = () => undefined;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
 
   it('a private classic comic has no switch and never claims a place in the Library: it reads Private', async () => {
     const onUpdateProject = vi.fn();
-    render(<ProjectInfoModal project={project} onClose={vi.fn()} onUpdateProject={onUpdateProject} />);
+    const onMakePrivate = vi.fn(async () => undefined);
+    render(<ProjectInfoModal project={project} onClose={vi.fn()} onUpdateProject={onUpdateProject} onMakePrivate={onMakePrivate} />);
     await screen.findByText('Artifacts');
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
@@ -263,11 +275,14 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     const dialog = screen.getByRole('dialog', { name: 'The Lantern Keeper' });
     expect(dialog.textContent).not.toMatch(/in the Library/i);
     expect(onUpdateProject).not.toHaveBeenCalled();
+    expect(onMakePrivate).not.toHaveBeenCalled();
   });
 
-  it('an older public one says what it is, and Make private asks once before it acts', async () => {
+  it('an older public one says what it is; Make private asks once, and says it is private only once the save is answered', async () => {
+    const save = pendingSave();
+    const onMakePrivate = vi.fn(() => save.promise);
     const onUpdateProject = vi.fn();
-    render(<ProjectInfoModal project={olderPublic} onClose={vi.fn()} onUpdateProject={onUpdateProject} />);
+    render(<ProjectInfoModal project={olderPublic} onClose={vi.fn()} onUpdateProject={onUpdateProject} onMakePrivate={onMakePrivate} />);
     await screen.findByText('Artifacts');
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Anyone with the link');
@@ -275,25 +290,34 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     expect(screen.getByRole('dialog', { name: 'The Lantern Keeper' }).textContent).not.toMatch(/in the Library/i);
 
     fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
-    expect(onUpdateProject).not.toHaveBeenCalled();
+    expect(onMakePrivate).not.toHaveBeenCalled();
     const confirm = screen.getByRole('button', { name: 'Make it private' });
     expect(confirm).toHaveFocus();
     expect(confirm).toHaveAccessibleDescription("It can't be made public again.");
 
     // Keep the link: nothing changes and focus returns to Make private.
     fireEvent.click(screen.getByRole('button', { name: 'Keep the link' }));
-    expect(onUpdateProject).not.toHaveBeenCalled();
+    expect(onMakePrivate).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Make private' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
     fireEvent.click(screen.getByRole('button', { name: 'Make it private' }));
-    expect(onUpdateProject).toHaveBeenCalledTimes(1);
-    expect(onUpdateProject).toHaveBeenCalledWith('p1', { isPublic: false });
-    const done = screen.getByTestId('classic-made-private');
-    expect(done).toHaveTextContent('Private now. Only you can see it.');
-    expect(done).toHaveAttribute('role', 'status');
-    expect(done).toHaveFocus();
+    await waitFor(() => expect(onMakePrivate).toHaveBeenCalledWith('p1'));
+    expect(onUpdateProject).not.toHaveBeenCalled();
+    // Waiting for the save: it says so, focus is on that line, and nothing claims the comic is private yet.
+    const status = screen.getByTestId('classic-made-private');
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveTextContent('Making it private…');
+    expect(status).toHaveFocus();
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Anyone with the link');
+    expect(screen.queryByText(MADE_PRIVATE)).toBeNull();
+
+    await act(async () => save.resolve());
+    expect(screen.getByTestId('classic-made-private')).toHaveTextContent(MADE_PRIVATE);
+    expect(screen.getByTestId('classic-made-private')).toHaveFocus();
     expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+    // It never claims nobody else can read it: share links keep working until they are revoked.
+    expect(screen.getByRole('dialog', { name: 'The Lantern Keeper' }).textContent).not.toMatch(/only you can see/i);
     // No way back: no switch, no publish control.
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('button', { name: /public/i })).toBeNull();
@@ -301,9 +325,34 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     expect(screen.getByTestId('classic-visibility').className).not.toMatch(/healthy|success|--ds-success/);
   });
 
+  it('a save that fails keeps the link notice and offers Try again; nothing says the comic is private', async () => {
+    const first = pendingSave();
+    const second = pendingSave();
+    const onMakePrivate = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<ProjectInfoModal project={olderPublic} onClose={vi.fn()} onUpdateProject={vi.fn()} onMakePrivate={onMakePrivate} />);
+    await screen.findByText('Artifacts');
+    fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make it private' }));
+    await act(async () => first.reject(new Error('state load failed')));
+
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveAccessibleDescription("Couldn't make it private. Check your connection and try again.");
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Anyone with the link');
+    expect(screen.queryByText(MADE_PRIVATE)).toBeNull();
+
+    fireEvent.click(retry);
+    await waitFor(() => expect(onMakePrivate).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('classic-made-private')).toHaveTextContent('Making it private…');
+    await act(async () => second.resolve());
+    expect(screen.getByTestId('classic-made-private')).toHaveTextContent(MADE_PRIVATE);
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+  });
+
   it('a Comic Studio comic still points to the studio', async () => {
     const studio = { ...project, isPublic: true, state: { ...project.state, studioVersion: 4 } } as unknown as Project;
-    render(<ProjectInfoModal project={studio} onClose={vi.fn()} onUpdateProject={vi.fn()} />);
+    render(<ProjectInfoModal project={studio} onClose={vi.fn()} onUpdateProject={vi.fn()} onMakePrivate={vi.fn(async () => undefined)} />);
     await screen.findByText('Artifacts');
     expect(screen.getByTestId('studio-publish-hint')).toHaveTextContent('Public · Publish from the studio');
     expect(screen.queryByTestId('classic-visibility')).toBeNull();

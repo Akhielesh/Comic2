@@ -62,7 +62,7 @@ const project: Project = { id: 'project-1', name: 'Maya and the Door', createdAt
 const sizeStatus = () => screen.getByText('Status', { selector: 'dt' }).nextElementSibling as HTMLElement;
 
 const openModal = async () => {
-  render(<ProjectInfoModal project={project} onClose={vi.fn()} onUpdateProject={vi.fn()} />);
+  render(<ProjectInfoModal project={project} onClose={vi.fn()} onUpdateProject={vi.fn()} onMakePrivate={vi.fn(async () => undefined)} />);
   const update = screen.getByRole('button', { name: /Update Sizes/ });
   await waitFor(() => expect(update).toBeEnabled());
   return update;

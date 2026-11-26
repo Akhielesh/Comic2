@@ -589,11 +589,10 @@ export const saveProject = async (
   // A classic comic is never made public (it has no publish check or rating; the database refuses
   // it too, classic_publish_gate_2026_11.sql): its save carries is_public only as false (a new
   // comic, Make private), so an older public comic's save leaves the stored value as it is.
+  // Nor is a publish date made up on a save: an older public row keeps the one it has (resolvePublishedAt falls back
+  // to created_at when it reads a public row without one).
   const isStudioComic = isStudioV4Project(project) || isStudioV4Project({ state });
-  const effectivePublishedAt =
-    normalizeTimestamp(publishedAt)
-    ?? readPublishedAtFromState(state)
-    ?? (isPublic && !isStudioComic ? Date.now() : undefined);
+  const effectivePublishedAt = normalizeTimestamp(publishedAt) ?? readPublishedAtFromState(state);
   const stateWithPublishMeta = effectivePublishedAt ? { ...state, publishedAt: effectivePublishedAt } : state;
   const stateBytes = new Blob([JSON.stringify(stateWithPublishMeta)]).size;
   const prevBytes = lastStateBytesLogged.get(id);

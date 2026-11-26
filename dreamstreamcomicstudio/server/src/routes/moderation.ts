@@ -3,6 +3,7 @@ import { requireModerator, hydrateAccessProfile } from '../middleware/requireAdm
 import { resolveAccessProfile } from '../services/rbac.js';
 import { getSupabaseAdmin } from '../services/supabase.js';
 import { invalidateModerationCache } from '../comic/safety/index.js';
+import { holdEndedColumns } from '../comic/safety/store.js';
 
 const moderationRouter = Router();
 
@@ -230,21 +231,14 @@ moderationRouter.post('/projects/:projectId/approve-republish', requireModerator
     }
 
     if (approve) {
-      // The hold ends, so the row can be public again, and anyone may read a public row: it keeps no moderation
-      // bookkeeping that names the moderator or carries either side's words. The record stays in
-      // project_moderation_actions (below: reason, acted_by) and in the owner's notification.
+      // The hold ends (holdEndedColumns: no moderator id or either side's words stay on a row that can be public
+      // again). The record stays in project_moderation_actions (below: reason, acted_by) and in the notification.
       await admin
         .from('projects')
         .update({
+          ...holdEndedColumns(),
           republish_request_status: 'approved',
-          republish_reviewed_at: nowIso(),
-          republish_reviewed_by: null,
-          republish_review_reason: null,
-          republish_request_reason: null,
-          is_forced_private: false,
-          forced_private_reason: null,
-          forced_private_by: null,
-          forced_private_at: null
+          republish_reviewed_at: nowIso()
         })
         .eq('id', projectId);
     } else {

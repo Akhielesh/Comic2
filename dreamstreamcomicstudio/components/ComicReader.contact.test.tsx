@@ -80,4 +80,22 @@ describe('phone reader Info sheet', () => {
     const sheet = screen.getByRole('dialog', { name: 'Comic Info' });
     expect(within(sheet).getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:contact@dreamstreamstudio.ai');
   });
+
+  it('says how a classic comic is read, the way Project info does: never "Not public yet" or "Published"', () => {
+    setPhone();
+    const visibility = (props: { project: Project; isReadOnly?: boolean }) => {
+      const view = render(<ComicReader {...props} onClose={vi.fn()} onUpdateProject={vi.fn()} onNavigate={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} onOpenFaq={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'More reader options' }));
+      fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Info/ }));
+      const sheet = screen.getByRole('dialog', { name: 'Comic Info' });
+      const text = within(sheet).getByTestId('reader-visibility').textContent;
+      expect(sheet.textContent).not.toMatch(/Not public yet|Published/);
+      view.unmount();
+      resetBackStack();
+      return text;
+    };
+    expect(visibility({ project })).toBe('Private');
+    expect(visibility({ project: { ...project, isPublic: true, publishedAt: 1_690_000_000_000 }, isReadOnly: true })).toBe('Anyone with the link');
+    expect(visibility({ project, isReadOnly: true })).toBe('Shared with you');
+  });
 });

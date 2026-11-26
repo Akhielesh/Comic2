@@ -13,7 +13,7 @@ import { SLUG_RE } from '../../../../shared/comic/publication.js';
 import { isContentRating, type ContentRating } from '../../../../shared/comic/safety.js';
 import { logger } from '../../lib/logger.js';
 import { getSupabaseAdmin } from '../../services/supabase.js';
-import { jsonbSafe, jsonbSafeText } from '../store.js';
+import { jsonbSafe, jsonbSafeText, LISTING_FACT_KEYS, type ListingFacts } from '../store.js';
 import { StudioError } from '../types.js';
 import type { PublicationRow, PublicationStore, StatsRow } from './index.js';
 
@@ -60,6 +60,8 @@ export interface PublicationBackend extends PublicationStore {
 export interface PublishedListing {
   name: string;
   overview: string;
+  /** The published snapshot's card facts (style name, page aspect, page counts); absent = leave the row's as they are. */
+  facts?: ListingFacts;
 }
 
 export interface MirrorArgs {
@@ -394,6 +396,14 @@ export function mirrorState(
     state.stylePrompt = '';
     // The gallery blurb is the PUBLISHED logline (it passed the gate), never a later live edit.
     if (m.listing) state.overview = String(m.listing.overview || '').slice(0, 600);
+    // So are the card facts, at every publish and update: the doc mirror keeps them while the row is public.
+    const facts = m.listing?.facts;
+    if (facts) {
+      for (const key of LISTING_FACT_KEYS) {
+        if (facts[key] === undefined) delete state[key];
+        else state[key] = facts[key];
+      }
+    }
   } else if (typeof state.coverImageId === 'string' && state.coverImageId.startsWith('pub/')) {
     // Leaving public: drop the published cover; the doc mirror restores the owner's own cover on its next save.
     delete state.coverImageId;
