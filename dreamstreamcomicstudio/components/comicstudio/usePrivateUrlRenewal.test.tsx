@@ -6,31 +6,97 @@ import { directDisplayUrl, mergeUrls, refreshSignedUrls, studioBitmapKey, urlIsF
 
 const path = 'u/member/p/project/img/draft-v1-12345678-1234-4000-8000-123456789abc.webp';
 
-describe('private preview lifetime', () => {
-  it('batches the signed original and thumbnail 30 seconds before their actual expiration, then hides them at expiry', async () => {
-    vi.useFakeTimers();
+describe('private preview lifetime: renewed while the person is here, never on a clock (fx-sleep)', () => {
+  const setup = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const now = Date.now();
+    const jwt = 'x.' + btoa(JSON.stringify({ exp: Math.floor(now / 1000) + 300 })) + '.x';
+    const url = 'https://storage.example/storage/v1/object/sign/comic-private/' + path + '?token=' + jwt;
+    const thumbnail = path.replace('.webp', '_w480.webp');
+    const entries = mergeUrls({}, { [path]: url, [thumbnail]: url, 'pub/cover.webp': 'https://cdn.test/cover' }, now);
+    const renew = vi.fn();
+    const expire = vi.fn();
+    const hook = renderHook(({ links }) => usePrivateUrlRenewal(links, renew, expire), { initialProps: { links: entries } });
+    return { now, entries, thumbnail, renew, expire, hook, until: entries[path].expiresAt - now };
+  };
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const send = (target: Document | Window, type: string) => act(() => void target.dispatchEvent(new Event(type)));
+
+  it('arms no timer: nothing is renewed or hidden in 30 idle minutes, though the links ran out long ago', async () => {
+    const { renew, expire, hook } = setup();
     try {
-      const now = Date.now();
-      const jwt = 'x.' + btoa(JSON.stringify({ exp: Math.floor(now / 1000) + 300 })) + '.x';
-      const url = 'https://storage.example/storage/v1/object/sign/comic-private/' + path + '?token=' + jwt;
-      const thumbnail = path.replace('.webp', '_w480.webp');
-      const entries = mergeUrls({}, { [path]: url, [thumbnail]: url, 'pub/cover.webp': 'https://cdn.test/cover' }, now);
-      expect(urlIsFresh(entries[path], now, path)).toBe(true);
-      const renew = vi.fn();
-      const expire = vi.fn();
-      const { unmount } = renderHook(() => usePrivateUrlRenewal(entries, renew, expire));
-      const until = entries[path].expiresAt - now;
-      await act(async () => { await vi.advanceTimersByTimeAsync(until - 30_001); });
+      expect(vi.getTimerCount()).toBe(0);
+      for (let i = 0; i < 30; i += 1) await wait(60_000);
       expect(renew).not.toHaveBeenCalled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-      expect(renew).toHaveBeenCalledExactlyOnceWith([path, thumbnail]);
       expect(expire).not.toHaveBeenCalled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-      expect(expire).toHaveBeenCalledTimes(1);
-      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      hook.unmount();
     } finally { vi.useRealTimers(); }
   });
 
+  it('coming back (visible, focus, online) renews every private link with under 2.5 minutes left in one call, and hides the ones that ran out', async () => {
+    const { renew, expire, hook, thumbnail, until } = setup();
+    try {
+      await wait(until - 150_001);
+      send(document, 'visibilitychange');
+      expect(renew).not.toHaveBeenCalled(); // 2.5 minutes and a moment left: not yet
+      await wait(2);
+      send(window, 'focus');
+      expect(renew).toHaveBeenCalledExactlyOnceWith([path, thumbnail]);
+      expect(expire).not.toHaveBeenCalled();
+      await wait(150_000);
+      send(window, 'online');
+      expect(expire).toHaveBeenCalledTimes(1);
+      expect(renew).toHaveBeenCalledTimes(2);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a pointer or key press looks at most once per 15 s; a link is asked for at most once per 15 s', async () => {
+    const { renew, hook, until } = setup();
+    try {
+      await wait(until - 60_000);
+      send(window, 'pointerdown');
+      expect(renew).toHaveBeenCalledTimes(1);
+      send(window, 'keydown');
+      send(document, 'visibilitychange'); // a look, but the links were just asked for
+      expect(renew).toHaveBeenCalledTimes(1);
+      await wait(15_000);
+      send(window, 'keydown');
+      expect(renew).toHaveBeenCalledTimes(2);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a renewal that failed (nothing changed) is never retried on a clock: only at the next look', async () => {
+    const { renew, hook, until } = setup();
+    try {
+      await wait(until + 1);
+      send(document, 'visibilitychange');
+      expect(renew).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 10; i += 1) await wait(15_000);
+      expect(renew).toHaveBeenCalledTimes(1);
+      send(window, 'focus');
+      expect(renew).toHaveBeenCalledTimes(2);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('new links are looked at as a render would (under 30 s left); a hidden tab asks nothing', async () => {
+    const { renew, hook, entries, until } = setup();
+    try {
+      await wait(until - 20_000);
+      hook.rerender({ links: { ...entries } });
+      expect(renew).toHaveBeenCalledTimes(1);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      await wait(15_000);
+      hook.rerender({ links: { ...entries } });
+      send(window, 'focus');
+      expect(renew).toHaveBeenCalledTimes(1);
+      visibility.mockRestore();
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
   it('never extends a repeated opaque private signature or accepts a constructed public URL for a draft', () => {
     const signed = { [path]: 'https://signed.test/opaque' };
     const entries = mergeUrls({}, signed, 0);

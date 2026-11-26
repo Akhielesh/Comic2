@@ -14,7 +14,18 @@ export const URL_FALLBACK_TTL_MS = 10 * 60_000;
 export const URL_RESIGN_BEFORE_MS = 5 * 60_000;
 
 export const PRIVATE_URL_TTL_MS = 300_000;
+/** Re-sign a private link at render time (or when the links change) once less than this much remains. */
 export const PRIVATE_RENEW_BEFORE_MS = 30_000;
+/**
+ * When the person is here (the tab turns visible, focus, back online, a pointer or key press), re-sign private links
+ * with less than this much left, together: someone reading or working never sees art blank at the five-minute mark,
+ * and an idle tab asks nothing (usePrivateUrlRenewal; nothing renews on a clock).
+ */
+export const PRIVATE_RENEW_EARLY_MS = 150_000;
+/** A private link is asked for at most once in this long (a failed renewal waits for the person's next return). */
+export const PRIVATE_RETRY_GAP_MS = 15_000;
+/** At most one look at the links per this long while the person presses keys or points. */
+export const PRIVATE_INPUT_LOOK_MS = 15_000;
 
 const decodeBase64Url = (input: string): string => {
   const b64 = input.replace(/-/g, '+').replace(/_/g, '/');
@@ -86,8 +97,9 @@ export const signedUrlExpiry = (url: string, receivedAt: number, path = ''): num
   return fallback;
 };
 
-export const urlIsFresh = (entry: UrlEntry | undefined, now: number, path = ''): boolean =>
-  !!entry && entry.expiresAt - now > (isProtectedStudioPath(path) ? PRIVATE_RENEW_BEFORE_MS : URL_RESIGN_BEFORE_MS);
+/** Still good for a while: more than the re-sign margin left (`privateBeforeMs` widens it for a private link). */
+export const urlIsFresh = (entry: UrlEntry | undefined, now: number, path = '', privateBeforeMs = PRIVATE_RENEW_BEFORE_MS): boolean =>
+  !!entry && entry.expiresAt - now > (isProtectedStudioPath(path) ? privateBeforeMs : URL_RESIGN_BEFORE_MS);
 
 export const mergeUrls = (
   current: Record<string, UrlEntry>,

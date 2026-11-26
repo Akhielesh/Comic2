@@ -53,7 +53,7 @@
 // registry tells alerts when a reply lands or work settles, mounted or not (subscribeStudioMoments), and a sign-out
 // aborts what was left running. The account comes from useAuth (read, never changed).
 
-import { directDisplayUrl, isProtectedStudioPath, signingAccessDenied } from './signedAssets';
+import { PRIVATE_RENEW_EARLY_MS, directDisplayUrl, isProtectedStudioPath, signingAccessDenied } from './signedAssets';
 import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -1385,7 +1385,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     // requestSign's cap is checked again here: a path queued before the image error that gave up on it (a broken
     // file) must not be signed once more when the debounce fires.
     const paths = [...wantedRef.current].filter(
-      (p) => !signingRef.current.has(p) && (signAttemptsRef.current.get(p) || 0) < MAX_SIGN_ATTEMPTS && !urlIsFresh(urls[p], now, p)
+      (p) =>
+        !signingRef.current.has(p) &&
+        (signAttemptsRef.current.get(p) || 0) < MAX_SIGN_ATTEMPTS &&
+        !urlIsFresh(urls[p], now, p, early.has(p) ? PRIVATE_RENEW_EARLY_MS : undefined)
     );
     wantedRef.current.clear();
     if (!paths.length || !stateRef.current.base) return;
@@ -1395,7 +1398,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       signAttemptsRef.current.set(p, (signAttemptsRef.current.get(p) || 0) + 1);
     });
     /** A path was given up on in this round (isUnsignable turns true for it). */
+  /**
+   * Private paths urlFor handed out since each one's last renewal: what is on screen, as far as the studio can tell.
+   * A renewal takes a path out; its new URL re-renders every view still showing it, which puts it back. So a path whose
+   * view is gone is renewed at most once more, never forever (fx-sleep).
+   */
     let gaveUp = false;
+  /** Private paths the renewal asked for early (the person is here and they have < PRIVATE_RENEW_EARLY_MS left). */
+  const earlyRef = useRef(new Set<string>());
     try {
       const signed = await transportOf(depsRef.current).signStudioUrls(projectRef.current, paths);
       if (generation !== generationRef.current) return;
@@ -1413,6 +1423,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       }
       /* the placeholder stays; the next render or image error asks again (bounded) */
       // The last allowed try failed: that path is given up on now.
+    const early = new Set(earlyRef.current);
+    earlyRef.current.clear();
       gaveUp ||= generation === generationRef.current && paths.some((p) => (signAttemptsRef.current.get(p) || 0) >= MAX_SIGN_ATTEMPTS);
     } finally {
       paths.forEach((p) => signingRef.current.delete(p));
@@ -1466,7 +1478,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   const urls = state.urls;
   usePrivateUrlRenewal(urls, (due) => {
-    for (const path of due) if (viewedPrivate.current.has(path)) requestSign(path);
+    for (const path of due) {
+      if (!viewedPrivate.current.delete(path)) continue;
+      earlyRef.current.add(path);
+      requestSign(path);
+    }
   }, bumpUnsignable);
   const urlFor = useCallback(
     (asset?: AssetRef | string | null, opts?: { width?: number }): string | undefined => {
@@ -1475,6 +1491,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (isDirectUrl(path)) return directDisplayUrl(path);
       const now = Date.now();
       const display = (key: string) => {
+    earlyRef.current.clear();
         const entry = urls[key];
         if (!isProtectedStudioPath(key)) return entry?.url;
         viewedPrivate.current.add(key);
@@ -1494,6 +1511,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           // (never fetch both while waiting).
           return display(path);
         }
+  // Five-minute private art: renewed when the person comes back or acts, and at render time, never on a timer
+  // (usePrivateUrlRenewal). Only paths the studio is showing; each leaves the set as it is renewed (viewedPrivate).
       }
       const entry = urls[path];
       if (!urlIsFresh(entry, now, path)) requestSign(path);
