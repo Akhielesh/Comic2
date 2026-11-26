@@ -1,9 +1,11 @@
 /**
  * The feedback pill and panel on Atlas (DS-2): the raised pill above the safe area, the overlay panel over the
- * scrim with a plain title, the DS fields and the ink primary; Escape closes it; no legacy kit class.
+ * scrim with a plain title, the DS fields and the ink primary; Escape closes it; no legacy kit class. The report type is
+ * the ds Segmented, the page box the ds Checkbox (in words, never a view id), and screenshots come in through a styled
+ * button (or a paste) into thumbnails whose 44 px remove controls are named as they are shown.
  */
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../services/feedbackReports', async (load) => ({
@@ -19,7 +21,7 @@ import { sendFeedbackReport } from '../../services/feedbackReports';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { OVERLAY, SCRIM, Z } from '../chat/studioDesign';
 import { expectClasses } from '../ds/ds.testkit';
-import { FEEDBACK_LAUNCHER, FeedbackWidget } from './FeedbackWidget';
+import { FEEDBACK_LAUNCHER, FeedbackWidget, SCREENSHOT_REMOVE, pastedImages } from './FeedbackWidget';
 
 const classesIn = (root: Element): string[] =>
   [root, ...root.querySelectorAll('*')]
@@ -126,32 +128,91 @@ describe('FeedbackWidget', () => {
     expect(screen.getByRole('status')).toHaveTextContent('b48e2af7');
   });
 
-  it('lets the reporter review and remove screenshots and opt in to sharing the app area', async () => {
+  it('lets the reporter review and remove screenshots and opt in to sharing the page they are on', async () => {
     vi.mocked(sendFeedbackReport).mockClear();
-    render(<FeedbackWidget surface="comicstudio" />);
+    const { container } = render(<FeedbackWidget surface="comicstudio" />);
     act(() => openFeedbackReport('bug'));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Check the page layout.' } });
     const files = Array.from(
       { length: 11 },
       (_, i) => new File(['synthetic'], 'shot-' + i + '.png', { type: 'image/png' })
     );
-    const choose = screen.getByLabelText(/Screenshots \(0\/10\)/);
+    // A styled button opens the hidden picker; the raw "Choose Files" input is never shown or a Tab stop.
+    const add = screen.getByRole('button', { name: 'Add screenshots' });
+    const choose = container.ownerDocument.querySelector<HTMLInputElement>('[data-slot="screenshot-input"]')!;
+    expect(choose).toHaveAttribute('hidden');
+    expect(choose).toHaveAttribute('tabindex', '-1');
+    const pick = vi.spyOn(choose, 'click');
+    fireEvent.click(add);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('0 of 10')).toBeInTheDocument();
     await act(async () => fireEvent.change(choose, { target: { files } }));
     expect(screen.getByRole('alert')).toHaveTextContent('up to 10');
     expect(screen.queryAllByRole('img')).toHaveLength(0);
     await act(async () => fireEvent.change(choose, { target: { files: files.slice(0, 10) } }));
     expect(screen.getAllByRole('img')).toHaveLength(10);
+    expect(screen.getByText('10 of 10')).toBeInTheDocument();
+    expect(add).toBeDisabled();
     expect(choose).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove screenshot 1' }));
+    // Each thumbnail shows "Screenshot n" and its remove control says the same: a 44 px IconButton, at any pointer.
+    const remove = screen.getByRole('button', { name: 'Remove screenshot 1' });
+    expect(remove).toHaveAttribute('data-slot', 'icon-button');
+    expectClasses(remove, SCREENSHOT_REMOVE);
+    expect(SCREENSHOT_REMOVE).toContain('min-h-[var(--ds-density-touch)]');
+    expect(SCREENSHOT_REMOVE).toContain('min-w-[var(--ds-density-touch)]');
+    expect(remove.closest('li')).toHaveTextContent('Screenshot 1');
+    expect(remove.closest('li')).not.toHaveTextContent('shot-0.png');
+    fireEvent.click(remove);
     expect(screen.getAllByRole('img')).toHaveLength(9);
+    expect(screen.getAllByRole('button', { name: /^Remove screenshot \d+$/ })).toHaveLength(9);
+    expect(add).toBeEnabled();
     expect(choose).toBeEnabled();
     expect(sendFeedbackReport).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Include current area/ }));
+    // The box speaks of the page, never App's internal view id.
+    const area = screen.getByRole('checkbox', { name: 'Include the page you are on' });
+    expect(area.closest('[data-slot="checkbox-row"]')).not.toBeNull();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/comicstudio|current area/);
+    fireEvent.click(area);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send bug report' })));
     const [payload] = vi.mocked(sendFeedbackReport).mock.calls[0];
     expect(payload.surface).toBe('comicstudio');
     expect(payload.images).toHaveLength(9);
     expect(JSON.stringify(payload)).not.toContain('shot-');
+  });
+
+  it('the report type is a segmented radio group, never a second filled primary beside Send', () => {
+    render(<FeedbackWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    const group = screen.getByRole('radiogroup', { name: 'Report type' });
+    expect(group).toHaveAttribute('data-slot', 'segmented');
+    const feedback = within(group).getByRole('radio', { name: 'Feedback' });
+    const bug = within(group).getByRole('radio', { name: 'Report a bug' });
+    expect(feedback).toHaveAttribute('aria-checked', 'true');
+    for (const radio of [feedback, bug]) expect(radio.className).not.toMatch(/--ds-accent-fill/);
+    // Arrow keys move and choose, as radios do; the title follows.
+    fireEvent.keyDown(feedback, { key: 'ArrowRight' });
+    expect(bug).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('dialog', { name: 'Report a bug' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'What happened?' })).toBeInTheDocument();
+    fireEvent.click(feedback);
+    expect(screen.getByRole('dialog', { name: 'Send feedback' })).toBeInTheDocument();
+    // No area box without a page to name.
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('a pasted screenshot joins the report; a text paste stays text', async () => {
+    render(<FeedbackWidget />);
+    act(() => openFeedbackReport('bug'));
+    const box = screen.getByRole('textbox', { name: 'What happened?' });
+    const shot = new File(['synthetic'], 'image.png', { type: 'image/png' });
+    const clipboard = (files: File[], text = '') => ({ files, getData: (type: string) => (type === 'text/plain' ? text : '') });
+    await act(async () => fireEvent.paste(box, { clipboardData: clipboard([]) }));
+    expect(screen.queryAllByRole('img')).toHaveLength(0);
+    await act(async () => fireEvent.paste(box, { clipboardData: clipboard([shot, new File(['x'], 'notes.txt', { type: 'text/plain' })]) }));
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByText('1 of 10')).toBeInTheDocument();
+    expect(pastedImages(null)).toEqual([]);
+    expect(pastedImages({ files: [shot, new File(['g'], 'a.gif', { type: 'image/gif' })] } as unknown as DataTransfer)).toEqual([shot]);
   });
 
   it('leaving the page cancels its delayed steps: no timer is left behind after unmount', () => {

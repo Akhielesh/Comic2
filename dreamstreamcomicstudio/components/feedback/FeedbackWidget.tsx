@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Megaphone, X, Check } from 'lucide-react';
+import { Megaphone, X, Check, ImagePlus } from 'lucide-react';
 import { FEEDBACK_CATEGORIES, type FeedbackSentiment } from '../../apiTypes';
 import {
   feedbackReportHelp,
@@ -15,6 +15,7 @@ import {
   FOCUS_RING,
   OVERLAY,
   OVERLINE,
+  RADIUS_CONTROL,
   SCALE_IN,
   SCRIM,
   SHADOW_SOFT,
@@ -23,7 +24,9 @@ import {
   Z
 } from '../chat/studioDesign';
 import { Button } from '../ds/Button';
+import { Checkbox } from '../ds/Checkbox';
 import { IconButton } from '../ds/IconButton';
+import { Segmented } from '../ds/Segmented';
 import { Select } from '../ds/Select';
 import { Textarea } from '../ds/Input';
 
@@ -46,6 +49,18 @@ export const SENTIMENT_TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-accent-sof
 export const SENTIMENT_TILE_OFF = 'border-[var(--ds-hairline)] hover:border-[var(--ds-control-border-hover)]';
 /** The panel's entrance: the quick overlay scale-in (styles/ds-motion.css), still under reduced motion. */
 export const FEEDBACK_PANEL_ENTER = SCALE_IN;
+/** The report type, as a radio group: one choice of two, never a second filled primary beside Send. */
+export const REPORT_KINDS: readonly { value: ReportKind; label: string }[] = [
+  { value: 'feedback', label: 'Feedback' },
+  { value: 'bug', label: 'Report a bug' }
+];
+/** A screenshot's thumbnail: the image on the well, inside a hairline tile. */
+export const SCREENSHOT_TILE = `min-w-0 overflow-hidden ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-well)]`;
+/** A screenshot's remove control: 44 × 44 at every pointer (a thumbnail is a small target to aim beside). */
+export const SCREENSHOT_REMOVE = `${DENSITY.touch} min-w-[var(--ds-density-touch)]`;
+/** The image files among a paste (a screenshot copied to the clipboard); text pastes have none. */
+export const pastedImages = (data: DataTransfer | null): File[] =>
+  data ? Array.from(data.files ?? []).filter((file) => /^image\/(?:png|jpeg|webp)$/.test(file.type)) : [];
 
 /**
  * The global "Send feedback" pill and its panel (Atlas: the overlay surface over the scrim, a plain title,
@@ -85,6 +100,7 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
   const topicId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const receiptRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (status === 'sent') receiptRef.current?.focus();
@@ -161,8 +177,9 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
       if (e.key === 'Tab' && panelRef.current) {
+        // The screenshot picker's own input is hidden (the Add screenshots button opens it): never a Tab stop.
         const controls = panelRef.current.querySelectorAll<HTMLElement>(
-          'button:enabled,input:enabled,textarea:enabled,select:enabled,a[href]'
+          'button:enabled,input:enabled:not([hidden]),textarea:enabled,select:enabled,a[href]'
         );
         const target = e.shiftKey ? controls[0] : controls[controls.length - 1];
         if (
@@ -290,6 +307,14 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
               FEEDBACK_PANEL_ENTER
             )}
             onClick={(e) => e.stopPropagation()}
+            onPaste={(e) => {
+              // A screenshot on the clipboard joins the report; a text paste stays a text paste.
+              if (status !== 'idle') return;
+              const pasted = pastedImages(e.clipboardData);
+              if (!pasted.length) return;
+              if (!e.clipboardData.getData('text/plain')) e.preventDefault();
+              void addFiles(pasted);
+            }}
           >
             <div className="flex items-center justify-between gap-3 border-b border-[var(--ds-hairline)] py-2 pl-4 pr-2">
               <div className="flex items-center gap-2">
@@ -318,24 +343,13 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
               </div>
             ) : (
               <fieldset disabled={status === 'sending'} className="m-0 min-w-0 space-y-4 border-0 p-4">
-                <div className="flex gap-2" role="group" aria-label="Report type">
-                  <Button
-                    size="sm"
-                    variant={kind === 'feedback' ? 'default' : 'ghost'}
-                    aria-pressed={kind === 'feedback'}
-                    onClick={() => setKind('feedback')}
-                  >
-                    Feedback
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={kind === 'bug' ? 'default' : 'ghost'}
-                    aria-pressed={kind === 'bug'}
-                    onClick={() => setKind('bug')}
-                  >
-                    Report a bug
-                  </Button>
-                </div>
+                <Segmented<ReportKind>
+                  label="Report type"
+                  value={kind}
+                  options={REPORT_KINDS}
+                  onChange={setKind}
+                  fullWidth
+                />
                 {kind === 'feedback' && (
                   <>
                     <div role="group" aria-labelledby={moodId}>
@@ -389,20 +403,34 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                 />
 
                 {surface && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={includeArea}
-                      onChange={(e) => setIncludeArea(e.target.checked)}
-                    />
-                    Include current area ({surface})
-                  </label>
+                  <Checkbox
+                    label="Include the page you are on"
+                    checked={includeArea}
+                    onCheckedChange={setIncludeArea}
+                  />
                 )}
-                <label className="block space-y-1 text-sm font-medium">
-                  Screenshots ({images.length}/10)
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={preparing || images.length >= REPORT_LIMITS.images}
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      <ImagePlus aria-hidden />
+                      Add screenshots
+                    </Button>
+                    <span className="text-xs tabular-nums text-[var(--ds-muted)]">
+                      {images.length} of {REPORT_LIMITS.images}
+                    </span>
+                  </div>
                   <input
+                    ref={fileRef}
                     type="file"
                     multiple
+                    hidden
+                    tabIndex={-1}
+                    data-slot="screenshot-input"
                     accept="image/png,image/jpeg,image/webp"
                     disabled={preparing || images.length >= REPORT_LIMITS.images}
                     onChange={(event) => {
@@ -410,36 +438,40 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                       event.currentTarget.value = '';
                       void addFiles(files);
                     }}
-                    className="block w-full text-xs"
                   />
-                </label>
-                <p className="text-xs text-[var(--ds-muted)]">
-                  Only attach screenshots you want support staff to see. Crop out personal information and API
-                  keys.
-                </p>
+                  <p className="m-0 text-xs text-[var(--ds-muted)]">
+                    You can also paste a screenshot. Only attach what you want support staff to see: crop out personal
+                    information and API keys.
+                  </p>
+                </div>
                 {images.length > 0 && (
-                  <ul className="grid grid-cols-2 gap-2">
+                  <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3" aria-label="Screenshots">
                     {images.map((img, index) => (
-                      <li key={index} className="min-w-0 border border-[var(--ds-hairline)] rounded p-1">
+                      <li key={index} className={SCREENSHOT_TILE} title={img.name}>
                         <img
-                          className="h-16 w-full object-contain"
+                          className="block h-20 w-full object-contain"
                           src={'data:' + img.mime + ';base64,' + img.image}
                           alt={'Screenshot ' + (index + 1)}
                         />
-                        <button
-                          type="button"
-                          onClick={() => setImages((v) => v.filter((_, i) => i !== index))}
-                          aria-label={'Remove screenshot ' + (index + 1)}
-                          className="w-full truncate text-xs"
-                        >
-                          Remove {img.name}
-                        </button>
+                        <div className="flex min-w-0 items-center justify-between gap-1 border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] pl-2">
+                          <span aria-hidden="true" className="min-w-0 truncate text-xs text-[var(--ds-muted)]">
+                            Screenshot {index + 1}
+                          </span>
+                          <IconButton
+                            label={'Remove screenshot ' + (index + 1)}
+                            title={null}
+                            className={SCREENSHOT_REMOVE}
+                            onClick={() => setImages((v) => v.filter((_, i) => i !== index))}
+                          >
+                            <X />
+                          </IconButton>
+                        </div>
                       </li>
                     ))}
                   </ul>
                 )}
                 {preparing && (
-                  <p role="status" className="text-sm">
+                  <p role="status" className="m-0 text-sm text-[var(--ds-muted)]">
                     Preparing screenshots…
                   </p>
                 )}
