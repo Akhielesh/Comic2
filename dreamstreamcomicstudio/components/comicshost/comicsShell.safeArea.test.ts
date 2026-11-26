@@ -26,6 +26,7 @@ const decls = (body: string): Record<string, string> =>
   );
 
 const shell = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), '.comics-shell-width'));
+const lockup = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), '.comics-shell-width .comic-suite-lockup'));
 const landing = decls(ruleBody(readFileSync(path.join(HERE, 'comicsLanding.css'), 'utf8'), '.comics-landing-column'));
 
 /** The column the rule lays out in a container `w` px wide (the CSS, in numbers). */
@@ -80,6 +81,20 @@ describe('.comics-shell-width: the comics column and the side safe areas', () =>
       expect(now.width).toBeCloseTo(before.width, 9);
       expect(now.left).toBeCloseTo((w - before.width) / 2, 9);
       expect(now.right).toBeCloseTo(now.left, 9);
+    }
+  });
+
+  it('the brand’s home button hangs into the gutter (its 4 px optical shift), never into a side inset', () => {
+    expect(lockup['margin-left']).toBe('max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)))');
+    const shift = (w: number, inset: number) => {
+      const gl = Math.max(Math.min(64, Math.max(20, 0.04 * w)), inset);
+      return Math.max(-4, inset - gl);
+    };
+    expect(shift(1280, 0)).toBe(-4); // no inset: the mark lines up with the column, as before
+    expect(shift(852, 59)).toBe(0); // the inset fills the gutter: the button starts on the column edge
+    for (const [w, inset] of [[852, 59], [740, 28], [568, 21], [390, 0]] as const) {
+      const gl = Math.max(Math.min(64, Math.max(20, 0.04 * w)), inset);
+      expect(gl + shift(w, inset), `${w}/${inset}`).toBeGreaterThanOrEqual(inset);
     }
   });
 

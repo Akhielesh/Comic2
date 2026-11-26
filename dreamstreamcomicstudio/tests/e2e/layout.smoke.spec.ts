@@ -277,6 +277,21 @@ const inSideBands = (page: QaHarness['page'], scene: string, insets: { left: num
         typeof (el as HTMLElement).checkVisibility === 'function'
           ? (el as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
           : getComputedStyle(el).visibility !== 'hidden';
+      // What can be seen of a box: clipped by every ancestor that clips (overflow other than visible), so a
+      // visually-hidden label (sr-only: a 1 px clipped box) or a page parked off a reader's edge is not counted.
+      const seen = (rect: DOMRect, el: Element): DOMRect => {
+        let { left: l, right: r, top: t, bottom: b } = rect;
+        for (let a: Element | null = el; a && a !== document.documentElement; a = a.parentElement) {
+          const s = getComputedStyle(a);
+          if (s.overflowX === 'visible' && s.overflowY === 'visible' && s.clip === 'auto') continue;
+          const c = a.getBoundingClientRect();
+          l = Math.max(l, c.left);
+          r = Math.min(r, c.right);
+          t = Math.max(t, c.top);
+          b = Math.min(b, c.bottom);
+        }
+        return new DOMRect(l, t, Math.max(0, r - l), Math.max(0, b - t));
+      };
       const hit = (r: DOMRect) =>
         r.width > 1 && r.height > 1 && ((left > 0 && r.left < left - 1 && r.right > 0) || (right > 0 && r.right > vw - right + 1 && r.left < vw));
       const out: string[] = [];
@@ -287,12 +302,12 @@ const inSideBands = (page: QaHarness['page'], scene: string, insets: { left: num
         if (!text || !el || !shown(el) || scrollsSideways(el)) continue;
         const range = document.createRange();
         range.selectNodeContents(n);
-        const r = [...range.getClientRects()].find(hit);
+        const r = [...range.getClientRects()].map((rect) => seen(rect, el)).find(hit);
         if (r) out.push(`"${text.slice(0, 40)}" x=${Math.round(r.left)}..${Math.round(r.right)}`);
       }
       for (const el of root.querySelectorAll('a[href], button, input, select, textarea, [role="button"], [role="radio"], [role="tab"]')) {
         if (!shown(el) || scrollsSideways(el.parentElement)) continue;
-        const r = el.getBoundingClientRect();
+        const r = seen(el.getBoundingClientRect(), el.parentElement ?? el);
         if (hit(r)) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)}" x=${Math.round(r.left)}..${Math.round(r.right)}`);
       }
       return out;

@@ -15,6 +15,12 @@
   padding-inline: 0;
 }
 
+/* The brand's home button hangs 4 px into the gutter so its mark lines up with the column (BrandLockup's -ml-1).
+   It never hangs into a side safe area: where the inset fills the gutter it sits on the column edge. */
+.comics-shell-width .comic-suite-lockup {
+  margin-left: max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)));
+}
+
 /* Under Atlas the primary is the skin's ink, light and dark (#0a0a0a / #fafafa, hover #2f2f2f / #d6d6d6); the label
    keeps the inherited --ds-on-accent (restating it here would be a var() cycle). Only Paper's public chrome differs.
    These are inherited tokens, so the ink holds only under an Atlas ancestor: with no skin (the QA harness at skin=none)
