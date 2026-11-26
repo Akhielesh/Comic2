@@ -13,6 +13,7 @@
 // (codes and ids only — never user text, file names or secrets), so "it still fails"
 // reports can be checked against the server log.
 
+import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 export { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 import { randomUUID } from 'node:crypto';
@@ -1221,6 +1222,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           importingUsers.delete(userId);
         }
       }
+      // "From a handmade book" (New comic's third start): a private, 3:4, overlay-lettered kids comic collecting photos.
+      if (body.start !== undefined) {
+        if (body.start !== 'handmade' || idea || importFrom) throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
+        doc = applyOps(doc, handmadeStartOps(doc));
+      }
       // A storybook starts with its free title and "The End" plates (timeline §2: create only).
       const kind = typeof body.kind === 'string' && (COMIC_KINDS as readonly string[]).includes(body.kind) ? (body.kind as ComicKind) : undefined;
       if (kind) {
@@ -1245,7 +1251,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const [caps] = await Promise.all([capsFor(req, byok), created]);
       // Comic History: the new comic's "Brought into the new studio" moment links its classic project (H6). Never throws.
       if (importFrom) notifyImported({ projectId, userId, doc, fromProjectId: importFrom, ...(fromVersionId ? { fromVersionId } : {}) });
-      logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}) });
+      logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}), ...(doc.handmade ? { start: 'handmade' } : {}) });
       res.set('Cache-Control', 'private, no-store');
       res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps });
     })

@@ -1,0 +1,183 @@
+// Feature actions of a handmade book. All free: software only, never a model call, never a spend.
+//
+//   handmade_flatten {photoId}      the stored flat of one photo with its recipe (idempotent by recipe hash). A photo
+//                                   the phone could not analyse is found on the server first. The cover's flat is
+//                                   adopted as the comic's cover the moment it lands.
+//   handmade_cover {photoId}        the child's cover becomes the comic's cover AS IS: render_use (origin adopted, no
+//                                   specHash, so nothing ever plans to redraw it); the old cover stays in Versions.
+//   handmade_take_inbox {paths}     composer photos move into the book without a new upload (ref_transfer), each one
+//                                   found on the server, and the likeliest cover is marked. Starts the book on a comic
+//                                   with no pages.
+//
+// Logs carry counts and milliseconds only (never a photo's content).
+
+import { newId } from '../../../../shared/comic/doc.js';
+import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
+import { HANDMADE_COVER_ALT, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
+import { COVER_LIKE, coverScore } from '../../../../shared/comic/handmade/detect.js';
+import { handmadeStartOps, handmadeStartProblem } from '../../../../shared/comic/handmade/start.js';
+import { refInboxOf } from '../../../../shared/comic/doc.js';
+import { REF_LIMITS } from '../../../../shared/comic/refs.js';
+import { logger } from '../../lib/logger.js';
+import type { ActionHandler } from '../extensions.js';
+import { detectStored, flattenPhoto } from '../handmade/flatten.js';
+import type { RunActionOptions, StartedAction } from '../jobs.js';
+import { StudioError, type StudioContext } from '../types.js';
+
+type FlattenAction = Extract<StudioAction, { type: 'handmade_flatten' }>;
+type CoverAction = Extract<StudioAction, { type: 'handmade_cover' }>;
+type TakeInboxAction = Extract<StudioAction, { type: 'handmade_take_inbox' }>;
+
+const finished = (outcome: StartedAction['outcome']): StartedAction => ({ outcome, done: Promise.resolve() });
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The live status line (free software work). */
+const activity = (ctx: StudioContext, label: string) => {
+  const id = newId('act');
+  ctx.session.emit({ type: 'activity', id, label, phase: 'start', cost: 'free' });
+  return (ok: boolean) => ctx.session.emit({ type: 'activity', id, label, phase: 'end', ok, cost: 'free' });
+};
+
+const photoArg = (ctx: StudioContext, photoId: unknown) => {
+  if (typeof photoId !== 'string' || !SAFE_ID.test(photoId)) throw new StudioError('BAD_REQUEST', 'Which photo?', { status: 400 });
+  return photoById(ctx.session.doc.handmade, photoId);
+};
+
+const pageNumberOf = (ctx: StudioContext, photoId: string): number => {
+  const order = ctx.session.doc.handmade?.order ?? [];
+  const i = order.filter((it) => 'photoId' in it).findIndex((it) => 'photoId' in it && it.photoId === photoId);
+  return i >= 0 ? i + 1 : 1;
+};
+
+/** Adopts the photo's flat as the comic's cover (no-op when it already is). Returns a refusal in words, or null. */
+export const adoptHandmadeCover = (ctx: StudioContext, photoId: string, origin: RunActionOptions['origin']): string | null => {
+  const doc = ctx.session.doc;
+  const photo = photoById(doc.handmade, photoId);
+  if (!photo) return 'That photo isn’t in the book any more.';
+  const shown = shownAssetOf(photo);
+  const ops: DocOp[] = [];
+  if (doc.handmade?.coverPhotoId !== photoId) ops.push({ op: 'handmade_photo', photoId, patch: { role: 'cover' } });
+  if (!shown) {
+    // Not straight yet: it is the cover now, and its flatten adopts it the moment it lands.
+    if (ops.length) ctx.session.commit(ops, { origin: origin ?? 'user', label: 'Choose the cover photo' });
+    return null;
+  }
+  const render = doc.cover.render;
+  if (render.status === 'queued' || render.status === 'rendering') return 'The cover is being drawn right now. The child’s cover takes its place when it finishes.';
+  if (render.asset?.path !== shown.path) ops.push({ op: 'render_use', target: { kind: 'cover' }, path: shown.path, at: Date.now() });
+  // The child's own lettering is on the cover: no title is laid over it, and the reader describes it without a name.
+  if (doc.cover.lettering !== 'in_art' || doc.cover.readerAlt !== HANDMADE_COVER_ALT) ops.push({ op: 'cover', patch: { lettering: 'in_art', readerAlt: HANDMADE_COVER_ALT } });
+  if (!ops.length) return null;
+  ctx.session.commit(ops, { origin: origin ?? 'user', label: 'Use the handmade cover' });
+  void ctx.publishUrls([shown.path, ...(shown.variants || []).map((v) => v.path)]).catch(() => undefined);
+  return null;
+};
+
+export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenAction, opts?: RunActionOptions): Promise<StartedAction> {
+  let photo = photoArg(ctx, action?.photoId);
+  if (!photo) return finished({ status: 'blocked', message: 'That photo isn’t in the book any more.', code: 'NOT_FOUND' });
+  const origin = opts?.origin ?? 'user';
+  const started = Date.now();
+  // A photo nobody has looked at yet (it came from the composer, or the phone could not analyse it): find the page.
+  if (photo.recipe.quadSource === 'auto' && photo.cleanup.confidence === 0 && !photo.cleanup.flags.length && !photo.recipe.asIs) {
+    try {
+      const found = await detectStored(ctx.assets, photo.ref.path, photo.recipe.mode);
+      ctx.session.commit([{ op: 'handmade_photo', photoId: photo.id, patch: { recipe: found.recipe, cleanup: { confidence: found.confidence, flags: found.flags } } }], { origin: 'job', label: 'Find the page' });
+      photo = photoById(ctx.session.doc.handmade, photo.id) ?? photo;
+    } catch (err) {
+      logger.warn('comic_handmade_detect_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
+  const isCover = ctx.session.doc.handmade?.coverPhotoId === photo.id;
+  if (photo.flat) {
+    if (isCover) adoptHandmadeCover(ctx, photo.id, origin);
+    return finished({ status: 'done', message: 'That page is already straight.' });
+  }
+  const end = activity(ctx, `Straightening page ${pageNumberOf(ctx, photo.id)}…`);
+  try {
+    const result = await flattenPhoto({ assets: ctx.assets, userId: ctx.userId, projectId: ctx.projectId, photo, cover: isCover });
+    const now = photoById(ctx.session.doc.handmade, photo.id);
+    if (!now || now.recipeHash !== result.recipeHash) {
+      // The family moved a corner (or removed the photo) meanwhile: this flat is nobody's.
+      void ctx.assets.remove([result.flat.path, ...(result.flat.variants || []).map((v) => v.path)]).catch(() => undefined);
+      end(true);
+      return finished({ status: 'done', message: 'That photo changed while it was being straightened; the new one is on its way.' });
+    }
+    const flags = [...new Set([...now.cleanup.flags.filter((f) => f !== 'finger_on_art'), ...result.flags])];
+    const coverNow = ctx.session.doc.handmade?.coverPhotoId === photo.id;
+    ctx.session.commit(
+      [
+        {
+          op: 'handmade_flat',
+          photoId: photo.id,
+          recipeHash: result.recipeHash,
+          flat: result.flat,
+          cleanup: { confidence: now.cleanup.confidence, flags },
+          ...(coverNow && result.paper ? { paper: result.paper } : {}),
+          ...(coverNow && result.palette ? { palette: result.palette } : {})
+        }
+      ],
+      { origin: 'job', label: 'Straighten page' }
+    );
+    void ctx.publishUrls([result.flat.path, ...(result.flat.variants || []).map((v) => v.path)]).catch(() => undefined);
+    if (coverNow) adoptHandmadeCover(ctx, photo.id, origin);
+    end(true);
+    logger.info('comic_handmade_flattened', { projectId: ctx.projectId, ms: Date.now() - started, geometryOnly: result.geometryOnly, cover: coverNow });
+    return finished({ status: 'done', message: 'Page found and straightened.' });
+  } catch (err) {
+    end(false);
+    if (err instanceof StudioError && err.status < 500) return finished({ status: 'blocked', message: err.userMessage, code: err.code });
+    logger.warn('comic_handmade_flatten_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return finished({ status: 'blocked', message: 'Couldn’t straighten this one. Use the photo as it is, or retake it.', code: 'INTERNAL' });
+  }
+}
+
+export async function runHandmadeCover(ctx: StudioContext, action: CoverAction, opts?: RunActionOptions): Promise<StartedAction> {
+  const photo = photoArg(ctx, action?.photoId);
+  if (!photo) return finished({ status: 'blocked', message: 'That photo isn’t in the book any more.', code: 'NOT_FOUND' });
+  const problem = adoptHandmadeCover(ctx, photo.id, opts?.origin ?? 'user');
+  if (problem) return finished({ status: 'blocked', message: problem, code: 'CONFLICT' });
+  return finished({ status: 'done', message: shownAssetOf(photo) ? 'This is the comic’s cover now, exactly as drawn.' : 'This will be the comic’s cover as soon as it is straight.' });
+}
+
+export async function runHandmadeTakeInbox(ctx: StudioContext, action: TakeInboxAction, opts?: RunActionOptions): Promise<StartedAction> {
+  const paths = Array.isArray(action?.paths) ? [...new Set(action.paths.filter((p): p is string => typeof p === 'string' && p.length <= 512))] : [];
+  const doc = ctx.session.doc;
+  const problem = handmadeStartProblem(doc);
+  if (problem) return finished({ status: 'blocked', message: problem, code: 'CONFLICT' });
+  const inbox = refInboxOf(doc);
+  const taking = paths.filter((p) => inbox.some((r) => r.path === p));
+  const room = REF_LIMITS.handmade - (doc.handmade?.photos.length ?? 0);
+  const moved = taking.slice(0, Math.max(0, room));
+  const ops: DocOp[] = [...handmadeStartOps(doc), ...moved.map((path): DocOp => ({ op: 'ref_transfer', from: { kind: 'inbox' }, to: { kind: 'handmade' }, path }))];
+  if (!ops.length) return finished({ status: 'nothing', message: 'Those photos aren’t waiting in the composer any more.', nextSteps: [] });
+  ctx.session.commit(ops, { origin: opts?.origin ?? 'user', label: 'Make a book from these photos' });
+  // Find each page on the server (the phone never analysed these) and mark the likeliest cover.
+  const end = activity(ctx, moved.length === 1 ? 'Finding the page…' : `Finding ${moved.length} pages…`);
+  let best: { id: string; score: number } | null = null;
+  for (const path of moved) {
+    const photo = ctx.session.doc.handmade?.photos.find((p) => p.ref.path === path);
+    if (!photo) continue;
+    try {
+      const found = await detectStored(ctx.assets, path);
+      ctx.session.commit([{ op: 'handmade_photo', photoId: photo.id, patch: { recipe: found.recipe, cleanup: { confidence: found.confidence, flags: found.flags } } }], { origin: 'job', label: 'Find the page' });
+      const score = await coverScore(found.preview);
+      if (score >= COVER_LIKE && (!best || score > best.score)) best = { id: photo.id, score };
+    } catch (err) {
+      logger.warn('comic_handmade_detect_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
+  if (best && !ctx.session.doc.handmade?.coverPhotoId) ctx.session.commit([{ op: 'handmade_photo', photoId: best.id, patch: { role: 'cover' } }], { origin: 'job', label: 'Find the cover' });
+  end(true);
+  const left = taking.length - moved.length;
+  const message =
+    `Moved ${moved.length === 1 ? 'the photo' : `${moved.length} photos`} into the book.` +
+    (left > 0 ? ` ${left === 1 ? 'One photo stays' : `${left} photos stay`} in the composer: that's ${REF_LIMITS.handmade} photos, the most one book can hold.` : '');
+  return finished({ status: 'done', message });
+}
+
+const flattenHandler: ActionHandler<FlattenAction> = { type: 'handmade_flatten', spend: false, run: runHandmadeFlatten };
+const coverHandler: ActionHandler<CoverAction> = { type: 'handmade_cover', spend: false, run: runHandmadeCover };
+const takeInboxHandler: ActionHandler<TakeInboxAction> = { type: 'handmade_take_inbox', spend: false, run: runHandmadeTakeInbox };
+
+export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler] as unknown as ActionHandler[];

@@ -1105,6 +1105,16 @@ describe('caps (GET/POST projects)', () => {
     expect(plain.doc.book?.titlePage ?? false).toBe(false);
   });
 
+  it('"From a handmade book" starts a private, 3:4, overlay-lettered kids comic collecting photos', async () => {
+    const made = await (await api('/api/comic/projects', { user: 'user-1', body: { start: 'handmade' } })).json();
+    expect(made.doc.handmade).toEqual({ v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } });
+    expect(made.doc.format).toMatchObject({ pageAspect: '3:4', lettering: 'overlay' });
+    expect(made.doc.brief.audience).toBe('kids');
+    expect(made.doc.publication).toBeUndefined();
+    const bad = await api('/api/comic/projects', { user: 'user-1', body: { start: 'hologram' } });
+    expect(bad.status).toBe(400);
+  });
+
   it('the stream context carries caps and the effective rating', async () => {
     seed();
     plans.set('user-1', 'studio');

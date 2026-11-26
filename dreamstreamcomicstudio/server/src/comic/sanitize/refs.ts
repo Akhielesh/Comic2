@@ -37,6 +37,7 @@ const ownerArg = (raw: unknown, what = 'owner'): RefOwner => {
   if (!isObject(raw)) throw bad(`Invalid photo ${what}.`);
   if (raw.kind === 'style') return { kind: 'style' };
   if (raw.kind === 'inbox') return { kind: 'inbox' };
+  if (raw.kind === 'handmade') return { kind: 'handmade' };
   if ((raw.kind === 'character' || raw.kind === 'place') && typeof raw.id === 'string' && SAFE_ID_RE.test(raw.id)) {
     return { kind: raw.kind, id: raw.id };
   }
@@ -60,7 +61,10 @@ const pathArg = (v: unknown): string => {
 
 /** A label this owner can carry (character views for a character, place views for a place, …). */
 const labelFits = (owner: RefOwner, v: unknown): v is NonNullable<RefAsset['label']> =>
-  isRefLabel(v) && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(v));
+  isRefLabel(v) && owner.kind !== 'handmade' && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(v));
+
+/** The photos of a handmade book carry their own cleanup: a client may only remove one (the book's ops do the rest). */
+const HANDMADE_ONLY_REMOVE = 'Photos of the book are added by sending them to the book, and changed from their own menu.';
 
 const indexArg = (v: unknown): number | undefined => {
   if (v === undefined || v === null) return undefined;
@@ -145,6 +149,7 @@ const refAdd: OpSanitizer<Op<'ref_add'>> = {
   sanitize(doc, op, ctx) {
     const owner = ownerArg(op.owner);
     if (owner.kind === 'inbox') throw bad('Photos reach the inbox by uploading them.');
+    if (owner.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     const refs = listOf(doc, owner);
     if (!isObject(op.ref)) throw bad('Invalid photo.');
     const path = pathArg(op.ref.path);
@@ -189,6 +194,7 @@ const refPatch: OpSanitizer<Op<'ref_patch'>> = {
   op: 'ref_patch',
   sanitize(doc, op) {
     const owner = ownerArg(op.owner);
+    if (owner.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     const path = pathArg(op.path);
     if (!listOf(doc, owner).some((r) => r.path === path)) throw bad(`That photo is no longer on ${ownerName(doc, owner) || 'it'}.`);
     if (!isObject(op.patch)) throw bad('Nothing to change.');
@@ -220,6 +226,7 @@ const refMove: OpSanitizer<Op<'ref_move'>> = {
   op: 'ref_move',
   sanitize(doc, op) {
     const owner = ownerArg(op.owner);
+    if (owner.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     const path = pathArg(op.path);
     const refs = listOf(doc, owner);
     if (!refs.some((r) => r.path === path)) throw bad(`That photo is no longer on ${ownerName(doc, owner) || 'it'}.`);
@@ -247,6 +254,7 @@ const refTransfer: OpSanitizer<Op<'ref_transfer'>> = {
     const from = ownerArg(op.from, 'source');
     const to = ownerArg(op.to, 'destination');
     if (to.kind === 'inbox') throw bad('Photos reach the inbox by uploading them.');
+    if (to.kind === 'handmade' || from.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     if (refOwnerKey(from) === refOwnerKey(to)) throw bad('That photo is already there.');
     const path = pathArg(op.path);
     if (!listOf(doc, from).some((r) => r.path === path)) throw bad(`That photo is no longer on ${ownerName(doc, from) || 'it'}.`);

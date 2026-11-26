@@ -241,8 +241,8 @@ export interface AssetStore {
   outlineRegion(dataUrl: string, box: { x: number; y: number; w: number; h: number }, shape?: 'ellipse'): Promise<string>;
 
   // ── v5 (contract §12.5) ──
-  /** Magic-byte sniff + pixel limits + AVIF + min edge 128 → WebP. */
-  encodeUploadBuffer(buffer: Buffer, mime: string): Promise<EncodedImage>;
+  /** Magic-byte sniff + pixel limits + AVIF + min edge 128 → WebP (long edge 2048, or 3072 for a handmade book). */
+  encodeUploadBuffer(buffer: Buffer, mime: string, opts?: { maxEdge?: number }): Promise<EncodedImage>;
   /** Store a reference photo in the PRIVATE bucket under u/<user>/p/<project>/ref/. */
   saveRef(args: { userId: string; projectId: string; encoded: EncodedImage }): Promise<RefAsset>;
   /** ≤ 768 px WebP data URL for the safety check and the director's eyes. */

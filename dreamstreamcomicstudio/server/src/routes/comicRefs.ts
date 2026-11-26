@@ -3,7 +3,10 @@
 //   POST   /api/comic/projects/:id/refs?to=&label=&name=&hash=&index=   raw image body ≤ 10 MB
 //          order: owner + capacity → exact dedupe → magic bytes / encode → content screen →
 //                 near-dup → store PRIVATE (u/<user>/p/<project>/ref/…) → commit ref_add
-//          201 {ref, rev, ops, urls, notice?} · 200 {duplicateOf} · 409 LIMIT · 413 · 415 · 422 CONTENT_POLICY
+//          201 {ref, rev, ops, urls, notice?, photoId?} · 200 {duplicateOf} · 409 LIMIT · 413 · 415 · 422 CONTENT_POLICY
+//          to=handmade (+ recipe=<CleanupRecipe JSON>&conf=&flags=&rank=): a photo of a handmade book. It keeps a 3072 px
+//          long edge, starts the book on a comic with no pages (409 otherwise), and commits ref_add + handmade_photo;
+//          the client then asks for its flat (action handmade_flatten).
 //   DELETE /api/comic/projects/:id/refs?owner=inbox&path=               commits ref_remove (idempotent)
 //
 // Mounted on /api/comic after requireAuth (routes/comicMounts.ts), behind requireActiveUser() and
@@ -30,6 +33,12 @@ import { screenUploadPreview } from '../comic/safety/index.js';
 import { getStudioSession } from '../comic/session.js';
 import { createSupabaseDocStore } from '../comic/store.js';
 import { StudioError, type DocStore, type StudioContext } from '../comic/types.js';
+import { HANDMADE_UPLOAD_EDGE } from '../comic/assets.js';
+import { applyOps } from '../../../shared/comic/ops.js';
+import type { ComicDoc } from '../../../shared/comic/doc.js';
+import { defaultRecipe, parseRecipe } from '../../../shared/comic/handmade/recipe.js';
+import { handmadeStartOps, handmadeStartProblem } from '../../../shared/comic/handmade/start.js';
+import { CLEANUP_FLAGS, type CleanupFlag, type CleanupRecipe } from '../../../shared/comic/handmade/types.js';
 
 export const REFS_PATHS = ['/projects/:id/refs'];
 
@@ -118,9 +127,48 @@ const capacityError = (doc: Parameters<typeof limitMessage>[0], owner: RefOwner,
   return null;
 };
 
-/** A label the owner can carry (the vision "view" is only a suggestion and must fit the owner). */
+/** A label the owner can carry (the vision "view" is only a suggestion and must fit the owner). A handmade book's
+ *  photos carry none. */
 const labelFits = (owner: RefOwner, label: unknown): label is RefLabel =>
-  isRefLabel(label) && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(label));
+  isRefLabel(label) && owner.kind !== 'handmade' && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(label));
+
+/** What the phone found about a photo of a handmade book: the cleanup recipe (validated again by the shared parser),
+ *  its confidence and flags, and the photo's capture rank (never a timestamp). */
+interface HandmadeUpload {
+  recipe: CleanupRecipe;
+  cleanup: { confidence: number; flags: CleanupFlag[] };
+  rank?: number;
+}
+const handmadeFromQuery = (query: Request['query']): HandmadeUpload => {
+  const raw = first(query.recipe);
+  let recipe = defaultRecipe('text');
+  if (raw) {
+    if (raw.length > 2000) throw new StudioError('BAD_REQUEST', 'That cleanup is not readable.', { status: 400 });
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new StudioError('BAD_REQUEST', 'That cleanup is not readable.', { status: 400 });
+    }
+    const out = parseRecipe(parsed);
+    if ('error' in out) throw new StudioError('BAD_REQUEST', out.error, { status: 400 });
+    recipe = out.recipe;
+  }
+  const conf = Number(first(query.conf));
+  const flags = (first(query.flags) || '')
+    .split(',')
+    .filter((f): f is CleanupFlag => (CLEANUP_FLAGS as readonly string[]).includes(f) && f !== 'finger_on_art');
+  const rankArg = first(query.rank);
+  const rank = rankArg !== undefined && /^\d{1,3}$/.test(rankArg) ? Number(rankArg) : undefined;
+  return {
+    recipe,
+    cleanup: { confidence: Number.isFinite(conf) ? Math.min(1, Math.max(0, conf)) : 0, flags: [...new Set(flags)] },
+    ...(rank !== undefined ? { rank } : {})
+  };
+};
+
+/** The doc as the upload sees it: a comic about to become a handmade book is counted as one already. */
+const asBook = (doc: ComicDoc, owner: RefOwner): ComicDoc => (owner.kind === 'handmade' && !doc.handmade ? applyOps(doc, handmadeStartOps(doc)) : doc);
 
 const withTimeout = <T>(work: Promise<T>, ms: number, fallback: T): Promise<T> =>
   new Promise<T>((resolve) => {
@@ -200,6 +248,12 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
       }
       const session = await sessionFor(req);
       const owner = ownerFromQuery(req.query.to);
+      // A handmade book: the photo starts the book on a comic with no pages, keeps 3072 px and carries its recipe.
+      const handmade = owner.kind === 'handmade' ? handmadeFromQuery(req.query) : undefined;
+      if (handmade) {
+        const problem = handmadeStartProblem(session.doc);
+        if (problem) throw new StudioError('CONFLICT', problem, { status: 409 });
+      }
       const labelArg = first(req.query.label);
       if (labelArg && !labelFits(owner, labelArg)) throw new StudioError('BAD_REQUEST', 'Unknown photo label.', { status: 400 });
       const name = cleanFileName(first(req.query.name));
@@ -213,7 +267,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         const pruned = pruneInboxOps(session.doc, now());
         if (pruned.length) session.commit(pruned, { origin: 'job', label: 'Clear old uploads' });
       }
-      const list = refsOf(session.doc, owner);
+      const list = refsOf(asBook(session.doc, owner), owner);
       if (!list) throw missingOwner(owner);
 
       // 1. Exact duplicate of a photo already on this owner (same original file): nothing stored.
@@ -226,7 +280,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         }
       }
       // 2. Capacity (never silent): checked before any work, and again before the commit.
-      const full = capacityError(session.doc, owner, session.projectId);
+      const full = capacityError(asBook(session.doc, owner), owner, session.projectId);
       if (full) throw full;
       const body = req.body;
       if (!Buffer.isBuffer(body) || !body.byteLength) {
@@ -245,7 +299,7 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         const contentType = String(req.headers['content-type'] || '');
 
         // 3. Magic bytes, pixel limits, min edge, EXIF-upright WebP ≤ 2048 (415 / 413 / 422 / 400).
-        const encoded = await ctx.assets.encodeUploadBuffer(body, contentType);
+        const encoded = await ctx.assets.encodeUploadBuffer(body, contentType, handmade ? { maxEdge: HANDMADE_UPLOAD_EDGE } : {});
 
         // 4. Content screen on the in-memory preview, BEFORE anything is stored.
         let preview: Buffer = encoded.buffer;
@@ -275,9 +329,13 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         }
 
         // The doc may have moved on while we worked: the owner must still exist and have room.
-        const current = refsOf(session.doc, owner);
+        if (handmade) {
+          const problem = handmadeStartProblem(session.doc);
+          if (problem) throw new StudioError('CONFLICT', problem, { status: 409 });
+        }
+        const current = refsOf(asBook(session.doc, owner), owner);
         if (!current) throw missingOwner(owner);
-        const fullNow = capacityError(session.doc, owner, session.projectId, 1);
+        const fullNow = capacityError(asBook(session.doc, owner), owner, session.projectId, 1);
         if (fullNow) throw fullNow;
         if (hash && current.some((r) => r.hash === hash)) {
           const dup = current.find((r) => r.hash === hash)!;
@@ -294,6 +352,8 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         if (hash) slot?.storing.add(hash);
         let ref: RefAsset;
         let op: DocOp;
+        let ops: DocOp[] = [];
+        let photoId: string | undefined;
         let savedPath: string | undefined;
         try {
           // 6. Store in the PRIVATE bucket.
@@ -316,8 +376,22 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
             addedBy: 'user'
           };
           op = { op: 'ref_add', owner, ref, ...(index !== undefined ? { index } : {}) };
+          ops = [op];
+          if (handmade) {
+            // The book (if this is its first photo), the photo, and what the phone found about it, in one commit.
+            const start = handmadeStartOps(session.doc);
+            const after = applyOps(session.doc, [...start, op]);
+            photoId = after.handmade?.photos.find((p) => p.ref.path === ref.path)?.id;
+            ops = [
+              ...start,
+              op,
+              ...(photoId
+                ? [{ op: 'handmade_photo', photoId, patch: { recipe: handmade.recipe, cleanup: handmade.cleanup, ...(handmade.rank !== undefined ? { captureRank: handmade.rank } : {}) } } as DocOp]
+                : [])
+            ];
+          }
           // 7. Commit. Never a stale op on the sheet: a redraw is offered, never forced.
-          session.commit([op], { origin: 'user', label: owner.kind === 'inbox' ? 'Attach photo' : 'Add photo' });
+          session.commit(ops, { origin: 'user', label: owner.kind === 'inbox' ? 'Attach photo' : handmade ? 'Add a page of the book' : 'Add photo' });
         } catch (err) {
           // Stored but never committed (e.g. the doc-size guard refused it): nothing points at the file.
           if (savedPath) void ctx.assets.remove([savedPath]).catch(() => undefined);
@@ -338,8 +412,9 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         res.status(201).json({
           ref,
           rev: session.doc.rev,
-          ops: [op],
+          ops,
           urls,
+          ...(photoId ? { photoId } : {}),
           ...(nearOf ? { notice: { kind: 'near_duplicate', of: nearOf.path } } : {})
         });
         logger.info('comic_ref_uploaded', {
@@ -347,7 +422,8 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           owner: owner.kind,
           bytes: encoded.bytes,
           screened: screened.decision,
-          near: !!nearOf
+          near: !!nearOf,
+          ...(handmade ? { handmade: true } : {})
         });
       } finally {
         release();
