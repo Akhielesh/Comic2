@@ -94,7 +94,8 @@ const getArtifactSummary = (artifacts: Array<{ stage?: string; type?: string; mo
 
 const SUGGESTIONS: Array<{ label: string; prompt: string }> = [
   { label: 'Explain a concept', prompt: 'Explain how rainbows form in everyday language.' },
-  { label: 'Tokens & limits', prompt: 'How do tokens, plans, and usage limits work on my account?' },
+  // Usage is a share of the included usage (a percent left), never tokens or money: the assistant is told the same.
+  { label: 'Usage & limits', prompt: 'How much of my usage is left, and how do limits work on my account?' },
   { label: 'Fix my API keys', prompt: 'Help me check and fix my API key configuration.' }
 ];
 

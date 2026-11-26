@@ -89,3 +89,16 @@ describe('the assistant’s workspace context and money', () => {
     expect(context.allProjectsSummary?.[1]).toMatchObject({ id: 'classic', panelCount: 1, generatedPanels: 1 });
   });
 });
+
+describe('the usage suggestion', () => {
+  it('asks about usage left, in the product’s words (no tokens or money)', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usage & limits' }));
+    const query = vi.mocked(queryUniversalAssistant);
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    expect(query.mock.calls[0][0]).toBe('How much of my usage is left, and how do limits work on my account?');
+    expect(screen.queryByRole('button', { name: /Tokens/ })).toBeNull();
+  });
+});
