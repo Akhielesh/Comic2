@@ -1,6 +1,8 @@
-// The lettering inspector (lettering.md §7.1–7.2): a floating panel beside the selected balloon(s) that
-// flips and clamps to stay inside the viewport (never off-screen, never over the selection when there is
-// room), and a bottom sheet on narrow screens. Easy and Pro are VIEWS of the same capability: Pro is gated
+// The lettering inspector (lettering.md §7.1–7.2). Where it goes is the page editor's call (editorModel
+// `EditorLayout.inspector`, fx-editor): docked in the Page tools aside on tablets in landscape and desktops (in the
+// page flow, in place of the comic's lettering styles), a bottom sheet on phones and tablets in portrait, and a floating
+// panel beside the PAGE's bounds elsewhere (never over the page; it narrows to fit and stays inside its bounds).
+// The Pro workspace docks it in its Properties tab. Easy and Pro are VIEWS of the same capability: Pro is gated
 // only by `caps.proEditor` (true for everyone now); Easy can do everything too, and everything is also
 // reachable by talking to the director. Honest warnings with one-click free fixes: outside the safe
 // area, text that doesn't fit, a crowded panel, too much text for a panel (letter fit, FX2).
@@ -22,7 +24,7 @@ import { ProLetteringPanel } from './ProLetteringPanel';
 import { balloonOp, drawnSpotPatch, fixSafeAreaOps, KIND_ROW, kindOps, linesOf, moveLineToPanelOps, findLineRef, pinKeepingSizeOps, widenOps } from './styleOps';
 import { useProExtras } from './pro/proExtras';
 import { cn } from '../../../lib/utils';
-import { FOCUS_RING, SEGMENTED_ACTIVE } from '../../chat/studioDesign';
+import { FOCUS_RING, FOCUS_RING_FLUSH, SEGMENTED_ACTIVE } from '../../chat/studioDesign';
 // drawnSpotPatch moved to styleOps (lockOps uses it too); re-exported here for its existing importers.
 export { drawnSpotPatch } from './styleOps';
 import type { LetteringPanelProps } from './panelTypes';
@@ -66,12 +68,25 @@ export interface LetteringInspectorProps extends Omit<LetteringPanelProps, 'line
   onModeChange(mode: StudioMode): void;
   /** caps.proEditor — the only permission behind the Pro view. */
   canPro: boolean;
-  /** Selection bounds in viewport px (the floating anchor). */
+  /** Selection bounds in viewport px (the floating anchor: the panel lines up with its top). */
   anchor: Rect | null;
+  /**
+   * Floating only: the page's bounds (viewport px). The panel sits beside them, never over them: right of the page, else
+   * left, else on the roomier side narrowed to MIN_BESIDE_W (placeBeside); only when neither side has that much room
+   * does it fall back to sitting beside the selection (placeInspector).
+   */
+  avoid?: Rect | null;
   /** Narrow screens: a bottom sheet instead of a floating panel. */
   compact: boolean;
   /** Bottom sheet only: its height cap in px (the page editor keeps the page above it usable); it scrolls. */
   maxHeight?: number;
+  /**
+   * Bottom sheet only: where its foot stands (a CSS length from the screen's bottom). Tablets stand it on the collapsed
+   * Page tools handle, so the handle stays in view; it then leaves the home-indicator inset to the handle.
+   */
+  sheetBottom?: string;
+  /** The panel's root element, for the page editor's focus moves (F6, a chip that opens it, back to the balloon on close). */
+  panelRef?: React.MutableRefObject<HTMLElement | null>;
   /**
    * Floating only: the area (viewport px) the panel must stay inside — on a dual-screen device the editor
    * passes the tools segment, so the panel never straddles the hinge or leaves the editor's grid.
@@ -85,8 +100,12 @@ export interface LetteringInspectorProps extends Omit<LetteringPanelProps, 'line
    * loads them.
    */
   proEdit?: boolean;
-  /** Docked in the Pro workspace's inspector column (≥ 1024 px): in the page flow, never floating over the page. */
-  docked?: boolean;
+  /**
+   * In the page flow, never floating over the page. `true`: the Pro workspace's Properties tab (≥ 1024 px; its frame draws
+   * the free footer and the selection owns closing). `'aside'`: the page editor's Page tools aside (fx-editor; tablets in
+   * landscape and desktops), with its own close button, Easy | Pro switch (flag off, as the floating panel) and footer.
+   */
+  docked?: boolean | 'aside';
 }
 
 /** A placed panel clamped into `bounds` (8 px margin); unchanged without bounds. Pure; tested. */
@@ -94,6 +113,46 @@ export function clampIntoBounds(p: { left: number; top: number }, size: { w: num
   if (!bounds) return p;
   const clampN = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), Math.max(lo, hi));
   return { left: clampN(p.left, bounds.left + margin, bounds.right - size.w - margin), top: clampN(p.top, bounds.top + margin, bounds.bottom - size.h - margin) };
+}
+
+/** The floating panel's narrowest width beside the page (px); with less room on both sides it falls back (placeInspector). */
+export const MIN_BESIDE_W = 260;
+
+/**
+ * Where the floating panel goes so it never covers the page (fx-editor; pure, tested). `avoid` is the page's bounds,
+ * `area` the box the panel must stay in (the editor's layout, or a foldable's tools segment), all in viewport px:
+ * - a page wholly outside the area (a foldable: the page on the other screen) → the area's start ('outside');
+ * - else right of the page, else left of it, at the panel's width;
+ * - else the roomier side, the panel narrowed to that room when it is at least `minW`;
+ * - else null (the caller falls back to placeInspector).
+ * The panel lines up with `anchorTop` (the selection's top), clamped into the area.
+ */
+export function placeBeside(
+  avoid: Rect,
+  anchorTop: number,
+  size: { w: number; h: number },
+  area: Rect,
+  gap = 12,
+  margin = 8,
+  minW = MIN_BESIDE_W
+): { left: number; top: number; width: number; side: 'right' | 'left' | 'outside' } | null {
+  const clampN = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), Math.max(lo, hi));
+  const top = clampN(Number.isFinite(anchorTop) ? anchorTop : area.top, area.top + margin, area.bottom - size.h - margin);
+  const lo = area.left + margin;
+  const hi = area.right - margin;
+  const fullW = Math.max(0, Math.min(size.w, hi - lo));
+  if (avoid.right <= area.left || avoid.left >= area.right || avoid.bottom <= area.top || avoid.top >= area.bottom) {
+    return { left: lo, top, width: fullW, side: 'outside' };
+  }
+  const rightStart = Math.max(avoid.right + gap, lo);
+  const rightRoom = hi - rightStart;
+  const leftEnd = Math.min(avoid.left - gap, hi);
+  const leftRoom = leftEnd - lo;
+  if (rightRoom >= size.w) return { left: rightStart, top, width: size.w, side: 'right' };
+  if (leftRoom >= size.w) return { left: leftEnd - size.w, top, width: size.w, side: 'left' };
+  const room = Math.floor(Math.max(rightRoom, leftRoom));
+  if (room < minW) return null;
+  return rightRoom >= leftRoom ? { left: rightStart, top, width: room, side: 'right' } : { left: leftEnd - room, top, width: room, side: 'left' };
 }
 
 const PANEL_W = 320;
@@ -294,31 +353,43 @@ export const KindRow: React.FC<{ kinds: readonly LineKind[]; onKind(kind: LineKi
 };
 
 export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => {
-  const { doc, page, lineIds, plans, placements, H, apply, onEditText, mode, onModeChange, canPro, anchor, compact, maxHeight, bounds, onClose, proEdit, docked } = props;
-  const boundsKey = bounds ? `${Math.round(bounds.left)},${Math.round(bounds.top)},${Math.round(bounds.right)},${Math.round(bounds.bottom)}` : '';
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const { doc, page, lineIds, plans, placements, H, apply, onEditText, mode, onModeChange, canPro, anchor, avoid, compact, maxHeight, sheetBottom, bounds, onClose, proEdit, docked, panelRef } = props;
+  const rectKey = (r: Rect | null | undefined) => (r ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}` : '');
+  const boundsKey = rectKey(bounds);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const setRef = (el: HTMLDivElement | null) => {
+    ref.current = el;
+    if (panelRef) panelRef.current = el;
+  };
+  const [pos, setPos] = useState<{ left: number; top: number; width?: number } | null>(null);
   const lines = linesOf(page, lineIds);
   const view: StudioMode = canPro ? mode : 'easy';
-  const anchorKey = anchor ? `${Math.round(anchor.left)},${Math.round(anchor.top)},${Math.round(anchor.right)},${Math.round(anchor.bottom)}` : '';
+  const anchorKey = rectKey(anchor);
+  const avoidKey = rectKey(avoid);
+  const floating = !compact && !docked;
 
-  // Re-place whenever the anchor, the view or the panel's own size changes (a taller Pro tab must not
+  // Re-place whenever the anchor, the page, the view or the panel's own size changes (a taller Pro tab must not
   // push the panel past the bottom of the viewport). setPos bails out when nothing moved.
   const [sizeTick, setSizeTick] = useState(0);
   useLayoutEffect(() => {
-    if (compact || !anchor || typeof window === 'undefined') {
+    if (!floating || !anchor || typeof window === 'undefined') {
       setPos((cur) => (cur === null ? cur : null));
       return;
     }
     const el = ref.current;
-    const size = { w: el?.offsetWidth || PANEL_W, h: el?.offsetHeight || 420 };
-    const p = clampIntoBounds(placeInspector(anchor, size, { w: window.innerWidth, h: window.innerHeight }), size, bounds);
-    setPos((cur) => (cur && cur.left === p.left && cur.top === p.top ? cur : { left: p.left, top: p.top }));
+    const viewport = { w: window.innerWidth, h: window.innerHeight };
+    const size = { w: Math.min(PANEL_W, Math.max(0, viewport.w - 16)), h: el?.offsetHeight || 420 };
+    const area: Rect = bounds ?? { left: 0, top: 0, right: viewport.w, bottom: viewport.h };
+    const beside = avoid ? placeBeside(avoid, anchor.top, size, area) : null;
+    const p: { left: number; top: number; width?: number } = beside
+      ? { left: beside.left, top: beside.top, ...(beside.width < size.w ? { width: beside.width } : {}) }
+      : clampIntoBounds(placeInspector(anchor, size, viewport), size, bounds);
+    setPos((cur) => (cur && cur.left === p.left && cur.top === p.top && cur.width === p.width ? cur : p));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorKey, boundsKey, compact, view, lineIds.join('|'), sizeTick]);
+  }, [anchorKey, avoidKey, boundsKey, floating, view, lineIds.join('|'), sizeTick]);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (compact || !el || typeof ResizeObserver === 'undefined') return;
+    if (!floating || !el || typeof ResizeObserver === 'undefined') return;
     let last = el.offsetHeight;
     const ro = new ResizeObserver(() => {
       const h = el.offsetHeight;
@@ -328,7 +399,7 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [compact, lines.length > 0]);
+  }, [floating, lines.length > 0]);
 
   // Pro Edit: the keys (1–6, ⌘⌥C / ⌘⌥V), the typed transform and the typed fields arrive with the Pro extras.
   const pro = useProExtras(!!proEdit);
@@ -368,9 +439,9 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
     <>
       <header className={docked ? 'flex items-center gap-2 border-b border-[var(--ds-hairline)] pb-2' : 'flex items-center gap-2 border-b border-[var(--ds-hairline)] px-3 py-2'}>
         <h3 className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--ds-ink)]">{title}</h3>
-        {/* Flag on (proEdit), the editor header's Easy | Pro switch is the one switch (PE-SHELL (e), M6): the floating
-            and sheet inspector do not repeat it, as the docked one and the lettering toolbar do not. */}
-        {canPro && !docked && !proEdit && (
+        {/* Flag on (proEdit), the editor header's Easy | Pro switch is the one switch (PE-SHELL (e), M6): the floating,
+            sheet and aside inspectors do not repeat it, as the Pro dock and the lettering toolbar do not. */}
+        {canPro && docked !== true && !proEdit && (
           <Segmented<StudioMode>
             label="Editor view"
             size="xs"
@@ -382,7 +453,7 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
             ]}
           />
         )}
-        {!docked && <button
+        {docked !== true && <button
           type="button"
           aria-label="Close the lettering panel"
           onClick={onClose}
@@ -516,29 +587,34 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
         {pro && view === 'pro' && <pro.TransformSection key={target} doc={doc} page={page} plans={plans} H={H} lineIds={lineIds} balloons={placements.balloons} apply={apply} editionLang={props.editionLang} />}
         {view === 'pro' ? <ProLetteringPanel {...props} lines={lines} /> : <EasyLetteringPanel {...props} lines={lines} />}
       </div>
-      {/* Docked, the workspace's panel frame draws the free footer under the whole column. */}
-      {!docked && (
-        <p className="border-t border-[var(--ds-hairline)] px-3 py-1.5 text-[10.5px] text-[var(--ds-muted)]" data-testid={proEdit ? 'pro-free-footer' : undefined}>
+      {/* In the Pro dock, the workspace's panel frame draws the free footer under the whole column. */}
+      {docked !== true && (
+        <p className={cx('border-t border-[var(--ds-hairline)] text-[10.5px] text-[var(--ds-muted)]', docked ? 'pt-1.5' : 'px-3 py-1.5')} data-testid={proEdit ? 'pro-free-footer' : undefined}>
           {proEdit ? PRO_FREE_FOOTER : 'Free — done by the editor, no AI cost.'}
         </p>
       )}
     </>
   );
 
+  // Esc closes the panel (the page editor keeps the selection and puts focus back on the balloon). F6 is the page
+  // editor's key between the selected balloon and this panel; tabIndex -1 lets it (and a chip that opens it) land here.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onClose();
+    }
+  };
+  const focusable = { tabIndex: -1, 'aria-keyshortcuts': 'F6', onKeyDown } as const;
+
   if (docked) {
     return (
       <section
-        ref={ref}
+        ref={setRef}
         aria-label="Lettering"
         data-testid="lettering-inspector"
-        data-presentation="docked"
-        className="flex min-w-0 flex-col"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
+        data-presentation={docked === 'aside' ? 'aside' : 'docked'}
+        className={cn('flex min-w-0 flex-col', FOCUS_RING_FLUSH)}
+        {...focusable}
       >
         {body}
       </section>
@@ -548,23 +624,22 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
   if (compact) {
     return (
       <div
-        ref={ref}
+        ref={setRef}
         role="dialog"
         aria-label="Lettering"
         data-testid="lettering-inspector"
         data-presentation="sheet"
-        className="fixed inset-x-0 bottom-0 z-[85] flex max-h-[62vh] flex-col rounded-t-2xl border-t border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_-12px_40px_rgba(0,0,0,0.25)]"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-[85] mx-auto flex max-h-[62vh] w-full max-w-[720px] flex-col rounded-t-2xl border-t border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_-12px_40px_rgba(0,0,0,0.25)]',
+          FOCUS_RING_FLUSH
+        )}
         style={{
-          paddingBottom: 'var(--sa-bottom-eff, env(safe-area-inset-bottom, 0px))',
+          // On a tablet it stands on the Page tools handle, which keeps the home-indicator inset; on a phone it pads it.
+          ...(sheetBottom ? { bottom: sheetBottom } : { paddingBottom: 'var(--sa-bottom-eff, env(safe-area-inset-bottom, 0px))' }),
           ...(typeof maxHeight === 'number' && Number.isFinite(maxHeight) && maxHeight > 0 ? { maxHeight: `min(62vh, ${Math.round(maxHeight)}px)` } : {})
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
+        {...focusable}
       >
         <span aria-hidden className="mx-auto mt-1.5 h-1 w-9 rounded-full bg-[var(--ds-well-strong)]" />
         {body}
@@ -573,24 +648,23 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
   }
   return (
     <div
-      ref={ref}
+      ref={setRef}
       role="dialog"
       aria-label="Lettering"
       data-testid="lettering-inspector"
       data-presentation="floating"
-      className="fixed z-[85] flex w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_18px_60px_rgba(0,0,0,0.28)] backdrop-blur-xl"
+      className={cn(
+        'fixed z-[85] flex w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_18px_60px_rgba(0,0,0,0.28)] backdrop-blur-xl',
+        FOCUS_RING_FLUSH
+      )}
       style={{
-        ...(pos ? { left: pos.left, top: pos.top } : { right: 16, top: 72 }),
+        // Beside the page, narrowed to the room there is (placeBeside); never over the page.
+        ...(pos ? { left: pos.left, top: pos.top, ...(pos.width ? { width: pos.width } : {}) } : { right: 16, top: 72 }),
         // Inside its bounds (a dual-screen segment) the whole panel fits: its body scrolls instead.
         ...(bounds ? { maxHeight: Math.max(160, Math.round(bounds.bottom - bounds.top - 16)) } : {})
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
+      {...focusable}
     >
       {body}
     </div>

@@ -37,6 +37,8 @@ export interface LetteringToolbarProps {
   showAdd?: boolean;
   /** Undo / redo (default true; the Pro top bar shows them with their label). */
   showUndo?: boolean;
+  /** One line, never wrapping (the page editor's sideways-scrolling tool line on tablets and touch, fx-editor). */
+  nowrap?: boolean;
 }
 
 const ADD: { kind: LineKind; label: string; icon: React.ReactNode }[] = [
@@ -53,6 +55,9 @@ const ADD: { kind: LineKind; label: string; icon: React.ReactNode }[] = [
 const BTN_SHAPE =
   'inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-medium transition-colors duration-150 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none coarse:h-11 coarse:min-w-11 coarse:px-2.5 coarse:text-[12.5px]';
 const BTN = `${BTN_SHAPE} text-[var(--ds-muted)]`;
+/** The add-a-balloon group's track: it wraps, or holds one line in the editor's scrolling tool line. */
+const ADD_GROUP = 'flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--ds-segment-track)] p-0.5';
+const ADD_GROUP_LINE = 'flex shrink-0 flex-nowrap items-center gap-0.5 rounded-xl bg-[var(--ds-segment-track)] p-0.5';
 
 export const LetteringToolbar: React.FC<LetteringToolbarProps> = ({
   addKind,
@@ -71,11 +76,12 @@ export const LetteringToolbar: React.FC<LetteringToolbarProps> = ({
   disabled,
   showMode = true,
   showAdd = true,
-  showUndo = true
+  showUndo = true,
+  nowrap = false
 }) => (
-  <div role="toolbar" aria-label="Lettering tools" className="flex min-w-0 flex-wrap items-center gap-1" data-testid="lettering-toolbar">
+  <div role="toolbar" aria-label="Lettering tools" className={nowrap ? 'flex shrink-0 flex-nowrap items-center gap-1' : 'flex min-w-0 flex-wrap items-center gap-1'} data-testid="lettering-toolbar">
     {showAdd && (
-    <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--ds-segment-track)] p-0.5" role="group" aria-label="Add a balloon">
+    <div className={nowrap ? ADD_GROUP_LINE : ADD_GROUP} role="group" aria-label="Add a balloon">
       {ADD.map((a) => (
         <button
           key={a.kind}

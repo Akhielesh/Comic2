@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import type { DocOp } from '../../../../shared/comic/ops';
 import { applyOps } from '../../../../shared/comic/ops';
@@ -6,6 +6,9 @@ import { lineSourceHash, localizeDoc } from '../../../../shared/comic/i18n';
 import { formFactorFor } from '../useFormFactor';
 import { makeSampleDoc } from '../../board/__fixtures__/sampleDoc';
 import {
+  COACH_KEY,
+  coachDismissed,
+  coachKeyFor,
   coveredByBottomSheet,
   cycleToolsDetent,
   editionOps,
@@ -62,15 +65,15 @@ describe('editorLayoutFor (mobile.md §5.6)', () => {
     expect(editorLayoutFor(formFactorFor({ w: 734, h: 343, coarse: true })).kind).toBe('phone-landscape');
   });
 
-  it('tablet portrait: mode row on top, tools in a bottom sheet', () => {
-    expect(editorLayoutFor(formFactorFor({ w: 820, h: 1180, coarse: true }))).toMatchObject({ kind: 'tablet-portrait', tools: 'sheet', toolbar: 'top', fullBleed: true });
+  it('tablet portrait: mode row on top, tools in a bottom sheet, the inspector as a sheet (fx-editor)', () => {
+    expect(editorLayoutFor(formFactorFor({ w: 820, h: 1180, coarse: true }))).toMatchObject({ kind: 'tablet-portrait', tools: 'sheet', toolbar: 'top', fullBleed: true, inspector: 'sheet', compactInspector: true });
     expect(editorLayoutFor(formFactorFor({ w: 1024, h: 1366, coarse: true })).kind).toBe('tablet-portrait'); // iPad Pro portrait
     // A tall desktop window with a mouse keeps the aside once it is wide enough.
     expect(editorLayoutFor(formFactorFor({ w: 1100, h: 1300, coarse: false })).kind).toBe('desktop');
   });
 
   it('tablet landscape and desktop: the aside (360, 400 from 1200); inset with a backdrop from 1024', () => {
-    expect(editorLayoutFor(formFactorFor({ w: 1180, h: 820, coarse: true }))).toMatchObject({ kind: 'desktop', tools: 'aside', toolsWidth: 360, fullBleed: false });
+    expect(editorLayoutFor(formFactorFor({ w: 1180, h: 820, coarse: true }))).toMatchObject({ kind: 'desktop', tools: 'aside', toolsWidth: 360, fullBleed: false, inspector: 'aside', compactInspector: false });
     expect(editorLayoutFor(formFactorFor({ w: 1440, h: 900 }))).toMatchObject({ kind: 'desktop', toolsWidth: 400, fullBleed: false });
     expect(editorLayoutFor(formFactorFor({ w: 900, h: 700 }))).toMatchObject({ kind: 'desktop', toolsWidth: 360, fullBleed: true });
   });
@@ -85,6 +88,57 @@ describe('editorLayoutFor (mobile.md §5.6)', () => {
     expect(table).toMatchObject({ kind: 'fold-tabletop', split: { axis: 'rows', first: 730, gap: 30 } });
     // Media-query-only segments (no rects): an even split.
     expect(editorLayoutFor(formFactorFor({ w: 1600, h: 900, coarse: true, segments: { count: 2, axis: 'horizontal', rects: [] } })).split).toEqual({ axis: 'columns', first: 800, gap: 0 });
+  });
+});
+
+describe('where the lettering inspector goes (fx-editor): never over the page', () => {
+  const at = (w: number, h: number, coarse: boolean) => editorLayoutFor(formFactorFor({ w, h, coarse })).inspector;
+  it('a sheet on phones and tablets in portrait, docked in the aside from tablet landscape up, floating elsewhere', () => {
+    expect(at(360, 740, true)).toBe('sheet');
+    expect(at(768, 1024, true)).toBe('sheet');
+    expect(at(768, 1024, false)).toBe('sheet'); // a narrow portrait window with a mouse: no aside either
+    expect(at(1032, 1376, true)).toBe('sheet'); // iPad Pro portrait (touch)
+    expect(at(1024, 768, true)).toBe('aside');
+    expect(at(1180, 820, true)).toBe('aside');
+    expect(at(1280, 800, false)).toBe('aside');
+    expect(at(1440, 900, false)).toBe('aside');
+    expect(at(2560, 1440, false)).toBe('aside');
+    expect(at(844, 390, true)).toBe('floating'); // landscape phone: beside the page
+    const rect = (x: number, w: number) => ({ left: x, top: 0, width: w, height: 1104, right: x + w, bottom: 1104, x, y: 0, toJSON: () => ({}) }) as DOMRectReadOnly;
+    expect(editorLayoutFor(formFactorFor({ w: 882, h: 1104, coarse: true, segments: { count: 2, axis: 'horizontal', rects: [rect(0, 441), rect(441, 441)], hinge: { start: 441, end: 441 } } })).inspector).toBe('floating');
+    for (const [w, h, c] of [[360, 740, true], [768, 1024, true], [1280, 800, false], [844, 390, true]] as const) {
+      const l = editorLayoutFor(formFactorFor({ w, h, coarse: c }));
+      expect(l.compactInspector).toBe(l.inspector === 'sheet');
+    }
+  });
+});
+
+describe('the editor hint, remembered per account (fx-editor)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    try {
+      window.localStorage.clear();
+    } catch {
+      /* no storage */
+    }
+  });
+  it('keys the dismissal by account; signed out, the device key', () => {
+    expect(coachKeyFor('ACC-A')).toBe(`${COACH_KEY}:acc-a`);
+    expect(coachKeyFor(null)).toBe(COACH_KEY);
+    expect(coachKeyFor('  ')).toBe(COACH_KEY);
+  });
+  it('one account dismissing it leaves the next account its hint; the old device key still counts', () => {
+    window.localStorage.setItem(coachKeyFor('acc-a'), '1');
+    expect(coachDismissed('acc-a')).toBe(true);
+    expect(coachDismissed('acc-b')).toBe(false);
+    window.localStorage.setItem(COACH_KEY, '1');
+    expect(coachDismissed('acc-b')).toBe(true);
+  });
+  it('blocked storage reads as "not dismissed" and never throws', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(coachDismissed('acc-a')).toBe(false);
   });
 });
 
