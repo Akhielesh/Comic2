@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash, webcrypto } from 'node:crypto';
-import worker, { backupBatch } from './index.mjs';
+import worker, { backupBatch, inScope, RETENTION_MS, scanHealth, SKIP_AFTER_ATTEMPTS } from './index.mjs';
 
 const publicBucket='comic-assets', privateBucket='comic-private';
 const base='https://bdjfmxfmhqhzvgrhbbzm.supabase.co';
@@ -32,7 +32,15 @@ class FakeR2 {
     this.memory.set(key,{bytes,etag:String(++this.writes)});
     return {};
   }
-  async delete(key) { this.memory.delete(key); }
+  async delete(keys) { for (const key of [].concat(keys)) this.memory.delete(key); }
+  // R2's listing: byte-ordered keys under a prefix, from startAfter or an opaque cursor, at most `limit` at a time.
+  async list({prefix='',limit=1000,startAfter,cursor}={}) {
+    const keys=[...this.memory.keys()].filter(k=>k.startsWith(prefix)).sort();
+    let from=cursor!==undefined ? Number(cursor) : startAfter!==undefined ? keys.findIndex(k=>k>startAfter) : 0;
+    if (from<0) from=keys.length;
+    const page=keys.slice(from,from+limit), next=from+page.length;
+    return {objects:page.map(key=>({key})),truncated:next<keys.length,...(next<keys.length?{cursor:String(next)}:{})};
+  }
 }
 let state,items,privateItems,download,clock;
 beforeEach(()=>{
@@ -45,7 +53,9 @@ beforeEach(()=>{
     if(!String(url).includes('/functions/'))return download(url,opts);
     const request=JSON.parse(opts.body);
     expect(opts.headers['X-Backup-Token']).toBe('test-reader');
-    return Response.json({items:request.bucket===publicBucket ? items:privateItems});
+    // Like the manifest RPC: ids after the cursor, in id order, at most `limit`.
+    const listed=(request.bucket===publicBucket ? items:privateItems).filter(item=>!request.afterId || item.id>request.afterId);
+    return Response.json({items:listed.slice(0,request.limit)});
   }));
   clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-01-02T00:00:00Z'));
 });
@@ -144,5 +154,175 @@ describe('private versioned archive',()=>{
     expect(download).not.toHaveBeenCalled();
     expect((await worker.fetch(new Request('https://example.test/run'))).status).toBe(404);
     expect(state.TASKS.send).not.toHaveBeenCalled();
+  });
+});
+
+const DAY=24*60*60_000;
+const T0=Date.parse('2026-01-02T00:00:00Z');
+const idOf=n=>'b2222222-3333-4444-8888-'+String(n).padStart(12,'0');
+const privateItem=(n,name)=>({...marker,id:idOf(n),bucket:privateBucket,name,
+  signedUrl:base+'/storage/v1/object/sign/comic-private/x?token=short-lived'});
+const publicItem=(n,name=`u/demo/p/demo/img/${n}.webp`)=>({...marker,id:idOf(n),name,signedUrl:base+'/storage/v1/object/sign/comic-assets/x?token=short-lived'});
+const keysUnder=(r2,prefix)=>[...r2.memory.keys()].filter(k=>k.startsWith(prefix)).sort();
+const status=async()=>(await state.BACKUP.get('control/status.json')).json();
+/** One whole scan (public then private), started `at`. */
+const scan=async at=>{ clock.mockReturnValue(at); for (let i=0;i<4;i++) await backupBatch(state); };
+
+describe('scope: quarantine and Image Studio pictures are never archived',()=>{
+  it('names the scope',()=>{
+    expect(inScope('u/owner/p/project/ref/one.webp')).toBe(true);
+    expect(inScope('u/owner/p/project/img/draft-v1-x.webp')).toBe(true);
+    expect(inScope('pub/abc/cover.webp')).toBe(true);
+    expect(inScope('q/owner/project/one.webp')).toBe(false);
+    expect(inScope('u/owner/standalone/one.webp')).toBe(false);
+    expect(inScope('')).toBe(false);
+  });
+
+  it('skips q/ and standalone objects the source still lists, and archives reference photos',async()=>{
+    items=[];
+    privateItems=[privateItem(1,'q/owner/project/blocked.webp'),privateItem(2,'u/owner/p/project/ref/face.webp'),privateItem(3,'u/owner/standalone/pic.webp')];
+    await scan(T0);
+    const checked=await status();
+    expect(checked.counts[privateBucket]).toEqual({seen:1,copied:1,reused:0,bytes:4});
+    expect(checked.sweep[privateBucket].excluded).toBe(2);
+    expect(keysUnder(state.BACKUP,'art/comic-private/')).toHaveLength(1);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(2))).toHaveLength(1);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes copies made before the filter, whether the source still lists them or not',async()=>{
+    items=[];
+    // An older worker archived a quarantined object and an Image Studio picture.
+    privateItems=[privateItem(1,'q/owner/project/blocked.webp'),privateItem(3,'u/owner/standalone/pic.webp'),privateItem(4,'u/owner/p/project/ref/face.webp')];
+    for (const item of privateItems) {
+      const relative=privateBucket+'/'+item.id+'/'+'a'.repeat(64);
+      await state.BACKUP.put('art/'+relative,'abcd');
+      await state.BACKUP.put('manifests/'+relative+'.json',JSON.stringify({schema:1,bucket:privateBucket,id:item.id,name:item.name}));
+    }
+    // Unpatched SQL: the quarantined one is still listed. Patched SQL: the picture is not listed at all.
+    privateItems=[privateItems[0],privateItems[2]];
+    await scan(T0);
+    expect(keysUnder(state.BACKUP,'manifests/comic-private/'+idOf(1))).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(1))).toEqual([]);
+    expect(keysUnder(state.BACKUP,'manifests/comic-private/'+idOf(3))).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(3))).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(4)).length).toBeGreaterThan(0);
+    expect((await status()).sweep[privateBucket].removed).toBe(2);
+  });
+});
+
+describe('retention: copies of deleted artwork go 30 days after the source does',()=>{
+  it('marks a vanished object, keeps it for the retention period, then deletes every version',async()=>{
+    items=[publicItem(1),publicItem(2)];
+    await scan(T0);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
+    // The creator deletes object 1; object 2 stays.
+    items=[publicItem(2)];
+    await scan(T0+7*60*60_000);
+    const folder='manifests/comic-assets/'+idOf(1)+'/';
+    expect(keysUnder(state.BACKUP,folder).filter(k=>/gone-\d+\.json$/.test(k))).toHaveLength(1);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
+    expect((await status()).sweep[publicBucket]).toMatchObject({marked:1,purged:0});
+    // Still inside the retention period: kept, and not marked twice.
+    await scan(T0+20*DAY);
+    expect(keysUnder(state.BACKUP,folder)).toHaveLength(2);
+    await scan(T0+7*60*60_000+RETENTION_MS);
+    expect(keysUnder(state.BACKUP,folder)).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(2))).toHaveLength(1);
+    expect((await status()).sweep[publicBucket].purged).toBe(1);
+  });
+
+  it('walks the same id ranges as the source pages, so only the vanished objects are marked',async()=>{
+    items=Array.from({length:35},(_,i)=>publicItem(i+1));
+    for (let i=0;i<4;i++) { clock.mockReturnValue(T0); await backupBatch(state); }
+    expect(keysUnder(state.BACKUP,'art/comic-assets/')).toHaveLength(35);
+    const gone=[5,30,31,35];
+    items=items.filter((_,i)=>!gone.includes(i+1));
+    await scan(T0+7*60*60_000);
+    const marked=keysUnder(state.BACKUP,'manifests/comic-assets/').filter(k=>k.includes('/gone-')).map(k=>k.split('/')[2]);
+    expect(marked).toEqual(gone.map(idOf));
+    expect((await status()).sweep[publicBucket].marked).toBe(4);
+  });
+
+  it('an object listed again drops its marker and keeps its versions',async()=>{
+    items=[publicItem(1),publicItem(2)];
+    await scan(T0);
+    items=[publicItem(2)];
+    await scan(T0+7*60*60_000);
+    items=[publicItem(1),publicItem(2)];
+    await scan(T0+14*60*60_000);
+    expect(keysUnder(state.BACKUP,'manifests/comic-assets/'+idOf(1)+'/').some(k=>k.includes('/gone-'))).toBe(false);
+    await scan(T0+RETENTION_MS+DAY);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
+  });
+
+  it('a bucket that reads empty marks its ids but deletes nothing for being gone',async()=>{
+    items=[publicItem(1)];
+    await scan(T0);
+    items=[];
+    await scan(T0+7*60*60_000);
+    await scan(T0+RETENTION_MS+DAY);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
+    expect((await status()).sweep[publicBucket].purged).toBe(0);
+  });
+});
+
+describe('one unreadable object no longer stops every later backup',()=>{
+  const failing=idOf(1);
+  beforeEach(()=>{ items=[publicItem(1),publicItem(2)]; });
+  // The first download of each delivery fails (object 1, listed first); the next succeeds (object 2).
+  const brokenFirst=()=>{
+    let n=0;
+    download.mockImplementation(()=>(n++%2===0 ? new Response(null,{status:404}) : new Response(fromText('abcd'),{headers:{etag:'"tag"'}})));
+  };
+
+  it('retries the page on its first deliveries, then records the object and moves the checkpoint past it',async()=>{
+    brokenFirst();
+    await expect(backupBatch(state,{attempt:1})).rejects.toThrow('source_read');
+    expect(await state.BACKUP.get('control/state.json')).toBeNull();
+    const ackAll=vi.fn(), retryAll=vi.fn();
+    await worker.queue({messages:[{attempts:SKIP_AFTER_ATTEMPTS}],ackAll,retryAll},state);
+    expect(ackAll).toHaveBeenCalled();
+    expect(retryAll).not.toHaveBeenCalled();
+    const saved=await (await state.BACKUP.get('control/state.json')).json();
+    expect(saved.bucketIndex).toBe(1);
+    expect(saved.failures).toEqual([{bucket:publicBucket,id:failing,code:'source_read',scans:1}]);
+    expect(saved.counts[publicBucket].seen).toBe(1);
+    expect(state.TASKS.send).toHaveBeenCalledWith({scan:true});
+    const checked=await status();
+    expect(checked.state).toBe('incomplete');
+    expect(checked.failures).toEqual({items:1,persistent:0,codes:{source_read:1}});
+    expect(JSON.stringify(checked)).not.toContain(failing);
+  });
+
+  it("status reads 'failed' once the same object fails three scans running, and 'ok' when it recovers",async()=>{
+    for (let n=0;n<3;n++) {
+      brokenFirst();
+      clock.mockReturnValue(T0+n*7*60*60_000);
+      await backupBatch(state,{attempt:SKIP_AFTER_ATTEMPTS});
+      await backupBatch(state,{attempt:SKIP_AFTER_ATTEMPTS});
+    }
+    expect((await status()).state).toBe('failed');
+    expect((await status()).failures.persistent).toBe(1);
+    download.mockImplementation(()=>new Response(fromText('abcd'),{headers:{etag:'"tag"'}}));
+    await scan(T0+3*7*60*60_000);
+    expect((await status()).state).toBe('ok');
+  });
+
+  it('an archive-side failure still stops the page, whatever the delivery',async()=>{
+    state.BACKUP.corrupt=true;
+    await expect(backupBatch(state,{attempt:5})).rejects.toThrow('integrity');
+    expect(await state.BACKUP.get('control/state.json')).toBeNull();
+  });
+
+  it('a checkpoint from before failures and the sweep existed carries on',async()=>{
+    const legacy={schema:1,startedAt:T0,completedAt:null,bucketIndex:0,afterId:null,sample:null,
+      counts:{[publicBucket]:{seen:0,copied:0,reused:0,bytes:0},[privateBucket]:{seen:0,copied:0,reused:0,bytes:0}}};
+    await state.BACKUP.put('control/state.json',JSON.stringify(legacy));
+    download.mockImplementation(()=>new Response(fromText('abcd'),{headers:{etag:'"tag"'}}));
+    await backupBatch(state); await backupBatch(state);
+    expect(scanHealth(await (await state.BACKUP.get('control/state.json')).json()).state).toBe('ok');
+    expect((await status()).completedAt).not.toBeNull();
   });
 });
