@@ -18,6 +18,7 @@
 // and by the sweeper; a user/director edit that would grow the doc past DOC_LIMITS.docBytesMax
 // is refused with 409 LIMIT (server work — renders, spend, messages — always lands).
 
+import { randomUUID } from 'node:crypto';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../../shared/comic/events.js';
 import { DOC_LIMITS as SHARED_DOC_LIMITS, MAX_ARCHIVE } from '../../../shared/comic/limits.js';
@@ -322,17 +323,39 @@ const legacyPlanMatches = (doc: ComicDoc, stored: string): boolean => {
  * retry, an open gate older than a day is declined, and spec hashes stamped before the
  * canonical serialisation are re-stamped when their spec is unchanged (back-compat F1).
  */
-// An overlapping rollout can load a project owned by the previous process. A live draft's claim
-// lasts longer than its planning deadline, so opening the project never grants a second paid run.
+// A planning draft is fenced by its owner, not a long clock. claimDirectorDraft stamps the process that runs it
+// (ownerBoot); while it plans, that process renews an in-memory heartbeat every 30 s (StudioSession.beatDirectorDraft:
+// an .unref()'d timer, no save, no request). A process that loads a draft another boot owns, or whose heartbeat is older
+// than 60 s, knows nothing is planning it and interrupts it at once: a restart or a deploy no longer locks the comic.
+// The 15-minute lease stays only as the backstop for a draft claimed before owners existed (an overlapping rollout of the
+// release that added them), and it still outlasts the planning deadline, so such a draft never grants a second paid run.
 export const DIRECTOR_DRAFT_LEASE_MS = 15 * 60_000;
-const expiredDraft = (doc: ComicDoc, now: number): boolean =>
-  doc.directorDraft?.status === 'planning' && now - (doc.directorDraft.startedAt ?? 0) >= DIRECTOR_DRAFT_LEASE_MS;
+export const DIRECTOR_DRAFT_HEARTBEAT_MS = 30_000;
+export const DIRECTOR_DRAFT_STALE_MS = 60_000;
+/** This process (one per boot): the owner a draft it claims carries. */
+export const PROCESS_BOOT_ID: string = randomUUID();
+
+/**
+ * A 'planning' draft nothing runs any more: older than the lease, owned by another boot, or owned here with no heartbeat
+ * for DIRECTOR_DRAFT_STALE_MS (`beatAt`: this session's last beat; without one, the claim time).
+ */
+export const draftAbandoned = (draft: DirectorDraft | undefined, now: number, beatAt?: number): boolean => {
+  if (draft?.status !== 'planning') return false;
+  if (now - (draft.startedAt ?? 0) >= DIRECTOR_DRAFT_LEASE_MS) return true;
+  if (!draft.ownerBoot) return false;
+  if (draft.ownerBoot !== PROCESS_BOOT_ID) return true;
+  return now - (beatAt ?? draft.startedAt ?? 0) > DIRECTOR_DRAFT_STALE_MS;
+};
+
+/** The op that marks an abandoned draft interrupted (its idea kept; the owner goes with the run). */
+const interruptDraftOp = (draft: DirectorDraft): DocOp => {
+  const { ownerBoot: _owner, ...rest } = draft;
+  return { op: 'director_draft', draft: { ...rest, status: 'interrupted' } };
+};
 
 export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boolean }): DocOp[] => {
   const ops: DocOp[] = [];
-  if (expiredDraft(doc, opts.now) && doc.directorDraft) {
-    ops.push({ op: 'director_draft', draft: { ...doc.directorDraft, status: 'interrupted' } });
-  }
+  if (draftAbandoned(doc.directorDraft, opts.now) && doc.directorDraft) ops.push(interruptDraftOp(doc.directorDraft));
   for (const { target, render } of listRenderTargets(doc)) {
     if (render.status !== 'queued' && render.status !== 'rendering') continue;
     const age = opts.now - (render.updatedAt || 0);
@@ -508,6 +531,8 @@ export class StudioSession implements StudioSessionApi {
   private recentBytes = 0;
   /** Jobs/turns in flight (eviction guard). */
   private activeWork = 0;
+  /** The planning draft's last heartbeat in this process (beatDirectorDraft). */
+  private draftBeat: number | undefined;
   private lastActiveAt: number;
 
   constructor(opts: StudioSessionOptions) {
@@ -654,7 +679,7 @@ export class StudioSession implements StudioSessionApi {
     await this.flush();
     if (!this.persisted || this.gone || this.current.rev !== expectedRev) throw stale();
     const at = this.now();
-    const draft: DirectorDraft = { status: 'planning', idea, startedAt: at };
+    const draft: DirectorDraft = { status: 'planning', idea, startedAt: at, ownerBoot: PROCESS_BOOT_ID };
     const next = { ...this.current, directorDraft: draft, rev: expectedRev + 1, updatedAt: at };
     this.checkSize(next, JSON.stringify(draft).length, 'user');
     await this.store.save({ projectId: this.projectId, userId: this.userId, doc: next, summary: projectSummary(next), expectedRev });
@@ -666,6 +691,25 @@ export class StudioSession implements StudioSessionApi {
     }
     this.commit([{ op: 'director_draft', draft }], { origin: 'user', label: 'Start a director draft' });
     this.savedRev = Math.max(this.savedRev, expectedRev + 1);
+  }
+
+  /** The last heartbeat of the draft this process is planning (undefined before the first beat). */
+  get draftBeatAt(): number | undefined {
+    return this.draftBeat;
+  }
+
+  /**
+   * While this process plans the claimed draft: renew its heartbeat every DIRECTOR_DRAFT_HEARTBEAT_MS. In memory only (no
+   * commit, no save, no request) and .unref()'d, so it never keeps the backend awake. Returns the stop (idempotent); the
+   * last beat stays, so a draft left 'planning' after its run reads as stale DIRECTOR_DRAFT_STALE_MS later.
+   */
+  beatDirectorDraft(): () => void {
+    this.draftBeat = this.now();
+    const timer = setInterval(() => {
+      this.draftBeat = this.now();
+    }, DIRECTOR_DRAFT_HEARTBEAT_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
   }
 
   resetAbort(): AbortController {
@@ -924,8 +968,8 @@ export const sweepIdleSessions = async (now = Date.now()): Promise<number> => {
     }
     // Old composer uploads leave the inbox on every sweep, idle or not (never during a turn).
     if (!session.turnRunning) {
-      if (expiredDraft(session.doc, now) && session.doc.directorDraft) {
-        session.commit([{ op: 'director_draft', draft: { ...session.doc.directorDraft, status: 'interrupted' } }], { origin: 'job' });
+      if (draftAbandoned(session.doc.directorDraft, now, session.draftBeatAt) && session.doc.directorDraft) {
+        session.commit([interruptDraftOp(session.doc.directorDraft)], { origin: 'job' });
       }
       const pruned = pruneRefInboxOps(session.doc, now);
       if (pruned.length) {

@@ -1264,7 +1264,15 @@ export interface DirectorDraft {
   idea: string;
   pageId?: string;
   startedAt?: number;
+  /**
+   * While planning: the server process that runs it (a per-process boot id, session.ts PROCESS_BOOT_ID). A process that
+   * loads a planning draft owned by another boot knows nothing runs it here and interrupts it at once; a draft without
+   * one (claimed before owners existed) keeps the 15-minute lease.
+   */
+  ownerBoot?: string;
 }
+/** Longest DirectorDraft.ownerBoot normalizeDoc keeps (a UUID is 36). */
+export const DIRECTOR_DRAFT_OWNER_MAX = 64;
 
 export interface ComicDoc {
   /** Private owner-selected drafting intent. Older projects start in hands-on mode. */
@@ -2566,7 +2574,8 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
       typeof draft.idea === 'string' && draft.idea.trim() && draft.idea.length <= DIRECTOR_DRAFT_IDEA_LIMIT) {
     doc.directorDraft = { status: draft.status, idea: draft.idea,
       ...(typeof draft.pageId === 'string' ? { pageId: draft.pageId } : {}),
-      ...(typeof draft.startedAt === 'number' && Number.isFinite(draft.startedAt) ? { startedAt: draft.startedAt } : {}) };
+      ...(typeof draft.startedAt === 'number' && Number.isFinite(draft.startedAt) ? { startedAt: draft.startedAt } : {}),
+      ...(typeof draft.ownerBoot === 'string' && draft.ownerBoot && draft.ownerBoot.length <= DIRECTOR_DRAFT_OWNER_MAX ? { ownerBoot: draft.ownerBoot } : {}) };
   } else {
     delete doc.directorDraft;
   }
