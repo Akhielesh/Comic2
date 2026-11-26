@@ -4,6 +4,7 @@
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
+import { normalizeBookText, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -74,7 +75,9 @@ const normalizePhoto = (raw: unknown): HandmadePhoto | null => {
   const publicFlat = asAsset(raw.publicFlat);
   if (publicFlat) out.publicFlat = publicFlat;
   else delete out.publicFlat;
-  if (raw.read !== undefined && !isObject(raw.read)) delete out.read;
+  const read = raw.read !== undefined ? normalizePageRead(raw.read) : undefined;
+  if (read) out.read = read;
+  else delete out.read;
   return out;
 };
 
@@ -130,6 +133,18 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
   if (isObject(input.hand) && Array.isArray(input.hand.palette)) {
     out.hand = { ...(input.hand as unknown as HandmadeBook['hand']), palette: input.hand.palette.filter(isHex).slice(0, 12) };
   } else delete out.hand;
+  // --- The Read step (each absent on a book that was never read) ---
+  const optional = <K extends 'read' | 'cover' | 'text' | 'names' | 'joins' | 'check'>(key: K, value: HandmadeBook[K] | undefined) => {
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  };
+  optional('read', normalizeLease(input.read));
+  const cover = normalizeCoverRead(input.cover);
+  optional('cover', cover && seen.has(cover.photoId) ? cover : undefined);
+  optional('text', normalizeBookText(input.text));
+  optional('names', normalizeNames(input.names));
+  optional('joins', normalizeJoins(input.joins, seen));
+  optional('check', normalizeCheck(input.check));
   return out;
 };
 

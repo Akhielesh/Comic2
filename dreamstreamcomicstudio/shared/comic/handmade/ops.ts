@@ -2,14 +2,29 @@
 // R5: no clock, no randomness; R6: a malformed op or a missing photo returns the doc unchanged.
 //
 // Client ops (free content edits, sanitized by server/src/comic/sanitize/handmade.ts): handmade_order (story order),
-// handmade_role (cover/page/...), handmade_recipe (corners, turn, "Just crop it", "Use the photo as it is").
-// Server ops: handmade_status (starts the book), handmade_photo (what the upload's cleanup found), handmade_flat (the
-// stored flat, accepted only for the recipe it was made from). Photos themselves come and go through the ref ops on
-// the `handmade` owner (ref_add on upload, ref_transfer from the composer, ref_remove).
+// handmade_role (cover/page/...), handmade_recipe (corners, turn, "Just crop it", "Use the photo as it is"),
+// handmade_line (fix or check one read line: its words, a page turn, a title, who says a quote), handmade_choices
+// (spelling, speech tags, who the "I" is) and handmade_gap (answer a suspected missing page).
+// Server ops: handmade_status (starts the book; the read's lease, the confirmed words, the text check), handmade_photo
+// (what the upload's cleanup found), handmade_flat (the stored flat, accepted only for the recipe it was made from),
+// handmade_page_read / handmade_cover_read (a reading, accepted only for the photo and recipe it read) and
+// handmade_story (the order found from the writing, with its gaps, reasons and names). Photos themselves come and go
+// through the ref ops on the `handmade` owner (ref_add on upload, ref_transfer from the composer, ref_remove).
 
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { emptyBook, newPhotoFor, photoIdOf } from './book.js';
 import { canonicalRecipe, parseRecipe, patchRecipe, recipeHashOf, type RecipePatch } from './recipe.js';
+import {
+  defaultBookText,
+  normalizeCheck,
+  normalizeCoverRead,
+  normalizeJoins,
+  normalizeLease,
+  normalizeNames,
+  normalizePageRead,
+  readKeyOf,
+  READ_LIMITS
+} from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -21,7 +36,20 @@ import {
   type HandmadePhoto,
   type HandmadeRole,
   type HandmadeStatus,
-  type PaperSpec
+  type BookCheck,
+  type BookName,
+  type BookText,
+  type CoverRead,
+  type JoinWhy,
+  type LineKind,
+  type LineQuote,
+  type PageRead,
+  type PaperSpec,
+  type ReadLease,
+  type ReadLine,
+  type UnclearWord,
+  LINE_KINDS,
+  UNCLEAR_WHYS
 } from './types.js';
 
 /** What the server learned about a photo (its cleanup recipe and findings, its capture rank, a role). */
@@ -32,16 +60,61 @@ export interface HandmadePhotoPatch {
   role?: HandmadeRole;
 }
 
+/**
+ * A family's change to one read line. `text` is their own words (the line becomes edited; unclear words and quote
+ * anchors inside the changed part go, the rest move with it); `resolve` says the word at that index is right as read;
+ * `speaker` names who says the quote that starts at (or covers) `at`. `unclear`, `edited`, `cut` and `quotes` restore a
+ * line exactly (what an Undo sends) and win over what `text` implies.
+ */
+export interface LinePatch {
+  text?: string;
+  checked?: boolean;
+  kind?: LineKind;
+  breakAfter?: boolean;
+  resolve?: number;
+  speaker?: { at: number; speakerId: string | null; unsure?: boolean };
+  unclear?: UnclearWord[];
+  edited?: boolean;
+  cut?: 'start' | 'end' | null;
+  quotes?: LineQuote[];
+}
+export const LINE_PATCH_KEYS: readonly string[] = ['text', 'checked', 'kind', 'breakAfter', 'resolve', 'speaker', 'unclear', 'edited', 'cut', 'quotes'];
+
+export interface ChoicesPatch {
+  spelling?: BookText['spelling'];
+  tags?: BookText['tags'];
+  narratorId?: string | null;
+}
+export const CHOICES_PATCH_KEYS: readonly string[] = ['spelling', 'tags', 'narratorId'];
+
+export type GapState = 'suspected' | 'dismissed' | 'continue';
+export const GAP_STATES: readonly GapState[] = ['suspected', 'dismissed', 'continue'];
+
 export type HandmadeOp =
-  | { op: 'handmade_status'; status: HandmadeStatus }
+  | {
+      op: 'handmade_status';
+      status: HandmadeStatus;
+      /** The read's lease (null: the read is over). */
+      read?: ReadLease | null;
+      /** The words the family confirmed (null clears it). */
+      confirmed?: { at: number; words: number; hash: string } | null;
+      /** The text check that stopped the words (null clears it). */
+      check?: BookCheck | null;
+    }
   | { op: 'handmade_photo'; photoId: string; patch: HandmadePhotoPatch }
   | { op: 'handmade_flat'; photoId: string; recipeHash: string; flat: AssetRef | null; cleanup?: { confidence: number; flags: CleanupFlag[] }; paper?: PaperSpec; palette?: string[] }
   | { op: 'handmade_order'; order: string[] }
   | { op: 'handmade_role'; photoId: string; role: HandmadeRole }
-  | { op: 'handmade_recipe'; photoId: string; patch: RecipePatch };
+  | { op: 'handmade_recipe'; photoId: string; patch: RecipePatch }
+  | { op: 'handmade_line'; photoId: string; lineId: string; patch: LinePatch }
+  | { op: 'handmade_choices'; patch: ChoicesPatch }
+  | { op: 'handmade_gap'; gapId: string; state: GapState }
+  | { op: 'handmade_page_read'; photoId: string; read: PageRead | null }
+  | { op: 'handmade_cover_read'; cover: CoverRead | null }
+  | { op: 'handmade_story'; order: HandmadeOrderItem[]; joins?: Record<string, JoinWhy>; names?: BookName[] };
 
-export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe'] as const;
-export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat'] as const;
+export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap'] as const;
+export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story'] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -120,12 +193,177 @@ export const setHandmadeRefs = (doc: ComicDoc, refs: RefAsset[]): ComicDoc => {
   return withBook(doc, out);
 };
 
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A range [start, end) after the text changed in [at, oldEnd) → [at, newEnd): kept before, moved after, gone inside. */
+const shiftRange = <R extends { start: number; end: number }>(r: R, at: number, oldEnd: number, delta: number): R | null => {
+  if (r.end <= at) return r;
+  if (r.start >= oldEnd) return { ...r, start: r.start + delta, end: r.end + delta };
+  return null;
+};
+
+/** Where two texts differ: [at, oldEnd) in `a` became [at, at + (newEnd - at)) in `b`. */
+const changedSpan = (a: string, b: string): { at: number; oldEnd: number; delta: number } => {
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p += 1;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q += 1;
+  return { at: p, oldEnd: a.length - q, delta: b.length - a.length };
+};
+
+const cleanUnclear = (list: unknown, len: number): UnclearWord[] =>
+  (Array.isArray(list) ? list : [])
+    .filter((u): u is UnclearWord => isObject(u) && finite(u.start) && finite(u.end) && u.start >= 0 && u.end > u.start && u.end <= len && typeof u.guess === 'string')
+    .map((u) => ({
+      start: Math.floor(u.start),
+      end: Math.floor(u.end),
+      guess: u.guess.slice(0, 60),
+      why: (UNCLEAR_WHYS as readonly unknown[]).includes(u.why) ? u.why : 'faint',
+      ...(Array.isArray(u.alts) && u.alts.length ? { alts: u.alts.filter((x) => typeof x === 'string').map((x) => x.slice(0, 60)).slice(0, READ_LIMITS.alts) } : {})
+    }))
+    .slice(0, READ_LIMITS.unclearPerLine);
+
+const cleanQuotes = (list: unknown, len: number): LineQuote[] =>
+  (Array.isArray(list) ? list : [])
+    .filter((q): q is LineQuote => isObject(q) && finite(q.start) && finite(q.end) && q.start >= 0 && q.end >= q.start && q.start <= len)
+    .map((q) => ({
+      start: Math.floor(q.start),
+      end: Math.min(len, Math.floor(q.end)),
+      ...(typeof q.speakerId === 'string' && SAFE_ID.test(q.speakerId) ? { speakerId: q.speakerId } : {}),
+      ...(q.unsure === true ? { unsure: true } : {})
+    }))
+    .slice(0, READ_LIMITS.quotesPerLine);
+
+/** One line after a family's patch (null: the patch makes no sense for it). */
+export const patchLine = (line: ReadLine, patch: LinePatch): ReadLine | null => {
+  if (!isObject(patch)) return null;
+  let out: ReadLine = { ...line };
+  if (patch.text !== undefined) {
+    if (typeof patch.text !== 'string') return null;
+    const text = patch.text.replace(/[\r\n\t]+/g, ' ').slice(0, READ_LIMITS.lineChars);
+    if (text !== line.text) {
+      const { at, oldEnd, delta } = changedSpan(line.text, text);
+      // Letters typed onto the end (or the start) of a word change that word.
+      const inserted = at === oldEnd ? text.slice(at, at + delta) : '';
+      const touched = (r: { start: number; end: number }) => at === oldEnd && ((r.end === at && !/^\s/.test(inserted)) || (r.start === at && !/\s$/.test(inserted)));
+      const unclear = (line.unclear ?? []).map((u) => (touched(u) ? null : shiftRange(u, at, oldEnd, delta))).filter((u): u is UnclearWord => !!u);
+      const quotes = (line.quotes ?? []).map((q) => (q.start <= at && q.end >= oldEnd ? { ...q, end: q.end + delta } : shiftRange(q, at, oldEnd, delta))).filter((q): q is LineQuote => !!q);
+      out = { ...out, text, edited: true };
+      if (unclear.length) out.unclear = unclear;
+      else delete out.unclear;
+      if (quotes.length) out.quotes = quotes;
+      else delete out.quotes;
+      // A word typed at a cut-off edge is the family's: the edge is no longer a question.
+      if (out.cut && !unclear.some((u) => u.why === 'cut_off')) delete out.cut;
+    }
+  }
+  if (patch.resolve !== undefined) {
+    if (!finite(patch.resolve) || patch.resolve < 0) return null;
+    const list = out.unclear ?? [];
+    const i = Math.floor(patch.resolve);
+    if (i < list.length) {
+      const next = list.filter((_, k) => k !== i);
+      if (next.length) out.unclear = next;
+      else delete out.unclear;
+      if (out.cut && !next.some((u) => u.why === 'cut_off')) delete out.cut;
+    } else if (i === list.length && out.cut) delete out.cut; // the "…" chip of a cut line with no unclear word
+  }
+  if (patch.checked !== undefined) {
+    if (typeof patch.checked !== 'boolean') return null;
+    if (patch.checked) out.checked = true;
+    else delete out.checked;
+  }
+  if (patch.kind !== undefined) {
+    if (!(LINE_KINDS as readonly unknown[]).includes(patch.kind)) return null;
+    out.kind = patch.kind as LineKind;
+  }
+  if (patch.breakAfter !== undefined) {
+    if (typeof patch.breakAfter !== 'boolean') return null;
+    if (patch.breakAfter) out.breakAfter = true;
+    else delete out.breakAfter;
+  }
+  if (patch.speaker !== undefined) {
+    const sp = patch.speaker as unknown as Record<string, unknown>;
+    if (!isObject(sp) || !finite(sp.at) || sp.at < 0 || (sp.speakerId !== null && (typeof sp.speakerId !== 'string' || !SAFE_ID.test(sp.speakerId)))) return null;
+    const at = Math.floor(sp.at);
+    const quotes = [...(out.quotes ?? [])];
+    const i = quotes.findIndex((q) => q.start === at || (q.start <= at && at < q.end));
+    const next: LineQuote = i >= 0 ? { ...quotes[i] } : { start: at, end: Math.min(out.text.length, at + 1) };
+    if (typeof sp.speakerId === 'string') next.speakerId = sp.speakerId;
+    else delete next.speakerId;
+    if (sp.unsure === true) next.unsure = true;
+    else delete next.unsure;
+    if (i >= 0) quotes[i] = next;
+    else quotes.push(next);
+    quotes.sort((a, b) => a.start - b.start);
+    out.quotes = quotes.slice(0, READ_LIMITS.quotesPerLine);
+  }
+  // An exact restore (an Undo) wins over what the text change implied.
+  if (patch.unclear !== undefined) {
+    const list = cleanUnclear(patch.unclear, out.text.length);
+    if (list.length) out.unclear = list;
+    else delete out.unclear;
+  }
+  if (patch.quotes !== undefined) {
+    const list = cleanQuotes(patch.quotes, out.text.length);
+    if (list.length) out.quotes = list;
+    else delete out.quotes;
+  }
+  if (patch.edited !== undefined) {
+    if (typeof patch.edited !== 'boolean') return null;
+    if (patch.edited) out.edited = true;
+    else delete out.edited;
+  }
+  if (patch.cut !== undefined) {
+    if (patch.cut === null) delete out.cut;
+    else if (patch.cut === 'start' || patch.cut === 'end') out.cut = patch.cut;
+    else return null;
+  }
+  return out;
+};
+
+const withPageRead = (book: HandmadeBook, photoId: string, fn: (r: PageRead) => PageRead | null): HandmadeBook | null => {
+  const photo = book.photos.find((p) => p.id === photoId);
+  if (!photo?.read) return null;
+  const next = fn(photo.read);
+  if (!next) return null;
+  return mapPhoto(book, photoId, (p) => ({ ...p, read: next }));
+};
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isDefaultText = (t: BookText): boolean => t.spelling === 'as_written' && t.tags === 'keep' && !t.narratorId && t.confirmedAt === undefined && !t.hash && !t.words;
+
 export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
   switch (op.op) {
     case 'handmade_status': {
       if (!(HANDMADE_STATUSES as readonly unknown[]).includes(op.status)) return doc;
       const book = doc.handmade ?? emptyBook();
-      return book.status === op.status && doc.handmade ? doc : withBook(doc, { ...book, status: op.status });
+      let next: HandmadeBook = book.status === op.status ? book : { ...book, status: op.status };
+      if (op.read !== undefined) {
+        const lease = op.read === null ? undefined : normalizeLease(op.read);
+        next = { ...next };
+        if (lease) next.read = lease;
+        else delete next.read;
+      }
+      if (op.confirmed !== undefined) {
+        const text: BookText = { ...(next.text ?? defaultBookText()) };
+        if (op.confirmed && finite(op.confirmed.at) && finite(op.confirmed.words) && typeof op.confirmed.hash === 'string') {
+          text.confirmedAt = op.confirmed.at;
+          text.words = Math.max(0, Math.floor(op.confirmed.words));
+          text.hash = op.confirmed.hash.slice(0, 32);
+        } else {
+          delete text.confirmedAt;
+          delete text.hash;
+        }
+        next = { ...next, text };
+      }
+      if (op.check !== undefined) {
+        const check = op.check === null ? undefined : normalizeCheck(op.check);
+        next = { ...next };
+        if (check) next.check = check;
+        else delete next.check;
+      }
+      return next === book && doc.handmade ? doc : withBook(doc, next);
     }
     case 'handmade_photo': {
       const book = doc.handmade;
@@ -202,6 +440,125 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       const next = mapPhoto(book, op.photoId, (p) => withRecipe(p, canonicalRecipe(recipe)));
       return next && next !== book ? withBook(doc, next) : doc;
     }
+    case 'handmade_line': {
+      const book = doc.handmade;
+      if (!book || typeof op.photoId !== 'string' || typeof op.lineId !== 'string' || !isObject(op.patch)) return doc;
+      const next = withPageRead(book, op.photoId, (r) => {
+        const i = r.lines.findIndex((l) => l.id === op.lineId);
+        if (i < 0) return null;
+        const line = patchLine(r.lines[i], op.patch);
+        if (!line || sameJson(line, r.lines[i])) return null;
+        const lines = r.lines.slice();
+        lines[i] = line;
+        return { ...r, lines };
+      });
+      return next ? withBook(doc, next) : doc;
+    }
+    case 'handmade_choices': {
+      const book = doc.handmade;
+      const p = op.patch;
+      if (!book || !isObject(p)) return doc;
+      const text: BookText = { ...(book.text ?? defaultBookText()) };
+      if (p.spelling !== undefined) {
+        if (p.spelling !== 'as_written' && p.spelling !== 'tidy') return doc;
+        text.spelling = p.spelling;
+      }
+      if (p.tags !== undefined) {
+        if (p.tags !== 'keep' && p.tags !== 'drop') return doc;
+        text.tags = p.tags;
+      }
+      if (p.narratorId !== undefined) {
+        if (p.narratorId === null) delete text.narratorId;
+        else if (typeof p.narratorId === 'string' && SAFE_ID.test(p.narratorId)) text.narratorId = p.narratorId;
+        else return doc;
+      }
+      if (book.text && sameJson(text, book.text)) return doc;
+      // Choices back at the defaults with nothing confirmed are no choices at all (an Undo leaves no trace).
+      if (isDefaultText(text)) {
+        if (!book.text) return doc;
+        const out = { ...book };
+        delete out.text;
+        return withBook(doc, out);
+      }
+      return withBook(doc, { ...book, text });
+    }
+    case 'handmade_gap': {
+      const book = doc.handmade;
+      if (!book || typeof op.gapId !== 'string' || !(GAP_STATES as readonly unknown[]).includes(op.state)) return doc;
+      const i = book.order.findIndex((it) => 'gapId' in it && it.gapId === op.gapId);
+      if (i < 0) return doc;
+      const cur = book.order[i] as { gapId: string; state: GapState };
+      if (cur.state === op.state) return doc;
+      const order = book.order.slice();
+      order[i] = { gapId: op.gapId, state: op.state };
+      return withBook(doc, { ...book, order });
+    }
+    case 'handmade_page_read': {
+      const book = doc.handmade;
+      if (!book || typeof op.photoId !== 'string') return doc;
+      const photo = book.photos.find((p) => p.id === op.photoId);
+      if (!photo) return doc;
+      if (op.read === null) {
+        if (!photo.read) return doc;
+        return withBook(doc, mapPhoto(book, op.photoId, (p) => {
+          const out = { ...p };
+          delete out.read;
+          return out;
+        })!);
+      }
+      const read = normalizePageRead(op.read);
+      // A reading of a photo or recipe the family has since changed is not this photo's reading (R6: unchanged).
+      if (!read || read.key !== readKeyOf(photo, read.model)) return doc;
+      return withBook(doc, mapPhoto(book, op.photoId, (p) => ({ ...p, read }))!);
+    }
+    case 'handmade_cover_read': {
+      const book = doc.handmade;
+      if (!book) return doc;
+      if (op.cover === null) {
+        if (!book.cover) return doc;
+        const out = { ...book };
+        delete out.cover;
+        return withBook(doc, out);
+      }
+      const cover = normalizeCoverRead(op.cover);
+      const photo = cover ? book.photos.find((p) => p.id === cover.photoId) : undefined;
+      if (!cover || !photo || cover.key !== readKeyOf(photo, cover.model)) return doc;
+      return withBook(doc, { ...book, cover });
+    }
+    case 'handmade_story': {
+      const book = doc.handmade;
+      if (!book || !Array.isArray(op.order)) return doc;
+      const ids = new Set(book.photos.map((p) => p.id));
+      const seen = new Set<string>();
+      const order: HandmadeOrderItem[] = [];
+      for (const raw of op.order as unknown[]) {
+        if (!isObject(raw)) return doc;
+        const it = raw as Record<string, unknown>;
+        if (typeof it.photoId === 'string') {
+          if (!ids.has(it.photoId) || seen.has(it.photoId)) return doc;
+          seen.add(it.photoId);
+          order.push({ photoId: it.photoId });
+        } else if (typeof it.gapId === 'string' && SAFE_ID.test(it.gapId) && (GAP_STATES as readonly unknown[]).includes(it.state)) {
+          if (seen.has(`gap:${it.gapId}`)) return doc;
+          seen.add(`gap:${it.gapId}`);
+          order.push({ gapId: it.gapId, state: it.state as GapState });
+        } else return doc;
+      }
+      // A permutation of the book's photos (a photo added meanwhile keeps its place at the end).
+      for (const p of book.photos) if (!seen.has(p.id)) order.push({ photoId: p.id });
+      const next: HandmadeBook = { ...book, order };
+      if (op.joins !== undefined) {
+        const joins = normalizeJoins(op.joins, ids);
+        if (joins && Object.keys(joins).length) next.joins = joins;
+        else delete next.joins;
+      }
+      if (op.names !== undefined) {
+        const names = normalizeNames(op.names);
+        if (names?.length) next.names = names;
+        else delete next.names;
+      }
+      return withBook(doc, next);
+    }
     default:
       return doc;
   }
@@ -238,6 +595,35 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
         ...(r.quadSource === 'auto' ? { reset: true as const } : {})
       };
       return [{ op: 'handmade_recipe', photoId: op.photoId, patch }];
+    }
+    case 'handmade_line': {
+      const line = book.photos.find((p) => p.id === op.photoId)?.read?.lines.find((l) => l.id === op.lineId);
+      if (!line) return [];
+      return [
+        {
+          op: 'handmade_line',
+          photoId: op.photoId,
+          lineId: op.lineId,
+          patch: {
+            text: line.text,
+            checked: !!line.checked,
+            kind: line.kind,
+            breakAfter: !!line.breakAfter,
+            unclear: line.unclear ?? [],
+            edited: !!line.edited,
+            cut: line.cut ?? null,
+            quotes: line.quotes ?? []
+          }
+        }
+      ];
+    }
+    case 'handmade_choices': {
+      const t = book.text ?? defaultBookText();
+      return [{ op: 'handmade_choices', patch: { spelling: t.spelling, tags: t.tags, narratorId: t.narratorId ?? null } }];
+    }
+    case 'handmade_gap': {
+      const gap = book.order.find((it) => 'gapId' in it && it.gapId === op.gapId) as { gapId: string; state: GapState } | undefined;
+      return gap ? [{ op: 'handmade_gap', gapId: op.gapId, state: gap.state }] : [];
     }
     default:
       return null;

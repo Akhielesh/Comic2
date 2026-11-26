@@ -8,7 +8,7 @@
 // Shapes follow the product spec §5.2. Points are normalized to the upright original photo (0..1, origin top-left);
 // quads run top-left, top-right, bottom-right, bottom-left.
 
-import type { AssetRef, RefAsset } from '../doc.js';
+import type { AssetRef, CastKind, CharacterLook, RefAsset } from '../doc.js';
 
 export type Pt = [number, number];
 export type Quad = [Pt, Pt, Pt, Pt];
@@ -46,31 +46,135 @@ export interface CleanupRecipe {
   asIs?: boolean;
 }
 
+export type LineKind = 'text' | 'break' | 'title' | 'the_end';
+export const LINE_KINDS: readonly LineKind[] = ['text', 'break', 'title', 'the_end'];
+export type UnclearWhy = 'cut_off' | 'faint' | 'smudged';
+export const UNCLEAR_WHYS: readonly UnclearWhy[] = ['cut_off', 'faint', 'smudged'];
+
+/** A word the reader was unsure of: [start, end) in the line's text, its best guess and other readings. */
+export interface UnclearWord {
+  start: number;
+  end: number;
+  guess: string;
+  alts?: string[];
+  why: UnclearWhy;
+}
+
+/** A quote in a line: [start, end) of its words inside the marks, who says it (a name id or "narrator"). */
+export interface LineQuote {
+  start: number;
+  end: number;
+  speakerId?: string;
+  unsure?: boolean;
+}
+
 export interface ReadLine {
   id: string;
+  /** The words exactly as written (the child's spelling). */
   text: string;
+  /** The same line with only its spelling tidied (offered when the family turns "Keep the spelling" off). */
   tidy?: string;
   box: Box1000;
+  /** How sure the reading is (0..1): from the two reads agreeing, not the model's own estimate. */
   conf: number;
+  /** The strip re-read agreed with the page read. */
   agree?: boolean;
-  kind: 'text' | 'break' | 'title' | 'the_end';
-  unclear?: { start: number; end: number; guess: string; alts?: string[]; why: 'cut_off' | 'faint' | 'smudged' }[];
+  kind: LineKind;
+  unclear?: UnclearWord[];
   cut?: 'start' | 'end';
+  /** The family typed this line. */
   edited?: boolean;
+  /** The family checked this line's words. */
   checked?: boolean;
-  quotes?: { start: number; end: number; speakerId?: string; unsure?: boolean }[];
+  quotes?: LineQuote[];
+  /** A page turn the family added after this line. */
+  breakAfter?: boolean;
 }
+
+export type PageReadStatus = 'ready' | 'failed' | 'unreadable';
+export type PageKind = 'story' | 'cover' | 'drawing' | 'blank' | 'other';
+/** Why a page could not be read (the tile says it in words). */
+export type ReadFailure = 'blurry' | 'dark' | 'no_text' | 'error';
 
 /** A page's reading (the Read step; written by the server only). */
 export interface PageRead {
+  /** readKeyOf(photo, model): a resume reads again only pages whose key changed. */
   key: string;
-  status: 'ready' | 'failed' | 'unreadable';
+  status: PageReadStatus;
   model: string;
-  kind: 'story' | 'cover' | 'drawing' | 'blank' | 'other';
+  kind: PageKind;
   startsMid: boolean;
   endsMid: boolean;
   pageNumberSeen?: string;
   lines: ReadLine[];
+  /** A failed page: why, in a word the tile turns into a sentence. */
+  why?: ReadFailure;
+}
+
+/** A figure the child drew on the cover. */
+export interface CoverFigure {
+  id: string;
+  box: Box1000;
+  kind: CastKind;
+  look: Partial<CharacterLook>;
+  palette: string[];
+  characterId?: string;
+  cropPath?: string;
+}
+
+/** The cover's reading (server only). The by-line keeps its box and salted token hashes; its words are never stored. */
+export interface CoverRead {
+  /** readKeyOf(cover photo, model). */
+  key: string;
+  model: string;
+  photoId: string;
+  title?: { box: Box1000; text: string };
+  byline?: { box: Box1000; tokenHashes: string[] };
+  figures: CoverFigure[];
+  objects: { id: string; box: Box1000; name: string; cropPath?: string }[];
+  /** Name-free. */
+  alt: string;
+}
+
+/** Why a page follows the one before it in the story order (the order strip words it). */
+export type JoinWhy = 'page_number' | 'title' | 'sentence' | 'story' | 'capture' | 'family' | 'blank_last';
+export const JOIN_WHYS: readonly JoinWhy[] = ['page_number', 'title', 'sentence', 'story', 'capture', 'family', 'blank_last'];
+
+/** A name found in the story's words (a speaker the family can pick). */
+export interface BookName {
+  id: string;
+  name: string;
+}
+
+/** The read's lease: a reading whose lease ran out was interrupted (session.ts recoveryOps). */
+export interface ReadLease {
+  startedAt: number;
+  leaseUntil: number;
+  model: string;
+}
+
+/** The family's choices about the words, and what they confirmed. */
+export interface BookText {
+  /** When the family said "These are the words" (server only). */
+  confirmedAt?: number;
+  spelling: 'as_written' | 'tidy';
+  tags: 'keep' | 'drop';
+  /** Who the story's "I" is (a name id). */
+  narratorId?: string;
+  /** Words confirmed (server only). */
+  words: number;
+  /** The confirmed source's hash (server only): an edit since shows "Changed since you confirmed". */
+  hash?: string;
+}
+
+/** The platform text check on the words (server only): which pages it stopped, never the words. */
+export interface BookCheck {
+  blockedPages: number[];
+  at: number;
+  /** The source hash it checked. */
+  hash: string;
+  /** The second look ran and agreed. */
+  second?: true;
 }
 
 export interface HandmadePhoto {
@@ -132,4 +236,16 @@ export interface HandmadeBook {
   hand?: HandFingerprint;
   /** Shared and public copies hide the artist's name by default. */
   share: { hideByline: boolean };
+  /** SERVER-ONLY. The read in progress (its lease). */
+  read?: ReadLease;
+  /** SERVER-ONLY. The cover's reading. */
+  cover?: CoverRead;
+  /** The family's choices about the words (confirmedAt, words and hash are the server's). */
+  text?: BookText;
+  /** SERVER-ONLY. Names found in the words. */
+  names?: BookName[];
+  /** SERVER-ONLY. Why each page follows the one before it (photo id → reason). */
+  joins?: Record<string, JoinWhy>;
+  /** SERVER-ONLY. The last text check that stopped the words. */
+  check?: BookCheck;
 }

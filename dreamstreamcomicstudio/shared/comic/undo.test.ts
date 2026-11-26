@@ -5,7 +5,8 @@ import { applyOp, applyOps, CLIENT_PATCHABLE_OPS, type DocOp } from './ops';
 import { describeOps, inverseOps, isUndoable } from './undo';
 import { refsOf } from './refs';
 import { defaultRecipe, recipeHashOf, type RecipePatch } from './handmade/recipe';
-import { HANDMADE_ROLES, ROTATIONS, type Quad } from './handmade/types';
+import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, type Quad } from './handmade/types';
+import { synthRead } from './handmade/__fixtures__/synthBook';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -107,7 +108,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     'k2_frames', 'k2_mode', 'k2_style', 'k2_cuts', 'k2_order', 'k2_add', 'k2_remove', 'k2_layer', 'k2_continuity', 'k2_scene',
     'k2_consistency', 'k2_finding',
     // --- Handmade Books (NB-1): story order, a photo's role, its cleanup recipe (corners, turn, half, mode) ---
-    'handmade_order', 'handmade_role', 'handmade_recipe'
+    'handmade_order', 'handmade_role', 'handmade_recipe',
+    // --- Handmade Books (NB-2): fix or check a read line, the book's word choices, a suspected missing page ---
+    'handmade_line', 'handmade_choices', 'handmade_gap'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -297,6 +300,31 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
       const keys = (doc.handmade?.order || []).map((it) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`));
       return { op: 'handmade_order', order: [...keys].sort(() => r() - 0.5) };
     }
+    case 'handmade_line': {
+      const read = photos.filter((p) => p.read?.lines.length);
+      const ph = read.length ? pick(read) : undefined;
+      const line = ph ? pick(ph.read!.lines) : undefined;
+      const text = line?.text ?? 'x';
+      return {
+        op: 'handmade_line',
+        photoId: ph?.id ?? 'ghost',
+        lineId: line?.id ?? 'ghost',
+        patch: pick([
+          { text: `${text.slice(0, Math.floor(r() * text.length))}${chance(0.5) ? ' and then' : 'x'}${text.slice(Math.floor(r() * text.length))}` },
+          { checked: chance(0.7) },
+          { kind: pick(LINE_KINDS) },
+          { breakAfter: chance(0.6) },
+          { resolve: Math.floor(r() * 3) },
+          { speaker: { at: Math.floor(r() * Math.max(1, text.length)), speakerId: chance(0.8) ? pick(['n_pip', 'n_tam', 'narrator']) : null, ...(chance(0.3) ? { unsure: true } : {}) } }
+        ])
+      };
+    }
+    case 'handmade_choices':
+      return { op: 'handmade_choices', patch: pick([{ spelling: chance(0.5) ? 'tidy' : 'as_written' }, { tags: chance(0.5) ? 'drop' : 'keep' }, { narratorId: chance(0.7) ? pick(['n_pip', 'n_tam']) : null }] as const) };
+    case 'handmade_gap': {
+      const gaps = (doc.handmade?.order || []).filter((it): it is { gapId: string; state: 'suspected' | 'dismissed' | 'continue' } => 'gapId' in it);
+      return { op: 'handmade_gap', gapId: gaps.length ? pick(gaps).gapId : 'ghost', state: pick(['suspected', 'dismissed', 'continue'] as const) };
+    }
     case 'handmade_role':
       return { op: 'handmade_role', photoId, role: pick(HANDMADE_ROLES) };
     case 'handmade_recipe':
@@ -347,6 +375,18 @@ describe('inverseOps (contract §6)', () => {
         { op: 'handmade_photo', photoId: c.id, patch: { recipe: { ...recipe, half: 'left' } } }
       ], 1);
       expect(out.handmade!.photos[1].flat).toBeTruthy();
+      // NB-2: two pages read (unclear words, a cut-off edge, a quote with its speaker), the order with a suspected gap.
+      const [, rb, rc] = out.handmade!.photos;
+      const readB = synthRead(rb, ['"Can we go?" asked Pip.', 'The rocket was redy to fly over the hil']);
+      readB.lines[1] = { ...readB.lines[1], unclear: [{ start: 15, end: 19, guess: 'ready', why: 'faint', alts: ['red'] }, { start: 36, end: 39, guess: 'hill', why: 'cut_off' }], cut: 'end', tidy: 'The rocket was ready to fly over the hill' };
+      readB.lines[0] = { ...readB.lines[0], quotes: [{ start: 1, end: 11, speakerId: 'n_pip' }] };
+      out = applyOps(out, [
+        { op: 'handmade_page_read', photoId: rb.id, read: readB },
+        { op: 'handmade_page_read', photoId: rc.id, read: synthRead(rc, ['* * *', 'Tam said "yes" and they went.']) },
+        { op: 'handmade_story', order: [{ photoId: a.id }, { photoId: b.id }, { gapId: 'g_1', state: 'suspected' }, { photoId: c.id }], names: [{ id: 'n_pip', name: 'Pip' }, { id: 'n_tam', name: 'Tam' }] }
+      ], 1);
+      expect(out.handmade!.photos[1].read?.lines.length).toBe(2);
+      expect(out.handmade!.photos[2].read?.lines.length).toBe(2);
       return out;
     };
     const fixtures = [withShip2Seed(sampleV5()), withShip2Seed(ownerV4())];

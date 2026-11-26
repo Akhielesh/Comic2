@@ -143,7 +143,7 @@ import type { HistoryRestoreOp, HistoryStudioAction } from './history/types.js';
 // --- Handmade Books: the book's ops (pure appliers) and its photos as the `handmade` ref owner ---
 import { handmadeAssets } from './handmade/book.js';
 import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
-export type { HandmadeOp, HandmadePhotoPatch } from './handmade/ops.js';
+export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch } from './handmade/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
 /** Keys a ref_patch may touch. `null` clears a key (applyOp deletes it); `path`, `w` and `h` can never be cleared
@@ -397,6 +397,10 @@ export type SpendAction =
    *  the balloons are re-laid around it. TEXT-priced (models.ts RELAYOUT_VISION_USD); gated, budgeted and refused
    *  for restricted accounts like every spend. The free re-layout is `relayout_balloons` (stored QC, no AI). */
   | ({ type: 'recheck_page'; pageId: string } & Quoted)
+  /** Handmade Books: read the book's words (the cover and the story pages not read yet), or only `photoIds`. A small
+   *  text step asked for directly (the tap states its cost); it gates over the big-spend line, a budget or confirm
+   *  'always'. Pages already read for their photo, recipe and model cost nothing. */
+  | ({ type: 'handmade_read'; photoIds?: string[] } & Quoted)
   // --- Ship 2 (pro plan §5.3): a one-panel fix (image) and a detail pass (text) ---
   | FixPanelAction
   | EnrichPagesAction;
@@ -428,6 +432,11 @@ export type StudioAction =
   | { type: 'handmade_cover'; photoId: string }
   /** Move composer photos into the book (no upload again); starts the book on a comic with no pages. */
   | { type: 'handmade_take_inbox'; paths: string[] }
+  /**
+   * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
+   * second opinion on words the check stopped (the appeal's daily cap applies).
+   */
+  | { type: 'handmade_confirm'; secondLook?: boolean }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }
@@ -2401,6 +2410,12 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'handmade_order':
     case 'handmade_role':
     case 'handmade_recipe':
+    case 'handmade_line':
+    case 'handmade_choices':
+    case 'handmade_gap':
+    case 'handmade_page_read':
+    case 'handmade_cover_read':
+    case 'handmade_story':
       return applyHandmadeOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {

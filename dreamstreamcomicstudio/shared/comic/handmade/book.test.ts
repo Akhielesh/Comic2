@@ -195,12 +195,15 @@ describe('the book in the doc', () => {
     const p = doc.handmade!.photos[0];
     const raw = {
       ...doc.handmade!,
+      // A key this build does not know (NB-2 made `text` a known one: its defaults read as no choices at all).
+      futureKey: { spelling: 'as_written' },
       text: { spelling: 'as_written' },
       coverPhotoId: 'missing',
       photos: [{ ...p, flat: { path: 'x/flat.webp', source: 'derived', at: 1 }, recipeHash: 'old' }]
     };
     const out = normalizeHandmade(raw)!;
-    expect((out as unknown as { text: unknown }).text).toEqual({ spelling: 'as_written' });
+    expect((out as unknown as { futureKey: unknown }).futureKey).toEqual({ spelling: 'as_written' });
+    expect(out.text).toBeUndefined();
     expect(out.photos[0].flat).toBeUndefined();
     expect(out.coverPhotoId).toBeUndefined();
     // A flat stored with the hash it was made from survives a later recipe, waiting.

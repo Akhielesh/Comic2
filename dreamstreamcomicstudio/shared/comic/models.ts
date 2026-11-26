@@ -616,6 +616,97 @@ export const estimateJobs = (
   };
 };
 
+// ── Reading a handmade book (text-priced; docs/features/handmade-books.md § Read) ──
+
+/** The tokens one image costs a text model before any word (provider rules as documented; never under them). */
+export const LEGACY_IMAGE_TOKENS = 1100;
+
+/**
+ * Input tokens of one w×h image for `model`. Gemini tiles an image in 768 px squares at 258 tokens each, with the high
+ * media-resolution floor of 1120; Claude counts w·h/750 after fitting 1568 px and 1.15 MP; GPT counts 170 per 512 px
+ * tile plus 85 after fitting 2048 and a 768 short side. Unknown models: the old flat 1100.
+ */
+export const imageTokensFor = (model: string, w: number, h: number): number => {
+  if (!(w > 0 && h > 0) || !Number.isFinite(w) || !Number.isFinite(h)) return LEGACY_IMAGE_TOKENS;
+  const id = (model || '').toLowerCase();
+  if (id.includes('gemini')) {
+    if (w <= 384 && h <= 384) return 258;
+    return Math.max(1120, Math.ceil(w / 768) * Math.ceil(h / 768) * 258);
+  }
+  if (id.includes('claude') || id.startsWith('anthropic/')) {
+    let s = Math.min(1, 1568 / Math.max(w, h));
+    s = Math.min(s, Math.sqrt(1_150_000 / (w * h)));
+    return Math.ceil((w * s * (h * s)) / 750);
+  }
+  if (id.includes('gpt') || id.startsWith('openai/')) {
+    const f1 = Math.min(1, 2048 / Math.max(w, h));
+    const f2 = Math.min(1, 768 / Math.min(w * f1, h * f1));
+    return 85 + 170 * Math.ceil((w * f1 * f2) / 512) * Math.ceil((h * f1 * f2) / 512);
+  }
+  return LEGACY_IMAGE_TOKENS;
+};
+
+/**
+ * Provider prices (USD per 1M tokens) of the reading model: the dearest of the vision chain (gemini-3.8-flash, then
+ * gemini-3.7-flash), so a quote is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
+ */
+export const HANDMADE_READ_PRICES_PER_M = { input: 0.825, output: 4.125 } as const;
+/** The words around each call (instructions, schema). */
+export const READ_PROMPT_TOKENS = 900;
+/** What a page's reading writes on average (a dense handwritten page with its boxes), and its hard cap. */
+export const PAGE_READ_OUT_TOKENS = 2800;
+export const PAGE_READ_MAX_TOKENS = 6000;
+/** The cover's reading (title, by-line box, figures, objects, an alt). */
+export const COVER_READ_OUT_TOKENS = 1200;
+export const COVER_READ_MAX_TOKENS = 3000;
+/** The second look at unclear lines: one stacked strip image. */
+export const STRIP_READ_IMAGE = { w: 1400, h: 1560 } as const;
+export const STRIP_READ_OUT_TOKENS = 700;
+export const STRIP_READ_MAX_TOKENS = 2000;
+/** Lines one strip re-read looks at again, at most. */
+export const STRIP_LINES_MAX = 12;
+/** The order call: each page's first and last 30 words in, a ranked successor list out. */
+export const ORDER_IN_TOKENS_PER_PAGE = 90;
+export const ORDER_OUT_TOKENS_PER_PAGE = 60;
+export const ORDER_MAX_TOKENS = 3000;
+
+/** What one read has to do. Sizes are the flats' (the 2048 px text flat a page is read from). */
+export interface HandmadeReadWork {
+  pages: { w: number; h: number }[];
+  cover?: { w: number; h: number } | null;
+  /** The second look at unclear lines (asked for whenever a page is read). */
+  strips: boolean;
+  /** Story pages the order call orders (0 or 1: no call). */
+  orderPages: number;
+}
+
+const readCallUsd = (inTokens: number, outTokens: number): number =>
+  (inTokens * HANDMADE_READ_PRICES_PER_M.input + outTokens * HANDMADE_READ_PRICES_PER_M.output) / 1_000_000;
+
+/**
+ * The one quote of a read (the Read button, the server's gate and its re-check): provider cost of each call on the
+ * reading model, × PLATFORM_MARKUP unless BYOK, rounded per line like estimateJobs. imageCount is 0 (no image is drawn).
+ */
+export const estimateHandmadeRead = (work: HandmadeReadWork, opts: { byok?: boolean; model?: string } = {}): SpendEstimate => {
+  const model = opts.model || 'google/gemini-3.8-flash';
+  const markup = opts.byok ? 1 : PLATFORM_MARKUP;
+  const r4 = (v: number) => Math.round(v * markup * 10000) / 10000;
+  const lines: SpendEstimate['lines'] = [];
+  if (work.cover) lines.push({ label: 'Read the cover', count: 1, usd: r4(readCallUsd(imageTokensFor(model, work.cover.w, work.cover.h) + READ_PROMPT_TOKENS, COVER_READ_OUT_TOKENS)) });
+  if (work.pages.length) {
+    const usd = work.pages.reduce((sum, p) => sum + readCallUsd(imageTokensFor(model, p.w, p.h) + READ_PROMPT_TOKENS, PAGE_READ_OUT_TOKENS), 0);
+    lines.push({ label: work.pages.length === 1 ? 'Read 1 page' : `Read ${work.pages.length} pages`, count: work.pages.length, usd: r4(usd) });
+  }
+  if (work.strips && work.pages.length) {
+    lines.push({ label: 'Look again at unclear lines', count: 1, usd: r4(readCallUsd(imageTokensFor(model, STRIP_READ_IMAGE.w, STRIP_READ_IMAGE.h) + READ_PROMPT_TOKENS / 2, STRIP_READ_OUT_TOKENS)) });
+  }
+  if (work.orderPages > 1) {
+    lines.push({ label: 'Put the pages in order', count: 1, usd: r4(readCallUsd(READ_PROMPT_TOKENS / 2 + work.orderPages * ORDER_IN_TOKENS_PER_PAGE, work.orderPages * ORDER_OUT_TOKENS_PER_PAGE + 150)) });
+  }
+  const usd = Math.round(lines.reduce((s, l) => s + l.usd, 0) * 10000) / 10000;
+  return { usd, imageCount: 0, model: 'the reading model', lines };
+};
+
 /** "≈ $0.42" style display (two decimals, at least $0.01 when non-zero). */
 export const formatUsd = (usd: number): string => {
   if (!Number.isFinite(usd) || usd <= 0) return '$0.00';

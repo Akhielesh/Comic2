@@ -983,7 +983,7 @@ export interface Settings {
   reviewFirstRender?: boolean;
 }
 
-export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate';
+export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read';
 // Safety checks are platform-paid (decisions-final #10): they never create a SpendEntry.
 
 export interface SpendEntry {
@@ -1215,7 +1215,9 @@ export type Card =
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'render_style_options', 'render_sheets', 'render_pages', 'edit_page', 'render_cover', 'translate', 'recheck_page',
   // --- Ship 2 (pro plan §5.3): a one-panel fix and a page detail pass ---
-  'fix_panel', 'enrich_pages'
+  'fix_panel', 'enrich_pages',
+  // --- Handmade Books: reading the book's words (a small text step) ---
+  'handmade_read'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1233,7 +1235,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- live agent (agent-editor plan §3 A3; K3): answering a conflict card is free ---
   'resolve_conflict',
   // --- Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos into the book are free ---
-  'handmade_flatten', 'handmade_cover', 'handmade_take_inbox'
+  'handmade_flatten', 'handmade_cover', 'handmade_take_inbox',
+  // --- Handmade Books: the family's words become the source (the platform pays the text check) ---
+  'handmade_confirm'
 ]);
 
 export type RenderTarget =

@@ -496,6 +496,9 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'handmade_order':
     case 'handmade_role':
     case 'handmade_recipe':
+    case 'handmade_line':
+    case 'handmade_choices':
+    case 'handmade_gap':
       return invertHandmadeOp(doc, op);
     default:
       return null;
@@ -585,7 +588,10 @@ const LABELS: Partial<Record<DocOp['op'], [string, string?]>> = {
   // --- Handmade Books ---
   handmade_order: ['reorder the book’s pages'],
   handmade_role: ['change the cover photo'],
-  handmade_recipe: ['change a page’s corners', 'change {n} pages’ corners']
+  handmade_recipe: ['change a page’s corners', 'change {n} pages’ corners'],
+  handmade_line: ['fix a line of the book', 'fix {n} lines of the book'],
+  handmade_choices: ['change how the words are kept'],
+  handmade_gap: ['answer a missing page']
 };
 
 /** Human label for an undo entry ("restyle 3 balloons", "move page 4"). */
