@@ -1,47 +1,58 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pause, Play, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import type { ChatArtifact, LiveMonitorArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { Skeleton, isStale, useRefreshWhenStale } from '../../ds';
+import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_PANEL, TRANSITION } from '../studioDesign';
 import { LiveDataContext, relativeTime, useCompact } from './kit';
 
 // Live monitor — the /loop skill's widget. Wraps ONE refresh-whitelisted tool call
-// (stock, weather, news, crypto, sentiment…) and re-runs it on an interval while
-// the card is on screen, so the embedded widget stays fresh with no model round-trip.
+// (stock, weather, news, crypto, sentiment…) and reads it again when someone comes
+// back to it, with no model round-trip.
 //
+//  • Keep it sleepable (CLAUDE.md): nothing here calls /api on a timer. The card reads
+//    again on a Refresh tap, and — through useRefreshWhenStale — when it first comes on
+//    screen, or the window regains focus or the tab becomes visible, once its snapshot is
+//    older than the cadence (intervalSec), and only while it is on screen. A monitor in an
+//    old chat, a card scrolled away and a background tab ask for nothing.
+//  • The only clock is visual: a 30 s re-render keeps "Updated 3m ago" honest.
 //  • The embedded card renders through the shared registry (injected as a prop by
 //    ChatArtifacts to avoid an import cycle) and INHERITS this card's density —
 //    a compact monitor shows the wrapped card's glance layout automatically.
 //  • The monitor provides its own LiveDataContext, so the wrapped card's controls
-//    (news topic chips, etc.) refresh through the loop; arg patches stick for
-//    subsequent ticks.
-//  • Ticks are skipped while the tab is hidden or a refresh is already in flight;
-//    the pause button stops the loop without losing the last snapshot.
+//    (news topic chips, etc.) refresh through it; arg patches stick for later reads.
+//  • A failed read keeps the last good snapshot and says so.
 
 interface LiveMonitorCardProps {
   data: LiveMonitorArtifact;
   /** Renders the wrapped artifact via the shared renderer registry. */
   renderEmbedded: (artifact: ChatArtifact) => React.ReactNode;
+  /** Read again on view / focus / visibility once stale (default true). The Gallery demo passes false: Refresh only. */
+  refreshOnReturn?: boolean;
 }
 
-const cadenceLabel = (sec: number): string => (sec % 60 === 0 ? `${sec / 60} min` : `${sec}s`);
+/** The cadence in words: "30 sec", "5 min", "1 hr". */
+export const cadenceLabel = (sec: number): string =>
+  sec % 3600 === 0 ? `${sec / 3600} hr` : sec % 60 === 0 ? `${sec / 60} min` : `${sec} sec`;
 
-const remainingLabel = (ms: number): string => {
-  const sec = Math.max(0, Math.ceil(ms / 1000));
-  if (sec < 60) return `${sec}s`;
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-};
+/** How often the "Updated …" line re-renders. Visual only: it never reads anything. */
+const LABEL_TICK_MS = 30_000;
 
-export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEmbedded }) => {
+export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEmbedded, refreshOnReturn = true }) => {
   const compact = useCompact();
-  const intervalMs = Math.max(30, Math.min(3600, data.intervalSec || 300)) * 1000;
+  const intervalSec = Math.max(30, Math.min(3600, data.intervalSec || 300));
+  const staleAfterMs = intervalSec * 1000;
   const [artifact, setArtifact] = useState<ChatArtifact | undefined>(data.artifact);
   const [asOf, setAsOf] = useState<string | undefined>(data.asOf);
   const [refreshing, setRefreshing] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  // Arg patches from the embedded card (e.g. a news topic chip) persist across ticks.
+  const [failed, setFailed] = useState(false);
+  const [, setLabelTick] = useState(0);
+  // Arg patches from the embedded card (e.g. a news topic chip) persist across reads.
   const argsRef = useRef<Record<string, unknown>>(data.args ?? {});
-  const nextAtRef = useRef<number>(Date.now() + intervalMs);
   const refreshingRef = useRef(false);
+  const artifactRef = useRef(artifact);
+  artifactRef.current = artifact;
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(
     async (argsPatch?: Record<string, unknown>) => {
@@ -52,87 +63,105 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
         if (argsPatch) argsRef.current = { ...argsRef.current, ...argsPatch };
         const { refreshArtifact } = await import('../../../services/chatApi');
         const result = await refreshArtifact(data.tool, argsRef.current);
-        const next = (artifact && result.artifacts.find((a) => a.type === artifact.type)) ?? result.artifacts[0];
-        if (next) {
-          setArtifact(next);
-          setAsOf(result.asOf);
-        }
+        const shown = artifactRef.current;
+        const next = (shown && result.artifacts.find((a) => a.type === shown.type)) ?? result.artifacts[0];
+        if (!next) throw new Error('no snapshot');
+        setArtifact(next);
+        setAsOf(result.asOf ?? new Date().toISOString());
+        setFailed(false);
       } catch {
-        /* keep showing the last good snapshot */
+        // Keep showing the last good snapshot; the strip says the read failed.
+        setFailed(true);
       } finally {
         refreshingRef.current = false;
         setRefreshing(false);
-        nextAtRef.current = Date.now() + intervalMs;
       }
     },
-    [data.tool, intervalMs, artifact]
+    [data.tool]
   );
 
-  // One 1s heartbeat drives both the countdown readout and the due-time firing.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const t = Date.now();
-      setNow(t);
-      if (paused || refreshingRef.current) return;
-      if (t >= nextAtRef.current) {
-        // Don't burn upstream rate limits for a tab nobody is looking at.
-        if (typeof document !== 'undefined' && document.hidden) return;
-        void refresh();
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [paused, refresh]);
+  useRefreshWhenStale(rootRef, {
+    lastAt: asOf,
+    staleAfterMs,
+    refresh: () => void refresh(),
+    enabled: refreshOnReturn
+  });
 
-  const togglePause = () => {
-    setPaused((p) => {
-      if (p) nextAtRef.current = Date.now() + intervalMs; // resume restarts the clock
-      return !p;
-    });
-  };
+  // Visual only: re-render so "Updated 3m ago" keeps up. It reads nothing.
+  useEffect(() => {
+    const timer = setInterval(() => setLabelTick((t) => t + 1), LABEL_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   const label = data.label || `${data.tool} monitor`;
-  const live = !paused;
+  const fresh = !!asOf && !failed && !isStale(asOf, staleAfterMs);
+  const age = relativeTime(asOf);
+  const cadence = cadenceLabel(intervalSec);
+  const how = refreshOnReturn ? `Refreshes when you come back to it after ${cadence}.` : 'Refreshes when you tap Refresh.';
+  const status = refreshing
+    ? 'Updating…'
+    : failed
+      ? 'Couldn’t refresh'
+      : age
+        ? compact
+          ? age
+          : `Updated ${age}`
+        : 'Not loaded yet';
 
   return (
-    <div>
+    <div ref={rootRef} data-testid="live-monitor">
       {/* Monitor strip — quiet chrome above the embedded widget. */}
-      <div className="mt-2 -mb-1 flex items-center justify-between gap-2 px-1">
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[var(--ds-muted)]">
+      <div className="mt-2 -mb-1 flex min-w-0 items-center justify-between gap-2 px-1">
+        <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium">
           <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${live ? 'bg-[#059669] motion-safe:animate-pulse' : 'bg-[var(--ds-hairline)]'}`}
+            aria-hidden="true"
+            className={cn('size-1.5 shrink-0 rounded-full', fresh ? 'bg-[var(--ds-success)]' : 'bg-[var(--ds-hairline)]')}
           />
-          <span className="truncate text-[var(--ds-ink)]">{label}</span>
-          <span className="shrink-0 rounded-full bg-[var(--ds-well-strong)] px-1.5 py-px text-[10px]">
-            every {cadenceLabel(data.intervalSec || 300)}
-          </span>
+          <span className={cn('truncate', INK)}>{label}</span>
         </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums text-[var(--ds-muted)]">
-          {refreshing ? (
-            <RefreshCw className="h-3 w-3 animate-spin" />
-          ) : paused ? (
-            'paused'
-          ) : (
-            `next in ${remainingLabel(nextAtRef.current - now)}`
-          )}
-          {!compact && asOf && <span>· updated {relativeTime(asOf)}</span>}
+        <span className={cn('flex shrink-0 items-center gap-1 text-[10px] tabular-nums', MUTED)}>
+          <span title={asOf && !refreshing ? `${how} Last read ${new Date(asOf).toLocaleString()}.` : how}>{status}</span>
+          <span aria-hidden="true">·</span>
           <button
-            onClick={togglePause}
-            title={paused ? 'Resume the loop' : 'Pause the loop'}
-            aria-label={paused ? 'Resume monitor' : 'Pause monitor'}
-            className="flex h-5 w-5 items-center justify-center rounded-md border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]"
+            type="button"
+            onClick={() => void refresh()}
+            disabled={refreshing}
+            aria-label={failed ? `Try again: ${label}` : `Refresh ${label}`}
+            className={cn(
+              'inline-flex min-h-6 items-center gap-1 px-1 font-semibold disabled:opacity-60 [@media(pointer:coarse)]:min-h-8',
+              RADIUS_CONTROL,
+              TRANSITION,
+              FOCUS_RING,
+              INK,
+              'hover:bg-[var(--ds-hover)]'
+            )}
           >
-            {paused ? <Play className="h-2.5 w-2.5" /> : <Pause className="h-2.5 w-2.5" />}
+            <RefreshCw aria-hidden="true" className={cn('size-3', refreshing && 'animate-spin')} />
+            {failed ? 'Try again' : 'Refresh'}
           </button>
         </span>
       </div>
+      <p className="sr-only">{how}</p>
+      {/* Says a failed read once, not every tick of the "Updated" line. */}
+      <p className="sr-only" aria-live="polite">
+        {failed && !refreshing ? 'Couldn’t refresh. Showing the last snapshot.' : ''}
+      </p>
 
-      {/* The wrapped widget, fed by the loop. Inherits this card's density. */}
+      {/* The wrapped widget. Inherits this card's density. */}
       <LiveDataContext.Provider value={{ canRefresh: true, refreshing, asOf, refresh }}>
         {artifact ? (
-          <div className={`transition-opacity duration-200 ${refreshing ? 'opacity-60' : ''}`}>{renderEmbedded(artifact)}</div>
+          <div className={cn(TRANSITION, refreshing && 'opacity-60')} aria-busy={refreshing}>
+            {renderEmbedded(artifact)}
+          </div>
         ) : (
-          <div className="my-2 animate-pulse rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4 text-[11px] text-[var(--ds-muted)]">
-            Waiting for the first snapshot…
+          <div
+            aria-busy={refreshing}
+            className={cn('my-2 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', RADIUS_PANEL)}
+          >
+            <Skeleton shape="text" className="w-40" />
+            <p className={cn('mt-2 text-[11px]', MUTED)}>
+              {failed ? 'The first snapshot didn’t load. Try again.' : 'Waiting for the first snapshot…'}
+            </p>
           </div>
         )}
       </LiveDataContext.Provider>

@@ -1,0 +1,135 @@
+/**
+ * The /loop live monitor keeps the backend sleepable (CLAUDE.md): it never calls /api on a timer. Hours of fake time
+ * on a visible tab read nothing; it reads on Refresh, and on a return (focus, visibility, scrolling into view) once its
+ * snapshot is older than the cadence, only while it is on screen. A failed read keeps the last snapshot and says so.
+ */
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatArtifact, LiveMonitorArtifact } from '../../../apiTypes';
+import { installInViewObserver } from '../../ds/ds.testkit';
+
+const api = vi.hoisted(() => ({ refreshArtifact: vi.fn() }));
+vi.mock('../../../services/chatApi', () => api);
+
+import { LiveMonitorCard, cadenceLabel } from './LiveMonitorCard';
+
+const NOW = Date.parse('2026-11-26T12:00:00Z');
+const quote = (price: number): ChatArtifact => ({ type: 'stock_quote', data: { symbol: 'TEST', price } });
+const monitor = (over: Partial<LiveMonitorArtifact> = {}): LiveMonitorArtifact => ({
+  label: 'TEST monitor',
+  tool: 'get_stock',
+  args: { symbol: 'TEST' },
+  intervalSec: 300,
+  artifact: quote(1),
+  asOf: new Date(NOW).toISOString(),
+  ...over
+});
+const embedded = (a: ChatArtifact) => <div data-testid="embedded">price {String((a.data as { price: number }).price)}</div>;
+
+let visibility: DocumentVisibilityState = 'visible';
+const focus = async () => {
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+};
+const flush = () => act(async () => {});
+
+beforeEach(() => {
+  visibility = 'visible';
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+  api.refreshArtifact.mockReset().mockImplementation(async () => ({ artifacts: [quote(2)], asOf: new Date(Date.now()).toISOString() }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('LiveMonitorCard: sleepable', () => {
+  it('a visible monitor left open for hours calls nothing on a clock', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    render(<LiveMonitorCard data={monitor()} renderEmbedded={embedded} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
+    });
+    expect(api.refreshArtifact).not.toHaveBeenCalled();
+    // The label still keeps up (the only clock is visual).
+    expect(screen.getByText('Updated 6h ago')).toBeInTheDocument();
+  });
+
+  it('shows "Updated … · Refresh", and Refresh reads once and shows the new snapshot', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    render(<LiveMonitorCard data={monitor()} renderEmbedded={embedded} />);
+    expect(screen.getByText('Updated just now')).toBeInTheDocument();
+    expect(screen.getByText(/Refreshes when you come back to it after 5 min/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh TEST monitor' }));
+    await flush();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+    expect(api.refreshArtifact).toHaveBeenCalledWith('get_stock', { symbol: 'TEST' });
+    expect(screen.getByTestId('embedded')).toHaveTextContent('price 2');
+  });
+
+  it('a return reads only once the snapshot is older than the cadence', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    render(<LiveMonitorCard data={monitor()} renderEmbedded={embedded} />);
+    vi.setSystemTime(NOW + 4 * 60_000);
+    await focus();
+    expect(api.refreshArtifact).not.toHaveBeenCalled();
+    vi.setSystemTime(NOW + 5 * 60_000);
+    await focus();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+    // Fresh again: the next return reads nothing.
+    await focus();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+  });
+
+  it('an old monitor reads when it first comes on screen, and never while off screen', async () => {
+    const io = installInViewObserver();
+    render(<LiveMonitorCard data={monitor({ asOf: new Date(NOW - 24 * 60 * 60_000).toISOString() })} renderEmbedded={embedded} />);
+    const card = screen.getByTestId('live-monitor');
+    await focus();
+    expect(api.refreshArtifact).not.toHaveBeenCalled();
+    act(() => io.report(card, false));
+    await focus();
+    expect(api.refreshArtifact).not.toHaveBeenCalled();
+    act(() => io.report(card, true));
+    await flush();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed read keeps the last snapshot and offers Try again', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    api.refreshArtifact.mockRejectedValueOnce(new Error('upstream down'));
+    render(<LiveMonitorCard data={monitor()} renderEmbedded={embedded} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh TEST monitor' }));
+    await flush();
+    expect(screen.getByTestId('embedded')).toHaveTextContent('price 1');
+    expect(screen.getByText('Couldn’t refresh')).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t refresh. Showing the last snapshot.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again: TEST monitor' }));
+    await flush();
+    expect(screen.getByTestId('embedded')).toHaveTextContent('price 2');
+    expect(screen.getByText('Updated just now')).toBeInTheDocument();
+  });
+
+  it('with no snapshot it loads once on screen; the Gallery demo (refreshOnReturn off) reads only on Refresh', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const { unmount } = render(<LiveMonitorCard data={monitor({ artifact: undefined, asOf: undefined })} renderEmbedded={embedded} />);
+    await flush();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+    unmount();
+    api.refreshArtifact.mockClear();
+    render(<LiveMonitorCard data={monitor({ asOf: '2026-06-10T14:30:00Z' })} renderEmbedded={embedded} refreshOnReturn={false} />);
+    await focus();
+    expect(api.refreshArtifact).not.toHaveBeenCalled();
+    expect(screen.getByText(/Refreshes when you tap Refresh/)).toBeInTheDocument();
+  });
+
+  it('cadence words', () => {
+    expect([30, 90, 300, 3600].map(cadenceLabel)).toEqual(['30 sec', '90 sec', '5 min', '1 hr']);
+  });
+});

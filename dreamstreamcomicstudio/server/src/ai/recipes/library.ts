@@ -258,7 +258,7 @@ const RAW: Recipe[] = [
     version: RECIPE_SCHEMA_VERSION,
     id: 'live-monitor',
     title: 'Live Monitor',
-    description: 'Loop one live-data widget on an interval — the card keeps refreshing itself on screen (stocks, weather, news, crypto, sentiment…).',
+    description: 'Keep one live-data widget fresh — it reads again when you come back to it after its cadence, or on Refresh (stocks, weather, news, crypto, sentiment…).',
     swarm: false,
     agents: [],
     instructions:
@@ -266,8 +266,8 @@ const RAW: Recipe[] = [
       'Map the request to exactly ONE refreshable live-data tool and its args — get_stock {"symbol"} for an equity/index/commodity, crypto_price {"coin"} for a coin, ' +
       'get_weather {"location"}, get_news {"query"} or {"topic"}, get_ticker_tape {"symbols":[…]} for several tickers, get_market_sentiment {} for fear & greed, ' +
       'get_yield_curve {} for treasury yields, convert_currency {"from","to"} for an FX rate, build_portfolio {"holdings":[…]} for listed positions. ' +
-      'Then call create_monitor with that tool, those args, intervalSec = {{ interval_sec | default("300") }}, and a short label like "NVDA · every 5 min". ' +
-      'After the tool call, confirm what is being watched and the cadence in ONE sentence. If the request maps to no live tool, say so and suggest the closest watchable thing instead.',
+      'Then call create_monitor with that tool, those args, intervalSec = {{ interval_sec | default("300") }}, and a short label like "NVDA". ' +
+      'After the tool call, confirm in ONE sentence what is being watched and that it refreshes when they come back to it after that cadence, or on Refresh. If the request maps to no live tool, say so and suggest the closest watchable thing instead.',
     prompt: 'Monitor {{ request }} for me.',
     tools: ['create_monitor'],
     parameters: [
