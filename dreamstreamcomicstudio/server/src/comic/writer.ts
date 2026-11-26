@@ -265,6 +265,15 @@ export const PAGE_PLAN_SCHEMA = obj({
   }
 });
 
+/** A whole new plan (one call) also names the comic: the Director's draft titles an untitled comic with it. */
+export const TITLED_PLAN_SCHEMA = obj({ title: str, ...(PAGE_PLAN_SCHEMA.properties as Record<string, unknown>) });
+
+/** The task sentence that asks for that title (a full plan and the long plan's outline). */
+export const PLAN_TITLE_TASK = 'title = the comic\'s title: the brief\'s title when it has a real one, else a short fresh title (2–6 words) for this story.';
+
+/** The title a writer reply gave the comic ('' when none). */
+const replyTitle = (json: unknown): string => (isObject(json) ? clip(clean(json.title), 100) : '');
+
 // ── Writer prompt ────────────────────────────────────────────────────────────
 
 /** How many named characters a page can hold on model (the character refs of the model that draws it: the lock, else tier + override). */
@@ -629,7 +638,7 @@ export const writerUserMessage = (
       ? `TASK: ${opts.task}`
       : targets
       ? `TASK: Rewrite only page${targets.length > 1 ? 's' : ''} ${targets.map((t) => t.n).join(', ')}, applying the author's instructions and keeping everything else that works. Return exactly ${targets.length} page${targets.length > 1 ? 's' : ''} in "pages", each with its original n (${targets.map((t) => t.n).join(', ')}).`
-      : `TASK: Write the complete plan: exactly ${pageCount} page${pageCount > 1 ? 's' : ''}, n = 1 to ${pageCount}.`
+      : `TASK: Write the complete plan: exactly ${pageCount} page${pageCount > 1 ? 's' : ''}, n = 1 to ${pageCount}. ${PLAN_TITLE_TASK}`
   );
   return parts.join('\n\n');
 };
@@ -1261,6 +1270,7 @@ export const CHUNK_PAGES = 5;
 const CHUNK_CONCURRENCY = 3;
 
 const OUTLINE_SCHEMA = obj({
+  title: str,
   pages: {
     type: 'array',
     items: obj({
@@ -1388,6 +1398,8 @@ export async function writePagePlan(args: {
   /** Plain notes for the plan card (present only when there is something to say): layouts the validator
    *  re-chose so the words fit, and the storybook panel clamp. */
   notes?: string[];
+  /** A whole new plan: the title the writer gave the comic (absent when it gave none). */
+  title?: string;
 }> {
   const { doc } = args;
   const rating = args.rating ?? effectiveRating(doc).rating;
@@ -1407,6 +1419,11 @@ export async function writePagePlan(args: {
 
   let normalized: NormalizedPlan;
   let acceptedOutline: OutlinePage[] | undefined;
+  // A whole new plan names the comic (the latest usable reply's title wins).
+  let planTitle = '';
+  const keepTitle = (json: unknown) => {
+    planTitle = replyTitle(json) || planTitle;
+  };
   const pagesToWrite = targets ? targets.length : pageCount;
   if (pagesToWrite <= SINGLE_CALL_PAGES) {
     const result = await completeStructured<NormalizedPlan>({
@@ -1415,8 +1432,12 @@ export async function writePagePlan(args: {
       system,
       user: writerUserMessage(doc, { instructions: args.instructions, targets }),
       schemaName: 'comic_page_plan',
-      schema: PAGE_PLAN_SCHEMA,
-      validate: (json) => normalizePlan(json, { doc, targets, pageCount, rating, storyFixes }),
+      schema: targets ? PAGE_PLAN_SCHEMA : TITLED_PLAN_SCHEMA,
+      validate: (json) => {
+        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes });
+        if (!targets && check.value) keepTitle(json);
+        return check;
+      },
       failure,
       temperature: 0.7,
       maxTokens: 2_500 + pagesToWrite * 1_400,
@@ -1466,11 +1487,16 @@ export async function writePagePlan(args: {
           'Introduce any new named character in newCast with a full look. ' +
           'For changes, record only a visible, lasting change on this page (up to four). Use the exact character name for outfit, holding or marks, or a prop name for prop. ' +
           'values is the resulting outfit, held items, distinguishing marks or prop state. Use [] to explicitly clear a prior state. Include a short verbatim evidence quote from the summary or source. ' +
-          'If nothing changes, return changes: []. Do not reveal a future change early. Panels and dialogue are written in step 2.'
+          'If nothing changes, return changes: []. Do not reveal a future change early. Panels and dialogue are written in step 2. ' +
+          PLAN_TITLE_TASK
       }),
       schemaName: 'comic_page_outline',
       schema: OUTLINE_SCHEMA,
-      validate: (json) => normalizeOutline(json, pageCount, sourceForEvidence),
+      validate: (json) => {
+        const check = normalizeOutline(json, pageCount, sourceForEvidence);
+        if (check.value) keepTitle(json);
+        return check;
+      },
       failure,
       temperature: 0.7,
       maxTokens: 2_000 + pageCount * 220,
@@ -1562,7 +1588,8 @@ export async function writePagePlan(args: {
     newCast,
     ...(costUsd !== undefined ? { costUsd } : {}),
     model,
-    ...(notes.length ? { notes } : {})
+    ...(notes.length ? { notes } : {}),
+    ...(!revising && planTitle ? { title: planTitle } : {})
   };
 }
 
