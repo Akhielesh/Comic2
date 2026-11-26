@@ -100,6 +100,10 @@ person's edit. The copied check reads `TONE_TEXT.success` and the Task label is 
   nothing saved, a real scroll, an in-place switch, a corrupt store), the title's IME Enter, the web suggestion.
 - `components/chat/ChatSidebar.touch.test.tsx`: sidebar and Chat home touch sizes, the rename's IME Enter, `scroll-px-4`.
 - `components/chat/artifacts/CodePlayground.test.tsx`: Reset and Undo, the touch sizes, the hint, the success ink.
+- `tests/e2e/chat.responsive.spec.ts` (the `shared-responsive` project, in `npm run test:layout`'s default projects): at
+  320×568, 360×740 and 390×844 with touch the message box spans the composer with Attach and Send under it, the thread
+  keeps at least 120 px, and Send, Attach, a remove ✕ and the Web pill own their 44 px; at 1440, 1920 and 2560 px the
+  composer and the message column share one centred column of at most 768 px.
 - `qa/app/scenes/chat.tsx` in the layout smoke at 320×568, 320×640, 360, 768, 1024, 1280, 1440, 852×393 and the Fold
   (light and dark, the Atlas skin, motion on), and in the declutter and overflow loops. The scene found five things in
   the thread itself that predate this work; they are known failures in `tests/e2e/allowlist.json` (`chat-reply-*`,
