@@ -96,11 +96,17 @@ revoke all on function public.claim_lifecycle_email() from public, anon, authent
 grant execute on function public.claim_lifecycle_email() to service_role;
 -- Optional wake-up for a sleeping Cloudflare Container. Only an explicitly configured HTTPS
 -- health endpoint receives a GET, only while a job is due. No email, token or credential leaves
--- the database in this request. An active backend also polls without either extension.
+-- the database in this request. An awake backend drains the queue on its own requests (no timer).
+-- email_lifecycle_wake.sql replaces this command with a guarded tick that stops after three wakes
+-- that changed nothing; once that tick exists, re-applying this file keeps it.
 do $$
 begin
   if exists(select 1 from pg_extension where extname='pg_cron')
     and exists(select 1 from pg_extension where extname='pg_net') then
+    if to_regprocedure('public.email_lifecycle_wake_tick()') is not null then
+      perform cron.schedule('dreamstream-email-wake', '*/5 * * * *', 'select public.email_lifecycle_wake_tick()');
+      return;
+    end if;
     perform cron.schedule('dreamstream-email-wake', '*/5 * * * *', $job$
       select net.http_get(url:=s.wake_url) from public.email_lifecycle_settings s
         where s.wake_url is not null and exists(select 1 from public.email_lifecycle_jobs j
