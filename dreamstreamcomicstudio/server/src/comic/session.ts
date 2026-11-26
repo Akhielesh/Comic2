@@ -19,7 +19,7 @@
 // is refused with 409 LIMIT (server work — renders, spend, messages — always lands).
 
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
-import { STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../../shared/comic/events.js';
+import { STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../../shared/comic/events.js';
 import { DOC_LIMITS as SHARED_DOC_LIMITS, MAX_ARCHIVE } from '../../../shared/comic/limits.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import {
@@ -508,6 +508,10 @@ export class StudioSession implements StudioSessionApi {
   private recentBytes = 0;
   /** Jobs/turns in flight (eviction guard). */
   private activeWork = 0;
+  /** Of those, the jobs the person started (renders, translations): `live.jobs`. Turns and upkeep are not counted. */
+  private jobsInFlight = 0;
+  /** Attach streams waiting for the turn and every job to settle (whenSettled). */
+  private readonly settleWaiters = new Set<() => void>();
   private lastActiveAt: number;
 
   constructor(opts: StudioSessionOptions) {
@@ -547,6 +551,39 @@ export class StudioSession implements StudioSessionApi {
   /** True while a director turn or render is in flight (shutdown drain / eviction guard). */
   get busy(): boolean {
     return this.activeWork > 0 || this.exclusiveDepth > 0;
+  }
+
+  /**
+   * What runs on this comic right now (GET /projects/:id `live`, fx-sleep): the turn lock, and the jobs in flight. A
+   * tab with no stream of its own attaches while either is set, so work started elsewhere reaches it by stream.
+   */
+  get live(): StudioLive {
+    return { turn: this.turnRunning, jobs: this.jobsInFlight };
+  }
+
+  /**
+   * Resolves once no turn and no job runs (at once when none does). Upkeep (the variant backfill) is not waited for.
+   * `signal`: the waiter leaves when it aborts (an attach whose browser went), so nothing is kept for it.
+   */
+  whenSettled(signal?: AbortSignal): Promise<void> {
+    if ((!this.turnRunning && this.jobsInFlight === 0) || signal?.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        this.settleWaiters.delete(done);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      this.settleWaiters.add(done);
+      signal?.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  /** Wake the attach streams once the turn and every job are done. */
+  private noteSettled(): void {
+    if (this.turnRunning || this.jobsInFlight > 0 || !this.settleWaiters.size) return;
+    const waiters = [...this.settleWaiters];
+    this.settleWaiters.clear();
+    for (const resolve of waiters) resolve();
   }
 
   /** True once a save failed terminally (the comic was deleted or ownership moved). */
@@ -684,7 +721,7 @@ export class StudioSession implements StudioSessionApi {
       release = resolve;
     });
     this.exclusiveDepth += 1;
-    const done = this.retain();
+    const done = this.retain('turn');
     try {
       await previous;
       return await fn();
@@ -695,16 +732,23 @@ export class StudioSession implements StudioSessionApi {
     }
   }
 
-  /** Mark work in flight (keeps the session from being evicted). Returns the release. */
-  retain(): () => void {
+  /**
+   * Mark work in flight (keeps the session from being evicted). Returns the release. `kind`: a 'job' the person started
+   * (the default: renders and translations through ctx.track) counts in `live.jobs`; the 'turn' lock and 'upkeep' (the
+   * variant backfill) do not.
+   */
+  retain(kind: 'job' | 'turn' | 'upkeep' = 'job'): () => void {
     this.activeWork += 1;
+    if (kind === 'job') this.jobsInFlight += 1;
     this.touch();
     let released = false;
     return () => {
       if (released) return;
       released = true;
       this.activeWork = Math.max(0, this.activeWork - 1);
+      if (kind === 'job') this.jobsInFlight = Math.max(0, this.jobsInFlight - 1);
       this.touch();
+      this.noteSettled();
     };
   }
 
@@ -783,7 +827,7 @@ export class StudioSession implements StudioSessionApi {
   reserveTurn(): (() => void) | null {
     if (this.turnRunning) return null;
     this.reserved = true;
-    const done = this.retain();
+    const done = this.retain('turn');
     let released = false;
     return () => {
       if (released) return;
@@ -1103,7 +1147,7 @@ export function scheduleVariantBackfill(
   backfilled.add(session);
   const targets = variantBackfillTargets(session.doc, opts.max ?? VARIANT_BACKFILL_MAX);
   if (!targets.length) return null;
-  const done = session.retain();
+  const done = session.retain('upkeep');
   return (async () => {
     let made = 0;
     for (const asset of targets) {

@@ -99,6 +99,43 @@ export type StreamRequest =
       confirmedAgoMs?: number;
     };
 
+// --- live work without polling (fx-sleep; live-agent.md §11) ---
+
+/**
+ * What is running on a comic on the server right now (GET /projects/:id `live`): a director turn (or a plan / draft
+ * holding the turn lock), and how many jobs (renders, translations) are in flight. Housekeeping the person did not
+ * start (the size-variant backfill) never counts.
+ */
+export interface StudioLive {
+  turn: boolean;
+  jobs: number;
+}
+
+/**
+ * The POST /stream body that only listens: the server subscribes this stream to the comic's running work, runs nothing
+ * of its own, and ends it with `done` once the turn and every job have settled (at once when nothing runs). A tab with
+ * no stream of its own opens one when `live` says work is running, so pages drawn elsewhere arrive by stream.
+ */
+export interface StreamAttachRequest {
+  kind: 'attach';
+}
+
+export const STREAM_ATTACH: StreamAttachRequest = Object.freeze({ kind: 'attach' as const });
+
+export const isStreamAttachRequest = (body: unknown): body is StreamAttachRequest =>
+  !!body && typeof body === 'object' && !Array.isArray(body) && (body as { kind?: unknown }).kind === 'attach';
+
+/** `live` from a project response, or undefined when absent or malformed (an older server sends none). */
+export const liveWorkOf = (v: unknown): StudioLive | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const { turn, jobs } = v as { turn?: unknown; jobs?: unknown };
+  if (typeof turn !== 'boolean' || typeof jobs !== 'number' || !Number.isFinite(jobs) || jobs < 0) return undefined;
+  return { turn, jobs: Math.min(Math.floor(jobs), 10_000) };
+};
+
+/** Something is running on the comic (a turn or at least one job). */
+export const hasLiveWork = (live: StudioLive | null | undefined): boolean => !!live && (live.turn || live.jobs > 0);
+
 /** The longest wait a re-sent action may say it was confirmed before (longer is ignored: the action is a fresh turn). */
 export const MAX_CONFIRMED_AGO_MS = 24 * 60 * 60 * 1000;
 

@@ -40,6 +40,7 @@ import {
   STEER_LIMITS,
   confirmedAgoOf,
   encodeStudioEvent,
+  isStreamAttachRequest,
   normalizeTimeZone,
   type AttachmentTarget,
   type SteerRequest,
@@ -95,6 +96,7 @@ import {
   type SteerRefusal,
   type StudioSession
 } from '../comic/session.js';
+import { streamLiveWork } from '../comic/liveAttach.js';
 import { createSupabaseDocStore, sanitizePublicDoc } from '../comic/store.js';
 import { ANALYZE_SOURCE_MIN_CHARS, buildTurnToolset, createDirectorTurn } from '../comic/tools.js';
 import { toolGroups } from '../comic/tools/index.js';
@@ -1272,7 +1274,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         });
       }
       res.set('Cache-Control', 'private, no-store');
-      res.json({ doc: session.doc, urls, caps });
+      // What runs on it now: a tab with no stream of its own attaches while this says so (fx-sleep, liveAttach.ts).
+      res.json({ doc: session.doc, urls, caps, live: session.live });
     })
   );
 
@@ -1382,7 +1385,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     })
   );
 
+  /** `{kind:'attach'}`: hear the comic's running work until it settles; runs nothing (liveAttach.ts). */
+  const attach = owned(async (req, res) => streamLiveWork(await sessionFor(req), res, { heartbeatMs }));
   router.post('/projects/:id/stream', requireActive, (req, res, next) => {
+    if (isStreamAttachRequest(req.body)) return attach(req, res, next);
     void stream(req, res).catch((err) => {
       if (res.headersSent) {
         logger.error('comic_stream_unhandled', { requestId: req.requestId, projectId: loggableId(req.params.id), message: (err as Error)?.message });

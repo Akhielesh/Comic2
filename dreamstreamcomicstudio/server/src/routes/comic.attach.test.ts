@@ -1,0 +1,246 @@
+// @vitest-environment node
+// Live work without polling (fx-sleep; docs/features/live-agent.md §11), through the real router: GET /projects/:id
+// says what runs (`live`), and POST /projects/:id/stream {kind:'attach'} hears it until it settles, running nothing.
+
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StudioEvent } from '../../../shared/comic/events.js';
+import { __resetAccessCacheForTests } from '../comic/access.js';
+import { __resetSessionsForTests, peekStudioSession } from '../comic/session.js';
+import type { ScreenResult } from '../comic/safety/index.js';
+import { KEYS, fakeAssetStore, fakeBilling, fakeDocStore, fakeImages, plannedDoc, scriptedLlm, type FakeAssetStore, type FakeDocStore, type ScriptedLlm } from '../comic/orchestrator.fakes.js';
+import { registryPriceBook } from '../comic/models/index.js';
+import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
+import { fakeModelHealth } from '../comic/models/health.fakes.js';
+import { createComicRouter } from './comic.js';
+
+let store: FakeDocStore;
+let assets: FakeAssetStore;
+let llm: ScriptedLlm;
+let moderation: 'active' | 'suspended';
+let screenCalls: string[];
+let realHealth: ModelHealthPort;
+
+const ALLOW: ScreenResult = { decision: 'allow', categories: [], strike: 0, blockedAttachmentPaths: [] };
+
+const app = express();
+app.use(express.json({ limit: '5mb' }));
+app.use((req, _res, next) => {
+  const user = req.header('x-test-user');
+  if (user) req.user = { id: user };
+  next();
+});
+app.use('/api/comic', (req, res, next) =>
+  createComicRouter({
+    store,
+    assets,
+    contextDeps: () => ({ keys: KEYS, llm, images: fakeImages().generate, billing: fakeBilling(), prices: async () => registryPriceBook() }),
+    qualityAccess: async () => ({ ok: true }),
+    capsDeps: { billingEnabled: true, planFor: async () => 'free', isAdminFor: async () => false, accountCeilingFor: async () => 'PG-13' },
+    requireActive: (_req, res, next) => {
+      if (moderation === 'suspended') {
+        res.status(403).json({ error: { message: 'This account is suspended.', code: 'FORBIDDEN' } });
+        return;
+      }
+      res.locals.moderationStatus = 'active';
+      next();
+    },
+    safety: {
+      cooldownFor: async () => null,
+      screenTurnInput: async (_ctx, input) => {
+        screenCalls.push(input.text);
+        return ALLOW;
+      },
+      respondBlocked: async () => undefined
+    },
+    usageFor: async () => undefined,
+    fastIntents: false,
+    backfillVariants: false,
+    heartbeatMs: 20
+  })(req, res, next)
+);
+
+let server: http.Server;
+let base: string;
+beforeAll(async () => {
+  server = app.listen(0);
+  await new Promise<void>((r) => server.once('listening', () => r()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+beforeEach(() => {
+  store = fakeDocStore();
+  assets = fakeAssetStore();
+  llm = scriptedLlm();
+  moderation = 'active';
+  screenCalls = [];
+  __resetAccessCacheForTests();
+  realHealth = __setModelHealthForTests(fakeModelHealth());
+  vi.spyOn(console, 'info').mockImplementation(() => undefined);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  __resetSessionsForTests();
+  __setModelHealthForTests(realHealth);
+  vi.restoreAllMocks();
+});
+
+const seed = () => {
+  const doc = plannedDoc();
+  store.docs.set(doc.id, { userId: 'user-1', doc });
+  return doc;
+};
+const headers = (user: string) => ({ 'content-type': 'application/json', 'x-test-user': user });
+const getProject = async (projectId: string, user = 'user-1') => {
+  const res = await fetch(`${base}/api/comic/projects/${projectId}`, { headers: headers(user) });
+  return { status: res.status, json: (await res.json()) as { live?: unknown; doc?: { rev: number } } };
+};
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+const until = async (check: () => boolean) => {
+  for (let i = 0; i < 500 && !check(); i += 1) await new Promise((r) => setTimeout(r, 2));
+  expect(check()).toBe(true);
+};
+
+/** An open attach: the events so far, and the end (resolves when the server closes the stream). */
+const openAttach = async (projectId: string, user = 'user-1') => {
+  const res = await fetch(`${base}/api/comic/projects/${projectId}/stream`, { method: 'POST', headers: headers(user), body: JSON.stringify({ kind: 'attach' }) });
+  const events: StudioEvent[] = [];
+  if (!res.headers.get('content-type')?.includes('text/event-stream')) return { res, events, closed: Promise.resolve() };
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const closed = (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let cut: number;
+      while ((cut = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        if (!block.trim() || block.startsWith(':')) continue;
+        events.push(JSON.parse(block.split('\n')[1].slice(6)) as StudioEvent);
+      }
+    }
+  })();
+  return { res, events, closed };
+};
+
+describe('GET /projects/:id says what runs on the comic (live)', () => {
+  it('nothing running: turn false, no jobs', async () => {
+    const doc = seed();
+    const { status, json } = await getProject(doc.id);
+    expect(status).toBe(200);
+    expect(json.live).toEqual({ turn: false, jobs: 0 });
+  });
+
+  it('a job in flight counts; the variant backfill (upkeep) never does', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    const job = session.retain();
+    const upkeep = session.retain('upkeep');
+    expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 1 });
+    job();
+    job(); // a release is idempotent
+    expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 0 });
+    upkeep();
+  });
+});
+
+describe('POST /projects/:id/stream {kind:"attach"}', () => {
+  it('with nothing running it closes at once: hello, then done, and nothing is run, screened or spent', async () => {
+    const doc = seed();
+    const attach = await openAttach(doc.id);
+    await attach.closed;
+    expect(attach.events.map((e) => e.type)).toEqual(['hello', 'done']);
+    expect(attach.events[0]).toMatchObject({ type: 'hello', rev: doc.rev });
+    expect(attach.events[1]).toMatchObject({ type: 'done', rev: doc.rev, spentUsd: 0 });
+    expect(screenCalls).toEqual([]);
+    expect(llm.calls).toEqual([]);
+    expect(peekStudioSession(doc.id)!.turnRunning).toBe(false);
+  });
+
+  it('stays open while a job runs, hears what it commits, and closes when it settles', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    const release = session.retain();
+    const attach = await openAttach(doc.id);
+    await until(() => attach.events.length >= 1 && session.subscriberCount === 1);
+    session.commit([{ op: 'brief', patch: { title: 'Drawn elsewhere' } }], { origin: 'job' });
+    session.emit({ type: 'urls', urls: { 'u/user-1/p/proj-1/img/pg_1.webp': 'https://cdn.test/pg_1' } });
+    await until(() => attach.events.some((e) => e.type === 'urls'));
+    let closed = false;
+    void attach.closed.then(() => (closed = true));
+    await new Promise((r) => setTimeout(r, 60)); // heartbeats pass; still open
+    expect(closed).toBe(false);
+    release();
+    await attach.closed;
+    expect(attach.events.map((e) => e.type)).toEqual(['hello', 'ops', 'urls', 'done']);
+    expect(attach.events[1]).toMatchObject({ type: 'ops', rev: doc.rev + 1, origin: 'job' });
+    expect(attach.events.at(-1)).toMatchObject({ type: 'done', rev: doc.rev + 1 });
+    expect(session.subscriberCount).toBe(0);
+  });
+
+  it('hears a director turn started by another tab (its steps, its reply) and closes once that turn is over', async () => {
+    const doc = seed();
+    const gate = deferred<void>();
+    const out = deferred<void>();
+    llm.script.director = [
+      async () => {
+        out.resolve();
+        await gate.promise;
+        return { text: 'Busier it is.' };
+      }
+    ];
+    const turn = fetch(`${base}/api/comic/projects/${doc.id}/stream`, { method: 'POST', headers: headers('user-1'), body: JSON.stringify({ kind: 'message', text: 'Make the market busier' }) }).then((r) => r.text());
+    await out.promise;
+    expect((await getProject(doc.id)).json.live).toEqual({ turn: true, jobs: 0 });
+    const attach = await openAttach(doc.id);
+    await until(() => attach.events.length >= 1);
+    gate.resolve();
+    await attach.closed;
+    await turn;
+    const types = attach.events.map((e) => e.type);
+    expect(types[0]).toBe('hello');
+    expect(types.at(-1)).toBe('done');
+    const reply = attach.events.find((e) => e.type === 'ops' && e.ops.some((op) => op.op === 'message' && op.msg.role === 'assistant'));
+    expect(reply).toBeTruthy();
+    // The attach ran nothing of its own: one screen and one director call, both the message's.
+    expect(screenCalls).toEqual(['Make the market busier']);
+    expect(llm.calls.filter((c) => c.role === 'director')).toHaveLength(1);
+    expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 0 });
+  });
+
+  it('a browser that goes stops the wait: the session keeps no listener or waiter for it', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    const release = session.retain();
+    const ctrl = new AbortController();
+    const res = await fetch(`${base}/api/comic/projects/${doc.id}/stream`, { method: 'POST', headers: headers('user-1'), body: JSON.stringify({ kind: 'attach' }), signal: ctrl.signal });
+    expect(res.status).toBe(200);
+    await until(() => session.subscriberCount === 1);
+    ctrl.abort();
+    await until(() => session.subscriberCount === 0);
+    release();
+  });
+
+  it('keeps the route’s gates: a suspended account is refused (403) and another account’s comic is not found (404)', async () => {
+    const doc = seed();
+    moderation = 'suspended';
+    expect((await openAttach(doc.id)).res.status).toBe(403);
+    moderation = 'active';
+    expect((await openAttach(doc.id, 'user-2')).res.status).toBe(404);
+    expect((await fetch(`${base}/api/comic/projects/${doc.id}/stream`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'attach' }) })).status).toBe(401);
+  });
+});
