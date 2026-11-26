@@ -146,10 +146,19 @@ export function buildLegacyProjectState(doc: ComicDoc, opts: { isPublic?: boolea
 const isPublishedAssetPath = (value: unknown): value is string => typeof value === 'string' && value.startsWith('pub/');
 
 /**
+ * Listing keys built from the live doc that a public row keeps as stored: the style's name, the page aspect and the
+ * page counts. Anyone can read a public row, so they stay what the row held when it went public, never a later,
+ * unreviewed edit (the owner's own card reads "Published" while it is public).
+ */
+const PUBLIC_PINNED_LISTING_KEYS = ['styleCategory', 'styleAspectRatio', 'studioPages', 'studioRendered'] as const;
+
+/**
  * Merge a freshly built legacy state over the stored one. On a public row any live
  * (non-`pub/`) coverImageId is removed, so the gallery mirror never exposes a draft path,
  * and the blurb (`overview`) stays the PUBLISHED logline the publish flow wrote: a later,
- * unreviewed edit of the live doc never reaches the public gallery (P1-PUBLISH).
+ * unreviewed edit of the live doc never reaches the public gallery (P1-PUBLISH). The other
+ * draft-derived listing keys (PUBLIC_PINNED_LISTING_KEYS) stay as stored too; a key the row
+ * never held stays absent.
  */
 export function mergeLegacyProjectState(
   existing: Record<string, unknown>,
@@ -163,6 +172,10 @@ export function mergeLegacyProjectState(
     state.stylePrompt = '';
     if (typeof existing.overview === 'string') state.overview = existing.overview;
     else delete state.overview;
+    for (const key of PUBLIC_PINNED_LISTING_KEYS) {
+      if (key in existing) state[key] = existing[key];
+      else delete state[key];
+    }
   } else if (!legacy.coverImageId) {
     delete state.coverImageId;
   }

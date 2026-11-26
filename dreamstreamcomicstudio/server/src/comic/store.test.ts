@@ -622,6 +622,60 @@ describe('createSupabaseDocStore', () => {
     expect(db.tables.projects[0].state.overview).toBe('Live blurb');
   });
 
+  it('a PUBLIC row keeps the style name, page aspect and page counts it held; live edits stay private until republish', async () => {
+    const { db, store } = setup({ mirrorIntervalMs: 0 });
+    await store.create({ projectId: PID, userId: USER, doc: docWith() });
+    const published = docWith({
+      rev: 1,
+      style: { status: 'locked', name: 'Ligne claire', spec: 'Clean lines.', refs: [], options: [] },
+      format: { ...docWith().format, pageAspect: '2:3' },
+      pages: [page(1, 'ready', 'u/a/p/x/img/p1.webp'), page(2, 'ready', 'u/a/p/x/img/p2.webp')]
+    });
+    await store.save({ projectId: PID, userId: USER, doc: published, summary: { title: 'Spice Market' } });
+    expect(db.tables.projects[0].state).toMatchObject({ styleCategory: 'Ligne claire', styleAspectRatio: '2:3', studioPages: 2, studioRendered: 2 });
+
+    // Published: the owner keeps drawing and restyling the live doc.
+    db.tables.projects[0].is_public = true;
+    const live = docWith({
+      rev: 2,
+      style: { status: 'locked', name: 'UNREVIEWED style', spec: 'Something else.', refs: [], options: [] },
+      format: { ...docWith().format, pageAspect: '16:9' },
+      pages: [page(1, 'ready', 'u/a/p/x/img/p1.webp'), page(2, 'ready', 'u/a/p/x/img/p2.webp'), page(3, 'queued'), page(4, 'ready', 'u/a/p/x/img/p4.webp')]
+    });
+    await store.save({ projectId: PID, userId: USER, doc: live, summary: { title: 'Spice Market' } });
+    const publicState = db.tables.projects[0].state;
+    expect(publicState).toMatchObject({ styleCategory: 'Ligne claire', styleAspectRatio: '2:3', studioPages: 2, studioRendered: 2, studioVersion: 4 });
+    expect(JSON.stringify(publicState)).not.toContain('UNREVIEWED');
+    expect(JSON.stringify(publicState)).not.toContain('16:9');
+
+    // Private again (unpublished): the listing follows the live doc as before.
+    db.tables.projects[0].is_public = false;
+    await store.save({ projectId: PID, userId: USER, doc: { ...live, rev: 3 }, summary: { title: 'Spice Market' } });
+    expect(db.tables.projects[0].state).toMatchObject({ styleCategory: 'UNREVIEWED style', styleAspectRatio: '16:9', studioPages: 4, studioRendered: 3 });
+  });
+
+  it('a PUBLIC row that never held a style name or page counts does not gain them from the live doc', async () => {
+    const { db, store } = setup({ mirrorIntervalMs: 0 });
+    db.tables.projects.push({ id: PID, user_id: USER, name: 'Older', state: { studioVersion: 4, overview: 'Published blurb.' }, is_public: true });
+    await store.save({
+      projectId: PID,
+      userId: USER,
+      doc: docWith({ rev: 1, style: { status: 'locked', name: 'UNREVIEWED style', spec: 'x', refs: [], options: [] }, pages: [page(1, 'ready', 'u/a/p/x/img/p1.webp')] }),
+      summary: { title: 'Older' }
+    });
+    const state = db.tables.projects[0].state;
+    for (const key of ['styleCategory', 'styleAspectRatio', 'studioPages', 'studioRendered']) expect(key in state, key).toBe(false);
+    expect(state.overview).toBe('Published blurb.');
+  });
+
+  it('the memory store pins the same keys on a public row', async () => {
+    const memory = createMemoryDocStore();
+    await memory.create({ projectId: PID, userId: USER, doc: docWith({ style: { status: 'locked', name: 'Ligne claire', spec: 'x', refs: [], options: [] } }) });
+    memory.setVisibility(PID, { isPublic: true });
+    await memory.save({ projectId: PID, userId: USER, doc: docWith({ rev: 1, style: { status: 'locked', name: 'UNREVIEWED style', spec: 'x', refs: [], options: [] }, pages: [page(1, 'ready', 'u/a/p/x/img/p1.webp')] }), summary: { title: 'x' } });
+    expect(memory.rows.get(PID)?.state).toMatchObject({ styleCategory: 'Ligne claire', studioPages: 0, studioRendered: 0 });
+  });
+
   it('writes the public-safe state when the row turns public between the read and the write', async () => {
     const { db, store } = setup({ mirrorIntervalMs: 0 });
     await store.create({ projectId: PID, userId: USER, doc: docWith() });
