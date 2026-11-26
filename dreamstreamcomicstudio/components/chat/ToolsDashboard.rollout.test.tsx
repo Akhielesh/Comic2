@@ -28,7 +28,7 @@ const chip = (label: string) => screen.getByRole('button', { name: new RegExp(`^
 
 beforeEach(() => {
   admin.value = true;
-  // The dashboard reads /api/usage/providers on mount and every 30 s.
+  // The dashboard reads /api/usage/providers on mount (and on Refresh or a return; never on a clock).
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ providers: [] }), { status: 200 })));
 });
 afterEach(() => {

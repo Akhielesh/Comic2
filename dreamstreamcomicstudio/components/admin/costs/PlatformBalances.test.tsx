@@ -55,20 +55,28 @@ describe('Cost Centre platform readings', () => {
     expect(await screen.findByText('Saved readings could not be loaded.')).toBeInTheDocument();
   });
 
-  it('rechecks saved observations once after a background provider refresh', async () => {
+  it('never re-reads on a clock while balances refresh in the background; Check again reads the saved readings', async () => {
     vi.useFakeTimers();
     api.getPlatformBalances
+      .mockResolvedValueOnce({ available: true, balancesRefreshing: true, balanceReports: [saved] })
       .mockResolvedValueOnce({ available: true, balancesRefreshing: true, balanceReports: [saved] })
       .mockResolvedValue({ available: true, balancesRefreshing: false, balanceReports: [{ ...saved,
         checkedAt: Date.now(), accountBalances: [{ currency: 'USD', remaining: 89 }] }] });
     render(<PlatformBalances />);
     await act(async () => open());
-    expect(screen.getByText(/Refreshing saved readings/)).toBeInTheDocument();
+    expect(screen.getByText(/Refreshing saved readings in the background/)).toBeInTheDocument();
     expect(screen.getByText(/USD\s+78\.00/)).toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(12_000));
-    expect(screen.getByText(/USD\s+89\.00/)).toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    // Keep it sleepable: an open panel left alone reads nothing more.
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(api.getPlatformBalances).toHaveBeenCalledTimes(1);
+    // Still refreshing: it says so again and keeps the button.
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check again' })));
     expect(api.getPlatformBalances).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check again' })));
+    expect(api.getPlatformBalances).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(/USD\s+89\.00/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
     expect(api.refreshPlatformBalance).not.toHaveBeenCalled();
   });
 });

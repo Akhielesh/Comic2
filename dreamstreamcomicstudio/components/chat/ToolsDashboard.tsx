@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, Newspaper, CloudSun, LineChart, MapPin, BookOpen, Type, Globe, Rocket,
   UtensilsCrossed, Gamepad2, Code2, Network, Wrench, Server, ExternalLink, Activity,
-  KeyRound, Unlock, Zap, RotateCcw, Boxes, CheckCircle2, Plug, Plane, Target, ShieldCheck
+  KeyRound, Unlock, Zap, RotateCcw, Boxes, CheckCircle2, Plug, Plane, Target, ShieldCheck, RefreshCw
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -20,6 +20,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { ownerBearer } from '../../services/accountProviderUsage';
 import { useIsAdmin } from '../../hooks/useIsAdmin';
 import { platformDocsVisible } from '../../services/platformFlags';
+import { Button, useRefreshWhenStale } from '../ds';
 import { FOCUS_RING, MUTED, RADIUS_CONTROL, SECTION_CARD, TWO_LINE_TEXT, WRAP_TEXT } from './studioDesign';
 
 // Server-side provider usage row (mirrors server/src/lib/providerUsage.ts snapshot).
@@ -141,6 +142,23 @@ const relativeTime = (ts: number): string => {
   return `${Math.round(h / 24)}d ago`;
 };
 
+/** Provider usage older than this reads again when the admin comes back to the dashboard (focus, visibility). */
+const USAGE_STALE_AFTER_MS = 30_000;
+
+/** "Updated 3m ago", kept honest by a re-render every 30 s. The tick is visual: it reads nothing. */
+const UsageFreshness: React.FC<{ at: number; failed: boolean }> = ({ at, failed }) => {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="text-[10px] text-[var(--ds-muted)] tabular-nums" role={failed ? 'status' : undefined}>
+      {failed ? `Couldn’t refresh · showing the reading from ${relativeTime(at)}` : `Updated ${relativeTime(at)}`}
+    </span>
+  );
+};
+
 /** Section label in the calm-studio voice. */
 const SectionLabel: React.FC<{ icon?: LucideIcon; children: React.ReactNode; blurb?: string }> = ({ icon: Icon, children, blurb }) => (
   <div className="flex items-center gap-1.5 mb-1.5">
@@ -227,7 +245,10 @@ export const ToolsDashboard: React.FC = () => {
   const [mcpServers, setMcpServers] = useState<McpServerConfig[]>(() => listMcpServers());
   const [query, setQuery] = useState('');
   const [activeCat, setActiveCat] = useState<ToolCategory | 'all'>('all');
-  const [snapshot, setSnapshot] = useState<{ owner: string; rows: ProviderUsageRow[] } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ owner: string; rows: ProviderUsageRow[]; at: number } | null>(null);
+  const [usageRead, setUsageRead] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const usageRequest = useRef<AbortController | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const owner = useAuth().user?.id;
   // Tools behind the shared-platform rollout (email_draft, deck_create) are listed only for a person the
   // rollout admits (VITE_PLATFORM_DOCS exactly 'on' and the stage), the same rule the server routes them by.
@@ -240,24 +261,42 @@ export const ToolsDashboard: React.FC = () => {
   );
 
   // Platform counters are operator-only. Reads carry the same signed-in account
-  // throughout, with no personal provider keys attached.
-  useEffect(() => {
-    if (!isAdmin || !owner) return;
+  // throughout, with no personal provider keys attached. Keep it sleepable (CLAUDE.md):
+  // no timer reads them. They load on mount, on Refresh, and when the admin comes back
+  // (focus, visibility) to a reading older than 30 s. A failed read keeps the last good one.
+  const loadUsage = useCallback(async () => {
+    if (!isAdmin || !owner || usageRequest.current) return;
     const controller = new AbortController();
-    const load = async () => {
-      try {
-        const authorization = await ownerBearer(owner, controller.signal);
-        const response = await fetch(buildApiUrl('/api/usage/providers'), {
-          headers: { Authorization: authorization }, cache: 'no-store', redirect: 'error', signal: controller.signal
-        });
-        const data = response.ok ? await response.json() : null;
-        if (!controller.signal.aborted) setSnapshot(Array.isArray(data?.providers) ? { owner, rows: data.providers } : null);
-      } catch { if (!controller.signal.aborted) setSnapshot(null); }
-    };
-    void load();
-    const timer = setInterval(() => void load(), 30_000);
-    return () => { controller.abort(); clearInterval(timer); };
+    usageRequest.current = controller;
+    setUsageRead('loading');
+    try {
+      const authorization = await ownerBearer(owner, controller.signal);
+      const response = await fetch(buildApiUrl('/api/usage/providers'), {
+        headers: { Authorization: authorization }, cache: 'no-store', redirect: 'error', signal: controller.signal
+      });
+      const data = response.ok ? await response.json() : null;
+      if (!Array.isArray(data?.providers)) throw new Error('Provider usage unavailable');
+      if (controller.signal.aborted) return;
+      setSnapshot({ owner, rows: data.providers, at: Date.now() });
+      setUsageRead('idle');
+    } catch {
+      if (!controller.signal.aborted) setUsageRead('failed');
+    } finally {
+      if (usageRequest.current === controller) usageRequest.current = null;
+    }
   }, [isAdmin, owner]);
+  // A new account (or losing admin) drops the read in flight; its answer belongs to nobody here.
+  useEffect(() => () => {
+    usageRequest.current?.abort();
+    usageRequest.current = null;
+  }, [isAdmin, owner]);
+  const usageAt = isAdmin && snapshot?.owner === owner ? snapshot.at : null;
+  useRefreshWhenStale(rootRef, {
+    lastAt: usageAt,
+    staleAfterMs: USAGE_STALE_AFTER_MS,
+    refresh: () => void loadUsage(),
+    enabled: isAdmin && !!owner
+  });
 
   useEffect(() => onToolAnalyticsChanged(() => setStats(getToolStats())), []);
   useEffect(() => onMcpServersChanged(() => setMcpServers(listMcpServers())), []);
@@ -305,7 +344,7 @@ export const ToolsDashboard: React.FC = () => {
   );
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {/* Summary band */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <StatCard icon={Boxes} label="Live tools" value={String(counts.total)} sub={`${counts.api} API · ${counts.builtin} built-in`} />
@@ -382,11 +421,17 @@ export const ToolsDashboard: React.FC = () => {
           per-device tool analytics below. */}
       {usage && usage.length > 0 && (
         <div className={`${SECTION_CARD} p-3`}>
-          <div className="flex items-center gap-1.5 mb-2">
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
             <Activity className="w-4 h-4 text-[var(--ds-accent)]" />
             <span className="font-semibold text-sm text-[var(--ds-ink)]">Provider usage today (server)</span>
             <span className="text-[10px] text-[var(--ds-muted)]">
-              Live counts vs. the free-tier budgets the backend enforces — spikes here mean the agent is over-calling a source
+              Counts vs. the free-tier budgets the backend enforces — spikes here mean the agent is over-calling a source
+            </span>
+            <span className="ml-auto flex items-center gap-1.5">
+              {usageAt !== null && <UsageFreshness at={usageAt} failed={usageRead === 'failed'} />}
+              <Button type="button" size="sm" variant="ghost" loading={usageRead === 'loading'} onClick={() => void loadUsage()} aria-label="Refresh provider usage">
+                <RefreshCw aria-hidden className="size-3.5" />Refresh
+              </Button>
             </span>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
