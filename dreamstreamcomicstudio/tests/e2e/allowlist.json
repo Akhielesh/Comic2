@@ -600,22 +600,6 @@
   ],
   "knownTestFailures": [
     {
-      "id": "editor-pinch-zoom",
-      "test": "editor\\.touch\\.spec\\.ts › .*two-finger pinch zooms the page",
-      "owner": "P2-EDITOR",
-      "reason": "PageEditor does not mount TouchCanvas yet (mobile.md §5.1), so a pinch never zooms the page (data-zoom stays 1).",
-      "mode": "fail",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "editor-second-finger-cancel",
-      "test": "editor\\.touch\\.spec\\.ts › .*second finger mid-drag cancels",
-      "owner": "P2-EDITOR",
-      "reason": "BalloonLayer commits a balloon drag even when a second finger lands mid-drag; mobile.md §5.4 requires a cancel with no op (GestureArbiter integration).",
-      "mode": "fail",
-      "removeBy": "wave3"
-    },
-    {
       "id": "public-header-safe-area",
       "test": "public\\.reader\\.spec\\.ts › .*header respects the top safe area",
       "owner": "P2-READER-PUBLIC",
@@ -628,17 +612,6 @@
       "test": "studio\\.back\\.spec\\.ts › Back closes the top layer › ",
       "owner": "P2-BOARD",
       "reason": "Phone landscape (343 px tall): BoardPane's full 'Waiting for your approval' gate banner covers the Pages grid, so 'Open page 1 in the editor' cannot be tapped (Playwright: the banner intercepts the pointer).",
-      "mode": "fail",
-      "removeBy": "wave3",
-      "projects": [
-        "iphone-15-landscape"
-      ]
-    },
-    {
-      "id": "editor-landscape-drag-render",
-      "test": "editor\\.touch\\.spec\\.ts › .*drag distance maps to page fractions",
-      "owner": "P2-EDITOR",
-      "reason": "Phone landscape (734x343): the editor renders the page only 104 px wide (balloons 39x6 px), so dragging a selected balloon grabs its tail handle and moves the tail, not the balloon (mobile.md §5.6 landscape editor layout).",
       "mode": "fail",
       "removeBy": "wave3",
       "projects": [
@@ -672,14 +645,6 @@
       "test": "perf\\.spec\\.ts › .*Pages grid uses variants",
       "owner": "P2-BOARD",
       "reason": "PagesTab thumbnails load the 1536 px originals instead of the 480w variants (urlFor(asset, {width}) / srcSet not wired; P2-BOARD 'PagesTab … 480w').",
-      "mode": "fail",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "editor-zoom-proof-drag",
-      "test": "editor\\.touch\\.spec\\.ts › .*after a 2× pinch a 60 px drag",
-      "owner": "P2-EDITOR",
-      "reason": "PageEditor does not mount TouchCanvas yet, so there is no pinch zoom to drag at (mobile.md §5.1/§10.4: at 2× a 60 px drag must move the balloon 30 px of page).",
       "mode": "fail",
       "removeBy": "wave3"
     },
