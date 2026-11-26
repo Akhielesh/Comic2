@@ -21,6 +21,8 @@
  *                             → the Pages origin, same path + query, X-Forwarded-Host set (the
  *                               Pages middleware serves instead of redirecting to the apex),
  *                               Location mapped back here, Comic Studio <head> on HTML except /c/*
+ *                               and a legacy /?view=read&id= page the middleware marked x-ds-share-head
+ *                               (that mark never leaves the edge)
  *   any other method          → 405, body never read (Pages has no write endpoints here; a future
  *                               Pages Function that needs POST on this host must be added here)
  * Every response gets HSTS (no includeSubDomains), nosniff, Referrer-Policy, a minimal
@@ -32,6 +34,7 @@ import { brandHtml, headFor, type RewriterCtor } from './brand';
 import {
   ALIAS_HOSTS,
   HEALTH_PATH,
+  SHARE_HEAD_HEADER,
   applyCacheHeaders,
   applySecurityHeaders,
   isApiPath,
@@ -207,7 +210,9 @@ const proxyToPages = async (request: Request, url: URL, cfg: EdgeConfig, deps: E
     response.status === 200 &&
     response.body &&
     isHtmlResponse(response.headers) &&
-    shouldBrandHtml(url);
+    shouldBrandHtml(url, response.headers);
+  // The middleware's share-head mark is for this edge only.
+  response.headers.delete(SHARE_HEAD_HEADER);
   if (brand && deps.HTMLRewriter) {
     // The branded bytes differ from the Pages origin's, so its validators no longer describe them.
     response.headers.delete('etag');

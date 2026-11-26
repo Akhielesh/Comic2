@@ -30,7 +30,8 @@
  *
  * Legacy reader links (`/?view=read&id=<uuid>`) of PUBLIC published comics get the comic's
  * preview head with canonical /c/<slug> (the anon RPC only answers for public publications,
- * so an id can never reveal an unlisted slug). Everything else passes through untouched.
+ * so an id can never reveal an unlisted slug), marked `x-ds-share-head: 1` so the comics front door keeps that
+ * head. Everything else passes through untouched.
  *
  * The private voice model's engine, `/ort/<version>/<file>` (services/dictation/ortRuntime.ts), is served through
  * here too: every client gets the file (no agent gate), with its content type and immutable caching, to our own
@@ -410,6 +411,13 @@ function isOpenPath(pathname: string): boolean {
   return pathname === '/robots.txt' || pathname === '/llms.txt' || pathname.startsWith('/.well-known/');
 }
 
+/**
+ * Set on a page whose head legacyReaderHead replaced with a comic's share head. The Comic Studio front door
+ * (comics-edge) leaves such a page's head alone and drops the header before replying; a legacy link without it (a
+ * classic, unlisted or unpublished comic) gets the Comic Studio head like every other page there.
+ */
+export const SHARE_HEAD_HEADER = 'x-ds-share-head';
+
 /** `/?view=read&id=<uuid>` of a PUBLIC publication → the same preview head as /c/<slug>. */
 async function legacyReaderHead(request: Request, url: URL, env: SupabaseEnv | undefined, next: () => Promise<Response>): Promise<Response> {
   const id = url.searchParams.get('id') || '';
@@ -422,6 +430,7 @@ async function legacyReaderHead(request: Request, url: URL, env: SupabaseEnv | u
   const headers = new Headers(res.headers);
   headers.delete('content-length');
   headers.set('cache-control', 'no-store');
+  headers.set(SHARE_HEAD_HEADER, '1');
   return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
 }
 
