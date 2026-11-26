@@ -3,7 +3,7 @@
 // Every price on the page goes through here with the person's display context (services/costDisplay.ts
 // costContextFromAllowance): a dollar view (admins, exempt accounts, metering off) reads exactly as before; anyone
 // else — a governed person, a guest, a usage status not loaded yet — never sees $ or cents. They see a price relative
-// to a named model ("about 4× Nano Banana 2.1") and, for an image, the share of their usage it takes ("≈0.4% of your
+// to a named model ("about 4× the Standard model") and, for an image, the share of their usage it takes ("≈0.4% of your
 // usage") once that share is known. The observed provider spend ("Your provider cost") is a dollar fact about the
 // platform's bill, not theirs, so it is hidden for them.
 //
@@ -34,7 +34,7 @@ export interface TextPriceAnchor {
 }
 
 export interface ImagePriceWords {
-  /** "$0.03" (dollar view), or "about 4× Nano Banana 2.1", "Baseline for comparison", "Free", "Not reported". */
+  /** "$0.03" (dollar view), or "about 4× {model}", "Baseline for comparison", "Free", "Not reported". */
   text: string;
   /** "≈0.4% of your usage" — a governed person whose share is known; otherwise absent. */
   share?: string;
@@ -56,7 +56,7 @@ const usdText = (value?: number | null): string =>
   value == null || !Number.isFinite(value) ? NOT_REPORTED : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(value);
 
 /**
- * A price as a multiple of another: "about 4× Nano Banana 2.1", "about 1.5×", "about 0.5× …", "about the same as …",
+ * A price as a multiple of another: "about 4× {model}", "about 1.5×", "about 0.5× …", "about the same as …",
  * "under 0.1× …". Null when either price is missing or not positive. No currency, ever.
  */
 export const relativePrice = (value: number, anchor: number, anchorName?: string): string | null => {
