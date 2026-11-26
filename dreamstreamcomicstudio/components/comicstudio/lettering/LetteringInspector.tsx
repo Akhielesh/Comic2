@@ -604,7 +604,8 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
       onClose();
     }
   };
-  const focusable = { tabIndex: -1, 'aria-keyshortcuts': 'F6', onKeyDown } as const;
+  // (Only the page editor's own panel takes F6: the Pro dock's part passes no panelRef and claims no key.)
+  const focusable = { tabIndex: -1, ...(panelRef ? { 'aria-keyshortcuts': 'F6' } : {}), onKeyDown };
 
   if (docked) {
     return (

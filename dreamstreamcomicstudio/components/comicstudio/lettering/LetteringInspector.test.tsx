@@ -410,7 +410,7 @@ describe('LetteringInspector presentations (fx-editor)', () => {
 
   it('docked in the Page tools aside: in the flow, its own close button and free footer; Esc closes it', () => {
     const onClose = vi.fn();
-    inspector(['pg_1_l4'], { docked: 'aside', anchor: null, onClose });
+    inspector(['pg_1_l4'], { docked: 'aside', anchor: null, onClose, panelRef: { current: null } });
     const panel = screen.getByTestId('lettering-inspector');
     expect(panel).toHaveAttribute('data-presentation', 'aside');
     expect(panel.className).not.toMatch(/\bfixed\b/);
@@ -422,6 +422,11 @@ describe('LetteringInspector presentations (fx-editor)', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Close the lettering panel' }));
     fireEvent.keyDown(panel, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('the Pro dock (no panel ref from the page editor) claims no F6', () => {
+    inspector(['pg_1_l4'], { docked: true, anchor: null });
+    expect(screen.getByTestId('lettering-inspector')).not.toHaveAttribute('aria-keyshortcuts');
   });
 
   it('a sheet standing on the tablet tools handle leaves the home-indicator inset to the handle', () => {
