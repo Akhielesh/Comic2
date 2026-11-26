@@ -124,3 +124,19 @@ Project info shows governed users their usage as shares, never dollars (the tota
   the step machine is the same.
 - `FEATURE_FLAGS.ENABLE_CHAR_SHEETS` (`services/modelPolicy.ts`) turns Phase 0b
   off if reference-sheet spend ever needs a kill switch.
+
+## Handmade Books in the v4 studio
+
+A family can start a comic from photos of a child's handmade book (New comic's **From a handmade book**, the empty
+conversation's **Bring a handmade book**, or the composer's **Use these photos**). The **Book bench** (a feature
+module, `components/comicstudio/handmade/`, header slot "Handmade book") takes the photos: one prepared at a time in a
+worker, always re-encoded on the phone, sent three at a time, each cleaned by software into a straight page (here for
+the preview, on the server for good). The child's cover becomes the comic's cover as it is and is never redrawn.
+
+- Ops: `handmade_order`, `handmade_role`, `handmade_recipe` (client, free); `handmade_status`, `handmade_photo`,
+  `handmade_flat` (server). Photos are the `handmade` ref owner (24 per book).
+- Actions (free): `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`.
+- `render_cover` and a forced cover redraw are refused on a handmade cover, in words.
+
+The whole feature: [`handmade-books.md`](handmade-books.md).
+
