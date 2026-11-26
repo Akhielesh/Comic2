@@ -557,6 +557,12 @@ export const syncFromCloud = async (): Promise<void> => {
   }
 };
 
+/**
+ * The model a new chat shows (its header chip): Auto, which picks a model per message. Chat has no fixed default model,
+ * so anything that previews a new chat (the main site's home page) names this, never a model id.
+ */
+export const NEW_CHAT_MODEL_NAME = 'Auto';
+
 export const createEmptySession = (overrides: Partial<ChatSession> = {}): ChatSession => {
   const now = Date.now();
   return {
@@ -573,7 +579,7 @@ export const createEmptySession = (overrides: Partial<ChatSession> = {}): ChatSe
     // tools (web/news/weather/places/maps/stocks) per message — so a fresh chat
     // actually searches and shows rich results instead of answering from memory.
     autoMode: true,
-    modelName: 'Auto',
+    modelName: NEW_CHAT_MODEL_NAME,
     turns: [],
     createdAt: now,
     updatedAt: now,
