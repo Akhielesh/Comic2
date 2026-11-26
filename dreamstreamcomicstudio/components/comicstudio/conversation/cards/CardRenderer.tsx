@@ -21,6 +21,7 @@ import type { ComicStudioController } from '../../useStudio';
 import { registeredCard } from '../../features';
 import { CastCard } from './CastCard';
 import { ConflictCard } from './ConflictCard';
+import { DraftOfferCard } from './DraftOfferCard';
 import { GateCard } from './GateCard';
 import { NoticeCard } from './NoticeCard';
 import { OptionsCard } from './OptionsCard';
@@ -31,9 +32,9 @@ import { RendersCard } from './RendersCard';
 import { SettledCardView } from './SettledCard';
 import { StyleChoiceCard } from './StyleChoiceCard';
 
-/** Card types this renderer handles itself (the original seven plus `recap` and the live agent's `conflict`); the rest come
- *  from the registry. */
-export const CARD_TYPES: ReadonlyArray<Card['type']> = ['options', 'style_choice', 'cast', 'plan', 'gate', 'renders', 'notice', 'recap', 'conflict', 'research'];
+/** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict` and the Director's
+ *  `draft_offer`); the rest come from the registry. */
+export const CARD_TYPES: ReadonlyArray<Card['type']> = ['options', 'style_choice', 'cast', 'plan', 'gate', 'renders', 'notice', 'recap', 'conflict', 'research', 'draft_offer'];
 
 class CardBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -117,6 +118,10 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
       case 'conflict':
         // The creator's edit and the director's collided mid-turn (agent-editor plan §3 A3.1): Keep mine / Use the director's.
         body = <ConflictCard card={card} studio={studio} />;
+        break;
+      case 'draft_offer':
+        // A "you decide" in chat: the offer to draft the whole comic (Draft it for me). Only a tap starts the writer.
+        body = <DraftOfferCard card={card} studio={studio} />;
         break;
       default: {
         const reg = registeredCard((card as { type: string }).type);

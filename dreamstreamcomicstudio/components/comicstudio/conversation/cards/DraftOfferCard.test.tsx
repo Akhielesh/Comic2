@@ -1,0 +1,72 @@
+// fx-draft (code-recent-you-decide-draft): the chat's offer to draft the whole comic starts the writer only on a tap, and
+// reads the live doc so a stale card never starts a second plan.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { createEmptyDoc, type DraftOfferCard as DraftOfferCardData } from '../../../../shared/comic/doc';
+import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
+import { DraftOfferCard } from './DraftOfferCard';
+import { CardRenderer } from './CardRenderer';
+
+const card: DraftOfferCardData = { type: 'draft_offer', id: 'card_offer', idea: 'A fox carries letters across a river.' };
+const empty = (patch: Partial<ReturnType<typeof createEmptyDoc>> = {}) => ({ ...createEmptyDoc('p-offer', 'Untitled comic', 1), rev: 4, ...patch });
+
+describe('DraftOfferCard', () => {
+  it('sends the offer’s idea, the displayed revision and its id only when Draft the whole comic is pressed', async () => {
+    const studio = makeFakeStudio({ doc: empty() });
+    render(<DraftOfferCard card={card} studio={studio} />);
+    expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft the whole comic' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'start_director_draft', idea: card.idea, expectedRev: 4, offerId: 'card_offer' }));
+    expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('Not now sends the free decline and nothing else', async () => {
+    const studio = makeFakeStudio({ doc: empty() });
+    render(<DraftOfferCard card={card} studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'decline_draft_offer', cardId: 'card_offer' }));
+    expect(studio.act).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a hands-on comic it says so and confirms the switch with the tap', async () => {
+    const studio = makeFakeStudio({ doc: empty({ directorDraft: { status: 'hands_on', idea: 'x' } }) });
+    render(<DraftOfferCard card={card} studio={studio} />);
+    expect(screen.getByText(/You switched to hands-on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch and draft' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'start_director_draft', confirmSwitch: true })));
+  });
+
+  it('a card with no idea of its own drafts the saved script', async () => {
+    const doc = empty();
+    doc.source = { ...doc.source, script: 'PAGE 1. The keeper lights the lamp.' };
+    const studio = makeFakeStudio({ doc });
+    render(<DraftOfferCard card={{ ...card, idea: '' }} studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft the whole comic' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ idea: 'PAGE 1. The keeper lights the lamp.' })));
+  });
+
+  it.each([
+    ['planning', empty({ directorDraft: { status: 'planning', idea: 'x' } }), /The Director is drafting/],
+    ['a plan exists', makeSampleDoc(), /has a page plan now/]
+  ])('offers nothing while %s', (_label, doc, line) => {
+    const studio = makeFakeStudio({ doc });
+    render(<DraftOfferCard card={card} studio={studio} />);
+    expect(screen.queryByRole('button', { name: 'Draft the whole comic' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(line);
+  });
+
+  it('shows a refusal in words and stays answerable', async () => {
+    const studio = makeFakeStudio({ doc: empty() });
+    vi.mocked(studio.act).mockResolvedValueOnce({ ok: false, aborted: false, retryable: false, error: 'This comic changed. Reopen it before starting a draft.' } as never);
+    render(<DraftOfferCard card={card} studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft the whole comic' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This comic changed');
+    expect(screen.getByRole('button', { name: 'Draft the whole comic' })).toBeTruthy();
+  });
+
+  it('is a built-in card of the conversation', () => {
+    const studio = makeFakeStudio({ doc: empty() });
+    render(<CardRenderer card={card} studio={studio} />);
+    expect(screen.getByRole('region', { name: 'Draft the whole comic' })).toBeTruthy();
+  });
+});

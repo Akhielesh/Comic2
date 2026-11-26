@@ -366,6 +366,9 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const why = card.keys?.length ? 'were all refused (out of credit or no image quota)' : card.noQuota ? 'has no image quota' : 'ran out of credit';
       return `[drawing stopped: ${key} ${why}${left}; the card offers a top-up or a key switch]`;
     }
+    case 'draft_offer':
+      // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.
+      return `[offered to draft the whole comic; ${card.answer === 'draft' ? 'the creator accepted' : card.answer === 'not_now' ? 'the creator said not now' : 'not answered'}]`;
     case 'conflict': {
       const text = conflictCardText(card);
       return tail && text.endsWith(']') ? `${text.slice(0, -1)}${tail}]` : text;

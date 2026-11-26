@@ -53,7 +53,8 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
     setProblem('');
     try {
       const result = await studio.act(kind === 'start'
-        ? { type: 'start_director_draft', idea: value.trim(), expectedRev: doc.rev }
+        // On a hands-on comic, this button in the Drafting mode sheet IS the creator handing it back to the Director.
+        ? { type: 'start_director_draft', idea: value.trim(), expectedRev: doc.rev, ...(status === 'hands_on' ? { confirmSwitch: true as const } : {}) }
         : { type: 'take_over_director_draft' });
       if (result && !result.ok && !result.aborted) {
         setProblem(result.error || 'The comic may have changed. Check the latest saved version and try again.');

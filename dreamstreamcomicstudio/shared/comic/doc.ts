@@ -1158,6 +1158,14 @@ export interface ConflictCard {
   more?: number;
 }
 
+/** The chat's offer to draft the whole comic (Card `draft_offer`). */
+export interface DraftOfferCard {
+  type: 'draft_offer';
+  id: string;
+  idea: string;
+  answer?: 'draft' | 'not_now';
+}
+
 /** Interactive cards that live inside the conversation. Every card renders LIVE doc state. */
 export type Card =
   | { type: 'options'; id: string; question: string; choices: OptionChoice[]; multi?: boolean; allowCustom?: boolean; answered?: string[] }
@@ -1184,6 +1192,10 @@ export type Card =
     }
   | { type: 'share'; id: string }
   | { type: 'translation'; id: string; languages: string[] }
+  /** "Draft the whole comic for you?" (comic-studio-v4.md, Draft it for me): a bare "you decide" in chat asks first and
+   *  never starts the writer. `idea` is what the draft would plan from (the brief and the story said in chat, never the
+   *  delegating words; at most 8,000 characters). `answer` is stamped by the server once the creator chose. */
+  | DraftOfferCard
   /** reliability.md: a provider outage became a calm card with real options; `blockedAction` is the spend
    *  the preflight refused (re-sent once by "wait and retry" when the model is ok again). normalizeOutageCard
    *  keeps it only when its `type` is a known StudioAction type; the server validates the whole action when the
@@ -1216,7 +1228,7 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'approve_gate', 'decline_gate', 'pick_style', 'plan_pages', 'approve_plan', 'patch', 'restore_render',
-  'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft',
+  'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft', 'decline_draft_offer',
   'fit_render', 'show_breakdown', 'use_preset', 'ref_crop',
   'publish', 'update_publication', 'unpublish', 'regenerate_link', 'decline_publish',
   'safety_recheck', 'swap_source_language', 'accept_translation_issue',
@@ -2297,12 +2309,16 @@ export const renumberPages = (pages: Page[]): Page[] =>
     .sort((a, b) => a.p.n - b.p.n || a.i - b.i)
     .map(({ p }, i) => (p.n === i + 1 ? p : { ...p, n: i + 1 }));
 
+/** The Director-draft actions: only their own controls send them (the draft control, the draft_offer card), never a
+ *  chip or a fix the director wrote. */
+const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set(['start_director_draft', 'take_over_director_draft', 'decline_draft_offer']);
+
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */
 export const isValidNextStep = (s: unknown): s is NextStep =>
   isObject(s) &&
   typeof s.label === 'string' &&
   !!s.label.trim() &&
-  !(isObject(s.action) && (s.action.type === 'start_director_draft' || s.action.type === 'take_over_director_draft')) &&
+  !(isObject(s.action) && typeof s.action.type === 'string' && DRAFT_CARD_ACTION_TYPES.has(s.action.type)) &&
   [s.say !== undefined, s.action !== undefined, s.client !== undefined].filter(Boolean).length <= 1;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -2342,7 +2358,7 @@ export const normalizeImageModelLock = (value: unknown): ImageModelLock | undefi
 };
 
 /** A StudioAction type name the server knows (spend or not). */
-const isStudioActionType = (type: unknown): type is string => typeof type === 'string' && type !== 'start_director_draft' && type !== 'take_over_director_draft' && (SPEND_ACTION_TYPES.has(type) || NON_SPEND_ACTION_TYPES.has(type));
+const isStudioActionType = (type: unknown): type is string => typeof type === 'string' && !DRAFT_CARD_ACTION_TYPES.has(type) && (SPEND_ACTION_TYPES.has(type) || NON_SPEND_ACTION_TYPES.has(type));
 
 /**
  * A well-formed `model_outage` card (malformed options dropped; no valid option → undefined). A `blockedAction`

@@ -92,6 +92,49 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
    2 make it night". Versions are kept; restore any time. Edit balloons by dragging.
 8. **Cover**, **Read**, **Export** (print-quality PDF via print view, PNG pages ZIP, motion comic video).
 
+### Draft it for me (the Director drafts the whole comic)
+
+The Director can plan a whole first draft: the look, the cast and every page, then one drawing estimate the creator
+approves. It starts three ways, and **only an explicit tap ever starts the writer** (the planning call is paid):
+
+- **New comic → Draft it for me** (the dashboard, a Library Original's "Start a comic like this"): the typed idea is the
+  draft's input and fills an empty source script.
+- **The Drafting mode sheet** (`conversation/DirectorDraftControl.tsx`) → Draft page plan.
+- **Typing "you decide" in chat** (`delegatesComic`: "U decide", "you pick", "take it from here", "make the whole comic
+  for me"…). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
+  whole comic for you? … Planning uses ≈2% of your usage for 6 pages (up to … if the plan needs its one writer repair)."
+  — priced by the server's cost formatter (governed people read a share of their usage, never $) — with a
+  `draft_offer` card: **Draft the whole comic** (ink) and **Not now**. The tap sends `start_director_draft` with the
+  card's idea and `offerId` through the normal stream path (screen, cooldown, restriction, the revision-guarded claim);
+  the server then stamps the card `answer: 'draft'`. Not now is the free `decline_draft_offer` (stamps `not_now`). The
+  card reads the live doc (planning, a plan, an open approval or a drawing in progress: one plain line, no buttons) and
+  settles like a question: answered → one line, passed unanswered → gone. With pages, "you decide" still offers the
+  drawing estimate (an approval) and never re-plans.
+
+**The idea** a chat offer drafts from (`directorDraft.ts delegatedIdea`): the brief's premise and logline first, then
+the story said in the last 12 user messages and this one — without the delegating sentence, greetings and thanks,
+questions to the studio ("Can you help me…?"), and the studio's own notes ("[Pasted N words — saved as the source
+script…]", "[Photos assigned…]"). The saved script is never copied in (the writer reads it). Nothing to go on → a draft
+"from scratch" (the Director invents; the creator still taps). **Chat is never saved as the source script**: a chat
+draft gives the writer its idea as input only. The **title** comes from the writer — a whole new plan (and a long
+plan's outline) returns `title` (`writer.ts TITLED_PLAN_SCHEMA`, `PLAN_TITLE_TASK`) — and names only an untitled comic;
+the creator's own title stays. The idea's first words never become the title. **The look**: the last `Format:` and the
+last `Art direction:` line win, so picking a second Original after a first drafts the second look.
+
+**Hands-on**: once the creator chose Switch to hands-on, a draft needs the creator to hand it back (`confirmSwitch` on
+`start_director_draft`, sent by the hands-on offer's "Switch and draft" and by the Drafting mode sheet); without it the
+server refuses with 409. A hands-on comic with pages stays hands-on when "you decide" offers the drawing estimate.
+
+**Restarts and deploys** (`session.ts draftAbandoned`): the claim stamps `directorDraft.ownerBoot` (a per-process boot
+id), and while planning the process renews an in-memory heartbeat every 30 s (`StudioSession.beatDirectorDraft`, an
+`.unref()`'d timer: no save, no request). A process that loads a planning draft another boot owns interrupts it at once;
+the sweeper interrupts one of its own whose heartbeat is older than 60 s (never while a turn runs). Take over (Switch to
+hands-on) succeeds whenever the draft is not running in this process: it spends nothing, and the claim's revision guard
+fences a stale writer. The 15-minute lease (`DIRECTOR_DRAFT_LEASE_MS`) stays only as the backstop for a draft claimed
+before owners existed. **Deadline**: 14 minutes in, the draft's turn is aborted, and the writer's signal is
+`AbortSignal.any([turn, session])` (`planPages` takes `draft.signal`), so queued writer calls leave the text queue at
+once instead of holding the turn lock.
+
 ### Option panels (Gemini-style, pop above the composer)
 - **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect, page count
   (1–40), panels per page (Auto/3–6), lettering (Overlay/In-art), reading direction.
