@@ -7,6 +7,10 @@
 // un-re-measured textareas; balloons inside the page and not colliding; the editor aside inside its
 // dialog; the phone board ≥ 45 % of the height; one <main>. Known failures live in allowlist.json.
 //
+// Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet with `clip`
+// added, every composer control whole on screen (44 px on touch), and a mouse wheel reaching every option chip — on the
+// smoke viewports and smoke-320x568 (devices.ts smokeTags).
+//
 // App scenes (DS-1b; master plan §1.4), `@app`: every scene in qa/app/scenes, discovered at RUNTIME from the
 // harness (`?surface=app` publishes window.__QA_APP_SCENES__; no list here), in light and dark, on every project
 // that runs this spec — the smoke viewports 360/768/1024/1280/1440 and devices.ts APP_SMOKE_DEVICES:
@@ -33,6 +37,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Page } from '@playwright/test';
 import { test, expect, type QaHarness, type QaQuery } from './helpers/harness';
 import type { ComicDevice } from './devices';
 import type { CheckId } from './helpers/allowlist';
@@ -167,6 +172,134 @@ test.describe('layout smoke @smoke', () => {
     await page.mouse.wheel(0, 20_000);
     await qa.settle(400);
     await qa.check('public', 'bottom', opts);
+  });
+});
+
+// ── The composer on every size (fx-composer) ─────────────────────────────────
+//
+// ux-studio-composer-toolbar-overflow-phone, -chips-unreachable-mouse, ux-studio-error-banner-phone: the composer in the
+// states that broke — idle, the director at work with notes queued (Stop + Queue), the connection-lost banner, and the
+// phone board's "Ask the Director" sheet — on every smoke viewport (the 768 split and 1280 × 800 among them) and on
+// smoke-320x568 (devices.ts smokeTags), with `clip` on top of the smoke checks: before fx-composer, Queue was cut 5 px
+// at 320 and the sheet's Send in half. On top of the page checks, every tool and action button must be whole inside the
+// composer box and the viewport, and on touch at least 44 px. The 45 % message-list floor (`phone-content`) stays with
+// the conversation tests above (360 px and up): at 320 × 568 the list was under it before this package (45 % idle,
+// 36 % queued), so these tests measure what the composer owns.
+
+const COMPOSER_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'popover', 'spill', 'collision', 'input-clip', 'textarea-clip', 'landmarks'];
+/** The shared dictation split is allowlisted for its size on touch (allowlist.json composer-dictation-split). */
+const DICTATION_LABEL = /^(Start voice dictation|Stop voice dictation|Stop dictation|Dictation settings)$/;
+
+/** The composer's controls that are cut (by its box or the viewport) or, on touch, under 44 px. */
+const composerProblems = (page: Page, scope: string, coarse: boolean): Promise<string[]> =>
+  page.evaluate(
+    ({ scope, coarse, dictation }) => {
+      const out: string[] = [];
+      const vw = document.documentElement.clientWidth;
+      const vh = window.innerHeight;
+      const dictationRe = new RegExp(dictation);
+      const nameOf = (el: Element) => el.getAttribute('aria-label') || (el.textContent || '').trim().slice(0, 30);
+      for (const root of Array.from(document.querySelectorAll<HTMLElement>(scope))) {
+        const box = root.querySelector<HTMLElement>('[data-composer-box]');
+        if (!box || !box.getClientRects().length) continue;
+        const b = box.getBoundingClientRect();
+        const controls = Array.from(root.querySelectorAll<HTMLElement>('[data-composer-tools] button, [data-composer-actions] button'));
+        if (!root.querySelector('[data-composer-actions] button')) out.push('no Send / Queue / Stop in the action group');
+        for (const el of controls) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.left < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) {
+            out.push(`${nameOf(el)} cut: x ${Math.round(r.left)}–${Math.round(r.right)} in a box at ${Math.round(b.left)}–${Math.round(b.right)} (viewport ${vw}×${vh})`);
+          }
+          if (coarse && !dictationRe.test(el.getAttribute('aria-label') || '') && (r.width < 43.5 || r.height < 43.5)) out.push(`${nameOf(el)} is ${Math.round(r.width)}×${Math.round(r.height)} on touch`);
+        }
+        if (coarse) {
+          for (const chip of Array.from(root.querySelectorAll<HTMLElement>('[role="toolbar"][aria-label="Comic options"] > button'))) {
+            const r = chip.getBoundingClientRect();
+            if (r.width && r.height < 43.5) out.push(`chip ${nameOf(chip)} is ${Math.round(r.height)} px tall on touch`);
+          }
+        }
+      }
+      return out;
+    },
+    { scope, coarse, dictation: DICTATION_LABEL.source }
+  );
+
+test.describe('composer fits @smoke @composer', () => {
+  for (const state of ['idle', 'queued', 'error'] as const) {
+    test(`conversation composer: ${state}`, async ({ qa, page, device }) => {
+      await qa.open({ surface: 'studio', fixture: 'heist-12p', ...(state === 'idle' ? {} : { state }) });
+      await qa.toChat();
+      const composer = page.locator('[data-composer="docked"]');
+      const actions = composer.locator('[data-composer-actions]');
+      await expect(actions, 'the action group is on the page').toBeVisible();
+      if (state === 'queued') {
+        await expect(actions.getByRole('button', { name: 'Queue' }), 'Queue beside Stop while the director works').toBeVisible();
+        await expect(actions.getByRole('button', { name: 'Stop' })).toBeVisible();
+      }
+      if (state === 'error') {
+        const banner = page.locator('[role="alert"][data-banner-layout]').first();
+        await expect(banner, 'the connection-lost banner shows').toBeVisible();
+        await expect(banner.getByRole('button', { name: /Resync/ })).toBeVisible();
+        // Under 360 px of column it is one line; its detail is one tap away.
+        if ((await banner.getAttribute('data-banner-layout')) === 'compact') {
+          const lead = banner.getByRole('button', { name: 'Connection lost' });
+          await lead.click();
+          await expect(lead).toHaveAttribute('aria-expanded', 'true');
+          await qa.check('studio', 'composer-error-detail', { checks: COMPOSER_CHECKS });
+          await lead.click();
+        }
+      }
+      expect.soft(await composerProblems(page, '[data-composer="docked"]', device.coarse), 'every composer control is whole on screen (and 44 px on touch)').toEqual([]);
+      await qa.check('studio', `composer-${state}`, { checks: COMPOSER_CHECKS });
+    });
+  }
+
+  test('the Ask the Director sheet (phones)', async ({ qa, page, device }) => {
+    test.skip(device.kind !== 'phone', 'the Ask sheet is the phone board’s');
+    await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'pages' });
+    await qa.toBoard();
+    const ask = page.locator('[data-ask]').first();
+    await expect(ask, 'the phone board offers Ask the Director').toBeVisible();
+    await ask.click();
+    await qa.settle(500);
+    await expect(page.locator('[data-composer="sheet"] [data-composer-actions]')).toBeVisible();
+    expect.soft(await composerProblems(page, '[data-composer="sheet"]', device.coarse), 'every control of the sheet’s composer is whole on screen (and 44 px on touch)').toEqual([]);
+    await qa.check('studio', 'composer-ask-sheet', { checks: COMPOSER_CHECKS });
+  });
+
+  test('a mouse reaches every option chip', async ({ qa, page, device }) => {
+    test.skip(device.coarse, 'touch swipes the chips; this is the mouse’s path');
+    // The stress fixture's style name is the longest the chip shows.
+    await qa.open({ surface: 'studio', fixture: 'stress' });
+    const strip = page.locator('[data-composer="docked"]').getByRole('toolbar', { name: 'Comic options' });
+    await expect(strip).toBeVisible();
+    const hiddenChips = () =>
+      strip.evaluate((el) => {
+        const s = el.getBoundingClientRect();
+        return Array.from(el.children)
+          .filter((c) => (c as HTMLElement).getClientRects().length > 0)
+          .filter((c) => {
+            const r = c.getBoundingClientRect();
+            return r.left < s.left - 1 || r.right > s.right + 1;
+          })
+          .map((c) => c.getAttribute('aria-label') || c.textContent || '');
+      });
+    const before = await hiddenChips();
+    qa.testInfo.annotations.push({ type: 'composer-chips', description: `${before.length} chip(s) past the strip's edge on ${qa.testInfo.project.name}` });
+    if (!before.length) return; // every chip is in view: nothing to reach
+    // Clipped: the end chevron is there for the mouse, and a plain vertical wheel over the strip brings the rest in.
+    await expect(page.locator('[data-chips-chevron="end"]')).toBeVisible();
+    const box = (await strip.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 1200);
+    await qa.settle(300);
+    const last = await strip.evaluate((el) => {
+      const s = el.getBoundingClientRect();
+      const r = (Array.from(el.children).filter((c) => (c as HTMLElement).getClientRects().length > 0).pop() as HTMLElement).getBoundingClientRect();
+      return { right: r.right, edge: s.right };
+    });
+    expect(last.right, 'the wheel scrolled the last chip into view').toBeLessThanOrEqual(last.edge + 1);
   });
 });
 
