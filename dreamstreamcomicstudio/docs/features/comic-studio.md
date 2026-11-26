@@ -100,6 +100,46 @@ comic; the worst case is some flagged panels, never a blocked build.
 - Text stages (analysis, planning, breakdown, continuity): stage-resolved via
   `server/src/ai/stageModels.ts`.
 
+## Back and the address bar (App.tsx, `services/appHistory.ts`)
+
+A comic has its own address, `/?view=studio&id=<id>`, and its own history entry, so the phone's Back behaves as in
+an app: Android Back, an iOS edge swipe or the browser's Back from a comic return to My comics (or wherever it was
+opened from), never just change the address under an open studio.
+
+- **Opening a comic adds one entry for it** (state `{ dsNav: { below: <the view it was opened from>, comic: true } }`).
+  The entry it came from keeps its own address. A deep link or a reload whose address already is the comic adds
+  nothing, and a reload keeps the comic.
+- **That entry is the comic's place.** Switching to another comic (the side panel, an alert) rewrites it, so Back from
+  any comic goes to where you were before the studio. Settings opened from the comic rewrites it too, and its Back to
+  the comic reuses it.
+- **Leaving for the place under it goes back over it**: the studio's Back, the panel's My comics, New comic, Settings'
+  Back to My comics. A later Back then lands on the entry before My comics (a second Back is predictable), and
+  Forward reopens the comic. A comic opened from a deep link has nothing of ours under it: its Back rewrites the entry
+  as My comics.
+- **Sheets close first.** A sheet, the page editor or the drawer is a back-stack layer (`mobile/backStack.ts`): its
+  entry keeps the comic's address, so Back over it closes it and App changes nothing. When App changes view, the
+  entries of the sheets of the view it leaves (a drawer closed by the same tap, a studio unmounting with a sheet open,
+  a view kept on screen while the next one's code loads) go in App's ONE traversal (`layerRunAbove` /
+  `releaseLayerRun`), and App writes its address once that lands; the back stack never pops them a second time.
+- **Header and panel navigation push once** (My comics, the Library, Images, Chat, Sign in): Back from Images opened
+  in a comic returns to the comic. (They used to push twice: `clearReaderUrlParams` and then `pushState`.)
+- **popstate**: one listener in App follows the entry the browser landed on (`entryRoute`): a comic's entry opens it
+  through the deep-link path (sign-in, a missing comic, a classic project), an entry that no longer says the open
+  comic leaves the studio for its view, and on the other app views Back and Forward show the entry's view (home or a
+  restorable view, Settings with its `?tab=`). The views that own their address (the readers, `/models`, a chat
+  share, the sign-in link step, the font lab) and the classic editor, Page Studio and a profile are left as they were.
+  ImmersiveReader's and the account panel's own listeners are unchanged.
+- **The tab names the view** (`services/pageTitle.ts`): "My comics · Comic Studio", "Library · Comic Studio",
+  "Sign in · Comic Studio", "Privacy · DreamStream"… (the host's name for product views, DreamStream for account,
+  legal and suite views). An open comic ("Salt Road · Comic Studio") and the comic readers name the tab themselves and
+  put back the title they found; App names it again once the next view has committed.
+- Settings' own params (`?tab=`, `?section=`) never follow you out of Settings.
+
+Not changed here: Privacy, Terms and the classic editor still rewrite the entry they open on, and the classic
+reader's close rewrites its own entry (`services/readerUrl.ts`), so a Back right after those can stay on the same
+view. Tests: `App.history.test.tsx`, `services/appHistory.test.ts`, `services/pageTitle.test.ts`,
+`components/comicstudio/mobile/backStack.closed.test.ts`, `tests/e2e/studio.back.spec.ts` (the real app).
+
 ## Persistence & sharing
 
 One `projects` row holds the full `ComicState` (panels carry their own

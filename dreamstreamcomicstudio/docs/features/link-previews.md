@@ -14,6 +14,7 @@ with `api-proxy/src/agent-gate.ts`) lets them through.
 | `https://comics.dreamstreamstudio.ai/` and every SPA path without a head of its own | `comics-edge/src/brand.ts` `HOME_HEAD` (HTMLRewriter at the edge) | Comic Studio — DreamStream | `/icons/comics-og.png?v=<hash>` |
 | `https://comics.dreamstreamstudio.ai/library` (302) → `/?view=gallery` | `comics-edge/src/brand.ts` `LIBRARY_HEAD` | Library · Comic Studio | `/icons/comics-library-og.png?v=<hash>` |
 | `https://comics.dreamstreamstudio.ai/c/<slug>[?lang=xx]` | `functions/c/[[path]].ts` + `functions/_shared/shareHead.ts` (Pages Function) | the comic's title in the shown edition | `/og/<key>/og-<lang>-<hash>.jpg`, made at publish time |
+| `https://comics.dreamstreamstudio.ai/?view=read&id=<uuid>` (an old reader link) | a public publication: `functions/_middleware.ts` `legacyReaderHead` (its share head); anything else: the edge's `HOME_HEAD` | the comic's title / Comic Studio — DreamStream | the comic's card / the home card |
 
 ### Home
 
@@ -45,6 +46,22 @@ edition (`pickLang`). With `?lang=en` on a comic whose default is another langua
 title and description, `og:locale` `en_US`, the English card image (`og-en-…jpg`), and a canonical and `og:url`
 that keep `?lang=en`, so the preview service records the English page. Without `?lang`, the card is in the
 default edition. The default edition is the creator's choice (Share sheet); the head never changes it.
+
+### An old reader link
+
+`/?view=read&id=<uuid>` is the reader address from before `/c/<slug>`. For a comic with a PUBLIC publication the
+Pages middleware (`legacyReaderHead`) gives the page that comic's share head, canonical `/c/<slug>`, and marks the
+response `x-ds-share-head: 1`. The edge leaves a marked page's head alone (`shouldBrandHtml(url, headers)` in
+`comics-edge/src/policy.ts`) and drops the mark before replying: it is internal and never reaches a browser through
+`comics.*`. A legacy link the middleware left alone — a classic comic, an unlisted or unpublished one, an unknown or
+malformed id — is branded like every other page: "Comic Studio — DreamStream", the Comic Studio description, preview
+and icons, and `/comics.webmanifest`, so "Add to Home Screen" installs Comic Studio, not the main site. (Before, the
+edge skipped every legacy link and these kept the main site's title and `/app.webmanifest`.) On the main site the
+mark is a harmless extra header.
+
+Once the app is running, the tab title follows the view on screen (`services/pageTitle.ts`, with the same words as
+these heads: "Comic Studio — DreamStream" on the landing, "Library · Comic Studio" in the Library), so the first
+paint and the app agree.
 
 ## The preview pictures
 
@@ -86,8 +103,9 @@ its old card until its next Update. `functions/og/[[path]].ts` serves them same-
 
 ## Checking a card
 
-- Tests: `comics-edge/src/index.test.ts`, `functions/share.test.ts`, `server/src/comic/publication/ogImage.test.ts`,
-  `scripts/og-cards.test.ts`.
+- Tests: `comics-edge/src/index.test.ts` (an old reader link with and without the middleware's mark),
+  `functions/middleware.test.ts` (the mark only on a share head), `functions/share.test.ts`,
+  `server/src/comic/publication/ogImage.test.ts`, `scripts/og-cards.test.ts`.
 - Live: one `curl -A 'LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)' <url>`
   and read the `og:*` tags; LinkedIn's Post Inspector re-scrapes a URL on demand.
 
@@ -98,4 +116,5 @@ its old card until its next Update. `functions/og/[[path]].ts` serves them same-
 | Home and Library heads, `/library` redirect | `comics-edge/src/*` | `.github/workflows/deploy-comics-edge.yml` on a push to `Dreamstrream-v1` touching `comics-edge/**` |
 | Home and Library pictures | `public/icons/*.png` | the Cloudflare Pages build of `Dreamstrream-v1` |
 | Share-link heads | `functions/c/*`, `functions/_shared/shareHead.ts` | the Pages build (Pages Functions) |
+| An old reader link's share head and its mark | `functions/_middleware.ts` | the Pages build; the edge that reads the mark ships with `comics-edge/**` from the same push. While only the edge is live, a public old link shows the Comic Studio head instead of the comic's; while only the middleware is, nothing changes |
 | Per-comic card | `server/src/comic/publication/ogImage.ts` | the backend deploy (`deploy-api-proxy.yml`, `server/**`), then each comic's next publish or Update |
