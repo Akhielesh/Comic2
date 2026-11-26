@@ -431,7 +431,8 @@ token layer this way is what makes "unify" and the fun theme two values of one a
   `APP_SMOKE_DEVICES`). `smoke-360x740-atlas` (page-level skin) and `smoke-1440x900-dark` (OS dark
   scheme) run the whole smoke over the app, studio, kit and model-picker scenes; `smoke-320x640` and
   `motion-on` run the app scenes (`@app`) only, and so do the redesign plan's M2 additions
-  (`smoke-320x568`, `smoke-fold5-dual`, `smoke-852x393`; the full app-scene matrix is `APP_SCENE_MATRIX`).
+  (`smoke-320x568`, `smoke-fold5-dual`, `smoke-852x393`; the full app-scene matrix is `APP_SCENE_MATRIX`), except
+  that `smoke-320x568` also runs the composer smoke (`@composer`, its `smokeTags`).
   The studio scenes are therefore covered under the page-level skin at 360. The other studio projects
   still open the harness without `?skin=atlas` (the kill-switch-off case: roots skinned, page not).
 - **Visual proof:** `node scripts/design/atlas-skin-shots.mjs` captures the studio, board, editor,
