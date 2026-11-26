@@ -49,6 +49,7 @@ const SMOKE_CHECKS: CheckId[] = [
   'balloon-outside',
   'balloon-collision',
   'editor-aside',
+  'editor-inspector',
   'phone-content',
   'landmarks'
 ];
@@ -122,6 +123,27 @@ test.describe('layout smoke @smoke', () => {
       }
     });
   }
+
+  // fx-editor (ux-studio-editor-inspector-covers-page): the scene above runs at 768, 1024, 1280 and 1440 with the
+  // editor-inspector check (the panel never over the page). 1180 × 820 — a tablet in landscape — is set here, on the
+  // 1280 project: the panel docks in the Page tools aside, the comic's lettering styles give way to it.
+  test('page editor: balloon selected at 1180 × 820 (docked beside the page)', async ({ qa, page, device }) => {
+    test.skip(device.name !== 'smoke-1280x800', 'one project sets the 1180 × 820 viewport');
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 1 });
+    const balloon = page.locator('[data-testid="balloon-hit"]').first();
+    await expect(balloon, 'page 1 has an editable balloon').toBeVisible();
+    await balloon.focus();
+    await qa.settle(350);
+    const inspector = page.locator('[data-testid="lettering-inspector"]').first();
+    await expect(inspector).toHaveAttribute('data-presentation', 'aside');
+    await expect(page.locator('aside[aria-label="Page tools"] [data-testid="lettering-inspector"]')).toHaveCount(1);
+    await expect(page.locator('#pe-lettering'), 'the lettering styles give way to the docked panel').toHaveCount(0);
+    await qa.check('editor', 'selected-1180', opts);
+    await page.keyboard.press('Escape');
+    await qa.settle(250);
+    await expect(page.locator('#pe-lettering'), 'deselecting gives the lettering styles back').toHaveCount(1);
+  });
 
   test('page editor: planned page', async ({ qa, page }) => {
     await qa.open({ surface: 'editor', fixture: 'stress', page: 2 });
@@ -388,4 +410,26 @@ test.describe('colour budget @smoke @colour', () => {
       }
     });
   }
+});
+
+// fx-editor (ux-studio-editor-tablet-page-small): an iPad in portrait, 768 × 1024 with touch. The Page tools start
+// collapsed to their handle and the chrome is one scrolling line, so the page keeps at least 60 % of the height; a
+// selected balloon's inspector is a sheet standing on the handle, never over the balloon, never over open tools.
+test.describe('page editor on a touch tablet in portrait @smoke', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('768 × 1024: the page keeps ≥ 60 % of the height; the inspector sheet never stacks three deep', async ({ qa, page, device }) => {
+    test.skip(device.name !== 'smoke-768x1024', 'the 768 × 1024 project only');
+    await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 1 });
+    await expect(page.locator('[data-tools="sheet"]')).toHaveAttribute('data-detent', 'handle');
+    const vh = page.viewportSize()!.height;
+    const pageBox = (await page.locator('[role="dialog"] [data-testid="comic-page"]').first().boundingBox())!;
+    expect(pageBox.height / vh, `the page is ${Math.round(pageBox.height)} px of ${vh}`).toBeGreaterThanOrEqual(0.6);
+    await qa.check('editor', 'tablet-open', opts);
+    const balloon = page.locator('[data-testid="balloon-hit"]').first();
+    await balloon.focus();
+    await qa.settle(350);
+    await expect(page.locator('[data-testid="lettering-inspector"]').first()).toHaveAttribute('data-presentation', 'sheet');
+    await expect(page.locator('[data-tools="sheet"]')).toHaveAttribute('data-detent', 'handle');
+    await qa.check('editor', 'tablet-selected', opts);
+  });
 });

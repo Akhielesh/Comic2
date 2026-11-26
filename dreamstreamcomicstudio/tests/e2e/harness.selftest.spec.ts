@@ -100,6 +100,29 @@ test.describe('layout scanner', () => {
     expect(f.filter((x) => x.check === 'balloon-collision').map((x) => x.label)).toEqual(['l2 × l3']);
   });
 
+  test('the lettering inspector over the editor page (fx-editor)', async ({ page: p }) => {
+    const editor = (inspector: string, extra = '') =>
+      page(`<main><div role="dialog" aria-modal="true" aria-label="Page 1 editor" style="position:fixed;inset:0;display:flex">
+        <div data-testid="editor-canvas-area" style="position:relative;flex:1"><div data-testid="comic-page" style="position:absolute;left:100px;top:20px;width:300px;height:450px;background:#ddd">
+          <div data-testid="balloon-hit" aria-pressed="true" style="position:absolute;left:20px;top:380px;width:80px;height:40px"></div></div></div>
+        ${inspector}${extra}</div></main>`);
+    // A floating panel over the page fails; one beside it passes.
+    await p.setContent(editor(`<div data-testid="lettering-inspector" data-presentation="floating" style="position:fixed;left:300px;top:40px;width:320px;height:300px;background:#fff">Lettering</div>`));
+    expect((await scanLayout(p, { checks: ['editor-inspector'] })).map((x) => x.check)).toEqual(['editor-inspector']);
+    await p.setContent(editor(`<div data-testid="lettering-inspector" data-presentation="floating" style="position:fixed;left:412px;top:40px;width:320px;height:300px;background:#fff">Lettering</div>`));
+    expect(await scanLayout(p, { checks: ['editor-inspector'] })).toEqual([]);
+    // A sheet over the selected balloon fails, and so does one stacked over an open tools sheet; one under it passes.
+    await p.setContent(editor(`<div data-testid="lettering-inspector" data-presentation="sheet" style="position:fixed;left:0;right:0;bottom:0;height:250px;background:#fff">Lettering</div>`));
+    expect((await scanLayout(p, { checks: ['editor-inspector'] })).map((x) => x.detail)).toEqual([expect.stringMatching(/over the selected balloon/)]);
+    await p.setContent(
+      editor(
+        `<div data-testid="lettering-inspector" data-presentation="sheet" style="position:fixed;left:0;right:0;bottom:0;height:120px;background:#fff">Lettering</div>`,
+        `<div data-tools="sheet" data-detent="peek" style="position:fixed;left:0;right:0;bottom:0;height:200px;background:#eee">Page tools</div>`
+      )
+    );
+    expect((await scanLayout(p, { checks: ['editor-inspector'] })).map((x) => x.detail)).toEqual([expect.stringMatching(/stacked over the open Page tools sheet/)]);
+  });
+
   test('editor aside past its dialog', async ({ page: p }) => {
     await p.setContent(page(`<main><div role="dialog" style="position:fixed;left:0;top:0;width:600px;height:400px;overflow:hidden;display:flex"><div style="flex:none;width:400px"></div><aside aria-label="Page tools" style="flex:none;width:400px">Tools</aside></div></main>`));
     const f = await scanLayout(p, { checks: ['editor-aside'] });

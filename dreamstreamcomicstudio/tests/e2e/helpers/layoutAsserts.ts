@@ -14,6 +14,9 @@
 //   popover        a dialog / menu / listbox / tooltip box outside the viewport
 //   balloon-*      a lettered balloon outside its comic page; two balloons overlapping > 8 %
 //   editor-aside   the page editor's tools aside overflowing its dialog or the viewport
+//   editor-inspector the page editor's lettering inspector over its page (fx-editor): a floating or docked panel
+//                  overlapping the page as it shows; a bottom sheet over the selected balloon, or stacked over an
+//                  open Page tools sheet (three layers deep)
 //   phone-content  phones: the board panel / message list (an app scene: its <main>) gets < 45 % of the viewport height
 //   hit-target     coarse pointers: probes at the centre ±(21, 21) must all land on the control
 //   hover-only     touch: a live control drawn at < 0.6 effective opacity (revealed only by hover)
@@ -54,7 +57,7 @@ export interface ScanOptions {
 }
 
 /** Every DOM check (axe and console are added by expectLayoutClean). */
-export const LAYOUT_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'self-clip', 'spill', 'input-clip', 'textarea-clip', 'collision', 'popover', 'balloon-outside', 'balloon-collision', 'editor-aside', 'phone-content', 'landmarks', 'layout-class'];
+export const LAYOUT_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'self-clip', 'spill', 'input-clip', 'textarea-clip', 'collision', 'popover', 'balloon-outside', 'balloon-collision', 'editor-aside', 'editor-inspector', 'phone-content', 'landmarks', 'layout-class'];
 export const TOUCH_CHECKS: CheckId[] = ['hit-target', 'hover-only', 'safe-area', 'hinge'];
 
 interface DetectArgs {
@@ -408,6 +411,36 @@ function detect(args: DetectArgs) {
       const limit = Math.min(vw, dlg ? dlg.getBoundingClientRect().right : vw);
       if (r.right > limit + 1) push('editor-aside', aside, `right=${Math.round(r.right)} > ${Math.round(limit)}`);
       if (r.width < 200 && r.left < vw) push('editor-aside', aside, `only ${Math.round(r.width)}px wide`);
+    }
+  }
+
+  // ── page editor: the lettering inspector never over the page (fx-editor) ────
+  if (on('editor-inspector')) {
+    for (const insp of Array.from(document.querySelectorAll('[data-testid="lettering-inspector"]'))) {
+      if (!visible(insp)) continue;
+      const dlg = insp.closest('[role="dialog"][aria-modal="true"]') || document;
+      const pageEl = Array.from(dlg.querySelectorAll('[data-testid="comic-page"]')).find(visible);
+      if (!pageEl) continue;
+      const ir = insp.getBoundingClientRect();
+      const presentation = insp.getAttribute('data-presentation');
+      if (presentation === 'sheet') {
+        // A sheet overlays the stage's foot by design (the page slides so the selection stays clear of it).
+        const sel = Array.from(dlg.querySelectorAll('[data-testid="balloon-hit"][aria-pressed="true"]')).find(visible);
+        if (sel && sel.getBoundingClientRect().bottom > ir.top + 2) push('editor-inspector', insp, `sheet top=${Math.round(ir.top)} over the selected balloon (bottom=${Math.round(sel.getBoundingClientRect().bottom)})`);
+        const tools = dlg.querySelector('[data-tools="sheet"]');
+        if (tools && visible(tools) && tools.getAttribute('data-detent') !== 'handle') push('editor-inspector', insp, `stacked over the open Page tools sheet (${tools.getAttribute('data-detent')})`);
+        continue;
+      }
+      // Floating or docked: never over the page as it shows (clipped by the canvas and the viewport).
+      const pr = pageEl.getBoundingClientRect();
+      const area = pageEl.closest('[data-testid="editor-canvas-area"]')?.getBoundingClientRect();
+      const left = Math.max(pr.left, area ? area.left : 0, 0);
+      const right = Math.min(pr.right, area ? area.right : vw, vw);
+      const top = Math.max(pr.top, area ? area.top : 0, 0);
+      const bottom = Math.min(pr.bottom, area ? area.bottom : vh, vh);
+      const w = Math.min(ir.right, right) - Math.max(ir.left, left);
+      const h = Math.min(ir.bottom, bottom) - Math.max(ir.top, top);
+      if (w > 2 && h > 2) push('editor-inspector', insp, `${presentation} panel covers ${Math.round(w)}x${Math.round(h)}px of a ${Math.round(right - left)}x${Math.round(bottom - top)}px page`);
     }
   }
 
