@@ -2,6 +2,8 @@
 
 The feedback form on the comic home page and the report action in the studio use the same inbox. Guests can report a signup problem. Signed-in submissions use the verified account. The reporter may share a 4,000-character description, a rating, a category, the current app area and up to ten screenshots. Only the app area checkbox selects context. Draft text and images stay in the form until the reporter sends or dismisses it.
 
+The form (`components/feedback/FeedbackWidget.tsx`) is built from the ds primitives. The report type is a Segmented radio group (Feedback | Report a bug), never a second filled button beside Send. The context box is the ds Checkbox labelled "Include the page you are on": it names no internal view id, and when ticked the report carries the area's id as before. Screenshots come in through an "Add screenshots" button (it opens the hidden file picker, with an "n of 10" count beside it) or by pasting an image into the panel; a text paste stays text. Each thumbnail shows the picture and "Screenshot n", and its remove button is a 44 px icon button named "Remove screenshot n", the same words the tile shows.
+
 The form previews PNG, JPEG and WebP images locally. Each source image may be up to 10 MiB and 16 megapixels. The browser reduces the longest edge to at most 1,920 pixels and sends up to 512 KiB per image. The API independently decodes accepted raster formats, removes embedded metadata and re-encodes as static WebP. The saved limit is 384 KiB per image and 3.75 MiB per report. File names stay on the device.
 
 ## Sending and reviewing
