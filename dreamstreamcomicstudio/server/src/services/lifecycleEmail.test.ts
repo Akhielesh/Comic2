@@ -1,14 +1,24 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { processLifecycleEmail } from './lifecycleEmail.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Request, Response } from 'express';
+import {
+  __lifecycleWakeForTests, __resetLifecycleWakeForTests, DORMANT_SKIP_MAX, lifecycleEmailOnRequest, processLifecycleEmail,
+  REQUEST_WAKE_FAILURE_PAUSE_MS, REQUEST_WAKE_MIN_MS, startLifecycleEmail, wakeLifecycleEmail
+} from './lifecycleEmail.js';
 
 const send = vi.hoisted(() => vi.fn());
 const suppressed = vi.hoisted(() => vi.fn());
+const mailer = vi.hoisted(() => ({ configured: true }));
+const queue = vi.hoisted(() => ({ client: null as unknown, storage: true }));
 vi.mock('./mailer.js', () => ({
-  mailerConfigured: () => true, sendWelcome: send, sendAccessRequested: send,
+  mailerConfigured: () => mailer.configured, sendWelcome: send, sendAccessRequested: send,
   sendNewsletterConfirm: send, sendNewsletterWelcome: send
 }));
 vi.mock('./emailStore.js', () => ({ isSuppressed: suppressed }));
+vi.mock('./supabase.js', () => ({
+  getSupabaseAdmin: () => queue.client,
+  getSupabaseCapabilityStatus: () => ({ supabaseConfigured: queue.storage, storagePersistenceEnabled: queue.storage })
+}));
 
 const job = () => ({
   id: 'job', signup_id: 'signup', account_id: null, template: 'newsletter-confirm' as const,
@@ -100,5 +110,122 @@ describe('lifecycle queue delivery', () => {
       expect(h.updates[0].state).toBe('skipped');
     }
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/** A queue with `due` claimable jobs: claim_lifecycle_email hands them out one at a time, then nothing. */
+const dueQueue = (due: number, failClaim = false) => {
+  const jobs = Array.from({ length: due }, (_, i) => ({ ...job(), id: `job-${i}`, lease_id: `lease-${i}` }));
+  const updates: Array<{ value: Record<string, unknown>; id?: unknown }> = [];
+  const rpc = vi.fn(async () => (failClaim ? { data: null, error: { message: 'missing' } } : { data: jobs.length ? [jobs.shift()] : [], error: null }));
+  const from = () => {
+    const entry: { value: Record<string, unknown>; id?: unknown } = { value: {} };
+    const chain = {
+      select: () => chain, limit: () => chain,
+      eq: (column: string, value: unknown) => { if (column === 'id') entry.id = value; return chain; },
+      update: (value: Record<string, unknown>) => { entry.value = value; updates.push(entry); return chain; },
+      single: async () => ({ data: null, error: null }), maybeSingle: async () => ({ data: signup(), error: null }),
+      then: (resolve: (v: { error: null }) => void) => resolve({ error: null })
+    };
+    return chain;
+  };
+  queue.client = { rpc, from, auth: { admin: { getUserById: async () => ({ data: { user: null }, error: null }) } } };
+  return { rpc, updates };
+};
+const settle = async () => { await __lifecycleWakeForTests(); };
+const request = (method = 'GET', headers: Record<string, string> = {}) =>
+  ({ method, get: (name: string) => headers[name] }) as unknown as Request;
+const pass = (req: Request) => { const next = vi.fn(); lifecycleEmailOnRequest(req, {} as Response, next); expect(next).toHaveBeenCalledTimes(1); };
+
+describe('lifecycle queue wake: requests and boot, never a timer', () => {
+  beforeEach(() => {
+    __resetLifecycleWakeForTests();
+    mailer.configured = true;
+    queue.storage = true;
+    send.mockReset().mockResolvedValue({ ok: true });
+    suppressed.mockReset().mockResolvedValue(false);
+    vi.stubEnv('INTEREST_EMAILS', 'on');
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('boot runs one pass and sets no interval: an idle backend sends nothing', async () => {
+    vi.useFakeTimers();
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    const { rpc } = dueQueue(0);
+    startLifecycleEmail();
+    await settle();
+    await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
+    expect(interval).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('real requests drain the queue at most once a minute; the idle probe never does', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2026-11-26T12:00:00Z'));
+    const { rpc } = dueQueue(0);
+    pass(request('HEAD', { 'X-Studio-Idle-Probe': '1' }));
+    await settle();
+    expect(rpc).not.toHaveBeenCalled();
+    pass(request());
+    await settle();
+    pass(request('POST'));
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + REQUEST_WAKE_MIN_MS);
+    pass(request());
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request delivers due mail through the same claim and lease', async () => {
+    const { updates } = dueQueue(2);
+    pass(request());
+    await settle();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(updates.map((u) => u.value.state)).toEqual(['sent', 'sent']);
+  });
+
+  it('a dormant mailer closes due jobs as skipped (so the wake schedule stops) and sends nothing', async () => {
+    mailer.configured = false;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { rpc, updates } = dueQueue(3);
+    wakeLifecycleEmail();
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+    expect(updates.map((u) => [u.id, u.value])).toEqual(['job-0', 'job-1', 'job-2'].map((id) => [id, { state: 'skipped', lease_id: null, lease_until: null }]));
+    expect(rpc).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('marked 3 lifecycle message(s) skipped'));
+  });
+
+  it('a dormant pass is bounded', async () => {
+    mailer.configured = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { updates } = dueQueue(DORMANT_SKIP_MAX + 5);
+    wakeLifecycleEmail();
+    await settle();
+    expect(updates).toHaveLength(DORMANT_SKIP_MAX);
+  });
+
+  it('a failing queue pauses request wakes for ten minutes; without a service role nothing runs', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2026-11-26T12:00:00Z'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { rpc } = dueQueue(0, true);
+    pass(request());
+    await settle();
+    vi.setSystemTime(Date.now() + REQUEST_WAKE_MIN_MS);
+    pass(request());
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + REQUEST_WAKE_FAILURE_PAUSE_MS);
+    pass(request());
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    queue.storage = false;
+    __resetLifecycleWakeForTests();
+    startLifecycleEmail();
+    pass(request());
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 });
