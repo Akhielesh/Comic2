@@ -446,7 +446,26 @@ beats when a script is provided; adapt, compress, never contradict).
 Output: strict JSON schema `{pages:[{n, summary, layout, turnHook, panels:[{n,size,shot,
 angle, action, castIds, placeId, mood, lines:[{kind, speakerId, text}]}]}], newCast?:
 [{name, role, tier, look:{summary,…}}]}`. Validated server-side: unknown castIds dropped
-(or mapped by name), speakers forced into cast, counts clamped, ids assigned.
+(or mapped by name), speakers forced into cast, counts clamped, ids assigned. Pages and panels follow their
+declared `n` when every entry has its own (the listed order otherwise). The user message carries the whole style
+(`STYLE (keep it consistent on every page): name — spec`, the spec up to its stored 2,000 characters), inside the
+writer message's 3,000-character budget beside the source.
+
+**Exact page counts (fx-writer).** A whole plan has exactly `format.pageCount` pages, and nothing is padded or lost
+to get there:
+- `completeStructured` takes a `mustFix` check (the page count). The count leads the repair round's problem list.
+  When the repaired reply is still wrong, one targeted call (marked as a repair) sends the brief, the latest reply
+  and only the count back ("re-pace every beat; never repeat one to fill a page, never leave one out"). The latest
+  reply with the right count wins.
+- Long plans (outline first): the outline gets the same check. `fitOutline` no longer pads with
+  "(continued — let this beat breathe)" copies or folds extra beats into the last page; a wrong count is a
+  `needsRepair` result and nothing is written against it.
+- A short plan (≤ 6 pages) still off after the targeted call: `enforcePageCount` splits the fullest pages or joins the
+  lightest neighbours that fit in 9 panels (real panels only, with a plan note: "The writer wrote 2 pages, so the
+  fullest pages were split to make exactly 3."). It never drops a page.
+- If the count still can't be reached, the plan step fails and changes nothing: "The writer couldn't pace the story
+  into exactly 12 pages this time, so no pages were changed. Try again, or choose a different page count."
+- Rewrites of chosen pages keep their pages by id and never need the count repair.
 
 ### 6.8 Director — system prompt essentials
 Persona: a warm, decisive comics editor + art director. Rules:
@@ -578,8 +597,11 @@ acting entry is about 30–40 tokens):
   posted, and "(with the rest)" is dropped once nothing else is left to draw with it. Every chip badge (here and in
   the breakdown) is `ui.tsx ChipBadge`: a one-word badge or amount never wraps, a longer one only between words.
 - **Planning quote.** "Plan the pages" is one writer pass per page; the plan check can send it back for one repair
-  round, so the chip and the director's DOC SUMMARY (when `planStatus` is `none`) say the honest bound:
-  "≈ $0.09 for 6 pages (up to ≈ $0.19 if the plan needs its one writer repair)" — in usage words for governed users.
+  round, and a page count still wrong after it gets one targeted repair (§6.7), so a whole plan is at most
+  `PLAN_WRITER_PASSES` (3) passes. The chip and the director's DOC SUMMARY (when `planStatus` is `none`) say that
+  honest bound: "≈ $0.09 for 6 pages (up to ≈ $0.28 if the writer has to repair the plan)" — in usage words for
+  governed users. The balance check before planning and the Director draft's budget check use the same bound; a
+  rewrite of chosen pages is bounded at `REVISION_WRITER_PASSES` (2). Each call is still reserved and checked.
 - **The honest page-check notice** (`server/src/comic/qcNotice.ts qcNoticeFor`, called from `jobs.ts letterPage`):
   after a page is checked, the chat speaks only for a major structured problem (the drawn panel count differs from
   the plan, the planned moments look reordered or missing, a speaker who should be visible may not be drawn) or a
