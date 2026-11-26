@@ -51,7 +51,9 @@ exempt budget row, or metering off. Everyone else is governed, an unreadable usa
   the loose snapshots (cost, price, pricing, usd, currency, spend, wallet, balance, `…Ct`) are dropped. Chat's
   DreamStream connector sanitizes with no `showMoney`, so money never passes there.
 - **Client** (`components/UniversalAssistant.tsx`): with "Include my workspace summaries" ticked, the active comic's
-  cost is sent only when the usage status (read on that send, never polled) says no limit applies.
+  cost is sent only when the usage status (read on that send, never polled) says no limit applies. The suggestion
+  chip is "Usage & limits" ("How much of my usage is left, and how do limits work on my account?"), not "Tokens &
+  limits".
 
 Tested by `server/src/routes/assistant.money.test.ts` (the real route: a governed "Tokens & limits" question sends no
 `$`, `USD` or CT balance; unreadable and guest stay governed; admins, exempt rows and metering off keep the figures),
