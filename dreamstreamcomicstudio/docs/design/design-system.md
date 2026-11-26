@@ -634,7 +634,8 @@ The hooks and primitives that go with them (Atlas `hooks/` and `components/effec
 
 | Export | What it does |
 | --- | --- |
-| `useInViewPause(ref)`, `<InViewPause as>` | ONE shared IntersectionObserver marks the host `data-inview="false"` while off screen or while the tab is hidden; the CSS loops inside it pause |
+| `useInViewPause(ref, onChange?)`, `<InViewPause as>` | ONE shared IntersectionObserver marks the host `data-inview="false"` while off screen or while the tab is hidden; the CSS loops inside it pause. `onChange(inView)` hears each change (a hidden tab is off screen) |
+| `useRefreshWhenStale(ref, { lastAt, staleAfterMs, refresh, enabled? })` | read fresh data on a return, never on a clock (CLAUDE.md "Keep it sleepable"): `refresh()` runs when the element comes (back) into view, the window regains focus or the tab becomes visible, and only when the data is missing or older than `staleAfterMs` and the element is on screen. The live monitor, dashboard tiles and Settings → Tools use it; pair it with a Refresh control |
 | `<LiveDot settle?>` | the decorative live dot (`.ds-live-dot`, current colour), paused off screen; a word beside it says what is live |
 | `<CountUp value format?>` | counts up once in view; the final value at once, with no JavaScript animation, under reduced motion |
 | `<Collapse open>` | a grid-rows height disclosure that exits on `--ds-motion-exit` and is instant under reduced motion |

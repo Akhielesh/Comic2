@@ -75,6 +75,22 @@ An open response stream keeps the container awake. When the last browser disconn
 
 Standalone image metadata checks run concurrently against the enabled personal Gemini and OpenRouter credentials. Each check has a 1.8-second limit, with short-lived results scoped to the exact account, credential and model. The private save records the chosen provider. An ambiguous generation or save outcome blocks replay of the same action while its idempotency record is retained. Action records are held in the serving process for up to 15 minutes with the default configuration and an overall cap of 1,000 actions.
 
+### 2.0a Everything else that could wake it (fx-ops, 2026-11)
+
+Besides the Studio (§2.0), four things used to call `/api` on a clock. None does now:
+
+- **Chat live monitors** (`/loop`, `LiveMonitorCard`) re-ran their tool every 30 s to 1 h while visible, and every
+  monitor in an old chat resumed when shown. **Dashboards** refetched every tile every 5 min. **Settings → Tools**
+  read `/api/usage/providers` every 30 s for admins, and **platform balances** re-read 12 s after a refreshing answer.
+  Now each reads on Refresh, and on its first view, window focus or the tab becoming visible once its data is older
+  than its cadence, only while it is on screen (`useRefreshWhenStale`, components/ds); balances offer **Check again**.
+- **Lifecycle email** ran a claim RPC every 60 s while the container was awake. It now drains on boot, the newsletter
+  routes and real requests (at most once a minute; `services/lifecycleEmail.ts`). The optional database wake
+  (`pg_cron` + `pg_net`, `wake_url`) GETs `/api/health` every 5 min only while a job is due; with
+  `server/sql/email_lifecycle_wake.sql` applied it holds after three wakes that left the queue unchanged, and a
+  dormant mailer closes due jobs as skipped, so a queue that cannot drain no longer keeps the container awake
+  (docs/email/SETUP.md "Sleeping containers"). **Apply that file** where the wake is configured.
+
 ### 2.0b Railway (dormant)
 The Railway trial expired on 2026-10-16 and the Comic2 deployment was removed; nothing bills.
 §2.1–2.4 below are kept as the playbook **if you ever return to Railway**.
@@ -162,6 +178,10 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
   (`token_ledger_entries`, `artifacts`, `connector_items`) as usage grows; add retention/
   rollup pruning before you approach 500 MB to avoid being forced onto Pro ($25/mo).
 - **R2:** janitor must keep live segments bounded (§3).
+- **R2 artwork archive** (`dreamstream-comic-artwork-backup`): copies of deleted source artwork are deleted 30 days
+  after the scan that first misses them; quarantine and Image Studio pictures are never copied. Superseded versions
+  of objects that still exist stay (docs/production/comic-artwork-backups.md "Retention"). Its size should track the
+  two source buckets, not grow without bound.
 - Periodically prune orphaned `image_assets` / `comic-assets` objects with no parent row.
 
 ---
@@ -187,6 +207,8 @@ Then run this once a month (or when a bill looks off):
 - [ ] Railway: still dormant (no surprise plan upgrade); no services in `RUNNING` state.
 - [ ] Cloudflare: no `dreamstream-studio` Worker left (Code Studio retired; delete it if it reappears).
 - [ ] Cloudflare: R2 `dreamstream-live` size near zero (janitor working).
+- [ ] Cloudflare: R2 `dreamstream-comic-artwork-backup` `control/status.json` reads `state: "ok"` (`failed` = one object failed three scans running) and the archive size tracks the source buckets.
+- [ ] Supabase: `public.email_lifecycle_wake.held_since` is null where the email wake is configured (set = the wake gave up on a queue the API could not drain).
 - [ ] Admin → Costs → **Stream Studio**: no alerts; every headroom meter projects < 80% of its
       allowance (they are account-wide, DO storage included); *Baby monitor health* shows the
       **7-day medians** within the ADR 0006 budgets — DO invocations ≤ 2,600 (Cloudflare counts
@@ -232,3 +254,4 @@ Then run this once a month (or when a bill looks off):
 | 2026-10-22 | Code Studio retired (ADR 0005): the `studio-worker` sandbox Containers (`standard-3`) — the old cost landmine — removed from the repo; Workers Paid stays for the backend container. Cost centre labels the sandbox line "(retired)" and keeps reading `studio_runs` as history. |
 | 2026-10-29 | ADR 0006 WS-8: the Stream Studio tab judges Phase 0 on **7-day medians** per active nursery-day (invocations / rows / GB-s vs 2,600 / 1,800 / 40 — the request budget in the unit Cloudflare's analytics count, ≈ 1,000 billed; new `request_diet` alert), reads Durable Object **storage** (`durableObjectsStorageGroups`, its own headroom row), and shows TURN GB, relay share, Glance bumps and pushes per night. The DO datasets reach back 7 days before the 1st so the medians and the hibernation check work early in a month. New **Security** tab (CSP counts, sign-in alerts, the live Worker's refusal / disconnect signals). The daily watch reads six datasets (storage added). |
 | 2026-11-12 | S2a (CHAT-0): §1 gains the chat sync row. A Chat Studio mount reads a key manifest and fetches only changed bodies (about 10 KB when nothing changed, from 6.3 MB for the heaviest account); one upload per chat in flight, newest only. |
+| 2026-11-26 | fx-ops: chat monitors, dashboards, Settings → Tools and platform balances read on Refresh or a return, never on a clock; lifecycle email drains on requests and boot (no 60 s RPC), and `email_lifecycle_wake.sql` stops the database wake after three wakes that changed nothing. §2.0a added; §6 gains the artwork archive's retention. |

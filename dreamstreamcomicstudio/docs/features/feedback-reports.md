@@ -2,7 +2,7 @@
 
 The feedback form on the comic home page and the report action in the studio use the same inbox. Guests can report a signup problem. Signed-in submissions use the verified account. The reporter may share a 4,000-character description, a rating, a category, the current app area and up to ten screenshots. Only the app area checkbox selects context. Draft text and images stay in the form until the reporter sends or dismisses it.
 
-The form previews PNG, JPEG and WebP images locally. Each source image may be up to 10 MiB and 16 megapixels. The browser reduces the longest edge to at most 1,920 pixels and sends up to 512 KiB per image. The API independently decodes accepted raster formats, removes embedded metadata and re-encodes as static WebP. The saved limit is 384 KiB per image and 3.75 MiB per report. File names stay on the device.
+The form previews PNG, JPEG and WebP images locally. Each source image may be up to 10 MiB and 16 megapixels. The browser reduces the longest edge to at most 1,920 pixels and sends up to 512 KiB per image. The API independently decodes accepted raster formats, removes embedded metadata and re-encodes as static WebP. Every decode and re-encode holds a slot of the server's three-slot image gate (`withSharpSlot`, `server/src/comic/imageMeasure.ts`) with the shared input limits tightened to 16 megapixels, one page and no corrupt files, so a burst of reports waits behind Studio renders instead of adding memory on top of them. The saved limit is 384 KiB per image and 3.75 MiB per report. File names stay on the device.
 
 ## Sending and reviewing
 

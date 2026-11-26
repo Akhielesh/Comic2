@@ -59,9 +59,26 @@ matched the real tool names `crypto_price` / `exchange_rate` — crypto cards si
 no refresh button. Fixed when the widget-platform tools landed.)
 
 The `create_monitor` tool (`/loop` skill) builds on this allowlist: it wraps ONE
-refreshable call into a `live_monitor` artifact, and the card re-runs the call through
-this same endpoint on an interval (30s–1h, clamped server-side) while it's on screen —
-see `components/chat/artifacts/LiveMonitorCard.tsx`.
+refreshable call into a `live_monitor` artifact — see
+`components/chat/artifacts/LiveMonitorCard.tsx`. Its `intervalSec` (30s–1h, clamped
+server-side) is a cadence, not a timer: nothing calls `/api` on a clock (CLAUDE.md "Keep it
+sleepable"; one visible tab polling kept the backend container awake all day). The card
+reads again through this same endpoint:
+
+- on **Refresh** (the strip reads `Updated 3m ago · Refresh`, or `Couldn't refresh · Try again`
+  after a failed read, which keeps the last snapshot);
+- on its first view, on window focus and on the tab becoming visible, once the snapshot is
+  older than the cadence, and only while the card is on screen (`useRefreshWhenStale`,
+  components/ds; it shares useInViewPause's one IntersectionObserver);
+- through the wrapped card's own controls (news topic chips), whose arg patches stick.
+
+A monitor in an old chat, scrolled away or in a background tab asks for nothing. The only
+clock is visual: a 30 s re-render keeps "Updated …" honest. The Gallery demo passes
+`refreshOnReturn={false}`, so opening the Gallery makes no call.
+
+Custom dashboards (`components/chat/DashboardsView.tsx`) follow the same rule per tile: a
+tile reads when it first comes on screen, on Refresh or edit, and on focus or visibility once
+its data is older than five minutes while it is on screen. There is no board-wide refresh timer.
 
 It is enforced server-side (the endpoint 400s for anything else) and mirrored
 client-side to decide when to show the refresh button
