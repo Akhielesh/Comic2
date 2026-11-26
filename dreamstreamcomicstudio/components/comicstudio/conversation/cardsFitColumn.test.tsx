@@ -49,11 +49,11 @@ describe('style tiles size to their card, not the viewport', () => {
 });
 
 describe('the empty conversation’s starters size to the column', () => {
-  it('one column, two once the conversation gives them 26rem; never by the viewport', () => {
+  it('one column, two once the conversation gives them 22rem; never by the viewport', () => {
     render(<EmptyConversation onSend={() => undefined} />);
     const starters = screen.getByRole('group', { name: 'Starter ideas' });
     expect(viewportGrid(starters)).toEqual([]);
-    expect(classes(starters)).toEqual(expect.arrayContaining(['grid', '[@container(min-width:26rem)]:grid-cols-2']));
+    expect(classes(starters)).toEqual(expect.arrayContaining(['grid', '[@container(min-width:22rem)]:grid-cols-2']));
     expect(classes(starters.parentElement)).toContain('[container-type:inline-size]');
   });
 });

@@ -53,7 +53,7 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
       you say go.
     </p>
 
-    <div className="mt-6 grid gap-2 [@container(min-width:26rem)]:grid-cols-2" role="group" aria-label="Starter ideas">
+    <div className="mt-6 grid gap-2 [@container(min-width:22rem)]:grid-cols-2" role="group" aria-label="Starter ideas">
       {STARTERS.map((s) => (
         <button
           key={s.label}

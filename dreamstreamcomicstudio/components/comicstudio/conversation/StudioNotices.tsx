@@ -162,14 +162,15 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
       )}
     </>
   );
-  const shell = cx('rounded-xl border px-3 py-2 text-[12.5px] text-[var(--ds-ink)]', TONE_CLS[p.tone], className);
+  // The compact line trims its side padding so its few words fit beside a 44 px Resync and ✕ in a 296 px column.
+  const shell = (padX: 'px-3' | 'px-2.5') => cx('rounded-xl border py-2 text-[12.5px] text-[var(--ds-ink)]', padX, TONE_CLS[p.tone], className);
 
   if (layout === 'compact') {
     // One line: what happened (a disclosure for the detail), Resync, ✕. While folded, the whole message is still in
     // the alert for a screen reader, so nothing is lost by folding it.
     return (
-      <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={shell}>
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={shell('px-2.5')}>
+        <div className="flex min-w-0 items-center gap-1">
           {TONE_ICON[p.tone]}
           <button
             type="button"
@@ -178,7 +179,7 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
             onClick={() => setOpen((o) => !o)}
             title={open ? 'Hide the details' : 'Show the details'}
             className={cx(
-              'inline-flex min-h-[28px] min-w-0 flex-1 items-center gap-1 rounded-full px-1 text-left text-[12.5px] font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] coarse:min-h-[44px]',
+              'inline-flex min-h-[28px] min-w-0 flex-1 items-center gap-0.5 rounded-full px-0.5 text-left text-[12.5px] font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] coarse:min-h-[44px]',
               FOCUS_RING
             )}
           >
@@ -188,7 +189,7 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
           {resync}
           {dismiss}
         </div>
-        <div id={detailId} hidden={!open} className="mt-1 min-w-0 pl-[22px] [overflow-wrap:anywhere]">
+        <div id={detailId} hidden={!open} className="mt-1 min-w-0 pl-[18px] [overflow-wrap:anywhere]">
           {detail}
         </div>
         {!open && <p className="sr-only">{studio.error}</p>}
@@ -197,7 +198,7 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
   }
 
   return (
-    <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={cx('flex items-start gap-2', shell)}>
+    <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={cx('flex items-start gap-2', shell('px-3'))}>
       {TONE_ICON[p.tone]}
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         {detail}
