@@ -304,7 +304,7 @@ describe('a kept full comic takes the row columns the server writes', () => {
     expect(saves()[1].is_public).toBe(false);
   });
 
-  it('a classic public share made by the server, and new counters, are kept', async () => {
+  it('a row made public elsewhere (an older public comic, another tab), and new counters, are kept', async () => {
     fakeSupabase.state.tables.projects = [row({ is_public: false })];
     const hook = await mount();
     await openAndSettle(hook);
@@ -315,20 +315,24 @@ describe('a kept full comic takes the row columns the server writes', () => {
     expect(listed(hook)).toMatchObject({ isPublic: true, likesCount: 4, viewsCount: 9 });
     act(() => hook.result.current.updateProject('c1', { name: 'Edit after share' }));
     await waitFor(() => expect(saves()).toHaveLength(2), { timeout: 2000 });
-    expect(saves()[1].is_public).toBe(true);
+    // The stale private copy would have sent is_public: false and unpublished it; the save leaves it as stored (a
+    // classic save never sends true).
+    expect('is_public' in saves()[1]).toBe(false);
+    expect(stored().is_public).toBe(true);
   });
 
-  it('a visibility change made here and not yet saved wins over the list', async () => {
-    fakeSupabase.state.tables.projects = [row({ is_public: false })];
+  it('a visibility change made here and not yet saved wins over the list (Make private)', async () => {
+    fakeSupabase.state.tables.projects = [row({ is_public: true })];
     const hook = await mount();
     await openAndSettle(hook);
-    act(() => hook.result.current.updateProject('c1', { isPublic: true }));
+    act(() => hook.result.current.updateProject('c1', { isPublic: false }));
     await act(async () => {
       await hook.result.current.reloadProjects();
     });
-    expect(listed(hook).isPublic).toBe(true);
+    expect(listed(hook).isPublic).toBe(false);
     await waitFor(() => expect(saves()).toHaveLength(2), { timeout: 2000 });
-    expect(saves()[1].is_public).toBe(true);
+    expect(saves()[1].is_public).toBe(false);
+    expect(stored().is_public).toBe(false);
   });
 });
 
