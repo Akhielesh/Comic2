@@ -641,6 +641,20 @@ BalloonLayer), `export/*` (print view, PNG ZIP, motion comic video). Design: cal
 (`components/chat/studioDesign.ts`, `--ds-*`). The comic *content* (pages, balloons)
 uses comic lettering (`font-comic`); chrome never does.
 
+**Story on wide screens.** The Story tab's cards (Brief, Notes, Format, Your script, Spend) sit in one column that
+stops at 60rem (960 px), left-aligned in the board, so a 1920 or 2560 px screen keeps readable lines instead of
+stretching the rating control, the note field and the script edge to edge. The Brief measures its own width
+(`useElementSize`; `STORY_BRIEF_TWO_COLUMN_PX`, 760 px): from there it takes two columns, the story's words (Title,
+Logline, Premise, Setting, Themes) on the left and Genre, Tone, Audience and the content rating in a 17rem column
+beside them; narrower it is the single column it always was. Measuring the card, not the viewport, keeps it right in
+the split, with the side panel open and in board-only mode. The DOM order is the same in both layouts, so the tab and
+reading order never change. Checked in the layout smoke at 1920×1080 and 2560×1440.
+
+**Assets group headers.** Each group's fold button (Board › Assets, "PAGE 1 2", "MAYA SHEET 2") is a real 44 px box
+(`min-h-11`), and the thumbnails start 8 px under it (`mt-2`). It used to be a 24 px row with a 44 px `::after` zone
+that the thumbnail grid, later in the DOM, covered, so a tap under the words opened an image. The layout smoke probes
+every header at 320, 360 and 390 px.
+
 **Motion comic video** (Read › Motion comic, 9:16 / 1:1 / 16:9): free, made in the browser. Panels play in the order the page reads (right to left for manga books, the same order as Guided View). Each panel holds at least its shot's minimum (establishing 3.5 s … insert 1.8 s; splash +1 s), and reading time wins when the lines need longer. Colours come from the reader-room tokens. The 'Made with DreamStream' end card can be turned off (timeline.outro). Each export logs one `motion_comic_export` telemetry event with counts and timings only.
 S2a lead decisions (AV-0): the end card's brand line is paper, not the legacy terracotta (under the Atlas skin
 `--ds-accent` is ink, which would not show on the dark room; terracotta can return through a theme-independent brand
