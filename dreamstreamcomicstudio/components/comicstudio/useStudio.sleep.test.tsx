@@ -1,0 +1,339 @@
+// useStudio keeps the backend sleepable (fx-sleep; docs/features/live-agent.md §11, COST_RUNBOOK.md §2.0): an open
+// comic calls /api on no timer. Ported from the sweep's repros (idle revision poll, private art renewal timer), plus the
+// attach stream that replaces the poll for work running elsewhere. Fake timers stand for half an hour on a desk.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { ComicDoc } from '../../shared/comic/doc';
+import type { StreamAttachRequest, StreamRequest, StudioEvent } from '../../shared/comic/events';
+import { makeSampleDoc } from './conversation/testing/fixtures';
+
+const api = vi.hoisted(() => ({
+  loadStudioProject: vi.fn(),
+  streamStudio: vi.fn(),
+  signStudioUrls: vi.fn(),
+  cancelStudio: vi.fn()
+}));
+vi.mock('./studioApi', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./studioApi')>();
+  return { ...real, ...api };
+});
+// Every real call to /api goes through apiClient: record the path of each (the studio's own transport is faked above,
+// so in these tests any call here is one the studio made on its own).
+const http = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('../../services/apiClient', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../services/apiClient')>();
+  const record = <F extends (path: string, ...rest: never[]) => unknown>(fn: F) =>
+    ((path: string, ...rest: never[]) => {
+      http.calls.push(path);
+      return fn(path, ...rest);
+    }) as unknown as F;
+  return { ...real, get: record(real.get), post: record(real.post), put: record(real.put), patch: record(real.patch), del: record(real.del), postStream: record(real.postStream) };
+});
+// A signed-in creator (the old poll ran only with an account): read, never changed.
+vi.mock('../../contexts/AuthContext', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../contexts/AuthContext')>();
+  return { ...real, useAuth: () => ({ user: { id: 'acct1' }, loading: false }) };
+});
+
+import { StudioApiError } from './studioApi';
+import { ATTACH_MAX_BREAKS, useStudio } from './useStudio';
+import { studioReducer, initialStudioState, type StudioState } from './studioReducer';
+
+const U = '11111111-1111-4111-8111-111111111111';
+const P = '22222222-2222-4222-8222-222222222222';
+/** A legacy page path: protected, five-minute links (signedAssets legacyArtScope). */
+const PAGE = `u/${U}/p/${P}/img/pg_1.webp`;
+const CAST = `u/${U}/p/${P}/img/c_maya.webp`;
+const signed = (path: string) => {
+  const now = Date.now();
+  const jwt = 'x.' + btoa(JSON.stringify({ exp: Math.floor(now / 1000) + 300, iat: Math.floor(now / 1000), url: 'comic-assets/' + path })) + '.x';
+  return `https://placeholder.supabase.co/storage/v1/object/sign/comic-assets/${path}?token=${jwt}`;
+};
+
+/** The sample comic with nothing queued or drawing; page 1 (and Maya's sheet) carry private art. */
+const idleDoc = (): ComicDoc => {
+  const base = makeSampleDoc();
+  const settle = <T extends { status: string }>(r: T): T => ({ ...r, status: r.status === 'rendering' || r.status === 'queued' ? 'ready' : r.status });
+  return {
+    ...base,
+    pages: base.pages.map((p, i) => ({ ...p, render: i === 0 ? { ...settle(p.render), status: 'ready' as const, asset: { path: PAGE, source: 'generated' as const, at: 1 } } : settle(p.render) })),
+    cast: base.cast.map((c, i) => ({ ...c, sheet: i === 0 ? { ...settle(c.sheet), status: 'ready' as const, asset: { path: CAST, source: 'generated' as const, at: 1 } } : settle(c.sheet) })),
+    places: base.places.map((c) => ({ ...c, sheet: settle(c.sheet) })),
+    style: { ...base.style, options: base.style.options.map((o) => ({ ...o, render: settle(o.render) })) },
+    cover: { ...base.cover, render: settle(base.cover.render) }
+  };
+};
+
+interface FakeStream {
+  req: StreamRequest | StreamAttachRequest;
+  emit: (e: StudioEvent) => void;
+  resolve: () => void;
+  reject: (err: unknown) => void;
+  signal?: AbortSignal;
+}
+let streams: FakeStream[] = [];
+/** The last URL the fake signer issued per path. */
+let issued: Record<string, string> = {};
+const attaches = () => streams.filter((s) => s.req.kind === 'attach');
+const apiFetches = (spy: ReturnType<typeof vi.spyOn>) =>
+  spy.mock.calls.filter(([url]) => String(url instanceof Request ? url.url : url).includes('/api/'));
+
+const idleMinutes = async (n: number) => {
+  for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+};
+const loaded = async (result: { current: ReturnType<typeof useStudio> }) => {
+  for (let i = 0; i < 20 && !result.current.doc; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(result.current.doc).not.toBeNull();
+};
+
+beforeEach(() => {
+  streams = [];
+  issued = {};
+  http.calls = [];
+  api.loadStudioProject.mockReset().mockImplementation(async () => ({ doc: idleDoc(), urls: {} }));
+  api.signStudioUrls.mockReset().mockImplementation(async (_id: string, paths: string[]) => {
+    for (const p of paths) issued[p] = signed(p);
+    return Object.fromEntries(paths.map((p) => [p, issued[p]]));
+  });
+  api.cancelStudio.mockReset().mockResolvedValue(undefined);
+  api.streamStudio.mockReset().mockImplementation(
+    (_id: string, req: StreamRequest | StreamAttachRequest, onEvent: (e: StudioEvent) => void, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        streams.push({ req, emit: onEvent, resolve, reject, signal });
+        signal?.addEventListener('abort', () => reject(new StudioApiError('aborted', 'Cancelled.')));
+      })
+  );
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('an idle, visible studio calls /api on no timer', () => {
+  it('nothing drawing, signed in: one load, then nothing in 30 minutes (the sweep counted 34 revision reads)', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    expect(hook.result.current.renderingTotal).toBe(0);
+    await idleMinutes(30);
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(1);
+    expect(api.streamStudio).not.toHaveBeenCalled();
+    expect(api.signStudioUrls).not.toHaveBeenCalled();
+    expect(http.calls).toEqual([]);
+    expect(apiFetches(fetchSpy)).toEqual([]);
+    hook.unmount();
+  });
+
+  it('a draft that never started (directorDraft "ready") is no reason to read the comic either', async () => {
+    api.loadStudioProject.mockImplementation(async () => ({ doc: { ...idleDoc(), directorDraft: { status: 'ready', idea: 'A lunar ferry.' } }, urls: {} }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    await idleMinutes(30);
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(1);
+    expect(api.streamStudio).not.toHaveBeenCalled();
+    expect(http.calls).toEqual([]);
+    hook.unmount();
+  });
+});
+
+describe('five-minute private art is renewed while the person is here, never on a timer', () => {
+  it('a page shown once: no POST /urls in 30 idle minutes (the sweep counted 18); coming back asks once', async () => {
+    api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE) } }));
+    const hook = renderHook(() => {
+      const s = useStudio('proj_1');
+      s.urlFor(PAGE); // a page thumbnail rendered once, as the board does
+      return s;
+    });
+    await loaded(hook.result);
+    expect(hook.result.current.urlFor(PAGE)).toMatch(/^https:\/\/placeholder\.supabase\.co\//);
+    await idleMinutes(30);
+    expect(api.signStudioUrls).not.toHaveBeenCalled();
+    // Back at the desk: the expired link is hidden and renewed in one call.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(1);
+    expect(api.signStudioUrls.mock.calls[0][1]).toEqual([PAGE]);
+    expect(hook.result.current.urlFor(PAGE)).toBe(issued[PAGE]);
+    await idleMinutes(30);
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(1);
+    hook.unmount();
+  });
+
+  it('someone working never sees it run out: a press with under 2.5 minutes left renews early, one look per 15 s', async () => {
+    api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE) } }));
+    const hook = renderHook(() => {
+      const s = useStudio('proj_1');
+      s.urlFor(PAGE);
+      return s;
+    });
+    await loaded(hook.result);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(api.signStudioUrls).not.toHaveBeenCalled(); // four minutes left: nothing to do
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    act(() => void window.dispatchEvent(new Event('keydown')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.urlFor(PAGE)).toBe(issued[PAGE]);
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(1);
+    hook.unmount();
+  });
+
+  it('renews only what is still on screen: a path whose view is gone is renewed at most once more', async () => {
+    api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE), [CAST]: signed(CAST) } }));
+    let showCast = true;
+    const hook = renderHook(() => {
+      const s = useStudio('proj_1');
+      s.urlFor(PAGE);
+      if (showCast) s.urlFor(CAST);
+      return s;
+    });
+    await loaded(hook.result);
+    showCast = false; // the Cast tab closes; its sheet leaves the screen
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(290_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(1);
+    expect([...api.signStudioUrls.mock.calls[0][1]].sort()).toEqual([CAST, PAGE].sort());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(290_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(2);
+    expect(api.signStudioUrls.mock.calls[1][1]).toEqual([PAGE]);
+    hook.unmount();
+  });
+});
+
+describe('work running elsewhere arrives by one attach stream (no polling)', () => {
+  it('nothing running: no attach', async () => {
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 0 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    await idleMinutes(1);
+    expect(api.streamStudio).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
+  it('a turn from another device streams in (steps, reply, ops) and the studio shows it as working until it settles', async () => {
+    const doc = idleDoc();
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: true, jobs: 0 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    expect(attaches()).toHaveLength(1);
+    const s = attaches()[0];
+    expect(hook.result.current.busy).toBe(true);
+    act(() => {
+      s.emit({ type: 'hello', rev: doc.rev, turnId: 'attach_1' });
+      s.emit({ type: 'activity', id: 'plan', label: 'Planning the pages', phase: 'start' });
+      s.emit({ type: 'delta', msgId: 'a1', text: 'Here is ' });
+      s.emit({ type: 'delta', msgId: 'a1', text: 'the plan.' });
+    });
+    expect(hook.result.current.activity.map((a) => a.id)).toEqual(['plan']);
+    expect(hook.result.current.drafts.a1).toBe('Here is the plan.');
+    act(() => {
+      s.emit({ type: 'ops', rev: doc.rev + 1, ops: [{ op: 'message', msg: { id: 'a1', role: 'assistant', text: 'Here is the plan.', at: 2 } }], origin: 'director' });
+      s.emit({ type: 'done', rev: doc.rev + 1, spentUsd: 0 });
+    });
+    await act(async () => s.resolve());
+    expect(hook.result.current.busy).toBe(false);
+    expect(hook.result.current.doc?.conversation.at(-1)).toMatchObject({ id: 'a1', text: 'Here is the plan.' });
+    hook.unmount();
+  });
+
+  it('a tab with its own stream does not attach (its stream already hears everything)', async () => {
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    act(() => void hook.result.current.send('Plan a rooftop chase'));
+    expect(streams).toHaveLength(1);
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: true, jobs: 2 } }));
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    expect(attaches()).toHaveLength(0);
+    hook.unmount();
+  });
+
+  it('leaving the comic hands the attach over; coming back adopts it and opens no second one', async () => {
+    const doc = idleDoc();
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 1 } }));
+    const first = renderHook(() => useStudio('proj_1'));
+    await loaded(first.result);
+    expect(attaches()).toHaveLength(1);
+    const s = attaches()[0];
+    first.unmount();
+    expect(s.signal?.aborted).toBe(false);
+    const back = renderHook(() => useStudio('proj_1'));
+    await loaded(back.result);
+    expect(attaches()).toHaveLength(1);
+    expect(back.result.current.busy).toBe(true);
+    act(() => {
+      s.emit({ type: 'ops', rev: doc.rev + 1, ops: [{ op: 'brief', patch: { title: 'Drawn while you were away' } }], origin: 'job' });
+      s.emit({ type: 'done', rev: doc.rev + 1, spentUsd: 0 });
+    });
+    await act(async () => s.resolve());
+    expect(back.result.current.doc?.brief.title).toBe('Drawn while you were away');
+    expect(back.result.current.busy).toBe(false);
+    back.unmount();
+  });
+
+  it(`a connection that keeps breaking is tried ${ATTACH_MAX_BREAKS} times, then waits for the person to come back`, async () => {
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
+    api.streamStudio.mockImplementation(async () => {
+      streams.push({ req: { kind: 'attach' }, emit: () => undefined, resolve: () => undefined, reject: () => undefined });
+      throw new StudioApiError('connection_lost', 'The connection dropped.');
+    });
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    await idleMinutes(30);
+    expect(attaches()).toHaveLength(ATTACH_MAX_BREAKS);
+    const reads = api.loadStudioProject.mock.calls.length;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(api.loadStudioProject.mock.calls.length).toBeGreaterThan(reads);
+    expect(attaches().length).toBeGreaterThan(ATTACH_MAX_BREAKS);
+    hook.unmount();
+  });
+});
+
+describe('a reply heard by two streams is written once', () => {
+  it('the first stream to bring a reply feeds it; another takes over only once that one has ended', () => {
+    let s: StudioState = studioReducer(initialStudioState(), { type: 'load_success', doc: idleDoc(), urls: {}, now: 1 });
+    s = studioReducer(s, { type: 'stream_start', streamId: 'msg', kind: 'message', now: 1 });
+    s = studioReducer(s, { type: 'stream_start', streamId: 'att', kind: 'action', actionType: 'attach', now: 1 });
+    for (const id of ['msg', 'att']) s = studioReducer(s, { type: 'stream_event', streamId: id, event: { type: 'delta', msgId: 'a1', text: 'Love ' }, now: 2 });
+    for (const id of ['att', 'msg']) s = studioReducer(s, { type: 'stream_event', streamId: id, event: { type: 'delta', msgId: 'a1', text: 'it' }, now: 3 });
+    expect(s.drafts.a1).toBe('Love it');
+    s = studioReducer(s, { type: 'stream_end', streamId: 'msg', aborted: false, now: 4 });
+    s = studioReducer(s, { type: 'stream_event', streamId: 'att', event: { type: 'delta', msgId: 'a1', text: '!' }, now: 5 });
+    expect(s.drafts.a1).toBe('Love it!');
+  });
+});
+
+describe('the board tab is kept when the person (or a task) chose one while the comic loaded', () => {
+  it('a tab chosen before the doc arrives wins over the default', async () => {
+    vi.useRealTimers();
+    let release!: () => void;
+    api.loadStudioProject.mockImplementation(() => new Promise((r) => (release = () => r({ doc: idleDoc(), urls: {} }))));
+    const hook = renderHook(() => useStudio('proj_1'));
+    act(() => hook.result.current.setTab('cast'));
+    await act(async () => release());
+    await waitFor(() => expect(hook.result.current.doc).not.toBeNull());
+    expect(hook.result.current.tab).toBe('cast');
+    hook.unmount();
+  });
+});

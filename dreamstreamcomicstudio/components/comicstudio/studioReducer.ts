@@ -245,6 +245,13 @@ export interface StudioState {
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
   /** Live activity lines that named where they work, oldest first (presenceOf reads the newest). */
   presence?: PresenceEntry[];
+  // --- live work (fx-sleep; optional; absent = no reply streaming) ---
+  /**
+   * The stream each streaming reply takes its words from (msgId → streamId). Every open stream of a comic hears the
+   * session's events, so an attach (or an action stream) beside a message stream delivers each delta too: one source
+   * per reply, so no word is written twice. Another stream takes over once that one has ended.
+   */
+  draftFeeds?: Record<string, string>;
 }
 
 export const initialStudioState = (): StudioState => ({
@@ -700,7 +707,13 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
       return typeof event.rev === 'number' ? applyOpsEvent(state, event, now, streamId) : state;
     case 'delta': {
       if (!event.msgId || typeof event.text !== 'string' || !event.text) return state;
-      return { ...state, drafts: { ...state.drafts, [event.msgId]: (state.drafts[event.msgId] || '') + event.text } };
+      const feed = state.draftFeeds?.[event.msgId];
+      if (feed && feed !== streamId && state.streams[feed]) return state; // another open stream already brings these words
+      return {
+        ...state,
+        drafts: { ...state.drafts, [event.msgId]: (state.drafts[event.msgId] || '') + event.text },
+        ...(feed === streamId ? {} : { draftFeeds: { ...state.draftFeeds, [event.msgId]: streamId } })
+      };
     }
     case 'activity':
       return event.id
@@ -797,9 +810,11 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
 
   let drafts = state.drafts;
   let activity = state.activity;
+  let draftFeeds = state.draftFeeds;
   if (!anyLeft) {
     drafts = {};
     activity = [];
+    draftFeeds = undefined;
   } else {
     // Keep live lines (another stream is still working); drop the finished ones.
     activity = activity.filter((a) => a.phase === 'start');
@@ -824,6 +839,7 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
     ...(presence !== state.presence ? { presence } : {}),
     drafts,
     activity,
+    draftFeeds,
     // A stream that broke (not cancelled by us) may have missed ops: resync once idle.
     syncDue: state.syncDue || (!!action.error && !action.aborted),
     cancelling: anyLeft ? state.cancelling : false
