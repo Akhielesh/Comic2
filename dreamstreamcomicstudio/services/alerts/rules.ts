@@ -8,7 +8,7 @@
 //   visible, window not focused                                            toast + chime + "(n) " on the tab
 //   tab hidden                                                             chime + "(n) "; the toast when they return
 //
-// Also: "Only when I'm needed" passes needs-you and failure kinds only; alerts within 400 ms share one chime and Needs
+// Also: "Only when needed" passes needs-you and failure kinds only; alerts within 400 ms share one chime and Needs
 // you wins; at most one chime every 4 s; the same key never twice (the 200 newest kept); while away at most 10 alerts
 // wait (past that the oldest Ready alert goes first, so a question is never pushed out by replies) and come back as one
 // toast, or a summary of several, without the ones about what the person now looks at; two alert toasts within 8 s
