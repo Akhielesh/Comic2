@@ -2,7 +2,8 @@
 // (DS-2 #6): a hairline ring instead of the comic black border and offset shadow, the chrome face instead of the
 // comic face, and the signed-in dot on the success mark ringed with the canvas. With `onClick` it is a real
 // button (named by the person) so a comment's avatar opens their profile from the keyboard too; without one it
-// is a plain picture, as in the app header, which wraps it in its own "Your profile and settings" button.
+// is a plain picture, as in the app header, which wraps it in its own "Your profile and settings" button. The face sets
+// the size (`size`); the wrapper shrinks to it, so a large avatar stays centred where its parent centres it.
 
 import React, { useState, useEffect } from 'react';
 import { getUserProfile } from '../services/db';
@@ -15,13 +16,15 @@ interface UserAvatarProps {
   onClick?: () => void;
   url?: string | null;
   name?: string;
-  size?: 'sm' | 'md' | 'lg';
+  /** The face's size: sm 32, md 40, lg 64, xl 128 px (a profile header). Size the avatar here, never with className. */
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-const SIZE: Record<NonNullable<UserAvatarProps['size']>, string> = {
+export const AVATAR_SIZE: Record<NonNullable<UserAvatarProps['size']>, string> = {
   sm: 'h-8 w-8 text-xs',
   md: 'h-10 w-10 text-sm',
-  lg: 'h-16 w-16 text-lg'
+  lg: 'h-16 w-16 text-lg',
+  xl: 'h-32 w-32 text-4xl'
 };
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({ className, onClick, url, name, size = 'md' }) => {
@@ -44,7 +47,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({ className, onClick, url,
   const initial = finalName ? finalName[0].toUpperCase() : 'U';
 
   const face = (
-    <span className={cn(SIZE[size], 'flex items-center justify-center overflow-hidden rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-well)]')}>
+    <span className={cn(AVATAR_SIZE[size], 'flex items-center justify-center overflow-hidden rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-well)]')}>
       {finalUrl ? (
         <img src={finalUrl} alt={finalName} className="h-full w-full object-cover" />
       ) : (
@@ -57,14 +60,14 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({ className, onClick, url,
 
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} aria-label={finalName || 'User'} className={cn('relative block rounded-full', FOCUS_RING, className)}>
+      <button type="button" onClick={onClick} aria-label={finalName || 'User'} className={cn('relative block w-fit rounded-full', FOCUS_RING, className)}>
         {face}
         {dot}
       </button>
     );
   }
   return (
-    <div className={cn('relative', className)}>
+    <div className={cn('relative w-fit', className)}>
       {face}
       {dot}
     </div>
