@@ -521,8 +521,65 @@ The Director's turn now keeps running in the browser while the person is away, a
   `settled` once per stream, with `outcome` done, failed, stopped, lost or busy, and the doc before and after. A Stop is
   reported as `stopped` from the studio's own Stop (`noteStop`), since the server ends a stopped stream with `done`.
   `useStudioWorking(accountId)` (`live/useStudioWorking.ts`) lists the comics with work in this tab.
-- **Not covered here:** a reload, a phone app switch or a dropped connection still ends the browser's stream; the server
-  finishes the turn and the reply shows on the next load.
+- **A reload, a phone app switch or a dropped connection** still ends the browser's own stream; the server finishes the
+  turn. Since fx-sleep the studio hears the rest by an attach stream as soon as it reads the comic again (on load, on the
+  person's return, or the resync after the break): §11.
 - **QA scene:** `/qa/comic-qa.html?surface=app&scene=live-turn` runs the real `useStudio` over a scripted fake transport
   (`?step=start`, `away` or `back` to open on a step). Tests: `live/studioStreams.test.ts`,
   `useStudio.live.test.tsx`, `studioReducer.adopt.test.ts`.
+
+## 11. Live work without polling (fx-sleep)
+
+The backend container sleeps 15 minutes after the last request (docs/infrastructure/COST_RUNBOOK.md §2.0), so an open
+comic reads nothing on a timer. Before this release a visible studio read `GET …/revision` every 45 to 60 s (every 8 s
+while something drew or a draft was planning or "ready"), and five-minute private art was re-signed about every
+4.5 minutes, so one open tab kept the container awake all day. Both are gone, and
+`tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api.
+
+**What the studio reads, and when.**
+- On load, and once when the person comes back (the tab turns visible, the window gets focus, the network returns; one
+  read shared by the three events a waking browser sends): `GET /projects/:id`. Never on a timer.
+- `GET /projects/:id/revision` stays on the server for tabs still running an older bundle; the client no longer calls it.
+
+**Work running elsewhere arrives by one attach stream.**
+- `GET /projects/:id` carries `live: { turn, jobs }` (`StudioLive`, shared/comic/events.ts): whether a director turn holds
+  the turn lock (a message, plan_pages or a director draft) and how many jobs the person started are in flight (renders,
+  translations; `StudioSession.retain('job')`). The variant backfill is upkeep and never counts.
+- When `live` shows work and the tab holds no message or action stream for the comic (its own or one adopted from the
+  registry, §10), `useStudio` opens one attach: `POST /projects/:id/stream` with `{ kind: 'attach' }` (`STREAM_ATTACH`).
+  The same route, so the same `requireActive` and owner check. The server (`server/src/comic/liveAttach.ts`) sends
+  `hello`, subscribes the stream to the session without running anything (nothing is reserved, screened, priced or
+  spent), and ends it with `done` once the turn and every job have settled (`StudioSession.whenSettled`), at once when
+  nothing runs, when the browser goes, or after `ATTACH_MAX_MS` (30 min) as a backstop.
+- The attach is an action stream with `actionType: 'attach'` in the live registry: steps, the reply so far, ops and
+  signed URLs fold in like any stream's, the studio shows it as working (Stop works on it), leaving the comic hands it
+  over and the next studio adopts it through `streams_adopt`, and it settles as a moment. A revision gap behind its
+  `hello` refetches through the usual resync, which opens no second attach.
+- A dropped attach shows no error (the person did nothing): it reads the comic once, which may attach again. After
+  `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets the count.
+- Every open stream of a comic hears the session's events, so a reply's words are taken from one stream only
+  (`StudioState.draftFeeds`): an attach or an action stream beside a message stream never doubles them.
+- Not streamed: work a second device starts while this tab's own stream is open and that outlives it. The next read on
+  the person's return shows it.
+
+**Five-minute private art** (`usePrivateUrlRenewal.ts`, used by `useStudio`, `useHistory` and the owner preview in
+`PublicComicReader.tsx`) arms no timer. It renews protected links:
+- when the person is here: the tab turns visible, focus, back online, or a pointer or key press (one look per
+  `PRIVATE_INPUT_LOOK_MS`, 15 s), every link with less than `PRIVATE_RENEW_EARLY_MS` (2.5 min) left, in one call, so
+  someone reading or working never sees art blank at the five-minute mark;
+- when the links change, as a render would, those with less than 30 s left; `urlFor` still asks at render time and an
+  `<img>` that fails still asks again;
+- each link at most once per `PRIVATE_RETRY_GAP_MS` (15 s), and only at one of those looks: a failed renewal (the owner
+  preview's quiet reload failing, say) waits for the next return instead of retrying every 15 s. A link that ran out is
+  hidden at the first look after it did.
+- The studio renews only paths it handed out since their last renewal: renewing takes a path out of the set, and the new
+  URL re-renders every view still showing it, which puts it back. A path whose view is gone is renewed at most once
+  more. (`mobile/media/imageBudget.ts` is not wired into any view, so its observer is not the measure of "on screen".)
+- An idle tab nobody touches asks nothing, so art that expired while it sat shows a placeholder for a moment when the
+  person comes back, until the renewal lands.
+
+**Tests:** `useStudio.sleep.test.tsx` (no /api in 30 idle minutes, private art renewal, the attach, the delta source),
+`useStudio.live.test.tsx` (a draft planning and a page drawing read nothing on a timer; work elsewhere streams in),
+`usePrivateUrlRenewal.test.tsx`, `ComicStudio.taskTarget.test.tsx` (opening from AI activity keeps the task's tab),
+`server/src/routes/comic.attach.test.ts` (`live`, attach closes at once or on settle, the gates) and
+`tests/config/sleepabilityGuard.test.ts`.
