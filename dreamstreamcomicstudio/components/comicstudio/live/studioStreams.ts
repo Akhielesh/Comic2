@@ -125,7 +125,10 @@ export interface StudioMoment {
   outcome?: StudioMomentOutcome;
   /** `settled` only: what went wrong, in the stream's own (already calm) words, with the server code. */
   error?: { message: string; code?: string };
-  /** The server's turn id from the stream's `hello` (the same on any later attach: dedupe on it). */
+  /**
+   * The server's id from the stream's `hello`. An attach (live-agent.md §11) gets an id of its own, never the running
+   * turn's, so the same work seen through a turn's stream and an attach has two ids: do not dedupe on it.
+   */
   turnId?: string;
 }
 

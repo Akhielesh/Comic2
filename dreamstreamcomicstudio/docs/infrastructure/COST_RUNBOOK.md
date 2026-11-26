@@ -69,10 +69,13 @@ the list-price value, the headroom left in each allowance and the month-end proj
   once when the person comes back (focus, visibility, back online); work running on the server
   reaches a tab without a stream of its own by one attach stream that the server closes when the
   work settles (`docs/features/live-agent.md` §11); private art renews on the person's return or
-  input, never on a clock. `tests/config/sleepabilityGuard.test.ts` fails on a new timer chain
-  under `components/` or `services/` that reaches `/api`; the chains that remain (admin consoles,
-  chat dashboards and live monitors, the outage-only model status, idle-silent telemetry) are
-  pinned there with their reasons and only shrink.
+  input, never on a clock, and a renewal that keeps failing is asked at most three times per return.
+  A resync that fails stops instead of retrying in a loop. `tests/config/sleepabilityGuard.test.ts`
+  fails on a new timer chain under `components/` or `services/` that reaches `/api` (a timer that
+  re-arms itself, or a React effect whose timer's own answer runs it again); the chains that remain
+  (admin consoles, chat dashboards and live monitors, the outage-only model status, idle-silent
+  telemetry, and one-shot follow-ups such as the studio's resync) are pinned there with their
+  reasons and only shrink.
 - **Verify:** Cloudflare dashboard → Workers & Pages → Containers → `dreamstream-api-backend`
   → instances should read 0 running when nobody is using the app.
 

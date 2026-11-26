@@ -4,13 +4,15 @@
 // own for a comic (a reload mid-render, a second tab, a phone coming back, a connection that dropped) opens one when
 // GET /projects/:id says `live` work is running, instead of reading the comic on a timer. It hears the comic's events
 // as every other stream of the session does (ops, urls, activity, deltas, history) and runs nothing: no turn is
-// reserved, nothing is screened, priced or spent. It ends with `done` once the turn and every job have settled
-// (StudioSession.whenSettled), at once when nothing runs, when the browser goes, or after ATTACH_MAX_MS as a backstop.
+// reserved, nothing is screened, priced or spent. It ends with `done` once the turn, every job and every stream request
+// (its closing notice included) have settled (StudioSession.whenSettled), at once when nothing runs, when the browser
+// goes, or after ATTACH_MAX_MS as a backstop.
+// A `done` that leaves work running (the backstop) says so (`live`), and the tab attaches again.
 // The same SSE framing and heartbeat as a turn's stream; the route's own middleware (requireActive, the owner check in
 // sessionFor) decides who may open it.
 
 import type { Response } from 'express';
-import { encodeStudioEvent, type StudioEvent } from '../../../shared/comic/events.js';
+import { encodeStudioEvent, hasLiveWork, type StudioEvent } from '../../../shared/comic/events.js';
 import { newId } from '../../../shared/comic/doc.js';
 import type { StudioSession } from './session.js';
 
@@ -67,8 +69,10 @@ export async function streamLiveWork(session: StudioSession, res: Response, opts
     clearInterval(heartbeat);
     clearTimeout(backstop);
     res.off('close', onClose);
-    // What the work spent while this tab watched (the stream that started it reports its own total too).
-    send({ type: 'done', rev: session.doc.rev, spentUsd: round4(Math.max(0, session.doc.spend.totalUsd - startSpend)) });
+    // What the work spent while this tab watched (the stream that started it reports its own total too), and what still
+    // runs when the attach stopped before it settled (the backstop): the tab attaches again instead of going quiet.
+    const live = session.live;
+    send({ type: 'done', rev: session.doc.rev, spentUsd: round4(Math.max(0, session.doc.spend.totalUsd - startSpend)), ...(hasLiveWork(live) ? { live } : {}) });
     if (!res.writableEnded) res.end();
   }
 }

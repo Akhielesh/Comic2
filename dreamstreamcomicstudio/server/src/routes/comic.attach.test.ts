@@ -2,6 +2,7 @@
 // Live work without polling (fx-sleep; docs/features/live-agent.md §11), through the real router: GET /projects/:id
 // says what runs (`live`), and POST /projects/:id/stream {kind:'attach'} hears it until it settles, running nothing.
 
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -9,8 +10,22 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { StudioEvent } from '../../../shared/comic/events.js';
 import { __resetAccessCacheForTests } from '../comic/access.js';
 import { __resetSessionsForTests, peekStudioSession } from '../comic/session.js';
+import { streamLiveWork } from '../comic/liveAttach.js';
 import type { ScreenResult } from '../comic/safety/index.js';
-import { KEYS, fakeAssetStore, fakeBilling, fakeDocStore, fakeImages, plannedDoc, scriptedLlm, type FakeAssetStore, type FakeDocStore, type ScriptedLlm } from '../comic/orchestrator.fakes.js';
+import {
+  KEYS,
+  fakeAssetStore,
+  fakeBilling,
+  fakeDocStore,
+  fakeImages,
+  plannedDoc,
+  scriptedLlm,
+  type FakeAssetStore,
+  type FakeBilling,
+  type FakeDocStore,
+  type FakeImages,
+  type ScriptedLlm
+} from '../comic/orchestrator.fakes.js';
 import { registryPriceBook } from '../comic/models/index.js';
 import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
 import { fakeModelHealth } from '../comic/models/health.fakes.js';
@@ -19,6 +34,9 @@ import { createComicRouter } from './comic.js';
 let store: FakeDocStore;
 let assets: FakeAssetStore;
 let llm: ScriptedLlm;
+let images: FakeImages;
+/** The billing a request gets (a test may make it raise an allowance notice on the request, as the real one does). */
+let billingFor: (req: express.Request) => FakeBilling;
 let moderation: 'active' | 'suspended';
 let screenCalls: string[];
 let realHealth: ModelHealthPort;
@@ -36,7 +54,7 @@ app.use('/api/comic', (req, res, next) =>
   createComicRouter({
     store,
     assets,
-    contextDeps: () => ({ keys: KEYS, llm, images: fakeImages().generate, billing: fakeBilling(), prices: async () => registryPriceBook() }),
+    contextDeps: (req) => ({ keys: KEYS, llm, images: images.generate, billing: billingFor(req), prices: async () => registryPriceBook() }),
     qualityAccess: async () => ({ ok: true }),
     capsDeps: { billingEnabled: true, planFor: async () => 'free', isAdminFor: async () => false, accountCeilingFor: async () => 'PG-13' },
     requireActive: (_req, res, next) => {
@@ -75,6 +93,8 @@ beforeEach(() => {
   store = fakeDocStore();
   assets = fakeAssetStore();
   llm = scriptedLlm();
+  images = fakeImages();
+  billingFor = () => fakeBilling();
   moderation = 'active';
   screenCalls = [];
   __resetAccessCacheForTests();
@@ -142,16 +162,24 @@ describe('GET /projects/:id says what runs on the comic (live)', () => {
     expect(json.live).toEqual({ turn: false, jobs: 0 });
   });
 
-  it('a job in flight counts; the variant backfill (upkeep) never does', async () => {
+  it('a job in flight counts; the variant backfill (upkeep) and a stream request’s tail never do', async () => {
     const doc = seed();
     await getProject(doc.id);
     const session = peekStudioSession(doc.id)!;
     const job = session.retain();
     const upkeep = session.retain('upkeep');
+    const request = session.retain('request');
     expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 1 });
     job();
     job(); // a release is idempotent
     expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 0 });
+    // Settling waits for the request (its closing notice), not for upkeep.
+    let settled = false;
+    void session.whenSettled().then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(settled).toBe(false);
+    request();
+    await until(() => settled);
     upkeep();
   });
 });
@@ -219,6 +247,95 @@ describe('POST /projects/:id/stream {kind:"attach"}', () => {
     expect(screenCalls).toEqual(['Make the market busier']);
     expect(llm.calls.filter((c) => c.role === 'director')).toHaveLength(1);
     expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 0 });
+  });
+
+  /** A cover drawn from the board (a UI action), held at the image call until `gate` opens. */
+  const drawCoverHeld = (doc: ReturnType<typeof seed>) => {
+    doc.settings.confirm = 'always';
+    const gate = deferred<void>();
+    const drawing = deferred<void>();
+    images = fakeImages(async () => {
+      drawing.resolve();
+      await gate.promise;
+      return undefined;
+    });
+    const action = fetch(`${base}/api/comic/projects/${doc.id}/stream`, { method: 'POST', headers: headers('user-1'), body: JSON.stringify({ kind: 'action', action: { type: 'render_cover' } }) }).then((r) => r.text());
+    return { gate, drawing: drawing.promise, action };
+  };
+
+  it('a cover drawn from the board (a UI action, not the director) is live work: a reload attaches, hears it and closes when it is drawn', async () => {
+    const doc = seed();
+    const held = drawCoverHeld(doc);
+    await held.drawing;
+    const seen = await getProject(doc.id);
+    expect(seen.json.live).toEqual({ turn: false, jobs: 1 });
+    const attach = await openAttach(doc.id);
+    await until(() => attach.events.length >= 1);
+    let closed = false;
+    void attach.closed.then(() => (closed = true));
+    await new Promise((r) => setTimeout(r, 60)); // heartbeats pass; the cover is still drawing
+    expect(closed).toBe(false);
+    held.gate.resolve();
+    await attach.closed;
+    await held.action;
+    const types = attach.events.map((e) => e.type);
+    expect(types[0]).toBe('hello');
+    expect(types.at(-1)).toBe('done');
+    expect(types).toContain('urls');
+    const final = peekStudioSession(doc.id)!.doc;
+    expect(final.cover.render.status).toBe('ready');
+    expect(attach.events.at(-1)).toMatchObject({ type: 'done', rev: final.rev });
+    expect(attach.events.at(-1)).not.toHaveProperty('live');
+    expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 0 });
+  });
+
+  it('an attach ends only after the request it watches has said its last word (the closing allowance notice)', async () => {
+    const doc = seed();
+    const notice = 'You have used 90% of this month’s included allowance.';
+    billingFor = (req) => {
+      const billing = fakeBilling();
+      const reserve = billing.reserve.bind(billing);
+      billing.reserve = async (args) => {
+        // As the real billing does once a reserve crosses a threshold: the route drains these at the end of the request.
+        (req as express.Request & { allowanceNotices?: { level: 'info'; message: string }[] }).allowanceNotices = [{ level: 'info', message: notice }];
+        return reserve(args);
+      };
+      return billing;
+    };
+    const held = drawCoverHeld(doc);
+    await held.drawing;
+    const attach = await openAttach(doc.id);
+    await until(() => attach.events.length >= 1);
+    held.gate.resolve();
+    await attach.closed;
+    await held.action;
+    const said = attach.events.findIndex((e) => e.type === 'ops' && e.ops.some((op) => op.op === 'message' && op.msg.text === notice));
+    expect(said).toBeGreaterThan(0);
+    expect(said).toBeLessThan(attach.events.length - 1);
+    expect(attach.events.at(-1)).toMatchObject({ type: 'done', rev: peekStudioSession(doc.id)!.doc.rev });
+  });
+
+  it('an attach that stops on its backstop while work still runs says so (`live`), so the tab attaches again', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    const release = session.retain();
+    const written: string[] = [];
+    const fakeRes = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      destroyed: false,
+      writeHead: () => undefined,
+      write: (chunk: string) => void written.push(chunk),
+      end() {
+        this.writableEnded = true;
+      }
+    });
+    await streamLiveWork(session, fakeRes as unknown as express.Response, { heartbeatMs: 1_000, maxMs: 20 });
+    const events = written.filter((c) => c.startsWith('event:')).map((c) => JSON.parse(c.split('\n')[1].slice(6)) as StudioEvent);
+    expect(events.map((e) => e.type)).toEqual(['hello', 'done']);
+    expect(events[1]).toMatchObject({ type: 'done', live: { turn: false, jobs: 1 } });
+    expect(session.subscriberCount).toBe(0);
+    release();
   });
 
   it('a browser that goes stops the wait: the session keeps no listener or waiter for it', async () => {

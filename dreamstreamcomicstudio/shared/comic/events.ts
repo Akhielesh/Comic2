@@ -70,8 +70,9 @@ export type StudioEvent =
   | { type: 'error'; message: string; code?: string }
   /** `beforeVersionId` (Comic History): a `history_restore` stream names the moment saved just before the restore
    *  (versions plan §6.1 step 8), or the reused latest moment when none was written, so the toast's Undo needs no
-   *  lookup. Optional and additive: every other stream, and an older server, simply omits it. */
-  | { type: 'done'; rev: number; spentUsd: number; savedUsd?: number; beforeVersionId?: string }
+   *  lookup. Optional and additive: every other stream, and an older server, simply omits it. `live` (an attach only,
+   *  fx-sleep): the attach stopped on its backstop while this work still runs, so the tab attaches again. */
+  | { type: 'done'; rev: number; spentUsd: number; savedUsd?: number; beforeVersionId?: string; live?: StudioLive }
   // --- history: a moment was saved, so an open History panel updates live (the client also resyncs) ---
   | { type: 'history'; version: VersionRow };
 

@@ -544,19 +544,29 @@ while something drew or a draft was planning or "ready"), and five-minute privat
 **Work running elsewhere arrives by one attach stream.**
 - `GET /projects/:id` carries `live: { turn, jobs }` (`StudioLive`, shared/comic/events.ts): whether a director turn holds
   the turn lock (a message, plan_pages or a director draft) and how many jobs the person started are in flight (renders,
-  translations; `StudioSession.retain('job')`). The variant backfill is upkeep and never counts.
+  translations; `StudioSession.retain('job')`). A UI action (Draw, Redraw, Approve on a render card, a fixed panel) runs
+  tracked (`ctx.track`) too, so a reload mid-render attaches to it like to the director's renders. The variant backfill is
+  upkeep and never counts.
 - When `live` shows work and the tab holds no message or action stream for the comic (its own or one adopted from the
   registry, §10), `useStudio` opens one attach: `POST /projects/:id/stream` with `{ kind: 'attach' }` (`STREAM_ATTACH`).
   The same route, so the same `requireActive` and owner check. The server (`server/src/comic/liveAttach.ts`) sends
   `hello`, subscribes the stream to the session without running anything (nothing is reserved, screened, priced or
-  spent), and ends it with `done` once the turn and every job have settled (`StudioSession.whenSettled`), at once when
-  nothing runs, when the browser goes, or after `ATTACH_MAX_MS` (30 min) as a backstop.
+  spent), and ends it with `done` once the turn, every job and every stream request have settled
+  (`StudioSession.whenSettled`; a request is held as `retain('request')` until its last commit, so the closing allowance
+  notice reaches the attach before its `done`, and `live` never shows it), at once when nothing runs, when the browser
+  goes, or after `ATTACH_MAX_MS` (30 min) as a backstop. A `done` that leaves work running (the backstop) carries
+  `live`, and the studio reads the comic once, quietly, and attaches again.
 - The attach is an action stream with `actionType: 'attach'` in the live registry: steps, the reply so far, ops and
   signed URLs fold in like any stream's, the studio shows it as working (Stop works on it), leaving the comic hands it
   over and the next studio adopts it through `streams_adopt`, and it settles as a moment. A revision gap behind its
   `hello` refetches through the usual resync, which opens no second attach.
-- A dropped attach shows no error (the person did nothing): it reads the comic once, which may attach again. After
-  `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets the count.
+- A dropped attach shows no error (the person did nothing): it reads the comic once, which may attach again, and that
+  read is quiet too (`StudioState.quietSync`): offline or mid-deploy it fails with no error line, and the next return
+  reads again. After `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets
+  the count. An attach's `done` leaves the last turn's spend and saving alone (it ran nothing), so "Free, done by the
+  editor" from a reply beside it still shows.
+- A resync that fails stops the chase (`refresh_error` drops the revision gap it was after), so a server that is down is
+  not asked again in a loop; the next gap a stream shows, or the person's return, asks again.
 - Every open stream of a comic hears the session's events, so a reply's words are taken from one stream only
   (`StudioState.draftFeeds`): an attach or an action stream beside a message stream never doubles them.
 - Not streamed: work a second device starts while this tab's own stream is open and that outlives it. The next read on
@@ -564,22 +574,33 @@ while something drew or a draft was planning or "ready"), and five-minute privat
 
 **Five-minute private art** (`usePrivateUrlRenewal.ts`, used by `useStudio`, `useHistory` and the owner preview in
 `PublicComicReader.tsx`) arms no timer. It renews protected links:
-- when the person is here: the tab turns visible, focus, back online, or a pointer or key press (one look per
-  `PRIVATE_INPUT_LOOK_MS`, 15 s), every link with less than `PRIVATE_RENEW_EARLY_MS` (2.5 min) left, in one call, so
-  someone reading or working never sees art blank at the five-minute mark;
+- when the person is here: the tab turns visible, focus, back online (a return), or a pointer press, touch, wheel or
+  trackpad scroll, or key press (input: one look per `PRIVATE_INPUT_LOOK_MS`, 15 s), every link with less than
+  `PRIVATE_RENEW_EARLY_MS` (2.5 min) left, in one call, so someone reading or working never sees art blank at the
+  five-minute mark. A bare `scroll` event is not counted: a page can scroll by itself;
 - when the links change, as a render would, those with less than 30 s left; `urlFor` still asks at render time and an
   `<img>` that fails still asks again;
-- each link at most once per `PRIVATE_RETRY_GAP_MS` (15 s), and only at one of those looks: a failed renewal (the owner
-  preview's quiet reload failing, say) waits for the next return instead of retrying every 15 s. A link that ran out is
+- each link at most once per `PRIVATE_RETRY_GAP_MS` (15 s), and only at one of those looks. A renewal that did not land
+  (the link is unchanged at the next look: the owner preview's quiet reload failing, say) is asked for again by input
+  after 15 s, then 30 s, and after `PRIVATE_INPUT_RETRIES` (3) asks only by the person's next return, which starts the
+  count over. So a failing backend is asked at most three times per return, never every 15 s. A link that ran out is
   hidden at the first look after it did.
-- The studio renews only paths it handed out since their last renewal: renewing takes a path out of the set, and the new
-  URL re-renders every view still showing it, which puts it back. A path whose view is gone is renewed at most once
-  more. (`mobile/media/imageBudget.ts` is not wired into any view, so its observer is not the measure of "on screen".)
+- The studio renews only paths it handed out since their last renewal, and tells the hook which it asked for (the
+  others stay due for the next look): a renewal that lands takes a path out of the set, and the new URL re-renders every
+  view still showing it, which puts it back. A path whose view is gone is renewed at most once more. One whose renewal
+  failed stays in, so the next look asks again. (`mobile/media/imageBudget.ts` is not wired into any view, so its
+  observer is not the measure of "on screen".)
+- The History list renews one request per moment, for at most `HISTORY_RENEW_ROWS` (8) moments per look, newest first;
+  the rest are renewed at the next look, so one click on a long list sends no burst.
 - An idle tab nobody touches asks nothing, so art that expired while it sat shows a placeholder for a moment when the
   person comes back, until the renewal lands.
 
-**Tests:** `useStudio.sleep.test.tsx` (no /api in 30 idle minutes, private art renewal, the attach, the delta source),
+**Tests:** `useStudio.sleep.test.tsx` (no /api in 30 idle minutes, private art renewal and a failed one asked again, the
+attach, its backstop, a quiet failed resync, no resync loop, the delta source, an attach's `done` and the saving note),
 `useStudio.live.test.tsx` (a draft planning and a page drawing read nothing on a timer; work elsewhere streams in),
-`usePrivateUrlRenewal.test.tsx`, `ComicStudio.taskTarget.test.tsx` (opening from AI activity keeps the task's tab),
-`server/src/routes/comic.attach.test.ts` (`live`, attach closes at once or on settle, the gates) and
-`tests/config/sleepabilityGuard.test.ts`.
+`usePrivateUrlRenewal.test.tsx` (the input back-off, wheel and touch, the paths a caller takes),
+`history/useHistory.renew.test.tsx` (a few moments per look), `ComicStudio.taskTarget.test.tsx` (opening from AI
+activity keeps the task's tab), `server/src/routes/comic.attach.test.ts` (`live`, a cover drawn from the board, attach
+closes at once or on settle and after the closing notice, the backstop's `live`, the gates) and
+`tests/config/sleepabilityGuard.test.ts` (timer chains, including the React poll: a timer in an effect that its own
+answer runs again).

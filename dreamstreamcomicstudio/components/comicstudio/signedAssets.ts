@@ -22,8 +22,14 @@ export const PRIVATE_RENEW_BEFORE_MS = 30_000;
  * and an idle tab asks nothing (usePrivateUrlRenewal; nothing renews on a clock).
  */
 export const PRIVATE_RENEW_EARLY_MS = 150_000;
-/** A private link is asked for at most once in this long (a failed renewal waits for the person's next return). */
+/**
+ * A private link is asked for at most once in this long. A renewal that did not land is asked for again by the person's
+ * input after twice the wait each time (15 s, then 30 s), and after PRIVATE_INPUT_RETRIES asks only on their next return
+ * (the tab turns visible, focus, back online), which starts over.
+ */
 export const PRIVATE_RETRY_GAP_MS = 15_000;
+/** Asks for one link (that did not land) before only the person's return asks again. */
+export const PRIVATE_INPUT_RETRIES = 3;
 /** At most one look at the links per this long while the person presses keys or points. */
 export const PRIVATE_INPUT_LOOK_MS = 15_000;
 

@@ -186,6 +186,48 @@ describe('five-minute private art is renewed while the person is here, never on 
     hook.unmount();
   });
 
+  it('an early renewal that failed (a network blip) is asked again at the next press, and at the next return', async () => {
+    api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE) } }));
+    const sign = api.signStudioUrls.getMockImplementation()!;
+    api.signStudioUrls.mockImplementationOnce(async () => { throw new StudioApiError('network', 'Offline.'); });
+    // A page shown by a memoised view (a still board): it calls urlFor again only when urlFor changes (new links), never
+    // because time passed. The test itself never calls urlFor before the end (that would count as showing it again).
+    let shownWith: unknown = null;
+    const hook = renderHook(() => {
+      const s = useStudio('proj_1');
+      if (s.doc && shownWith !== s.urlFor) {
+        shownWith = s.urlFor;
+        s.urlFor(PAGE);
+      }
+      return s;
+    });
+    await loaded(hook.result);
+    await act(async () => { await vi.advanceTimersByTimeAsync(150_000); });
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(1); // failed
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    act(() => void window.dispatchEvent(new Event('keydown')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(2);
+    // And a failure caught on a return: the next return asks again.
+    api.signStudioUrls.mockImplementationOnce(async () => { throw new StudioApiError('network', 'Offline.'); }).mockImplementation(sign);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(4);
+    expect(hook.result.current.urlFor(PAGE)).toBe(issued[PAGE]);
+    hook.unmount();
+  });
+
   it('renews only what is still on screen: a path whose view is gone is renewed at most once more', async () => {
     api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE), [CAST]: signed(CAST) } }));
     let showCast = true;
@@ -307,6 +349,65 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     back.unmount();
   });
 
+  it('an attach that stopped on its backstop while work still runs reads the comic once and attaches again; one that ended on settle does not', async () => {
+    const doc = idleDoc();
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 1 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    expect(attaches()).toHaveLength(1);
+    const first = attaches()[0];
+    act(() => first.emit({ type: 'done', rev: doc.rev, spentUsd: 0, live: { turn: false, jobs: 1 } }));
+    await act(async () => first.resolve());
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    expect(attaches()).toHaveLength(2);
+    const second = attaches()[1];
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 0 } }));
+    act(() => second.emit({ type: 'done', rev: doc.rev, spentUsd: 0 }));
+    await act(async () => second.resolve());
+    await idleMinutes(30);
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    expect(attaches()).toHaveLength(2);
+    hook.unmount();
+  });
+
+  it('a dropped attach whose resync fails (offline, a deploy) still shows no error line; the next return reads again', async () => {
+    api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    const s = attaches()[0];
+    api.loadStudioProject.mockImplementationOnce(async () => { throw new StudioApiError('network', 'You appear to be offline.'); });
+    await act(async () => s.reject(new StudioApiError('connection_lost', 'The connection dropped.')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.error).toBeNull();
+    await idleMinutes(30); // and nothing retries on a clock
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(3);
+    expect(attaches()).toHaveLength(2);
+    hook.unmount();
+  });
+
+  it('a resync after a revision gap that fails is not retried in a loop (it waits for the next gap or return)', async () => {
+    const doc = idleDoc();
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: false, jobs: 1 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    const s = attaches()[0];
+    // A server that is down answers after a moment (as over a network), so each failed read is its own render.
+    api.loadStudioProject.mockImplementation(
+      () => new Promise((_resolve, reject) => setTimeout(() => reject(new StudioApiError('server', 'The server is restarting.')), 50))
+    );
+    act(() => s.emit({ type: 'hello', rev: doc.rev + 3, turnId: 'attach_1' })); // work landed between the read and the attach
+    for (let i = 0; i < 120; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(api.loadStudioProject).toHaveBeenCalledTimes(2);
+    hook.unmount();
+  });
+
   it(`a connection that keeps breaking is tried ${ATTACH_MAX_BREAKS} times, then waits for the person to come back`, async () => {
     api.loadStudioProject.mockImplementation(async () => ({ doc: idleDoc(), urls: {}, live: { turn: false, jobs: 1 } }));
     api.streamStudio.mockImplementation(async () => {
@@ -325,6 +426,22 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     expect(api.loadStudioProject.mock.calls.length).toBeGreaterThan(reads);
     expect(attaches().length).toBeGreaterThan(ATTACH_MAX_BREAKS);
     hook.unmount();
+  });
+});
+
+describe('an attach ran nothing of its own', () => {
+  it('its done leaves the last turn’s saving and spend as they were, so “Free, done by the editor” still shows', () => {
+    let s: StudioState = studioReducer(initialStudioState(), { type: 'load_success', doc: idleDoc(), urls: {}, now: 1 });
+    s = studioReducer(s, { type: 'stream_start', streamId: 'att', kind: 'action', actionType: 'attach', now: 1 });
+    s = studioReducer(s, { type: 'stream_start', streamId: 'msg', kind: 'message', now: 1 });
+    s = studioReducer(s, { type: 'stream_event', streamId: 'msg', event: { type: 'done', rev: s.base!.rev, spentUsd: 0, savedUsd: 0.02 }, now: 2 });
+    s = studioReducer(s, { type: 'stream_end', streamId: 'msg', aborted: false, now: 2 });
+    expect(s.lastSavedUsd).toBe(0.02);
+    s = studioReducer(s, { type: 'stream_event', streamId: 'att', event: { type: 'done', rev: s.base!.rev, spentUsd: 0.4 }, now: 3 });
+    s = studioReducer(s, { type: 'stream_end', streamId: 'att', aborted: false, now: 3 });
+    expect(s.lastSavedUsd).toBe(0.02);
+    expect(s.lastSpentUsd).toBe(0);
+    expect(s.syncDue).toBe(false);
   });
 });
 

@@ -510,6 +510,8 @@ export class StudioSession implements StudioSessionApi {
   private activeWork = 0;
   /** Of those, the jobs the person started (renders, translations): `live.jobs`. Turns and upkeep are not counted. */
   private jobsInFlight = 0;
+  /** Stream requests still running (their closing notice and save included): settling waits for them; `live` does not show them. */
+  private requestsInFlight = 0;
   /** Attach streams waiting for the turn and every job to settle (whenSettled). */
   private readonly settleWaiters = new Set<() => void>();
   private lastActiveAt: number;
@@ -561,12 +563,18 @@ export class StudioSession implements StudioSessionApi {
     return { turn: this.turnRunning, jobs: this.jobsInFlight };
   }
 
+  /** No turn, no job and no stream request runs (whenSettled). */
+  private get settledNow(): boolean {
+    return !this.turnRunning && this.jobsInFlight === 0 && this.requestsInFlight === 0;
+  }
+
   /**
-   * Resolves once no turn and no job runs (at once when none does). Upkeep (the variant backfill) is not waited for.
-   * `signal`: the waiter leaves when it aborts (an attach whose browser went), so nothing is kept for it.
+   * Resolves once no turn, no job and no stream request runs (at once when none does): a request's tail (the closing
+   * allowance notice it commits after its renders) reaches an attach before its `done`. Upkeep (the variant backfill)
+   * is not waited for. `signal`: the waiter leaves when it aborts (an attach whose browser went), so nothing is kept.
    */
   whenSettled(signal?: AbortSignal): Promise<void> {
-    if ((!this.turnRunning && this.jobsInFlight === 0) || signal?.aborted) return Promise.resolve();
+    if (this.settledNow || signal?.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
       const done = () => {
         this.settleWaiters.delete(done);
@@ -578,9 +586,9 @@ export class StudioSession implements StudioSessionApi {
     });
   }
 
-  /** Wake the attach streams once the turn and every job are done. */
+  /** Wake the attach streams once the turn, every job and every stream request are done. */
   private noteSettled(): void {
-    if (this.turnRunning || this.jobsInFlight > 0 || !this.settleWaiters.size) return;
+    if (!this.settledNow || !this.settleWaiters.size) return;
     const waiters = [...this.settleWaiters];
     this.settleWaiters.clear();
     for (const resolve of waiters) resolve();
@@ -734,12 +742,14 @@ export class StudioSession implements StudioSessionApi {
 
   /**
    * Mark work in flight (keeps the session from being evicted). Returns the release. `kind`: a 'job' the person started
-   * (the default: renders and translations through ctx.track) counts in `live.jobs`; the 'turn' lock and 'upkeep' (the
-   * variant backfill) do not.
+   * (the default: renders, translations and a UI action's run through ctx.track) counts in `live.jobs`; the 'turn' lock
+   * and 'upkeep' (the variant backfill) do not. A 'request' (one stream request, start to `done`) is not shown in `live`
+   * either, but whenSettled waits for it.
    */
-  retain(kind: 'job' | 'turn' | 'upkeep' = 'job'): () => void {
+  retain(kind: 'job' | 'turn' | 'upkeep' | 'request' = 'job'): () => void {
     this.activeWork += 1;
     if (kind === 'job') this.jobsInFlight += 1;
+    if (kind === 'request') this.requestsInFlight += 1;
     this.touch();
     let released = false;
     return () => {
@@ -747,6 +757,7 @@ export class StudioSession implements StudioSessionApi {
       released = true;
       this.activeWork = Math.max(0, this.activeWork - 1);
       if (kind === 'job') this.jobsInFlight = Math.max(0, this.jobsInFlight - 1);
+      if (kind === 'request') this.requestsInFlight = Math.max(0, this.requestsInFlight - 1);
       this.touch();
       this.noteSettled();
     };

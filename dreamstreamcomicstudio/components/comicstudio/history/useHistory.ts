@@ -31,6 +31,9 @@ export type HistoryStudio = StudioController & { lastHistoryVersion?: VersionRow
 
 type UrlFor = StudioController['urlFor'];
 
+/** Moments whose private thumbs one look renews at most (one request each; the rest wait for the next look). */
+export const HISTORY_RENEW_ROWS = 8;
+
 const pathOf = (asset?: AssetRef | string | null): string | undefined => (typeof asset === 'string' ? asset : asset?.path) || undefined;
 
 export interface HistoryListState {
@@ -133,11 +136,15 @@ export function useHistory(studio: HistoryStudio, opts: { open: boolean; filter:
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const emptyLinks = useMemo(() => ({}), []);
+  // Five-minute private thumbs, renewed while the person is here (usePrivateUrlRenewal). One request per moment, for at
+  // most HISTORY_RENEW_ROWS moments per look, newest (the top of the list) first: the rest stay due for the next look,
+  // so a long list never sends a burst of requests from one click.
   usePrivateUrlRenewal(open ? urls : emptyLinks, (due) => {
-    if (!projectId) return;
+    if (!projectId) return [];
     const byVersion = new Map<string, string[]>();
     const pending = new Set(due);
     for (const row of rows) {
+      if (byVersion.size >= HISTORY_RENEW_ROWS) break;
       const paths = row.thumbs.map((t) => t.path).filter((path) => pending.delete(path));
       if (paths.length) byVersion.set(row.id, paths);
     }
@@ -150,6 +157,7 @@ export function useHistory(studio: HistoryStudio, opts: { open: boolean; filter:
         if (!signal?.aborted && signingAccessDenied(err)) setUrls((cur) => refreshSignedUrls(cur, paths, {}, Date.now()));
       });
     }
+    return [...byVersion.values()].flat();
   }, () => setExpires((n) => n + 1));
   const studioUrlFor = studio.urlFor;
   const urlFor = useCallback<UrlFor>((asset, o) => {

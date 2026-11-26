@@ -12,7 +12,7 @@ import { del, get, patch as apiPatch, post, postStream } from '../../services/ap
 import { buildApiUrl } from '../../services/clientConfig';
 import { readSSEStream } from '../../services/sse';
 import { REDRAW_SCOPES, normalizeDoc, type ComicDoc, type QualityTier, type RedrawScope, type RefAsset, type RefLabel, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import { STREAM_EVENT_NAMES, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
+import { STREAM_EVENT_NAMES, hasLiveWork, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
@@ -627,12 +627,15 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
       const saved = num(parsed.savedUsd);
       // Comic History: only a non-empty string id passes (anything else is dropped, never coerced).
       const before = str(parsed.beforeVersionId);
+      // An attach that stopped on its backstop while work still runs says so (fx-sleep): the studio attaches again.
+      const live = liveWorkOf(parsed.live);
       const done: StudioDoneEvent = {
         type: 'done',
         rev: num(parsed.rev) ?? -1,
         spentUsd: num(parsed.spentUsd) ?? 0,
         ...(saved !== undefined && saved > 0 ? { savedUsd: saved } : {}),
-        ...(before ? { beforeVersionId: before } : {})
+        ...(before ? { beforeVersionId: before } : {}),
+        ...(live && hasLiveWork(live) ? { live } : {})
       };
       return done;
     }

@@ -7,7 +7,10 @@
  *
  *   - a `setInterval(cb)` (it repeats by itself), or a `setTimeout(cb)` that re-arms: the call sits inside a function
  *     `cb` reaches (`schedule()` → `setTimeout(check)` → `check()` → `finally { schedule() }`, or `setTimeout(tick)`
- *     inside `tick`). A one-shot debounce, a retry sleep or an idle watchdog is not a chain.
+ *     inside `tick`), or it sits in a React effect (`useEffect` / `useLayoutEffect`) whose dependency list names a state
+ *     that `cb` sets (`useEffect(() => { const t = setTimeout(load, 30_000); … }, [data])` where `load` calls `setData`,
+ *     or a `useReducer` state whose `dispatch` it reaches): the timer's own answer runs the effect again. A one-shot
+ *     debounce (an effect re-armed by what the person types), a retry sleep or an idle watchdog is not a chain.
  *   - "reach" follows the names the callback uses, inside the file with lexical scoping (a parameter or an inner
  *     `const` shadows an outer function of the same name): functions, `useCallback(fn)` / `useMemo(() => fn)`, a
  *     `const` alias such as `const read = deps.read ?? loadRevision`, `this.method()`; and across files through
@@ -88,6 +91,9 @@ const FN_KINDS = new Set([
 ]);
 const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => FN_KINDS.has(n.kind);
 const HOOK_WRAPPERS = new Set(['useCallback', 'useMemo']);
+/** Effects re-run when a dependency changes; the state hooks whose setter (second element) changes one. */
+const EFFECT_HOOKS = new Set(['useEffect', 'useLayoutEffect']);
+const STATE_HOOKS = new Set(['useState', 'useReducer']);
 const TIMERS = new Set(['setTimeout', 'setInterval']);
 const GLOBALS = new Set(['window', 'globalThis', 'self']);
 
@@ -449,8 +455,65 @@ export function analyzeSleepability(root: string, moduleFiles: readonly string[]
     cb: ts.Node[];
     loop: string;
   }
+  /** `const [x, setX] = useState(…)` / `const [state, dispatch] = useReducer(…)` in a module: state → setter, per scope. */
+  const statePairsOf = (info: ModuleInfo): { state: string; setter: string; scope: ts.Node }[] => {
+    const out: { state: string; setter: string; scope: ts.Node }[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isVariableDeclaration(n) && ts.isArrayBindingPattern(n.name) && n.initializer) {
+        const init = unwrap(n.initializer);
+        const hook = ts.isCallExpression(init) ? calleeName(init.expression) ?? (ts.isPropertyAccessExpression(init.expression) ? init.expression.name.text : null) : null;
+        const [first, second] = n.name.elements;
+        if (hook && STATE_HOOKS.has(hook) && first && second && ts.isBindingElement(first) && ts.isBindingElement(second) && ts.isIdentifier(first.name) && ts.isIdentifier(second.name)) {
+          out.push({ state: first.name.text, setter: second.name.text, scope: scopeOf(n) });
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(info.sf);
+    return out;
+  };
+  /** The React effect whose callback holds `n` (the innermost one), or null. */
+  const effectOf = (n: ts.Node): ts.CallExpression | null => {
+    for (let p = n.parent; p; p = p.parent) {
+      const call = p.parent;
+      if (!isFn(p) || !call || !ts.isCallExpression(call) || unwrap(call.arguments[0] ?? call) !== p) continue;
+      const hook = calleeName(call.expression) ?? (ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : null);
+      if (hook && EFFECT_HOOKS.has(hook)) return call;
+    }
+    return null;
+  };
+  /** The leftmost name of a dependency (`state.refreshing` → `state`, `data?.rev` → `data`). */
+  const depRoot = (e: ts.Expression): ts.Identifier | null => {
+    let x = unwrap(e);
+    while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) x = unwrap(x.expression);
+    return ts.isIdentifier(x) ? x : null;
+  };
+  /**
+   * A timer in an effect that its own callback runs again: the effect's dependency list names a state whose setter the
+   * callback reaches. The setter's name, or null.
+   */
+  const effectRearm = (info: ModuleInfo, call: ts.CallExpression, r: Reach, pairs: ReturnType<typeof statePairsOf>): string | null => {
+    const effect = effectOf(call);
+    const deps = effect?.arguments[1] ? unwrap(effect.arguments[1]) : null;
+    if (!effect || !deps || !ts.isArrayLiteralExpression(deps)) return null;
+    const setters = new Map<string, ts.Node>();
+    for (const el of deps.elements) {
+      const id = depRoot(el);
+      const b = id ? resolve(info, id.text, id) : null;
+      for (const pair of pairs) if (id && b && b.scope === pair.scope && pair.state === id.text) setters.set(pair.setter, pair.scope);
+    }
+    if (!setters.size) return null;
+    for (const c of r.closure) {
+      for (const ref of factsOf(info, c).refs) {
+        if (ref.kind !== 'name' || !setters.has(ref.name)) continue;
+        if (resolve(info, ref.name, ref.at)?.scope === setters.get(ref.name)) return ref.name;
+      }
+    }
+    return null;
+  };
   const chainsOf = (info: ModuleInfo): Chain[] => {
     const out: Chain[] = [];
+    const pairs = statePairsOf(info);
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n)) {
         const name = calleeName(n.expression);
@@ -458,7 +521,10 @@ export function analyzeSleepability(root: string, moduleFiles: readonly string[]
           const cb = nodesOf(info, n.arguments[0]);
           const r = reach(info, cb);
           const rearm = name === 'setInterval' ? null : r.closure.find((c) => isFn(c) && contains(c, n));
-          if (name === 'setInterval' || rearm) out.push({ call: n, timer: name, cb, loop: rearm ? r.pathTo(rearm).join(' → ') : 'repeats' });
+          const setter = name === 'setInterval' || rearm || !pairs.length ? null : effectRearm(info, n, r, pairs);
+          if (name === 'setInterval' || rearm || setter) {
+            out.push({ call: n, timer: name, cb, loop: rearm ? r.pathTo(rearm).join(' → ') : setter ? `effect deps ← ${setter}` : 'repeats' });
+          }
         }
       }
       ts.forEachChild(n, visit);

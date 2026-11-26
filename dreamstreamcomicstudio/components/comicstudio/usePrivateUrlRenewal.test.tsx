@@ -82,6 +82,90 @@ describe('private preview lifetime: renewed while the person is here, never on a
     } finally { vi.useRealTimers(); }
   });
 
+  it('a renewal that keeps failing is asked again by input after 15 s, then 30 s, then only when the person comes back (the owner preview reloads the whole comic each time)', async () => {
+    const { renew, hook, until } = setup();
+    try {
+      await wait(until - 60_000);
+      const press = async (after: number) => {
+        await wait(after);
+        send(window, 'keydown');
+      };
+      await press(0);
+      expect(renew).toHaveBeenCalledTimes(1);
+      await press(15_000); // the first retry waits 15 s
+      expect(renew).toHaveBeenCalledTimes(2);
+      await press(15_000); // the second waits 30 s
+      expect(renew).toHaveBeenCalledTimes(2);
+      await press(15_000);
+      expect(renew).toHaveBeenCalledTimes(3);
+      for (let i = 0; i < 20; i += 1) await press(15_000); // five more minutes of reading: no more asks
+      expect(renew).toHaveBeenCalledTimes(3);
+      send(window, 'focus'); // back: asked again, and the count starts over
+      expect(renew).toHaveBeenCalledTimes(4);
+      await press(15_000);
+      expect(renew).toHaveBeenCalledTimes(5);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a renewal that lands (a new link) clears its asks', async () => {
+    const { renew, hook, entries, until } = setup();
+    try {
+      await wait(until - 60_000);
+      send(window, 'pointerdown');
+      expect(renew).toHaveBeenCalledTimes(1);
+      await wait(15_000);
+      send(window, 'pointerdown');
+      expect(renew).toHaveBeenCalledTimes(2);
+      // The renewal lands: the links get a new expiry, and that link starts with a clean count.
+      const fresh = Object.fromEntries(Object.entries(entries).map(([p, e]) => [p, { ...e, expiresAt: Date.now() + 100_000 }]));
+      hook.rerender({ links: fresh });
+      await wait(15_000);
+      send(window, 'pointerdown');
+      expect(renew).toHaveBeenCalledTimes(3);
+      await wait(15_000);
+      send(window, 'pointerdown');
+      expect(renew).toHaveBeenCalledTimes(4);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a wheel or trackpad scroll and a touch count as the person being here (desktop readers who only scroll)', async () => {
+    const { renew, hook, until } = setup();
+    try {
+      await wait(until - 60_000);
+      send(window, 'wheel');
+      expect(renew).toHaveBeenCalledTimes(1);
+      await wait(15_000);
+      send(window, 'touchstart');
+      expect(renew).toHaveBeenCalledTimes(2);
+      await wait(15_000);
+      send(window, 'scroll'); // a page can scroll by itself: not the person
+      expect(renew).toHaveBeenCalledTimes(2);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('the caller may take only some of the due links: the others stay due for the next look', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    try {
+      const now = Date.now();
+      const jwt = 'x.' + btoa(JSON.stringify({ exp: Math.floor(now / 1000) + 300 })) + '.x';
+      const url = 'https://storage.example/storage/v1/object/sign/comic-private/' + path + '?token=' + jwt;
+      const other = path.replace('.webp', '_w480.webp');
+      const entries = mergeUrls({}, { [path]: url, [other]: url }, now);
+      const renew = vi.fn((due: string[]) => due.filter((p) => p === path));
+      const hook = renderHook(() => usePrivateUrlRenewal(entries, renew, () => undefined));
+      await wait(entries[path].expiresAt - now - 60_000);
+      send(window, 'focus');
+      expect(renew).toHaveBeenLastCalledWith([path, other]);
+      send(window, 'online'); // within 15 s: the one taken waits, the other is offered again
+      expect(renew).toHaveBeenCalledTimes(2);
+      expect(renew).toHaveBeenLastCalledWith([other]);
+      hook.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('new links are looked at as a render would (under 30 s left); a hidden tab asks nothing', async () => {
     const { renew, hook, entries, until } = setup();
     try {

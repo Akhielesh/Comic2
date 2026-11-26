@@ -119,6 +119,7 @@ import {
   uploadStudioRef
 } from './studioApi';
 import {
+  ATTACH_ACTION,
   assetPath,
   initialStudioState,
   isDirectUrl,
@@ -335,7 +336,7 @@ const MAX_PATCH_OPS = 200;
 /** A rev gap may be filled by another open stream; wait this long before refetching. */
 const GAP_GRACE_MS = 1500;
 /** The attach stream's action label in the stream list and the live registry (live-agent.md §11). */
-export const ATTACH_ACTION = 'attach';
+export { ATTACH_ACTION };
 /** Attach streams that broke in a row before the studio stops re-attaching (until the person comes back). */
 export const ATTACH_MAX_BREAKS = 3;
 /** Safety: clear "Stopping…" if the server never closes the streams. */
@@ -730,7 +731,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       })
       .catch((err) => {
         const e = toStudioApiError(err, 'project');
-        d({ type: 'refresh_error', message: stateRef.current.base ? `Couldn't resync the comic. ${e.message}` : e.message });
+        const s = stateRef.current;
+        // A resync only the watched live work asked for (an attach that dropped) fails quietly: the person did nothing,
+        // and the next return (focus, visibility, online) reads the comic again.
+        const message = !s.base ? e.message : s.quietSync ? undefined : `Couldn't resync the comic. ${e.message}`;
+        d({ type: 'refresh_error', ...(message ? { message } : {}) });
       })
       .finally(() => {
         if (refreshPromiseRef.current === work) refreshPromiseRef.current = null;
@@ -1393,8 +1398,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   /**
    * Private paths urlFor handed out since each one's last renewal: what is on screen, as far as the studio can tell.
-   * A renewal takes a path out; its new URL re-renders every view still showing it, which puts it back. So a path whose
-   * view is gone is renewed at most once more, never forever (fx-sleep).
+   * A renewal that lands takes a path out; its new URL re-renders every view still showing it, which puts it back. So a
+   * path whose view is gone is renewed at most once more, never forever (fx-sleep). One that did not land stays in, so
+   * the next look (the person's next input or return) asks for it again.
    */
   const viewedPrivate = useRef(new Set<string>());
   /** Private paths the renewal asked for early (the person is here and they have < PRIVATE_RENEW_EARLY_MS left). */
@@ -1436,6 +1442,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     try {
       const signed = await transportOf(depsRef.current).signStudioUrls(projectRef.current, paths);
       if (generation !== generationRef.current) return;
+      // Renewed: out of the viewed set until a view shows the new URL (before the merge re-renders them).
+      for (const p of Object.keys(signed)) viewedPrivate.current.delete(p);
       guarded(generation)({ type: 'urls_merge', urls: signed, now: Date.now() });
       Object.keys(signed).forEach((p) => signAttemptsRef.current.delete(p));
       paths.forEach((p) => {
@@ -1504,13 +1512,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   const urls = state.urls;
   // Five-minute private art: renewed when the person comes back or acts, and at render time, never on a timer
-  // (usePrivateUrlRenewal). Only paths the studio is showing; each leaves the set as it is renewed (viewedPrivate).
+  // (usePrivateUrlRenewal). Only paths the studio is showing; each leaves the set once its renewal lands (viewedPrivate).
+  // The paths asked for go back to the hook: the others stay due, so one scrolled into view is renewed at the next look.
   usePrivateUrlRenewal(urls, (due) => {
+    const asked: string[] = [];
     for (const path of due) {
-      if (!viewedPrivate.current.delete(path)) continue;
+      if (!viewedPrivate.current.has(path)) continue;
       earlyRef.current.add(path);
       requestSign(path);
+      asked.push(path);
     }
+    return asked;
   }, bumpUnsignable);
   const urlFor = useCallback(
     (asset?: AssetRef | string | null, opts?: { width?: number }): string | undefined => {

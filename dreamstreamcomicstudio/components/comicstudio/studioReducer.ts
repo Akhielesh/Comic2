@@ -219,6 +219,11 @@ export interface StudioState {
   hardRefresh: boolean;
   /** A stream broke mid-way — refetch once every stream has settled. */
   syncDue: boolean;
+  /**
+   * The pending resync was asked for only by live work this tab watched (an attach that dropped, or one that stopped on
+   * its backstop; fx-sleep): the person did nothing, so a failed read shows no error line. Optional; absent = not quiet.
+   */
+  quietSync?: boolean;
   refreshing: boolean;
   cancelling: boolean;
   /** USD the last finished turn/job reported (`done.spentUsd`). */
@@ -355,6 +360,12 @@ export const deriveDoc = (base: ComicDoc | null, optimistic: OptimisticPatch[]):
 const withView = (state: StudioState): StudioState => ({ ...state, doc: deriveDoc(state.base, state.optimistic) });
 
 /** True when the client is (or may be) out of sync with the server and should refetch. */
+/** The action type of an attach stream (useStudio; live-agent.md §11): it hears the comic's running work, runs nothing. */
+export const ATTACH_ACTION = 'attach';
+
+/** A resync only live work asked for: quiet unless something else already wants one (see StudioState.quietSync). */
+const quietSyncOf = (state: StudioState): boolean => !state.syncDue || !!state.quietSync;
+
 export const needsRefresh = (state: StudioState): boolean =>
   !!state.base && (state.hardRefresh || state.base.rev < state.behindRev || (state.syncDue && !Object.keys(state.streams).length));
 
@@ -749,16 +760,28 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
       const rewrote = version.kind === 'restore' || version.kind === 'switch';
       return { ...state, lastHistoryVersion: version, syncDue: state.syncDue || rewrote };
     }
-    case 'done':
+    case 'done': {
+      const behindRev = typeof event.rev === 'number' ? Math.max(state.behindRev, event.rev) : state.behindRev;
+      if (state.streams[streamId]?.actionType === ATTACH_ACTION) {
+        // An attach ran nothing of its own: the last turn's spend and saving stay as they were (its `done` carries none),
+        // so "Free, done by the editor" from a reply beside it still shows. One that stopped on its backstop while work
+        // still runs (`live`) reads the comic once idle, quietly, and that read attaches again.
+        const more = !!event.live && (event.live.turn || event.live.jobs > 0);
+        return withPresence(
+          { ...state, behindRev, ...(more ? { syncDue: true, quietSync: quietSyncOf(state) } : {}) },
+          presenceWithoutStream(state.presence, streamId)
+        );
+      }
       return withPresence(
         {
           ...state,
-          behindRev: typeof event.rev === 'number' ? Math.max(state.behindRev, event.rev) : state.behindRev,
+          behindRev,
           lastSpentUsd: typeof event.spentUsd === 'number' && Number.isFinite(event.spentUsd) ? event.spentUsd : state.lastSpentUsd,
           lastSavedUsd: typeof event.savedUsd === 'number' && Number.isFinite(event.savedUsd) && event.savedUsd > 0 ? event.savedUsd : null
         },
         presenceWithoutStream(state.presence, streamId)
       );
+    }
     default:
       return state;
   }
@@ -775,6 +798,7 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
   let errorCode = state.errorCode;
   let pendingMessage = state.pendingMessage;
   const failure = action.aborted ? undefined : action.error || stream.errored;
+  const broke = (!!action.error || !!action.lost) && !action.aborted;
 
   let queue = state.queue;
   // A message turn that ended before the server recorded the user's message: keep the
@@ -840,8 +864,10 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
     drafts,
     activity,
     draftFeeds,
-    // A stream that broke (not cancelled by us) may have missed ops: resync once idle. An attach breaks with `lost` only.
-    syncDue: state.syncDue || ((!!action.error || !!action.lost) && !action.aborted),
+    // A stream that broke (not cancelled by us) may have missed ops: resync once idle. An attach breaks with `lost` only,
+    // and its resync is quiet (the person did nothing: a failed read shows no error line).
+    syncDue: state.syncDue || broke,
+    ...(broke ? { quietSync: !action.error && quietSyncOf(state) } : {}),
     cancelling: anyLeft ? state.cancelling : false
   };
 };
@@ -931,7 +957,8 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         urls: mergeUrls(state.urls, action.urls, action.now),
         behindRev: action.doc.rev,
         hardRefresh: false,
-        syncDue: false
+        syncDue: false,
+        ...(state.quietSync ? { quietSync: undefined } : {})
       });
     case 'load_error':
       return { ...state, loading: false, loadError: action.message || 'This comic could not be opened.' };
@@ -954,7 +981,8 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         // chasing a revision it can't serve (that would loop refetches).
         behindRev: base.rev,
         hardRefresh: false,
-        syncDue: false
+        syncDue: false,
+        ...(state.quietSync ? { quietSync: undefined } : {})
       });
     }
     case 'refresh_error':
@@ -962,7 +990,11 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         ...state,
         refreshing: false,
         syncDue: false,
+        ...(state.quietSync ? { quietSync: undefined } : {}),
         hardRefresh: false,
+        // A failed read stops the chase, as a successful one does: a revision gap no longer asks again by itself (that
+        // looped against a server that was down). The next stream event that shows a gap, or the person's return, does.
+        ...(state.base && state.behindRev > state.base.rev ? { behindRev: state.base.rev } : {}),
         // Retrying a failed first load keeps the fatal screen, with the newest reason.
         ...(action.message ? (state.base ? { error: action.message, errorCode: 'SYNC_READ' } : { loadError: action.message }) : {})
       };

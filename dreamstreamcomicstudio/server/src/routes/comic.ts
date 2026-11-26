@@ -1544,6 +1544,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // The closing allowance notice says when this request started (Msg.runAt): it lands after the reply and never moves
     // the chat past a question that reply asked.
     const requestAt = confirmedAt ?? Date.now();
+    // Until this request's last commit (the closing notice below): an attach that watches it ends only after that.
+    const tail = session.retain('request');
     try {
       if (refusal || !ctx) {
         logRefusal(req, 'stream', { code: refusal?.code || 'INTERNAL', ...shape });
@@ -1617,7 +1619,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
                 ...(confirmedAt !== undefined ? { runAt: confirmedAt } : {})
               });
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
-            else await run();
+            // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
+            else await turnCtx.track(run());
           }
         }
       } catch (err) {
@@ -1638,6 +1641,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         if (text) session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text, at: Date.now(), runAt: requestAt } }]);
       }
     } finally {
+      tail();
       sessionSignal.removeEventListener('abort', onSessionAbort);
       stops.close();
       await session.flush();

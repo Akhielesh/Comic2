@@ -5,9 +5,10 @@
  * The backend container sleeps 15 minutes after the last request and bills only while awake. One open tab that calls
  * /api on a timer keeps it awake all day: the studio's revision poll (every 45-60 s) and the private art renewal (every
  * ~4.5 min) did exactly that. This fails on a TIMER CHAIN under components/ or services/ whose callback reaches an /api
- * call (tests/config/sleepability.ts says precisely what counts): a setInterval, or a setTimeout that re-arms itself,
- * that reaches apiClient, `fetch('/api…')` / buildApiUrl, or a function a scanned module exports that does, or a
- * hook's timer that calls a parameter some caller feeds with such a function.
+ * call (tests/config/sleepability.ts says precisely what counts): a setInterval, or a setTimeout that re-arms itself
+ * (directly, or as a React effect whose dependencies the timer's own answer changes), that reaches apiClient,
+ * `fetch('/api…')` / buildApiUrl, or a function a scanned module exports that does, or a hook's timer that calls a
+ * parameter some caller feeds with such a function.
  *
  * A one-shot debounce, a stream's idle watchdog, an event listener and a read on focus or visibility are not chains.
  *
@@ -38,6 +39,19 @@ export const ALLOWLIST: Record<string, { count: number; reason: string }> = {
   },
   'components/chat/DashboardsView.tsx': { count: 1, reason: 'Chat dashboards: refresh every tile every 5 min while a dashboard is open and the tab is visible.' },
   'components/chat/ToolsDashboard.tsx': { count: 1, reason: 'Admin tools dashboard: provider usage every 30 s while it is open (admin only).' },
+  'components/comicstudio/useStudio.ts': {
+    count: 1,
+    reason:
+      'The resync after a revision gap or a broken stream: one read once the streams settle; its answer (or a failed read, which stops the chase) clears what made it due, so it runs again only on a new gap.'
+  },
+  'components/connectors/ConnectorsPage.tsx': {
+    count: 1,
+    reason: 'A 700 ms grace after the person comes back from the OAuth popup; its answer clears `connecting`, which ends the watcher (it never re-arms).'
+  },
+  'components/modals/ProjectInfoModal.tsx': {
+    count: 1,
+    reason: 'One automatic size refresh per project snapshot (autoRefreshedFor), 1.2 s after the sizes go stale; the effect it re-runs returns at once.'
+  },
   'components/comicstudio/reliability/useModelStatus.ts': {
     count: 1,
     reason: 'Model status during an outage only: every 60 s while the tab is visible, and it stops 30 minutes after the trouble began.'
@@ -113,6 +127,41 @@ import { signUrls } from './studioApi';
 export const Viewer = ({ urls }: { urls: Record<string, number> }) => { useRenewal(urls, (due) => void signUrls('p', due)); return null; };`
       })
     ).toEqual(['components/x/useRenewal.ts:setTimeout:renew ← components/x/Viewer.tsx:3 (signUrls)']);
+  });
+
+  it('the usual React poll: a one-shot setTimeout in an effect that its own answer runs again (useState or useReducer)', () => {
+    expect(
+      hitsIn({
+        'components/x/Poll.tsx': `import { useCallback, useEffect, useReducer, useState } from 'react';
+import { loadRevision } from './studioApi';
+export const Poll = () => {
+  const [data, setData] = useState<unknown>(null);
+  const load = useCallback(async () => setData(await loadRevision('p')), []);
+  useEffect(() => { const t = setTimeout(() => void load(), 30_000); return () => clearTimeout(t); }, [data, load]);
+  return null;
+};
+export const Watch = () => {
+  const [state, dispatch] = useReducer((s: { n: number }, n: number) => ({ n }), { n: 0 });
+  useEffect(() => { const t = setTimeout(async () => dispatch(Number(await loadRevision('p'))), 8_000); return () => clearTimeout(t); }, [state.n]);
+  return null;
+};`
+      })
+    ).toEqual(['components/x/Poll.tsx:setTimeout:loadRevision', 'components/x/Poll.tsx:setTimeout:loadRevision']);
+  });
+
+  it('not the React poll: a debounce in an effect re-armed by what the person types, and a timer whose answer the effect does not depend on', () => {
+    expect(
+      hitsIn({
+        'components/x/Search.tsx': `import { useEffect, useState } from 'react';
+import { loadRevision } from './studioApi';
+export const Search = ({ query }: { query: string }) => {
+  const [results, setResults] = useState<unknown>(null);
+  const [draft, setDraft] = useState('');
+  useEffect(() => { const t = setTimeout(async () => setResults(await loadRevision(query + draft)), 300); return () => clearTimeout(t); }, [query, draft]);
+  return results ? null : <input value={draft} onChange={(e) => setDraft(e.target.value)} />;
+};`
+      })
+    ).toEqual([]);
   });
 
   it('a setInterval that fetches /api, a namespace import, and a dynamic import are chains', () => {
