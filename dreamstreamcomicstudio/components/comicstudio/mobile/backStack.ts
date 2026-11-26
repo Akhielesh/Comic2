@@ -314,6 +314,65 @@ export const leaveLayer = (id: string, action: () => void, settleMs = LEAVE_SETT
   }
 };
 
+/** The order a layer opened in this page load (its id's `.n`); 0 for an id from another load. */
+const seqOf = (id: string): number => {
+  if (!id.includes(`#${LOAD_TOKEN}.`)) return 0;
+  const n = Number(id.slice(id.lastIndexOf('.') + 1));
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** How many layers this page load has opened so far: layers opened later have a higher mark (layerRunAbove). */
+export const layerMark = (): number => seq;
+
+/**
+ * The host is about to write its own history entry (App changing view: entering, switching or leaving Comic Studio,
+ * My comics, the Library…). The run of entries on top of the current one it may pop in its ONE traversal before it
+ * writes: layers that have closed (a drawer closed by the same tap that leaves, every sheet of a studio that is
+ * unmounting), that nothing of this page load owns (left by a reload), and — with `before` (a layerMark taken as the
+ * view changed) — layers opened before that mark, which belong to the view being left even while it is still on
+ * screen (a lazy view's chunk is loading). A layer opened since ends the run. Nothing changes here: releaseLayerRun
+ * hands the run over once the host has decided to pop it. null while a traversal of the back stack's own is still
+ * landing (a close, a leave or an adoption): the host waits for it and asks again, with `force` once it has waited
+ * the settle time (a traversal that never reported back is not waited for twice).
+ */
+export const layerRunAbove = ({ before = 0, force = false }: { before?: number; force?: boolean } = {}): number | null => {
+  if (!canUseHistory()) return 0;
+  if (!force && (leaving || adopting || popping.size)) return null;
+  const layers = historyLayers();
+  let from = layers.length;
+  while (from > 0) {
+    const id = layers[from - 1];
+    const open = stack.some((l) => l.id === id);
+    const releasable = closing.has(id) || !owned(id) || (open && before > 0 && seqOf(id) > 0 && seqOf(id) <= before);
+    if (!releasable) break;
+    from -= 1;
+  }
+  return layers.length - from;
+};
+
+/**
+ * Hand the top `n` layer entries (layerRunAbove) to the host, which pops them in its own traversal now: their pending
+ * pops are cancelled and open layers leave the stack without their close (their host is going away), so the back
+ * stack never pops them a second time and Back never closes them again.
+ */
+export const releaseLayerRun = (n: number): void => {
+  if (!canUseHistory() || n <= 0) return;
+  popping.clear();
+  const layers = historyLayers();
+  for (const id of layers.slice(Math.max(0, layers.length - n))) {
+    const pending = closing.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      closing.delete(id);
+    }
+    const at = stack.findIndex((l) => l.id === id);
+    if (at >= 0) stack.splice(at, 1);
+    // Owned until the host's traversal lands (onPopState clears it), so nothing adopts its entry meanwhile.
+    popping.add(id);
+  }
+  startListening();
+};
+
 /** Undo a pending close (StrictMode re-run). True when the layer was revived. */
 const revive = (id: string, close: () => void): boolean => {
   const pending = closing.get(id);
