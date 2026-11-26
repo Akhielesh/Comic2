@@ -21,7 +21,7 @@ agent** can get oriented quickly and avoid re-deriving context.
 | `chat/` | Chat agent-tool integrations kept from Code Studio: Nango connectors, HTML→MP4 video, Open Design credits (Apache-2.0 attribution). | When those tools or their sidecars change. |
 | `email/` | Transactional + newsletter email (Cloudflare Email Sending): cost/limits, setup, security, design previews. | When email templates, routes, or the worker change. |
 | `platform/` | **The shared docs/design/agent platform** (`packages/platform-core`, `packages/platform-render`): what it is and what wave 1 ships, the flags, the [wire contract](platform/contract.md), [onboarding](platform/onboarding.md) and the [security model](platform/security.md). Decisions in ADR 0008. | When the platform contract, its flags, its release or its security controls change. |
-| `production/` | Runbooks, go-live checklist, alerting, scaling (pre-existing). | Ops changes. |
+| `production/` | Runbooks, go-live checklist, alerting, scaling (pre-existing); `production/originals-artwork-check.md`, a read-only check that every Studio Original's public artwork is in place. | Ops changes. |
 | `OVERHAUL_PLAN.md` | The original product/tech overhaul strategy (historical context). | Read-only history. |
 | `ai_flow_documentation.md` | Deep dive on the AI generation pipeline. | When the pipeline changes. |
 | `RAILWAY_DEPLOY.md` / `OPENROUTER_TESTING.md` | Backend deploy + OpenRouter testing guides. | When deploy/testing steps change. |
@@ -30,7 +30,7 @@ agent** can get oriented quickly and avoid re-deriving context.
 
 | Doc | What it covers |
 |-----|----------------|
-| `features/public-library.md` | What the public Library and public profiles list: current Comic Studio publications only (the rule, where it runs, older comics hidden, the small-Library layout, signed-out reading). |
+| `features/public-library.md` | What the public Library and public profiles list: current Comic Studio publications only (the rule, where it runs, older comics hidden, the small-Library layout, signed-out reading); a classic comic is never made public (Project info, saves, shares, the database gate) and what a public row carries. |
 | `features/component-library.md` | The chat widget system end to end: artifact pipeline, calm-studio design language, Primitive Kit API, dual density, resize, theming, full artifact-type table, add-a-widget checklist. |
 | `features/live-widgets.md` | Live data in widgets: origin stamping, `REFRESHABLE_TOOLS`, the `/api/chat/tool-refresh` contract, `useLiveData()`, and the NewsDigest topic-chip refresh pattern. |
 | `features/voice-dictation.md` | On-device voice dictation: recorder → 16 kHz PCM → transformers.js Whisper (WebGPU/WASM), engines + fallback, 4 s live partials, model self-hosting, UI states, failure modes. |
