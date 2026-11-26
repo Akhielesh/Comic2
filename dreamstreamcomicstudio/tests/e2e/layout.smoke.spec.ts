@@ -34,7 +34,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type QaHarness, type QaQuery } from './helpers/harness';
-import type { ComicDevice } from './devices';
+import { deviceByName, type ComicDevice } from './devices';
+import { setSafeAreas } from './helpers/safeArea';
 import type { CheckId } from './helpers/allowlist';
 import { markConversationScroller, openComposerOptions, openMoreMenu, openQuality, openSettings, openSpend, closeTopLayer, scrollEditorTools } from './helpers/scenes';
 
@@ -248,6 +249,75 @@ test.describe('app scenes @smoke @app', () => {
       }
     });
   }
+});
+
+// ── Landscape side safe areas (ux-app-safe-area-landscape) ─────────────────────
+//
+// index.html sets viewport-fit=cover, so a phone in landscape draws under the notch and the rounded corners. At
+// 852×393 with an iPhone's landscape insets (0 / 59 / 21 / 59, devices.ts iphone-15-landscape), the public pages'
+// words and controls stay out of the 59 px side bands: the comics landing (its header, hero, sections and footer all
+// sit in .comics-shell-width) and the share link's page (SHARED_PAGE_GUTTERS). Only text and controls are measured
+// (a picture or a full-bleed background may run under the notch), and content in a sideways scroller is skipped (the
+// person scrolls it out, as the touch safe-area check allows).
+
+/** Every visible run of text and every control inside the side bands, as "what x=a..b". */
+const inSideBands = (page: QaHarness['page'], scene: string, insets: { left: number; right: number }) =>
+  page.evaluate(
+    ({ scene, left, right }) => {
+      const root = document.querySelector(`[data-qa-app-scene="${scene}"]`) ?? document.body;
+      const vw = document.documentElement.clientWidth;
+      const scrollsSideways = (el: Element | null): boolean => {
+        for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+          const s = getComputedStyle(a);
+          if (/(auto|scroll)/.test(s.overflowX) && a.scrollWidth > a.clientWidth + 1) return true;
+        }
+        return false;
+      };
+      const shown = (el: Element) =>
+        typeof (el as HTMLElement).checkVisibility === 'function'
+          ? (el as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+          : getComputedStyle(el).visibility !== 'hidden';
+      const hit = (r: DOMRect) =>
+        r.width > 1 && r.height > 1 && ((left > 0 && r.left < left - 1 && r.right > 0) || (right > 0 && r.right > vw - right + 1 && r.left < vw));
+      const out: string[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const text = (n.textContent || '').replace(/\s+/g, ' ').trim();
+        const el = n.parentElement;
+        if (!text || !el || !shown(el) || scrollsSideways(el)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const r = [...range.getClientRects()].find(hit);
+        if (r) out.push(`"${text.slice(0, 40)}" x=${Math.round(r.left)}..${Math.round(r.right)}`);
+      }
+      for (const el of root.querySelectorAll('a[href], button, input, select, textarea, [role="button"], [role="radio"], [role="tab"]')) {
+        if (!shown(el) || scrollsSideways(el.parentElement)) continue;
+        const r = el.getBoundingClientRect();
+        if (hit(r)) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)}" x=${Math.round(r.left)}..${Math.round(r.right)}`);
+      }
+      return out;
+    },
+    { scene, left: insets.left, right: insets.right }
+  );
+
+test.describe('landscape side safe areas @app', () => {
+  test('the landing and the share page keep their words and controls out of the notch bands', async ({ qa, device, page }) => {
+    test.skip(device.name !== 'smoke-852x393', 'a phone in landscape at its full screen, 852×393');
+    const insets = deviceByName('iphone-15-landscape')!.safeArea;
+    expect(insets.left, 'the landscape iPhone insets').toBeGreaterThan(40);
+    for (const scene of ['landing', 'shared']) {
+      await test.step(scene, async () => {
+        await qa.open({ surface: 'app', scene }, { safeArea: false });
+        await setSafeAreas(page, insets);
+        await qa.settle(300);
+        const width = await page.evaluate(() => document.documentElement.clientWidth);
+        expect(width, 'the 852 px viewport').toBe(852);
+        expect.soft(await inSideBands(page, scene, insets), `${scene}: nothing readable or tappable in the ${insets.left} px side bands`).toEqual([]);
+        // And nothing spills sideways because of the wider gutters.
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${scene}: no sideways page scroll`).toBeLessThanOrEqual(width);
+      });
+    }
+  });
 });
 
 // ── Pro Edit scenes (PE-SHELL (c)) ─────────────────────────────────────────────
