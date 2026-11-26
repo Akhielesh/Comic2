@@ -83,13 +83,18 @@ export interface ChatTurnVariant {
 }
 
 /**
- * A calm notice standing in for an answer that was not sent (components/chat/connectorPrivacy.ts):
+ * A calm notice standing in for an answer (never sent back as history, never an error):
  * 'standard-model' — the chat carries connected-account content and the turn would have run on a
- * free model; 'budget' — the usage is used up and the free fallback is off for this chat. The turn's
- * content is the server's own copy. A notice is not an error and is never sent back as history.
+ * free model; 'budget' — the usage is used up and the free fallback is off for this chat (both
+ * components/chat/connectorPrivacy.ts; the turn's content is the server's own copy).
+ * 'connection-lost' — the connection dropped after the server took the turn; 'no-answer' — the model
+ * finished without writing an answer (both services/chatErrors.ts ChatInterruptedError: never re-run
+ * automatically, the card offers Retry).
  */
 export interface ChatTurnNotice {
-  kind: 'standard-model' | 'budget';
+  kind: 'standard-model' | 'budget' | 'connection-lost' | 'no-answer';
+  /** 'no-answer' on a medium/high-thinking turn: Retry runs once with light thinking. */
+  lightRetry?: boolean;
 }
 
 /**

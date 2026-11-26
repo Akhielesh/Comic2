@@ -67,3 +67,43 @@ export const friendlyChatError = (err: unknown): string => {
   }
   return msg;
 };
+
+// ── A reply that ended without an answer after the server took the turn ──────────────────────
+// Once the stream's `meta` event arrived, the server has reserved the turn and is running it.
+// Sending the request again would buy a second turn while the first may still be running, so the
+// client never re-runs it on its own (code-chat-silent-rerun): the turn ends with a calm notice and
+// an explicit Retry (components/chat/ChatMessageView.tsx InterruptedNoticeCard).
+
+/** Why the reply ended: the connection dropped, or the model finished without writing anything. */
+export type ChatInterruption = 'connection-lost' | 'no-answer';
+
+/** The notice's own copy (the card adds the title and the Retry button). */
+export const INTERRUPTED_COPY: Record<ChatInterruption, string> = {
+  'connection-lost': 'The connection dropped before the answer arrived, so this reply stopped.',
+  'no-answer': 'The model finished without writing an answer.'
+};
+
+export class ChatInterruptedError extends Error {
+  readonly code = 'CHAT_INTERRUPTED';
+  readonly kind: ChatInterruption;
+  /** Retry once with light thinking: a medium/high-thinking turn spent its budget thinking. */
+  readonly lightRetry: boolean;
+  constructor(kind: ChatInterruption, opts: { lightRetry?: boolean } = {}) {
+    super(INTERRUPTED_COPY[kind]);
+    this.name = 'ChatInterruptedError';
+    this.kind = kind;
+    this.lightRetry = opts.lightRetry === true;
+  }
+}
+
+/** The notice a ChatInterruptedError leaves on its turn, or null for any other failure. */
+export const interruptedNoticeOf = (
+  err: unknown
+): { kind: ChatInterruption; message: string; lightRetry?: true } | null => {
+  if (!err || typeof err !== 'object') return null;
+  const e = err as { code?: unknown; kind?: unknown; lightRetry?: unknown };
+  if (e.code !== 'CHAT_INTERRUPTED') return null;
+  const kind = e.kind === 'no-answer' ? 'no-answer' : e.kind === 'connection-lost' ? 'connection-lost' : null;
+  if (!kind) return null;
+  return { kind, message: INTERRUPTED_COPY[kind], ...(e.lightRetry === true ? { lightRetry: true as const } : {}) };
+};

@@ -1,4 +1,5 @@
 import { get, post, postStream, ApiError } from './apiClient';
+import { ChatInterruptedError } from './chatErrors';
 import type { AgentActivityEvent, ChatArtifact, ChatMemoryResponse, ChatRequest, ChatResponse, SwarmTraceArtifact, SystemDashboard } from '../apiTypes';
 
 /**
@@ -10,7 +11,7 @@ import type { AgentActivityEvent, ChatArtifact, ChatMemoryResponse, ChatRequest,
  * status 0. In those cases the buffered (non-streaming) endpoint usually still
  * works, so callers can safely retry there.
  */
-const isTransportError = (err: unknown): boolean => {
+export const isTransportError = (err: unknown): boolean => {
   if (err instanceof ApiError) return err.status === 0;
   const msg = String((err as Error)?.message || '').toLowerCase();
   return (
@@ -24,7 +25,7 @@ const isTransportError = (err: unknown): boolean => {
 };
 
 // Re-exported from the dependency-free module so existing importers keep working.
-export { friendlyChatError } from './chatErrors';
+export { friendlyChatError, ChatInterruptedError, interruptedNoticeOf } from './chatErrors';
 
 /** Admin-only: live system dashboard (capabilities, tool health, limits, gaps). */
 export const getSystemDashboard = (): Promise<SystemDashboard> => get<SystemDashboard>('/api/system/dashboard');
@@ -253,6 +254,19 @@ export interface ChatStreamHandlers {
 // bytes well within this window — only a genuinely stalled/buffered/dead connection trips it.
 const STREAM_IDLE_TIMEOUT_MS = 45_000;
 
+/**
+ * The idle watchdog fired. Its own type (and words that are NOT a transport error's): whether it may
+ * be retried is decided by whether the server took the turn, never by its message text.
+ */
+export class StreamIdleError extends Error {
+  readonly code = 'STREAM_IDLE';
+  constructor() {
+    super(`The reply stopped arriving: nothing came through for ${STREAM_IDLE_TIMEOUT_MS / 1000} seconds.`);
+    this.name = 'StreamIdleError';
+  }
+}
+const isStreamIdle = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'STREAM_IDLE';
+
 /** Consume an SSE stream, dispatching each parsed record to `onRecord`. Aborts on a silent stall. */
 const consumeEventStream = async (
   res: Response,
@@ -283,10 +297,7 @@ const consumeEventStream = async (
   while (true) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const idle = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('The connection went silent — the network connection was lost. Please try again.')),
-        STREAM_IDLE_TIMEOUT_MS
-      );
+      timer = setTimeout(() => reject(new StreamIdleError()), STREAM_IDLE_TIMEOUT_MS);
     });
     let result: ReadableStreamReadResult<Uint8Array>;
     try {
@@ -329,49 +340,91 @@ const withTimeoutSignal = (parent: AbortSignal | undefined, ms: number): { signa
 };
 
 /**
+ * The buffered (non-streaming) re-run, for a turn the server NEVER took (no `meta` event arrived:
+ * the stream failed to open, a proxy withheld it, or it ended empty before the server spoke). SSE is
+ * brittle on mobile networks and proxies; the buffered endpoint is far more proxy-friendly. Retried a
+ * couple of times with backoff so one transient drop or a cold start doesn't sink the turn, and a
+ * medium/high-thinking turn retries LIGHT: empty and slow turns are both caused by the reasoning
+ * budget. The answer is pushed through onDelta so the UI renders it like a streamed one.
+ */
+const bufferedRecovery = async (req: ChatRequest, handlers: ChatStreamHandlers, cause: unknown): Promise<ChatResponse> => {
+  const highReasoning = req.reasoningLevel === 'high' || req.reasoningLevel === 'medium';
+  const retryReq: ChatRequest = highReasoning ? { ...req, reasoningLevel: 'none' } : req;
+  let lastErr: unknown = cause;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (handlers.signal?.aborted) break;
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
+    // Bound each buffered attempt so a dead/slow server can't hang the UI forever.
+    const guard = withTimeoutSignal(handlers.signal, 120_000);
+    try {
+      const final = await sendChatMessage(retryReq, { signal: guard.signal });
+      if (final.text && final.text.trim()) {
+        handlers.onDelta?.(final.text);
+        return final;
+      }
+      // Buffered also returned empty — keep trying (with the downgrade applied).
+      lastErr = new Error('The model returned no response.');
+    } catch (retryErr) {
+      lastErr = retryErr;
+      // A real server response (rate limit, missing key, …) is not worth retrying —
+      // surface it immediately so the user sees the actionable message.
+      if (!isTransportError(retryErr)) throw retryErr;
+    } finally {
+      guard.done();
+    }
+  }
+  throw lastErr;
+};
+
+/**
  * Stream a chat completion via SSE. Calls handlers as deltas arrive and resolves
  * with the final ChatResponse (full text, citations, artifacts, usage, billing).
+ *
+ * Recovery (code-chat-silent-rerun). The `meta` event is the server saying it took the turn: from
+ * then on it has reserved it and is running it (and, since it stops when this connection closes,
+ * bills only what it used). So:
+ *  - no `meta` (the server never took the turn): a transport drop, a silent stall, a timeout or an
+ *    empty stream re-runs on the buffered endpoint (bufferedRecovery);
+ *  - after `meta`, NOTHING is re-run automatically — not after tool activity, not after an empty
+ *    answer. A dropped or stalled connection ends with ChatInterruptedError('connection-lost'); an
+ *    answer that came back empty with ChatInterruptedError('no-answer'). The turn shows a calm
+ *    notice with an explicit Retry (a partial answer stays, with its own Retry);
+ *  - a server `error` event is a deliberate answer and is shown as it is (Try again).
  */
 export const sendChatMessageStream = async (
   req: ChatRequest,
   handlers: ChatStreamHandlers = {}
 ): Promise<ChatResponse> => {
-  // Track whether ANY event arrived, and—separately—whether actual ANSWER CONTENT
-  // arrived. Reasoning ("thinking") tokens count as `receivedAny` but NOT as content:
-  // a high-reasoning turn can stream a long thought trace and then end with no answer
-  // (empty content, no `final`). We must still recover from that, so the recovery path
-  // keys off `receivedContent`, not `receivedAny`.
-  let receivedAny = false;
-  let receivedContent = false;
+  // Whether actual ANSWER CONTENT reached the user. Reasoning ("thinking") tokens and tool steps do
+  // not count: a high-reasoning turn can stream a long thought trace and end with no answer.
+  // (Set inside the event callback: `as` keeps TypeScript from narrowing them to their initial value.)
+  let receivedContent = false as boolean;
+  // The server took the turn (`meta`): never re-run it behind the person's back.
+  let accepted = false as boolean;
+  let final = null as ChatResponse | null;
+  let streamError = null as string | null;
   try {
     const res = await postStream('/api/chat/stream', req, { signal: handlers.signal });
-    let final: ChatResponse | null = null;
-    let streamError: string | null = null;
     await consumeEventStream(res, (event, parsed) => {
       if (event === 'meta') {
+        accepted = true;
         handlers.onMeta?.(parsed as ChatStreamMeta);
       } else if (event === 'delta' && typeof parsed.content === 'string') {
-        receivedAny = true;
         receivedContent = true;
         handlers.onDelta?.(parsed.content);
       } else if (event === 'reasoning' && typeof parsed.reasoning === 'string') {
-        receivedAny = true;
         handlers.onReasoning?.(parsed.reasoning);
       } else if (event === 'agent_step') {
-        // Live tool-loop step. Counts as activity (a tool-grounded turn is alive) but
-        // NOT as answer content, so the empty-answer recovery path still keys off
-        // `receivedContent` and fires correctly when only steps — no text — arrived.
-        receivedAny = true;
+        // Live tool-loop step: the turn is alive and its tools are running (and spending). Not
+        // answer content.
         handlers.onAgentStep?.(parsed as unknown as AgentActivityEvent);
       } else if (event === 'reset') {
         // A reset wipes the content streamed so far from the screen (pre-tool narration
         // dropped before the real answer). So any content counted before this point did
-        // NOT reach the user — clear the flag so a turn that resets and then produces an
-        // empty answer still falls into the recovery path below instead of returning blank.
+        // NOT reach the user.
         receivedContent = false;
         handlers.onReset?.();
       } else if (event === 'final') {
-        receivedAny = true;
         if (typeof (parsed as ChatResponse).text === 'string' && (parsed as ChatResponse).text.trim()) {
           receivedContent = true;
         }
@@ -380,64 +433,28 @@ export const sendChatMessageStream = async (
         streamError = String(parsed.message || 'The request failed.');
       }
     });
-    if (streamError) throw new Error(streamError);
-    // No `final`, OR a `final` with empty text (e.g. reasoning consumed the whole budget):
-    // treat as "no usable answer" so the recovery path below can re-run and actually answer.
-    if (!final || !receivedContent) throw new Error('The model returned no response.');
-    return final;
   } catch (err) {
-    // SSE is brittle on mobile networks/proxies that don't pass long-lived streams —
-    // the connection opens, then the body read rejects with a bare "network error".
-    // When nothing was streamed and the user didn't cancel, fall back to the buffered
-    // (non-streaming) endpoint, which is far more proxy-friendly. Retry it a couple of
-    // times with backoff so a single transient drop / cold start doesn't sink the turn.
-    // Push the full answer through onDelta so the UI renders it just like a streamed one.
-    // Recover whenever NO answer content reached the user (reasoning-only / empty
-    // counts as "no content"). Two cases land here:
-    //  (a) a transport drop before any content (SSE is brittle on mobile/proxies), and
-    //  (b) the stream ended with only reasoning / empty content — the high-reasoning
-    //      "thinks but never answers" failure we see in production.
-    // For (b) we re-run with reasoning DOWNGRADED so the model spends its budget
-    // answering instead of thinking, which is what actually fixes the empty turn.
-    //  (c) the turn TIMED OUT (took too long) — production telemetry shows reasoning:high
-    //      on the auto model regularly exceeding 90s. We recover those too, and since the
-    //      reasoning budget is the cause, the recovery ALWAYS drops heavy reasoning so the
-    //      retry answers fast instead of timing out again.
-    const msg = err instanceof Error ? err.message : '';
-    const emptyStream = /returned no response/i.test(msg);
-    const tookTooLong = /timed out|too long|timeout/i.test(msg);
-    if (!receivedContent && !handlers.signal?.aborted && (isTransportError(err) || emptyStream || tookTooLong)) {
-      const highReasoning = req.reasoningLevel === 'high' || req.reasoningLevel === 'medium';
-      // Any recovery on a heavy-reasoning turn retries LIGHT — empty AND slow turns are
-      // both caused by the reasoning budget, so this is what actually gets an answer.
-      const retryReq: ChatRequest = highReasoning ? { ...req, reasoningLevel: 'none' } : req;
-      let lastErr: unknown = err;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (handlers.signal?.aborted) break;
-        if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
-        // Bound each buffered attempt so a dead/slow server can't hang the UI forever.
-        const guard = withTimeoutSignal(handlers.signal, 120_000);
-        try {
-          const final = await sendChatMessage(retryReq, { signal: guard.signal });
-          if (final.text && final.text.trim()) {
-            handlers.onDelta?.(final.text);
-            return final;
-          }
-          // Buffered also returned empty — keep trying (with the downgrade applied).
-          lastErr = new Error('The model returned no response.');
-        } catch (retryErr) {
-          lastErr = retryErr;
-          // A real server response (rate limit, missing key, …) is not worth retrying —
-          // surface it immediately so the user sees the actionable message.
-          if (!isTransportError(retryErr)) throw retryErr;
-        } finally {
-          guard.done();
-        }
-      }
-      throw lastErr;
+    if (handlers.signal?.aborted) throw err; // the person stopped: the partial turn stays
+    if (!accepted) {
+      const msg = err instanceof Error ? err.message : '';
+      const tookTooLong = /timed out|too long|timeout/i.test(msg);
+      if (isTransportError(err) || isStreamIdle(err) || tookTooLong) return bufferedRecovery(req, handlers, err);
+      throw err;
     }
-    throw err;
+    // The server took the turn and the connection dropped (or went silent).
+    throw new ChatInterruptedError('connection-lost');
   }
+  if (streamError) throw new Error(streamError);
+  if (final && receivedContent) return final;
+  if (!accepted) {
+    // The stream ended empty before the server ever spoke: it never took the turn.
+    return bufferedRecovery(req, handlers, new Error('The model returned no response.'));
+  }
+  // No `final` after `meta`: the connection ended before the answer did. An empty `final` (the
+  // model finished, and was billed, without writing anything): say so; Retry runs light on a
+  // medium/high-thinking turn.
+  if (!final) throw new ChatInterruptedError('connection-lost');
+  throw new ChatInterruptedError('no-answer', { lightRetry: req.reasoningLevel === 'high' || req.reasoningLevel === 'medium' });
 };
 
 export interface SwarmStreamHandlers extends ChatStreamHandlers {
@@ -454,26 +471,37 @@ export const runSwarmStream = async (
   req: ChatRequest,
   handlers: SwarmStreamHandlers = {}
 ): Promise<ChatResponse> => {
-  const res = await postStream('/api/chat/swarm', { ...req, swarm: true }, { signal: handlers.signal });
-  let final: ChatResponse | null = null;
-  let streamError: string | null = null;
-  await consumeEventStream(res, (event, parsed) => {
-    if (event === 'meta') handlers.onMeta?.(parsed as ChatStreamMeta);
-    else if (event === 'delta' && typeof parsed.content === 'string') handlers.onDelta?.(parsed.content);
-    else if (event === 'reasoning' && typeof parsed.reasoning === 'string') handlers.onReasoning?.(parsed.reasoning);
-    else if (event === 'trace') handlers.onTrace?.(parsed as SwarmTraceArtifact);
-    else if (event === 'final') final = parsed as ChatResponse;
-    else if (event === 'error') streamError = String(parsed.message || 'The swarm failed.');
-  });
+  // The server took the turn (`meta`): its planner, agents and synthesis are running and billed.
+  let accepted = false as boolean;
+  let final = null as ChatResponse | null;
+  let streamError = null as string | null;
+  try {
+    const res = await postStream('/api/chat/swarm', { ...req, swarm: true }, { signal: handlers.signal });
+    await consumeEventStream(res, (event, parsed) => {
+      if (event === 'meta') {
+        accepted = true;
+        handlers.onMeta?.(parsed as ChatStreamMeta);
+      } else if (event === 'delta' && typeof parsed.content === 'string') handlers.onDelta?.(parsed.content);
+      else if (event === 'reasoning' && typeof parsed.reasoning === 'string') handlers.onReasoning?.(parsed.reasoning);
+      else if (event === 'trace') handlers.onTrace?.(parsed as SwarmTraceArtifact);
+      else if (event === 'final') final = parsed as ChatResponse;
+      else if (event === 'error') streamError = String(parsed.message || 'The swarm failed.');
+    });
+  } catch (err) {
+    if (handlers.signal?.aborted || !accepted) throw err;
+    throw new ChatInterruptedError('connection-lost');
+  }
   if (streamError) throw new Error(streamError);
   // A `final` whose text is empty/whitespace is NOT a usable answer (reasoning consumed
-  // the budget, or agents produced nothing) — treat it exactly like a missing final so
-  // the recovery below actually re-answers instead of returning a blank turn.
-  const finalText = (final as ChatResponse | null)?.text;
+  // the budget, or agents produced nothing).
+  const finalText = final?.text;
   if (!final || !(typeof finalText === 'string' && finalText.trim())) {
-    // The swarm synthesized no answer (e.g. reasoning-only / agents produced nothing).
-    // There's no buffered-swarm endpoint, so recover with a regular completion (reasoning
-    // downgraded if it was heavy) rather than failing the turn outright.
+    // The swarm ran (and settled) its planner, agents and synthesis: a second, buffered turn would
+    // be bought behind the person's back. The turn says what happened and offers Retry instead.
+    if (accepted) throw new ChatInterruptedError(final ? 'no-answer' : 'connection-lost');
+    // The server never took the turn (no `meta`, nothing at all came back). There's no
+    // buffered-swarm endpoint, so recover with a regular completion (reasoning downgraded if it
+    // was heavy) rather than failing the turn outright.
     if (!handlers.signal?.aborted) {
       const highReasoning = req.reasoningLevel === 'high' || req.reasoningLevel === 'medium';
       const fallbackReq: ChatRequest = highReasoning ? { ...req, reasoningLevel: 'none' } : req;

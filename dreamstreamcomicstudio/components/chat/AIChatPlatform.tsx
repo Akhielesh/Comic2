@@ -135,6 +135,7 @@ import { setActiveModelInfo } from '../../services/activeModelBeacon';
 import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart, UniversalAssistantContext } from '../../apiTypes';
 import type { Project } from '../../types';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError } from '../../services/chatApi';
+import { interruptedNoticeOf } from '../../services/chatErrors';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
@@ -260,17 +261,19 @@ export const toStoppedTurn = (turn: ChatTurn, metaConnectorPrivacy = false): Cha
 });
 
 /**
- * The assistant turn a connected-data refusal leaves (connectorPrivacy.ts connectedDataNoticeOf): the
- * server's copy as a calm notice, with what the attempt had started cleared. Never an error turn.
+ * The assistant turn a calm notice leaves: a connected-data refusal (connectorPrivacy.ts
+ * connectedDataNoticeOf, the server's copy) or a reply that ended without an answer after the server
+ * took it (services/chatErrors.ts interruptedNoticeOf). What the attempt had started is cleared.
+ * Never an error turn, never history.
  */
 export const toNoticeTurn = (
   turn: ChatTurn,
-  notice: { kind: NonNullable<ChatTurn['notice']>['kind']; message: string }
+  notice: { kind: NonNullable<ChatTurn['notice']>['kind']; message: string; lightRetry?: boolean }
 ): ChatTurn => ({
   ...turn,
   artifacts: settleLiveTrace(turn.artifacts),
   content: notice.message,
-  notice: { kind: notice.kind },
+  notice: { kind: notice.kind, ...(notice.lightRetry ? { lightRetry: true } : {}) },
   error: undefined,
   reasoning: undefined,
   durationMs: undefined
@@ -1235,6 +1238,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     regenerateTurnId?: string;
     /** When set, run a recipe (a `/`-skill) instead of a normal chat completion. */
     recipeRun?: { recipeId: string; values: Record<string, unknown> };
+    /** This run only: the thinking level (a light Retry of a "No answer came back" notice). */
+    reasoningLevel?: ChatReasoningLevel;
   }) => {
     const { sessionId, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId, recipeRun } = opts;
     // Bind to the TARGET session (captured at send time), not whatever chat happens to
@@ -1323,7 +1328,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         messages: reqMessages,
         model: reqModel,
         source: reqSource,
-        reasoningLevel: session.reasoningLevel,
+        reasoningLevel: opts.reasoningLevel ?? session.reasoningLevel,
         webSearch: session.webSearch,
         systemPrompt: turnSystemPrompt(user?.id, session.systemPrompt, {
           id: reqModel,
@@ -1502,6 +1507,34 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         }));
         return;
       }
+      // The server took the turn and then the connection dropped, or the model answered with nothing
+      // (code-chat-silent-rerun). Nothing is re-run behind the person's back: with no answer on screen
+      // the turn becomes a calm notice with Retry. A partial answer stays below (with its own Retry).
+      const interrupted = streamedText.trim() ? null : interruptedNoticeOf(err);
+      if (interrupted) {
+        captureEvent({
+          eventType: 'chat_turn_interrupted',
+          severity: 'info',
+          source: 'ai_chat',
+          sessionId,
+          metadata: {
+            kind: interrupted.kind,
+            requestedModel: reqModel,
+            source: reqSource,
+            reasoningLevel: session.reasoningLevel,
+            swarm: Boolean(session.swarm),
+            recipe: recipeRun?.recipeId,
+            latencyMs: Date.now() - turnStartedAt
+          }
+        });
+        updateSession(sessionId, (s) => ({
+          ...s,
+          turns: s.turns.map((t) => (t.id === aiTurnId ? toNoticeTurn(t, interrupted) : t)),
+          updatedAt: Date.now()
+        }));
+        chatAnswered({ sessionId, turnId: aiTurnId, failed: true });
+        return;
+      }
       const friendly = friendlyChatError(err);
       // Record the failed chat (with its session/turn + model) so every failure is
       // collected for analysis, not just shown to the user and forgotten.
@@ -1613,6 +1646,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Regenerate an assistant turn: re-run the prompt that produced it, keeping the
   // prior answer(s) as selectable versions.
   const handleRegenerate = async (turnId: string, overrideModel?: CatalogModel) => {
+    // (A "No answer came back" notice on a medium/high-thinking turn retries once with light thinking.)
     if (!activeSession || busy || isStreaming(activeSession.id)) return;
     const turns = (latestSession(activeSession.id) ?? activeSession).turns;
     const idx = turns.findIndex((t) => t.id === turnId);
@@ -1648,7 +1682,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
     const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel);
-    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId });
+    const reasoningLevel = target.notice?.kind === 'no-answer' && target.notice.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
+    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
   };
 
   // The calm connected-data notice's actions (connectorPrivacy.ts CONNECTED_DATA_ACTIONS).

@@ -3,6 +3,7 @@ import {
   Copy, Check, GitBranch, AlertTriangle, Sparkles, User, Globe, Brain,
   Download, FileArchive, ChevronDown, ChevronUp, ExternalLink, Search, Cpu, Play,
   RefreshCw, Pencil, ChevronLeft, ChevronRight, X, Info, Clock, KeyRound, MessageSquarePlus,
+  WifiOff, MessageSquareDashed,
   type LucideIcon
 } from 'lucide-react';
 import JSZip from 'jszip';
@@ -24,6 +25,8 @@ import {
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
+import { Button } from '../ds';
+import type { ChatInterruption } from '../../services/chatErrors';
 
 /** Format an elapsed duration compactly: "0.8s", "12.3s", "1m 04s". */
 const formatDuration = (ms: number): string => {
@@ -92,6 +95,60 @@ export const ConnectedDataNoticeCard: React.FC<{
               </button>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const INTERRUPTED_TITLE: Record<ChatInterruption, string> = {
+  'connection-lost': 'Connection lost',
+  'no-answer': 'No answer came back'
+};
+
+const INTERRUPTED_ICON: Record<ChatInterruption, LucideIcon> = {
+  'connection-lost': WifiOff,
+  'no-answer': MessageSquareDashed
+};
+
+/** A turn notice from a reply that ended without an answer (services/chatErrors.ts), not a connected-data one. */
+export const isInterruptedNotice = (kind: string | undefined): kind is ChatInterruption =>
+  kind === 'connection-lost' || kind === 'no-answer';
+
+/**
+ * The calm notice of a reply that ended without an answer after the server took it
+ * (code-chat-silent-rerun): the connection dropped, or the model wrote nothing. Nothing was re-run
+ * behind the person's back; Retry is theirs to press. Ink on paper — Retry runs the turn again (it
+ * spends), so no colour sits on or beside it. 44 px under a coarse pointer (the ds Button).
+ */
+export const InterruptedNoticeCard: React.FC<{
+  kind: ChatInterruption;
+  message: string;
+  /** Retry runs once with light thinking (a medium/high-thinking turn that wrote nothing). */
+  lightRetry?: boolean;
+  /** A generation is running: Retry waits for it. */
+  busy?: boolean;
+  onRetry?: () => void;
+}> = ({ kind, message, lightRetry, busy, onRetry }) => {
+  const Icon = INTERRUPTED_ICON[kind];
+  return (
+    <div role="status" className={cn('w-full px-4 py-3', HAIRLINE, RADIUS_PANEL, 'bg-[var(--ds-surface-soft)]')}>
+      <div className="flex items-start gap-2.5">
+        <Icon aria-hidden className={cn('mt-0.5 h-4 w-4 shrink-0', MUTED)} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-[var(--ds-ink)]">{INTERRUPTED_TITLE[kind]}</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+            {message}
+            {lightRetry ? ' Retry runs it once with light thinking.' : ''}
+          </p>
+        </div>
+      </div>
+      {onRetry && (
+        <div className="mt-3 flex flex-wrap gap-2 sm:pl-[26px]">
+          <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>
+            <RefreshCw aria-hidden />
+            Retry
+          </Button>
         </div>
       )}
     </div>
@@ -262,8 +319,10 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             </div>
           ) : isUser ? (
             <p className="whitespace-pre-wrap break-words text-sm">{turn.content}</p>
+          ) : notice && isInterruptedNotice(notice.kind) ? (
+            <InterruptedNoticeCard kind={notice.kind} message={turn.content} lightRetry={notice.lightRetry} busy={busy} onRetry={onRegenerate} />
           ) : notice ? (
-            <ConnectedDataNoticeCard kind={notice.kind} message={turn.content} busy={busy} onAction={onNoticeAction} />
+            <ConnectedDataNoticeCard kind={notice.kind as ConnectedDataNoticeKind} message={turn.content} busy={busy} onAction={onNoticeAction} />
           ) : turn.error ? (
             <MessageBody text={turn.content || '…'} className="text-sm" />
           ) : turn.content ? (
