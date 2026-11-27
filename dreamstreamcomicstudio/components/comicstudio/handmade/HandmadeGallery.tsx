@@ -37,6 +37,7 @@ const BYLINE_PAPER = { base: '#f4f1e6', rule: { color: '#8fb0d8', pitch: 0.04, f
 const hidden: BylineView = {
   state: 'pending',
   hide: true,
+  noName: false,
   box: [310, 870, 380, 70],
   source: 'found',
   coverPath: 'gallery:cover',
@@ -92,11 +93,11 @@ export function HandmadeGallery() {
       </figure>
       <figure className="m-0 space-y-1.5">
         <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">The artist’s name · hidden on shared copies</figcaption>
-        <BylineControls view={hidden} urlFor={urlFor} onHide={() => undefined} onBox={() => undefined} />
+        <BylineControls view={hidden} urlFor={urlFor} onHide={() => undefined} onBox={() => undefined} onNoName={() => undefined} onRetry={() => undefined} />
       </figure>
       <figure className="m-0 space-y-1.5">
         <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">No name found · draw a box over it</figcaption>
-        <BylineControls view={noBox} urlFor={urlFor} onHide={() => undefined} onBox={() => undefined} />
+        <BylineControls view={noBox} urlFor={urlFor} onHide={() => undefined} onBox={() => undefined} onNoName={() => undefined} onRetry={() => undefined} />
       </figure>
     </div>
   );

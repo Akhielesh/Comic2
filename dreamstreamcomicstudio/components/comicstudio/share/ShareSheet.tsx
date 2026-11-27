@@ -16,7 +16,7 @@
 // Publish waits for a box over the name and for an explicit choice when the name is in the words. "Library + link"
 // stays an explicit choice: "Anyone can find it in the Library."
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Languages, LayoutGrid, Link2Off, QrCode as QrIcon, RefreshCw, X } from 'lucide-react';
 import { ratedDescription, type PublicationOwnerView, type PublishRequest } from '../../../shared/comic/publication';
@@ -272,6 +272,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
 
   // A handmade book never published opens on its family link, once the sheet knows it was never published.
   const handmade = !!doc?.handmade;
+  // The names check and the by-line, once per doc (never on each render: the sheet re-renders while it is dragged).
+  const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
+  const handmadeByline = useMemo(() => (doc?.handmade ? bylineViewOf(doc) : null), [doc]);
   useEffect(() => {
     if (!open || !handmade || preselected.current || check !== 'ok') return;
     preselected.current = true;
@@ -283,8 +286,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
 
   const title = comicTitle(doc);
   // A handmade book: what holds Publish (no box over the artist's name, or the name in the words and not chosen yet).
-  const hold = handmade ? handmadeShareHold(bylineViewOf(doc), namesCheck(doc), nameOk) : null;
-  const handmadePart = (live: boolean) => (handmade ? <HandmadeShare studio={studio} doc={doc} coarse={ff.coarse} live={live} acknowledged={nameOk} onAcknowledge={() => setNameOk(true)} /> : null);
+  const hold = handmadeCheck ? handmadeShareHold(handmadeByline, handmadeCheck, nameOk) : null;
+  const handmadePart = (live: boolean) =>
+    handmadeCheck ? <HandmadeShare studio={studio} doc={doc} check={handmadeCheck} coarse={ff.coarse} live={live} acknowledged={nameOk} onAcknowledge={() => setNameOk(true)} /> : null;
   const publishedTitle = view?.card?.title || 'Read this comic';
   const publishedDescription = ratedDescription(view?.card?.description || '', view?.rating);
   const live = !!view?.slug && view.status === 'live';
@@ -624,7 +628,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
             </section>
           )}
           {!live && !suspended && !mirror && (
-            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose “Link only” for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
+            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose {handmade ? '“Family link”' : '“Link only”'} for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
           )}
           {checking && (
             <p role="status" tabIndex={-1} data-check-status className="m-0 text-[13px] text-[var(--ds-muted)] focus:outline-none">

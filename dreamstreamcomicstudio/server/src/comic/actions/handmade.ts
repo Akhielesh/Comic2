@@ -29,16 +29,17 @@
 //   handmade_mask                   free, software only: the cover with the artist's name hidden (the by-line box filled
 //                                   with the notebook's paper), made now for the box as it is. It is made on its own
 //                                   too, after the cover lands and after it is read, and again inside every publish.
-//   handmade_forget_photos          free: "Remove the photos of the book". Every original and every page flat leave the
-//                                   book and storage (only what nothing else in the doc uses any more); the cover, its
-//                                   masked copy, the drawings the cast uses, the look's board and every word stay.
+//   handmade_forget_photos          free: "Remove the photos of the book", once the cover is straight and the words are
+//                                   read and confirmed. Every original and every page flat leave the book, then storage
+//                                   (only what nothing else in the doc uses any more); the cover, its masked copy, the
+//                                   drawings the cast uses, the look's board and every word stay.
 //
 // Logs carry counts and milliseconds only (never a photo's content, never a word of the story).
 
 import { newId } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
 import { collectAssetPaths, type AssetRef, type RefAsset } from '../../../../shared/comic/doc.js';
-import { HANDMADE_COVER_ALT, currentFlat, handmadeCoverAlt, photoById, photosRemoved, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
+import { HANDMADE_COVER_ALT, currentFlat, handmadeCoverAlt, photoById, photosRemoved, removePhotosHold, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
 import { COVER_LIKE, coverScore } from '../../../../shared/comic/handmade/detect.js';
 import { handmadeStartOps, handmadeStartProblem } from '../../../../shared/comic/handmade/start.js';
 import { refInboxOf } from '../../../../shared/comic/doc.js';
@@ -170,14 +171,19 @@ export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenActi
     if (coverNow) adoptHandmadeCover(ctx, photo.id, origin);
     end(true);
     logger.info('comic_handmade_flattened', { projectId: ctx.projectId, ms: Date.now() - started, geometryOnly: result.geometryOnly, cover: coverNow });
-    // The new cover's shared copy, with the artist's name hidden (free, in this stream).
-    if (coverNow) return { outcome: { status: 'done', message: 'Page found and straightened.' }, done: ctx.track(maskInBackground(ctx, 'flatten')).then(() => undefined, () => undefined) };
-    // A drawing the cast or the look uses (snapped for someone, a figure picked on this page) is straight now: the cast
-    // is built with it (free), in this stream, so the card shows the drawing as soon as it is cut.
+    // A drawing the cast or the look uses (snapped for someone, a figure picked on this page or on the cover) is straight
+    // now: the cast is built with it (free), in this stream, so the card shows the drawing as soon as it is cut.
     const book = ctx.session.doc.handmade;
-    if (book?.text?.confirmedAt && (book.picks ?? []).some((p) => p.photoId === photo!.id)) {
-      return { outcome: { status: 'done', message: 'Page found and straightened.' }, done: ctx.track(buildInBackground(ctx, origin, 'flatten')).then(() => undefined, () => undefined) };
+    const build = !!book?.text?.confirmedAt && (book.picks ?? []).some((p) => p.photoId === photo!.id);
+    // The new cover's shared copy, with the artist's name hidden (free, in this stream), then the build when it is due.
+    if (coverNow) {
+      const work = (async () => {
+        await maskInBackground(ctx, 'flatten');
+        if (build) await buildInBackground(ctx, origin, 'flatten');
+      })();
+      return { outcome: { status: 'done', message: 'Page found and straightened.' }, done: ctx.track(work).then(() => undefined, () => undefined) };
     }
+    if (build) return { outcome: { status: 'done', message: 'Page found and straightened.' }, done: ctx.track(buildInBackground(ctx, origin, 'flatten')).then(() => undefined, () => undefined) };
     return finished({ status: 'done', message: 'Page found and straightened.' });
   } catch (err) {
     end(false);
@@ -267,44 +273,67 @@ const removableOf = (doc: StudioContext['session']['doc']): string[] => {
 };
 
 /**
- * "Remove the photos of the book". The files go first (only those nothing else in the doc will use: a version of the
- * cover that is a page's flat stays with the cover), then the book forgets them; a refusal changes nothing. Free.
+ * "Remove the photos of the book". Waits while the photos are still the only copy of the cover or of the words
+ * (removePhotosHold), while the book is being read, or while a page is being straightened. The book forgets the photos
+ * first (so it never points at a deleted file), then storage deletes every file nothing else in the doc still uses (a
+ * cover version the family picked again keeps its file); files storage could not delete are kept in the book and
+ * deleted by the next "Remove the photos". Free. Logs counts only.
  */
 export async function runHandmadeForgetPhotos(ctx: StudioContext, _action: ForgetAction, opts?: RunActionOptions): Promise<StartedAction> {
   const doc = ctx.session.doc;
   const book = doc.handmade;
   if (!book) return finished({ status: 'blocked', message: 'This comic has no handmade book.', code: 'NOT_FOUND' });
-  if (photosRemoved(book) && book.photos.every((p) => !p.ref) && !removableOf(doc).length) {
-    return finished({ status: 'nothing', message: 'The photos of the book are already removed.', nextSteps: [] });
+  const origin = opts?.origin ?? 'user';
+  const started = Date.now();
+  const pendingBefore = book.removePending ?? [];
+  if (photosRemoved(book) && !removableOf(doc).length) {
+    if (!pendingBefore.length) return finished({ status: 'nothing', message: 'The photos of the book are already removed.', nextSteps: [] });
+    // A removal storage didn't finish: delete what is left.
+    const left = await removeFiles(ctx, pendingBefore);
+    ctx.session.commit([{ op: 'handmade_forget', at: book.photosRemovedAt ?? started, pending: left }], { origin: 'job', label: 'Remove the photos of the book' });
+    logger.info('comic_handmade_photos_removed', { projectId: ctx.projectId, files: pendingBefore.length - left.length, left: left.length, ms: Date.now() - started });
+    return left.length
+      ? finished({ status: 'blocked', message: 'Some files of the photos couldn’t be deleted just now. Try again in a moment.', code: 'NOT_AVAILABLE' })
+      : finished({ status: 'done', message: 'The photos of the book are removed.' });
   }
   if (book.read && book.read.leaseUntil > Date.now()) {
     return finished({ status: 'blocked', message: 'The book is being read right now. Remove the photos once the reading is done.', code: 'CONFLICT' });
   }
-  const cover = photoById(book, book.coverPhotoId);
-  if (flatteningIn(ctx.projectId) || (cover?.ref && cover.flat && !currentFlat(cover))) {
+  const hold = removePhotosHold(book);
+  if (hold) return finished({ status: 'blocked', message: hold, code: 'CONFLICT' });
+  if (flatteningIn(ctx.projectId)) {
     return finished({ status: 'blocked', message: 'A page is being straightened right now. Try again in a moment.', code: 'CONFLICT' });
   }
-  const started = Date.now();
-  const forget: DocOp = { op: 'handmade_forget', at: started };
-  const used = (d: typeof doc) => new Set(collectAssetPaths(d));
-  const gone = (from: typeof doc) => {
-    const after = used(applyOps(from, [forget]));
-    return [...new Set(removableOf(from))].filter((p) => !after.has(p));
-  };
-  const first = gone(doc);
-  try {
-    if (first.length) await ctx.assets.remove(first);
-  } catch (err) {
-    logger.warn('comic_handmade_forget_failed', { projectId: ctx.projectId, files: first.length, code: (err as StudioError)?.code });
-    return finished({ status: 'blocked', message: 'Couldn’t remove the photos just now. Nothing was changed. Try again in a moment.', code: 'NOT_AVAILABLE' });
+  // What leaves (no await before the commit, so nothing lands in between): the photos' files, and those of a page
+  // that was the cover once (the forget takes them out of the cover's versions too).
+  const candidates = [...new Set([...removableOf(doc), ...pendingBefore])];
+  ctx.session.commit([{ op: 'handmade_forget', at: started }], { origin, label: 'Remove the photos of the book' });
+  const used = new Set(collectAssetPaths(ctx.session.doc));
+  const gone = candidates.filter((p) => !used.has(p));
+  const left = await removeFiles(ctx, gone);
+  if (left.length || pendingBefore.length) ctx.session.commit([{ op: 'handmade_forget', at: started, pending: left }], { origin: 'job', label: 'Remove the photos of the book' });
+  logger.info('comic_handmade_photos_removed', { projectId: ctx.projectId, photos: book.photos.length, files: gone.length - left.length, kept: candidates.length - gone.length, left: left.length, ms: Date.now() - started });
+  if (left.length) {
+    return finished({ status: 'done', message: 'The photos are out of the book. Some of their files couldn’t be deleted just now: remove the photos again in a moment to finish.' });
   }
-  // Anything the book gained while the files went (a page straightened meanwhile) goes too.
-  const late = gone(ctx.session.doc).filter((p) => !first.includes(p));
-  ctx.session.commit([forget], { origin: opts?.origin ?? 'user', label: 'Remove the photos of the book' });
-  if (late.length) void ctx.assets.remove(late).catch(() => undefined);
-  const kept = removableOf(doc).length - first.length;
-  logger.info('comic_handmade_photos_removed', { projectId: ctx.projectId, photos: book.photos.length, files: first.length + late.length, kept, ms: Date.now() - started });
   return finished({ status: 'done', message: 'The photos of the book are removed. The words, the cover and the drawings the cast uses are kept.' });
+}
+
+/** Deletes files from storage; returns the ones it couldn't (a failed batch is tried once more, on its own). */
+async function removeFiles(ctx: StudioContext, paths: string[]): Promise<string[]> {
+  if (!paths.length) return [];
+  try {
+    await ctx.assets.remove(paths);
+    return [];
+  } catch (err) {
+    try {
+      await ctx.assets.remove(paths);
+      return [];
+    } catch {
+      logger.warn('comic_handmade_forget_failed', { projectId: ctx.projectId, files: paths.length, code: (err as StudioError)?.code });
+      return paths;
+    }
+  }
 }
 
 const flattenHandler: ActionHandler<FlattenAction> = { type: 'handmade_flatten', spend: false, run: runHandmadeFlatten };

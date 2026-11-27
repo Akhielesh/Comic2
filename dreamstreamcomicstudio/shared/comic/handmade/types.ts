@@ -313,6 +313,8 @@ export interface HandmadeBook {
   refill?: Record<string, string>;
   /** SERVER-ONLY. When the family removed the photos of the book (the originals and the page flats are gone). */
   photosRemovedAt?: number;
+  /** SERVER-ONLY. Files of the removed photos storage couldn't delete yet ("Remove the photos" again finishes it). */
+  removePending?: string[];
 }
 
 /** How shared copies show the cover (publicCover.ts). */
@@ -322,4 +324,8 @@ export interface BookShare {
   box?: Box1000;
   /** The cover photo that box was drawn on (a box never moves onto another photo made the cover later). */
   boxFor?: string;
+  /** The cover image that box was drawn on (a turned or re-cropped cover, or another version of it, needs a new box). */
+  boxOn?: string;
+  /** The family said this cover photo has no name on it ("There's no name"): a different cover photo is hidden again. */
+  noNameFor?: string;
 }

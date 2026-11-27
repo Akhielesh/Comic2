@@ -25,7 +25,7 @@
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { quadProblem, RECIPE_PATCH_KEYS, type RecipePatch } from '../../../../shared/comic/handmade/recipe.js';
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, UNCLEAR_WHYS, type HandmadeRole, type LineKind, type LineQuote, type Quad, type UnclearWord } from '../../../../shared/comic/handmade/types.js';
-import { CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, SHARE_PATCH_KEYS, type ChoicesPatch, type FigurePatch, type GapState, type LinePatch, type SharePatch } from '../../../../shared/comic/handmade/ops.js';
+import { BOX_ON_MAX, CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, SHARE_PATCH_KEYS, type ChoicesPatch, type FigurePatch, type GapState, type LinePatch, type SharePatch } from '../../../../shared/comic/handmade/ops.js';
 import { currentFlat } from '../../../../shared/comic/handmade/book.js';
 import { normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import { PICKS_MAX } from '../../../../shared/comic/handmade/cast.js';
@@ -304,14 +304,23 @@ const share: OpSanitizer<Op<'handmade_share'>> = {
       if (typeof op.patch.hideByline !== 'boolean') throw bad('Say whether shared copies hide the artist’s name.');
       patch.hideByline = op.patch.hideByline;
     }
+    if (op.patch.noNameFor === null) patch.noNameFor = null;
+    else if (op.patch.noNameFor !== undefined) patch.noNameFor = photoIdArg(doc, op.patch.noNameFor);
     if (op.patch.box === null) patch.box = null;
     else if (op.patch.box !== undefined) {
       patch.box = boxArg(op.patch.box, 'the name');
       // The photo the box is on: the cover there is now, or (an Undo) the photo it was drawn on.
       if (op.patch.boxFor !== undefined) patch.boxFor = photoIdArg(doc, op.patch.boxFor);
       else if (!book.coverPhotoId) throw bad('Choose the cover photo first.');
+      // The cover image it was drawn on: the comic's cover now, or (an Undo) one the cover has shown.
+      if (op.patch.boxOn !== undefined) {
+        const on = op.patch.boxOn;
+        const known = [doc.cover?.render?.asset?.path, ...(doc.cover?.render?.history ?? []).map((h) => h?.path)];
+        if (typeof on !== 'string' || !on || on.length > BOX_ON_MAX || !known.includes(on)) throw bad('Draw the box over the name on the cover.');
+        patch.boxOn = on;
+      } else if (!doc.cover?.render?.asset?.path) throw bad('The cover isn’t straight yet.');
     }
-    if (op.patch.boxFor !== undefined && patch.box === undefined) throw bad('Draw the box over the name.');
+    if ((op.patch.boxFor !== undefined || op.patch.boxOn !== undefined) && patch.box === undefined) throw bad('Draw the box over the name.');
     return { op: 'handmade_share', patch };
   }
 };

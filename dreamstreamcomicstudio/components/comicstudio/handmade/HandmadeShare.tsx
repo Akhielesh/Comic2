@@ -6,12 +6,12 @@
 // "Share with the name in it" when the name is in the words. Ink controls only; nothing here spends.
 
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { mentionPlaceWords, namesCheck, type NamesCheck as NamesCheckResult } from '../../../shared/comic/handmade/privacy';
 import { Button } from '../../ds/Button';
-import { FIELD, MUTED, OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
+import { CHIP, CHIP_VARIANT, FIELD, MUTED, OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import type { StudioController } from '../types';
 import { BylineControls, useByline } from './BylineCard';
@@ -62,10 +62,16 @@ export function NamesCheck({ check, acknowledged, onAcknowledge }: { check: Name
             </p>
           )}
         </div>
-      ) : (
+      ) : check.known ? (
         <p className="m-0 flex items-start gap-2 text-[13px] leading-5 text-[var(--ds-ink)]">
           <CircleCheck aria-hidden className={cn('mt-0.5 size-4 shrink-0', TONE_TEXT.success)} />
           <span>The artist’s name isn’t in the words.</span>
+        </p>
+      ) : (
+        // Nothing to match it against: never a green "isn't there".
+        <p className="m-0 flex items-start gap-2 text-[13px] leading-5 text-[var(--ds-ink)]">
+          <CircleHelp aria-hidden className={cn('mt-0.5 size-4 shrink-0', MUTED)} />
+          <span>We couldn’t read the artist’s name from the cover. Look for it in the title and the words yourself.</span>
         </p>
       )}
       {check.names.length > 0 && (
@@ -73,7 +79,7 @@ export function NamesCheck({ check, acknowledged, onAcknowledge }: { check: Name
           <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]">These names appear in the story. Real friends’ names will be visible to anyone with the link.</p>
           <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Names in the story">
             {check.names.map((n) => (
-              <li key={n} className="rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 py-0.5 text-[13px] leading-5 text-[var(--ds-ink)]">
+              <li key={n} className={cn(CHIP, CHIP_VARIANT.filled, 'text-[13px] leading-5')}>
                 {n}
               </li>
             ))}
@@ -125,6 +131,8 @@ function Dedication({ studio }: { studio: StudioController }) {
 export interface HandmadeShareProps {
   studio: StudioController;
   doc: ComicDoc;
+  /** The names check, worked out once per doc by the sheet (it holds Publish on it too). */
+  check?: NamesCheckResult;
   coarse?: boolean;
   /** The link is live: changes reach readers after an update. */
   live?: boolean;
@@ -133,16 +141,27 @@ export interface HandmadeShareProps {
 }
 
 /** The share sheet's section for a handmade book: the artist's name, the dedication and the names check. */
-export function HandmadeShare({ studio, doc, coarse, live, acknowledged, onAcknowledge }: HandmadeShareProps) {
-  const { view, setHide, setBox, problem } = useByline(studio);
-  const check = useMemo(() => namesCheck(doc), [doc]);
+export function HandmadeShare({ studio, doc, check: given, coarse, live, acknowledged, onAcknowledge }: HandmadeShareProps) {
+  const { view, setHide, setBox, setNoName, retry, problem } = useByline(studio);
+  const own = useMemo(() => (given ? null : namesCheck(doc)), [doc, given]);
+  const check = given ?? own!;
   const urlFor: UrlFor = (path, width) => (path ? studio.urlFor(path, width ? { width } : undefined) : undefined);
   return (
     <div className="flex min-w-0 flex-col gap-4" data-slot="handmade-share">
       {view && (
         <section aria-label="The artist’s name" className="flex min-w-0 flex-col gap-2">
           <p className={OVERLINE}>The artist’s name</p>
-          <BylineControls view={view} urlFor={urlFor} coarse={coarse} problem={problem} onHide={(h) => void setHide(h)} onBox={(b) => void setBox(b)} compact />
+          <BylineControls
+            view={view}
+            urlFor={urlFor}
+            coarse={coarse}
+            problem={problem}
+            onHide={(h) => void setHide(h)}
+            onBox={(b) => void setBox(b)}
+            onNoName={() => void setNoName()}
+            onRetry={() => void retry()}
+            compact
+          />
           {live && <p className={cn('m-0 text-[12px] leading-5', MUTED)}>Readers see a change here after you update the link.</p>}
         </section>
       )}

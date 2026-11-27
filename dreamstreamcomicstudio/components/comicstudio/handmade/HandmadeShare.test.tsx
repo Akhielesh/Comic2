@@ -19,6 +19,8 @@ import { bylineViewOf, previewPatchOf, previewRulesOf } from './bylineModel';
 import { RemovePhotos } from './RemovePhotos';
 import { needsFlatten, tilesOf } from './handmadeModel';
 import { checkViewOf } from './readModel';
+import { ReadThrough } from './ReadThrough';
+import type { HandmadeRead } from './useHandmadeRead';
 
 vi.mock('../studioApi', async (orig) => {
   const mod = await orig<typeof import('../studioApi')>();
@@ -111,7 +113,43 @@ describe('BylineCard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Not hidden yet');
     expect(screen.getByRole('button', { name: /Draw a box over the name/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'There’s no name' }));
-    await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'handmade_share', patch: { hideByline: false } }], expect.anything()));
+    // For this cover photo only: a different photo made the cover later is hidden again.
+    await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'handmade_share', patch: { hideByline: false, noNameFor: 'cover' } }], expect.anything()));
+    expect(studio.act).not.toHaveBeenCalled();
+    // The preview says what it shows: the name isn't hidden yet.
+    expect(screen.getByRole('img', { name: /The artist’s name isn’t hidden yet/ })).toBeInTheDocument();
+  });
+  it('says so, still, when the masked copy can’t be made, and Try again asks once more', async () => {
+    const studio = makeFakeStudio({ doc: handmadeDoc() });
+    studio.act = vi.fn(async () => ({ ok: false, gated: false, error: 'Couldn’t hide the name just now. Try again in a moment.' })) as unknown as typeof studio.act;
+    render(<BylineCard studio={studio} urlFor={(p) => (p ? `https://cdn.test/${p}` : undefined)} />);
+    // The copy is asked for once when the card shows it is still to be made.
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
+    await screen.findByRole('alert');
+    expect(screen.getByRole('status')).toHaveTextContent('Not hidden yet');
+    expect(screen.getByRole('status').querySelector('.motion-safe\\:animate-spin')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(2));
+    expect(studio.act).toHaveBeenLastCalledWith({ type: 'handmade_mask' });
+  });
+  it('asks for the masked copy once per change, and puts focus back on the box button when the editor closes', async () => {
+    const studio = makeFakeStudio({ doc: masked(handmadeDoc()) });
+    render(<BylineCard studio={studio} urlFor={(p) => (p ? `https://cdn.test/${p}` : undefined)} />);
+    const adjust = screen.getByRole('button', { name: /Adjust the box/ });
+    fireEvent.click(adjust);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Adjust the box/ })).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', { name: /Adjust the box/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'handmade_mask' }));
+    expect(studio.act).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Adjust the box/ })).toHaveFocus());
+  });
+  it('asks for a box again once the cover is turned (never the old place)', () => {
+    const doc = masked(handmadeDoc());
+    const turned = applyOps(doc, [{ op: 'handmade_recipe', photoId: 'cover', patch: { rotate: 180 } }]);
+    expect(bylineViewOf(turned)).toMatchObject({ state: 'no_box', tone: 'needs', status: 'Not hidden yet' });
+    expect(bylineViewOf(turned)!.sentence).toMatch(/The cover changed since the name was boxed/);
   });
 });
 
@@ -144,7 +182,16 @@ describe('the share sheet for a handmade book', () => {
     await screen.findByRole('radio', { name: 'Family link' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled());
     expect(screen.getByText('Draw a box over the artist’s name to hide it, or choose to show the name.')).toBeInTheDocument();
-    expect(screen.getByText('The artist’s name isn’t in the words.')).toBeInTheDocument();
+    // No name was read from the cover: nothing to match, so never a green "isn't in the words".
+    expect(screen.getByText('We couldn’t read the artist’s name from the cover. Look for it in the title and the words yourself.')).toBeInTheDocument();
+    expect(screen.queryByText('The artist’s name isn’t in the words.')).toBeNull();
+  });
+  it('a family link with downloads off says so', async () => {
+    const studio = makeFakeStudio({ doc: masked(handmadeDoc()), publication: null });
+    render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
+    await screen.findByText(/A family link: anyone you send it to can read it and download it/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Readers can download/ }));
+    expect(screen.getByText(/A family link: anyone you send it to can read it\. It isn’t listed/)).toBeInTheDocument();
   });
   it('says the Library is a choice anyone can find', async () => {
     const studio = makeFakeStudio({ doc: masked(handmadeDoc()), publication: null });
@@ -154,9 +201,26 @@ describe('the share sheet for a handmade book', () => {
   });
 });
 
+/** The words read and confirmed (the photos are no longer their only copy). */
+const confirmedDoc = (): ComicDoc => {
+  const doc = handmadeDoc();
+  return { ...doc, handmade: { ...doc.handmade!, text: { spelling: 'as_written', tags: 'keep', words: 12, confirmedAt: 5 } } };
+};
+
 describe('Remove the photos of the book', () => {
+  it('waits, in words, until the words are read and confirmed (the photos are their only copy)', () => {
+    render(<RemovePhotos studio={makeFakeStudio({ doc: handmadeDoc() })} />);
+    expect(screen.getByText('Read and confirm the words first; the photos are their only copy.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove the photos/ })).toBeNull();
+  });
+  it('says one photo stays, in the singular', () => {
+    const doc = confirmedDoc();
+    const one = { ...doc, handmade: { ...doc.handmade!, photos: doc.handmade!.photos.map((p, i) => (i === 0 ? p : { ...p, ref: undefined })) } };
+    render(<RemovePhotos studio={makeFakeStudio({ doc: one })} />);
+    expect(screen.getByText(/The photo you took of the book stays private/)).toBeInTheDocument();
+  });
   it('asks first, then runs the free action; afterwards it says what was kept', async () => {
-    const studio = makeFakeStudio({ doc: handmadeDoc() });
+    const studio = makeFakeStudio({ doc: confirmedDoc() });
     const { rerender } = render(<RemovePhotos studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: /Remove the photos of the book/ }));
     const dialog = await screen.findByRole('alertdialog');
@@ -174,5 +238,47 @@ describe('Remove the photos of the book', () => {
     expect(checkViewOf(gone.handmade!).pages.every((p) => p.state === 'read')).toBe(true);
     expect(screen.getByRole('status')).toHaveTextContent('The photos of the book were removed. The words, the cover and the drawings are kept.');
     expect(screen.queryByRole('button', { name: /Remove the photos/ })).toBeNull();
+  });
+  it('offers to finish when storage kept some files', () => {
+    const gone = applyOps(confirmedDoc(), [{ op: 'handmade_forget', at: 5, pending: [`u/u1/p/${DOC}/ref/left.webp`] }]);
+    render(<RemovePhotos studio={makeFakeStudio({ doc: gone })} />);
+    expect(screen.getByRole('button', { name: /Finish removing the photos/ })).toBeInTheDocument();
+  });
+});
+
+describe('Check after the photos are removed', () => {
+  const reader = (): HandmadeRead =>
+    ({
+      cost: {} as HandmadeRead['cost'],
+      byok: false,
+      bar: { running: false } as HandmadeRead['bar'],
+      check: null,
+      problem: null,
+      clearProblem: vi.fn(),
+      sending: null,
+      read: vi.fn(async () => undefined),
+      stop: vi.fn(async () => undefined),
+      confirm: vi.fn(async () => undefined),
+      patchLine: vi.fn(async () => undefined),
+      setChoices: vi.fn(async () => undefined),
+      answerGap: vi.fn(async () => undefined),
+      moveTo: vi.fn(async () => undefined)
+    }) as HandmadeRead;
+  const urlFor = (p: string | undefined) => (p ? `https://cdn.test/${p}` : undefined);
+  it('shows the words only: no photo pane, no handwriting strips, page numbers in the order strip', () => {
+    const before = confirmedDoc().handmade!;
+    const { unmount } = render(<ReadThrough book={before} check={checkViewOf(before)} reader={reader()} wide urlFor={urlFor} onAddForGap={vi.fn()} />);
+    expect(screen.getAllByRole('img', { name: /as straightened/ }).length).toBeGreaterThan(0);
+    unmount();
+    const book = applyOps(confirmedDoc(), [{ op: 'handmade_forget', at: 5 }]).handmade!;
+    for (const wide of [true, false]) {
+      const view = render(<ReadThrough book={book} check={checkViewOf(book)} reader={reader()} wide={wide} urlFor={urlFor} onAddForGap={vi.fn()} />);
+      expect(screen.queryAllByRole('img', { name: /as straightened/ })).toEqual([]);
+      expect(screen.queryAllByRole('img', { name: 'The handwriting of this line' })).toEqual([]);
+      expect(screen.queryByText(/Hide page \d/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Read this page/ })).toBeNull();
+      expect(document.querySelector('[data-slot="handmade-check-page"]')).not.toBeNull();
+      view.unmount();
+    }
   });
 });

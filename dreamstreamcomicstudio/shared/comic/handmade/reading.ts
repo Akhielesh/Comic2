@@ -326,15 +326,16 @@ export const nameIdOf = (name: string): string => {
 
 /**
  * A word's name tokens, the same on every side (the by-line's hashes, the cover's looks, the reader's description):
- * lowercase letters with accents taken off, split at anything else, a possessive "'s" left off ("Zoë's" → "zoe").
+ * lowercase letters of any script with their marks taken off (accents, and the vowel signs of scripts that write them as
+ * marks), split at anything that is not a letter, a possessive "'s" left off ("Zoë's" → "zoe", "Анна" → "анна").
  */
 export const nameTokensOf = (text: string): string[] =>
   text
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\p{M}+/gu, '')
     .toLowerCase()
-    .replace(/['’]s\b/g, '')
-    .split(/[^a-z]+/)
+    .replace(/['’]s(?!\p{L})/gu, '')
+    .split(/[^\p{L}]+/u)
     .filter(Boolean);
 
 /** The speaker id of the story's teller ("I"), when no name is picked. */

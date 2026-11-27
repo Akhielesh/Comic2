@@ -27,9 +27,9 @@ import {
   STRIP_READ_MAX_TOKENS
 } from '../../../../shared/comic/models.js';
 import { tightenToInk } from '../../../../shared/comic/handmade/ink.js';
-import { bylineTokenHashes as bylineTokenHashesOf } from '../../../../shared/comic/handmade/privacy.js';
+import { bylineTokenHashes as bylineTokenHashesOf, nameTokenHash } from '../../../../shared/comic/handmade/privacy.js';
 import { type JoinScores } from '../../../../shared/comic/handmade/order.js';
-import { hash16, nameIdOf, nameTokensOf, NARRATOR_ID, normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
+import { nameIdOf, nameTokensOf, NARRATOR_ID, normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import { isBreakText, isTheEnd, readingsAgree, wordsOf } from '../../../../shared/comic/handmade/source.js';
 import {
   LINE_KINDS,
@@ -300,7 +300,7 @@ export const withoutByline = (text: string, hashes: readonly string[], salt: str
   const known = new Set(names.flatMap(nameTokensOf));
   return text
     .split(/(\s+)/)
-    .filter((w) => !nameTokensOf(w).some((t) => set.has(hash16(`${salt}|${t}`)) || known.has(t)))
+    .filter((w) => !nameTokensOf(w).some((t) => set.has(nameTokenHash(salt, t)) || known.has(t)))
     .join('')
     .replace(/\s{2,}/g, ' ')
     .trim();

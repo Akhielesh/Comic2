@@ -11,9 +11,13 @@
 // A header counts the words left to check (Previous / Next jump to them; screen readers hear "Word 2 of 4 to check").
 // The order strip shows each join's reason; a suspected missing page gets its card. Confirm is free: "These are the
 // words" once every word is checked, else "Use the text as it is" (the family's choice; it blocks nothing).
+//
+// After "Remove the photos of the book" a page has no picture any more: it shows its words only (no photo pane, no
+// handwriting strips, no sticky strip, no "Read this page"), and the order strip shows page numbers.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, CircleHelp } from 'lucide-react';
+import { photosRemoved } from '../../../shared/comic/handmade/book';
 import { NARRATOR_ID } from '../../../shared/comic/handmade/reading';
 import type { HandmadeBook } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
@@ -142,10 +146,15 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
     const url = flat ? urlFor(flat.path, 1080) : undefined;
     const fw = flat?.w ?? 1536;
     const fh = flat?.h ?? 2048;
-    const readIt = page.state === 'unread' || page.state === 'failed' ? pageReadLabel(book, page.photo.id, { byok: reader.byok, cost: reader.cost }) : null;
+    // The photo was removed: the words only (nothing to look at, nothing to read again).
+    const gone = !page.photo.ref && !flat;
+    const readIt = !gone && (page.state === 'unread' || page.state === 'failed') ? pageReadLabel(book, page.photo.id, { byok: reader.byok, cost: reader.cost }) : null;
     const lines = (
       <div className={LINES_FRAME}>
         {page.state === 'picture' && <p className={cn('m-0 p-2 text-[13px]', MUTED)}>{PICTURE_PAGE}.</p>}
+        {gone && (page.state === 'unread' || page.state === 'failed') && (
+          <p className={cn('m-0 p-2 text-[13px] leading-5', MUTED)}>This page wasn’t read before its photo was removed, so it has no words here.</p>
+        )}
         {readIt && (
           <div className="flex flex-col items-start gap-2 p-2" data-slot="handmade-check-unread">
             <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]">
@@ -163,7 +172,7 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
               url={url}
               w={fw}
               h={fh}
-              showStrip={!wide}
+              showStrip={!wide && !gone}
               quotes={check.source.quotes}
               names={check.names}
               narratorId={book.text?.narratorId}
@@ -184,7 +193,7 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
     return (
       <section key={page.photo.id} aria-label={`Page ${page.number}`} className="flex min-w-0 flex-col gap-2" data-slot="handmade-check-page">
         <p className={OVERLINE}>Page {page.number}</p>
-        {wide ? (
+        {wide && !gone ? (
           <div className="grid min-w-0 grid-cols-2 items-start gap-4">
             <div className="sticky top-2">
               <PhotoPane url={url} w={fw} h={fh} alt={`Page ${page.number} as straightened`} focus={focus?.photoId === page.photo.id ? focusedBox : null} boxes={page.lines.map((l) => l.line.box)} />
@@ -203,6 +212,7 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
   const firstBlocked = check.blocked ? (check.blocked.pages.includes(0) && titlePage ? titlePage : pages.find((p) => check.blocked!.pages.includes(p.number))) : undefined;
   const coverTitleStopped = !!check.blocked?.pages.includes(0) && check.titleFromCover;
   const stripFlat = focusedPage ? pageImageOf(focusedPage.photo) : undefined;
+  const noPhotos = photosRemoved(book);
 
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-5" data-slot="handmade-check" onKeyDown={onKeyDown}>
@@ -261,7 +271,7 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
           const p = book.photos.find((x) => x.id === id);
           const flat = p ? pageImageOf(p) : undefined;
           return flat ? urlFor(flat.path, 160) : undefined;
-        }} onMove={(key, index) => void reader.moveTo(key, index)} />
+        }} onMove={(key, index) => void reader.moveTo(key, index)} noPhotos={noPhotos} />
         {check.gaps
           .filter((g) => g.state === 'suspected')
           .map((g) => (
@@ -269,7 +279,7 @@ export function ReadThrough({ book, check, reader, wide, urlFor, onAddForGap }: 
           ))}
       </div>
 
-      {!wide && focusedPage && focusedBox && (
+      {!wide && focusedPage && focusedBox && stripFlat && (
         <div className={cn('sticky top-0 flex flex-col gap-1 bg-[var(--ds-surface)] pb-2', Z.stage)} data-slot="handmade-zoom-strip">
           <button type="button" className={cn('inline-flex min-h-10 items-center gap-1.5 self-start text-[13px] font-medium', MUTED)} aria-expanded={stripOpen} onClick={() => setStripOpen((o) => !o)}>
             {stripOpen ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}

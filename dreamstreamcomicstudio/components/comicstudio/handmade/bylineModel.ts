@@ -5,7 +5,7 @@
 
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { isHandmadeCover } from '../../../shared/comic/handmade/book';
-import { bylineBoxOf, bylineBoxSource, maskedBoxOf, maskPlanOf, publicCoverState, type PublicCoverState } from '../../../shared/comic/handmade/publicCover';
+import { bylineBoxOf, bylineBoxSource, foundBoxOf, hidesByline, maskedBoxOf, maskPlanOf, publicCoverState, saidNoName, type PublicCoverState } from '../../../shared/comic/handmade/publicCover';
 import type { Box1000, PaperSpec } from '../../../shared/comic/handmade/types';
 
 export type BylineTone = 'hidden' | 'shown' | 'needs' | 'working';
@@ -14,6 +14,10 @@ export interface BylineView {
   state: PublicCoverState;
   /** Shared copies hide the artist's name (the switch). */
   hide: boolean;
+  /** The family said this cover has no name on it ("There's no name"). */
+  noName: boolean;
+  /** The cover photo (the one "There's no name" answers for). */
+  coverPhotoId?: string;
   /** The box over the name now, and where it came from. */
   box?: Box1000;
   source: 'family' | 'found' | 'none';
@@ -37,15 +41,18 @@ export const bylineViewOf = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): BylineV
   const cover = doc.cover?.render?.asset;
   if (!book || !cover?.path || !isHandmadeCover(doc)) return null;
   const state = publicCoverState(doc);
-  const box = bylineBoxOf(book);
-  const source = bylineBoxSource(book);
-  const found = book.cover?.photoId === book.coverPhotoId ? book.cover?.byline?.box : undefined;
+  const box = bylineBoxOf(doc);
+  const source = bylineBoxSource(doc);
+  const found = foundBoxOf(doc);
   const plan = maskPlanOf(doc);
   const masked = plan && plan.photo.publicFlat && plan.photo.publicFlatKey === plan.key ? plan.photo.publicFlat.path : undefined;
-  const hide = book.share.hideByline;
+  const hide = hidesByline(book);
+  const noName = saidNoName(book);
   const out: BylineView = {
     state,
     hide,
+    noName,
+    ...(book.coverPhotoId ? { coverPhotoId: book.coverPhotoId } : {}),
     source,
     coverPath: cover.path,
     aspect: cover.w && cover.h ? cover.w / cover.h : 3 / 4,
@@ -57,8 +64,15 @@ export const bylineViewOf = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): BylineV
     status: '',
     tone: 'hidden'
   };
+  if (noName) return { ...out, sentence: 'You said there’s no name on this cover. Shared copies show it as it is.', status: 'No name on the cover', tone: 'shown' };
   if (!hide) return { ...out, sentence: 'Shared copies show the cover as it is, with the artist’s name on it.', status: 'Shown on shared copies', tone: 'shown' };
-  if (!box) return { ...out, sentence: 'We didn’t find a name on the cover. If there is one, draw a box over it.', status: 'Not hidden yet', tone: 'needs' };
+  if (!box) {
+    // A box that was for the cover as it was (turned, re-cropped, or another version of it since): drawn again.
+    const sentence = book.share.box || (book.cover?.byline && book.cover.photoId === book.coverPhotoId)
+      ? 'The cover changed since the name was boxed. Draw the box over the name again; shared copies leave the cover out until then.'
+      : 'We didn’t find a name on the cover. If there is one, draw a box over it.';
+    return { ...out, sentence, status: 'Not hidden yet', tone: 'needs' };
+  }
   const sentence = 'The name at the bottom of the cover is the artist’s. Shared copies hide it.';
   return state === 'masked' ? { ...out, sentence, status: 'Hidden on shared copies', tone: 'hidden' } : { ...out, sentence, status: 'Hiding it on shared copies…', tone: 'working' };
 };
@@ -82,6 +96,13 @@ export const previewRulesOf = (paper: PaperSpec | undefined, patch: { y: number;
     if (at >= patch.y) out.push(Math.round(at * 10) / 10);
   }
   return out;
+};
+
+/** What the preview says to a screen reader: the cover as shared copies show it, in the state it is in. */
+export const previewAltOf = (view: Pick<BylineView, 'hide' | 'state' | 'box'>): string => {
+  if (!view.hide) return 'The cover as shared copies show it';
+  if (!view.box || view.state === 'no_box') return 'The cover. The artist’s name isn’t hidden yet: draw a box over it';
+  return 'The cover as shared copies show it, with the artist’s name hidden';
 };
 
 /** The box a family starts from when they draw one: the bottom of the cover, where a by-line usually is. */

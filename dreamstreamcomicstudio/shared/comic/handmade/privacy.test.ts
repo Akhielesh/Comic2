@@ -6,13 +6,14 @@ import { createEmptyDoc, normalizeDoc, type AssetRef, type ComicDoc } from '../d
 import { applyOps as applyAt, type DocOp } from '../ops.js';
 import { inverseOps } from '../undo.js';
 import { refsOf, totalRefs } from '../refs.js';
-import { handmadeAssets, normalizeHandmade, photosRemoved } from './book.js';
+import { handmadeAssets, normalizeHandmade, photosRemoved, removePhotosHold } from './book.js';
 import { maskByline, MASK_PAD } from './mask.js';
 import { quoteHandmadeRead } from './readQuote.js';
 import { readIsCurrent } from './reading.js';
 import { buildSource } from './source.js';
 import { bylineMatcher, bylineTokenHashes, mentionPlaceWords, nameMatcher, namesCheck } from './privacy.js';
-import { bylineBoxOf, maskKeyOf, maskPlanOf, publicCoverOf, publicCoverState, withPublicCover } from './publicCover.js';
+import { nameTokensOf } from './reading.js';
+import { bylineBoxOf, hidesByline, maskKeyOf, maskPlanOf, publicCoverOf, publicCoverState, withPublicCover } from './publicCover.js';
 import { makeImage } from './image.js';
 import { synthBook } from './__fixtures__/synthBook.js';
 import type { Box1000, PaperSpec } from './types.js';
@@ -97,6 +98,66 @@ describe('Names in this story', () => {
     const json = JSON.stringify(sharedDoc());
     expect(json).not.toMatch(/zo[eë]|quillfeather/i);
   });
+  it('reads every part a shared copy publishes: the cast list, the descriptions, the look’s name and the translations', () => {
+    const base = sharedDoc();
+    const page = { ...base.pages[0], id: 'pg1', n: 1, readerAlt: 'Quillfeather waves from the hill', panels: [{ id: 'pn1', n: 1, size: 'wide', shot: 'wide', action: '', castIds: [], lines: [{ id: 'l1', kind: 'caption', text: 'The moon came up.' }] }], balloons: [], summary: '', layout: '', render: { status: 'none', history: [] } } as ComicDoc['pages'][number];
+    const doc: ComicDoc = {
+      ...base,
+      cast: [{ id: 'c_zoe', name: 'Zoë', tier: 'lead', look: { summary: '' }, refs: [], sheet: { status: 'none', history: [] } }],
+      cover: { ...base.cover, readerAlt: 'Zoe on the moon' },
+      style: { ...base.style, name: 'Quillfeather crayons' },
+      pages: [page],
+      i18n: { editions: { es: { lang: 'es', lines: { l1: { text: 'La luna salió, dijo Zoë.', status: 'machine', sourceHash: 'x', at: 1 } }, balloons: {} } } as unknown as NonNullable<ComicDoc['i18n']>['editions'], glossary: [] }
+    };
+    const check = namesCheck(doc);
+    expect(check.known).toBe(true);
+    expect(check.byline.map((m) => [m.place, m.page ?? null, m.lang ?? null])).toEqual([
+      ['cast', null, null],
+      ['style', null, null],
+      ['alt', null, null],
+      ['alt', 1, null],
+      ['lettering', 1, 'es']
+    ]);
+    expect(mentionPlaceWords(check.byline[0])).toBe('The cast list');
+    expect(mentionPlaceWords(check.byline[3])).toBe("Page 1's description for screen readers");
+    expect(mentionPlaceWords(check.byline[4])).toBe("Page 1's words, in the Spanish translation");
+  });
+  it('says when the cover gave no name to look for (never a green “isn’t there”)', () => {
+    expect(namesCheck(sharedDoc({ byline: false })).known).toBe(false);
+    expect(namesCheck(sharedDoc()).known).toBe(true);
+  });
+});
+
+describe('names in any script', () => {
+  it('folds letters of every script the same way on both sides', () => {
+    expect(nameTokensOf('by Анна')).toEqual(['by', 'анна']);
+    expect(nameTokensOf("Zoë's")).toEqual(['zoe']);
+    expect(nameTokensOf('Søren')).toEqual(['søren']);
+    expect(nameTokensOf('Ελένη')).toEqual(['ελενη']);
+  });
+  it('finds a Cyrillic, Greek or Devanagari by-line in the words, on whole words only', () => {
+    for (const [byline, text, word] of [
+      ['by Анна', 'Анна пошла домой.', 'Анна'],
+      ['by Ελένη', 'Η ελένη γέλασε.', 'ελένη'],
+      ['by अनन्या', 'अनन्या ने कहा', 'अनन्या']
+    ] as const) {
+      const hashes = bylineTokenHashes(byline, DOC);
+      expect(hashes.length).toBeGreaterThan(0);
+      expect(bylineMatcher(hashes, DOC)(text).map((h) => h.word)).toEqual([word]);
+    }
+    expect(bylineMatcher(bylineTokenHashes('by Анна', DOC), DOC)('Аннушка')).toEqual([]);
+  });
+  it('finds a name inside a run of a script written without spaces', () => {
+    const match = bylineMatcher(bylineTokenHashes('作者 小明', DOC), DOC);
+    expect(match('小明去公园玩').map((h) => h.word)).toEqual(['小明去公园玩']);
+    expect(match('大家去公园玩')).toEqual([]);
+  });
+  it('never takes the words around a name on a by-line for the name ("for Grandma", "age 7")', () => {
+    const hashes = bylineTokenHashes('Written by Ava for Grandma, age 7, Mrs Lee’s class', DOC);
+    const match = bylineMatcher(hashes, DOC);
+    expect(match('A gift for my grandma at the age of seven, from the class.')).toEqual([]);
+    expect(match('Ava and Lee flew home.').map((h) => h.word)).toEqual(['Ava', 'Lee']);
+  });
 });
 
 describe('the cover every shared copy takes', () => {
@@ -118,7 +179,7 @@ describe('the cover every shared copy takes', () => {
   it('is out of date the moment the box moves (and a stale masked copy is never kept)', () => {
     const done = masked(sharedDoc());
     const moved = applyOps(done, [{ op: 'handmade_share', patch: { box: [280, 870, 440, 80] } }]);
-    expect(bylineBoxOf(moved.handmade)).toEqual([280, 870, 440, 80]);
+    expect(bylineBoxOf(moved)).toEqual([280, 870, 440, 80]);
     expect(publicCoverState(moved)).toBe('pending');
     expect(publicCoverOf(moved)).toBeUndefined();
     // A copy made for the old box lands too late: dropped.
@@ -130,7 +191,7 @@ describe('the cover every shared copy takes', () => {
     expect(publicCoverState(none)).toBe('no_box');
     expect(publicCoverOf(none)).toBeUndefined();
     const drawn = applyOps(none, [{ op: 'handmade_share', patch: { box: BYLINE } }]);
-    expect(drawn.handmade!.share).toEqual({ hideByline: true, box: BYLINE, boxFor: 'cover' });
+    expect(drawn.handmade!.share).toEqual({ hideByline: true, box: BYLINE, boxFor: 'cover', boxOn: none.cover.render.asset!.path });
     expect(publicCoverState(drawn)).toBe('pending');
     const studio = { ...createEmptyDoc('other'), cover: { ...createEmptyDoc('other').cover, render: { status: 'ready' as const, asset: { path: 'u/u1/p/other/img/c.webp', source: 'generated' as const, at: 1 }, history: [] } } };
     expect(publicCoverState(studio)).toBe('plain');
@@ -139,7 +200,63 @@ describe('the cover every shared copy takes', () => {
   it('never uses a box drawn on another photo that was the cover', () => {
     const doc = applyOps(sharedDoc({ byline: false }), [{ op: 'handmade_share', patch: { box: BYLINE } }]);
     const other = applyOps(doc, [{ op: 'handmade_role', photoId: 'page1', role: 'cover' }]);
-    expect(bylineBoxOf(other.handmade)).toBeUndefined();
+    expect(bylineBoxOf(other)).toBeUndefined();
+  });
+  it('trusts no box once the cover is turned or re-cropped: the cover is withheld until a box is drawn again', () => {
+    // The reading's box, with a masked copy made for it.
+    const done = masked(sharedDoc());
+    const turned = applyOps(done, [{ op: 'handmade_recipe', photoId: 'cover', patch: { rotate: 180 } }]);
+    expect(bylineBoxOf(turned)).toBeUndefined();
+    // The new straight page lands and becomes the comic's cover: still no box, nothing goes out.
+    const recipeHash = turned.handmade!.photos[0].recipeHash;
+    const flatB: AssetRef = { path: `u/u1/p/${DOC}/ref/cover-turned.webp`, source: 'derived', at: 5, w: 1536, h: 2048 };
+    const landed = applyOps(turned, [
+      { op: 'handmade_flat', photoId: 'cover', recipeHash, flat: flatB },
+      { op: 'render_use', target: { kind: 'cover' }, path: flatB.path, at: 6 }
+    ]);
+    expect(landed.cover.render.asset?.path).toBe(flatB.path);
+    expect(publicCoverState(landed)).toBe('no_box');
+    expect(maskPlanOf(landed)).toBeNull();
+    expect(publicCoverOf(landed)).toBeUndefined();
+    // A box drawn on the turned cover is trusted again.
+    const boxed = applyOps(landed, [{ op: 'handmade_share', patch: { box: [300, 60, 400, 60] } }]);
+    expect(bylineBoxOf(boxed)).toEqual([300, 60, 400, 60]);
+    expect(publicCoverState(boxed)).toBe('pending');
+  });
+  it('drops the family’s box too when the cover image changes under it', () => {
+    const drawn = applyOps(sharedDoc({ byline: false }), [{ op: 'handmade_share', patch: { box: BYLINE } }]);
+    expect(bylineBoxOf(drawn)).toEqual(BYLINE);
+    const flatB: AssetRef = { path: `u/u1/p/${DOC}/ref/cover-recropped.webp`, source: 'derived', at: 5, w: 1536, h: 2048 };
+    const recropped = applyOps(drawn, [{ op: 'handmade_recipe', photoId: 'cover', patch: { rotate: 90 } }]);
+    const landed = applyOps(recropped, [
+      { op: 'handmade_flat', photoId: 'cover', recipeHash: recropped.handmade!.photos[0].recipeHash, flat: flatB },
+      { op: 'render_use', target: { kind: 'cover' }, path: flatB.path, at: 6 }
+    ]);
+    expect(bylineBoxOf(landed)).toBeUndefined();
+    expect(publicCoverState(landed)).toBe('no_box');
+    expect(publicCoverOf(landed)).toBeUndefined();
+  });
+});
+
+describe('There’s no name', () => {
+  it('answers for this cover photo only: another photo made the cover is hidden by default again', () => {
+    const none = sharedDoc({ byline: false });
+    const said = applyOps(none, [{ op: 'handmade_share', patch: { hideByline: false, noNameFor: 'cover' } }]);
+    expect(hidesByline(said.handmade)).toBe(false);
+    expect(publicCoverState(said)).toBe('shown');
+    const other = applyOps(said, [{ op: 'handmade_role', photoId: 'page1', role: 'cover' }]);
+    expect(hidesByline(other.handmade)).toBe(true);
+    expect(publicCoverState(other)).not.toBe('shown');
+    // Undone exactly.
+    const op: DocOp = { op: 'handmade_share', patch: { hideByline: false, noNameFor: 'cover' } };
+    expect(applyOps(said, inverseOps(none, [op]))).toEqual(none);
+  });
+  it('is replaced by the switch, which answers for the whole book', () => {
+    const said = applyOps(sharedDoc({ byline: false }), [{ op: 'handmade_share', patch: { hideByline: false, noNameFor: 'cover' } }]);
+    const shown = applyOps(said, [{ op: 'handmade_share', patch: { hideByline: false } }]);
+    expect(shown.handmade!.share.noNameFor).toBeUndefined();
+    const other = applyOps(shown, [{ op: 'handmade_role', photoId: 'page1', role: 'cover' }]);
+    expect(hidesByline(other.handmade)).toBe(false);
   });
 });
 
@@ -182,6 +299,30 @@ describe('removing the photos of the book', () => {
     // A read never asks for a removed page.
     const quote = quoteHandmadeRead(book, { byok: false });
     expect([quote.pageIds, quote.waiting, quote.cover]).toEqual([[], [], false]);
+  });
+  it('takes a straightened page that was the cover once out of the cover’s versions too', () => {
+    const before = masked(sharedDoc());
+    const pageFlat = before.handmade!.photos.find((p) => p.id === 'page1')!.flat!;
+    const withVersion: ComicDoc = { ...before, cover: { ...before.cover, render: { ...before.cover.render, history: [{ ...pageFlat }] } } };
+    const doc = applyOps(withVersion, [{ op: 'handmade_forget', at: 1_800_000_000_000 }]);
+    expect(doc.cover.render.history).toEqual([]);
+    expect(doc.cover.render.asset?.path).toBe(before.cover.render.asset!.path);
+  });
+  it('keeps the files storage couldn’t delete yet, until a later removal deletes them', () => {
+    const doc = applyOps(removed(), [{ op: 'handmade_forget', at: 1_800_000_000_000, pending: ['u/u1/p/x/ref/a.webp'] }]);
+    expect(doc.handmade!.removePending).toEqual(['u/u1/p/x/ref/a.webp']);
+    expect(normalizeHandmade(JSON.parse(JSON.stringify(doc.handmade)))!.removePending).toEqual(['u/u1/p/x/ref/a.webp']);
+    expect(applyOps(doc, [{ op: 'handmade_forget', at: 1_800_000_000_000, pending: [] }]).handmade!.removePending).toBeUndefined();
+  });
+  it('waits while the photos are the only copy: the cover not straight, the words not read and confirmed', () => {
+    const doc = sharedDoc();
+    expect(removePhotosHold(doc.handmade!)).toMatch(/Read and confirm the words first/);
+    const confirmed = { ...doc.handmade!, text: { spelling: 'as_written' as const, tags: 'keep' as const, words: 12, confirmedAt: 5 } };
+    expect(removePhotosHold(confirmed)).toBeNull();
+    const unread = { ...confirmed, photos: confirmed.photos.map((p) => (p.id === 'page1' ? { ...p, read: undefined } : p)) };
+    expect(removePhotosHold(unread)).toMatch(/Read and confirm the words first/);
+    const crooked = { ...confirmed, photos: confirmed.photos.map((p) => (p.id === 'cover' ? { ...p, flat: undefined, flatHash: undefined } : p)) };
+    expect(removePhotosHold(crooked)).toMatch(/The cover isn’t straight yet/);
   });
   it('survives a save and a load (photos without their original stay in the book)', () => {
     const doc = removed();

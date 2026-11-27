@@ -145,8 +145,9 @@ the preview, on the server for good). The child's cover becomes the comic's cove
   artist's name hidden) and `handmade_forget_photos` ("Remove the photos of the book", Comic settings) are free.
 - Sharing a handmade book: every shared copy (the snapshot, the link's preview image, the publish gate's cover check)
   takes `publicCoverOf(doc)`, the child's cover with the by-line box filled with its own paper, unless the family shows
-  the name; the share sheet opens on the **Family link** with "Names in this story" (docs/features/handmade-books.md
-  § Privacy and sharing).
+  the name; the share sheet opens on the **Family link** with "Names in this story", and the chat's publish card runs
+  the same check and holds (docs/features/handmade-books.md § Privacy and sharing). A box over the name counts only for
+  the cover image it was made on: a turned or re-cropped cover is withheld until the box is drawn again.
 - The rail is Photos · Read · Check · Cast & look · Storyboard: Read states its price and reads every page and the
   cover (words type in as each page lands, the order comes from the writing, a missing page is flagged); Check puts
   every line beside its handwriting and confirms the words (free) as the comic's source after the platform text check;

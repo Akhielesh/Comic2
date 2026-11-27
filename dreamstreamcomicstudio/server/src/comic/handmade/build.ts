@@ -27,7 +27,6 @@ import { newId, type AssetRef, type Character, type CharacterLook, type ComicDoc
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
 import { currentFlat, photoById } from '../../../../shared/comic/handmade/book.js';
 import { boardOf, cropFigure, drawingBounds } from '../../../../shared/comic/handmade/board.js';
-import { bylineBoxOf } from '../../../../shared/comic/handmade/publicCover.js';
 import { castPlanOf, type CastEntry } from '../../../../shared/comic/handmade/cast.js';
 import { measureHand } from '../../../../shared/comic/handmade/fingerprint.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
@@ -102,7 +101,7 @@ const lookSourceOf = (book: HandmadeBook): { flat: AssetRef; cover: boolean; pho
 
 /** The cover's writing, whitened out of the board and every crop: the title and the box over the artist's name (the
  *  family's own box when they drew or moved one, so a name the reading missed never reaches an image model). */
-const writingOf = (book: HandmadeBook): Box1000[] => [book.cover?.title?.box, bylineBoxOf(book), book.cover?.byline?.box].filter((b, i, all): b is Box1000 => !!b && all.findIndex((o) => JSON.stringify(o) === JSON.stringify(b)) === i);
+const writingOf = (book: HandmadeBook): Box1000[] => [book.cover?.title?.box, book.share.boxFor === book.coverPhotoId ? book.share.box : undefined, book.cover?.byline?.box].filter((b, i, all): b is Box1000 => !!b && all.findIndex((o) => JSON.stringify(o) === JSON.stringify(b)) === i);
 
 /** What the board, the style references and the measured hand are made from: unchanged, the build keeps them. */
 export const boardKeyOf = (book: HandmadeBook): string => {

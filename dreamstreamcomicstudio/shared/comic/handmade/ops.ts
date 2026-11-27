@@ -138,8 +138,12 @@ export type HandmadeOp =
   | { op: 'handmade_share'; patch: SharePatch }
   /** The cover with the by-line hidden, made for `key` (publicCover.ts maskKeyOf); null takes it away. */
   | { op: 'handmade_public_flat'; photoId: string; key: string; publicFlat: AssetRef | null }
-  /** "Remove the photos of the book": every original and every page flat leave the book (the cover's flat stays). */
-  | { op: 'handmade_forget'; at: number };
+  /**
+   * "Remove the photos of the book": every original and every page flat leave the book, and a page flat that was once
+   * the cover leaves the cover's versions too (the cover's own flat stays). `pending`: the files storage could not
+   * delete yet (the next "Remove the photos" deletes them; [] once they are gone).
+   */
+  | { op: 'handmade_forget'; at: number; pending?: string[] };
 
 export interface FigurePatch {
   box?: Box1000;
@@ -152,8 +156,16 @@ export interface SharePatch {
   box?: Box1000 | null;
   /** The photo the box was drawn on (default: the cover photo there is now); an Undo sends it to restore a box exactly. */
   boxFor?: string;
+  /** The cover image the box was drawn on (default: the comic's cover now); an Undo sends it back. */
+  boxOn?: string;
+  /** "There's no name" on this cover photo (null takes the answer back); the switch alone answers for the whole book. */
+  noNameFor?: string | null;
 }
-export const SHARE_PATCH_KEYS: readonly string[] = ['hideByline', 'box', 'boxFor'];
+export const SHARE_PATCH_KEYS: readonly string[] = ['hideByline', 'box', 'boxFor', 'boxOn', 'noNameFor'];
+/** The longest cover path a box keeps (a stored image's path). */
+export const BOX_ON_MAX = 512;
+/** The most files a removal keeps to delete later (every original and page flat of a full book, with their sizes). */
+export const FORGET_PENDING_MAX = 600;
 
 export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick', 'handmade_share'] as const;
 export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story', 'handmade_built', 'handmade_public_flat', 'handmade_forget'] as const;
@@ -735,18 +747,29 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       if (p.hideByline !== undefined) {
         if (typeof p.hideByline !== 'boolean') return doc;
         share.hideByline = p.hideByline;
+        // The switch is the family's answer for the whole book: a "no name" for one cover photo is replaced by it.
+        if (p.noNameFor === undefined) delete share.noNameFor;
+      }
+      if (p.noNameFor !== undefined) {
+        if (p.noNameFor === null) delete share.noNameFor;
+        else if (typeof p.noNameFor === 'string' && book.photos.some((ph) => ph.id === p.noNameFor)) share.noNameFor = p.noNameFor;
+        else return doc;
       }
       if (p.box !== undefined) {
         if (p.box === null) {
           delete share.box;
           delete share.boxFor;
+          delete share.boxOn;
         } else {
           const box = normalizeBox(p.box);
-          // A box is drawn on the cover photo there is now (an Undo names the photo it was drawn on).
+          // A box is drawn on the cover photo there is now, over the cover image there is now (an Undo names both).
           const on = p.boxFor ?? book.coverPhotoId;
+          const over = p.boxOn ?? doc.cover?.render?.asset?.path;
           if (!box || typeof on !== 'string' || !book.photos.some((ph) => ph.id === on)) return doc;
+          if (typeof over !== 'string' || !over || over.length > BOX_ON_MAX) return doc;
           share.box = box;
           share.boxFor = on;
+          share.boxOn = over;
         }
       }
       return sameJson(share, book.share) ? doc : withBook(doc, { ...book, share });
@@ -767,18 +790,30 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       }
       // Made for the cover image, box and paper as they are now, else it is nobody's (R6: unchanged).
       const cover = doc.cover?.render?.asset;
-      const box = bylineBoxOf(book);
+      const box = bylineBoxOf(doc);
       if (!op.publicFlat?.path || !cover || !box || book.coverPhotoId !== op.photoId || op.key !== maskKeyOf(cover, box, book.paper)) return doc;
       return withBook(doc, mapPhoto(book, op.photoId, (p) => ({ ...p, publicFlat: op.publicFlat!, publicFlatKey: op.key }))!);
     }
     case 'handmade_forget': {
       const book = doc.handmade;
       if (!book || !finite(op.at)) return doc;
+      // The files that leave: every original, and every page's flat and masked copy (never the cover's own).
+      const leaving = new Set<string>();
+      const files = (a: AssetRef | RefAsset | undefined) => {
+        if (!a?.path) return;
+        leaving.add(a.path);
+        for (const v of a.variants ?? []) if (v?.path) leaving.add(v.path);
+        const original = (a as RefAsset).original?.path;
+        if (original) leaving.add(original);
+      };
       const photos = book.photos.map((p) => {
         const out: HandmadePhoto = { ...p };
+        files(p.ref);
         delete out.ref;
         // The cover's straight page is the comic's cover, and its masked copy the shared one: both stay.
         if (p.id !== book.coverPhotoId) {
+          files(p.flat);
+          files(p.publicFlat);
           delete out.flat;
           delete out.flatHash;
           delete out.publicFlat;
@@ -788,7 +823,20 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       });
       const next: HandmadeBook = { ...book, photos, photosRemovedAt: book.photosRemovedAt ?? Math.floor(op.at) };
       delete next.read;
-      return withBook(doc, next);
+      if (op.pending !== undefined) {
+        const pending = Array.isArray(op.pending) ? [...new Set(op.pending.filter((x): x is string => typeof x === 'string' && !!x && x.length <= BOX_ON_MAX))].slice(0, FORGET_PENDING_MAX) : [];
+        if (pending.length) next.removePending = pending;
+        else delete next.removePending;
+      }
+      let out = withBook(doc, next);
+      // A straightened page that was the cover once (a page picked first, the cover later) leaves the cover's versions
+      // too: the family was told the straightened pages are deleted. The cover shown now is never touched.
+      const shown = doc.cover?.render?.asset?.path;
+      const history = doc.cover?.render?.history ?? [];
+      const keptHistory = history.filter((h) => !h?.path || h.path === shown || !leaving.has(h.path));
+      if (keptHistory.length !== history.length) out = { ...out, cover: { ...out.cover, render: { ...out.cover.render, history: keptHistory } } };
+      if (out.archive?.some((a) => a.targetKey === 'cover' && leaving.has(a.path))) out = { ...out, archive: out.archive.filter((a) => a.targetKey !== 'cover' || !leaving.has(a.path)) };
+      return out;
     }
     default:
       return doc;
@@ -863,8 +911,8 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
     }
     case 'handmade_share': {
       const s = book.share;
-      const patch: SharePatch = { hideByline: s.hideByline };
-      if (op.patch?.box !== undefined) Object.assign(patch, s.box && s.boxFor ? { box: s.box, boxFor: s.boxFor } : { box: null });
+      const patch: SharePatch = { hideByline: s.hideByline, noNameFor: s.noNameFor ?? null };
+      if (op.patch?.box !== undefined) Object.assign(patch, s.box && s.boxFor && s.boxOn ? { box: s.box, boxFor: s.boxFor, boxOn: s.boxOn } : { box: null });
       return [{ op: 'handmade_share', patch }];
     }
     case 'handmade_pick': {

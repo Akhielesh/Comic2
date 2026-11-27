@@ -181,7 +181,9 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
               ? 'Anyone can find it in the Library, and anyone with the link can read it.'
               : 'It’s listed in the Library, and anyone with the link can read it.'
             : handmade
-              ? 'A family link: anyone you send it to can read it and download it. It isn’t listed or searchable.'
+              ? allowDownload
+                ? 'A family link: anyone you send it to can read it and download it. It isn’t listed or searchable.'
+                : 'A family link: anyone you send it to can read it. It isn’t listed or searchable.'
               : 'Anyone with the link can read it. It isn’t listed or searchable.'}{' '}
           Readers can never edit. Later changes stay private until you update.
         </span>

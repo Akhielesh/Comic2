@@ -320,15 +320,42 @@ describe('removing the photos of the book', () => {
     expect(flatten.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
   }, SLOW);
 
-  it('keeps a file something else still uses (a page that was an earlier cover stays in the cover’s versions)', async () => {
+  it('takes a page that was an earlier cover out of the cover’s versions too, and keeps a file the cast still uses', async () => {
     const { doc } = builtDoc();
     const page3 = doc.handmade!.photos.find((p) => p.id === 'page3')!;
-    const withVersion: ComicDoc = { ...doc, cover: { ...doc.cover, render: { ...doc.cover.render, history: [{ ...page3.flat! }] } } };
-    const { ctx, assets } = setup(withVersion);
+    const page1 = doc.handmade!.photos.find((p) => p.id === 'page1')!;
+    // Page 3's straight page was the cover once; page 1's is a reference the cast uses.
+    const withVersion: ComicDoc = applyOps(
+      { ...doc, cover: { ...doc.cover, render: { ...doc.cover.render, history: [{ ...page3.flat! }] } } },
+      [{ op: 'ref_add', owner: { kind: 'character', id: PIP }, ref: { ...page1.flat!, source: 'upload', subject: 'artwork', label: 'pose', addedBy: 'import' } }]
+    );
+    const { session, ctx, assets } = setup(withVersion);
     for (const path of filesOf(withVersion)) if (!assets.files.has(path)) assets.put(path, dataUrl(pagePng));
     await startAction(ctx, { type: 'handmade_forget_photos' }, { confirmed: true, origin: 'user' }).then((s) => s.done);
-    expect(assets.files.has(page3.flat!.path)).toBe(true);
+    expect(assets.files.has(page3.flat!.path)).toBe(false);
+    expect(session.doc.cover.render.history).toEqual([]);
     expect(assets.files.has(page3.ref!.path)).toBe(false);
+    expect(assets.files.has(page1.flat!.path)).toBe(true);
+  }, SLOW);
+
+  it('waits while the photos are the only copy: a cover not straight yet, or words not read and confirmed', async () => {
+    const { doc } = builtDoc();
+    // The cover's straightening failed: it has no straight page, so its photo is the only copy of the cover.
+    const crooked: ComicDoc = { ...doc, handmade: { ...doc.handmade!, photos: doc.handmade!.photos.map((p) => (p.id === 'cover' ? { ...p, flat: undefined, flatHash: undefined } : p)) } };
+    const oneAssets = createMemoryAssetStore();
+    for (const path of filesOf(crooked)) oneAssets.put(path, dataUrl(pagePng));
+    const oneSession = newSession(crooked, undefined, USER);
+    const one = { session: oneSession, assets: oneAssets, ctx: testContext(oneSession, { assets: oneAssets as unknown as FakeAssetStore }) };
+    const refused = await startAction(one.ctx, { type: 'handmade_forget_photos' }, { confirmed: true, origin: 'user' });
+    expect(refused.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT', message: expect.stringMatching(/The cover isn’t straight yet/) });
+    expect(one.session.doc.handmade!.photosRemovedAt).toBeUndefined();
+    for (const path of filesOf(crooked)) expect(one.assets.files.has(path)).toBe(true);
+    // The words were never confirmed.
+    const unconfirmed: ComicDoc = { ...doc, handmade: { ...doc.handmade!, text: { ...doc.handmade!.text!, confirmedAt: undefined } } };
+    const two = setup(unconfirmed);
+    const wait = await startAction(two.ctx, { type: 'handmade_forget_photos' }, { confirmed: true, origin: 'user' });
+    expect(wait.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT', message: 'Read and confirm the words first; the photos are their only copy.' });
+    expect(two.session.doc.handmade!.photosRemovedAt).toBeUndefined();
   }, SLOW);
 
   it('waits while the book is being read, and changes nothing', async () => {
@@ -342,15 +369,29 @@ describe('removing the photos of the book', () => {
     for (const path of filesOf(reading)) expect(assets.files.has(path)).toBe(true);
   }, SLOW);
 
-  it('changes nothing when storage refuses (the photos stay, the family can try again)', async () => {
+  it('forgets the photos before storage deletes them: files storage refuses stay listed, and the next tap deletes them', async () => {
     const { doc } = builtDoc();
     const { session, ctx, assets } = setup(doc);
+    for (const path of filesOf(doc)) if (!assets.files.has(path)) assets.put(path, dataUrl(pagePng));
+    const originals = doc.handmade!.photos.map((p) => p.ref!.path);
+    const remove = assets.remove.bind(assets);
     assets.remove = async () => {
       throw new StudioError('NOT_AVAILABLE', 'storage down', { status: 503 });
     };
     const started = await startAction(ctx, { type: 'handmade_forget_photos' }, { confirmed: true, origin: 'user' });
-    expect(started.outcome).toMatchObject({ status: 'blocked' });
-    expect(session.doc.handmade!.photos.every((p) => !!p.ref)).toBe(true);
+    await started.done;
+    // The book never points at a file that may be gone; what storage kept is listed to finish later.
+    expect(started.outcome).toMatchObject({ status: 'done', message: expect.stringMatching(/couldn’t be deleted just now/) });
+    expect(session.doc.handmade!.photos.every((p) => !p.ref)).toBe(true);
+    expect(session.doc.handmade!.removePending).toEqual(expect.arrayContaining(originals));
+    for (const p of originals) expect(assets.files.has(p)).toBe(true);
+    // Storage is back: the next tap deletes them, and the list is gone.
+    assets.remove = remove;
+    const again = await startAction(ctx, { type: 'handmade_forget_photos' }, { confirmed: true, origin: 'user' });
+    await again.done;
+    expect(again.outcome).toMatchObject({ status: 'done' });
+    for (const p of originals) expect(assets.files.has(p)).toBe(false);
+    expect(session.doc.handmade!.removePending).toBeUndefined();
   }, SLOW);
 });
 

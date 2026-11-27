@@ -5,7 +5,8 @@ import { normalizeBuild, normalizePicks, normalizeRefill } from './cast.js';
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
-import { coverReadIsCurrent, hash16, nameTokensOf, normalizeBookText, normalizeBox, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
+import { nameTokenHash } from './privacy.js';
+import { coverReadIsCurrent, nameTokensOf, normalizeBookText, storyPhotos, normalizeBox, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -105,10 +106,12 @@ const normalizePaper = (raw: unknown): PaperSpec | undefined => {
 export const normalizeShare = (raw: unknown): HandmadeBook['share'] => {
   const share: HandmadeBook['share'] = { hideByline: isObject(raw) && typeof raw.hideByline === 'boolean' ? raw.hideByline : true };
   const box = isObject(raw) ? normalizeBox(raw.box) : null;
-  if (box && isObject(raw) && typeof raw.boxFor === 'string' && SAFE_ID.test(raw.boxFor)) {
+  if (box && isObject(raw) && typeof raw.boxFor === 'string' && SAFE_ID.test(raw.boxFor) && typeof raw.boxOn === 'string' && raw.boxOn && raw.boxOn.length <= 512) {
     share.box = box;
     share.boxFor = raw.boxFor;
+    share.boxOn = raw.boxOn;
   }
+  if (isObject(raw) && typeof raw.noNameFor === 'string' && SAFE_ID.test(raw.noNameFor)) share.noNameFor = raw.noNameFor;
   return share;
 };
 
@@ -147,6 +150,9 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
   };
   if (removedAt !== undefined) out.photosRemovedAt = removedAt;
   else delete out.photosRemovedAt;
+  const pending = removedAt !== undefined && Array.isArray(input.removePending) ? input.removePending.filter((x): x is string => typeof x === 'string' && !!x && x.length <= 512).slice(0, 600) : [];
+  if (pending.length) out.removePending = pending;
+  else delete out.removePending;
   if (typeof input.coverPhotoId === 'string' && seen.has(input.coverPhotoId)) out.coverPhotoId = input.coverPhotoId;
   else delete out.coverPhotoId;
   const paper = normalizePaper(input.paper);
@@ -202,6 +208,19 @@ export const orderedPhotos = (book: HandmadeBook): HandmadePhoto[] => {
 
 /** The family removed the photos of the book: the originals and the page flats are gone (the words and the cover stay). */
 export const photosRemoved = (book: Pick<HandmadeBook, 'photosRemovedAt'> | undefined): boolean => !!book?.photosRemovedAt;
+
+/**
+ * Why "Remove the photos of the book" has to wait, in the family's words, or null: the photos are the only copy of the
+ * cover until it is straight, and of the words until every page is read and the family confirmed them. The same rule
+ * on the phone (the button) and the server (handmade_forget_photos refuses).
+ */
+export const removePhotosHold = (book: HandmadeBook): string | null => {
+  const cover = photoById(book, book.coverPhotoId);
+  if (cover?.ref && !currentFlat(cover)) return 'The cover isn’t straight yet. Straighten it or use it as it is, then remove the photos.';
+  const pages = storyPhotos(book).filter((p) => p.ref);
+  if (!book.text?.confirmedAt || pages.some((p) => !p.read || p.read.status !== 'ready')) return 'Read and confirm the words first; the photos are their only copy.';
+  return null;
+};
 
 /** Every image the book holds (originals, flats, the cover's public flat) for asset traversal. */
 export const handmadeAssets = (book: HandmadeBook | undefined): AssetRef[] => {
@@ -267,7 +286,7 @@ export const handmadeCoverAlt = (book: HandmadeBook | undefined, salt?: string):
   const byline = new Set(c.byline?.tokenHashes ?? []);
   const isName = (w: string) => {
     const tokens = nameTokensOf(w);
-    return !tokens.length || tokens.some((t) => names.has(t) || (!!salt && byline.has(hash16(`${salt}|${t}`))));
+    return !tokens.length || tokens.some((t) => names.has(t) || (!!salt && byline.has(nameTokenHash(salt, t))));
   };
   const parts: string[] = [];
   const people = c.figures.filter((f) => f.kind === 'person').length;

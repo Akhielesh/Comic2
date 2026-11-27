@@ -2,12 +2,14 @@
 // is the artist's. Shared copies hide it." The switch is on by default; the preview shows the shared copy (the server's
 // masked cover once it is made for the box as it is, the same paper drawn live over the cover until then and while the
 // box moves). The box can be adjusted in place (corner handles, arrows move it, Shift + arrows resize it), or drawn
-// when the reading found none ("Draw a box over the name"); "There's no name" turns the switch off. Every change is a
-// free doc op (handmade_share), and the masked copy is made right after it (handmade_mask, free, software only).
+// when the reading found none ("Draw a box over the name"); "There's no name" answers for this cover photo only (a
+// different photo made the cover later is hidden again). Every change is a free doc op (handmade_share), and the masked
+// copy is made right after it (handmade_mask, free, software only, asked once per change); when it can't be made the
+// card says so, still, with Try again. Closing the box editor puts focus back on the button that opened it.
 // Ink controls only; the state is a word and an icon; the paper's own colours sit inside ART_SCOPE, nowhere near a price.
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, LoaderCircle, PenLine, ScanLine } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Eye, EyeOff, LoaderCircle, PenLine, RotateCcw, ScanLine, TriangleAlert } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { Box1000, PaperSpec } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
@@ -17,7 +19,7 @@ import { cn } from '../../../lib/utils';
 import type { StudioController } from '../types';
 import { BoxEditor } from './BoxEditor';
 import { actOutcomeOf } from '../useStudio';
-import { bylineViewOf, DEFAULT_BYLINE_BOX, previewPatchOf, previewRulesOf, type BylineView } from './bylineModel';
+import { bylineViewOf, DEFAULT_BYLINE_BOX, previewAltOf, previewPatchOf, previewRulesOf, type BylineView } from './bylineModel';
 
 type UrlFor = (path: string | undefined, width?: number) => string | undefined;
 
@@ -25,36 +27,58 @@ type UrlFor = (path: string | undefined, width?: number) => string | undefined;
 export function useByline(studio: StudioController) {
   const view = useMemo(() => (studio.doc ? bylineViewOf(studio.doc) : null), [studio.doc]);
   const [problem, setProblem] = useState<string | null>(null);
+  // A masked copy still to be made when the card is shown (the one made after the reading did not land): asked for once
+  // for this cover and box while the card is open (a view, never a timer). A change the family makes asks itself, once.
+  const asked = useRef(new Set<string>());
+  const asking = useRef(false);
+  const wanted = view?.state === 'pending' && view.box ? `${view.coverPath}|${view.box.join(',')}` : null;
   const mask = useCallback(async () => {
     const out = actOutcomeOf(await studio.act({ type: 'handmade_mask' }));
     if (out && !out.ok && !out.aborted && !out.skipped) setProblem(out.error || 'Couldn’t hide the name just now. Try again in a moment.');
   }, [studio]);
-  const setHide = useCallback(
-    async (hide: boolean) => {
+  /** A change of the family's, then the masked copy for it (asked here, so the view's own ask stays quiet). */
+  const change = useCallback(
+    async (run: () => Promise<unknown>, thenMask: boolean) => {
       setProblem(null);
-      await studio.patch([{ op: 'handmade_share', patch: { hideByline: hide } }], { label: hide ? 'hide the artist’s name on shared copies' : 'show the artist’s name on shared copies' });
-      if (hide) await mask();
+      asking.current = thenMask;
+      try {
+        await run();
+        if (thenMask) await mask();
+      } finally {
+        asking.current = false;
+      }
     },
-    [studio, mask]
+    [mask]
+  );
+  const setHide = useCallback(
+    (hide: boolean) =>
+      change(() => studio.patch([{ op: 'handmade_share', patch: { hideByline: hide } }], { label: hide ? 'hide the artist’s name on shared copies' : 'show the artist’s name on shared copies' }), hide),
+    [studio, change]
   );
   const setBox = useCallback(
-    async (box: Box1000 | null) => {
-      setProblem(null);
-      await studio.patch([{ op: 'handmade_share', patch: { box, ...(box ? { hideByline: true } : {}) } }], { label: box ? 'box the artist’s name' : 'use the box found on the cover' });
-      await mask();
-    },
-    [studio, mask]
+    (box: Box1000 | null) =>
+      change(() => studio.patch([{ op: 'handmade_share', patch: { box, ...(box ? { hideByline: true } : {}) } }], { label: box ? 'box the artist’s name' : 'use the box found on the cover' }), true),
+    [studio, change]
   );
-  // A masked copy still to be made when the card is shown (the one made after the reading did not land): asked for once
-  // for this cover and box while the card is open (a view, never a timer).
-  const asked = useRef(new Set<string>());
-  const wanted = view?.state === 'pending' && view.box ? `${view.coverPath}|${view.box.join(',')}` : null;
+  /** "There's no name": for this cover photo only. */
+  const setNoName = useCallback(() => {
+    const cover = view?.coverPhotoId;
+    return change(() => studio.patch([{ op: 'handmade_share', patch: cover ? { hideByline: false, noNameFor: cover } : { hideByline: false } }], { label: 'say there’s no name on the cover' }), false);
+  }, [studio, change, view?.coverPhotoId]);
+  const retry = useCallback(() => {
+    setProblem(null);
+    return mask();
+  }, [mask]);
   useEffect(() => {
     if (!wanted || asked.current.has(wanted)) return;
     asked.current.add(wanted);
-    void mask();
+    if (!asking.current) void mask();
   }, [wanted, mask]);
-  return { view, setHide, setBox, problem };
+  // Hidden after all (a later try, or the server's own), or nothing to hide any more: the problem is gone.
+  useEffect(() => {
+    if (view?.state === 'masked' || !view?.hide) setProblem(null);
+  }, [view?.state, view?.hide]);
+  return { view, setHide, setBox, setNoName, retry, problem };
 }
 
 /** The live paper over the cover: the base tone, the ruled lines and the margin, in the page's own coordinates. */
@@ -96,7 +120,7 @@ export function MaskedCover({ view, urlFor, live, box, width = 480, className, c
       {src && (
         <img
           src={src}
-          alt={view.hide ? 'The cover as shared copies show it, with the artist’s name hidden' : 'The cover as shared copies show it'}
+          alt={live && shownBox ? 'The cover, with the box over the artist’s name' : previewAltOf(view)}
           className="absolute inset-0 size-full object-fill"
           draggable={false}
         />
@@ -107,15 +131,16 @@ export function MaskedCover({ view, urlFor, live, box, width = 480, className, c
   );
 }
 
-const STATUS_ICON = { hidden: EyeOff, shown: Eye, needs: PenLine, working: LoaderCircle } as const;
+const STATUS_ICON = { hidden: EyeOff, shown: Eye, needs: PenLine, working: LoaderCircle, failed: TriangleAlert } as const;
 
-/** The state in a word and an icon. */
-export function BylineStatus({ view, id }: { view: BylineView; id?: string }) {
-  const Icon = STATUS_ICON[view.tone];
+/** The state in a word and an icon. A masked copy that couldn't be made is said still (no spinner): "Not hidden yet". */
+export function BylineStatus({ view, id, failed }: { view: BylineView; id?: string; failed?: boolean }) {
+  const tone = failed && view.tone === 'working' ? 'failed' : view.tone;
+  const Icon = STATUS_ICON[tone];
   return (
     <p id={id} className="m-0 flex items-center gap-1.5 text-[13px] font-medium leading-5 text-[var(--ds-ink)]" role="status" aria-live="polite">
-      <Icon aria-hidden className={cn('size-4 shrink-0', view.tone === 'hidden' ? TONE_TEXT.success : view.tone === 'needs' ? TONE_TEXT.warning : MUTED, view.tone === 'working' && 'motion-safe:animate-spin')} />
-      {view.status}
+      <Icon aria-hidden className={cn('size-4 shrink-0', tone === 'hidden' ? TONE_TEXT.success : tone === 'needs' || tone === 'failed' ? TONE_TEXT.warning : MUTED, tone === 'working' && 'motion-safe:animate-spin')} />
+      {tone === 'failed' ? 'Not hidden yet' : view.status}
     </p>
   );
 }
@@ -168,30 +193,46 @@ export interface BylineControlsProps {
   problem?: string | null;
   onHide(hide: boolean): void;
   onBox(box: Box1000 | null): void;
+  /** "There's no name" (this cover photo only). */
+  onNoName(): void;
+  /** Make the masked copy again (after it couldn't be made). */
+  onRetry(): void;
   /** The share sheet's smaller preview. */
   compact?: boolean;
 }
 
 /** The sentence, the state, the switch, the preview and the box (the card's body; the share sheet shows it too). */
-export function BylineControls({ view, urlFor, coarse, problem, onHide, onBox, compact }: BylineControlsProps) {
+export function BylineControls({ view, urlFor, coarse, problem, onHide, onBox, onNoName, onRetry, compact }: BylineControlsProps) {
   const [editing, setEditing] = useState(false);
   const switchId = useId();
   const statusId = useId();
+  // The button that opened the editor gets focus back when it closes (one button: its words follow the box).
+  const boxButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const close = () => {
+    refocus.current = true;
+    setEditing(false);
+  };
+  useLayoutEffect(() => {
+    if (editing || !refocus.current) return;
+    refocus.current = false;
+    boxButton.current?.focus();
+  }, [editing]);
   if (editing) {
     return (
       <BylineEditor
         view={view}
         urlFor={urlFor}
         coarse={coarse}
-        onCancel={() => setEditing(false)}
+        onCancel={close}
         onDone={(box) => {
-          setEditing(false);
+          close();
           onBox(box);
         }}
         {...(view.source === 'family' && view.foundBox
           ? {
               onReset: () => {
-                setEditing(false);
+                close();
                 onBox(null);
               }
             }
@@ -199,6 +240,7 @@ export function BylineControls({ view, urlFor, coarse, problem, onHide, onBox, c
       />
     );
   }
+  const failed = !!problem && view.tone === 'working';
   return (
     <div className="flex min-w-0 gap-3">
       <div className={cn('shrink-0', compact ? 'w-20' : 'w-24')}>
@@ -206,34 +248,33 @@ export function BylineControls({ view, urlFor, coarse, problem, onHide, onBox, c
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]">{view.sentence}</p>
-        <BylineStatus view={view} id={statusId} />
+        <BylineStatus view={view} id={statusId} failed={failed} />
         <label htmlFor={switchId} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[13px] font-medium text-[var(--ds-ink)]">
           <span className="min-w-0">Hide the artist’s name on the cover</span>
           <Switch id={switchId} checked={view.hide} aria-describedby={statusId} onCheckedChange={onHide} />
         </label>
         {problem && (
-          <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]" role="alert">
-            {problem}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="m-0 min-w-0 flex-1 text-[13px] leading-5 text-[var(--ds-ink)]" role="alert">
+              {problem}
+            </p>
+            {failed && (
+              <Button size="sm" variant="outline" onClick={onRetry}>
+                <RotateCcw aria-hidden />
+                Try again
+              </Button>
+            )}
+          </div>
         )}
         <div className="flex flex-wrap gap-2">
-          {view.box ? (
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-              <PenLine aria-hidden />
-              Adjust the box
+          <Button ref={boxButton} size="sm" variant={view.box ? 'ghost' : 'outline'} onClick={() => setEditing(true)}>
+            <PenLine aria-hidden />
+            {view.box ? 'Adjust the box' : 'Draw a box over the name'}
+          </Button>
+          {!view.box && view.hide && (
+            <Button size="sm" variant="ghost" onClick={onNoName}>
+              There’s no name
             </Button>
-          ) : (
-            <>
-              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                <PenLine aria-hidden />
-                Draw a box over the name
-              </Button>
-              {view.hide && (
-                <Button size="sm" variant="ghost" onClick={() => onHide(false)}>
-                  There’s no name
-                </Button>
-              )}
-            </>
           )}
         </div>
       </div>
@@ -249,12 +290,21 @@ export interface BylineCardProps {
 
 /** Cast & look's by-line card. Absent when the comic's cover is not the child's own. */
 export function BylineCard({ studio, urlFor, coarse }: BylineCardProps) {
-  const { view, setHide, setBox, problem } = useByline(studio);
+  const { view, setHide, setBox, setNoName, retry, problem } = useByline(studio);
   if (!view) return null;
   return (
     <section className={cn(SECTION_CARD, 'flex min-w-0 flex-col gap-2 p-3')} aria-label="The artist’s name">
       <p className={OVERLINE}>The artist’s name</p>
-      <BylineControls view={view} urlFor={urlFor} coarse={coarse} problem={problem} onHide={(h) => void setHide(h)} onBox={(b) => void setBox(b)} />
+      <BylineControls
+        view={view}
+        urlFor={urlFor}
+        coarse={coarse}
+        problem={problem}
+        onHide={(h) => void setHide(h)}
+        onBox={(b) => void setBox(b)}
+        onNoName={() => void setNoName()}
+        onRetry={() => void retry()}
+      />
     </section>
   );
 }
