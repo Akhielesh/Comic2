@@ -39,8 +39,6 @@ export interface EditorLayout {
    * page's bounds (landscape phones, foldables), never over the page.
    */
   inspector: EditorInspector;
-  /** The lettering inspector is a bottom sheet (`inspector === 'sheet'`). */
-  compactInspector: boolean;
   /** The mini filmstrip sits under the stage, or at the top of the tools. */
   filmstrip: 'stage' | 'tools';
   /** Dual-segment foldables: the first segment's size and the hinge gap (px). */
@@ -68,24 +66,24 @@ export function editorLayoutFor(ff: LayoutInput): EditorLayout {
       // Book posture: the page on the left screen, the tools on the right one.
       const first = hinge ? Math.max(0, Math.round(hinge.start)) : Math.round(w / 2);
       const gap = hinge ? Math.max(0, Math.round(hinge.end - hinge.start)) : 0;
-      return { kind: 'fold-book', tools: 'segment', toolbar: 'top', toolsWidth: Math.max(0, w - first - gap), fullBleed: true, inspector: 'floating', compactInspector: false, filmstrip: 'stage', split: { axis: 'columns', first, gap } };
+      return { kind: 'fold-book', tools: 'segment', toolbar: 'top', toolsWidth: Math.max(0, w - first - gap), fullBleed: true, inspector: 'floating', filmstrip: 'stage', split: { axis: 'columns', first, gap } };
     }
     // Tabletop: the page on the top screen, the tools (and the mode row) on the bottom one.
     const first = hinge ? Math.max(0, Math.round(hinge.start)) : Math.round(h / 2);
     const gap = hinge ? Math.max(0, Math.round(hinge.end - hinge.start)) : 0;
-    return { kind: 'fold-tabletop', tools: 'segment', toolbar: 'top', toolsWidth: 0, fullBleed: true, inspector: 'floating', compactInspector: false, filmstrip: 'tools', split: { axis: 'rows', first, gap } };
+    return { kind: 'fold-tabletop', tools: 'segment', toolbar: 'top', toolsWidth: 0, fullBleed: true, inspector: 'floating', filmstrip: 'tools', split: { axis: 'rows', first, gap } };
   }
   if (ff.heightClass === 'compact') {
-    return { kind: 'phone-landscape', tools: 'side', toolbar: 'rail', toolsWidth: SIDE_SHEET_W, fullBleed: true, inspector: 'floating', compactInspector: false, filmstrip: 'tools' };
+    return { kind: 'phone-landscape', tools: 'side', toolbar: 'rail', toolsWidth: SIDE_SHEET_W, fullBleed: true, inspector: 'floating', filmstrip: 'tools' };
   }
   if (ff.widthClass === 'compact') {
-    return { kind: 'phone', tools: 'sheet', toolbar: 'bottom', toolsWidth: 0, fullBleed: true, inspector: 'sheet', compactInspector: true, filmstrip: 'tools' };
+    return { kind: 'phone', tools: 'sheet', toolbar: 'bottom', toolsWidth: 0, fullBleed: true, inspector: 'sheet', filmstrip: 'tools' };
   }
   const portrait = ff.orientation === 'portrait' || h > w;
   if (portrait && (w < EDITOR_INSET_MIN_WIDTH || ff.coarse)) {
-    return { kind: 'tablet-portrait', tools: 'sheet', toolbar: 'top', toolsWidth: 0, fullBleed: w < EDITOR_INSET_MIN_WIDTH || ff.coarse, inspector: 'sheet', compactInspector: true, filmstrip: 'tools' };
+    return { kind: 'tablet-portrait', tools: 'sheet', toolbar: 'top', toolsWidth: 0, fullBleed: w < EDITOR_INSET_MIN_WIDTH || ff.coarse, inspector: 'sheet', filmstrip: 'tools' };
   }
-  return { kind: 'desktop', tools: 'aside', toolbar: 'top', toolsWidth: w >= 1200 ? ASIDE_W_LARGE : ASIDE_W, fullBleed: w < EDITOR_INSET_MIN_WIDTH, inspector: 'aside', compactInspector: false, filmstrip: 'stage' };
+  return { kind: 'desktop', tools: 'aside', toolbar: 'top', toolsWidth: w >= 1200 ? ASIDE_W_LARGE : ASIDE_W, fullBleed: w < EDITOR_INSET_MIN_WIDTH, inspector: 'aside', filmstrip: 'stage' };
 }
 
 // ── The Pro workspace (master plan §2.7, PE-SHELL slice 1) ────────────────────

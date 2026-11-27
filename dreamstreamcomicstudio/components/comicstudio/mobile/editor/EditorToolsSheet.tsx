@@ -53,8 +53,10 @@ export interface EditorToolsSheetProps {
 const DETENT_LABEL: Record<ToolsDetent, string> = { peek: 'Edit with AI', half: 'Actions and versions', full: 'Everything, with the script' };
 const DRAG_SLOP = 6;
 
+// Hidden (collapsed under the tablet handle) it is also `inert`: none of its fields or buttons can take focus, so the
+// editor's focus trap wraps at the handle instead of at a control nobody can see.
 const ToolsAside: React.FC<{ className?: string; style?: React.CSSProperties; hidden?: boolean; children: React.ReactNode }> = ({ className, style, hidden, children }) => (
-  <aside aria-label="Page tools" hidden={hidden} className={cn('min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain bg-[var(--ds-surface)]', className)} style={style} data-testid="page-tools">
+  <aside aria-label="Page tools" hidden={hidden} inert={hidden || undefined} className={cn('min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain bg-[var(--ds-surface)]', className)} style={style} data-testid="page-tools">
     {children}
   </aside>
 );

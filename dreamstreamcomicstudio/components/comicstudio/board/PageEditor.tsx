@@ -115,12 +115,12 @@ import {
 } from './boardModel';
 import { panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
 import { panelEditBounds } from '../../../shared/comic/panelEdit';
-import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, useClickGuard, useElementSize, useFocusTrap } from './ui';
+import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize, useFocusTrap } from './ui';
 import type { PatchOptions } from '../types';
 import type { StudioMode } from '../../../shared/comic/capabilities';
-import { LetteringInspector, PlacementFixChip, TooMuchTextChip, densePanels, recheckQuoteUsd, type Rect } from '../lettering/LetteringInspector';
+import { LetteringInspector, PlacementFixChip, TooMuchTextChip, densePanels, recheckQuoteUsd, roomBesidePage, type Rect } from '../lettering/LetteringInspector';
 import { BUSY_GRID_SIDE, hasFaceData, loadBusyGrid, reletterAroundArtOps } from '../lettering/busyGrid';
-import { LetteringToolbar } from '../lettering/LetteringToolbar';
+import { FixEdgesButton, LetteringToolbar } from '../lettering/LetteringToolbar';
 import { LINE_TEXT_MAX } from '../lettering/BalloonTextEditor';
 import { EDITION_LETTERING_NOTE, LETTERING_STYLE_UNDO, PresetGallery } from '../lettering/PresetGallery';
 import { useLetterPlans } from '../lettering/useLetterPlans';
@@ -216,15 +216,30 @@ export const MIN_STAGE_SHARE = 0.45;
 /** The sheet never gets shorter than its header plus a row of controls (its content scrolls). */
 export const MIN_SHEET_PX = 168;
 
+/** The canvas's zoom controls (TouchCanvas, bottom-right, 8 px in): at most 50 px tall on touch, plus an 8 px gap. */
+export const ZOOM_CONTROLS_CLEAR_PX = 58;
+
 /**
- * Height cap (px) for the phone lettering sheet: everything below the stage's top minus the page's
- * minimum height (MIN_STAGE_PX, or MIN_STAGE_SHARE of the viewport when that is more), never under
- * MIN_SHEET_PX (the sheet scrolls its own content).
+ * Where the in-canvas hint stands (its CSS `bottom`, fx-editor): 8 px above the stage's foot (`footPx`; on a tablet's
+ * collapsed tools handle, `onSafeArea`, that foot stands on the home-indicator inset too), and, while the zoom controls
+ * show at that foot, lifted clear of them so they keep their taps. Pure.
  */
-export const inspectorSheetMaxHeight = (stageTop: number, viewportHeight: number, minStage = MIN_STAGE_PX): number => {
+export const canvasHintBottom = (footPx: number, onSafeArea: boolean, zoomControls: boolean): number | string => {
+  const px = footPx + 8 + (zoomControls ? ZOOM_CONTROLS_CLEAR_PX : 0);
+  return onSafeArea ? `calc(${px}px + var(--sa-bottom-eff, 0px))` : px;
+};
+
+/**
+ * Height cap (px) for the lettering sheet: the room between the stage's top and the sheet's foot (`sheetBottom`: the
+ * screen's bottom on a phone, the collapsed tools handle's top on a tablet) minus the page's minimum height
+ * (MIN_STAGE_PX, or MIN_STAGE_SHARE of the WHOLE viewport when that is more), never under MIN_SHEET_PX (the sheet
+ * scrolls its own content). So a tablet's sheet standing on the handle still leaves the page 45 % of the screen.
+ */
+export const inspectorSheetMaxHeight = (stageTop: number, viewportHeight: number, minStage = MIN_STAGE_PX, sheetBottom = viewportHeight): number => {
   const vh = Number.isFinite(viewportHeight) ? viewportHeight : 0;
+  const foot = Number.isFinite(sheetBottom) && sheetBottom > 0 ? Math.min(sheetBottom, vh) : vh;
   const keep = Math.max(minStage, Math.round(vh * MIN_STAGE_SHARE));
-  return Math.max(MIN_SHEET_PX, Math.round(vh - (Number.isFinite(stageTop) ? stageTop : 0) - keep));
+  return Math.max(MIN_SHEET_PX, Math.round(foot - (Number.isFinite(stageTop) ? stageTop : 0) - keep));
 };
 
 /** The header's status dot (flag on, phones: the chip folds to it; its words stay for a screen reader). */
@@ -1235,6 +1250,24 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setInspectorBounds((cur) => (cur && cur.left === next.left && cur.top === next.top && cur.right === next.right && cur.bottom === next.bottom ? cur : next));
   }, [layout.kind, foldSplit?.axis, foldSplit?.first, foldSplit?.gap, inspectorOpen, inspectorAt, viewportTick, docked, dockEl]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Landscape phones: the floating panel's room is the side sheet's column. With the side collapsed to its tab and less
+  // than MIN_BESIDE_W free on either side of the page (zoomed in, or a wide page), the side opens for the selection and
+  // the panel sits over it, never over the page; it collapses back when the panel closes (the person's choice stands).
+  // Latched while the panel is up: once the side is open the room is there, and the page must not swing back and forth.
+  const [sideForInspector, setSideForInspector] = useState(false);
+  const floatingInspectorOpen = inspectorOpen && !partInspector && inspectorAt === 'floating';
+  const sideCanMakeRoom = layout.kind === 'phone-landscape' && layout.tools === 'side' && !tools.side;
+  useLayoutEffect(() => {
+    if (!sideCanMakeRoom || !floatingInspectorOpen) {
+      setSideForInspector((cur) => (cur ? false : cur));
+      return;
+    }
+    if (sideForInspector || !pageRect || !inspectorBounds) return;
+    if (!roomBesidePage(pageRect, inspectorBounds)) setSideForInspector(true);
+  }, [sideCanMakeRoom, floatingInspectorOpen, pageRect, inspectorBounds, sideForInspector]);
+  /** The side sheet shows: the person's choice, or opened for the floating panel (above). */
+  const sideOpen = tools.side || sideForInspector;
+
   // Phones: the lettering inspector is a bottom sheet over the stage's foot. Shrink the stage by what it
   // covers, so the whole page — and the selected balloon — stays above it. The sheet itself is capped so
   // the page keeps MIN_STAGE_PX: a page squeezed to 100 px has no tappable balloons left (its own content
@@ -1252,9 +1285,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     if (!sheet || !stageBox) return;
     const measureCover = () => {
       const stageRect = stageBox.getBoundingClientRect();
-      const sheetTop = sheet.getBoundingClientRect().top;
-      // A tablet's sheet stands on the tools handle: the room it has ends there.
-      setInspectorMaxH(inspectorSheetMaxHeight(stageRect.top, window.innerHeight - (toolsCollapsible ? TOOLS_HANDLE_PX : 0)));
+      const sheetRect = sheet.getBoundingClientRect();
+      const sheetTop = sheetRect.top;
+      // A tablet's sheet stands on the tools handle (44 px + the home-indicator inset): its room ends at the handle's
+      // top, measured where the sheet's foot really is; the page's share is of the whole screen.
+      setInspectorMaxH(inspectorSheetMaxHeight(stageRect.top, window.innerHeight, MIN_STAGE_PX, sheetRect.bottom > 0 ? sheetRect.bottom : window.innerHeight - (toolsCollapsible ? TOOLS_HANDLE_PX : 0)));
       setCoverInset(coveredByBottomSheet(stageRect.bottom - restingInsetRef.current.px, sheetTop));
       // Measured where the page would be without the slide (the selection rect includes the current one).
       const sel = selectionRect();
@@ -1606,6 +1641,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     </>
   );
 
+  // Desktop / tablet mode row (today's position). On tablets in portrait and on touch it is ONE line (fx-editor): the
+  // tools scroll sideways (a fade shows there is more), and the warnings, undo / redo and the language switch hold a
+  // fixed slot at its end that never scrolls away. A mouse keeps the wrapping row (a sideways scroller is awkward with a
+  // wheel).
+  const oneRow = !phone && (ff.coarse || layout.kind === 'tablet-portrait');
   const languageRow =
     switchOptions.length > 1 ? (
       <LanguageSwitch
@@ -1617,7 +1657,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           onEdition(isEditionLang(doc, code) ? code : null);
         }}
         label="Edit which language"
-        className="shrink-0"
+        // In the one line's status slot it may narrow (it scrolls inside itself).
+        className={oneRow ? 'min-w-0 shrink' : 'shrink-0'}
       />
     ) : null;
 
@@ -1634,8 +1675,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     <button
       type="button"
       onClick={dismissCoach}
-      // A real 44 px box on touch (fold5 measured 47x26): a ::after hit area here sat under the stage.
-      className={cx('shrink-0 px-2 py-1 text-[12px] font-semibold text-[var(--ds-ink)] underline decoration-[var(--ds-hairline)] underline-offset-2 hover:bg-[var(--ds-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:min-h-11 coarse:min-w-11 coarse:px-3', RADIUS_CONTROL, TRANSITION)}
+      // A real 44 px box on touch (fold5 measured 47x26): a ::after hit area here sat under the stage. In the canvas it is
+      // the hint's only target (the rest of the pill lets taps through to the page).
+      className={cx('pointer-events-auto shrink-0 px-2 py-1 text-[12px] font-semibold text-[var(--ds-ink)] underline decoration-[var(--ds-hairline)] underline-offset-2 hover:bg-[var(--ds-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:min-h-11 coarse:min-w-11 coarse:px-3', RADIUS_CONTROL, TRANSITION)}
     >
       Got it
     </button>
@@ -1684,6 +1726,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     </>
   );
 
+  /** The canvas's zoom controls show (zoomed in, or Pro's Zoom tool): the in-canvas hint stands clear of them. */
+  const zoomControlsShown = zoom > 1.01 || (pro.pro && tool === 'zoom');
   const touchWords = phone || ff.coarse;
   const hint =
     mode === 'markup'
@@ -1695,17 +1739,21 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // lettering sheet (it covers the canvas's foot; the hint would only show through it).
   const canvasModeHint = phone || compactInspectorOpen ? null : hint;
   const canvasCoach = coach && !coachInSide && !canvasModeHint && !compactInspectorOpen;
-  const HINT_PILL = cx('pointer-events-auto flex min-w-0 max-w-full items-center gap-1 border border-[var(--ds-overlay-edge)] bg-[var(--ds-raised)] py-0.5 pl-3 shadow-[shadow:var(--ds-shadow-soft)]', RADIUS_PILL);
+  // The pill never takes a tap meant for the page under it ("Tap on the page to place…" sits over the page's foot): it
+  // lets every pointer through; only "Got it" is a target. Slim (no 44 px floor: nothing in it is tapped but Got it).
+  const HINT_PILL = cx('pointer-events-none flex min-w-0 max-w-full items-center gap-1 border border-[var(--ds-overlay-edge)] bg-[var(--ds-raised)] py-0.5 pl-3 shadow-[shadow:var(--ds-shadow-soft)]', RADIUS_PILL);
   const canvasHint =
     canvasModeHint || canvasCoach ? (
       <div
         className="pointer-events-none absolute inset-x-0 flex justify-center px-2"
-        // Just above the stage's foot (the tools sheet, its handle or the toolbar), wherever that is.
-        style={{ bottom: typeof canvasBottom === 'number' ? canvasBottom + 8 : `calc(${TOOLS_HANDLE_PX + 8}px + var(--sa-bottom-eff, 0px))` }}
+        // Just above the stage's foot (the tools sheet, its handle or the toolbar), wherever that is; above the zoom
+        // controls while they show there (the hint paints over the canvas, so it would take their taps).
+        style={{ bottom: typeof canvasBottom === 'number' ? canvasHintBottom(canvasBottom, false, zoomControlsShown) : canvasHintBottom(TOOLS_HANDLE_PX, true, zoomControlsShown) }}
         data-testid="editor-canvas-hint"
+        data-lifted={zoomControlsShown || undefined}
       >
         {canvasModeHint ? (
-          <p role="status" className={cx(HINT_PILL, 'pr-3 text-[12px] leading-snug text-[var(--ds-ink)] coarse:min-h-11')}>
+          <p role="status" className={cx(HINT_PILL, 'pr-3 text-[12px] leading-snug text-[var(--ds-ink)]')}>
             <span className="min-w-0 truncate py-1">{canvasModeHint}</span>
           </p>
         ) : (
@@ -1717,10 +1765,18 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       </div>
     ) : null;
 
-  // Desktop / tablet mode row (today's position). On tablets in portrait and on touch it is ONE line that scrolls
-  // sideways (fx-editor): the mode switch, the lettering tools, the chips and the language switch no longer stack three
-  // rows above the page. A mouse keeps the wrapping row (a sideways scroller is awkward with a wheel).
-  const oneRow = !phone && (ff.coarse || layout.kind === 'tablet-portrait');
+  const toolLineRef = useRef<HTMLDivElement>(null);
+  const { clip: toolLineClip, measure: measureToolLine } = useEdgeClip(toolLineRef, [oneRow, mode, lettering, letteringEditable, !!region, railed, viewMode, pro.on, overlayLettering, artOk]);
+  const fixEdges = () => apply(fixSafeAreaOps(vDoc, page, plans, H, placements.balloons), { label: 'Move balloons inside the safe area' });
+  const chipGroup =
+    letteringEditable && lettering && (crowdedIds.length > 0 || dense.length > 0 || overflowIds.length > 0 || tooMuchText || placementFix || madeChip) ? (
+      // The status chips move as one line (they shrink and truncate, never stack): a chip wrapped under
+      // another put each one's 44 px area on its neighbour's (fold5 dense page).
+      <span className="inline-flex min-w-0 max-w-full flex-nowrap items-center gap-1.5" data-testid="editor-chip-group">
+        {chips}
+      </span>
+    ) : null;
+  // The one line's tools (they scroll); the wrapping row also carries undo, the chips and the language switch here.
   const modeRowItems = (
     <>
       {!railed && (
@@ -1757,35 +1813,56 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           onRedo={() => studio.redo?.()}
           onTidy={tidy.length ? () => apply(tidy, { label: 'Tidy balloons' }) : null}
           outsideCount={outsideCount}
-          onFixEdges={() => apply(fixSafeAreaOps(vDoc, page, plans, H, placements.balloons), { label: 'Move balloons inside the safe area' })}
+          onFixEdges={fixEdges}
           mode={viewMode}
           onModeChange={setViewMode}
           canPro={canPro}
           // Flag on: the header's Easy | Pro switch is the one switch (the toolbar's duplicate goes). Pro with the rail:
-          // adding lives on the rail and undo with its label in the top bar.
+          // adding lives on the rail and undo with its label in the top bar. The one line keeps undo and Fix edges in its
+          // fixed status slot.
           showMode={!pro.on}
           showAdd={!railed}
-          showUndo={!railed}
+          showUndo={!railed && !oneRow}
+          showFixEdges={!oneRow}
           nowrap={oneRow}
         />
       )}
-      {!(letteringEditable && lettering) && !railed && undoPill /* Undo / redo stay one tap away in every mode. */}
-      {letteringEditable && lettering && (crowdedIds.length > 0 || dense.length > 0 || overflowIds.length > 0 || tooMuchText || placementFix || madeChip) && (
-        // The status chips move as one line (they shrink and truncate, never stack): a chip wrapped under
-        // another put each one's 44 px area on its neighbour's (fold5 dense page).
-        <span className={oneRow ? 'inline-flex shrink-0 flex-nowrap items-center gap-1.5' : 'inline-flex min-w-0 max-w-full flex-nowrap items-center gap-1.5'} data-testid="editor-chip-group">
-          {chips}
-        </span>
-      )}
-      {languageRow}
+      {!oneRow && !(letteringEditable && lettering) && !railed && undoPill /* Undo / redo stay one tap away in every mode. */}
+      {!oneRow && chipGroup}
+      {!oneRow && languageRow}
     </>
   );
+  // The one line's fixed slot: what must never scroll out of sight — the warnings (a balloon whose text doesn't fit),
+  // Fix edges, undo / redo and the language being edited. It narrows (the chips truncate) before the tools go under 40 %.
+  const fixEdgesInSlot = letteringEditable && lettering && outsideCount > 0;
+  const toolStatus =
+    oneRow && (chipGroup || fixEdgesInSlot || !railed || languageRow) ? (
+      <div className="flex min-w-0 shrink items-center gap-1.5" data-testid="editor-tool-status">
+        {chipGroup}
+        {fixEdgesInSlot && <FixEdgesButton count={outsideCount} onFix={fixEdges} className="shrink-0" />}
+        {!railed && undoPill}
+        {languageRow}
+      </div>
+    ) : null;
   const modeRowBanners = (lang || notice || proCoachInBanners || (pro.pro && !overlayLettering)) && <div className="flex min-w-0 basis-full flex-wrap gap-1.5">{banners}</div>;
   const modeRow = oneRow ? (
     <div className={cx('flex min-w-0 shrink-0 flex-col gap-2 pt-2', layout.kind === 'fold-tabletop' && 'pb-2')} data-testid="editor-mode-row" data-one-row>
-      {/* One line, scrolling sideways (its items keep their size); the edge stays clear of the screen's for a thumb. */}
-      <div className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] [&>*]:shrink-0" data-testid="editor-tool-line">
-        {modeRowItems}
+      <div className="flex min-w-0 items-center gap-2 pr-4">
+        {/* The tools: one line scrolling sideways (its items keep their size), never under 40 % of the row; a fade on the
+            clipped edge says there is more. Its own 16 px start keeps the first control clear of the screen's edge. */}
+        <div
+          ref={toolLineRef}
+          onScroll={measureToolLine}
+          className={cx(
+            'flex min-w-[40%] flex-1 basis-0 flex-nowrap items-center gap-x-2 overflow-x-auto overscroll-x-contain pl-4 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0',
+            edgeFadeMask(toolLineClip)
+          )}
+          data-testid="editor-tool-line"
+          data-clipped={toolLineClip.end ? 'end' : toolLineClip.start ? 'start' : undefined}
+        >
+          {modeRowItems}
+        </div>
+        {toolStatus}
       </div>
       {modeRowBanners && <div className="px-4">{modeRowBanners}</div>}
     </div>
@@ -1850,7 +1927,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           resetKey={String(zoomReset)}
           onZoomChange={setZoom}
           suspendOneFinger={mode === 'markup'}
-          controls={zoom > 1.01 || (pro.pro && tool === 'zoom')}
+          controls={zoomControlsShown}
           // Pro: the Hand tool pans with one finger or the mouse at any zoom; the Zoom tool zooms on any wheel.
           oneFingerPan={pro.pro && tool === 'hand' ? 'always' : undefined}
           wheel={pro.pro && tool === 'zoom' ? 'always' : undefined}
@@ -2361,11 +2438,14 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           : null
       }
       tools={{
-        open: layout.tools === 'side' ? tools.side : sheetOpen,
+        open: layout.tools === 'side' ? sideOpen : sheetOpen,
         onToggle: () => {
           if (phoneLayersOpen) setLayersSheet(false);
-          if (layout.tools === 'side') onTools({ side: !tools.side });
-          else if (compactInspectorOpen) {
+          // Open only for the panel: putting it away puts the panel away (the side collapses back with it).
+          if (layout.tools === 'side') {
+            if (sideForInspector && !tools.side) closeInspector();
+            else onTools({ side: !tools.side });
+          } else if (compactInspectorOpen) {
             // The lettering sheet is up: put it away and bring the tools back.
             setInspectorClosed(true);
             onTools({ open: true });
@@ -2414,8 +2494,17 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const toolsSheet = (
     <EditorToolsSheet
       presentation={layout.tools}
-      open={layout.tools === 'side' ? tools.side : layout.tools === 'sheet' ? sheetOpen : true}
-      onOpenChange={(open) => (layout.tools === 'side' ? onTools({ side: open }) : open ? openTools({}) : onTools({ open }))}
+      open={layout.tools === 'side' ? sideOpen : layout.tools === 'sheet' ? sheetOpen : true}
+      onOpenChange={(open) =>
+        layout.tools === 'side'
+          ? // Hiding a side opened only for the panel closes the panel (the selection stays); it then collapses back.
+            !open && sideForInspector && !tools.side
+            ? closeInspector()
+            : onTools({ side: open })
+          : open
+            ? openTools({})
+            : onTools({ open })
+      }
       detent={tools.detent}
       onDetentChange={(detent) => openTools({ detent })}
       avail={body.height}

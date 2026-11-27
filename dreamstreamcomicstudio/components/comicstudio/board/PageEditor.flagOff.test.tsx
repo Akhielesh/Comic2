@@ -10,8 +10,10 @@
 //
 // fx-editor (deliberate, flag-independent, refreshed): the lettering inspector docks in the Page tools aside on desktop
 // (in place of the lettering styles), the touch tablet's tools start collapsed to their handle under one scrolling tool
-// line, the touch hint sits inside the canvas, and the canvas isolates its stacking. The behaviour is pinned by
-// PageEditor.presentation.test.tsx; these snapshots still guard that no Pro workspace part mounts with the flag off.
+// line, the touch hint sits inside the canvas, and the canvas isolates its stacking. Refreshed again for the review
+// fixes: the tool line's fixed status slot (chips, undo / redo, language), the collapsed tools `inert`, and the hint
+// letting taps through (only "Got it" takes them). The behaviour is pinned by PageEditor.presentation.test.tsx; these
+// snapshots still guard that no Pro workspace part mounts with the flag off.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

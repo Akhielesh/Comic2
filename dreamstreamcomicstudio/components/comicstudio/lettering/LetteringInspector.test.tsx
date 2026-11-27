@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, act, screen, within } from '@testing-library/react';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { estimateMeasure, planLettering } from '../../../shared/comic/lettering/layout';
-import { LetteringInspector, MIN_BESIDE_W, clampIntoBounds, placeBeside, placeInspector } from './LetteringInspector';
+import { LetteringInspector, MIN_BESIDE_W, clampIntoBounds, placeBeside, placeInspector, roomBesidePage } from './LetteringInspector';
 import { resolvePlacements } from './useLetterPlans';
 import { computeSnap, snapTargets } from './SnapGuides';
 import { nextSelection, useLetteringSelection } from './useLetteringSelection';
@@ -380,6 +380,19 @@ describe('placeBeside (fx-editor: the floating panel never covers the page)', ()
     expect(overlaps(p, page)).toBe(false);
     expect(placeBeside(page, 100, size, phone)).toBeNull(); // 255 < MIN_BESIDE_W (260)
     expect(MIN_BESIDE_W).toBe(260);
+  });
+
+  it('roomBesidePage: a landscape phone zoomed in with its side collapsed has no room (the editor opens the side); with the side open it does', () => {
+    // 844 × 390, the page pinched to 2× fills the stage: the rail (56 px) on the left, the 44 px side tab on the right.
+    const editor = { left: 0, top: 48, right: 844, bottom: 390 };
+    const zoomedCollapsed = { left: 56, top: 48, right: 800, bottom: 390 };
+    expect(roomBesidePage(zoomedCollapsed, editor)).toBe(false);
+    // Unzoomed on a 667 × 375 phone, side collapsed: 214 px right of the page, 228 left — both under 260.
+    expect(roomBesidePage({ left: 248, top: 60, right: 433, bottom: 350 }, { left: 0, top: 48, right: 667, bottom: 375 })).toBe(false);
+    // The side opened (320 px): the stage ends at 524, so ≈ 300 px beside even a page that fills it.
+    expect(roomBesidePage({ left: 56, top: 48, right: 524, bottom: 390 }, editor)).toBe(true);
+    // A foldable's page on the other screen is never in the way.
+    expect(roomBesidePage({ left: 40, top: 100, right: 420, bottom: 680 }, { left: 447, top: 60, right: 884, bottom: 1104 })).toBe(true);
   });
 
   it('a page outside the area (a foldable: the page on the other screen) puts the panel at the area start', () => {

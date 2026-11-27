@@ -258,6 +258,16 @@ describe('phone lettering sheet height', () => {
     // A short landscape window: the sheet keeps its minimum and scrolls.
     expect(inspectorSheetMaxHeight(120, 343)).toBe(MIN_SHEET_PX);
   });
+  it('a tablet’s sheet standing on the tools handle still leaves the page 45 % of the whole screen', () => {
+    // 768 × 1024: the stage starts at 120 px; the handle is 44 px plus a 20 px home-indicator inset.
+    const foot = 1024 - 44 - 20;
+    const cap = inspectorSheetMaxHeight(120, 1024, 240, foot);
+    expect(cap).toBe(foot - 120 - Math.round(1024 * 0.45));
+    // What stays above the sheet (from the stage's top to the sheet's top) is 45 % of 1024, not of the room above the handle.
+    expect(foot - cap - 120).toBeGreaterThanOrEqual(Math.round(1024 * 0.45));
+    // No foot given (a phone): the screen's bottom, as before.
+    expect(inspectorSheetMaxHeight(120, 1024)).toBe(1024 - 120 - Math.round(1024 * 0.45));
+  });
 });
 
 describe('a drag re-plans only the dragged balloon', () => {

@@ -9,11 +9,12 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { PageEditor, toolsSheetOpenAtStart } from './PageEditor';
+import { PageEditor, ZOOM_CONTROLS_CLEAR_PX, canvasHintBottom, toolsSheetOpenAtStart } from './PageEditor';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { COACH_KEY, TOOLS_HANDLE_CSS } from '../mobile/editor/editorModel';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { lineSourceHash } from '../../../shared/comic/i18n';
 
 const allowance = vi.hoisted(() => ({ status: null as unknown }));
 vi.mock('../../usage/useUsageAllowance', () => ({ useUsageAllowance: () => allowance.status }));
@@ -84,6 +85,38 @@ describe('which presentation the inspector takes at each width', () => {
       }
     });
   }
+
+  it('a landscape phone with its side collapsed and no room beside the page: the side opens for the panel, then collapses back', () => {
+    openAt(formFactorFor({ w: 844, h: 390, coarse: true }));
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-tools="side"]')!).getByRole('button', { name: 'Hide page tools' }));
+    expect(document.querySelector('[data-tools="side-tab"]')).not.toBeNull();
+    // The page fills the stage (pinched in): no 260 px beside it on either side.
+    const full = { left: 0, top: 0, right: 844, bottom: 390, width: 844, height: 390, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(full);
+    select('pg_1_l4');
+    expect(panel()).toHaveAttribute('data-presentation', 'floating');
+    // The side sheet's column opened for it (the panel sits over the side, never over the page)…
+    expect(document.querySelector('[data-tools="side"]')).not.toBeNull();
+    expect(document.querySelector('[data-tools="side-tab"]')).toBeNull();
+    // …and its close puts the panel away and gives the tab back (the person's choice stands).
+    fireEvent.click(within(panel()!).getByRole('button', { name: 'Close the lettering panel' }));
+    expect(panel()).toBeNull();
+    expect(document.querySelector('[data-tools="side-tab"]')).not.toBeNull();
+  });
+
+  it('a landscape phone with room beside the page keeps its side collapsed', () => {
+    openAt(formFactorFor({ w: 844, h: 390, coarse: true }));
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-tools="side"]')!).getByRole('button', { name: 'Hide page tools' }));
+    // A narrow page in the middle of the stage: 300 px free on either side.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const page = this.closest('[data-testid="editor-canvas-area"]') && this.querySelector('[data-testid="comic-page"]');
+      const r = page ? { left: 320, right: 524 } : { left: 0, right: 844 };
+      return { ...r, top: 0, bottom: 390, width: r.right - r.left, height: 390, x: r.left, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    select('pg_1_l4');
+    expect(panel()).toHaveAttribute('data-presentation', 'floating');
+    expect(document.querySelector('[data-tools="side-tab"]')).not.toBeNull();
+  });
 
   it('a book-posture foldable: floating, inside the tools screen', () => {
     const rect = (x: number, w: number) => ({ left: x, top: 0, width: w, height: 1080, right: x + w, bottom: 1080, x, y: 0, toJSON: () => ({}) }) as DOMRectReadOnly;
@@ -207,6 +240,25 @@ describe('tablets in portrait', () => {
     expect(window.localStorage.getItem('cs.editor.tools')).toBe('open');
   });
 
+  it('collapsed to the handle, the tools stay mounted but inert, and Tab from the handle wraps inside the editor', () => {
+    openAt(TABLET);
+    const sheet = toolsSheet()!;
+    const hidden = sheet.querySelector<HTMLElement>('[data-testid="page-tools"]')!;
+    expect(hidden).toHaveAttribute('hidden');
+    expect(hidden).toHaveAttribute('inert');
+    const handle = within(sheet).getByRole('button', { name: 'Show page tools' });
+    act(() => handle.focus());
+    fireEvent.keyDown(handle, { key: 'Tab' });
+    // The handle is the last control Tab can reach: focus wraps to the editor's first, never past the modal.
+    expect(document.activeElement).not.toBe(handle);
+    const dialog = handle.closest('[role="dialog"]')!;
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(hidden.contains(document.activeElement)).toBe(false);
+    // Shift+Tab from there comes back to the handle (not to an invisible field under it).
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(handle);
+  });
+
   it('the handle while a balloon is selected: the inspector steps aside for the tools, the selection stays', () => {
     openAt(TABLET);
     select('pg_1_l4');
@@ -228,6 +280,35 @@ describe('tablets in portrait', () => {
     expect(toolbar.className).toMatch(/\bflex-nowrap\b/);
     expect(within(toolbar).getByRole('button', { name: 'Add speech balloon' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('radiogroup', { name: 'Editor view' })).toBeInTheDocument();
+  });
+
+  it('the warnings, Fix edges, undo / redo and the language switch hold a fixed slot that never scrolls away; the tools fade where they are cut', () => {
+    const doc = makeSampleDoc((d) => {
+      // A balloon pinned at the very corner: outside the safe area (Fix edges).
+      d.pages[0].balloons = d.pages[0].balloons.map((b) => (b.lineId === 'pg_1_l1' ? { ...b, x: 0, y: 0, pinned: true } : b));
+      const line = d.pages[0].panels.flatMap((p) => p.lines).find((l) => l.id === 'pg_1_l2')!;
+      d.i18n = { glossary: [], editions: { te: { lang: 'te', register: 'everyday', lines: { pg_1_l2: { text: 'పదండి!', status: 'reviewed', sourceHash: lineSourceHash(line), at: SAMPLE_NOW } }, balloons: {} } } };
+    });
+    openAt(TABLET, doc);
+    const line = screen.getByTestId('editor-tool-line');
+    const status = screen.getByTestId('editor-tool-status');
+    expect(line.contains(status)).toBe(false);
+    expect(within(status).getByRole('group', { name: 'Undo and redo' })).toBeInTheDocument();
+    expect(within(status).getByRole('button', { name: /Fix edges \(\d+\)/ })).toBeInTheDocument();
+    expect(within(status).getByRole('radiogroup', { name: 'Edit which language' })).toBeInTheDocument();
+    // Nothing is said twice: the scrolling tools carry neither undo nor Fix edges.
+    expect(within(line).queryByRole('button', { name: /^Undo/ })).toBeNull();
+    expect(within(line).queryByRole('button', { name: /Fix edges/ })).toBeNull();
+    // Chips, when there are any, sit in the slot too.
+    const chips = screen.queryByTestId('editor-chip-group');
+    if (chips) expect(status.contains(chips)).toBe(true);
+    // The tools fade at the edge where they are cut (here: 1000 px of tools in a 600 px window).
+    expect(line.className).not.toMatch(/mask-image/);
+    Object.defineProperty(line, 'scrollWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(line, 'clientWidth', { configurable: true, value: 600 });
+    fireEvent.scroll(line);
+    expect(line).toHaveAttribute('data-clipped', 'end');
+    expect(line.className).toMatch(/mask-image/);
   });
 
   it('a desktop with a mouse keeps the wrapping row', () => {
@@ -285,6 +366,32 @@ describe('the hint inside the canvas, remembered per account', () => {
     expect(screen.queryByTestId('editor-coach')).toBeNull();
     fireEvent.keyDown(hitOf('pg_1_l4'), { key: 'Escape' });
     expect(screen.getByTestId('editor-coach')).toBeInTheDocument();
+  });
+
+  it('lets taps through to the page under it (only “Got it” is a target) and stands clear above the zoom controls once zoomed', () => {
+    openAt(TABLET);
+    const hint = screen.getByTestId('editor-canvas-hint');
+    const coachPill = screen.getByTestId('editor-coach');
+    expect(hint.className).toMatch(/\bpointer-events-none\b/);
+    expect(coachPill.className).toMatch(/\bpointer-events-none\b/);
+    expect(coachPill.className).not.toMatch(/\bpointer-events-auto\b/);
+    expect(within(coachPill).getByRole('button', { name: 'Got it' }).className).toMatch(/\bpointer-events-auto\b/);
+    const before = hint.style.bottom;
+    expect(before).toBe(canvasHintBottom(44, true, false));
+    // Zoom in (the canvas's + key): the zoom controls show at the canvas's foot, and the hint lifts clear of them.
+    const canvas = screen.getByRole('group', { name: /pinch or use \+ and − to zoom/ });
+    fireEvent.keyDown(canvas, { key: '+' });
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeInTheDocument();
+    const lifted = screen.getByTestId('editor-canvas-hint');
+    expect(lifted).toHaveAttribute('data-lifted', 'true');
+    expect(lifted.style.bottom).toBe(canvasHintBottom(44, true, true));
+    // The controls stand 8 px in and are at most 50 px tall on touch: the hint's foot is above their top.
+    const px = (v: string) => Number(/calc\((\d+)px/.exec(v)?.[1]);
+    expect(px(lifted.style.bottom) - 44).toBeGreaterThanOrEqual(8 + 50);
+    expect(ZOOM_CONTROLS_CLEAR_PX).toBeGreaterThanOrEqual(50);
+    // And the mode hint (+ Speech) lets the tap that places the balloon through.
+    fireEvent.click(screen.getByRole('button', { name: 'Add speech balloon' }));
+    expect(within(screen.getByTestId('editor-canvas-hint')).getByRole('status').className).toMatch(/\bpointer-events-none\b/);
   });
 
   it('blocked storage: the hint still shows and “Got it” still hides it (nothing throws)', () => {

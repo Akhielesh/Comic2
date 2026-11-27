@@ -156,6 +156,13 @@ export function placeBeside(
 }
 
 const PANEL_W = 320;
+
+/**
+ * Is there room beside the page (`avoid`) inside `area` for the floating panel, at MIN_BESIDE_W or more (placeBeside
+ * finds a place)? When not, the page editor makes room before the panel shows: a landscape phone opens its collapsed side
+ * sheet for the selection, so the panel never falls back to sitting over the page. Pure; tested.
+ */
+export const roomBesidePage = (avoid: Rect, area: Rect, panelW = PANEL_W): boolean => placeBeside(avoid, avoid.top, { w: panelW, h: 0 }, area) !== null;
 /** The warnings' one-tap free fixes: compact on a mouse, real 44 px boxes on touch (they sit side by side). */
 const WARN_BTN = `inline-flex shrink-0 items-center justify-center ${RADIUS_CONTROL} px-1.5 py-0.5 font-semibold text-[var(--ds-accent)] hover:bg-[var(--ds-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:min-h-11 coarse:min-w-11 coarse:px-3`;
 
