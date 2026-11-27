@@ -10,6 +10,7 @@ import type { McpServerConfig } from '../../apiTypes';
 import { estimateTokens } from '../../services/chatUtils';
 import { ChatMessageView } from './ChatMessageView';
 import { ChatComposer } from './ChatComposer';
+import type { ChatSendOptions, ChatSendResult } from './ChatComposer';
 import { ChatContextMeter } from './ChatContextMeter';
 import { ChatModelSuggester } from './ChatModelSuggester';
 import { ChatModelChip } from './ChatModelChip';
@@ -32,7 +33,8 @@ interface ChatConversationProps {
   /** Show the model picker button (Settings can hide it; default true). */
   showModelSelector?: boolean;
   onOpenModelPicker: () => void;
-  onSend: (text: string, attachments: ChatAttachment[]) => void;
+  /** A send from the box carries the id the chat gives its turn, and says `false` when the chat refused it. */
+  onSend: (text: string, attachments: ChatAttachment[], opts?: ChatSendOptions) => ChatSendResult;
   seedText?: string;
   onSeedConsumed?: () => void;
   onStop: () => void;
@@ -194,6 +196,10 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   headerAccessory
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // The newest turns, for a send that answers late (the box asks whether its turn is in the chat).
+  const turnsRef = useRef(session.turns);
+  turnsRef.current = session.turns;
+  const hasTurn = React.useCallback((turnId: string) => turnsRef.current.some((t) => t.id === turnId), []);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(session.title);
   const [atBottom, setAtBottom] = useState(true);
@@ -451,6 +457,9 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
       </div>
 
       <ChatComposer
+        // This chat's own draft (AIChatPlatform keys this view by chat, so nothing typed here follows into another).
+        draftId={session.id}
+        hasTurn={hasTurn}
         busy={busy}
         features={features}
         reasoningLevel={session.reasoningLevel}

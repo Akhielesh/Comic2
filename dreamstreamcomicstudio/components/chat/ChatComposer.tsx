@@ -15,6 +15,7 @@ import { IconButton } from '../ds/IconButton';
 import { enterAction, isImeComposing } from '../ds/enterKey';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
 import { CHAT_COLUMN } from './chatColumn';
+import { DraftOwnerContext, draftLostNotice, useComposerDraft, withPrefill, type DraftCodec } from '../../services/composerDrafts';
 import {
   CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, SHADOW_SOFT,
   RADIUS_PANEL, PILL, ACCENT_TEXT, ACCENT_SOFT_BG, DENSITY, FOCUS_RING
@@ -42,8 +43,26 @@ const OnOffWord: React.FC<{ on: boolean }> = ({ on }) => <span aria-hidden="true
 /** Attach and Improve: quiet outlined squares, 36 px with a mouse and 44 px on touch. */
 const TOOL_BTN = `${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`;
 
+/** What a send from the box carries besides its words and files: the id the chat gives its user turn. */
+export interface ChatSendOptions {
+  turnId?: string;
+}
+
+/**
+ * The chat accepted a send (`true`, or nothing for a caller that never refuses) or refused it (`false`: nothing reached
+ * the chat, so the box gets its words and files back).
+ */
+export type ChatSendResult = void | boolean | Promise<void | boolean>;
+
 interface ChatComposerProps {
   busy: boolean;
+  /**
+   * The chat this box writes for (its draft is kept per chat and account: services/composerDrafts.ts). Without it, or
+   * without a draft owner above, the draft lives only as long as the box.
+   */
+  draftId?: string;
+  /** Whether the chat holds a turn with this id (a send that went, whatever its promise says later). */
+  hasTurn?: (turnId: string) => boolean;
   features: ChatModelFeatures;
   reasoningLevel: ChatReasoningLevel;
   webSearch: boolean;
@@ -57,7 +76,7 @@ interface ChatComposerProps {
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
   onToggleMcpServer: (id: string, on: boolean) => void;
-  onSend: (text: string, attachments: ChatAttachment[]) => void;
+  onSend: (text: string, attachments: ChatAttachment[], opts?: ChatSendOptions) => ChatSendResult;
   /** When set, prefill the composer with this text (e.g. a suggested follow-up). */
   seedText?: string;
   onSeedConsumed?: () => void;
@@ -65,6 +84,12 @@ interface ChatComposerProps {
 }
 
 const MAX_ATTACHMENTS = MAX_IMAGE_ATTACHMENTS;
+
+/** A chat attachment in storage is its id and name only: its bytes stay on this page, so a reload names it instead. */
+const CHAT_DRAFT_CODEC: DraftCodec<ChatAttachment> = {
+  toRef: (a) => ({ id: a.id, name: a.name }),
+  fromRef: () => null
+};
 
 /** Shown when /api/chat/enhance answers `skipped: 'usage'`: nothing was spent and the draft is unchanged. */
 export const ENHANCE_PAUSED_NOTE = 'Prompt polish is paused while your usage is used up — your draft is unchanged, and you can still send it.';
@@ -115,6 +140,8 @@ const textAttachment = (text: string): ChatAttachment => ({
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
   busy,
+  draftId,
+  hasTurn,
   features,
   reasoningLevel,
   webSearch,
@@ -133,10 +160,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSeedConsumed,
   onStop
 }) => {
-  // A seed (a suggested follow-up, a handoff) is the first draft, so the box and Send render filled from the first frame.
-  const [text, setText] = useState(() => seedText || '');
+  // Never lose a draft (G20; services/composerDrafts.ts): the words and files in the box are this chat's draft for this
+  // account, kept outside the box. Switching chats, a visit to another page or a reload bring each chat's own draft
+  // back (the files' bytes stay on this page: after a reload they are named, not restored). A seed (a suggested
+  // follow-up, a handoff) goes after any draft, so the box and Send render filled from the first frame.
+  const draftOwner = React.useContext(DraftOwnerContext);
+  const draftScope = React.useMemo(() => (draftOwner && draftId ? { owner: draftOwner, surface: 'chat' as const, id: draftId } : null), [draftOwner, draftId]);
+  const chatDraft = useComposerDraft<ChatAttachment>(draftScope, CHAT_DRAFT_CODEC, { initialText: seedText });
+  const text = chatDraft.draft.text;
+  const setText = chatDraft.setText;
+  const attachments = chatDraft.draft.attachments;
+  const setAttachments = chatDraft.setAttachments;
   const [slashIndex, setSlashIndex] = useState(0);
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [fileNote, setFileNote] = useState('');
   const [readingFiles, setReadingFiles] = useState(false);
   const readLock = useRef(false);
@@ -171,9 +206,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   // Prefill from a suggested follow-up, then focus the box. A layout effect: the box (and Send) appear already filled,
   // never empty for a frame first.
+  const firstSeed = useRef(seedText);
   useLayoutEffect(() => {
     if (!seedText) return;
-    setText(seedText);
+    // The first seed went into the draft with the box's first frame (useComposerDraft's initialText); a later one goes
+    // after the words in the box, never over them.
+    if (firstSeed.current === seedText) firstSeed.current = undefined;
+    else setText((prev) => withPrefill(prev, seedText));
     onSeedConsumed?.();
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -264,9 +303,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       if (skipped === 'usage') {
         setEnhanceNote(ENHANCE_PAUSED_NOTE);
       } else if (enhanced && enhanced.trim() && enhanced.trim() !== prev.trim()) {
-        setText(enhanced.trim());
-        setBeforeEnhance(prev);
-        requestAnimationFrame(() => textareaRef.current && autoGrow(textareaRef.current));
+        // Only over the words it polished: a draft that moved on while it worked (more typing, a send) keeps its own.
+        let applied = false;
+        setText((current) => {
+          if (current !== prev) return current;
+          applied = true;
+          return enhanced.trim();
+        });
+        if (applied) {
+          setBeforeEnhance(prev);
+          requestAnimationFrame(() => textareaRef.current && autoGrow(textareaRef.current));
+        }
       }
     } catch {
       // The draft is left untouched; say so calmly instead of failing silently.
@@ -284,21 +331,64 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const resetInput = () => {
-    setText('');
-    setAttachments([]);
     setFileNote('');
     setBeforeEnhance(null);
     setEnhanceNote(null);
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 
+  /**
+   * Send from the box. What goes leaves the draft at once (the message is in the chat now), by the box's text and the
+   * files' ids, so a box that mounts again, here or after a switch, can never offer it a second time. If the chat
+   * refuses the send, it comes back (after anything typed since), unless the chat already holds the turn this send
+   * made: a late answer about a send that went never brings its words or files back.
+   */
+  const sendFromBox = (message: string, files: ChatAttachment[], boxText: string, keepOnRefusal: string) => {
+    const turnId = crypto.randomUUID();
+    const sentIds = new Set(files.map((f) => f.id));
+    const { update } = chatDraft;
+    update((d) => {
+      const textLeft = d.text === boxText ? '' : d.text;
+      const left = d.attachments.filter((a) => !sentIds.has(a.id));
+      return textLeft === d.text && left.length === d.attachments.length ? d : { ...d, text: textLeft, attachments: left };
+    });
+    resetInput();
+    const putBack = () => {
+      if (hasTurn?.(turnId)) return;
+      update((d) => ({
+        ...d,
+        text: keepOnRefusal ? withPrefill(d.text, keepOnRefusal) : d.text,
+        attachments: [...d.attachments, ...files.filter((f) => !d.attachments.some((a) => a.id === f.id))].slice(0, MAX_ATTACHMENTS)
+      }));
+    };
+    let result: ChatSendResult;
+    try {
+      result = onSend(message, files, { turnId });
+    } catch {
+      putBack();
+      return;
+    }
+    void Promise.resolve(result).then((accepted) => {
+      if (accepted === false) putBack();
+    }, putBack);
+  };
+
   const submit = () => {
     if (busy) return;
     if (!canSend || readLock.current) return;
     if (!features.vision && attachments.some(a => a.kind === 'image')) { setFileNote('Choose an image-capable model or remove the pictures.'); return; }
-    onSend(text.trim(), attachments);
-    resetInput();
+    sendFromBox(text.trim(), attachments, text, text);
   };
+
+  // Files that could not come back with the draft (their bytes stay on the page they were added on) are named once.
+  const lostFiles = chatDraft.draft.lost;
+  useEffect(() => {
+    const words = draftLostNotice(lostFiles);
+    if (!words) return;
+    setFileNote(words);
+    chatDraft.clearLost();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lostFiles]);
 
   // "/" launcher: when the whole draft is "/word" (no space yet), offer connector/tool
   // commands. Picking one either runs a ready prompt or seeds the box, and enables the
@@ -319,8 +409,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       if (conn) onToggleConnector(conn, true);
     }
     if (cmd.send && !busy) {
-      onSend(cmd.prompt, []);
-      resetInput();
+      // The "/word" leaves the box; a refused ready prompt is the launcher's, not the person's words, so none come back.
+      sendFromBox(cmd.prompt, [], text, '');
       return;
     }
     setText(cmd.prompt);

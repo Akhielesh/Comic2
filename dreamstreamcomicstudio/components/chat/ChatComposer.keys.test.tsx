@@ -53,7 +53,7 @@ describe('Enter in the chat composer', () => {
     expect(box.value).toBe('にほん');
     // Once the composition ends, a plain Enter sends.
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('にほん', []);
+    expect(onSend).toHaveBeenCalledWith('にほん', [], { turnId: expect.any(String) });
   });
 
   it('an IME commit with the slash menu open neither picks a command nor clears the draft', () => {
@@ -84,10 +84,10 @@ describe('Enter in the chat composer', () => {
     expect(box.placeholder).not.toContain('Enter');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('title')).toBe('Send');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(onSend).toHaveBeenCalledWith('にほん', []);
+    expect(onSend).toHaveBeenCalledWith('にほん', [], { turnId: expect.any(String) });
     fireEvent.change(box, { target: { value: 'second' } });
     fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
-    expect(onSend).toHaveBeenLastCalledWith('second', []);
+    expect(onSend).toHaveBeenLastCalledWith('second', [], { turnId: expect.any(String) });
   });
 });
 
