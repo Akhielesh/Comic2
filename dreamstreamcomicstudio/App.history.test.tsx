@@ -213,7 +213,7 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     await waitFor(() => expect(screen.queryByTestId('studio')).toBeNull());
     expect(search()).toBe('?view=dashboard');
     await findMyComics();
-    expect(document.title).toBe('My comics · Comic Studio');
+    await waitFor(() => expect(document.title).toBe('My comics · Comic Studio'));
 
     await systemForward();
     expect(await screen.findByText('Studio open on p1', undefined, SLOW)).toBeInTheDocument();
@@ -376,6 +376,6 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     await systemBack();
     expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
     expect(search()).toBe('?view=privacy');
-    expect(document.title).toBe('Privacy · DreamStream');
+    await waitFor(() => expect(document.title).toBe('Privacy · DreamStream'));
   });
 });

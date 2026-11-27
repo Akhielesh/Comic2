@@ -29,6 +29,9 @@
 // StrictMode-safe: a dev double-mount revives the same layer instead of pushing twice.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS, provideLayerHandoff } from './layerHandoff';
+
+export { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS };
 
 interface Layer {
   id: string;
@@ -36,7 +39,6 @@ interface Layer {
   close: () => void;
 }
 
-export const HISTORY_LAYERS_KEY = 'csLayers';
 
 const stack: Layer[] = [];
 /** Layers closed from the UI whose history entry is still waiting for its deferred back(). */
@@ -56,8 +58,8 @@ let listening = false;
 let seq = 0;
 /** Unique per page load: an entry a reload brings back can never hold the id of a layer opened in this load. */
 const LOAD_TOKEN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-/** How long a leave waits for its traversal to report back (popstate) before it closes anyway. */
-export const LEAVE_SETTLE_MS = 800;
+// LEAVE_SETTLE_MS (layerHandoff.ts): how long a leave waits for its traversal to report back (popstate) before it closes
+// anyway.
 
 const canUseHistory = (): boolean => typeof window !== 'undefined' && !!window.history && typeof window.history.pushState === 'function';
 
@@ -166,6 +168,7 @@ const stopListening = () => {
 
 /** Register an open layer; returns its id. */
 export const pushLayer = (key: string, close: () => void): string => {
+  handOff();
   seq += 1;
   const id = `${key}#${LOAD_TOKEN}.${seq}`;
   if (canUseHistory() && adopting) {
@@ -371,6 +374,16 @@ export const releaseLayerRun = (n: number): void => {
     popping.add(id);
   }
   startListening();
+};
+
+// App reaches the three above through layerHandoff.ts, so its first load does not carry the back stack. They are
+// installed there by the first layer this page load opens (until then every layer id on an entry is a reload's, which
+// is what layerHandoff answers by itself), so importing the back stack without using it costs nothing.
+let handedOff = false;
+const handOff = () => {
+  if (handedOff) return;
+  handedOff = true;
+  provideLayerHandoff({ runAbove: layerRunAbove, release: releaseLayerRun, mark: layerMark });
 };
 
 /** Undo a pending close (StrictMode re-run). True when the layer was revived. */

@@ -1,7 +1,21 @@
 // App's own history entries (services/appHistory.ts): the one step the URL sync takes per view change, the address it
 // writes, and where a popstate lands App. Synthetic ids only.
-import { describe, expect, it } from 'vitest';
-import { NAV_STATE_KEY, OWN_ADDRESS_VIEWS, addressOf, entryRoute, navMetaOf, navState, planNavStep, viewUrl, type NavStepInput } from './appHistory';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  NAV_STATE_KEY,
+  OWN_ADDRESS_VIEWS,
+  addressOf,
+  entryRoute,
+  followPopState,
+  navMetaOf,
+  navState,
+  planNavStep,
+  syncAppHistory,
+  viewUrl,
+  type AppNav,
+  type NavStepInput,
+  type SyncInput
+} from './appHistory';
 
 const ORIGIN = 'https://comics.example.test';
 const step = (over: Partial<NavStepInput>) =>
@@ -154,5 +168,71 @@ describe('entryRoute: where a popstate lands App', () => {
     for (const view of OWN_ADDRESS_VIEWS) expect(entryRoute(at('?view=dashboard'), { view, id: null }, RESTORABLE), view).toBeNull();
     // A view App does not restore is not routed from another view either.
     expect(entryRoute(at('?view=profile'), { view: 'dashboard', id: null }, RESTORABLE)).toBeNull();
+  });
+});
+
+describe('syncAppHistory and followPopState (App’s writer and follower)', () => {
+  afterEach(() => window.history.replaceState({}, '', '/'));
+  const nav = (over: Partial<AppNav> = {}): AppNav => ({ prev: null, traversal: null, fromHistory: null, pushFor: null, ...over });
+  const input = (over: Partial<SyncInput>): SyncInput => ({
+    view: 'dashboard',
+    projectId: null,
+    pending: null,
+    signup: false,
+    readerLinkWaiting: false,
+    layerMark: 0,
+    again: vi.fn(),
+    ...over
+  });
+
+  it('opening a comic pushes its place: the comic’s address, what is under it, and that it is a comic’s', () => {
+    window.history.replaceState({}, '', '/?view=dashboard');
+    const length = window.history.length;
+    const n = nav({ prev: { view: 'dashboard', id: null } });
+    syncAppHistory(n, input({ view: 'comicstudio', projectId: 'c1' }));
+    expect(window.location.search).toBe('?view=studio&id=c1');
+    expect(window.history.length).toBe(length + 1);
+    expect(window.history.state).toEqual({ [NAV_STATE_KEY]: { below: 'dashboard', comic: true } });
+    expect(n.prev).toEqual({ view: 'comicstudio', id: 'c1' });
+  });
+
+  it('a workspace link still waiting to open, or a reader link, is never rewritten; a view with its own address only moves prev', () => {
+    window.history.replaceState({}, '', '/?view=studio&id=c9');
+    const n = nav();
+    syncAppHistory(n, input({ view: 'dashboard', projectId: 'c9', pending: { id: 'c9', view: 'comicstudio' } }));
+    syncAppHistory(n, input({ view: 'home', readerLinkWaiting: true }));
+    expect(window.location.search).toBe('?view=studio&id=c9');
+    expect(n.prev).toBeNull();
+    syncAppHistory(n, input({ view: 'reader', projectId: 'c9' }));
+    expect(window.location.search).toBe('?view=studio&id=c9');
+    expect(n.prev).toEqual({ view: 'reader', id: null });
+  });
+
+  it('a popstate during App’s own traversal runs its write (a tick later), never a route', async () => {
+    const land = vi.fn();
+    const n = nav({ traversal: { land, timer: setTimeout(() => undefined, 0) } });
+    const openWorkspace = vi.fn();
+    const showView = vi.fn();
+    window.history.replaceState({}, '', '/?view=studio&id=c2');
+    followPopState(n, { view: 'dashboard', projectId: null, restorable: new Set(['dashboard']), openWorkspace, showView });
+    expect(land).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(land).toHaveBeenCalledTimes(1);
+    expect(openWorkspace).not.toHaveBeenCalled();
+    expect(showView).not.toHaveBeenCalled();
+  });
+
+  it('a popstate follows the entry: a comic opens through the deep-link path, a view shows; either is marked as from history', () => {
+    const openWorkspace = vi.fn();
+    const showView = vi.fn();
+    const n = nav();
+    window.history.replaceState({}, '', '/?view=studio&id=c2');
+    followPopState(n, { view: 'dashboard', projectId: null, restorable: new Set(['dashboard']), openWorkspace, showView });
+    expect(openWorkspace).toHaveBeenCalledWith({ id: 'c2', view: 'comicstudio', source: 'id' });
+    expect(n.fromHistory).toEqual({ view: 'comicstudio', id: 'c2' });
+    window.history.replaceState({}, '', '/?view=settings&tab=security');
+    followPopState(n, { view: 'comicstudio', projectId: 'c2', restorable: new Set(['dashboard', 'settings']), openWorkspace, showView });
+    expect(showView).toHaveBeenCalledWith('settings', 'security');
+    expect(n.fromHistory).toEqual({ view: 'settings', id: null });
   });
 });

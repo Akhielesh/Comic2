@@ -120,7 +120,12 @@ opened from), never just change the address under an open studio.
   entry keeps the comic's address, so Back over it closes it and App changes nothing. When App changes view, the
   entries of the sheets of the view it leaves (a drawer closed by the same tap, a studio unmounting with a sheet open,
   a view kept on screen while the next one's code loads) go in App's ONE traversal (`layerRunAbove` /
-  `releaseLayerRun`), and App writes its address once that lands; the back stack never pops them a second time.
+  `releaseLayerRun`), and App writes its address once that lands; the back stack never pops them a second time. App
+  reaches the back stack through `mobile/layerHandoff.ts`, so the first load does not carry it (the back stack installs
+  itself there when it opens its first sheet, dialog or reader). The plan, the writes and the popstate routing
+  (`services/appHistory.ts` `syncAppHistory` / `followPopState`) load right after the first paint too; a step asked for
+  before that runs once they have, with the state of that moment. The first load stays under its ceiling
+  (`tests/config/platformChunks.test.ts`).
 - **Header and panel navigation push once** (My comics, the Library, Images, Chat, Sign in): Back from Images opened
   in a comic returns to the comic. (They used to push twice: `clearReaderUrlParams` and then `pushState`.)
 - **popstate**: one listener in App follows the entry the browser landed on (`entryRoute`): a comic's entry opens it
@@ -132,13 +137,15 @@ opened from), never just change the address under an open studio.
 - **The tab names the view** (`services/pageTitle.ts`): "My comics · Comic Studio", "Library · Comic Studio",
   "Sign in · Comic Studio", "Privacy · DreamStream"… (the host's name for product views, DreamStream for account,
   legal and suite views). An open comic ("Salt Road · Comic Studio") and the comic readers name the tab themselves and
-  put back the title they found; App names it again once the next view has committed.
+  put back the title they found; App names it again once the next view has committed. The names load after the first
+  paint (their own small chunk), which keeps the page's own head as the first title.
 - Settings' own params (`?tab=`, `?section=`) never follow you out of Settings.
 
 Not changed here: Privacy, Terms and the classic editor still rewrite the entry they open on, and the classic
 reader's close rewrites its own entry (`services/readerUrl.ts`), so a Back right after those can stay on the same
 view. Tests: `App.history.test.tsx`, `services/appHistory.test.ts`, `services/pageTitle.test.ts`,
-`components/comicstudio/mobile/backStack.closed.test.ts`, `tests/e2e/studio.back.spec.ts` (the real app).
+`components/comicstudio/mobile/backStack.closed.test.ts`, `components/comicstudio/mobile/layerHandoff.test.ts`,
+`tests/e2e/studio.back.spec.ts` (the real app).
 
 ## Persistence & sharing
 

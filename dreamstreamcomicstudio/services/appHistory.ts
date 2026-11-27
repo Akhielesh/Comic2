@@ -18,7 +18,12 @@
 // pushed for a comic (the comic's place). A rewrite keeps them (the entry's position does not change). Back stack
 // layers copy the state, so a sheet's entry above a comic still says what is under the comic.
 
-import { resolveStudioDeepLink, type StudioDeepLinkTarget } from './studioDeepLink';
+// App.tsx loads this module right after the first paint (its first load stays as it was) and only imports types
+// from it; a step asked for before it has loaded runs once it has, with the state of that moment.
+
+import { LEAVE_SETTLE_MS, layerRunAbove, releaseLayerRun } from '../components/comicstudio/mobile/layerHandoff';
+import { isPublicComicPath } from '../components/comicstudio/reader/publicComicRoute';
+import { COMIC_STUDIO_URL_VIEW, resolveStudioDeepLink, studioViewToUrlParam, type StudioDeepLinkTarget, type StudioDeepLinkView } from './studioDeepLink';
 
 /** The history-state key of App's own entry data. */
 export const NAV_STATE_KEY = 'dsNav';
@@ -170,3 +175,166 @@ export const planNavStep = (i: NavStepInput): NavStep => {
   if (i.pushRequested && !isStudio) return { back: closed, write: 'push' };
   return { back: closed, write: 'replace' };
 };
+
+// ── App's URL sync and popstate (App.tsx keeps the state; this module decides and writes) ──────────────────────────
+
+/** Project workspaces whose identity lives in the URL as ?view=<workspace>&id=<projectId>. */
+const WORKSPACE_VIEWS: ReadonlySet<string> = new Set(['editor', 'pagestudio', STUDIO]);
+/** Their URL spellings ('comicstudio' is the accepted alias of ?view=studio: studioViewFromUrlParam). */
+const WORKSPACE_URL_VIEWS: ReadonlySet<string> = new Set(['editor', 'pagestudio', COMIC_STUDIO_URL_VIEW, STUDIO]);
+/** Views that manage their own URL (the readers' ?view=read and ?p=, a chat share, the sign-in link step, /models). */
+const SELF_URL_VIEWS: ReadonlySet<string> = new Set(['reader', 'shared', 'auth-callback', 'models', 'publiccomic']);
+
+/** App's history bookkeeping (one object per App, held in a ref). */
+export interface AppNav {
+  /** What the address was last written for. */
+  prev: NavPoint | null;
+  /** App's own traversal under way: `land` runs on its popstate (or after the settle time). */
+  traversal: { land: () => void; timer: ReturnType<typeof setTimeout> } | null;
+  /** The view a popstate just asked for (the browser has already moved: nothing new is written for it). */
+  fromHistory: NavPoint | null;
+  /** The view handleNavigate asked a new entry for. */
+  pushFor: string | null;
+}
+
+export interface SyncInput {
+  view: string;
+  projectId: string | null;
+  /** A workspace link waiting to open (App's pendingStudioTarget). */
+  pending: { id: string; view: string } | null;
+  signup: boolean;
+  /** A cold shared reader link is still waiting for the reader deep-link effect (it waits for auth). */
+  readerLinkWaiting: boolean;
+  /** The back stack's mark taken as the view changed (layerHandoff.ts layerMark). */
+  layerMark: number;
+  /** Run the sync again with App's latest state (after a traversal lands). */
+  again: (force?: boolean) => void;
+}
+
+/** App's URL sync: plan the one step for this view (planNavStep), pop the left view's sheets with it, write. */
+export function syncAppHistory(nav: AppNav, i: SyncInput, force = false): void {
+  if (nav.traversal) return; // its landing writes the address (and syncs again)
+  const point: NavPoint = { view: i.view, id: WORKSPACE_VIEWS.has(i.view) ? i.projectId : null };
+  if (SELF_URL_VIEWS.has(i.view)) {
+    nav.prev = point;
+    return;
+  }
+  if (typeof window === 'undefined' || isPublicComicPath(window.location.pathname) || i.readerLinkWaiting) return;
+  try {
+    const url = new URL(window.location.href);
+    const urlView = url.searchParams.get('view');
+    // Until the link's workspace is on screen (a project id left over from a comic closed earlier is not it: Back
+    // from Images onto a comic's entry waits here until that comic opens).
+    if (
+      i.pending &&
+      url.searchParams.get('id') === i.pending.id &&
+      urlView !== null &&
+      WORKSPACE_URL_VIEWS.has(urlView) &&
+      !(i.view === i.pending.view && i.projectId === i.pending.id)
+    ) {
+      return;
+    }
+    const address: ViewAddress = {
+      view: i.view,
+      workspace: WORKSPACE_VIEWS.has(i.view) && i.projectId ? { urlView: studioViewToUrlParam(i.view as StudioDeepLinkView), id: i.projectId } : null,
+      signup: i.signup
+    };
+    const closedLayers = layerRunAbove({ before: i.layerMark, force });
+    if (closedLayers === null) {
+      // A sheet's own Back traversal is still landing: plan once it has.
+      const wait = { land: () => undefined as void, timer: setTimeout(() => wait.land(), LEAVE_SETTLE_MS) };
+      wait.land = () => {
+        if (nav.traversal !== wait) return;
+        nav.traversal = null;
+        clearTimeout(wait.timer);
+        i.again(true);
+      };
+      nav.traversal = wait;
+      return;
+    }
+    const fromHistory = !!nav.fromHistory && nav.fromHistory.view === point.view && nav.fromHistory.id === point.id;
+    const pushRequested = nav.pushFor === point.view;
+    nav.fromHistory = null;
+    nav.pushFor = null;
+    const below = nav.prev?.view;
+    const here = navMetaOf(window.history.state);
+    const step = planNavStep({
+      prev: nav.prev,
+      next: point,
+      atTarget: addressOf(viewUrl(url.href, address)) === addressOf(url),
+      fromHistory,
+      pushRequested,
+      closedLayers,
+      below: here.below ?? null,
+      comicPlace: !!here.comic
+    });
+    nav.prev = point;
+    // On the entry the traversal landed on (its own params, such as a reader's ?p=, are kept).
+    const write = () => {
+      const target = viewUrl(window.location.href, address);
+      if (step.write === 'push') window.history.pushState(navState({ below, comic: point.view === STUDIO }), '', target);
+      else if (step.write === 'replace' && addressOf(target) !== addressOf(window.location)) {
+        window.history.replaceState(navState(navMetaOf(window.history.state)), '', target);
+      }
+    };
+    if (step.back <= 0) {
+      write();
+      return;
+    }
+    // The sheets' entries go with App's traversal (the back stack forgets them, so it never pops them again).
+    releaseLayerRun(Math.min(closedLayers, step.back));
+    const traversal = { land: () => undefined as void, timer: setTimeout(() => traversal.land(), LEAVE_SETTLE_MS) };
+    traversal.land = () => {
+      if (nav.traversal !== traversal) return;
+      nav.traversal = null;
+      clearTimeout(traversal.timer);
+      try {
+        write();
+      } catch {
+        /* history unavailable */
+      }
+      // The view may have moved on while the traversal was landing.
+      i.again();
+    };
+    nav.traversal = traversal;
+    try {
+      window.history.go(-step.back);
+    } catch {
+      traversal.land();
+    }
+  } catch {
+    /* history unavailable; navigation still works via state */
+  }
+}
+
+export interface PopInput {
+  view: string;
+  projectId: string | null;
+  /** Views App restores from ?view= (App's RESTORABLE_VIEWS). */
+  restorable: ReadonlySet<string>;
+  /** Open a workspace link through App's deep-link path (sign-in, a missing comic, a classic project). */
+  openWorkspace: (target: StudioDeepLinkTarget) => void;
+  /** Show a view (leaving the studio when it is open); Settings with its tab. */
+  showView: (view: string, tab: string | null) => void;
+}
+
+/**
+ * System Back and Forward: App follows the entry the browser landed on (entryRoute). App's own traversals land here
+ * too: their write runs instead, a tick later (after the back stack has read the entry it landed on).
+ */
+export function followPopState(nav: AppNav, i: PopInput): void {
+  const traversal = nav.traversal;
+  if (traversal) {
+    window.setTimeout(() => traversal.land(), 0);
+    return;
+  }
+  const route = entryRoute(window.location, { view: i.view, id: i.projectId }, i.restorable);
+  if (!route) return;
+  if (route.kind === 'workspace') {
+    nav.fromHistory = { view: route.target.view, id: route.target.id };
+    i.openWorkspace(route.target);
+    return;
+  }
+  nav.fromHistory = { view: route.view, id: null };
+  i.showView(route.view, route.tab);
+}

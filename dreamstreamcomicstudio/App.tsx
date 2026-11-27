@@ -49,13 +49,11 @@ import { captureInviteCodeFromUrl, clearPendingInviteCode, getPendingInviteCode,
 import { persistUiState } from './services/viewState';
 import { isSettingsTab, type SettingsTab } from './components/settingsTabs';
 import {
-  COMIC_STUDIO_URL_VIEW,
   isStudioV4Project,
   normalizeStudioDeepLinkUrl,
   resolveProjectView,
   resolveStudioDeepLink,
   routeStudioDeepLink,
-  studioViewToUrlParam,
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts } from './components/comicstudio/comicIdeaDraft';
@@ -90,9 +88,9 @@ import { mainFrontPageUrl } from './services/productHost';
 import { useMemberHint } from './hooks/useMemberHint';
 import { safeNext } from './services/safeNext';
 import { useAuthLinkCallback } from './hooks/useAuthLinkCallback';
-import { LEAVE_SETTLE_MS, layerMark, layerRunAbove, releaseLayerRun } from './components/comicstudio/mobile/backStack';
-import { addressOf, entryRoute, navMetaOf, navState, planNavStep, viewUrl, type NavPoint } from './services/appHistory';
-import { applyViewTitle, viewTitle } from './services/pageTitle';
+import { layerMark } from './components/comicstudio/mobile/layerHandoff';
+import type { AppNav } from './services/appHistory';
+import type { ViewTitleContext } from './services/pageTitle';
 // Lazy so its markdown renderer (react-markdown ≈ 158 kB) isn't pulled into the
 // first-paint bundle — the floating assistant isn't needed for initial render.
 const UniversalAssistant = lazyImportWithRetry(() => import('./components/UniversalAssistant').then(module => ({ default: module.UniversalAssistant })));
@@ -158,11 +156,6 @@ type PendingStudioTarget = {
   view: StudioDeepLinkView;
   source: 'id' | 'board';
 };
-
-/** Project workspaces whose identity lives in the URL as ?view=<workspace>&id=<projectId>. */
-const PROJECT_WORKSPACE_VIEWS = new Set<AppView>(['editor', 'pagestudio', 'comicstudio']);
-// ('comicstudio' is the accepted alias of ?view=studio — see studioViewFromUrlParam.)
-const PROJECT_WORKSPACE_URL_VIEWS = new Set<string>(['editor', 'pagestudio', COMIC_STUDIO_URL_VIEW, 'comicstudio']);
 
 /**
  * A workspace link this page loaded with (?view=studio&id=…, a reload of an open comic), read at the first render
@@ -246,13 +239,40 @@ export const appRootSurface = (view: string): string => (LEGACY_PAPER_VIEWS.has(
 export const appRootClass = (view: string, gated: boolean, comicsChrome = false): string =>
   cn('relative min-h-screen font-sans', gated || comicsChrome ? CANVAS_BG : appRootSurface(view), comicsChrome && INK);
 
+// App's history steps (services/appHistory.ts: the URL sync's plan and writes, the popstate routing) load right after
+// the first paint, so the first load does not carry them; a step asked for before that runs once they have, with the
+// state of that moment.
+let appHistory: typeof import('./services/appHistory') | null = null;
+let appHistoryLoading: Promise<void> | null = null;
+const loadAppHistory = (): Promise<void> =>
+  (appHistoryLoading ??= import('./services/appHistory').then(
+    (module) => {
+      appHistory = module;
+    },
+    () => {
+      appHistoryLoading = null;
+    }
+  ));
+
+// The tab's names (services/pageTitle.ts) load after the first paint, which keeps the page's own head (the edge's on
+// the comics host); every request is applied in the order it was made.
+let pageTitles: Promise<typeof import('./services/pageTitle')> | null = null;
+const nameTab = (view: string, ctx: ViewTitleContext): void => {
+  pageTitles ??= import('./services/pageTitle');
+  pageTitles.then((titles) => titles.applyViewTitle(titles.viewTitle(view, ctx))).catch(() => {
+    pageTitles = null;
+  });
+};
+
 /**
  * Names the tab for the view on screen when that view commits: inside the views' Suspense boundary, so a lazy view
  * names the tab once its chunk has arrived, after an open comic that is leaving has put back the title it found
  * (ComicStudio restores it as it unmounts, which a suspended switch delays to that same commit).
  */
-const ViewTitle: React.FC<{ title: string | null }> = ({ title }) => {
-  useEffect(() => applyViewTitle(title), [title]);
+const ViewTitle: React.FC<{ view: string; ctx: ViewTitleContext; tabKey: string }> = ({ view, ctx, tabKey }) => {
+  const latest = useRef({ view, ctx });
+  latest.current = { view, ctx };
+  useEffect(() => nameTab(latest.current.view, latest.current.ctx), [tabKey]);
   return null;
 };
 
@@ -630,16 +650,7 @@ const App: React.FC = () => {
   // returns to My comics; leaving it for My comics goes back over that entry; a navigation App asked to push
   // (handleNavigate) adds one; anything else rewrites the current entry. The entries of sheets that just closed are
   // popped first, in the same traversal, and the address is written once it lands.
-  const navRef = useRef<{
-    /** What the address was last written for. */
-    prev: NavPoint | null;
-    /** App's own traversal under way: `land` runs on its popstate (or after the settle time). */
-    traversal: { land: () => void; timer: ReturnType<typeof setTimeout> } | null;
-    /** The view a popstate just asked for (the browser has already moved: nothing new is written for it). */
-    fromHistory: NavPoint | null;
-    /** The view handleNavigate asked a new entry for. */
-    pushFor: string | null;
-  }>({ prev: null, traversal: null, fromHistory: null, pushFor: null });
+  const navRef = useRef<AppNav>({ prev: null, traversal: null, fromHistory: null, pushFor: null });
   const syncUrlRef = useRef<(force?: boolean) => void>(() => undefined);
   // The back stack's mark as the view changes, before the new view's sheets open (their effects run after this
   // layout effect): the sheets opened before it belong to the view being left, even while a lazy view keeps it on
@@ -649,101 +660,20 @@ const App: React.FC = () => {
     layerMarkRef.current = layerMark();
   }, [currentView, activeProjectId]);
   syncUrlRef.current = (force = false) => {
-    const nav = navRef.current;
-    if (nav.traversal) return; // its landing writes the address (and syncs again)
-    const point: NavPoint = { view: currentView, id: PROJECT_WORKSPACE_VIEWS.has(currentView) ? activeProjectId : null };
-    // The public share reader owns its URL (?p=, ?lang=, and the immersive reader's own history entry).
-    if (currentView === 'reader' || currentView === 'shared' || currentView === 'auth-callback' || currentView === 'models' || currentView === 'publiccomic') {
-      nav.prev = point;
+    if (!appHistory) {
+      // (A chunk that failed to load is asked for again by the next step, never in a loop.)
+      void loadAppHistory().then(() => appHistory && syncUrlRef.current(force));
       return;
     }
-    if (isPublicComicPath(window.location.pathname)) return;
-    // A cold shared reader link is still waiting for the deep-link effect (it waits for auth): leave its URL alone.
-    if (readerDeepLinkRef.current) return;
-    try {
-      const url = new URL(window.location.href);
-      const urlView = url.searchParams.get('view');
-      const urlProjectId = url.searchParams.get('id');
-      // Until the link's workspace is on screen (a project id left over from a comic closed earlier is not it: Back
-      // from Images onto a comic's entry waits here until that comic opens).
-      const awaitingStudioDeepLink = !!(
-        pendingStudioTarget &&
-        urlProjectId === pendingStudioTarget.id &&
-        urlView !== null &&
-        PROJECT_WORKSPACE_URL_VIEWS.has(urlView) &&
-        !(currentView === pendingStudioTarget.view && activeProjectId === pendingStudioTarget.id)
-      );
-      if (awaitingStudioDeepLink) return;
-
-      const address = {
-        view: currentView,
-        workspace: PROJECT_WORKSPACE_VIEWS.has(currentView) && activeProjectId
-          ? { urlView: studioViewToUrlParam(currentView as StudioDeepLinkView), id: activeProjectId }
-          : null,
-        signup: authInitialMode === 'signup'
-      };
-      const closedLayers = layerRunAbove({ before: layerMarkRef.current, force });
-      if (closedLayers === null) {
-        // A sheet's own Back traversal is still landing: plan once it has.
-        const wait = { land: () => undefined, timer: setTimeout(() => wait.land(), LEAVE_SETTLE_MS) };
-        wait.land = () => {
-          if (nav.traversal !== wait) return;
-          nav.traversal = null;
-          clearTimeout(wait.timer);
-          syncUrlRef.current(true);
-        };
-        nav.traversal = wait;
-        return;
-      }
-      const fromHistory = !!nav.fromHistory && nav.fromHistory.view === point.view && nav.fromHistory.id === point.id;
-      const pushRequested = nav.pushFor === point.view;
-      nav.fromHistory = null;
-      nav.pushFor = null;
-      const below = nav.prev?.view;
-      const here = navMetaOf(window.history.state);
-      const step = planNavStep({
-        prev: nav.prev,
-        next: point,
-        atTarget: addressOf(viewUrl(url.href, address)) === addressOf(url),
-        fromHistory,
-        pushRequested,
-        closedLayers,
-        below: here.below ?? null,
-        comicPlace: !!here.comic
-      });
-      nav.prev = point;
-      // On the entry the traversal landed on (its own params, such as a Settings ?tab=, are kept).
-      const write = () => {
-        const target = viewUrl(window.location.href, address);
-        if (step.write === 'push') window.history.pushState(navState({ below, comic: point.view === 'comicstudio' }), '', target);
-        else if (step.write === 'replace' && addressOf(target) !== addressOf(window.location)) {
-          window.history.replaceState(navState(navMetaOf(window.history.state)), '', target);
-        }
-      };
-      if (step.back <= 0) {
-        write();
-        return;
-      }
-      // The sheets' entries go with App's traversal (the back stack forgets them, so it never pops them again).
-      releaseLayerRun(Math.min(closedLayers, step.back));
-      const traversal = { land: () => undefined, timer: setTimeout(() => traversal.land(), LEAVE_SETTLE_MS) };
-      traversal.land = () => {
-        if (nav.traversal !== traversal) return;
-        nav.traversal = null;
-        clearTimeout(traversal.timer);
-        try {
-          write();
-        } catch { /* history unavailable */ }
-        // The view may have moved on while the traversal was landing.
-        syncUrlRef.current();
-      };
-      nav.traversal = traversal;
-      try {
-        window.history.go(-step.back);
-      } catch {
-        traversal.land();
-      }
-    } catch { /* history unavailable; navigation still works via state */ }
+    appHistory.syncAppHistory(navRef.current, {
+      view: currentView,
+      projectId: activeProjectId,
+      pending: pendingStudioTarget,
+      signup: authInitialMode === 'signup',
+      readerLinkWaiting: !!readerDeepLinkRef.current,
+      layerMark: layerMarkRef.current,
+      again: (again) => syncUrlRef.current(again)
+    }, force);
   };
   useEffect(() => {
     syncUrlRef.current();
@@ -997,7 +927,7 @@ const App: React.FC = () => {
           url.pathname = '/models';
           url.searchParams.delete('view');
           url.searchParams.delete('id');
-          window.history.pushState(navState({ below: currentView }), '', url);
+          window.history.pushState({}, '', url);
         } catch { /* history unavailable; navigation still works via state */ }
         return;
       }
@@ -1069,24 +999,22 @@ const App: React.FC = () => {
   // it landed on).
   const popStateRef = useRef<() => void>(() => undefined);
   popStateRef.current = () => {
-    const nav = navRef.current;
-    const traversal = nav.traversal;
-    if (traversal) {
-      window.setTimeout(() => traversal.land(), 0);
+    if (!appHistory) {
+      void loadAppHistory().then(() => appHistory && popStateRef.current());
       return;
     }
-    const route = entryRoute(window.location, { view: currentView, id: activeProjectId }, RESTORABLE_VIEWS);
-    if (!route) return;
-    if (route.kind === 'workspace') {
-      nav.fromHistory = { view: route.target.view, id: route.target.id };
-      setPendingStudioTarget({ id: route.target.id, view: route.target.view, source: route.target.source });
-      return;
-    }
-    const view = route.view as AppView;
-    nav.fromHistory = { view, id: null };
-    if (view === 'settings' && isSettingsTab(route.tab)) setSettingsTab(route.tab);
-    if (currentView === 'comicstudio') leaveStudioTo(view);
-    else setCurrentView(view);
+    appHistory.followPopState(navRef.current, {
+      view: currentView,
+      projectId: activeProjectId,
+      restorable: RESTORABLE_VIEWS,
+      openWorkspace: (target) => setPendingStudioTarget({ id: target.id, view: target.view, source: target.source }),
+      showView: (next, tab) => {
+        const view = next as AppView;
+        if (view === 'settings' && isSettingsTab(tab)) setSettingsTab(tab);
+        if (currentView === 'comicstudio') leaveStudioTo(view);
+        else setCurrentView(view);
+      }
+    });
   };
   useEffect(() => {
     const onPopState = () => popStateRef.current();
@@ -1240,17 +1168,19 @@ const App: React.FC = () => {
   const titleProject = activeProjectId
     ? projects.find((project) => project.id === activeProjectId) ?? (publicProject?.id === activeProjectId ? publicProject : undefined)
     : undefined;
-  const tabTitle = viewTitle(titleView, {
+  const titleContext: ViewTitleContext = {
     comicsHost: comicsHost.active,
     authMode: authInitialMode,
-    comicTitle: titleProject?.name,
+    comicTitle: titleProject?.name ?? null,
     studioReader: titleView === 'reader' && isStudioV4Project(titleProject),
     profileName: viewedProfile
-  });
+  };
+  const tabKey = JSON.stringify([titleView, titleContext]);
+  const titleRef = useRef({ view: titleView, ctx: titleContext });
+  titleRef.current = { view: titleView, ctx: titleContext };
   useEffect(() => {
-    if (authLoading) return;
-    applyViewTitle(tabTitle);
-  }, [tabTitle, authLoading]);
+    if (!authLoading) nameTab(titleRef.current.view, titleRef.current.ctx);
+  }, [tabKey, authLoading]);
 
   const handleReadProject = (id: string) => {
     void navigateToReader(id, currentView);
@@ -1444,7 +1374,7 @@ const App: React.FC = () => {
         ) : (
         <Suspense fallback={<AppLoader />}>
           {/* The tab's name, once the view on screen has committed (keyed: every view change). */}
-          <ViewTitle key={titleView} title={tabTitle} />
+          <ViewTitle key={titleView} view={titleView} ctx={titleContext} tabKey={tabKey} />
           {/* Views */}
           {effectiveView === 'home' && (comicsHost.active ? (
             <ComicsLanding
