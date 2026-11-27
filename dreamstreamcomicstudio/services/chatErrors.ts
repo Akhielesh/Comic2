@@ -83,6 +83,15 @@ export const INTERRUPTED_COPY: Record<ChatInterruption, string> = {
   'no-answer': 'The model finished without writing an answer.'
 };
 
+/**
+ * The note under a partial answer that was cut the same way: the words that arrived stay on screen
+ * above it, so it never says the answer did not arrive.
+ */
+export const INTERRUPTED_PARTIAL_COPY: Record<ChatInterruption, string> = {
+  'connection-lost': 'The connection dropped, so this reply stopped here.',
+  'no-answer': 'The model stopped before finishing this reply.'
+};
+
 export class ChatInterruptedError extends Error {
   readonly code = 'CHAT_INTERRUPTED';
   readonly kind: ChatInterruption;

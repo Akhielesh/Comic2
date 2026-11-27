@@ -15,7 +15,7 @@ import { ChatInterruptedError } from '../../services/chatErrors';
 const U = '66666666-6666-4666-8666-666666666666';
 
 const net = vi.hoisted(() => ({
-  streams: [] as { resolve: (v: unknown) => void; reject: (e: unknown) => void; signal?: AbortSignal }[],
+  streams: [] as { resolve: (v: unknown) => void; reject: (e: unknown) => void; signal?: AbortSignal; onDelta?: (c: string) => void }[],
   followUps: [] as { messages: { role: string; content: unknown }[]; source?: string }[]
 }));
 
@@ -29,9 +29,9 @@ vi.mock('../../services/modelCatalog', async (orig) => ({
 }));
 vi.mock('../../services/chatApi', () => ({
   sendChatMessageStream: vi.fn(
-    (_body: unknown, opts: { signal?: AbortSignal }) =>
+    (_body: unknown, opts: { signal?: AbortSignal; onDelta?: (c: string) => void }) =>
       new Promise((resolve, reject) => {
-        net.streams.push({ resolve, reject, signal: opts.signal });
+        net.streams.push({ resolve, reject, signal: opts.signal, onDelta: opts.onDelta });
         opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
       })
   ),
@@ -75,6 +75,7 @@ vi.mock('./ChatConversation', async () => {
       onRegenerate: (turnId: string) => void;
     }) => {
       const lastAssistant = [...props.session.turns].reverse().find((t) => t.role === 'assistant');
+      const firstAssistant = props.session.turns.find((t) => t.role === 'assistant');
       return (
         <div>
           <ol>
@@ -86,6 +87,7 @@ vi.mock('./ChatConversation', async () => {
           <button onClick={() => props.onSend('How do tides work?', [])}>send</button>
           <button onClick={props.onStop}>stop</button>
           <button onClick={() => lastAssistant && props.onRegenerate(lastAssistant.id)}>regenerate</button>
+          <button onClick={() => firstAssistant && props.onRegenerate(firstAssistant.id)}>regenerate first</button>
         </div>
       );
     }
@@ -200,6 +202,56 @@ describe('follow-up chips are bought once per answer', () => {
     const last = (await stored()).turns.at(-1)!;
     expect(last.variants?.map((v) => v.followUps)).toEqual([['Follow-up 1'], ['Follow-up 2']]);
     expect(last.followUps).toEqual(['Follow-up 2']);
+  });
+
+  it('chips still loading when Retry is pressed stay on their version: a stopped regenerate shows none', async () => {
+    let landChips: (v: { suggestions: string[] }) => void = () => {};
+    vi.mocked(fetchFollowUps).mockImplementationOnce(
+      (messages, source) =>
+        new Promise((resolve) => {
+          net.followUps.push({ messages, source });
+          landChips = resolve;
+        })
+    );
+    await mount();
+    await send();
+    await answer(0, 'First answer.');
+    expect(fetchFollowUps).toHaveBeenCalledTimes(1); // the chips for "First answer." are still on their way
+    fireEvent.click(screen.getByRole('button', { name: 'regenerate' }));
+    await waitFor(() => expect(net.streams).toHaveLength(2));
+    await act(async () => {
+      net.streams[1].onDelta?.('A new start');
+    });
+    // The first answer's chips land while the regenerate streams.
+    await act(async () => {
+      landChips({ suggestions: ['Chip for the first answer'] });
+    });
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'stop' }));
+    await flush();
+
+    expect(screen.getByText('A new start')).toBeTruthy(); // the stopped partial reply stays
+    expect(screen.queryByRole('button', { name: 'Chip for the first answer' })).toBeNull();
+    const last = (await stored()).turns.at(-1)!;
+    expect(last.followUps).toBeUndefined();
+    expect(last.variants?.[0].followUps).toEqual(['Chip for the first answer']); // kept on its own version
+  });
+
+  it('regenerating an older answer buys no chips (they only ever show under the latest answer)', async () => {
+    await mount();
+    await send();
+    await answer(0, 'First answer.');
+    await send();
+    await waitFor(() => expect(net.streams).toHaveLength(2));
+    await answer(1, 'Second answer.');
+    expect(fetchFollowUps).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'regenerate first' }));
+    await waitFor(() => expect(net.streams).toHaveLength(3));
+    await answer(2, 'First answer, again.');
+
+    expect(fetchFollowUps).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Follow-up 2' })).toBeTruthy(); // the latest answer's own chips
   });
 
   it('a regenerate the person stops shows no chips from the earlier version', async () => {

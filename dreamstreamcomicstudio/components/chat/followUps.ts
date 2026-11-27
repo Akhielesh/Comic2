@@ -48,15 +48,18 @@ export const cleanFollowUps = (list: unknown): string[] => {
 };
 
 /**
- * The turn with `followUps` stored on answer version `version` — and shown on the turn while that
- * version is the one on screen (flipping versions shows each version's own chips, applyVariant).
- * An answer with no recorded versions keeps them on the turn itself.
+ * The turn with `followUps` stored on answer version `version` — and shown on the turn only while
+ * that version is the one on screen (flipping versions shows each version's own chips, applyVariant).
+ * A regenerate in progress is not that version even though it keeps the index until it finishes: its
+ * words are cleared and streaming, so chips that land meanwhile stay on their own version and never
+ * show under the new (or a stopped) reply. An answer with no recorded versions keeps them on the turn.
  */
 export const withFollowUps = (turn: ChatTurn, version: number, followUps: string[]): ChatTurn => {
   const variants = turn.variants?.length
     ? turn.variants.map((v, i) => (i === version ? { ...v, followUps } : v))
     : turn.variants;
-  const shown = !turn.variants?.length || shownVariantIndex(turn) === version;
+  const shown =
+    !turn.variants?.length || (shownVariantIndex(turn) === version && turn.content === turn.variants[version]?.content);
   return { ...turn, ...(variants ? { variants } : {}), ...(shown ? { followUps } : {}) };
 };
 

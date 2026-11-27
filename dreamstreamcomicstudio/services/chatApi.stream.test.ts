@@ -244,6 +244,44 @@ describe('sendChatMessageStream: re-runs only a turn the server never took', () 
     expect(interruptedNoticeOf(err)).toMatchObject({ kind: 'no-answer', lightRetry: true });
   });
 
+  it('meta, then a final with an image and no words: the paid image is the answer, never a no-answer notice', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        META,
+        STEP,
+        'event: final\ndata: {"text":"","model":"m","images":[{"url":"https://img.example.test/cat.png","title":"A cat"}]}\n\n'
+      ])
+    });
+    postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'Draw a cat' }] } as never, { onAgentStep: () => {} });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.images).toHaveLength(1);
+  });
+
+  it('meta, then a final with a chart and no words: the chart is the answer', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        META,
+        'event: final\ndata: {"text":"  ","model":"m","artifacts":[{"type":"agent_activity","data":{}},{"type":"chart","data":{"series":[]}}]}\n\n'
+      ])
+    });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'Chart my steps' }] } as never, {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.artifacts?.map((a) => a.type)).toContain('chart');
+  });
+
+  it('meta, then a final that carries only the live tool trace: still "No answer came back"', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([META, 'event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"agent_activity","data":{}}]}\n\n'])
+    });
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');
+  });
+
   it('meta, then a server error (a timeout) is shown as it is: no buffered re-run', async () => {
     postStreamMock.mockResolvedValue({
       ok: true,
@@ -274,6 +312,29 @@ describe('runSwarmStream: a billed empty swarm answer never buys a second turn',
   it('meta + empty final: a no-answer notice, no buffered chat turn', async () => {
     postStreamMock.mockResolvedValue({ ok: true, body: sseStream([META, 'event: final\ndata: {"text":"   ","model":"m"}\n\n']) });
     postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const err = await rejection(runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');
+  });
+
+  it('meta + a synthesis with no words but cards its agents made: the cards are the answer', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        META,
+        'event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"swarm_trace","data":{}},{"type":"weather","data":{"city":"Lisbon"}}]}\n\n'
+      ])
+    });
+    const res = await runSwarmStream({ messages: [{ role: 'user', content: 'Plan my Lisbon weekend' }] } as never, {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.artifacts?.map((a) => a.type)).toEqual(['swarm_trace', 'weather']);
+  });
+
+  it('meta + a final with only the swarm plan: a no-answer notice', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([META, 'event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"swarm_trace","data":{}}]}\n\n'])
+    });
     const err = await rejection(runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, {}));
     expect(postMock).not.toHaveBeenCalled();
     expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');

@@ -52,13 +52,17 @@ Chat turns are held against the person's usage and settled at their real cost
 (full detail: [`docs/chat/streaming-and-billing.md`](../chat/streaming-and-billing.md)):
 
 - **Stop ends the spend.** Stop, deleting a chat, a reload or a closed tab closes the connection;
-  the server aborts the turn there (`stopOnClose`), starts no further model call, tool round or
-  agent, settles only what was used and releases the rest of the hold.
+  the server aborts the turn there (`stopOnClose`, made before the turn is prepared and reserved),
+  starts no further model call, tool round or agent, settles only what was used (thinking that
+  already streamed included) and releases the rest of the hold. A phone that loses signal silently
+  may not close the connection at once: the server can only stop once it sees the close, so that
+  run may finish and be billed while a Retry runs.
 - **No silent paid re-runs.** Once the server has taken a turn (its `meta` event), the client never
   re-runs it on its own — not after a dropped connection, a stall, tool activity or an empty answer
   (an empty swarm answer used to buy a second, buffered turn). The turn shows "Connection lost" or
-  "No answer came back" with an explicit Retry. Only a turn the server never took falls back to the
+  "No answer came back" with an explicit Retry. An answer that is only an image or a card is an
+  answer, never "No answer came back". Only a turn the server never took falls back to the
   buffered endpoint.
 - **Follow-ups once per answer.** The "You might ask" chips (`/api/chat/followups`, a metered helper
-  call) are fetched once, right after a fresh answer finishes, and stored with it; opening,
-  switching back to or reloading a chat never pays for them again.
+  call) are fetched once, right after a fresh answer finishes (only the chat's latest answer), and
+  stored with it; opening, switching back to or reloading a chat never pays for them again.

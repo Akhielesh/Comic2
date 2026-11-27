@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createFakeIndexedDb } from '../../tests/fakeIndexedDb';
 import type { ChatSession } from '../../services/chatStorage';
-import { ChatInterruptedError, INTERRUPTED_COPY } from '../../services/chatErrors';
+import { ChatInterruptedError, INTERRUPTED_COPY, INTERRUPTED_PARTIAL_COPY } from '../../services/chatErrors';
 
 const U = '55555555-5555-4555-8555-555555555555';
 
@@ -40,7 +40,7 @@ vi.mock('../../services/chatApi', () => ({
 }));
 vi.mock('../../services/clientContext', () => ({ gatherClientContext: vi.fn(async () => undefined) }));
 vi.mock('../../services/telemetry', () => ({
-  captureError: vi.fn(),
+  captureError: vi.fn((_e: unknown, ctx: { eventType: string }) => telemetry.events.push({ eventType: ctx.eventType })),
   captureEvent: vi.fn((e: { eventType: string; metadata?: Record<string, unknown> }) => telemetry.events.push(e))
 }));
 vi.mock('../../services/recipes', () => ({ runRecipe: vi.fn() }));
@@ -195,7 +195,12 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     const last = (await stored()).turns.at(-1)!;
     expect(last.notice).toBeUndefined();
     expect(last.content).toContain('High tide is');
-    expect(last.content).toContain(INTERRUPTED_COPY['connection-lost']);
+    // The note under the words that did arrive says the reply stopped there, never that nothing came.
+    expect(last.content).toContain(INTERRUPTED_PARTIAL_COPY['connection-lost']);
+    expect(last.content).not.toContain(INTERRUPTED_COPY['connection-lost']);
     expect(sendChatMessageStream).toHaveBeenCalledTimes(1);
+    // An interruption (info), not a failure.
+    expect(telemetry.events.some((e) => e.eventType === 'chat_turn_interrupted' && e.metadata?.partial === true)).toBe(true);
+    expect(telemetry.events.some((e) => e.eventType === 'chat_failed')).toBe(false);
   });
 });

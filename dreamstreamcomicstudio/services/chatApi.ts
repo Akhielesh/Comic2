@@ -267,6 +267,19 @@ export class StreamIdleError extends Error {
 }
 const isStreamIdle = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'STREAM_IDLE';
 
+/**
+ * Whether a reply has something to show: answer text, or what its tools made (a generated image, a
+ * chart, a weather card). A paid image with no words is an answer, never "No answer came back" (whose
+ * Retry would buy the image again). The live tool trace and the swarm's plan are not an answer.
+ */
+export const hasAnswerToShow = (r: Pick<ChatResponse, 'text' | 'images' | 'artifacts'> | null | undefined): boolean =>
+  Boolean(
+    r &&
+      ((typeof r.text === 'string' && r.text.trim()) ||
+        (r.images?.length ?? 0) > 0 ||
+        (r.artifacts || []).some((a) => a.type !== 'agent_activity' && a.type !== 'swarm_trace'))
+  );
+
 /** Consume an SSE stream, dispatching each parsed record to `onRecord`. Aborts on a silent stall. */
 const consumeEventStream = async (
   res: Response,
@@ -358,8 +371,8 @@ const bufferedRecovery = async (req: ChatRequest, handlers: ChatStreamHandlers, 
     const guard = withTimeoutSignal(handlers.signal, 120_000);
     try {
       const final = await sendChatMessage(retryReq, { signal: guard.signal });
-      if (final.text && final.text.trim()) {
-        handlers.onDelta?.(final.text);
+      if (hasAnswerToShow(final)) {
+        if (final.text?.trim()) handlers.onDelta?.(final.text);
         return final;
       }
       // Buffered also returned empty — keep trying (with the downgrade applied).
@@ -445,14 +458,15 @@ export const sendChatMessageStream = async (
     throw new ChatInterruptedError('connection-lost');
   }
   if (streamError) throw new Error(streamError);
-  if (final && receivedContent) return final;
+  // An answer: words reached the person, or the final carries what its tools made (an image, a chart).
+  if (final && (receivedContent || hasAnswerToShow(final))) return final;
   if (!accepted) {
     // The stream ended empty before the server ever spoke: it never took the turn.
     return bufferedRecovery(req, handlers, new Error('The model returned no response.'));
   }
-  // No `final` after `meta`: the connection ended before the answer did. An empty `final` (the
-  // model finished, and was billed, without writing anything): say so; Retry runs light on a
-  // medium/high-thinking turn.
+  // No `final` after `meta`: the connection ended before the answer did. A `final` with nothing to
+  // show (the model finished, and was billed, without writing anything or making anything): say so;
+  // Retry runs light on a medium/high-thinking turn.
   if (!final) throw new ChatInterruptedError('connection-lost');
   throw new ChatInterruptedError('no-answer', { lightRetry: req.reasoningLevel === 'high' || req.reasoningLevel === 'medium' });
 };
@@ -492,10 +506,9 @@ export const runSwarmStream = async (
     throw new ChatInterruptedError('connection-lost');
   }
   if (streamError) throw new Error(streamError);
-  // A `final` whose text is empty/whitespace is NOT a usable answer (reasoning consumed
-  // the budget, or agents produced nothing).
-  const finalText = final?.text;
-  if (!final || !(typeof finalText === 'string' && finalText.trim())) {
+  // A `final` with nothing to show is NOT a usable answer (reasoning consumed the budget, or the
+  // agents produced nothing). One whose synthesis is empty but whose agents made cards is.
+  if (!final || !hasAnswerToShow(final)) {
     // The swarm ran (and settled) its planner, agents and synthesis: a second, buffered turn would
     // be bought behind the person's back. The turn says what happened and offers Retry instead.
     if (accepted) throw new ChatInterruptedError(final ? 'no-answer' : 'connection-lost');
@@ -507,8 +520,8 @@ export const runSwarmStream = async (
       const fallbackReq: ChatRequest = highReasoning ? { ...req, reasoningLevel: 'none' } : req;
       try {
         const fallback = await sendChatMessage(fallbackReq, { signal: handlers.signal });
-        if (fallback.text && fallback.text.trim()) {
-          handlers.onDelta?.(fallback.text);
+        if (hasAnswerToShow(fallback)) {
+          if (fallback.text?.trim()) handlers.onDelta?.(fallback.text);
           return fallback;
         }
       } catch (fallbackErr) {
