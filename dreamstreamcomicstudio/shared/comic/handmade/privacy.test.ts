@@ -75,7 +75,7 @@ describe('Names in this story', () => {
       brief: { ...doc.brief, title: "Zoe's Moon Picnic" },
       book: { ...doc.book, credits: ['Story and pictures by Zoë Quillfeather'] },
       pages: [
-        { ...doc.pages[0], id: 'pg1', n: 1, panels: [{ id: 'pn1', n: 1, size: 'full', shot: 'wide', action: '', castIds: [], lines: [{ id: 'l1', kind: 'speech', text: '"Wait for me!" called zoe.' }] }], balloons: [], summary: '', layout: '', render: { status: 'none', history: [] } } as ComicDoc['pages'][number]
+        { ...doc.pages[0], id: 'pg1', n: 1, panels: [{ id: 'pn1', n: 1, size: 'wide', shot: 'wide', action: '', castIds: [], lines: [{ id: 'l1', kind: 'speech', text: '"Wait for me!" called zoe.' }] }], balloons: [], summary: '', layout: '', render: { status: 'none', history: [] } } as ComicDoc['pages'][number]
       ]
     };
     const check = namesCheck(doc);

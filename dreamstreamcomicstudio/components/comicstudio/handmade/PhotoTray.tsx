@@ -20,6 +20,8 @@ export interface PhotoTrayProps {
   comicUrl: string;
   /** A line under the tiles (the "No cover?" hint), or null. */
   notice?: string | null;
+  /** The photos of the book were removed: said in place of the pages' tiles. */
+  removed?: boolean;
   urlFor(path: string | undefined, width?: number): string | undefined;
   onFiles(files: File[]): void;
   onProblem(tile: TileView, action: ProblemAction): void;
@@ -30,6 +32,9 @@ export interface PhotoTrayProps {
   /** Hide the ways to add photos (the Read step shows the tray only). */
   trayOnly?: boolean;
 }
+
+/** What the Photos step says once the photos of the book were removed (Comic settings). */
+export const PHOTOS_REMOVED_NOTE = 'The photos of the book were removed. The cover, the drawings the cast uses and every word are kept; the pages can’t be photographed again here.';
 
 /** A paste meant for something else: a field took it already, or it is going into a field or editable text. */
 const pasteIsElsewhere = (e: ClipboardEvent): boolean => {
@@ -91,7 +96,7 @@ function useShuffle(list: React.RefObject<HTMLUListElement | null>, order: strin
   }, [order, reduced, list]);
 }
 
-export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFiles, onProblem, onMenu, onMove, readOf, trayOnly }: PhotoTrayProps) {
+export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, urlFor, onFiles, onProblem, onMenu, onMove, readOf, trayOnly }: PhotoTrayProps) {
   const grid = useRef<HTMLUListElement>(null);
   useShuffle(grid, tiles.map((t) => t.key).join('|'));
   const camera = useRef<HTMLInputElement>(null);
@@ -217,7 +222,12 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, urlFor, onFi
           ))}
         </ul>
       )}
-      {notice && (
+      {removed && (
+        <p data-slot="handmade-removed" className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]" role="note">
+          {PHOTOS_REMOVED_NOTE}
+        </p>
+      )}
+      {notice && !removed && (
         <p data-slot="handmade-notice" className={cn('m-0 text-[13px] leading-5', MUTED)}>
           {notice} <span className="text-[var(--ds-ink)]">Choose “Make this the cover” on any photo.</span>
         </p>

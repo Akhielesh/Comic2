@@ -16,6 +16,13 @@ import { isHandmadeCover } from './book.js';
 import { hash16 } from './reading.js';
 import type { Box1000, HandmadeBook, HandmadePhoto, PaperSpec } from './types.js';
 
+/** How far the paper reaches past the box, per mille of the page on each side (a pen stroke's width and a little). The
+ *  server's mask (mask.ts) and the studio's live preview use the same reach. */
+export const MASK_PAD = 12;
+
+/** The box as it is filled: grown by MASK_PAD on each side (per mille, may reach past the page; the fill is clipped). */
+export const maskedBoxOf = (box: Box1000): Box1000 => [box[0] - MASK_PAD, box[1] - MASK_PAD, box[2] + 2 * MASK_PAD, box[3] + 2 * MASK_PAD];
+
 /** The box over the artist's name on the cover now: the family's (drawn on this cover photo), else the reading's. */
 export const bylineBoxOf = (book: HandmadeBook | undefined): Box1000 | undefined => {
   if (!book) return undefined;

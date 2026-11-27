@@ -7,10 +7,10 @@
 import { paperPixel } from './paper.js';
 import { rectOfBox } from './board.js';
 import { toHex, type Rgba } from './image.js';
+import { MASK_PAD, maskedBoxOf } from './publicCover.js';
 import type { Box1000, PaperSpec } from './types.js';
 
-/** How far the patch reaches past the box, per mille of the page on each side (a pen stroke's width and a little). */
-export const MASK_PAD = 12;
+export { MASK_PAD };
 
 /** The paper tone around a rect: the median of a band just outside it (light pixels only, so ink nearby never counts). */
 const borderTone = (img: Rgba, r: { x: number; y: number; w: number; h: number }): string => {
@@ -48,8 +48,7 @@ const borderTone = (img: Rgba, r: { x: number; y: number; w: number; h: number }
  */
 export const maskByline = (img: Rgba, box: Box1000, paper: PaperSpec | undefined, opts: { seed?: number } = {}): Rgba => {
   const out: Rgba = { data: new Uint8ClampedArray(img.data), w: img.w, h: img.h };
-  const grown: Box1000 = [box[0] - MASK_PAD, box[1] - MASK_PAD, box[2] + 2 * MASK_PAD, box[3] + 2 * MASK_PAD];
-  const r = rectOfBox(img, grown);
+  const r = rectOfBox(img, maskedBoxOf(box));
   const spec: PaperSpec = paper ?? { base: borderTone(img, r), aspect: img.w / Math.max(1, img.h) };
   const frame = { x: 0, y: 0, w: img.w, h: img.h };
   const seed = opts.seed ?? 7;
