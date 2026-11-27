@@ -36,7 +36,8 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
   const drawing = directorLed && doc.pages.some(p => p.render.status === 'queued' || p.render.status === 'rendering');
   const plans = [...doc.pages].sort((a, b) => a.n - b.n);
   const reviewable = hasPages && (status === 'review' || status === 'interrupted');
-  const canStart = !hasPages && !openGate && !studio.renderingTotal && !planning && status !== 'review';
+  // The states the server's claim takes (routes/comic.ts draftStartBlock): a plan whose pages were all deleted is not one.
+  const canStart = !hasPages && !openGate && !studio.renderingTotal && !planning && status !== 'review' && doc.planStatus === 'none';
   const mode = directorLed ? 'Director-led' : 'Hands-on';
   const statusText = planning ? 'Planning pages' : status === 'ready' ? 'Brief saved' : status === 'interrupted' ? 'Draft paused'
     : status === 'review' ? openGate ? 'Drawing approval pending' : hasPages ? 'Plan ready' : 'Plan changed' : '';
@@ -111,7 +112,7 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
           </> : hasPages ? <>
             <p className="text-[var(--ds-muted)]">{openGate ? 'Review your saved plan and the drawing estimate before you approve drawing.' : 'Your pages are on the board. Review the panels or ask the Director for a specific change.'}</p>
             <GhostButton onClick={review}>Open page plan</GhostButton>
-          </> : <p className="text-[var(--ds-muted)]">{openGate ? 'Resolve the current approval in the conversation before starting a new draft.' : studio.renderingTotal ? 'Finish the current render before starting a new draft.' : 'The saved draft no longer has pages. Switch to hands-on to start again.'}</p>}
+          </> : <p className="text-[var(--ds-muted)]">{openGate ? 'Resolve the current approval in the conversation before starting a new draft.' : studio.renderingTotal ? 'Finish the current render before starting a new draft.' : directorLed ? 'The saved draft no longer has pages. Switch to hands-on to start again.' : 'This comic’s page plan has no pages left. Add a page on the board, or ask the Director to plan the pages again.'}</p>}
           {directorLed && <GhostButton disabled={request === 'takeover'} busy={request === 'takeover'} onClick={() => void run('takeover')}>Switch to hands-on</GhostButton>}
           {problem && <p role="alert" className="text-[var(--ds-ink)]">{problem}</p>}
         </div>

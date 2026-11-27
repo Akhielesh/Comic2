@@ -47,7 +47,10 @@ describe('DraftOfferCard', () => {
 
   it.each([
     ['planning', empty({ directorDraft: { status: 'planning', idea: 'x' } }), /The Director is drafting/],
-    ['a plan exists', makeSampleDoc(), /has a page plan now/]
+    ['a plan exists', makeSampleDoc(), /has a page plan now/],
+    // Every page deleted after a plan: the server would refuse the draft, so the card never offers one.
+    ['a reviewed draft lost its pages', empty({ directorDraft: { status: 'review', idea: 'x' }, planStatus: 'draft' }), /no longer has pages/],
+    ['a planned comic lost its pages', empty({ planStatus: 'draft' }), /page plan has no pages left/]
   ])('offers nothing while %s', (_label, doc, line) => {
     const studio = makeFakeStudio({ doc });
     render(<DraftOfferCard card={card} studio={studio} />);

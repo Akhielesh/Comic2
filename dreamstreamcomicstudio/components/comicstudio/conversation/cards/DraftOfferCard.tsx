@@ -20,14 +20,20 @@ import { CardShell, GhostButton, PrimaryButton } from '../ui';
 
 type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'busy' | 'messageBusy' | 'renderingTotal'>;
 
-/** Why the offer cannot be taken right now (one plain line), or null when it can. */
+/**
+ * Why the offer cannot be taken right now (one plain line), or null when it can: the states the server's claim refuses
+ * (routes/comic.ts draftStartBlock), so a live button never answers with a refusal.
+ */
 export const draftOfferBlock = (studio: Pick<Studio, 'doc' | 'renderingTotal'>): string | null => {
   const doc = studio.doc;
   if (!doc) return null;
   const status = doc.directorDraft?.status;
   if (status === 'planning') return 'The Director is drafting your comic. The plan appears here when it’s ready.';
-  if (doc.pages.length || status === 'review') return 'This comic has a page plan now. Review it on the board.';
   if (doc.gate?.status === 'open') return 'Answer the open approval first.';
+  if (doc.pages.length) return 'This comic has a page plan now. Review it on the board.';
+  // Every page deleted after a plan: a whole new draft is not offered over it.
+  if (status === 'review') return 'The saved draft no longer has pages. Switch to hands-on in Drafting mode to start again.';
+  if (doc.planStatus !== 'none') return 'This comic’s page plan has no pages left. Add a page on the board to carry on.';
   if (studio.renderingTotal > 0) return 'Something is still drawing. You can draft once it finishes.';
   return null;
 };

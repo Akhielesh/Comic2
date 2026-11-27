@@ -1282,6 +1282,11 @@ export interface DirectorDraft {
    * one (claimed before owners existed) keeps the 15-minute lease.
    */
   ownerBoot?: string;
+  /**
+   * The idea came from the conversation (the chat's draft offer, comic-studio-v4.md): it is the writer's input, never the
+   * comic's source script, also when the draft is resumed after Stop, its deadline or a restart.
+   */
+  fromChat?: true;
 }
 /** Longest DirectorDraft.ownerBoot normalizeDoc keeps (a UUID is 36). */
 export const DIRECTOR_DRAFT_OWNER_MAX = 64;
@@ -2591,7 +2596,8 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     doc.directorDraft = { status: draft.status, idea: draft.idea,
       ...(typeof draft.pageId === 'string' ? { pageId: draft.pageId } : {}),
       ...(typeof draft.startedAt === 'number' && Number.isFinite(draft.startedAt) ? { startedAt: draft.startedAt } : {}),
-      ...(typeof draft.ownerBoot === 'string' && draft.ownerBoot && draft.ownerBoot.length <= DIRECTOR_DRAFT_OWNER_MAX ? { ownerBoot: draft.ownerBoot } : {}) };
+      ...(typeof draft.ownerBoot === 'string' && draft.ownerBoot && draft.ownerBoot.length <= DIRECTOR_DRAFT_OWNER_MAX ? { ownerBoot: draft.ownerBoot } : {}),
+      ...(draft.fromChat === true ? { fromChat: true as const } : {}) };
   } else {
     delete doc.directorDraft;
   }

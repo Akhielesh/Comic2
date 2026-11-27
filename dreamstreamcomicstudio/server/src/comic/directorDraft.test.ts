@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc } from '../../../shared/comic/doc.js';
-import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
+import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
+import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { pendingUsdOf, runAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { writePagePlan } from './writer.js';
@@ -208,6 +209,52 @@ describe('the idea a "you decide" in chat drafts from', () => {
     ) as never;
     expect(delegatedIdea(doc, 'ok you pick')).toBe('The keeper befriends a storm.');
     expect(delegatedIdea(doc, 'A space cat comic, you decide the rest.')).toBe('The keeper befriends a storm.\n\nA space cat comic.');
+  });
+
+  it('keeps a story asked of the studio ("Can you make a comic about …?") and drops only questions about the studio', () => {
+    const ideaAfter = (first: string) => {
+      const doc = createEmptyDoc('p');
+      doc.conversation = chat(first, 'Funny or sad?') as never;
+      return delegatedIdea(doc, 'you decide');
+    };
+    expect(ideaAfter('Can you make a comic about a dragon who is afraid of fire?')).toBe('A comic about a dragon who is afraid of fire.');
+    expect(ideaAfter('Can you make a comic about a lighthouse keeper who befriends a whale?')).toBe('A comic about a lighthouse keeper who befriends a whale.');
+    expect(ideaAfter('Could you write a heist story set in Mumbai with three sisters?')).toBe('A heist story set in Mumbai with three sisters.');
+    expect(ideaAfter('What would you do with a story about a robot chef?')).toBe('What would you do with a story about a robot chef?');
+    expect(ideaAfter('What if you made the hero a girl?')).toBe('What if you made the hero a girl?');
+    expect(ideaAfter('How about you set it in Tokyo?')).toBe('How about you set it in Tokyo?');
+    for (const meta of ['Can you help me?', 'Can you make a comic?', 'What can you do?', 'How does this work?', 'Are you there?']) {
+      expect(ideaAfter(meta), meta).toBe('');
+    }
+  });
+
+  it('keeps the creator\'s own words before an attached file\'s note, and skips a hidden message', () => {
+    const doc = createEmptyDoc('p');
+    doc.conversation = chat(
+      HIDDEN_MESSAGE_TEXT, 'Let’s try something else.',
+      'Make it an 8 page noir set in Lagos.\n\n[Attached “story.txt” — 3,120 words, saved as the source script. Call save_source (no text) to read it.]', 'Got it.',
+      'A fox carries letters.'
+    ) as never;
+    expect(delegatedIdea(doc, 'you decide')).toBe('Make it an 8 page noir set in Lagos.\n\nA fox carries letters.');
+  });
+
+  it('the newest stated length wins, in the offer and in the draft', () => {
+    const doc = createEmptyDoc('p');
+    doc.conversation = chat('A 4 page comic about a fox', 'Sounds fun!', 'Actually make it 8 pages') as never;
+    expect(draftPageCount(doc, delegatedIdea(doc, 'you decide'), 40)).toBe(8);
+  });
+
+  it('a short typed yes answers the offer; anything with more in it does not', () => {
+    for (const yes of ['yes please', 'Go ahead!', 'sure, draft it', 'ok', 'Yes. Do it', 'let’s go']) expect(acceptsDraftOffer(yes), yes).toBe(true);
+    for (const no of ['yes but make it funny', 'no', 'not now', 'A fox carries letters.', '']) expect(acceptsDraftOffer(no), no).toBe(false);
+  });
+
+  it('the studio\'s own direction is never saved as the source script, on any path', async () => {
+    const { ctx, session } = setup();
+    await runDirectorDraft(ctx, FROM_SCRATCH_IDEA);
+    expect(session.doc.source.script ?? '').toBe('');
+    expect(session.doc.brief.premise ?? '').toBe('');
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.source.script).toBe(FROM_SCRATCH_IDEA);
   });
 
   it('starts with the brief, keeps nothing past the cap, and returns nothing when there is no story', () => {

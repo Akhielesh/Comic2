@@ -24,6 +24,22 @@ export const findDraftOffer = (session: Pick<StudioSessionApi, 'doc'>, cardId: s
   return undefined;
 };
 
+/**
+ * The unanswered offer the conversation ends on: a draft_offer card in an assistant message after the creator's last
+ * message (newest first), or undefined. A typed yes answers this one (routes/comic.ts runMessage).
+ */
+export const pendingDraftOffer = (session: Pick<StudioSessionApi, 'doc'>): { msg: Msg; card: DraftOfferCard } | undefined => {
+  const conversation = session.doc.conversation;
+  for (let i = conversation.length - 1; i >= 0; i -= 1) {
+    const msg = conversation[i];
+    if (msg.role === 'user') return undefined;
+    if (msg.role !== 'assistant') continue;
+    const card = msg.cards?.find((c): c is DraftOfferCard => c.type === 'draft_offer' && !c.answer && typeof c.idea === 'string');
+    if (card) return { msg, card };
+  }
+  return undefined;
+};
+
 /** Stamp the creator's answer on an unanswered offer. Returns false when the card is gone or already answered. */
 export const stampDraftOffer = (session: Pick<StudioSessionApi, 'doc' | 'commit'>, cardId: string, answer: NonNullable<DraftOfferCard['answer']>): boolean => {
   const found = findDraftOffer(session, cardId);

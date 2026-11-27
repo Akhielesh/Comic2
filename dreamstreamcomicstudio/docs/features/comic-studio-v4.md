@@ -107,30 +107,41 @@ approves. It starts three ways, and **only an explicit tap ever starts the write
   `draft_offer` card: **Draft the whole comic** (ink) and **Not now**. The tap sends `start_director_draft` with the
   card's idea and `offerId` through the normal stream path (screen, cooldown, restriction, the revision-guarded claim);
   the server then stamps the card `answer: 'draft'`. Not now is the free `decline_draft_offer` (stamps `not_now`). The
-  card reads the live doc (planning, a plan, an open approval or a drawing in progress: one plain line, no buttons) and
-  settles like a question: answered → one line, passed unanswered → gone. With pages, "you decide" still offers the
-  drawing estimate (an approval) and never re-plans.
+  card reads the live doc (planning, a plan, an open approval, a plan whose pages were all deleted or a drawing in
+  progress: one plain line, no buttons) and settles like a question: answered → one line, passed unanswered → gone.
+  While it is open it waits on the creator (`attention.ts needsYouOf`: the stage strip and My comics read "Answer the
+  Director"). A **typed yes** to it ("yes please", "go ahead": `acceptsDraftOffer`) is not sent to the Director, who
+  cannot start a draft: the studio answers, free, "Tap Draft the whole comic below to start…" with a fresh card. Where
+  the claim would refuse a draft (`routes/comic.ts draftStartBlock`: a draft planning, an open approval, pages, a
+  reviewed draft or a plan whose pages were all deleted, a drawing in progress) the reply says so in plain words and
+  offers nothing. With pages, "you decide" still offers the drawing estimate (an approval) and never re-plans.
 
 **The idea** a chat offer drafts from (`directorDraft.ts delegatedIdea`): the brief's premise and logline first, then
 the story said in the last 12 user messages and this one — without the delegating sentence, greetings and thanks,
-questions to the studio ("Can you help me…?"), and the studio's own notes ("[Pasted N words — saved as the source
-script…]", "[Photos assigned…]"). The saved script is never copied in (the writer reads it). Nothing to go on → a draft
-"from scratch" (the Director invents; the creator still taps). **Chat is never saved as the source script**: a chat
-draft gives the writer its idea as input only. The **title** comes from the writer — a whole new plan (and a long
+questions with no story in them ("Can you help me make a comic?", "How does this work?"), and the studio's own notes (a
+long paste with its "[Pasted N words — saved as the source script…]" note, the "[Attached … saved as the source
+script…]" note — the creator's words before it stay — "[Photos assigned…]", removed images, a hidden message). A story
+asked of the studio is the idea: "Can you make a comic about a dragon who is afraid of fire?" reads "A comic about a
+dragon who is afraid of fire." The saved script is never copied in (the writer reads it). The newest stated length
+wins ("a 4 page comic … actually make it 8 pages" plans and quotes 8). Nothing to go on → a draft "from scratch" (the
+Director invents; the creator still taps). **Chat is never saved as the source script**: a chat draft gives the writer
+its idea as input only, and the claim records it (`directorDraft.fromChat`), so resuming it from the Drafting mode
+sheet after Stop, the deadline or a restart (the same idea) stays chat-born. The studio's own directions ("An original
+story…", "Adapt the saved source script.") are never saved as the script on any path. The **title** comes from the writer — a whole new plan (and a long
 plan's outline) returns `title` (`writer.ts TITLED_PLAN_SCHEMA`, `PLAN_TITLE_TASK`) — and names only an untitled comic;
 the creator's own title stays. The idea's first words never become the title. **The look**: the last `Format:` and the
 last `Art direction:` line win, so picking a second Original after a first drafts the second look.
 
 **Hands-on**: once the creator chose Switch to hands-on, a draft needs the creator to hand it back (`confirmSwitch` on
 `start_director_draft`, sent by the hands-on offer's "Switch and draft" and by the Drafting mode sheet); without it the
-server refuses with 409. A hands-on comic with pages stays hands-on when "you decide" offers the drawing estimate.
+server refuses with 409 ("Open Drafting mode and choose Draft page plan to hand it back to the Director."). A hands-on comic with pages stays hands-on when "you decide" offers the drawing estimate.
 
 **Restarts and deploys** (`session.ts draftAbandoned`): the claim stamps `directorDraft.ownerBoot` (a per-process boot
-id), and while planning the process renews an in-memory heartbeat every 30 s (`StudioSession.beatDirectorDraft`, an
-`.unref()`'d timer: no save, no request). A process that loads a planning draft another boot owns interrupts it at once;
-the sweeper interrupts one of its own whose heartbeat is older than 60 s (never while a turn runs). Take over (Switch to
-hands-on) succeeds whenever the draft is not running in this process: it spends nothing, and the claim's revision guard
-fences a stale writer. The 15-minute lease (`DIRECTOR_DRAFT_LEASE_MS`) stays only as the backstop for a draft claimed
+id), and the session that plans it holds it while it runs (`StudioSession.holdDirectorDraft`: an in-memory flag, no
+timer, no save, no request). A planning draft another boot owns, or one this process owns that no session here is
+running (a reload after a failed save), is interrupted at once: on load, and by the sweeper (never while a turn runs).
+Take over (Switch to hands-on) succeeds whenever the draft is not running in this session: it spends nothing, and the
+claim's revision guard fences a stale writer. The 15-minute lease (`DIRECTOR_DRAFT_LEASE_MS`) stays only as the backstop for a draft claimed
 before owners existed. **Deadline**: 14 minutes in, the draft's turn is aborted, and the writer's signal is
 `AbortSignal.any([turn, session])` (`planPages` takes `draft.signal`), so queued writer calls leave the text queue at
 once instead of holding the turn lock.

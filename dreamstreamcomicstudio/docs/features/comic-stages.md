@@ -70,8 +70,9 @@ is a look choice, which reopens Style, §2), in this order:
    retry). Once a draft has pages (stopped during the book offer, "Your page plan changed", a restart) there is nothing
    to resume: the stage's own step leads ("Review the plan", the drawing steps, publishing);
 4. the rest of `needsYouOf` (`shared/comic/attention.ts`, the same function the summary's `attention` and the side
-   panel's "Needs you" come from): a question from the Director (an open options card, a conflict, a publish confirm, a
-   model-outage choice): "Answer the Director" (the message box, under the question); the page plan waiting for its OK:
+   panel's "Needs you" come from): a question from the Director (an open options card, a conflict, an unanswered
+   "Draft the whole comic for you?" offer, a publish confirm, a model-outage choice): "Answer the Director" (the message
+   box, under the question); the page plan waiting for its OK:
    "Review the plan" (Pages tab); a look to pick: "Pick a look" with drawn looks, "Choose a look" for a suggestion of
    free presets (Style tab). So the strip, "This comic" in the side panel, its Your comics row and My comics' card name
    one step: a drafted look with two looks drawn to compare reads "Style · 2 looks to compare · Next: pick a look"
