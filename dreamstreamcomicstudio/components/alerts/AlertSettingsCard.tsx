@@ -3,23 +3,13 @@
  * choose "only when needed", and hear both chimes. Saved per browser (services/alerts/prefs.ts), never on the
  * account, so the card says so. Composed from the ds primitives on the Settings section recipe; ink only (no hue, no
  * spark, no price). A change is counted (`alert_settings`, the new values only). Where the card is narrower than
- * STACK_BELOW (Settings' nested cards on a phone), "Alert me for" is a vertical radio list instead of the Segmented, so
- * neither choice is ever cut.
+ * STACK_BELOW (Settings' nested cards on a phone), the "Alert me for" Segmented stands up (orientation="vertical": one
+ * row per choice, labels wrap), so neither choice is ever cut.
  */
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import {
-  DENSITY,
-  FOCUS_RING_FLUSH,
-  MUTED,
-  SECTION_CARD,
-  SECTION_TITLE,
-  SEGMENTED_ACTIVE_FILL,
-  SEGMENTED_ITEM,
-  SEGMENTED_TRACK
-} from '../chat/studioDesign';
-import { isRtl, nextRovingIndex } from '../ds/roving';
+import { MUTED, SECTION_CARD, SECTION_TITLE } from '../chat/studioDesign';
 import { Button } from '../ds/Button';
 import { Segmented } from '../ds/Segmented';
 import { Switch } from '../ds/Switch';
@@ -42,7 +32,7 @@ export const LEVELS = [
   { value: 'all', label: 'All alerts' },
   { value: 'needs', label: 'Only when needed' }
 ] as const;
-/** Below this card width (px) the level choices stack as a vertical radio list. */
+/** Below this card width (px) the level choices stand up as a vertical Segmented. */
 export const STACK_BELOW = 300;
 
 const ROW = 'flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2';
@@ -54,10 +44,6 @@ const HINT = cn('m-0 text-[length:var(--ds-text-sm)]', MUTED);
  * is what the board Segmented settled on for the same reason; a label is cut only if the row squeezes the whole track.
  */
 const SEGMENTS_BY_LABEL = '[&>button]:flex-auto';
-/** The stacked list: the segment track standing up, one full-width row per choice. */
-export const LEVEL_LIST = cn(SEGMENTED_TRACK, 'flex w-full flex-col');
-/** A row: the segment item, start-aligned and free to wrap; the chosen one takes the pill fill and a check. */
-export const LEVEL_ROW = cn(SEGMENTED_ITEM, 'min-h-8 w-full flex-none justify-between whitespace-normal py-1.5 text-start', DENSITY.coarse);
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -78,48 +64,6 @@ export function useNarrowerThan(ref: React.RefObject<HTMLElement | null>, below:
     return () => observer.disconnect();
   }, [ref, below]);
   return narrow;
-}
-
-/** "Alert me for" as a vertical radio list: one radiogroup, arrows move and choose, only the chosen row is a Tab stop. */
-function LevelList({ value, onChange }: { value: AlertLevel; onChange(level: AlertLevel): void }): React.ReactElement {
-  const group = useRef<HTMLDivElement>(null);
-  const rows = useRef<Array<HTMLButtonElement | null>>([]);
-  const enabled = LEVELS.map(() => true);
-  const checked = LEVELS.findIndex((o) => o.value === value);
-  return (
-    <div ref={group} role="radiogroup" aria-label="Alert me for" data-slot="alert-level-list" className={LEVEL_LIST}>
-      {LEVELS.map((o, i) => {
-        const on = o.value === value;
-        return (
-          <button
-            key={o.value}
-            ref={(el) => {
-              rows.current[i] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            tabIndex={i === (checked >= 0 ? checked : 0) ? 0 : -1}
-            data-state={on ? 'on' : 'off'}
-            onClick={() => {
-              if (!on) onChange(o.value);
-            }}
-            onKeyDown={(e) => {
-              const next = nextRovingIndex(e.key, i, enabled, isRtl(group.current));
-              if (next === null) return;
-              e.preventDefault();
-              rows.current[next]?.focus();
-              if (LEVELS[next].value !== value) onChange(LEVELS[next].value);
-            }}
-            className={`${cn(LEVEL_ROW, on && SEGMENTED_ACTIVE_FILL)} ${FOCUS_RING_FLUSH}`}
-          >
-            <span className="min-w-0">{o.label}</span>
-            {on ? <Check aria-hidden data-mark="on" className="size-4 shrink-0" /> : null}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /** Telemetry, loaded on the first change (the card's module graph stays small); one promise keeps the counts in order. */
@@ -186,11 +130,15 @@ export function AlertSettingsCard({ store = localPrefsStore, onChanged = countCh
 
       <div className={ROW}>
         <p className={LABEL}>Alert me for</p>
-        {narrow ? (
-          <LevelList value={prefs.level} onChange={(level) => change({ level })} />
-        ) : (
-          <Segmented<AlertLevel> label="Alert me for" value={prefs.level} options={LEVELS} onChange={(level) => change({ level })} size="sm" className={SEGMENTS_BY_LABEL} />
-        )}
+        <Segmented<AlertLevel>
+          label="Alert me for"
+          value={prefs.level}
+          options={LEVELS}
+          onChange={(level) => change({ level })}
+          size="sm"
+          orientation={narrow ? 'vertical' : 'horizontal'}
+          className={narrow ? undefined : SEGMENTS_BY_LABEL}
+        />
       </div>
 
       <div className={ROW}>

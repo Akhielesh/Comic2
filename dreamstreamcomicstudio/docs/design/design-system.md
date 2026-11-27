@@ -431,6 +431,7 @@ each.
 
 <Segmented<View> label="Reading view" value={view} onChange={setView}
   options={[{ value: 'scroll', label: 'Scroll' }, { value: 'page', label: 'Page' }]} />   // radios; arrows choose
+<Segmented … orientation="vertical" />        // too narrow side by side: one wrapping row per choice, chosen row filled + checked
 
 <Tabs defaultValue="pages">
   <TabsList label="Comic sections"><TabsTrigger value="pages">Pages</TabsTrigger><TabsTrigger value="cast">Cast</TabsTrigger></TabsList>

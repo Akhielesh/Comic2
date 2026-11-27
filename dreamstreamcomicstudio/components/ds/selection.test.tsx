@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { cn } from '../../lib/utils';
-import { Segmented, SEGMENTED_ITEM_EDGE, SEGMENTED_SIZE } from './Segmented';
+import { Segmented, SEGMENTED_ITEM_EDGE, SEGMENTED_SIZE, SEGMENTED_VERTICAL_ITEM, SEGMENTED_VERTICAL_TRACK } from './Segmented';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs';
 import { Switch, SWITCH_THUMB, SWITCH_TRACK } from './Switch';
 import { Slider, SLIDER_CLASSES, snapToStep } from './Slider';
 import { Checkbox, CHECKBOX_BOX, CHECKBOX_CONTROL, CHECKBOX_INPUT, CHECKBOX_LABEL, CHECKBOX_ROW } from './Checkbox';
 import { Progress, PROGRESS_BAR, PROGRESS_TRACK } from './Progress';
-import { FOCUS_RING, FOCUS_RING_FLUSH, SEGMENTED_ITEM, SEGMENTED_TRACK, STATUS_DOT } from './recipes';
+import { FOCUS_RING, FOCUS_RING_FLUSH, SEGMENTED_ACTIVE_FILL, SEGMENTED_ITEM, SEGMENTED_TRACK, STATUS_DOT } from './recipes';
 import { nextRovingIndex } from './roving';
 import { expectClasses } from './ds.testkit';
 
@@ -88,6 +88,44 @@ describe('Segmented — a radio group on the track with the gliding pill', () =>
   it('a value that names no enabled item leaves the first enabled one in the tab order', () => {
     render(<Segmented label="Mode" value={'x' as string} options={[{ value: 'a', label: 'A', disabled: true }, { value: 'b', label: 'B' }]} onChange={() => undefined} />);
     expect(screen.getAllByRole('radio').map((r) => r.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it('vertical: the same radios and keys standing up; the chosen row filled and checked, labels wrap, no pill', () => {
+    const onChange = vi.fn();
+    function Standing() {
+      const [value, setValue] = useState<View>('scroll');
+      return (
+        <Segmented<View>
+          label="Reading view"
+          orientation="vertical"
+          value={value}
+          options={VIEWS}
+          onChange={(v) => {
+            setValue(v);
+            onChange(v);
+          }}
+        />
+      );
+    }
+    render(<Standing />);
+    const group = screen.getByRole('radiogroup', { name: 'Reading view' });
+    expect(group).toHaveAttribute('aria-orientation', 'vertical');
+    expectClasses(group, SEGMENTED_VERTICAL_TRACK);
+    expect(group.querySelector('[data-slot="segmented-pill"]')).toBeNull();
+    expect(group.innerHTML).not.toContain('truncate');
+    const radios = () => screen.getAllByRole('radio');
+    expectClasses(radios()[0], SEGMENTED_ITEM_EDGE, SEGMENTED_VERTICAL_ITEM, SEGMENTED_ACTIVE_FILL, FOCUS_RING_FLUSH);
+    expect(radios()[0].querySelector('[data-mark="on"]')).not.toBeNull();
+    expect(radios()[1].querySelector('[data-mark="on"]')).toBeNull();
+    expect(radios()[2]).toBeDisabled();
+    radios()[0].focus();
+    fireEvent.keyDown(radios()[0], { key: 'ArrowDown' });
+    expect(onChange).toHaveBeenLastCalledWith('page');
+    expect(radios()[1]).toHaveFocus();
+    expect(radios()[1].querySelector('[data-mark="on"]')).not.toBeNull();
+    for (const c of SEGMENTED_ACTIVE_FILL.split(' ')) expect(radios()[0].classList.contains(c)).toBe(false);
+    fireEvent.keyDown(radios()[1], { key: 'ArrowDown' });
+    expect(onChange).toHaveBeenLastCalledWith('grid'); // "Spread" is disabled
   });
 });
 

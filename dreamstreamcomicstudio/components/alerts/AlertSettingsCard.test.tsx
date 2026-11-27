@@ -1,6 +1,6 @@
 // The "Alerts" card (notify SPEC §6 NF-5): each control writes the prefs; Volume (and Play) wait while the chime is
 // off; Play plays Ready, then Needs you, from one press; a change is counted with its new values only; the card is
-// ink only (no hue, no spark, no price words). Below 300 px of card width the levels stack as a vertical radio list.
+// ink only (no hue, no spark, no price words). Below 300 px of card width the levels' Segmented stands up (vertical).
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,8 @@ vi.mock('../../services/alerts/bus', () => bus);
 const telemetry = vi.hoisted(() => ({ captureEvent: vi.fn(), captureError: vi.fn() }));
 vi.mock('../../services/telemetry', () => telemetry);
 
-import { AlertSettingsCard, LEVEL_ROW, LEVELS, STACK_BELOW } from './AlertSettingsCard';
+import { AlertSettingsCard, LEVELS, STACK_BELOW } from './AlertSettingsCard';
+import { SEGMENTED_VERTICAL_ITEM } from '../ds/Segmented';
 import { ALERT_PREFS_KEY, createMemoryPrefsStore, loadAlertPrefs, __resetAlertPrefsForTests } from '../../services/alerts/prefs';
 
 beforeEach(() => {
@@ -140,22 +141,26 @@ describe('AlertSettingsCard', () => {
       vi.unstubAllGlobals();
     });
 
-    it('stacks the levels as one vertical radio list, with the chosen row filled and checked', () => {
+    it('stands the levels up as one vertical radio group (the ds Segmented), with the chosen row filled and checked', () => {
       expect(STACK_BELOW).toBe(300);
       render(<AlertSettingsCard />);
       expect(card()).toHaveAttribute('data-narrow', 'true');
       const groups = screen.getAllByRole('radiogroup', { name: 'Alert me for' });
       expect(groups).toHaveLength(1);
       const list = groups[0];
-      expect(list).toHaveAttribute('data-slot', 'alert-level-list');
+      // The primitive itself, standing up: no card-local copy of its radios and keys.
+      expect(list).toHaveAttribute('data-slot', 'segmented');
+      expect(list).toHaveAttribute('aria-orientation', 'vertical');
       for (const c of ['flex-col', 'w-full']) expect(list.classList.contains(c)).toBe(true);
+      expect(list.className).not.toContain('[&>button]:flex-auto');
+      expect(list.querySelector('[data-slot="segmented-pill"]')).toBeNull();
       const [all, needs] = within(list).getAllByRole('radio');
       expect(all).toHaveAccessibleName('All alerts');
       expect(all).toHaveAttribute('aria-checked', 'true');
       expect(all.querySelector('[data-mark="on"]')).not.toBeNull();
       expect(needs.querySelector('[data-mark="on"]')).toBeNull();
       // Labels wrap in a row; nothing is cut with an ellipsis.
-      expect(LEVEL_ROW).toContain('whitespace-normal');
+      expect(SEGMENTED_VERTICAL_ITEM).toContain('whitespace-normal');
       expect(list.innerHTML).not.toContain('truncate');
       // Only the chosen row is a Tab stop.
       expect(all).toHaveAttribute('tabindex', '0');
@@ -178,12 +183,21 @@ describe('AlertSettingsCard', () => {
       expect(loadAlertPrefs().level).toBe('needs');
     });
 
-    it('goes back to the Segmented when the card widens', () => {
+    it('lies back down when the card widens, keeping focus on the chosen level', () => {
       render(<AlertSettingsCard />);
-      expect(screen.getByRole('radiogroup', { name: 'Alert me for' })).toHaveAttribute('data-slot', 'alert-level-list');
+      const group = screen.getByRole('radiogroup', { name: 'Alert me for' });
+      expect(group).toHaveAttribute('data-orientation', 'vertical');
+      const all = within(group).getByRole('radio', { name: 'All alerts' });
+      all.focus();
       width = 340;
       act(() => resize());
-      expect(screen.getByRole('radiogroup', { name: 'Alert me for' })).toHaveAttribute('data-slot', 'segmented');
+      // The same group and radios, laid back down: a resize never drops the keyboard user's place.
+      expect(screen.getByRole('radiogroup', { name: 'Alert me for' })).toBe(group);
+      expect(group).toHaveAttribute('data-orientation', 'horizontal');
+      expect(group).not.toHaveAttribute('aria-orientation');
+      expect(group.className).toContain('[&>button]:flex-auto');
+      expect(all).toHaveFocus();
+      expect(all.querySelector('[data-mark="on"]')).toBeNull();
       expect(card()).not.toHaveAttribute('data-narrow');
     });
   });

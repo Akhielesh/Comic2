@@ -95,8 +95,9 @@ browser does that; the page cannot tell).
 
 Settings → Preferences → Alerts: Play a chime (on/off), Volume (Soft · Normal), Alert me for (All alerts · Only when
 needed), and Play (Ready, then Needs you). The card measures its own width: below 300 px (Settings' nested cards on a
-320–360 px phone) Alert me for is a vertical radio list (the segment track standing up, the chosen row filled and
-checked, arrow keys move and choose), so neither choice is ever cut; from 300 px it is the Segmented. Stored per browser in `localStorage` `ds.alerts.v1`
+320–360 px phone) the Alert me for Segmented stands up (`orientation="vertical"`: one full-width row per choice, the
+chosen row filled and checked, the same radios and arrow keys), so neither choice is ever cut; from 300 px it lies
+side by side. It is one radio group either way, so a resize keeps the keyboard user's place. Stored per browser in `localStorage` `ds.alerts.v1`
 (`{ sound: true, volume: 'normal', level: 'all' }` by default); never synced to the account. A change is counted as
 `alert_settings` with the new values only; an Open is counted as `alert_open` with the kind only (no titles, no ids).
 
