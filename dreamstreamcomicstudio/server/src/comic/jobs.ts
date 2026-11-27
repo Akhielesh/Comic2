@@ -25,7 +25,7 @@
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
-import { drawWhatWords, handmadeCheckWords, handmadeDrawTargets, handmadePasses, type DrawScope } from '../../../shared/comic/handmade/draw.js';
+import { drawWhatWords, handmadeCheckWords, handmadeDrawScope, handmadeDrawTargets, handmadePasses, type DrawScope } from '../../../shared/comic/handmade/draw.js';
 import type { HandmadeFit } from '../../../shared/comic/handmade/types.js';
 import { finishOnPaper, paperOfDoc } from './handmade/paper.js';
 import {
@@ -1803,11 +1803,12 @@ function createGate(
   const listQuote = textSpend ? null : estimateSpendAction(doc, action, spendActionIsByok(doc, action, ctx.keys));
   const basis = listQuote && estimate.usd > listQuote.usd + 0.0005 ? basisPhrase(extra.prices, runPinOf(doc), plan.kind) : null;
   const summary = `${plan.what}${textSpend ? '' : ` on ${nickname} (${resolution})`} · ${price}${basis ? `, priced from ${basis}` : ''}${overBudget}`;
+  const handmadeGate = handmadeGateTitle(doc, action);
   const gate: Gate = {
     id: newId('gate'),
     // A Ship 2 spend rides the gate as its own shape until shared/comic/ops.ts lists it (wave note).
     action: action as unknown as StudioAction,
-    title: handmadeGateTitle(doc, action) ?? plan.title,
+    title: handmadeGate ?? plan.title,
     summary,
     estimateUsd: estimate.usd,
     imageCount: estimate.imageCount,
@@ -1838,7 +1839,10 @@ function createGate(
       case 'first_render':
         return `Before the first drawing, here's exactly what I'll draw: ${plan.what}${onModel}, ${price}. Approve to start, or change anything first.`;
       case 'plan_review':
-        return `Here's the plan I'd draw: ${plan.what}${onModel}, ${price}. Approve to draw it, or edit any page first.`;
+        // A handmade book's drawing after page 1: the storyboard isn't new, the pages still to draw wait for Approve.
+        return handmadeGate
+          ? `Here's what's still to draw: ${plan.what}${onModel}, ${price}. The pages drawn so far stay as they are; nothing more is drawn until you approve.`
+          : `Here's the plan I'd draw: ${plan.what}${onModel}, ${price}. Approve to draw it, or edit any page first.`;
       case 'redraw':
         return `That's already drawn and up to date — a new take of ${plan.what} costs ${price}. Approve to redraw.`;
       case 'no_intent':
@@ -2054,8 +2058,16 @@ type SpendDecision =
   | { kind: 'done'; started: StartedAction }
   | { kind: 'go'; plan: SpendPlan; spec: ImageModelSpec; byok: boolean; estimate: SpendEstimate };
 
-/** Quote the private book in one run. Its gate binds all drawable pages, required sheets and the cover. */
+/**
+ * Quote the private book in one run. Its gate binds all drawable pages, required sheets and the cover. A handmade book
+ * is drawn page 1 first instead (offerHandmadeBook: the cover is the child's own, and the rest waits for the Style
+ * check), whoever asked for the whole comic.
+ */
 export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: () => void): Promise<void> {
+  if (ctx.session.doc.handmade) {
+    await offerHandmadeBook(ctx, handmadeDrawScope(ctx.session.doc), { origin: 'director', assertActive });
+    return;
+  }
   const prices = await priceBookFor(ctx);
   assertActive();
   const action: SpendAction = { type: 'render_pages', includeCover: true };
@@ -2070,8 +2082,14 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
  * `first_render` while nothing is drawn, else `plan_review` (a budget stop stays a budget stop). It spends nothing;
  * page 1 first is remembered in handmade.pilot. Returns what happened in words.
  */
-export async function offerHandmadeBook(ctx: StudioContext, scope: Exclude<DrawScope, 'all'>, opts: Pick<RunActionOptions, 'origin' | 'collectCard' | 'collectNextSteps' | 'caps' | 'runAt'> = {}): Promise<StartedAction> {
+export async function offerHandmadeBook(
+  ctx: StudioContext,
+  scope: Exclude<DrawScope, 'all'>,
+  /** assertActive: a caller's own check once the prices are in (the AI-led draft: still drafting, the storyboard unchanged). */
+  { assertActive, ...opts }: Pick<RunActionOptions, 'origin' | 'collectCard' | 'collectNextSteps' | 'caps' | 'runAt'> & { assertActive?: () => void } = {}
+): Promise<StartedAction> {
   const prices = await priceBookFor(ctx);
+  assertActive?.();
   const doc = ctx.session.doc;
   if (!doc.handmade) throw badRequest('This comic isn’t a handmade book.');
   const pageIds = handmadeDrawTargets(doc, scope);
@@ -2130,11 +2148,12 @@ export async function quoteSpendFor(ctx: StudioContext, action: SpendAction): Pr
 const handmadeGateTitle = (doc: ComicDoc, action: GatedSpend): string | null => {
   if (!doc.handmade || action.type !== 'render_pages' || action.includeCover !== false || action.force || !action.pageIds?.length) return null;
   const pilot = doc.handmade.pilot?.pageId;
-  if (action.pageIds.length === 1 && action.pageIds[0] === pilot) {
-    const n = findPage(doc, pilot)?.n ?? 1;
-    return `Draw page ${n} first?`;
-  }
   const drawn = doc.pages.some((p) => !!p.render.asset?.path);
+  if (action.pageIds.length === 1) {
+    const n = findPage(doc, action.pageIds[0])?.n ?? 1;
+    // Page 1 first while nothing is drawn; one page still to draw afterwards is that page ("Draw page 9?").
+    return !drawn && action.pageIds[0] === pilot ? `Draw page ${n} first?` : `Draw page ${n}?`;
+  }
   return `Draw ${drawn ? 'the other ' : ''}${drawWhatWords(action.pageIds.length, 0)}?`;
 };
 
@@ -4054,6 +4073,8 @@ class RenderRun {
             ...(model ? { model } : {}),
             ...prepared.meta,
             ...(meta.qc ? { qc: meta.qc } : {}),
+            // Handmade Books: the copy's paper-free sibling comes with it (edits start from it).
+            ...(meta.paperless ? { paperless: meta.paperless } : {}),
             origin: 'reused',
             costUsd: 0,
             attempts: 0,
@@ -4359,6 +4380,17 @@ class RenderRun {
         logger.warn('comic_handmade_paper_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), message: (err as Error)?.message });
       }
     }
+    // The paper-free sibling (img lane) is saved alongside, lean (no display sizes: it is only ever read whole, as an
+    // edit's base or a reference); a failed save only means edits start from the page.
+    const paperlessSave = paperlessArt
+      ? this.saveImage(paperlessArt, compiled.spec.id, job.losslessSave, { variants: false }).then(
+          (a) => a.path,
+          (err) => {
+            logger.warn('comic_handmade_paperless_save_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), message: (err as Error)?.message });
+            return undefined;
+          }
+        )
+      : undefined;
     let saved: AssetRef;
     try {
       saved = await this.saveImage(toStore, compiled.spec.id, job.losslessSave);
@@ -4371,15 +4403,7 @@ class RenderRun {
       this.fail(job, "The image was drawn but couldn't be saved. Please retry.", attempts);
       return { outcome: { kind: 'done' }, asset: null };
     }
-    // The paper-free sibling (img lane): kept with its version; a failed save only means edits start from the page.
-    let paperless: string | undefined;
-    if (paperlessArt) {
-      try {
-        paperless = (await this.saveImage(paperlessArt, compiled.spec.id, job.losslessSave)).path;
-      } catch (err) {
-        logger.warn('comic_handmade_paperless_save_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), message: (err as Error)?.message });
-      }
-    }
+    const paperless = paperlessSave ? await paperlessSave : undefined;
     await reservation.settle({ costUsd: settleUsd, imageUnits: 1 });
     // Storage and settlement await external work. Recheck immediately before the synchronous render commit,
     // so an Undo or newer take that landed during either await cannot be overwritten by this older edit.
@@ -4909,8 +4933,8 @@ class RenderRun {
     }
   }
 
-  private async saveImage(dataUrl: string, model: string, lossless?: boolean): Promise<AssetRef> {
-    const args = { userId: this.ctx.userId, projectId: this.ctx.projectId, dataUrl, model, ...(lossless ? { lossless } : {}) };
+  private async saveImage(dataUrl: string, model: string, lossless?: boolean, opts: { variants?: false } = {}): Promise<AssetRef> {
+    const args = { userId: this.ctx.userId, projectId: this.ctx.projectId, dataUrl, model, ...(lossless ? { lossless } : {}), ...(opts.variants === false ? { variants: false as const } : {}) };
     try {
       return await this.ctx.assets.saveGenerated(args);
     } catch (err) {

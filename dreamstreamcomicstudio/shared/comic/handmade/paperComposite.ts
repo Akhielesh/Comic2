@@ -12,10 +12,11 @@
 //   multiplyOnPaper   art × paper / 255 per channel (what sharp's `multiply` blend does).
 //
 // The paper-free art is kept beside the page (VersionMeta.paperless): edits and panel fixes start from it, so the
-// lines never double.
+// lines never double. paperlessArtAsync and paperForAsync are the same pixels in row bands with a yield between them:
+// the server's finish uses those, so a 2K page never holds the event loop for a whole pass.
 
-import { chromaOf, lumaOf, quantileByte, type Rgba } from './image.js';
-import { findRules, synthesizePaper } from './paper.js';
+import { chromaOf, forRows, lumaOf, quantileByte, type Rgba, type YieldFn } from './image.js';
+import { findRules, paperRowPainter, synthesizePaper } from './paper.js';
 import { isMarker } from './fingerprint.js';
 import type { PaperSpec } from './types.js';
 
@@ -31,8 +32,8 @@ export const paperSeedOf = (id: string): number => {
   return (h >>> 0) % 2147483647 || 1;
 };
 
-/** The art's paper-white mapped to 255 (per channel, from the brightest near-neutral tones). */
-export const whitePoint = (img: Rgba): Rgba => {
+/** The per-channel gain that maps the art's paper-white to 255 (from the brightest near-neutral tones), or null. */
+const whiteGain = (img: Rgba): number[] | null => {
   const { w, h, data } = img;
   const n = w * h;
   const step = Math.max(1, Math.floor(n / 50000));
@@ -46,20 +47,33 @@ export const whitePoint = (img: Rgba): Rgba => {
     g.push(data[p + 1]);
     b.push(data[p + 2]);
   }
-  if (r.length < 50) return copy(img);
+  if (r.length < 50) return null;
   const q = (v: number[]) => quantileByte(Float32Array.from(v), 0.98);
   const white = [q(r), q(g), q(b)];
   // A page that is mostly dark (a night scene) has no white to find: left as drawn.
-  if (Math.min(...white) < 170) return copy(img);
+  if (Math.min(...white) < 170) return null;
   const gain = white.map((v) => Math.min(1.3, 255 / Math.max(1, v)));
-  if (gain.every((k) => k <= 1.002)) return copy(img);
-  const out = copy(img);
-  for (let i = 0; i < n; i += 1) {
-    const p = i * 4;
+  return gain.every((k) => k <= 1.002) ? null : gain;
+};
+
+/** Row y of `src` with the gain, into `out`. */
+const gainRow = (src: Rgba, out: Rgba, gain: number[]) => (y: number) => {
+  const { w, data } = src;
+  for (let x = 0; x < w; x += 1) {
+    const p = (y * w + x) * 4;
     out.data[p] = data[p] * gain[0];
     out.data[p + 1] = data[p + 1] * gain[1];
     out.data[p + 2] = data[p + 2] * gain[2];
   }
+};
+
+/** The art's paper-white mapped to 255 (per channel, from the brightest near-neutral tones). */
+export const whitePoint = (img: Rgba): Rgba => {
+  const gain = whiteGain(img);
+  const out = copy(img);
+  if (!gain) return out;
+  const row = gainRow(img, out, gain);
+  for (let y = 0; y < img.h; y += 1) row(y);
   return out;
 };
 
@@ -69,28 +83,30 @@ const blueOf = (r: number, g: number, b: number) => b - (r + g) / 2;
 /** A pixel a printed or drawn notebook rule would be: pale, bluish, never marker. */
 const paleBlue = (r: number, g: number, b: number): boolean => blueOf(r, g, b) > 6 && lumaOf(r, g, b) > 150 && chromaOf(r, g, b) < 110 && !isMarker(r, g, b);
 
+/** Row y's pale blue, into `rows[y]`. */
+const paleBlueRow = (img: Rgba, rows: Float64Array) => (y: number) => {
+  const { w, data } = img;
+  let s = 0;
+  for (let x = 0; x < w; x += 1) {
+    const p = (y * w + x) * 4;
+    if (paleBlue(data[p], data[p + 1], data[p + 2])) s += Math.max(0, blueOf(data[p], data[p + 1], data[p + 2]));
+  }
+  rows[y] = s / w;
+};
+
 /** The row profile of pale blue (the comb findRules looks for). */
 export const paleBlueRows = (img: Rgba): Float64Array => {
-  const { w, h, data } = img;
-  const rows = new Float64Array(h);
-  for (let y = 0; y < h; y += 1) {
-    let s = 0;
-    for (let x = 0; x < w; x += 1) {
-      const p = (y * w + x) * 4;
-      if (paleBlue(data[p], data[p + 1], data[p + 2])) s += Math.max(0, blueOf(data[p], data[p + 1], data[p + 2]));
-    }
-    rows[y] = s / w;
-  }
+  const rows = new Float64Array(img.h);
+  const row = paleBlueRow(img, rows);
+  for (let y = 0; y < img.h; y += 1) row(y);
   return rows;
 };
 
-/** Rows of pale blue at a regular pitch become white; returns the art and how many rows were found. */
-export const removeDrawnRules = (img: Rgba): { img: Rgba; rows: number } => {
-  const rows = paleBlueRows(img);
-  const found = findRules(rows, img.h);
-  if (!found) return { img: copy(img), rows: 0 };
-  const out = copy(img);
-  const { w, h, data } = img;
+/** The rows findRules found in `src` (its pale-blue profile `rows`) made white in `out` (may be `src` itself). */
+const eraseRules = (src: Rgba, out: Rgba, rows: Float64Array): number => {
+  const found = findRules(rows, src.h);
+  if (!found) return 0;
+  const { w, h, data } = src;
   const half = Math.max(2, Math.round(found.pitch * 0.12));
   for (const yc of found.peaks) {
     for (let y = Math.max(0, Math.floor(yc - half)); y <= Math.min(h - 1, Math.ceil(yc + half)); y += 1) {
@@ -103,7 +119,13 @@ export const removeDrawnRules = (img: Rgba): { img: Rgba; rows: number } => {
       }
     }
   }
-  return { img: out, rows: found.peaks.length };
+  return found.peaks.length;
+};
+
+/** Rows of pale blue at a regular pitch become white; returns the art and how many rows were found. */
+export const removeDrawnRules = (img: Rgba): { img: Rgba; rows: number } => {
+  const out = copy(img);
+  return { img: out, rows: eraseRules(img, out, paleBlueRows(img)) };
 };
 
 /** The clean, paper-free art of a drawn page (what the page is laid on the paper from, and what edits start from). */
@@ -112,8 +134,29 @@ export const paperlessArt = (img: Rgba): { img: Rgba; drawnRules: number } => {
   return { img: removed.img, drawnRules: removed.rows };
 };
 
+/**
+ * paperlessArt in row bands, awaiting `tick` between them (image.ts forRows): the same pixels, without holding the
+ * server's event loop for a whole 2K page at a time.
+ */
+export const paperlessArtAsync = async (img: Rgba, tick?: YieldFn): Promise<{ img: Rgba; drawnRules: number }> => {
+  const gain = whiteGain(img);
+  const white = copy(img);
+  if (gain) await forRows(img.h, tick, gainRow(img, white, gain));
+  const rows = new Float64Array(white.h);
+  await forRows(white.h, tick, paleBlueRow(white, rows));
+  // Erased in place: each pixel is read before it is written, and only rows near a found rule are visited.
+  return { img: white, drawnRules: eraseRules(white, white, rows) };
+};
+
 /** The measured paper at the art's size, seeded by the page. */
 export const paperFor = (spec: PaperSpec, w: number, h: number, seed: number): Rgba => synthesizePaper(spec, w, h, { seed, grain: 0.8 });
+
+/** paperFor in row bands, awaiting `tick` between them: the same sheet. */
+export const paperForAsync = async (spec: PaperSpec, w: number, h: number, seed: number, tick?: YieldFn): Promise<Rgba> => {
+  const img: Rgba = { data: new Uint8ClampedArray(w * h * 4), w, h };
+  await forRows(h, tick, paperRowPainter(img, spec, { x: 0, y: 0, w, h }, { seed, grain: 0.8 }));
+  return img;
+};
 
 /** art × paper / 255 (both the same size). */
 export const multiplyOnPaper = (art: Rgba, paper: Rgba): Rgba => {

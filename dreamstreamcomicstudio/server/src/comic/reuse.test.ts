@@ -101,6 +101,14 @@ describe('R3 jobHashOf / findJobHashAsset', () => {
     expect(findJobHashAsset(doc, '', page1)).toBeNull();
   });
 
+  it('brings a handmade page’s paper-free sibling back with its drawing (an edit never lays the paper twice)', () => {
+    const doc = plannedDoc();
+    doc.pages[1] = { ...doc.pages[1], render: { ...emptyRender(), status: 'ready', asset: { path: 'twin.webp', source: 'generated', at: 1 }, jobHash: 'P', paperless: 'twin-art.webp' } };
+    expect(findJobHashAsset(doc, 'P', page1)?.meta.paperless).toBe('twin-art.webp');
+    doc.pages[2] = { ...doc.pages[2], render: { ...emptyRender(), history: [{ path: 'old.webp', source: 'generated', at: 1, jobHash: 'Q', paperless: 'old-art.webp' }] } };
+    expect(findJobHashAsset(doc, 'Q', page1)?.meta.paperless).toBe('old-art.webp');
+  });
+
   it('reaches trashed pages too (restoring deleted art is free)', () => {
     const doc = plannedDoc();
     doc.trash = [{ page: { ...doc.pages[2], id: 'pg_gone', render: { ...emptyRender(), status: 'ready', asset: { path: 'gone.webp', source: 'generated', at: 1 }, jobHash: 'T' } }, fromN: 3, deletedAt: 1 }];

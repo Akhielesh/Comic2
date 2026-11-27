@@ -45,11 +45,15 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   book**, once every page is drawn, uses it, so the child's real cover (adopted as it is, lettering `in_art`, no title
   laid over it) lifts first, then page 1 turns.
 - **Their page** (owner only). `ComicReaderView` and `ImmersiveReader` take `theirPages` (page id → the cleaned
-  handwritten pages its words came from, `handmade/drawModel.theirPagesMap`). A page with any shows an ink **Their
-  page**: in the inline toolbar it opens a sheet over the page with the handwriting; in the immersive HUD it toggles a
-  layer under the HUD (tap anywhere to go back). It closes on a turn. Only the studio's Read tab passes the map; the
-  shared and public readers never do, so the button never exists there, and a book whose photos were removed has no
-  flats to show. No colour, no spark (the reader takes none).
+  handwritten pages its words came from, `handmade/theirPages.theirPagesMap`, a module the Read tab loads only for a
+  handmade book). A page with any shows an ink **Their page**: in the inline toolbar it opens a sheet over the page with
+  the handwriting and moves the focus to its close button; in the immersive HUD it toggles a labelled layer under the
+  HUD that takes the focus (tap anywhere to go back). Escape closes it first, before full screen or the reader itself,
+  and the focus returns to the toggle; it also closes on a turn. Only the studio's Read tab passes the map; the shared
+  and public readers never do, so the button never exists there, and a book whose photos were removed has no flats to
+  show. No colour, no spark (the reader takes none).
+- **The book opens by itself** only when the family watched it being drawn for the first time (the Draw step's last
+  page fading in); redrawing one page of a finished book never opens the reader over the bench.
 
 ## Reserved names
 

@@ -1047,6 +1047,8 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     source: 'generated' | 'upload';
     registrySource: string;
     model?: string;
+    /** false: no display sizes (an image the server only ever reads whole). */
+    variants?: false;
   }): Promise<AssetRef> => {
     if (!args.userId) throw new StudioError('FORBIDDEN', 'Sign in to save images.', { status: 401 });
     const id = crypto.randomUUID();
@@ -1067,12 +1069,13 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     if (args.encoded.width) ref.w = args.encoded.width;
     if (args.encoded.height) ref.h = args.encoded.height;
     if (args.model) ref.model = args.model;
+    if (args.variants === false) return ref;
     const variants = await withinBudget(writeVariants(path, args.encoded.data, args.encoded.width), VARIANT_BUDGET_MS, [] as AssetVariant[]);
     if (variants.length) ref.variants = variants;
     return ref;
   };
 
-  const saveGenerated: AssetStore['saveGenerated'] = async ({ userId, projectId, dataUrl, model, lossless }) => {
+  const saveGenerated: AssetStore['saveGenerated'] = async ({ userId, projectId, dataUrl, model, lossless, variants }) => {
     const { buffer } = decodeImageDataUrl(dataUrl);
     if (buffer.byteLength > MAX_GENERATED_BYTES) {
       throw new StudioError('NO_IMAGE', 'The image model returned an oversized image. Please try again.', { status: 502, retryable: true });
@@ -1103,7 +1106,8 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
       encoded,
       source: 'generated',
       registrySource: model && model.includes('/') ? 'openrouter' : 'gemini',
-      model
+      model,
+      ...(variants === false ? { variants } : {})
     });
   };
 

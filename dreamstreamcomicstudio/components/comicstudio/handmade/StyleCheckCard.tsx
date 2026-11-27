@@ -3,10 +3,12 @@
 // check says what it found in words ("Thick marker lines and flat crayon fill match the cover." or the specific
 // drift). [Looks like the cover: draw the other 14 · ≈7%] approves the rest's own card (the server offered it when
 // page 1 landed); [Not quite] opens the free look chips and then [Redraw page 1 · ≈0.5%], a direct ask that states its
-// cost. Ink only: no hue sits near Approve or Redraw. Status is a word plus an icon.
+// cost. When the rest's card is a budget stop, the card's own budget sentence sits beside its Approve, which says
+// "over budget". A Redraw that didn't finish says so (page 1 is as it was). Ink only: no hue sits near Approve or
+// Redraw. Status is a word plus an icon.
 
 import React from 'react';
-import { CircleAlert, CircleCheck, Hourglass } from 'lucide-react';
+import { CircleAlert, CircleCheck, Eye, Hourglass, TriangleAlert } from 'lucide-react';
 import type { LookChipId } from '../../../shared/comic/handmade/draw';
 import { Button } from '../../ds/Button';
 import { MUTED, OVERLINE, RADIUS_CONTROL, SECTION_CARD } from '../../chat/studioDesign';
@@ -20,6 +22,8 @@ export interface StyleCheckCardProps {
   /** Side by side (tablet and desktop); a swipe row on a phone. */
   wide: boolean;
   busy?: 'approve' | 'offer' | 'redraw' | 'verdict' | null;
+  /** The rest's card is a budget stop: its sentence (the approval card's own words), said beside the Approve. */
+  budgetNote?: string;
   onApprove(): void;
   onOffer(): void;
   onVerdict(verdict: 'not_quite' | null): void;
@@ -38,11 +42,12 @@ function Picture({ label, src, alt }: { label: string; src?: string; alt: string
   );
 }
 
-export function StyleCheckCard({ view, urlFor, wide, busy, onApprove, onOffer, onVerdict, onChip, onRedraw }: StyleCheckCardProps) {
+export function StyleCheckCard({ view, urlFor, wide, busy, budgetNote, onApprove, onOffer, onVerdict, onChip, onRedraw }: StyleCheckCardProps) {
   const n = view.page.n;
   const cover = <Picture label="Your cover" src={urlFor(view.coverPath, 720)} alt="Your cover, as the artist drew it" />;
   const page = <Picture label={`Page ${n}`} src={urlFor(view.pagePath, 720)} alt={`Page ${n}, drawn in the same style`} />;
-  const Icon = view.check.ok === null ? Hourglass : view.check.ok ? CircleCheck : CircleAlert;
+  // The hourglass only while the check is on its way; a look the check never reads is the family's to judge.
+  const Icon = view.check.ok === null ? (view.check.pending ? Hourglass : Eye) : view.check.ok ? CircleCheck : CircleAlert;
   const notQuite = view.verdict === 'not_quite';
   return (
     <section className={cn(SECTION_CARD, 'flex min-w-0 flex-col gap-4 p-4')} aria-label={`Page ${n} beside your cover`} data-slot="handmade-style-check">
@@ -65,6 +70,12 @@ export function StyleCheckCard({ view, urlFor, wide, busy, onApprove, onOffer, o
         <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span>{view.check.text}</span>
       </p>
+      {view.redrawFailed && (
+        <p className="m-0 flex items-start gap-2 text-[13px] leading-5 text-[var(--ds-ink)]" role="alert">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>That redraw didn’t finish: page {n} is as it was. You can ask for it again.</span>
+        </p>
+      )}
       {notQuite ? (
         <div className="flex min-w-0 flex-col gap-3">
           <LookChips on={view.chips} disabled={busy === 'redraw'} onToggle={onChip} />
@@ -79,6 +90,12 @@ export function StyleCheckCard({ view, urlFor, wide, busy, onApprove, onOffer, o
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
+          {view.approve?.overBudget && budgetNote && (
+            <p className="m-0 flex basis-full items-start gap-2 text-[13px] leading-5 text-[var(--ds-ink)]">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{budgetNote}</span>
+            </p>
+          )}
           {view.approve ? (
             <Button onClick={onApprove} loading={busy === 'approve'} disabled={!!busy} aria-label={view.approve.spoken}>
               {view.approve.label}

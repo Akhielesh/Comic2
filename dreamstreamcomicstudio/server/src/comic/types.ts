@@ -231,8 +231,11 @@ export interface EncodedImage {
  * in-memory fakes (orchestrator.fakes.ts) implement every method so feature tests run offline.
  */
 export interface AssetStore {
-  /** Store a generated image under the project. Lossless is only for a server-composited WebP. */
-  saveGenerated(args: { userId: string; projectId: string; dataUrl: string; model?: string; lossless?: boolean }): Promise<AssetRef>;
+  /**
+   * Store a generated image under the project. Lossless is only for a server-composited WebP. `variants: false` skips
+   * the display sizes (an image only ever read whole by the server: a handmade page's paper-free sibling).
+   */
+  saveGenerated(args: { userId: string; projectId: string; dataUrl: string; model?: string; lossless?: boolean; variants?: false }): Promise<AssetRef>;
   /** Store a user upload (image data URL) under the project. */
   saveUpload(args: { userId: string; projectId: string; dataUrl: string }): Promise<AssetRef>;
   /** Load a stored asset as a data URL (for references). Implementations cache. */

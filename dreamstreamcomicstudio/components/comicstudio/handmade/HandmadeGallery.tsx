@@ -59,7 +59,8 @@ const styleCheck: StyleCheckView = {
   pagePath: 'gallery:page1',
   coverPath: 'gallery:cover',
   check: { ok: true, text: 'Thick marker lines and flat crayon fill match the cover.' },
-  approve: { label: 'Looks like the cover: draw the other 14 · ≈7%', spoken: 'Looks like the cover: draw the other 14, about 7% of your usage', usd: 0.97, gateId: 'gl_hm_gate' },
+  approve: { label: 'Looks like the cover: draw the other 14 · ≈7%', spoken: 'Looks like the cover: draw the other 14, about 7% of your usage', usd: 0.97, gateId: 'gl_hm_gate', overBudget: false },
+  redrawFailed: false,
   others: 14,
   chips: [],
   redraw: { label: 'Redraw page 1 · ≈0.5%', spoken: 'Redraw page 1, about 0.5% of your usage', usd: 0.07, action: { type: 'handmade_redraw', pageId: 'gl_hm_p1' } }

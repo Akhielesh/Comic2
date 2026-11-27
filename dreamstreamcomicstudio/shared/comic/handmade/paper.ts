@@ -260,6 +260,16 @@ export const paperPixel = (spec: PaperSpec, frame: PageFrame, x: number, y: numb
  * parsed once and the rule's cover worked out once a row and the margin's once a column (a 2K page is 3 million pixels).
  */
 export const paintPaper = (img: Rgba, spec: PaperSpec, frame: PageFrame, opts: PaintOptions = {}): Rgba => {
+  const row = paperRowPainter(img, spec, frame, opts);
+  for (let y = 0; y < img.h; y += 1) row(y);
+  return img;
+};
+
+/**
+ * paintPaper one row at a time: the painter of row y (the server paints a 2K page in row bands, yielding between them
+ * with image.ts forRows, so a page's paper never holds the event loop for long).
+ */
+export const paperRowPainter = (img: Rgba, spec: PaperSpec, frame: PageFrame, opts: PaintOptions = {}): ((y: number) => void) => {
   const seed = opts.seed ?? 1;
   const grain = opts.grain ?? 0.8;
   const base = fromHex(spec.base) ?? [245, 243, 236];
@@ -284,7 +294,7 @@ export const paintPaper = (img: Rgba, spec: PaperSpec, frame: PageFrame, opts: P
     const width = Math.max(1, (spec.rule?.width ?? 0.002) * frame.h);
     for (let x = 0; x < img.w; x += 1) colCover[x] = Math.max(0, Math.min(1, width / 2 + 0.5 - Math.abs(x + 0.5 - mx)));
   }
-  for (let y = 0; y < img.h; y += 1) {
+  return (y: number) => {
     const rcov = rowCover[y];
     for (let x = 0; x < img.w; x += 1) {
       if (opts.where && !opts.where(x, y)) continue;
@@ -309,8 +319,7 @@ export const paintPaper = (img: Rgba, spec: PaperSpec, frame: PageFrame, opts: P
       img.data[p + 2] = b + n;
       img.data[p + 3] = 255;
     }
-  }
-  return img;
+  };
 };
 
 /** A fresh sheet of the measured paper. */

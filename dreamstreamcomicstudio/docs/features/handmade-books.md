@@ -292,8 +292,10 @@ changing any.
 ONE `render_pages` through `decideSpend` with `includeCover: false` (the cover is the child's own drawing and is never
 queued) and sheets only for people who appear only in the words (the child's figures are their own sheets:
 `sheetWanted` skips `artSource: 'artwork'`). It always waits for Approve, whatever the confirm setting: `first_render`
-while nothing is drawn, else `plan_review` (a budget stop stays a budget stop). On the bench it is the existing
-GateCard, ink, worded for the bench (`GateCardHost`):
+while nothing is drawn, else `plan_review` (a budget stop stays a budget stop). *Make the whole comic for me* in the
+chat (`offerDirectorDraftBook`, the AI-led draft and its route) takes the same path for a handmade book: page 1 first on
+this card, never the cover. On the bench it is the existing GateCard, ink, worded for the bench (`GateCardHost`; the
+bench's reason replaces only a first-drawing or new-plan reason, so a budget stop always says it goes over the budget):
 
 - **Draw your comic: 15 pages and 2 character cards · ≈8% of your usage** (the whole book, `drawModel.drawCardOf`);
 - **[Draw page 1 first · ≈0.5%]**: the gate's own Approve, the default focus (the gate holds page 1 alone; in the chat
@@ -304,7 +306,10 @@ GateCard, ink, worded for the bench (`GateCardHost`):
 
 Every number is the one render quote (`draw.ts quoteHandmadeDraw` → `plan.ts quoteRenderPages`) at the person's
 PriceBook; the server prices the same action. A governed person reads shares of their usage, never a dollar.
-`handmade.pilot = {pageId, verdict?}` remembers page 1 first.
+`handmade.pilot = {pageId, verdict?}` remembers page 1 first, and it never moves: once any page is drawn or drawing,
+`handmade_draw` offers the pages still to draw (`draw.ts handmadeDrawScope`), page 1 among them only if it never landed
+(the card then reads *Draw page 1?*). Any open drawing card shows on the bench whatever the step (a *Draw all* that came
+back as a budget stop is its own card, never hidden behind *See what it costs*).
 
 **Page 1 first, then the Style check.** When the run that drew page 1 ends (`offerRestAfterPilot`), the server offers
 the rest on its own card (a quote). The bench shows **"Your cover"** next to **"Page 1"** (side by side on a tablet or
@@ -312,32 +317,48 @@ a desktop; a swipe row on a phone), the automatic check in words (*Thick marker 
 cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
 
 - **[Looks like the cover: draw the other 14 · ≈7%]**: the family's verdict (`handmade_pilot`, a client op) and the
-  rest card's Approve, in that order;
+  rest card's Approve, in that order. When that card is a budget stop, the card's own budget sentence sits beside it and
+  the button reads *…draw the other 14, over budget*;
 - **[Not quite]**: free look chips (Thicker outlines, Flatter colour, Simpler faces, More like the cover: each adds a
   sentence to the locked handmade spec, a free `style` edit, and a second tap takes it back), then **[Redraw page 1 ·
-  ≈0.5%]** (`handmade_redraw`, a direct ask). When page 1 lands again the verdict clears and the check asks afresh.
+  ≈0.5%]** (`handmade_redraw`, a direct ask). When page 1 lands again the verdict clears and the check asks afresh. A
+  Redraw that didn't finish keeps page 1 as it was (its drawing still stands: a page with a drawing that is not drawing
+  now is drawn, `draw.ts isDrawnPage`), says so, and offers the Redraw again; the Style check stays.
+
+The check says *Checking the style…* (with an hourglass) only while it is on its way for a measured book; a look the
+check never reads (another look, nothing measured, or a check that came back without the style reading) says *Compare
+it with the cover yourself.* (`draw.ts pageCheckWords`).
 
 **While drawing.** Pages fill the storyboard as they finish. A page that drifts says so (a note in the chat with a
 **Redraw closer to the cover** chip, and the same words under the page on the bench); there is never an automatic paid
 retry. `handmade_redraw {pageId}` is the core `render_pages {pageIds:[pageId], force: true, includeCover: false}`
 underneath: the tap that states its price runs at once within the big-spend line; past it, under confirm 'always', or
-on a stale price, the standard approval card (holding the render itself).
+on a stale price, the standard approval card (holding the render itself). A redraw that didn't finish leaves the page
+drawn (its last drawing stands, *That redraw didn't finish: this is still its last drawing.*) with the same priced
+Redraw under it, and a finished book stays finished.
 
 **Comes Alive** (`ComesAlive.tsx`). Each handwritten page sits on its paper; when its comic page lands (a stream `ops`
-event) the handwriting cross-fades into the drawing (`--ds-motion-slow`; reduced motion: an instant swap). `MAKING_SWEEP`
-runs on the one page being drawn, nowhere else. *5 of 15 drawn*. Phone: one page at a time, a swipe row that keeps the
+event) the handwriting cross-fades into the drawing (`--ds-motion-slow`; reduced motion: an instant swap): the drawing
+mounts transparent and, once its pixels have loaded, fades in as the handwriting fades out (a real transition on a
+mounted image, so its `transitionend` fires; a redraw is a new image and fades in afresh). `MAKING_SWEEP` runs on the
+one page being drawn, nowhere else. *5 of 15 drawn* (the stage's own live line; the bar below says only what changes
+with the step, so a screen reader hears each landed page once). While page 1 is drawn first the stage is page 1 alone,
+*Drawing page 1…*, and the bar says *You'll see it beside the cover before anything else is drawn*. Phone: one page at a time, a swipe row that keeps the
 page being drawn in view. Tablet: **Then and now**, handwritten left, comic right. Desktop: a grid beside the
 conversation (the bench is a side sheet there). Nothing polls and nothing sets a timer: the doc the run's own stream
 updates is the only clock. When the whole book is drawn while the family watches, the bench closes and the immersive
 reader opens on its cover intro (`open_reader {immersive, intro}`) once the last page has faded in (that fade's own
-`transitionend`; at once under reduced motion): the child's real cover lifts, then page 1 turns. A book finished while
+`transitionend`; at once under reduced motion): the child's real cover lifts, then page 1 turns. Only a run that drew
+pages for the first time does this: redrawing one page of a finished book stays on the bench. A book finished while
 nobody was watching waits for **[Read your book]**, which does the same.
 
 **Their page** (the owner's reader only). The inline reader's toolbar and the immersive HUD gain an ink **Their page**
-on a page whose words came from handwriting (`drawModel.theirPagesMap`: each lettered line's `src` → its source segment
-→ the photos it was read from → their cleaned flats). It flips to the handwritten page(s) and back. The Read tab passes
-the map; the shared and public readers never do (a test pins `PublicComicReader`), and a book whose photos were removed
-has no flats, so no button.
+on a page whose words came from handwriting (`handmade/theirPages.ts theirPagesMap`: each lettered line's `src` → its
+source segment → the photos it was read from → their cleaned flats). It flips to the handwritten page(s) and back; the
+focus moves onto them (the inline sheet's close button, the immersive overlay itself), and Escape goes back to the comic
+page first (never out of the reader behind it), returning the focus to the toggle. The Read tab loads the map's module
+only for a handmade book (no other comic's studio download carries it) and passes the map; the shared and public
+readers never do (a test pins `PublicComicReader`), and a book whose photos were removed has no flats, so no button.
 
 ## The prompts of the child's medium (`server/src/comic/prompts.ts`)
 
@@ -367,9 +388,14 @@ for page, edit and panel jobs (`shared/comic/handmade/paperComposite.ts`):
    of the page, its margin, a faint grain seeded by the page id: a redraw never shimmers);
 4. sharp multiplies the art onto it: that is the page;
 5. the paper-free art is saved beside it as `VersionMeta.paperless` (img lane), kept by GC with its version and its
-   archive entry. Edits, panel fixes (their paste base too) and the previous-page anchor start from it, and the result
-   is laid on the paper again, so the lines never double. A finish that fails stores the drawing as it came (paid
-   already, never lost).
+   archive entry. It is a lean save (`saveGenerated {variants: false}`: no 480/1080 display sizes, it is only ever read
+   whole) made alongside the page's own save. Edits, panel fixes (their paste base too) and the previous-page anchor
+   start from it, and the result is laid on the paper again, so the lines never double. A free Fit fits the sibling
+   with the same frame, and a reused drawing (R2/R3) brings its sibling with it. A finish that fails stores the drawing
+   as it came (paid already, never lost).
+
+The pixel passes run in row bands with a yield to the event loop between them (`paperlessArtAsync`, `paperForAsync`,
+the same pixels as the one-pass versions: a test), so a 2K page never holds the server for a whole pass.
 
 The page check and the lettering read the page on its paper; the style meter reads the paper-free art.
 
@@ -557,4 +583,5 @@ nothing ever plans to redraw it.
   (`HANDMADE_VISION_ITEM`), `prompts.ts` (`HANDMADE_CRAFT`, `HANDMADE_PAGE_LINES`, `artworkSheetInstruction`),
   `server/scripts/handmadeEval.ts` (dev only); `components/comicstudio/handmade/DrawStep.tsx` (+ DrawBar),
   `StyleCheckCard.tsx`, `LookChips.tsx`, `ComesAlive.tsx`, `drawModel.ts`; the reader's "Their page"
-  (`reader/ComicReaderView.tsx`, `immersive/ImmersiveReader.tsx`, `immersive/ReaderHud.tsx`, `board/ReaderTab.tsx`)
+  (`handmade/theirPages.ts`, `reader/ComicReaderView.tsx`, `immersive/ImmersiveReader.tsx`, `immersive/ReaderHud.tsx`,
+  `board/ReaderTab.tsx`)

@@ -465,15 +465,27 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     return { key: items[r.index]?.key ?? null, end: false };
   });
   const itemIdx = Math.max(0, pos.key ? items.findIndex((i) => i.key === pos.key) : 0);
-  // Handmade Books (owner only): the handwritten page(s) of the page on screen, flipped to with "Their page".
+  // Handmade Books (owner only): the handwritten page(s) of the page on screen, flipped to with "Their page". Opening
+  // moves the focus to the sheet's close button (a screen reader lands on the handwritten page); Escape or the close
+  // button shuts it and the focus goes back to the toggle.
   const [theirOpen, setTheirOpen] = useState(false);
+  const theirSheet = useRef<HTMLDivElement>(null);
+  const theirToggle = useRef<HTMLButtonElement>(null);
+  const closeTheirPage = useCallback(() => {
+    const inside = typeof document !== 'undefined' && !!theirSheet.current?.contains(document.activeElement);
+    setTheirOpen(false);
+    if (inside) (theirToggle.current ?? rootRef.current)?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (theirOpen) theirSheet.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, [theirOpen]);
   const viewIdx = clampIndex(pos.end ? views.length - 1 : viewIndexOfItem(views, itemIdx), views.length);
   const currentView = views[viewIdx];
   const atEnd = !!currentView && !currentView.items.length;
   const herePageId = layout === 'scroll' ? items[itemIdx]?.page?.id : currentView?.items.map((i) => items[i]?.page?.id).find((id): id is string => !!id);
   const theirHere = theirPages && herePageId ? theirPages[herePageId] : undefined;
   // A turn closes the handwritten page (it belonged to the page before).
-  useEffect(() => setTheirOpen(false), [herePageId]);
+  useEffect(() => closeTheirPage(), [herePageId, closeTheirPage]);
 
   const turnRef = useRef<PaperTurnHandle>(null);
   const goToView = useCallback(
@@ -593,6 +605,12 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     // The immersive reader portals out of this box, but React still bubbles its keys here: it owns them.
     if (immersive || e.defaultPrevented) return;
     if (e.altKey || e.metaKey || e.ctrlKey) return;
+    // "Their page" closes first: Escape goes back to the comic page, never out of full screen behind it.
+    if (e.key === 'Escape' && theirOpen) {
+      e.preventDefault();
+      closeTheirPage();
+      return;
+    }
     if (e.key === 'Escape' && viewportFullscreen) {
       e.preventDefault();
       leaveViewportFullscreen();
@@ -1033,9 +1051,11 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         )}
         {theirHere && (
           <button
+            ref={theirToggle}
             type="button"
-            onClick={() => setTheirOpen((o) => !o)}
+            onClick={() => (theirOpen ? closeTheirPage() : setTheirOpen(true))}
             aria-pressed={theirOpen}
+            aria-controls={theirOpen ? 'reader-their-page-sheet' : undefined}
             data-testid="reader-their-page"
             className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:min-w-[44px]`}
           >
@@ -1425,6 +1445,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       {floating}
       {theirOpen && theirHere?.length ? (
         <div
+          ref={theirSheet}
+          id="reader-their-page-sheet"
           role="dialog"
           aria-label="Their page: the handwritten page this page came from"
           data-testid="reader-their-page-sheet"
@@ -1433,7 +1455,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         >
           <div className="flex items-center justify-between gap-2">
             <p className="m-0 text-[13px] font-medium text-[var(--ds-ink)]">Their page</p>
-            <IconButton label="Back to the comic page" onClick={() => setTheirOpen(false)}>
+            <IconButton label="Back to the comic page" onClick={closeTheirPage}>
               <X className="h-4 w-4" />
             </IconButton>
           </div>

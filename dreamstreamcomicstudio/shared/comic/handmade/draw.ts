@@ -15,6 +15,7 @@ import type { ComicDoc, Page, QcHandmade, StyleBible } from '../doc.js';
 import type { SpendEstimate } from '../models.js';
 import type { PriceBook } from '../modelLock.js';
 import { quoteRenderPages } from '../plan.js';
+import { HANDMADE_PRESET_ID } from '../stylePresets.js';
 import { orderedPhotos, shownAssetOf } from './book.js';
 import type { SourceBook } from './source.js';
 import type { HandmadeFitFlag, HandmadePhoto } from './types.js';
@@ -40,14 +41,26 @@ export const FIT_FLAG_WORDS: Record<HandmadeFitFlag, string> = {
 
 export const PASS_WORDS = 'Thick marker lines and flat crayon fill match the cover.';
 export const CHECKING_WORDS = 'Checking the style…';
+/** A page the automatic style check never reads (another look, no measured paper or hand): the family judges it. */
+export const SELF_CHECK_WORDS = 'Compare it with the cover yourself.';
 
 const lowerFirst = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
 const stripEnd = (s: string) => s.replace(/[.!\s]+$/u, '');
 
-/** What the automatic check found, in words: passed, the specific drift, or not checked yet. */
-export const handmadeCheckWords = (h: QcHandmade | undefined): { ok: boolean | null; text: string } => {
+/** The check in words. `pending`: it is still on its way (the bench shows an hourglass then, and only then). */
+export interface CheckWords {
+  ok: boolean | null;
+  text: string;
+  pending?: true;
+}
+
+/**
+ * What the automatic check found, in words: passed, the specific drift, or not checked yet. `expected: false` (the
+ * check never reads this page: styleCheckExpected) says so instead of "Checking the style…", which would never end.
+ */
+export const handmadeCheckWords = (h: QcHandmade | undefined, opts: { expected?: boolean } = {}): CheckWords => {
   const pass = handmadePasses(h);
-  if (pass === undefined || !h) return { ok: null, text: CHECKING_WORDS };
+  if (pass === undefined || !h) return opts.expected === false ? { ok: null, text: SELF_CHECK_WORDS } : { ok: null, text: CHECKING_WORDS, pending: true };
   if (pass) return { ok: true, text: PASS_WORDS };
   const parts = h.fit.flags.slice(0, 2).map((f) => FIT_FLAG_WORDS[f]);
   // The check's own note when the meter saw nothing specific (or the hand reads different).
@@ -57,6 +70,27 @@ export const handmadeCheckWords = (h: QcHandmade | undefined): { ok: boolean | n
   }
   return { ok: false, text: `Drifted from the cover’s style: ${parts.length ? parts.join(', ') : 'it doesn’t read as the same hand'}.` };
 };
+
+/**
+ * The book's pages are measured against the cover: its own handmade look on ruled paper, with the paper and the hand
+ * measured (what the server's paper finish and style meter need: server/src/comic/handmade/paper.ts paperOfDoc).
+ */
+export const handmadeMeasured = (doc: Pick<ComicDoc, 'handmade' | 'style'>): boolean =>
+  !!doc.handmade?.paper && doc.style?.paperGround === 'ruled' && doc.style.presetId === HANDMADE_PRESET_ID && typeof doc.handmade.hand?.strokeW === 'number';
+
+/**
+ * The automatic style check will (or did) read this drawn page: a measured book, and the page's check has not come
+ * back without it (a fit-less check: the paper finish could not measure it, or a panel edit that needs a fresh check).
+ */
+export const styleCheckExpected = (doc: Pick<ComicDoc, 'handmade' | 'style'>, page: Page): boolean => {
+  if (!handmadeMeasured(doc)) return false;
+  const qc = page.render.qc;
+  return !qc || !!qc.handmade;
+};
+
+/** A drawn page's check in words, on the bench (the Style check and the Comes Alive stage). */
+export const pageCheckWords = (doc: Pick<ComicDoc, 'handmade' | 'style'>, page: Page): CheckWords =>
+  handmadeCheckWords(page.render.qc?.handmade, { expected: styleCheckExpected(doc, page) });
 
 // ── The look chips (free) ────────────────────────────────────────────────────
 
@@ -93,16 +127,29 @@ export type DrawScope = 'first' | 'rest' | 'all';
 const busy = (p: Page) => p.render.status === 'queued' || p.render.status === 'rendering';
 /** Pages that can be drawn (they have panels), in reading order. */
 export const drawablePages = (doc: Pick<ComicDoc, 'pages'>): Page[] => doc.pages.filter((p) => p.panels.length > 0).sort((a, b) => a.n - b.n);
-/** A page with a drawing (its first or a newer take). */
-export const isDrawnPage = (p: Page): boolean => p.render.status === 'ready' && !!p.render.asset?.path;
+/**
+ * A page with a drawing that is not being drawn again: its first or a newer take. A redraw that failed keeps the last
+ * drawing (the render keeps its asset), so the page is still drawn: the failure is that page's own note (redrawFailed).
+ */
+export const isDrawnPage = (p: Page): boolean => !!p.render.asset?.path && !busy(p);
+/** A drawn page whose last redraw did not finish (its previous drawing stands). */
+export const redrawFailed = (p: Page): boolean => !!p.render.asset?.path && p.render.status === 'failed';
+/** Some page has a drawing or is drawing: page 1 first is behind the book (it never moves to another page). */
+const drawingStarted = (doc: Pick<ComicDoc, 'pages'>): boolean => drawablePages(doc).some((p) => !!p.render.asset?.path || busy(p));
 
-/** The pages a scope draws: never drawn yet and not drawing now (a page drawn already is redrawn only by Redraw). */
+/**
+ * The pages a scope draws: never drawn yet and not drawing now (a page drawn already is redrawn only by Redraw).
+ * `first` is page 1 while nothing is drawn or drawing, and nothing after that (page 1 first never moves to page 2);
+ * `rest` and `all` are every page still to draw, page 1 included when it never landed.
+ */
 export const handmadeDrawTargets = (doc: Pick<ComicDoc, 'pages' | 'handmade'>, scope: DrawScope): string[] => {
   const undrawn = drawablePages(doc).filter((p) => !p.render.asset?.path && !busy(p));
-  if (scope === 'first') return undrawn.slice(0, 1).map((p) => p.id);
-  const pilot = doc.handmade?.pilot?.pageId;
-  return (scope === 'rest' ? undrawn.filter((p) => p.id !== pilot) : undrawn).map((p) => p.id);
+  if (scope === 'first') return drawingStarted(doc) ? [] : undrawn.slice(0, 1).map((p) => p.id);
+  return undrawn.map((p) => p.id);
 };
+
+/** The scope a "what does it cost" asks for: page 1 first until drawing has started, the rest after (never moving page 1). */
+export const handmadeDrawScope = (doc: Pick<ComicDoc, 'pages'>, asked?: DrawScope): 'first' | 'rest' => (asked === 'rest' || drawingStarted(doc) ? 'rest' : 'first');
 
 export interface HandmadeDrawQuote {
   pageIds: string[];
@@ -126,19 +173,15 @@ export const quoteHandmadeDraw = (doc: ComicDoc, scope: DrawScope, opts: { byok:
   return { pageIds: q.pageIds, sheetIds: q.sheetIds, estimate: { usd: q.usd, imageCount: q.imageCount, model: q.model, lines: q.lines } };
 };
 
-/** The render action of a scope (never the cover). */
-export const handmadeDrawAction = (doc: Pick<ComicDoc, 'pages' | 'handmade'>, scope: DrawScope): { type: 'render_pages'; pageIds: string[]; includeCover: false } => ({
-  type: 'render_pages',
-  pageIds: handmadeDrawTargets(doc, scope),
-  includeCover: false
-});
-
 /** "15 pages and 2 character cards". */
 export const drawWhatWords = (pages: number, cards: number): string =>
   `${pages === 1 ? '1 page' : `${pages} pages`}${cards ? ` and ${cards === 1 ? '1 character card' : `${cards} character cards`}` : ''}`;
 
-/** The open approval card of a handmade drawing: page 1 first, or the rest (a render_pages that never draws the cover). */
-export const handmadeDrawGate = (doc: Pick<ComicDoc, 'gate' | 'handmade'>): { gate: NonNullable<ComicDoc['gate']>; kind: 'first' | 'rest'; pageIds: string[] } | null => {
+/**
+ * The open approval card of a handmade drawing: page 1 first (the pilot alone, nothing drawn yet), or the rest (any
+ * other render_pages that never draws the cover, the pilot again included when it never landed).
+ */
+export const handmadeDrawGate = (doc: Pick<ComicDoc, 'gate' | 'handmade' | 'pages'>): { gate: NonNullable<ComicDoc['gate']>; kind: 'first' | 'rest'; pageIds: string[] } | null => {
   const gate = doc.gate;
   if (!doc.handmade || !gate || gate.status !== 'open' || gate.action.type !== 'render_pages') return null;
   const action = gate.action as { pageIds?: unknown; includeCover?: unknown; force?: unknown };
@@ -146,7 +189,8 @@ export const handmadeDrawGate = (doc: Pick<ComicDoc, 'gate' | 'handmade'>): { ga
   const pageIds = Array.isArray(action.pageIds) ? action.pageIds.filter((id): id is string => typeof id === 'string') : [];
   if (!pageIds.length) return null;
   const pilot = doc.handmade.pilot?.pageId;
-  return { gate, kind: pageIds.length === 1 && pageIds[0] === pilot ? 'first' : 'rest', pageIds };
+  const first = pageIds.length === 1 && pageIds[0] === pilot && !drawablePages(doc).some((p) => !!p.render.asset?.path);
+  return { gate, kind: first ? 'first' : 'rest', pageIds };
 };
 
 // ── Where the drawing is ─────────────────────────────────────────────────────
@@ -201,7 +245,9 @@ export interface RevealPage {
   /** The drawing (path), once there is one. */
   art?: string;
   /** The style check, in words (drawn pages). */
-  check?: { ok: boolean | null; text: string };
+  check?: CheckWords;
+  /** A redraw of this drawn page did not finish: its last drawing stands, and it can be asked for again. */
+  redrawFailed?: true;
 }
 
 export interface RevealView {
@@ -210,14 +256,18 @@ export interface RevealView {
   total: number;
   /** The one page the making sweep runs on (the first drawing now). */
   current?: string;
-  /** "5 of 15 drawn". */
+  /** "5 of 15 drawn" ("Drawing page 1…" on the stage of page 1 alone). */
   line: string;
 }
 
-/** Every drawable page's state for the Comes Alive stage (stream ops update the doc; nothing here polls). */
-export const revealOf = (doc: Pick<ComicDoc, 'pages' | 'handmade'>, source: SourceBook | null): RevealView => {
-  const pages = drawablePages(doc).map((p): RevealPage => {
-    const state: RevealPage['state'] = p.render.status === 'rendering' || p.render.status === 'queued' ? 'drawing' : isDrawnPage(p) ? 'drawn' : p.render.status === 'failed' ? 'failed' : 'waiting';
+/**
+ * Every drawable page's state for the Comes Alive stage (stream ops update the doc; nothing here polls). `only`: the
+ * stage of one page (page 1 drawing first: the rest waits for its own approval, so it is not on the stage yet).
+ */
+export const revealOf = (doc: Pick<ComicDoc, 'pages' | 'handmade' | 'style'>, source: SourceBook | null, opts: { only?: string } = {}): RevealView => {
+  const drawable = drawablePages(doc).filter((p) => !opts.only || p.id === opts.only);
+  const pages = drawable.map((p): RevealPage => {
+    const state: RevealPage['state'] = busy(p) ? 'drawing' : isDrawnPage(p) ? 'drawn' : p.render.status === 'failed' ? 'failed' : 'waiting';
     const photos = theirPagesOf(doc.handmade, source, p);
     return {
       pageId: p.id,
@@ -226,10 +276,13 @@ export const revealOf = (doc: Pick<ComicDoc, 'pages' | 'handmade'>, source: Sour
       photos,
       then: photos.map((ph) => shownAssetOf(ph)?.path).filter((path): path is string => !!path),
       ...(p.render.asset?.path ? { art: p.render.asset.path } : {}),
-      ...(state === 'drawn' ? { check: handmadeCheckWords(p.render.qc?.handmade) } : {})
+      ...(state === 'drawn' ? { check: pageCheckWords(doc, p) } : {}),
+      ...(state === 'drawn' && redrawFailed(p) ? { redrawFailed: true as const } : {})
     };
   });
   const drawn = pages.filter((p) => p.state === 'drawn').length;
-  const rendering = drawablePages(doc).find((p) => p.render.status === 'rendering') ?? drawablePages(doc).find((p) => p.render.status === 'queued');
-  return { pages, drawn, total: pages.length, ...(rendering ? { current: rendering.id } : {}), line: `${drawn} of ${pages.length} drawn` };
+  const rendering = drawable.find((p) => p.render.status === 'rendering') ?? drawable.find((p) => p.render.status === 'queued');
+  const one = opts.only ? pages[0] : undefined;
+  const line = one && one.state === 'drawing' ? `Drawing page ${one.n}…` : `${drawn} of ${pages.length} drawn`;
+  return { pages, drawn, total: pages.length, ...(rendering ? { current: rendering.id } : {}), line };
 };

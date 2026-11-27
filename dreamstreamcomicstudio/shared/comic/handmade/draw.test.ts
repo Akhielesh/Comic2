@@ -7,10 +7,15 @@ import { applyOps } from '../ops';
 import { inverseOps } from '../undo';
 import { buildSource } from './source';
 import { goldenBook } from './__fixtures__/synthStory';
+import { HANDMADE_PRESET_ID } from '../stylePresets';
 import {
   drawPhaseOf,
   handmadeCheckWords,
+  handmadeDrawScope,
   handmadeDrawTargets,
+  isDrawnPage,
+  pageCheckWords,
+  SELF_CHECK_WORDS,
   handmadePasses,
   LOOK_CHIPS,
   lookChipsOn,
@@ -45,11 +50,16 @@ describe('where the drawing is', () => {
     expect(drawPhaseOf(doc)).toBe('offer');
     expect(handmadeDrawTargets(doc, 'first')).toEqual(['pg1']);
     doc = applyOps(doc, [{ op: 'handmade_pilot', pageId: 'pg1' }]);
-    expect(handmadeDrawTargets(doc, 'rest')).toEqual(['pg2', 'pg3']);
+    // "The rest" is every page still to draw: page 1 too while it has never landed.
+    expect(handmadeDrawTargets(doc, 'rest')).toEqual(['pg1', 'pg2', 'pg3']);
     doc = { ...doc, pages: doc.pages.map((p) => (p.id === 'pg1' ? { ...p, render: { ...p.render, status: 'rendering' } } : p)) };
     expect(drawPhaseOf(doc)).toBe('pilot_drawing');
+    // Page 1 first never moves to page 2 once drawing has started.
+    expect(handmadeDrawTargets(doc, 'first')).toEqual([]);
+    expect(handmadeDrawScope(doc, 'first')).toBe('rest');
     doc = { ...doc, pages: doc.pages.map((p) => (p.id === 'pg1' ? drawn(p) : p)) };
     expect(drawPhaseOf(doc)).toBe('style_check');
+    expect(handmadeDrawTargets(doc, 'rest')).toEqual(['pg2', 'pg3']);
     doc = { ...doc, pages: doc.pages.map((p) => (p.id === 'pg2' ? { ...p, render: { ...p.render, status: 'queued' } } : p)) };
     expect(drawPhaseOf(doc)).toBe('drawing');
     doc = { ...doc, pages: doc.pages.map((p) => (p.id === 'pg2' ? { ...p, render: { ...p.render, status: 'failed' } } : p)) };
@@ -59,9 +69,49 @@ describe('where the drawing is', () => {
   });
 });
 
+describe('a redraw that did not finish', () => {
+  it('keeps the page drawn (its last drawing stands): page 1 stays the Style check, a finished book stays done', () => {
+    const base = applyOps(planned(), [{ op: 'handmade_pilot', pageId: 'pg1' }]);
+    const failedRedraw = (p: Page): Page => drawn(p, { status: 'failed', error: 'Busy.' });
+    const pilotFailed = { ...base, pages: base.pages.map((p) => (p.id === 'pg1' ? failedRedraw(p) : p)) };
+    expect(isDrawnPage(pilotFailed.pages[0])).toBe(true);
+    expect(drawPhaseOf(pilotFailed)).toBe('style_check');
+    expect(handmadeDrawTargets(pilotFailed, 'first')).toEqual([]);
+    expect(handmadeDrawTargets(pilotFailed, 'rest')).toEqual(['pg2', 'pg3']);
+    const book = { ...base, pages: base.pages.map((p) => (p.id === 'pg2' ? failedRedraw(p) : drawn(p))) };
+    expect(drawPhaseOf(book)).toBe('done');
+    const view = revealOf(book, null);
+    expect(view.line).toBe('3 of 3 drawn');
+    expect(view.pages[1]).toMatchObject({ state: 'drawn', redrawFailed: true });
+    // A page that never landed is still a failed page with nothing to show.
+    const never = { ...base, pages: base.pages.map((p) => (p.id === 'pg1' ? { ...p, render: { ...p.render, status: 'failed' as const } } : drawn(p))) };
+    expect(drawPhaseOf(never)).toBe('more');
+    expect(handmadeDrawTargets(never, 'rest')).toEqual(['pg1']);
+  });
+});
+
+describe('the check expected or not', () => {
+  it('says "checking" only for a measured book whose check is still on its way', () => {
+    const base = planned();
+    const page = drawn(base.pages[0]);
+    // Not the cover's look (or nothing measured): the family compares it.
+    expect(pageCheckWords(base, page)).toEqual({ ok: null, text: SELF_CHECK_WORDS });
+    const measured = {
+      ...base,
+      handmade: { ...base.handmade!, paper: { base: '#f7f5ee', aspect: 0.75 }, hand: { strokeW: 0.01, crayonHf: 0.3, shadingLf: 0.05, detail: 0.2, palette: [] } },
+      style: { ...base.style, presetId: HANDMADE_PRESET_ID, paperGround: 'ruled' as const }
+    };
+    expect(pageCheckWords(measured, page)).toMatchObject({ pending: true, text: 'Checking the style…' });
+    // Its check came back without the style reading (a panel edit, a finish that could not measure): never "checking".
+    expect(pageCheckWords(measured, drawn(base.pages[0], { qc: { score: 0.5, issues: [], checkedAt: 1 } })).text).toBe(SELF_CHECK_WORDS);
+    expect(pageCheckWords(measured, drawn(base.pages[0], { qc: { score: 0.9, issues: [], checkedAt: 1, handmade: { fit: { score: 0.9, flags: [] } } } })).ok).toBe(true);
+  });
+});
+
 describe('the check in words and the pass rule', () => {
   it('passes at fit ≥ 0.7 and sameHand ≥ 0.6, and says what drifted', () => {
-    expect(handmadeCheckWords(undefined)).toEqual({ ok: null, text: 'Checking the style…' });
+    expect(handmadeCheckWords(undefined)).toEqual({ ok: null, text: 'Checking the style…', pending: true });
+    expect(handmadeCheckWords(undefined, { expected: false })).toEqual({ ok: null, text: SELF_CHECK_WORDS });
     expect(handmadePasses({ fit: { score: 0.71, flags: [] }, sameHand: 0.6 })).toBe(true);
     expect(handmadeCheckWords({ fit: { score: 0.9, flags: [] } }).text).toBe(PASS_WORDS);
     expect(handmadePasses({ fit: { score: 0.69, flags: ['thin_lines'] } })).toBe(false);
@@ -141,5 +191,14 @@ describe('"Their page" and the reveal', () => {
     expect(view.line).toBe('1 of 3 drawn');
     expect(view.current).toBe('pg2');
     expect(view.pages.map((p) => p.state)).toEqual(['drawn', 'drawing', 'drawing']);
+  });
+
+  it('puts page 1 alone on the stage while it is drawn first', () => {
+    const doc = planned();
+    const pages = [{ ...doc.pages[0], render: { ...doc.pages[0].render, status: 'rendering' as const } }, doc.pages[1], doc.pages[2]];
+    const view = revealOf({ ...doc, pages }, null, { only: 'pg1' });
+    expect(view.pages.map((p) => p.pageId)).toEqual(['pg1']);
+    expect(view.line).toBe('Drawing page 1…');
+    expect(view.current).toBe('pg1');
   });
 });

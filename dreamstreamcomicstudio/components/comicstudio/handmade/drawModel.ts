@@ -1,5 +1,5 @@
 // The Draw step's view model (pure, tested): the approval card's words and its two priced buttons, the Style check
-// beside the cover, a drifted page's redraw, and "Their page" for the reader. Every price comes from the one render
+// beside the cover, and a drifted page's redraw ("Their page" for the reader is its own small module, theirPages.ts). Every price comes from the one render
 // quote (shared/comic/handmade/draw.ts quoteHandmadeDraw → plan.ts quoteRenderPages, the server's own) at the person's
 // PriceBook, and is worded through their CostFormat: a governed person reads a share of their usage, never a dollar.
 
@@ -7,17 +7,16 @@ import type { ComicDoc, Page } from '../../../shared/comic/doc';
 import type { StudioAction } from '../../../shared/comic/ops';
 import type { PriceBook } from '../../../shared/comic/modelLock';
 import { quoteRenderPages } from '../../../shared/comic/plan';
-import { shownAssetOf } from '../../../shared/comic/handmade/book';
-import { buildSource, type SourceBook } from '../../../shared/comic/handmade/source';
 import {
   drawWhatWords,
   drawablePages,
-  handmadeCheckWords,
   handmadeDrawGate,
   isDrawnPage,
   lookChipsOn,
+  pageCheckWords,
   quoteHandmadeDraw,
-  theirPagesOf,
+  redrawFailed,
+  type CheckWords,
   type LookChipId
 } from '../../../shared/comic/handmade/draw';
 import type { CostFormat } from '../conversation/cost';
@@ -74,9 +73,14 @@ export interface StyleCheckView {
   /** The page's drawing (path) and the cover's (path). */
   pagePath?: string;
   coverPath?: string;
-  check: { ok: boolean | null; text: string };
-  /** The rest, waiting on its own card: "Looks like the cover: draw the other 14 · ≈7%" approves it. */
-  approve: (PricedButton & { gateId: string }) | null;
+  check: CheckWords;
+  /**
+   * The rest, waiting on its own card: "Looks like the cover: draw the other 14 · ≈7%" approves it. `overBudget`: the
+   * card is a budget stop, so its Approve goes past the budget the family set (the Style check says so in words).
+   */
+  approve: (PricedButton & { gateId: string; overBudget: boolean }) | null;
+  /** The last "Redraw page 1" didn't finish: page 1 is as it was (its drawing still stands), and Redraw is there again. */
+  redrawFailed: boolean;
   /** No card yet (the family closed it, or it is on its way): "Get the price for the other 14" (free). */
   others: number;
   verdict?: 'looks_right' | 'not_quite';
@@ -101,34 +105,19 @@ export const styleCheckOf = (doc: ComicDoc, opts: DrawQuoteOpts): StyleCheckView
     page,
     pagePath: page.render.asset?.path,
     coverPath: doc.cover.render.asset?.path,
-    check: handmadeCheckWords(page.render.qc?.handmade),
+    check: pageCheckWords(doc, page),
     approve:
       rest?.kind === 'rest'
-        ? { ...priced(opts.cost, `Looks like the cover: draw the other ${rest.pageIds.length}`, rest.gate.estimateUsd), gateId: rest.gate.id }
+        ? (() => {
+            const overBudget = rest.gate.reason === 'budget';
+            const words = `Looks like the cover: draw the other ${rest.pageIds.length}${overBudget ? ', over budget' : ''}`;
+            return { ...priced(opts.cost, words, rest.gate.estimateUsd), gateId: rest.gate.id, overBudget };
+          })()
         : null,
+    redrawFailed: redrawFailed(page),
     others,
     ...(pilot.verdict ? { verdict: pilot.verdict } : {}),
     chips: lookChipsOn(doc.style),
     redraw: redrawOf(doc, page, `Redraw page ${page.n}`, opts)
   };
-};
-
-// ── "Their page" (the owner's reader only) ──────────────────────────────────
-
-/**
- * Page id → the cleaned handwritten pages its words came from (paths), for the owner's reader. Empty when the comic is
- * not a handmade book or its photos were removed (their flats are gone): the button is never shown then.
- */
-export const theirPagesMap = (doc: ComicDoc, source?: SourceBook | null): Record<string, string[]> => {
-  const book = doc.handmade;
-  if (!book) return {};
-  const src = source === undefined ? buildSource(book) : source;
-  const out: Record<string, string[]> = {};
-  for (const page of doc.pages) {
-    const paths = theirPagesOf(book, src, page)
-      .map((p) => shownAssetOf(p)?.path)
-      .filter((p): p is string => !!p);
-    if (paths.length) out[page.id] = paths;
-  }
-  return out;
 };

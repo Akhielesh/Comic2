@@ -187,6 +187,24 @@ describe('ImmersiveReader', () => {
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
+  it('"Their page" (the owner’s handmade book) takes the focus, and Escape closes it before the reader', () => {
+    reduce = true;
+    const onExit = vi.fn();
+    const doc = drawnDoc();
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} onExit={onExit} theirPages={{ [doc.pages[0].id]: ['u/hand-1.webp'] }} />);
+    const toggle = screen.getByTestId('reader-hud-their-page');
+    fireEvent.click(toggle);
+    const sheet = screen.getByTestId('immersive-their-page');
+    expect(sheet).toHaveFocus();
+    expect(screen.getByAltText('The handwritten page')).toBeInTheDocument();
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(screen.queryByTestId('immersive-their-page')).toBeNull();
+    expect(onExit).not.toHaveBeenCalled();
+    expect(screen.getByTestId('reader-hud-their-page')).toHaveFocus();
+    press('Escape');
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
   it('screen readers get an ordered transcript; the lettering layer is aria-hidden', async () => {
     reduce = true;
     render(<ImmersiveReader doc={drawnDoc()} urlFor={fakeUrlFor} intro={false} initialPage={1} onExit={() => undefined} />);

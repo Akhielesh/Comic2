@@ -164,7 +164,8 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
   sibling and the style meter are $0 (sharp, one at a time per container). A drifted page offers a priced redraw and is
   never redrawn automatically. The dev-only eval (`server/scripts/handmadeEval.ts --spend`) spends on the developer's
   own key and never runs in CI. One paper-free sibling per drawn version is stored in the img lane (about the size of
-  the page).
+  the page), as one lean object: no 480/1080 display sizes (it is only ever read whole), saved alongside the page. The
+  paper's pixel passes yield to the event loop in row bands, so drawing a book never stalls other requests.
 
 ---
 

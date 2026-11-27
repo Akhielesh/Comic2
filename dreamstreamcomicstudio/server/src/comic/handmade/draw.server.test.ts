@@ -20,7 +20,7 @@ import type { PaperSpec } from '../../../../shared/comic/handmade/types.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
 import { HANDMADE_QC_EXTRA_USD, QC_USD_PER_PAGE } from '../../../../shared/comic/models.js';
 import { compileCharacterSheet, compileEdit, compilePage, HANDMADE_CRAFT } from '../prompts.js';
-import { estimateSpendAction, handmadeDriftNotice, startAction } from '../jobs.js';
+import { estimateSpendAction, handmadeDriftNotice, offerDirectorDraftBook, startAction } from '../jobs.js';
 import { fakeImages, newSession, scriptedLlm, testContext } from '../orchestrator.fakes.js';
 import { OP_SANITIZERS } from '../sanitize/index.js';
 import { finishOnPaper, paperOfDoc } from './paper.js';
@@ -239,6 +239,60 @@ describe('drawing the book', () => {
     expect(pilot.sanitize(doc, { op: 'handmade_pilot', verdict: 'not_quite' } as never, ctx)).toEqual({ op: 'handmade_pilot', verdict: 'not_quite' });
     expect(() => pilot.sanitize(doc, { op: 'handmade_pilot', pageId: 'pg2' } as never, ctx)).toThrow();
     expect(() => pilot.sanitize(handmadeDoc(), { op: 'handmade_pilot', verdict: 'not_quite' } as never, ctx)).toThrow();
+  });
+});
+
+describe('page 1 first never moves', () => {
+  const withRenders = (renders: Record<string, Partial<Page['render']>>) => {
+    const d = applyOps(handmadeDoc(), [{ op: 'handmade_pilot', pageId: 'pg1' }]);
+    return { ...d, pages: d.pages.map((p) => (renders[p.id] ? { ...p, render: { ...p.render, ...renders[p.id] } } : p)) };
+  };
+  const art = (n: number) => ({ path: `u/user-1/p/doc-hm/img/p${n}.webp`, source: 'generated' as const, at: 1 });
+
+  it('a redraw of page 1 that failed keeps it page 1: asking for the price again offers the other pages', async () => {
+    // "Not quite" → Redraw page 1 failed: the render keeps its drawing, its status is failed.
+    const session = newSession(withRenders({ pg1: { status: 'failed', asset: art(1), error: 'The image model was busy.' } }));
+    const ctx = testContext(session, { images: fakeImages(), llm: scriptedLlm() });
+    const started = await startAction(ctx, { type: 'handmade_draw', scope: 'first' }, { confirmed: false, origin: 'user' });
+    expect(started.outcome.status).toBe('gated');
+    expect(session.doc.handmade!.pilot).toEqual({ pageId: 'pg1' });
+    const gate = handmadeDrawGate(session.doc)!;
+    expect(gate).toMatchObject({ kind: 'rest', pageIds: ['pg2', 'pg3'] });
+    expect(gate.gate.title).toBe('Draw the other 2 pages?');
+  });
+
+  it('a page 1 that never landed is offered with the rest, by its own page number', async () => {
+    const session = newSession(withRenders({ pg1: { status: 'failed', error: 'Refused.' }, pg2: { status: 'ready', asset: art(2) }, pg3: { status: 'ready', asset: art(3) } }));
+    const ctx = testContext(session, { images: fakeImages(), llm: scriptedLlm() });
+    await startAction(ctx, { type: 'handmade_draw' }, { confirmed: false, origin: 'user' });
+    const gate = handmadeDrawGate(session.doc)!;
+    expect(gate).toMatchObject({ kind: 'rest', pageIds: ['pg1'] });
+    expect(gate.gate.title).toBe('Draw page 1?');
+    // The chat says what is still to draw (the storyboard is not new).
+    expect(session.doc.conversation.at(-1)?.text).toMatch(/^Here's what's still to draw: /);
+  });
+});
+
+describe('"make the whole comic for me" on a handmade book', () => {
+  it('offers page 1 first on its card, never the cover, like the Draw step', async () => {
+    const session = newSession(handmadeDoc());
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    await offerDirectorDraftBook(ctx, () => undefined);
+    const gate = handmadeDrawGate(session.doc)!;
+    expect(gate.kind).toBe('first');
+    expect(gate.gate.action).toMatchObject({ type: 'render_pages', pageIds: ['pg1'], includeCover: false });
+    expect(gate.gate.title).toBe('Draw page 1 first?');
+    expect(session.doc.handmade!.pilot).toEqual({ pageId: 'pg1' });
+    expect(images.calls).toHaveLength(0);
+  });
+
+  it('makes no card when the draft stopped meanwhile', async () => {
+    const session = newSession(handmadeDoc());
+    const ctx = testContext(session, { images: fakeImages(), llm: scriptedLlm() });
+    await expect(offerDirectorDraftBook(ctx, () => { throw new Error('stopped'); })).rejects.toThrow('stopped');
+    expect(session.doc.gate).toBeFalsy();
+    expect(session.doc.handmade!.pilot).toBeUndefined();
   });
 });
 

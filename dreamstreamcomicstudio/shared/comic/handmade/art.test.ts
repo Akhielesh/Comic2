@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { measureHand, styleMeter } from './fingerprint';
 import { findRules, paintPaper, paperPixel } from './paper';
 import { makeImage } from './image';
-import { multiplyOnPaper, paleBlueRows, paperFor, paperlessArt, paperSeedOf, removeDrawnRules, ruleRowsOf, whitePoint } from './paperComposite';
+import { multiplyOnPaper, paleBlueRows, paperFor, paperForAsync, paperlessArt, paperlessArtAsync, paperSeedOf, removeDrawnRules, ruleRowsOf, whitePoint } from './paperComposite';
 import { synthArt } from './__fixtures__/synthArt';
 import { handmadePasses } from './draw';
 import type { PaperSpec } from './types';
@@ -122,6 +122,28 @@ describe('the paper composite', () => {
     const a = paperFor(SPEC, 60, 80, paperSeedOf('pg_1'));
     const b = paperFor(SPEC, 60, 80, paperSeedOf('pg_1'));
     expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+  });
+});
+
+describe('in row bands (the server’s finish)', () => {
+  it('makes the same pixels as the one-pass versions, yielding between bands', async () => {
+    const art = synthArt({ seed: 9, w: 120, h: 300, rules: { pitch: 22, first: 30 } });
+    const grey = { ...art, data: art.data.map((v, i) => (i % 4 === 3 ? v : Math.round(v * 0.92))) };
+    let ticks = 0;
+    const tick = async () => {
+      ticks += 1;
+    };
+    const one = paperlessArt(grey);
+    const banded = await paperlessArtAsync(grey, tick);
+    expect(banded.drawnRules).toBe(one.drawnRules);
+    expect(banded.drawnRules).toBeGreaterThan(5);
+    expect(Buffer.from(banded.img.data).equals(Buffer.from(one.img.data))).toBe(true);
+    const sheet = await paperForAsync(SPEC, 120, 300, paperSeedOf('pg_3'), tick);
+    expect(Buffer.from(sheet.data).equals(Buffer.from(paperFor(SPEC, 120, 300, paperSeedOf('pg_3')).data))).toBe(true);
+    // Every pass gave the event loop a turn (300 rows: several bands each).
+    expect(ticks).toBeGreaterThanOrEqual(3 * 4);
+    // The input is never changed in place.
+    expect(Buffer.from(grey.data).equals(Buffer.from(art.data.map((v, i) => (i % 4 === 3 ? v : Math.round(v * 0.92)))))).toBe(true);
   });
 });
 

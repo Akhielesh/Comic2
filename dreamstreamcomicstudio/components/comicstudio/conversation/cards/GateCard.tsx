@@ -47,6 +47,13 @@ const DOLLARS = costFormat(DOLLAR_CONTEXT);
  * One honest sentence: why the studio stopped to ask (contract §4.6 Gate.reason). `cost` decides
  * how amounts read (dollars by default; usage terms for governed users).
  */
+/** A handmade book's drawing card: pages only, never the cover (the child's own), never a forced redraw. */
+const handmadeDrawing = (gate: Gate, doc: ComicDoc): boolean => {
+  if (!doc.handmade || gate.action.type !== 'render_pages') return false;
+  const action = gate.action as { includeCover?: unknown; force?: unknown };
+  return action.includeCover === false && !action.force;
+};
+
 export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOLLARS): string => {
   switch (gate.reason) {
     case 'budget': {
@@ -61,6 +68,8 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
     case 'first_render':
       return 'Your first pages cost real money, so here is exactly what I would draw. Nothing is spent until you approve.';
     case 'plan_review':
+      // A handmade book's drawing after page 1 (never the cover): the storyboard isn't new, the pages left wait.
+      if (handmadeDrawing(gate, doc)) return 'The pages drawn so far stay as they are. Nothing more is drawn until you approve.';
       return 'The page plan is new — have a look at it first. Nothing is drawn until you approve.';
     case 'redraw':
       return 'These are already drawn. Redrawing replaces them — the current versions stay in history, so you can switch back for free.';
@@ -171,7 +180,8 @@ export const GatePrice: React.FC<{ usd: number; cost: CostFormat }> = ({ usd, co
 /**
  * A host that shows the card in its own place (the Book bench's Draw step) may word it for that place: its own title
  * and reason, the Approve's label (it still approves this gate at its quote), and one alternative priced click on the
- * same card ("Draw all 15 pages · ≈8%": an action that is its own confirmation, quoted on the button).
+ * same card ("Draw all 15 pages · ≈8%": an action that is its own confirmation, quoted on the button). The host's
+ * reason replaces only a first-drawing or new-plan reason: a budget stop (or a moved price) always says so itself.
  */
 export interface GateCardHost {
   title?: string;
@@ -179,8 +189,6 @@ export interface GateCardHost {
   approveLabel?: string;
   /** Spoken for the Approve (the price in words). */
   approveSpoken?: string;
-  /** Actions sent before the approval, in order (e.g. the family's verdict on page 1). */
-  before?: StudioAction[];
   alternative?: { label: string; spoken?: string; action: StudioAction };
   /** The Approve takes the focus when the card appears (the default choice). */
   focusApprove?: boolean;
@@ -241,7 +249,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       data-approval-open={open}
       className={open ? `min-w-0 max-w-full ${FOCUS_RING}` : 'min-w-0 max-w-full'}
     >
-      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{host?.reason ?? gateReasonCopy(gate, doc, cost)}</p>}
+      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{host?.reason && (gate.reason === 'first_render' || gate.reason === 'plan_review') ? host.reason : gateReasonCopy(gate, doc, cost)}</p>}
 
       {/* Wraps: the price block drops under the summary when space is short, never squeezing it. */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -269,7 +277,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
             busy={isPending('approve')}
             disabled={deciding}
             aria-label={host?.approveSpoken}
-            onClick={() => void run('approve', ...(host?.before ?? []), { type: 'approve_gate', gateId: gate.id })}
+            onClick={() => void run('approve', { type: 'approve_gate', gateId: gate.id })}
           >
             {host?.approveLabel ?? `Approve · ${cost.governed ? cost.approx(gate.estimateUsd) : cost.exact(gate.estimateUsd)}`}
           </PrimaryButton>

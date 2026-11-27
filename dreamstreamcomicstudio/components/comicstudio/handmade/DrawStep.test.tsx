@@ -11,15 +11,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, normalizeDoc, type ComicDoc, type Gate, type Page } from '../../../shared/comic/doc';
 import { applyOps } from '../../../shared/comic/ops';
 import { castIdOfName } from '../../../shared/comic/handmade/cast';
-import { revealOf } from '../../../shared/comic/handmade/draw';
+import { revealOf, SELF_CHECK_WORDS } from '../../../shared/comic/handmade/draw';
+import { handmadeStyle } from '../../../shared/comic/handmade/style';
 import { buildSource } from '../../../shared/comic/handmade/source';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { fakeUrlFor, makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { ComicReaderView } from '../reader/ComicReaderView';
+import { gateReasonCopy } from '../conversation/cards/GateCard';
 import { ComesAlive } from './ComesAlive';
 import { DrawStep } from './DrawStep';
-import { theirPagesMap } from './drawModel';
+import { theirPagesMap } from './theirPages';
 
 vi.mock('../usage/useStudioPrices', () => ({ useStudioPrices: () => undefined }));
 const pdfMock = vi.hoisted(() => ({ exportComicPdf: vi.fn() }));
@@ -102,6 +104,28 @@ describe('the approval card', () => {
     expect(container.textContent).toMatch(/Draw page 1 first · [≈<]/);
   });
 
+  it('keeps a budget stop’s own words on the bench card', () => {
+    const doc = { ...applyOps(bookDoc([page(1), page(2)]), [{ op: 'handmade_pilot', pageId: 'pg1' }]), gate: gate(['pg1'], 0.07, 'budget') };
+    step(doc);
+    expect(screen.getByText(/Approve to go over it just this once/)).toBeInTheDocument();
+    expect(screen.queryByText(/The cover is the artist’s own drawing/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Draw page 1 first/ })).toBeInTheDocument();
+  });
+
+  it('shows a card for every page that came back on its own (a budget stop on "Draw all")', () => {
+    const doc = { ...applyOps(bookDoc([page(1), page(2), page(3)]), [{ op: 'handmade_pilot', pageId: 'pg1' }]), gate: gate(['pg1', 'pg2', 'pg3'], 0.21, 'budget') };
+    step(doc);
+    expect(screen.getByRole('button', { name: /^Approve/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See what it costs' })).toBeNull();
+  });
+
+  it('words the card for the rest as what is still to draw, not a new plan', () => {
+    const doc = bookDoc([page(1, drawn(1)), page(2), page(3)]);
+    expect(gateReasonCopy(gate(['pg2', 'pg3'], 0.14, 'plan_review'), doc)).toBe('The pages drawn so far stay as they are. Nothing more is drawn until you approve.');
+    // Any other comic keeps its words.
+    expect(gateReasonCopy(gate(['pg2', 'pg3'], 0.14, 'plan_review'), { ...doc, handmade: undefined })).toMatch(/^The page plan is new/);
+  });
+
   it('asks for the quote (free) when there is no card yet', async () => {
     const { studio } = step(bookDoc([page(1), page(2)]));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'See what it costs' })));
@@ -126,6 +150,38 @@ describe('the Style check', () => {
       { type: 'patch', ops: [{ op: 'handmade_pilot', verdict: 'looks_right' }] },
       { type: 'approve_gate', gateId: 'gate_pg2_pg3' }
     ]);
+  });
+
+  it('a Redraw of page 1 that failed keeps the Style check, says so, and offers the Redraw again (page 1 never moves)', () => {
+    const base = bookDoc([page(1, { ...drawn(1), status: 'failed', error: 'Busy.' }), page(2), page(3)]);
+    const doc = applyOps(base, [{ op: 'handmade_pilot', pageId: 'pg1' }, { op: 'handmade_pilot', verdict: 'not_quite' }]);
+    const { container } = step(doc);
+    expect(container.querySelector('[data-phase="style_check"]')).not.toBeNull();
+    expect(screen.getByText('That redraw didn’t finish: page 1 is as it was. You can ask for it again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Redraw page 1/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See what it costs' })).toBeNull();
+  });
+
+  it('a rest card that is a budget stop says so beside its Approve', () => {
+    const doc = { ...checked(), gate: gate(['pg2', 'pg3'], 0.14, 'budget'), settings: { ...checked().settings, budgetUsd: 0.1 } };
+    step(doc);
+    expect(screen.getByText(/Approve to go over it just this once/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /draw the other 2, over budget/ })).toBeInTheDocument();
+  });
+
+  it('a look the check never reads says to compare it yourself (no hourglass that never ends)', () => {
+    const doc = applyOps(bookDoc([page(1, { ...drawn(1), qc: { score: 0.9, issues: [], checkedAt: 1 } }), page(2)]), [{ op: 'handmade_pilot', pageId: 'pg1' }]);
+    step(doc);
+    expect(screen.getByText(SELF_CHECK_WORDS)).toBeInTheDocument();
+    expect(screen.queryByText('Checking the style…')).toBeNull();
+  });
+
+  it('a measured book still checking says so', () => {
+    const base = bookDoc([page(1, drawn(1)), page(2)]);
+    const book = { ...base.handmade!, paper: { base: '#f7f5ee', rule: { color: '#96bae2', pitch: 0.035, first: 0.1, width: 0.0025 }, aspect: 0.75 }, hand: { strokeW: 0.011, crayonHf: 0.3, shadingLf: 0.05, detail: 0.2, palette: ['#d43a48'] } };
+    const doc = applyOps({ ...base, handmade: book, style: { ...base.style, ...handmadeStyle(book.hand) } }, [{ op: 'handmade_pilot', pageId: 'pg1' }]);
+    step(doc);
+    expect(screen.getByText('Checking the style…')).toBeInTheDocument();
   });
 
   it('"Not quite" opens free look chips and a priced Redraw of page 1 (a direct ask)', async () => {
@@ -161,11 +217,42 @@ describe('Comes Alive', () => {
     expect(screen.getByText('1 of 3 drawn')).toBeInTheDocument();
     expect(container.querySelectorAll('.ds-making-sweep')).toHaveLength(1);
     expect(container.querySelector('[data-making="true"]')!.closest('[data-page]')!.getAttribute('data-page')).toBe('pg2');
-    const art = screen.getByAltText('Page 1, drawn');
+    // The drawing mounts transparent over the handwriting, and fades in only once its pixels have loaded: the opacity
+    // really changes on a mounted image, so the browser runs the fade (and fires its transitionend).
+    const art = container.querySelector<HTMLImageElement>('[data-page="pg1"] img[src$="p1.webp"]')!;
+    expect(art.className).toContain('opacity-0');
+    expect(art.getAttribute('aria-hidden')).toBe('true');
+    const hand = container.querySelector<HTMLImageElement>('[data-page="pg1"] img:not([src$="p1.webp"])');
+    if (hand) expect(hand.className).toContain('opacity-100');
+    fireEvent.load(art);
     expect(art.className).toContain('opacity-100');
     expect(art.className).toContain('motion-reduce:transition-none');
+    expect(screen.getByAltText('Page 1, drawn')).toBe(art);
+    if (hand) expect(hand.className).toContain('opacity-0');
     // Nothing here ever set a timer or an interval.
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('fades a redrawn page in afresh: the new drawing is a new image that starts transparent', () => {
+    const urlFor = (p?: string) => (p ? `https://cdn.test/${p}` : undefined);
+    const { container, rerender } = render(<ComesAlive view={stream([drawn(1)])} urlFor={urlFor} presentation="desktop" />);
+    const first = container.querySelector<HTMLImageElement>('img[src$="p1.webp"]')!;
+    fireEvent.load(first);
+    expect(first.className).toContain('opacity-100');
+    rerender(<ComesAlive view={stream([{ status: 'ready', asset: { path: 'u/u1/p/c1/img/p1-again.webp', source: 'generated', at: 2 } }])} urlFor={urlFor} presentation="desktop" />);
+    const again = container.querySelector<HTMLImageElement>('img[src$="p1-again.webp"]')!;
+    expect(again.className).toContain('opacity-0');
+    fireEvent.load(again);
+    expect(again.className).toContain('opacity-100');
+  });
+
+  it('shows page 1 alone while it is drawn first', () => {
+    const pilotDoc = applyOps(bookDoc([page(1, { status: 'rendering' }), page(2), page(3)]), [{ op: 'handmade_pilot', pageId: 'pg1' }]);
+    const { container } = step(pilotDoc);
+    expect(container.querySelector('[data-phase="pilot_drawing"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-slot="handmade-comes-alive"] [data-page]')).toHaveLength(1);
+    expect(screen.getByText('Drawing page 1…')).toBeInTheDocument();
+    expect(screen.queryByText(/of 3 drawn/)).toBeNull();
   });
 
   it('shows Then and now side by side on a tablet', () => {
@@ -187,9 +274,40 @@ describe('the book is drawn', () => {
     (studio as { doc: ComicDoc }).doc = bookDoc([page(1, drawn(1)), page(2, drawn(2))]);
     rerender(<DrawStep studio={studio} presentation="desktop" urlFor={urlFor} onClose={onClose} />);
     expect(studio.runClientAction).not.toHaveBeenCalled();
-    fireEvent.transitionEnd(screen.getByAltText('Page 2, drawn'), { propertyName: 'opacity' });
+    // The drawing is there, transparent, before it fades: the fade is a real change of a mounted image.
+    const art = document.querySelector<HTMLImageElement>('img[src$="p2.webp"]')!;
+    expect(art.className).toContain('opacity-0');
+    fireEvent.load(art);
+    expect(art.className).toContain('opacity-100');
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(art, { propertyName: 'opacity' });
     expect(onClose).toHaveBeenCalled();
     expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', immersive: true, intro: true });
+  });
+
+  it('redrawing one page of a finished book stays on the bench (the reader opens only when the book is first drawn)', () => {
+    const studio = makeFakeStudio({ doc: bookDoc([page(1, drawn(1)), page(2, { ...drawn(2), status: 'rendering' })]) });
+    const onClose = vi.fn();
+    const urlFor = (p?: string) => (p ? `https://cdn.test/${p}` : undefined);
+    const { rerender } = render(<DrawStep studio={studio} presentation="desktop" urlFor={urlFor} onClose={onClose} />);
+    (studio as { doc: ComicDoc }).doc = bookDoc([page(1, drawn(1)), page(2, { status: 'ready', asset: { path: 'u/u1/p/c1/img/p2-again.webp', source: 'generated', at: 2 } })]);
+    rerender(<DrawStep studio={studio} presentation="desktop" urlFor={urlFor} onClose={onClose} />);
+    const art = document.querySelector<HTMLImageElement>('img[src$="p2-again.webp"]')!;
+    fireEvent.load(art);
+    fireEvent.transitionEnd(art, { propertyName: 'opacity' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    expect(screen.getByText('Your book is drawn.')).toBeInTheDocument();
+  });
+
+  it('a redraw that failed on a finished book keeps the book drawn, and that page says so with its priced Redraw', async () => {
+    const failed = { ...drawn(2), status: 'failed' as const, error: 'The image model was busy.', qc: { score: 0.9, issues: [], checkedAt: 1, handmade: { fit: { score: 0.4, flags: ['thin_lines' as const] } } } };
+    const { studio } = step(bookDoc([page(1, drawn(1)), page(2, failed)]));
+    expect(screen.getByText('Your book is drawn.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Read your book/ })).toBeInTheDocument();
+    expect(screen.getByText('That redraw didn’t finish: this is still its last drawing.')).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Redraw closer to the cover/ })));
+    expect(studio.act).toHaveBeenCalledWith({ type: 'handmade_redraw', pageId: 'pg2', quotedUsd: expect.any(Number) });
   });
 
   it('opened later on a finished book, waits for "Read your book"', () => {
@@ -221,6 +339,11 @@ describe('"Their page"', () => {
     fireEvent.click(button);
     expect(screen.getByTestId('reader-their-page-sheet')).toBeInTheDocument();
     expect(screen.getByAltText('The handwritten page')).toBeInTheDocument();
+    // The focus lands on the sheet (its close button); Escape closes it and gives the focus back to the toggle.
+    expect(screen.getByRole('button', { name: 'Back to the comic page' })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Back to the comic page' }), { key: 'Escape' });
+    expect(screen.queryByTestId('reader-their-page-sheet')).toBeNull();
+    expect(button).toHaveFocus();
     unmount();
     render(<ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="page" initialPage={1} />);
     expect(screen.queryByTestId('reader-their-page')).toBeNull();

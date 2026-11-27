@@ -47,7 +47,6 @@ import { plateWidthFor } from '../export/batch';
 import { exportComicPdf } from '../export/pdfExport';
 import { exportMotionComic, MOTION_SIZES, type MotionAspect } from '../export/motionComic';
 import { ImmersiveReader } from '../immersive/ImmersiveReader';
-import { theirPagesMap } from '../handmade/drawModel';
 import { LanguageSwitch, languageSwitchOptions } from '../i18n/LanguageSwitch';
 import { useReaderLanguage } from '../i18n/readerLanguage';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
@@ -212,12 +211,27 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const editionName = sameLanguage(L.lang, source) ? '' : languageSpec(L.lang)?.english || L.lang;
   const switchOptions = languageSwitchOptions(doc);
   const shareUrl = liveShareUrl(studio);
-  // Handmade Books: page → the handwritten pages its words came from (none once the photos are removed).
+  // Handmade Books: page → the handwritten pages its words came from (none once the photos are removed). Its module
+  // loads only for a handmade book (no other comic's studio download carries the story source builder), and the map
+  // is worked out again only when the book or the pages change.
+  const handmade = doc.handmade;
+  const pages = doc.pages;
+  const [theirModule, setTheirModule] = useState<typeof import('../handmade/theirPages') | null>(null);
+  useEffect(() => {
+    if (!handmade || theirModule) return;
+    let live = true;
+    import('../handmade/theirPages')
+      .then((m) => live && setTheirModule(m))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [handmade, theirModule]);
   const theirPages = useMemo(() => {
-    if (!doc.handmade) return undefined;
-    const map = theirPagesMap(doc);
+    if (!handmade || !theirModule) return undefined;
+    const map = theirModule.theirPagesMap({ handmade, pages });
     return Object.keys(map).length ? map : undefined;
-  }, [doc]);
+  }, [handmade, pages, theirModule]);
 
   useEffect(() => {
     // Set on every mount: StrictMode's dev re-mount runs the cleanup once, and a ref left false

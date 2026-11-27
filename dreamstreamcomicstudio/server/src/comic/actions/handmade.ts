@@ -43,6 +43,7 @@ import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comi
 import { HANDMADE_COVER_ALT, currentFlat, handmadeCoverAlt, photoById, shownAssetOf } from '../../../../shared/comic/handmade/book.js';
 import { COVER_LIKE, coverScore } from '../../../../shared/comic/handmade/detect.js';
 import { handmadeStartOps, handmadeStartProblem } from '../../../../shared/comic/handmade/start.js';
+import { handmadeDrawScope } from '../../../../shared/comic/handmade/draw.js';
 import { refInboxOf } from '../../../../shared/comic/doc.js';
 import { REF_LIMITS } from '../../../../shared/comic/refs.js';
 import { logger } from '../../lib/logger.js';
@@ -268,8 +269,8 @@ export async function runHandmadeDraw(ctx: StudioContext, action: DrawAction, op
   if (action?.verdict !== undefined && action.verdict !== 'looks_right') throw new StudioError('BAD_REQUEST', 'Does page 1 look like the cover?', { status: 400 });
   if (action?.scope !== undefined && action.scope !== 'first' && action.scope !== 'rest') throw new StudioError('BAD_REQUEST', 'Draw page 1 first, or the rest?', { status: 400 });
   if (action?.verdict === 'looks_right' && book.pilot) ctx.session.commit([{ op: 'handmade_pilot', verdict: 'looks_right' }], { origin: opts.origin ?? 'user', label: 'Page 1 looks like the cover' });
-  const drawn = doc.pages.some((p) => !!p.render.asset?.path);
-  const scope = action?.scope ?? (drawn ? 'rest' : 'first');
+  // Page 1 first only while nothing is drawn or drawing: it never moves to page 2 (a failed redraw of page 1 keeps it).
+  const scope = handmadeDrawScope(doc, action?.scope);
   const { offerHandmadeBook } = await import('../jobs.js');
   return offerHandmadeBook(ctx, scope, opts);
 }

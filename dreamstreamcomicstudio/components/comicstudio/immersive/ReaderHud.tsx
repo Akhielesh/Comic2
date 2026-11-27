@@ -123,7 +123,7 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
             </HudButton>
           )}
           {p.theirPage && (
-            <HudButton label={p.theirPage.on ? 'Back to the comic page' : 'Their page'} active={p.theirPage.on} onClick={p.theirPage.onToggle} data-testid="reader-hud-their-page">
+            <HudButton label={p.theirPage.on ? 'Back to the comic page' : 'Their page'} active={p.theirPage.on} onClick={p.theirPage.onToggle} aria-controls={p.theirPage.on ? 'immersive-their-page' : undefined} data-testid="reader-hud-their-page">
               <NotebookPen className="h-5 w-5" aria-hidden />
             </HudButton>
           )}

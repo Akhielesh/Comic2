@@ -11,13 +11,14 @@
 //
 // It runs before saveImage for page, edit and panel jobs of a book whose look is on ruled paper (style.paperGround).
 // One finish per container at a time (a FIFO chain, like the flatten), the decode and encode inside withSharpSlot; the
-// pixel loops are plain typed arrays outside the Node heap and are dropped when the finish returns.
+// pixel loops are plain typed arrays outside the Node heap, run in row bands that yield to the event loop between them
+// (a 2K page is about 3 million pixels a pass), and are dropped when the finish returns.
 
 import sharp from 'sharp';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import { styleMeter } from '../../../../shared/comic/handmade/fingerprint.js';
 import { fitLong, resizeArea, type Rgba } from '../../../../shared/comic/handmade/image.js';
-import { paperFor, paperlessArt, paperSeedOf } from '../../../../shared/comic/handmade/paperComposite.js';
+import { paperForAsync, paperlessArtAsync, paperSeedOf } from '../../../../shared/comic/handmade/paperComposite.js';
 import type { HandFingerprint, HandmadeFit, PaperSpec } from '../../../../shared/comic/handmade/types.js';
 import { HANDMADE_PRESET_ID } from '../../../../shared/comic/stylePresets.js';
 import { SHARP_INPUT, withSharpSlot } from '../imageMeasure.js';
@@ -67,10 +68,9 @@ const serial = <T>(work: () => Promise<T>): Promise<T> => {
 export function finishOnPaper(args: { dataUrl: string; paper: PaperSpec; pageId: string; hand?: HandFingerprint; lossless?: boolean }): Promise<PaperFinish> {
   return serial(async () => {
     const art = await decode(bytesOf(args.dataUrl));
-    const clean = paperlessArt(art);
-    await yieldTick();
-    const sheet = paperFor(args.paper, art.w, art.h, paperSeedOf(args.pageId));
-    await yieldTick();
+    // Row bands with a yield between them: other requests and streams keep moving while a 2K page is finished.
+    const clean = await paperlessArtAsync(art, yieldTick);
+    const sheet = await paperForAsync(args.paper, art.w, art.h, paperSeedOf(args.pageId), yieldTick);
     // A scoped edit is saved lossless (its untouched pixels stay exact): WebP lossless then, else PNG.
     const encode = (img: ReturnType<typeof sharp>) => (args.lossless ? img.webp({ lossless: true, effort: 1 }) : img.png({ compressionLevel: 3 })).toBuffer();
     const [page, paperless] = await withSharpSlot(() =>
