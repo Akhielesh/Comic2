@@ -180,7 +180,10 @@ describe('ReferenceBuilder card downloads on the on-demand loader', () => {
     renderBoard();
     await screen.findByDisplayValue('SALTY CAT');
     fireEvent.click(cardButton('c1', /^PDF$/));
-    const notice = await screen.findByRole('status');
+    // Every card also keeps its own reference status line mounted (empty until it has news), so find the board's by
+    // its words.
+    const notice = await screen.findByText(LEGACY_PDF_MESSAGES.timeout);
+    expect(notice).toHaveAttribute('role', 'status');
     expect(notice).toHaveTextContent(LEGACY_PDF_MESSAGES.timeout);
     expect(notice.className).not.toMatch(/red/);
     expect(jsPdfInstances).toHaveLength(0);

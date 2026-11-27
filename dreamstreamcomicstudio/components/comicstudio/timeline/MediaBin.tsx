@@ -234,12 +234,15 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
           const isClosed = closed.has(g.key);
           return (
             <section key={g.key} className="min-w-0" aria-label={g.label}>
+              {/* A real 44 px header (not a 24 px row with a ::after zone): the thumbnails below come later in the
+                  DOM, so they covered the lower half of an overflowing hit area and a tap under the words opened an
+                  image instead of folding the group. mt-2 keeps the grid clear of the header's box. */}
               <h3>
                 <button
                   type="button"
                   aria-expanded={!isClosed}
                   onClick={() => toggle(g.key)}
-                  className={cx('tap-target flex w-full min-w-0 items-center gap-1.5 rounded-lg py-1 text-left hover:text-[var(--ds-ink)]', OVERLINE, FOCUS_RING)}
+                  className={cx('flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-lg text-left hover:text-[var(--ds-ink)]', OVERLINE, FOCUS_RING)}
                 >
                   <ChevronDown className={cx('h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none', isClosed && '-rotate-90')} aria-hidden />
                   <span className="min-w-0 truncate">{g.label}</span>
@@ -247,7 +250,7 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
                 </button>
               </h3>
               {!isClosed && (
-                <div className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
+                <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
                   {g.items.map((it) => (
                     <MediaTile key={it.path} item={it} studio={studio} onOpen={() => setPreviewPath(it.path)} />
                   ))}

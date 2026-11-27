@@ -72,13 +72,17 @@ export const IconBtn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & {
   </button>
 );
 
-/** A filter / language chip: a 44 px target, pressed state in words for screen readers (aria-pressed). */
+/**
+ * A filter / language chip: a 44 px target both ways (a one-word chip such as "All" is narrower than 44 px by its text
+ * alone, so the chip keeps a 44 px floor and centres its words), pressed state in words for screen readers
+ * (aria-pressed).
+ */
 export const ChipBtn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean }> = ({ selected, className, children, type = 'button', ...rest }) => (
   <button
     type={type}
     aria-pressed={selected}
     className={cx(
-      'inline-flex min-h-11 min-w-0 shrink-0 items-center gap-1.5 border px-3 text-[13px] font-medium',
+      'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 border px-3 text-[13px] font-medium',
       RADIUS_PILL,
       FOCUS_RING,
       TRANSITION,

@@ -268,6 +268,10 @@ while Comic History is off (`caps.history` false, the default): no entry point s
   stack can't invert (an AI re-plan, a translation run, a render run) opens the undo-AI sheet instead of a dead end
   (`historyUndoFallback`). Anything richer ("go back to how page 3 looked") goes to the director (H4).
 
+**Chips.** The filter chips (All · Saved by you · AI changes · This page) and the language chips are one recipe,
+`ChipBtn` (`history/ui.tsx`): 44 px tall and at least 44 px wide (`min-h-11 min-w-11`, words centred), so a one-word
+"All" is a full touch target too (it measured 42 px wide before).
+
 **The API and its fake.** The UI never calls the network directly: it reads a `HistoryApi` from `HistoryApiContext`
 (the HTTP client, `httpHistoryApi`, by default, on the routes H3 will serve: `HISTORY_ROUTES`). Tests and QA scenes
 wrap the components in `<HistoryApiProvider api={createFakeHistoryApi({ live, versions, classic? })}>` from
