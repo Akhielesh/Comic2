@@ -84,6 +84,8 @@ The backend signs transactional requests to the email Worker. When an operator e
 | `server/src/services/authEmailLinks.ts` | Pure link builder + the strict link-origin allowlist (`APP_PUBLIC_URL` + `AUTH_LINK_ORIGINS`). |
 | `server/src/routes/email.ts` | First-party image signal plus an optional acknowledgement page and confirmation POST. |
 | `server/sql/email_lifecycle.sql` | Atomic registration and account-verification triggers, retry queue, leases and optional container wake schedule. |
+| `server/sql/email_lifecycle_wake.sql` | The guarded wake tick: a GET only while a job is due, held after three wakes that changed nothing (apply after `email_lifecycle.sql`). |
+| `server/src/services/lifecycleEmail.ts` | The lifecycle runner: drains the queue on boot, the newsletter routes and real requests (no timer); while the mailer is dormant it claims nothing and closes only jobs past their one-day lifetime. |
 | `server/sql/email_system.sql` | DB migration (log + suppression + double opt-in columns). |
 | `scripts/email-preview.ts` | Renders every template to `docs/email/previews/`. |
 

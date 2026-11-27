@@ -17,6 +17,7 @@ vi.mock('../services/supabase.js', async (load) => ({
 const { telemetryRouter } = await import('./telemetry.js');
 const { adminRouter } = await import('./admin.js');
 const { parseReport, saveFeedbackReport } = await import('../services/feedbackReports.js');
+const { SHARP_SLOTS, sharpSlotStats, withSharpSlot } = await import('../comic/imageMeasure.js');
 const app = express();
 app.use(express.json({ limit: '9mb' }));
 let userId: string | null;
@@ -178,5 +179,31 @@ describe('private staff images', () => {
       ['report_id', reportId],
       ['position', 3]
     ]);
+  });
+});
+
+describe('screenshot decoding shares the sharp gate', () => {
+  it('waits while every sharp slot is held by other work, then decodes within the gate', async () => {
+    const releases: Array<() => void> = [];
+    const holders = Array.from({ length: SHARP_SLOTS }, () =>
+      withSharpSlot(() => new Promise<void>((resolve) => releases.push(resolve)))
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(sharpSlotStats().active).toBe(SHARP_SLOTS);
+    let saved = false;
+    const pending = saveFeedbackReport({ ...body(), images: [png.toString('base64')] }, userId, '127.0.0.1').then((r) => {
+      saved = true;
+      return r;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Before: four sharp pipelines ran beside the three Studio slots. Now the report queues behind them.
+    expect(saved).toBe(false);
+    expect(sharpSlotStats().queued).toBe(1);
+    expect(db.rpc).not.toHaveBeenCalled();
+    releases.forEach((release) => release());
+    await Promise.all(holders);
+    expect(await pending).toEqual({ id: reportId });
+    expect(sharpSlotStats()).toMatchObject({ active: 0, queued: 0 });
+    expect(sharpSlotStats().peak).toBeLessThanOrEqual(SHARP_SLOTS);
   });
 });

@@ -840,7 +840,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
   },
   {
     name: 'create_monitor', label: 'Live monitor (loop)', category: 'productivity', kind: 'builtin', provider: 'DreamStream (loops a refreshable live tool)',
-    description: 'A widget that re-runs one live-data tool on an interval (30s–1h) so it stays fresh on screen — stocks, weather, news, crypto, sentiment. The /loop skill.',
+    description: 'A widget that keeps one live-data tool fresh — stocks, weather, news, crypto, sentiment. It reads again when you come back to it after its cadence (30s–1h) or tap Refresh, and never polls. The /loop skill.',
     auth: 'none', rateLimit: 'Inherits the looped tool\'s limits',
     dataShape: 'Self-refreshing wrapper around a live widget + cadence chip.', docsUrl: 'https://dreamstream.app',
     keywords: ['monitor', 'watch', 'keep an eye on', 'track live', 'loop', 'every 5 minutes', 'auto refresh', 'live updates', 'poll']

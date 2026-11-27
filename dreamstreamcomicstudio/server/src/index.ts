@@ -56,7 +56,7 @@ import { originalsPublisherBusy, originalsPublisherRouter } from './routes/origi
 import { catalogMaintenanceRouter } from './routes/catalogMaintenance.js';
 import { modelShowcaseRouter } from './routes/modelShowcase.js';
 import { telemetryRouter } from './routes/telemetry.js';
-import { startLifecycleEmail } from './services/lifecycleEmail.js';
+import { lifecycleEmailOnRequest, startLifecycleEmail } from './services/lifecycleEmail.js';
 import { newsletterRouter } from './routes/newsletter.js';
 import { usernameRouter } from './routes/username.js';
 import { googleLoginRouter } from './routes/googleLogin.js';
@@ -97,6 +97,9 @@ if (TRUST_PROXY !== false) {
 app.use(attachRequestContext);
 app.use(requestLogger);
 app.use(applySecurityHeaders);
+// Lifecycle email drains on real traffic (at most one queue pass a minute, after the request is handed on), never on
+// a timer, so an idle container sleeps (services/lifecycleEmail.ts).
+app.use(lifecycleEmailOnRequest);
 // Gzip responses — the model catalog is a large JSON payload (~440KB uncompressed); compressing it
 // to a fraction of that prevents slow transfers and the intermittent HTTP/2 stream resets they cause.
 // Explicitly skip Server-Sent Event streams (chat/generation), where buffering would stall delivery.

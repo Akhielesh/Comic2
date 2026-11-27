@@ -40,9 +40,10 @@ Key properties you can rely on while researching:
 
 1. **Auth model** — key in query/header? OAuth? (OAuth = much more work; avoid
    unless necessary, e.g. Reddit.)
-2. **Rate limit on the FREE tier** — per minute and per month. Our refresh
-   pattern polls (a pinned tile refreshes every few minutes), so a small monthly
-   quota goes fast. Check the free tier works over HTTPS at all: aviationstack's
+2. **Rate limit on the FREE tier** — per minute and per month. A pinned tile
+   reads again on Refresh or when someone comes back to it after 5 minutes (it
+   never polls), so the quota is spent per visit, but a small monthly quota still
+   goes fast. Check the free tier works over HTTPS at all: aviationstack's
    does not, so only its paid HTTPS plans work (budgeted 5/min, 30/day by default).
 3. **Server-side friendly** — we call from Node (Railway), so CORS doesn't
    matter, but IP-based limits do (shared egress IPs can be pre-exhausted —

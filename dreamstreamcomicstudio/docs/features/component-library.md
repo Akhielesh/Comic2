@@ -176,7 +176,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `trip_countdown` | `TripCountdown.tsx` | Live D/H/M/S countdown hero with destination weather strip + prep list. | yes | no |
 | `goal_tracker` | `GoalTracker.tsx` | /goal tracker: milestone timeline with persisted check-offs (`ds.goal.v1`), metric, next actions. | yes | yes |
 | `code_review` | `CodeReviewCard.tsx` | /code-review verdict card: severity-grouped findings, file:line chips, suggested fixes. | yes | yes |
-| `live_monitor` | `LiveMonitorCard.tsx` | /loop wrapper: re-runs one refreshable tool on an interval; embedded card inherits density. | yes | yes |
+| `live_monitor` | `LiveMonitorCard.tsx` | /loop wrapper: reads one refreshable tool again on Refresh or when you come back after its cadence (never on a timer); embedded card inherits density. | yes | yes |
 
 ## Python runtime (the `code_exercise` playground)
 

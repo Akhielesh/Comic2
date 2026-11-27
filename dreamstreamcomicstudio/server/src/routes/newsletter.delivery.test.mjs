@@ -28,6 +28,8 @@ vi.mock('../config.js', async (importOriginal) => ({
 // Simulated PostgREST operations for the queue and signup table. The route, runner,
  // transport, signature checker and actual Worker renderer all run.
 vi.mock('../services/supabase.js', () => ({
+  // The runner drains the queue only where a service role can persist (services/lifecycleEmail.ts).
+  getSupabaseCapabilityStatus: () => ({ supabaseConfigured: true, storagePersistenceEnabled: true }),
   getSupabaseAdmin: () => ({
     rpc: async () => ({ data: fixture.jobs.splice(0, 1), error: null }),
     from: (table) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { getPlatformBalances, refreshPlatformBalance, type PlatformBalanceHistory } from '../../../services/adminProviderBalances';
@@ -17,23 +17,29 @@ function Readings({ ownerId }: { ownerId: string }) {
   const [history, setHistory] = useState<PlatformBalanceHistory | null>(null);
   const [checks, setChecks] = useState<Partial<Record<BalanceProvider, Check>>>({});
   const [pending, setPending] = useState<BalanceProvider | null>(null);
+  const [rechecking, setRechecking] = useState(false);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => {
+  const reading = useRef<AbortController | null>(null);
+  // Saved readings load on opening and on "Check again". Keep it sleepable (CLAUDE.md): when the server says it is
+  // refreshing them in the background, the panel says so and offers Check again; nothing re-reads on a clock.
+  const load = useCallback(async () => {
+    if (reading.current) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = async (followUp: boolean) => {
-      try {
-        const response = await getPlatformBalances(ownerId, controller.signal);
-        if (controller.signal.aborted) return;
-        setHistory({ ...response, balancesRefreshing: response.balancesRefreshing && !followUp });
-        if (response.balancesRefreshing && !followUp) timer = setTimeout(() => void load(true), 12_000);
-      } catch {
-        if (!controller.signal.aborted) setHistory(prev => ({ available: false, balanceReports: prev?.balanceReports ?? [] }));
-      }
-    };
-    void load(false);
-    return () => { controller.abort(); clearTimeout(timer); request.current?.abort(); };
+    reading.current = controller;
+    setRechecking(true);
+    try {
+      const response = await getPlatformBalances(ownerId, controller.signal);
+      if (!controller.signal.aborted) setHistory(response);
+    } catch {
+      if (!controller.signal.aborted) setHistory(prev => ({ available: false, balanceReports: prev?.balanceReports ?? [] }));
+    } finally {
+      if (reading.current === controller) { reading.current = null; setRechecking(false); }
+    }
   }, [ownerId]);
+  useEffect(() => {
+    void load();
+    return () => { reading.current?.abort(); reading.current = null; request.current?.abort(); };
+  }, [load]);
 
   const check = checks[provider];
   const saved = history?.balanceReports.find(item => item.provider === provider);
@@ -77,7 +83,14 @@ function Readings({ ownerId }: { ownerId: string }) {
       </div>
       <div aria-live="polite" aria-busy={pending === provider} className="space-y-2 text-xs text-[var(--ds-muted)]">
         {!history && !check && <p>Loading saved readings…</p>}
-        {history?.balancesRefreshing && <p>Refreshing saved readings…</p>}
+        {history?.balancesRefreshing && (
+          <p className="flex flex-wrap items-center gap-2">
+            <span>Refreshing saved readings in the background.</span>
+            <button className={control} type="button" disabled={rechecking} onClick={() => void load()}>
+              {rechecking ? 'Checking…' : 'Check again'}
+            </button>
+          </p>
+        )}
         {history && !history.available && <p>Saved readings could not be loaded.</p>}
         {check?.notice && <p>{check.notice}</p>}
         {current && <ProviderReading report={current} />}
