@@ -20,6 +20,8 @@ import {
 } from '../services/assistantThread';
 import { saveReplyToStory, storyTargetOf } from '../services/assistantStory';
 import { assistantSeesProject } from '../services/assistantChrome';
+import { useComposerDraft } from '../services/composerDrafts';
+import { identityKey } from '../services/sessionIdentity';
 import { Project } from '../types';
 import { buildProjectSnapshot, summarizeAllProjects, summarizeProject } from '../services/assistantContext';
 import { loadArtifactsForProject } from '../services/db';
@@ -132,7 +134,13 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [input, setInput] = useState('');
+  // The question being written is a draft for this identity (G20; services/composerDrafts.ts): a visit to Chat or a
+  // comic, or a reload, keeps it, as the thread is kept; a sign-out drops it with the thread.
+  const draftOwner = identityKey(user?.id);
+  const inputScope = React.useMemo(() => ({ owner: draftOwner, surface: 'assistant' as const, id: 'thread' }), [draftOwner]);
+  const inputDraft = useComposerDraft(inputScope);
+  const input = inputDraft.draft.text;
+  const setInput = inputDraft.setText;
   const dictationBase = useRef('');
   const insertDictation = (spoken: string) => setInput([dictationBase.current, spoken].filter(Boolean).join(' '));
   const [shareWorkspace, setShareWorkspace] = useState(false);
