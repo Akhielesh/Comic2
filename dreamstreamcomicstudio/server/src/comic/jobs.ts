@@ -1151,7 +1151,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   return est;
 }
 
-const budgetOf = (settings: Settings): number | undefined =>
+export const budgetOf = (settings: Settings): number | undefined =>
   typeof settings.budgetUsd === 'number' && Number.isFinite(settings.budgetUsd) && settings.budgetUsd > 0 ? settings.budgetUsd : undefined;
 
 /** No page of the project has ever been drawn (first_render guard). */

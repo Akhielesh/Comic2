@@ -21,7 +21,9 @@ import { logger } from '../../lib/logger.js';
 import { costFormatter, costViewFor, governDollars } from '../costText.js';
 import {
   billedLlm,
+  budgetOf,
   commitWithMessage,
+  pendingUsdOf,
   holdPendingSpend,
   newTextSpendTracker,
   recordTextSpend,
@@ -103,6 +105,12 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
   const quote = quoteHandmadePlan(doc, { byok, pages: args.pages, src });
   if (quote.blocked) throw new StudioError('NOT_READY', quote.blocked, { status: 409 });
   const fmt = costFormatter(costViewFor(opts.caps ?? ctx.caps));
+  // The budget governs the storyboard on every path (the director's plan included, which has no approval card): past
+  // it nothing is planned and nothing is spent.
+  const budget = budgetOf(doc.settings);
+  if (budget !== undefined && !opts.budgetApproved && Math.round((doc.spend.totalUsd + pendingUsdOf(ctx.session) + quote.estimate.usd) * 1e4) / 1e4 > budget + 1e-9) {
+    throw new StudioError('BUDGET_EXCEEDED', `The storyboard (${fmt.approx(quote.estimate.usd)}) would go past this comic's budget. Raise the budget in Settings to make it. Nothing was spent.`, { status: 402 });
+  }
   const rating = ctx.rating ?? effectiveRating(doc, ctx.caps?.ratingCeiling).rating;
   const parts = planPartsOf(src, quote.pages);
   const signal = ctx.session.abort.signal;
