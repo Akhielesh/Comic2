@@ -185,7 +185,6 @@
   .library-search-submit-icon { display: block; }
   .library-search-submit-label { display: none; }
   .library-search-field { padding-left: .625rem; }
-  .library-clear-search { width: 2.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .library-sample-image img, .library-cover img, .library-cover-read { transition: none; }

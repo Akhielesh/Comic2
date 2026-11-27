@@ -603,8 +603,8 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                                   <p className="library-original-meta"><span>Studio Original ·</span> <span>{project.pageCount} pages</span></p>
                                   {look && <div className="library-technique">
                                     <p className="library-chips">
-                                      <span className={cn(CHIP, CHIP_VARIANT.filled, 'library-chip')}>{look.label}</span>
-                                      {(look.landscape || look.rtl) && <span className={cn(CHIP, CHIP_VARIANT.outline, 'library-chip')}>{look.landscape ? 'Landscape' : 'Right to left'}</span>}
+                                      <span className={cn(CHIP, CHIP_VARIANT.filled, 'library-chip whitespace-normal')}>{look.label}</span>
+                                      {(look.landscape || look.rtl) && <span className={cn(CHIP, CHIP_VARIANT.outline, 'library-chip whitespace-normal')}>{look.landscape ? 'Landscape' : 'Right to left'}</span>}
                                     </p>
                                     {onUseOriginalLook && <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={`Start a comic like ${project.name}`} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>}
                                   </div>}
