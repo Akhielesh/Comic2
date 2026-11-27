@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { FileText } from 'lucide-react';
-import { ReadReplyAloud } from './ReadReplyAloud';
+import { REPLY_ACTION, ReadReplyAloud } from './ReadReplyAloud';
 import { ChatMarkdown } from './ChatMarkdown';
 import { MessageBody } from '../MessageBody';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
@@ -128,9 +128,11 @@ interface ChatMessageViewProps {
   onSelectVariant?: (index: number) => void;
   /** An action on this turn's calm connected-data notice (only for notice turns). */
   onNoticeAction?: (action: ConnectedDataAction) => void;
+  /** Read this answer aloud as soon as it shows (a spoken-replies chat's answer that just finished). */
+  autoSpeak?: boolean;
 }
 
-export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction }) => {
+export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction, autoSpeak = false }) => {
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
@@ -147,6 +149,9 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   // Version navigation (regenerate history) for assistant turns.
   const variantCount = turn.variants?.length || 0;
   const activeVariant = typeof turn.activeVariant === 'number' ? turn.activeVariant : variantCount - 1;
+  // The answer is finished (Listen only then): nothing is generating, or this is an earlier answer that has its
+  // response time (a regenerated answer streams with none, wherever it sits in the thread).
+  const answerDone = !busy || (!isLast && typeof turn.durationMs === 'number');
   // Live reasoning: show the model's thinking as it streams — and KEEP it visible
   // after the answer text starts (it used to vanish the moment the first content
   // token arrived, so you could never actually watch the agent think).
@@ -324,12 +329,12 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
         {/* User message actions: copy + edit & resend. */}
         {isUser && !editing && (
           <div className="flex items-center gap-3 sm:gap-2 mt-1 px-1 text-[11px] text-[var(--ds-muted)] hover-reveal">
-            <button onClick={handleCopy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Copy message">
+            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message">
               {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
               {copied ? 'Copied' : 'Copy'}
             </button>
             {onEdit && (
-              <button onClick={startEdit} disabled={busy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold disabled:opacity-40" title="Edit & resend">
+              <button onClick={startEdit} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Edit & resend">
                 <Pencil className="w-3 h-3" /> Edit
               </button>
             )}
@@ -339,7 +344,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
         {/* Retry for a failed assistant turn. */}
         {!isUser && turn.error && onRegenerate && (
           <div className="flex items-center gap-2 mt-1 px-1">
-            <button onClick={onRegenerate} disabled={busy} className={`tap-target flex items-center gap-0.5 text-[11px] font-semibold hover:text-[var(--ds-ink)] disabled:opacity-40 ${TONE_TEXT.danger}`} title="Try again">
+            <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} text-[11px] disabled:opacity-40 ${TONE_TEXT.danger}`} title="Try again">
               <RefreshCw className="w-3 h-3" /> Try again
             </button>
           </div>
@@ -480,33 +485,33 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                 <button
                   onClick={() => onSelectVariant?.(activeVariant - 1)}
                   disabled={activeVariant <= 0}
-                  className="tap-target hover:text-[var(--ds-ink)] disabled:opacity-30"
+                  className={`${REPLY_ACTION} min-w-6 disabled:opacity-30`}
                   title="Previous version"
                 ><ChevronLeft className="w-3.5 h-3.5" /></button>
                 <span className="tabular-nums">{activeVariant + 1}/{variantCount}</span>
                 <button
                   onClick={() => onSelectVariant?.(activeVariant + 1)}
                   disabled={activeVariant >= variantCount - 1}
-                  className="tap-target hover:text-[var(--ds-ink)] disabled:opacity-30"
+                  className={`${REPLY_ACTION} min-w-6 disabled:opacity-30`}
                   title="Next version"
                 ><ChevronRight className="w-3.5 h-3.5" /></button>
               </span>
             )}
             {onRegenerate && (
-              <button onClick={onRegenerate} disabled={busy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold disabled:opacity-40" title="Regenerate answer">
+              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Regenerate answer">
                 <RefreshCw className="w-3 h-3" /> Retry
               </button>
             )}
-            <button onClick={handleCopy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Copy answer">
+            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy answer">
               {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
               {copied ? 'Copied' : 'Copy'}
             </button>
-            {turn.content && <ReadReplyAloud text={turn.content} />}
-            <button onClick={downloadMarkdown} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Download answer as Markdown">
+            {turn.content && answerDone && <ReadReplyAloud text={turn.content} resetKey={activeVariant} autoPlay={autoSpeak} />}
+            <button onClick={downloadMarkdown} className={REPLY_ACTION} title="Download answer as Markdown">
               <Download className="w-3 h-3" /> .md
             </button>
             {codeBlocks.length > 1 && (
-              <button onClick={downloadZip} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title={`Download ${codeBlocks.length} files as a .zip`}>
+              <button onClick={downloadZip} className={REPLY_ACTION} title={`Download ${codeBlocks.length} files as a .zip`}>
                 <FileArchive className="w-3 h-3" /> .zip ({codeBlocks.length})
               </button>
             )}
@@ -516,7 +521,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                   const { files, template } = buildPlaygroundFiles(codeBlocks);
                   openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
                 }}
-                className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold"
+                className={REPLY_ACTION}
                 title="Open all files in a runnable playground"
               >
                 <Play className="w-3 h-3" /> Playground
@@ -524,11 +529,11 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             )}
             {onBranch && (
               <div ref={branchRef} className="relative">
-                <button onClick={() => setBranchOpen((v) => !v)} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Branch a new chat from here">
+                <button onClick={() => setBranchOpen((v) => !v)} className={REPLY_ACTION} title="Branch a new chat from here">
                   <GitBranch className="w-3 h-3" /> Branch
                 </button>
                 {branchOpen && (
-                  <div className={`absolute left-0 bottom-6 z-20 w-44 ${MENU} py-1`}>
+                  <div className={`absolute left-0 bottom-full mb-1 z-20 w-44 ${MENU} py-1`}>
                     <button
                       onClick={() => { setBranchOpen(false); onBranch(false); }}
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
