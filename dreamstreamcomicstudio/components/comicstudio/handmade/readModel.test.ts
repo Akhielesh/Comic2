@@ -207,11 +207,19 @@ describe('the rail', () => {
   it('opens where the book is and only reaches a step whose step before it is done', () => {
     const fresh = unread(synthBook());
     expect(stepOfBook(fresh)).toBe('photos');
-    expect(stepsOf(fresh).map((s) => s.reachable)).toEqual([true, true, false]);
+    expect(stepsOf(fresh).map((s) => s.reachable)).toEqual([true, true, false, false, false]);
     expect(stepOfBook({ ...fresh, status: 'reading' })).toBe('read');
     const read = synthBook();
     expect(stepOfBook(read)).toBe('check');
-    expect(stepsOf(read).every((s) => s.reachable)).toBe(true);
+    expect(stepsOf(read).map((s) => s.reachable)).toEqual([true, true, true, false, false]);
+    // The words confirmed open Cast & look; the cast built opens the Storyboard.
+    const confirmed = { ...read, status: 'confirmed' as const, text: { spelling: 'as_written' as const, tags: 'keep' as const, words: 40, confirmedAt: 1 } };
+    expect(stepOfBook(confirmed)).toBe('cast');
+    expect(stepsOf(confirmed).map((s) => s.reachable)).toEqual([true, true, true, true, false]);
+    const built = { ...confirmed, build: { at: 2, hash: 'h' } };
+    expect(stepOfBook(built)).toBe('storyboard');
+    expect(stepsOf(built).every((s) => s.reachable)).toBe(true);
+    expect(stepOfBook({ ...built, status: 'planned' })).toBe('storyboard');
     expect(readKeyOf(read.photos[1], SYNTH_MODEL)).toBe(read.photos[1].read!.key);
   });
 });

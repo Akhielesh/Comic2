@@ -1710,6 +1710,9 @@ const ComicStudioShowcase = React.lazy(async () => {
   return { default: Showcase };
 });
 
+/** Handmade Books' cast and look cards and the storyboard card (synthetic drawings and invented words only). */
+const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/HandmadeGallery'));
+
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -1738,6 +1741,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-64 rounded-xl" role="status" aria-label="Loading the Comic Studio showcase" />}>
         <ComicStudioShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      A handmade book: the artist's own figures as the cast, the look drawn like the cover, and the storyboard that keeps every word.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the handmade book showcase" />}>
+        <HandmadeShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>

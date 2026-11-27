@@ -45,10 +45,10 @@ const checkBook = (): HandmadeBook => {
 };
 
 describe('the Read step', () => {
-  it('shows Photos · Read · Check and a Read button that states its price, sent once with its quote', async () => {
+  it('shows the five steps and a Read button that states its price, sent once with its quote', async () => {
     const { studio } = bench(docWith(unread(synthBook())), ff(1440, 900, false), { caps: { ...makeFakeStudio().caps, admin: true } });
     const steps = screen.getByRole('navigation', { name: 'Book steps' });
-    expect(within(steps).getAllByRole('button').map((b) => b.textContent)).toEqual(['1Photos', '2Read', '3Check']);
+    expect(within(steps).getAllByRole('button').map((b) => b.textContent)).toEqual(['1Photos', '2Read', '3Check', '4Cast & look', '5Storyboard']);
     const read = screen.getByRole('button', { name: /^Read 8 photos · about \$0\.\d\d$/ });
     expect(screen.getByText('The photos are sent to our reading model to read the words.')).toBeTruthy();
     await act(async () => {

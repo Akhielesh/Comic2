@@ -4,9 +4,10 @@
 //   Tablet (touch, ≥ 640 px)              a two-pane sheet: the tray on one side, the chosen page on the other.
 //   Desktop                               it fills the studio's stage; the conversation keeps its column.
 //
-// A step rail shows the steps that exist (Photos · Read · Check) with the current one marked; a step opens once the one
-// before it is done. The bottom bar has one primary action per step: Read (the one paid step here: a small direct ask
-// that states its price, ReadStep), then Confirm the words (free, ReadThrough). Done only hides the sheet: its slot
+// A step rail shows the steps (Photos · Read · Check · Cast & look · Storyboard) with the current one marked; a step
+// opens once the one before it is done. The bottom bar has one primary action per step: Read (a small direct ask that
+// states its price, ReadStep), Confirm the words (free, ReadThrough), the cast and the look (free, CastLookStep), then
+// Make the storyboard (a small direct ask that states its price, StoryboardStep). Done only hides the sheet: its slot
 // keeps the bench alive, so photos still being prepared or sent go on and pages still waiting are straightened (the
 // cover first); a read keeps going on the server and its stream (live/studioStreams.ts). Everything lives in
 // doc.handmade, so nothing that was sent is ever lost. Removing a photo that is in the book always asks first (it
@@ -34,6 +35,9 @@ import { ReadBarView, ReadStep } from './ReadStep';
 import { ConfirmBar, ReadThrough } from './ReadThrough';
 import { stepOfBook, stepsOf, type BenchStep, type StepView } from './readModel';
 import { useHandmadeRead } from './useHandmadeRead';
+import { CastLookStep } from './CastLookStep';
+import { StoryboardBar, StoryboardStep } from './StoryboardStep';
+import { useHandmadeCast } from './useHandmadeCast';
 
 export interface HandmadeBenchProps {
   studio: StudioController;
@@ -42,7 +46,7 @@ export interface HandmadeBenchProps {
 }
 
 /** A step on the rail: SEGMENTED_ITEM's shape, with the ink SEGMENTED_ACTIVE gives the current one (no second ink). */
-const STEP_ITEM = 'relative inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--ds-radius-control)-2px)] px-3 text-[13px] font-medium';
+const STEP_ITEM = 'relative inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--ds-radius-control)-2px)] px-2 text-[13px] font-medium sm:px-3';
 
 
 /** How the bench presents on this device. */
@@ -64,7 +68,8 @@ function StepRail({ steps, current, onStep }: { steps: StepView[]; current: Benc
               className={cn(STEP_ITEM, 'disabled:cursor-not-allowed disabled:opacity-50', s.id === current ? SEGMENTED_ACTIVE : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]')}
             >
               <span className={MUTED}>{i + 1}</span>
-              {s.label}
+              {/* Five steps fit a 320 px phone: the other steps show their number there, the label stays for screen readers. */}
+              <span className={cn('truncate', s.id === current ? '' : 'sr-only sm:not-sr-only')}>{s.label}</span>
             </button>
           </li>
         ))}
@@ -143,12 +148,19 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const bench = useHandmadeBench(studio, open);
   const onTheirWay = bench.tiles.filter((t) => t.status === 'preparing' || t.status === 'uploading' || t.status === 'straightening').length;
   const reader = useHandmadeRead(studio, bench.book, onTheirWay);
+  const cast = useHandmadeCast(studio, bench.book);
   const [step, setStep] = useState<BenchStep>(() => stepOfBook(bench.book));
   const steps = stepsOf(bench.book);
   const status = bench.book?.status;
-  // A read that starts (here or on another device) shows the Read step; reopening the bench opens where the book is.
+  // A read that starts (here or on another device) shows the Read step; the words confirmed show Cast & look; a
+  // storyboard shows itself. Reopening the bench opens where the book is.
+  const lastStatus = useRef(status);
   useEffect(() => {
+    const was = lastStatus.current;
+    lastStatus.current = status;
     if (status === 'reading') setStep('read');
+    else if (status === 'confirmed' && was && was !== 'confirmed') setStep('cast');
+    else if (status === 'planned' && was && was !== 'planned') setStep('storyboard');
   }, [status]);
   useEffect(() => {
     if (open) setStep(stepOfBook(studio.doc?.handmade));
@@ -264,6 +276,28 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     gapInput.current?.click();
   };
 
+  // "Draw them yourself and snap it": the photo joins the book as a drawing that is not a page (role other, cleaned as
+  // art), then the whole of it becomes that character's own drawing (a pick the build adopts as their sheet). Free.
+  const snapFor = useRef<{ characterId: string; known: Set<string> } | null>(null);
+  const snapInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const snap = snapFor.current;
+    const book = bench.book;
+    if (!snap || !book) return;
+    const added = book.photos.find((p) => !snap.known.has(p.id));
+    if (!added) return;
+    snapFor.current = null;
+    void (async () => {
+      await studio.patch([{ op: 'handmade_role', photoId: added.id, role: 'other' }], { label: 'add a drawing of someone' });
+      await cast.pick({ photoId: added.id, box: [20, 20, 960, 960], kind: 'figure', characterId: snap.characterId });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoIds]);
+  const snapDrawing = (characterId: string) => {
+    snapFor.current = { characterId, known: new Set(bench.book?.photos.map((p) => p.id) ?? []) };
+    snapInput.current?.click();
+  };
+
   const onMenu = (tile: TileView, action: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove') => {
     const id = tile.photoId;
     if (!id) {
@@ -363,7 +397,16 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const check = reader.check;
   const summaryIsButton = !!reader.bar.label && !reader.bar.running && reader.bar.label === summary;
   const barContent =
-    step === 'check' && check ? (
+    step === 'storyboard' ? (
+      <StoryboardBar cast={cast} onDone={onClose} />
+    ) : step === 'cast' ? (
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
+        <p className={cn('m-0 min-w-0 flex-1 text-[13px] leading-5', MUTED)}>Naming the people and fixing their looks is free.</p>
+        <Button disabled={!steps.find((s) => s.id === 'storyboard')?.reachable} onClick={() => setStep('storyboard')}>
+          Next: the storyboard
+        </Button>
+      </div>
+    ) : step === 'check' && check ? (
       <ConfirmBar check={check} reader={reader} onDone={onClose} />
     ) : step === 'read' ? (
       <ReadBarView reader={reader} onCheck={() => setStep('check')} />
@@ -411,6 +454,24 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     />
   );
 
+  const snapPicker = (
+    <input
+      ref={snapInput}
+      type="file"
+      accept={RASTER_ACCEPT_ATTR}
+      capture="environment"
+      className="sr-only"
+      tabIndex={-1}
+      aria-hidden
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) bench.addFiles([file]);
+        else snapFor.current = null;
+      }}
+    />
+  );
+
   const retake = (
     <input
       ref={retakeInput}
@@ -447,8 +508,17 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   ) : null;
 
   const wide = ff.width >= 900 && !(ff.coarse && ff.orientation === 'portrait') && presentation !== 'phone';
+  const columns: 1 | 2 | 3 = presentation === 'phone' ? 1 : presentation === 'tablet' || ff.width < 1280 ? 2 : 3;
   const body =
-    step === 'check' && check && bench.book ? (
+    step === 'cast' && bench.book?.text?.confirmedAt ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <CastLookStep studio={studio} cast={cast} wide={presentation !== 'phone' && ff.width >= 720} coarse={ff.coarse} urlFor={urlFor} onSnap={snapDrawing} />
+      </div>
+    ) : step === 'storyboard' && bench.book?.text?.confirmedAt ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <StoryboardStep studio={studio} cast={cast} columns={columns} />
+      </div>
+    ) : step === 'check' && check && bench.book ? (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
         <ReadThrough book={bench.book} check={check} reader={reader} wide={wide} urlFor={urlFor} onAddForGap={addForGap} />
       </div>
@@ -481,6 +551,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
       {bottom}
       {retake}
       {gapPicker}
+      {snapPicker}
       {editor}
     </div>
   );

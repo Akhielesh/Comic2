@@ -14,7 +14,7 @@ export { blockedCopy, pagesWords, secondLookOffered };
 import type { CostFormat } from '../conversation/cost';
 import { amountInSentence } from '../../../services/costDisplay';
 
-export type BenchStep = 'photos' | 'read' | 'check';
+export type BenchStep = 'photos' | 'read' | 'check' | 'cast' | 'storyboard';
 
 export interface StepView {
   id: BenchStep;
@@ -27,17 +27,23 @@ export interface StepView {
 export const stepOfBook = (book: HandmadeBook | undefined): BenchStep => {
   if (!book) return 'photos';
   if (book.status === 'reading' || book.status === 'interrupted') return 'read';
-  if (book.status === 'review' || book.status === 'confirmed' || book.status === 'planned') return 'check';
+  if (book.status === 'planned') return 'storyboard';
+  if (book.status === 'confirmed') return book.build ? 'storyboard' : 'cast';
+  if (book.status === 'review') return 'check';
   return storyPhotos(book).some((p) => p.read?.status === 'ready') ? 'check' : 'photos';
 };
 
+/** The rail: a step opens once the one before it is done (the words confirmed open Cast & look; the cast built, the Storyboard). */
 export const stepsOf = (book: HandmadeBook | undefined): StepView[] => {
   const photos = (book?.photos.length ?? 0) > 0;
   const read = !!book && storyPhotos(book).some((p) => p.read?.status === 'ready');
+  const confirmed = !!book?.text?.confirmedAt;
   return [
     { id: 'photos', label: 'Photos', reachable: true },
     { id: 'read', label: 'Read', reachable: photos },
-    { id: 'check', label: 'Check', reachable: read }
+    { id: 'check', label: 'Check', reachable: read },
+    { id: 'cast', label: 'Cast & look', reachable: confirmed },
+    { id: 'storyboard', label: 'Storyboard', reachable: confirmed && (!!book?.build || book?.status === 'planned') }
   ];
 };
 
