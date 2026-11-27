@@ -4,19 +4,25 @@
 // last wrote for to what is on screen now (planNavStep, pure, tested here):
 //   - opening a comic adds one entry for it (`/?view=studio&id=<id>`), so the entry it came from — My comics —
 //     keeps its own address and system Back (Android Back, an iOS edge swipe, the browser's button) returns there;
-//   - that entry is the comic's place: a view that rewrites it (Settings from the comic) and the comic again share
-//     it, and leaving it for the place under it (the comic's Back, the panel's My comics, Settings' Back to My comics)
-//     goes back over it instead of rewriting it, so a later Back never lands on a dead duplicate and Forward reopens
-//     the comic;
-//   - a navigation App asked to push (handleNavigate: My comics, the Library, Images, …) adds one entry;
+//   - that entry is the comic's place: a view that rewrites it (a profile opened from the comic) and the comic again
+//     share it;
+//   - a navigation App asked to push (handleNavigate: My comics, the Library, Images, …; Settings opened from a view)
+//     adds one entry;
+//   - leaving any entry App pushed for the view under it (the comic's Back or the panel's My comics, Settings' Back,
+//     Images' or the chat's way back to My comics) goes back over it instead of writing, so a later Back never lands
+//     on a duplicate and Forward reopens what was left; this holds for a view with an address of its own too (Settings'
+//     Back to the catalog or a reader lands on that view's own entry);
 //   - everything else rewrites the current entry, as before.
 // Before it writes, the entries of the sheets of the view it leaves (closed in the same tap, or still on screen while a
 // lazy view loads: the back stack's layerRunAbove / releaseLayerRun) are popped in the same traversal. The address bar
-// that already shows the target, and every change that came from a popstate, write nothing new.
+// that already shows the target, and every change that came from a popstate, write nothing new. App's own views all
+// live at '/': a view reached from a page with a path of its own (the catalog's /models, a /share/<token> link) is
+// written at '/'.
 //
-// Each entry App pushes carries `{ dsNav: { below, comic? } }`: the view of the entry under it, and whether it was
-// pushed for a comic (the comic's place). A rewrite keeps them (the entry's position does not change). Back stack
-// layers copy the state, so a sheet's entry above a comic still says what is under the comic.
+// Each entry App pushes carries `{ dsNav: { below, belowId?, comic? } }`: the view of the entry under it (with its
+// project id when it is a workspace), and whether it was pushed for a comic (the comic's place). A rewrite keeps them
+// (the entry's position does not change). Back stack layers copy the state, so a sheet's entry above a comic still says
+// what is under the comic.
 
 // App.tsx loads this module right after the first paint (its first load stays as it was) and only imports types
 // from it; a step asked for before it has loaded runs once it has, with the state of that moment.
@@ -31,6 +37,8 @@ export const NAV_STATE_KEY = 'dsNav';
 export interface NavMeta {
   /** The view of the entry right under this one (set when App pushed this entry). */
   below?: string;
+  /** The project of that entry when it is a workspace (the comic Images or Settings was opened from). */
+  belowId?: string;
   /** App pushed this entry for a comic: it is the comic's place, under every view that rewrote it since. */
   comic?: boolean;
 }
@@ -40,14 +48,16 @@ export const navMetaOf = (state: unknown): NavMeta => {
   if (!state || typeof state !== 'object') return {};
   const meta = (state as Record<string, unknown>)[NAV_STATE_KEY];
   if (!meta || typeof meta !== 'object') return {};
-  const { below, comic } = meta as Record<string, unknown>;
+  const { below, belowId, comic } = meta as Record<string, unknown>;
   if (typeof below !== 'string' || !below) return {};
-  return comic === true ? { below, comic: true } : { below };
+  return { below, ...(typeof belowId === 'string' && belowId ? { belowId } : {}), ...(comic === true ? { comic: true } : {}) };
 };
 
 /** The state App writes: its own data only (a closed sheet's layer ids never ride along to another view). */
 export const navState = (meta: NavMeta): Record<string, unknown> => ({
-  [NAV_STATE_KEY]: meta.below ? { below: meta.below, ...(meta.comic ? { comic: true } : {}) } : {}
+  [NAV_STATE_KEY]: meta.below
+    ? { below: meta.below, ...(meta.belowId ? { belowId: meta.belowId } : {}), ...(meta.comic ? { comic: true } : {}) }
+    : {}
 });
 
 export interface ViewAddress {
@@ -57,17 +67,22 @@ export interface ViewAddress {
   workspace?: { urlView: string; id: string } | null;
   /** The sign-in page opened on "Sign up". */
   signup?: boolean;
+  /** Keep the page's path: App's first write, while the page may still be settling on a path of its own. */
+  keepPath?: boolean;
 }
 
 /** Settings' own params (its tab, the admin console's section): they never follow the person out of Settings. */
 const SETTINGS_PARAMS = ['tab', 'section'] as const;
 
-/** The address App keeps for a view (other params, such as a reader's ?p=, are kept; Settings' only in Settings). */
+/**
+ * The address App keeps for a view: at '/' (App's views all live there; the catalog's /models and a /share/<token>
+ * link are left by it), other params, such as a reader's ?p=, kept, and Settings' only in Settings.
+ */
 export const viewUrl = (href: string, target: ViewAddress): URL => {
   const url = new URL(href);
+  if (!target.keepPath) url.pathname = '/';
   if (target.view !== 'settings') for (const key of SETTINGS_PARAMS) url.searchParams.delete(key);
   if (target.workspace) {
-    url.pathname = '/';
     url.searchParams.set('view', target.workspace.urlView);
     url.searchParams.set('id', target.workspace.id);
     url.searchParams.delete('board');
@@ -104,6 +119,8 @@ export interface NavStepInput {
   closedLayers: number;
   /** The current entry's `below`. */
   below: string | null;
+  /** The current entry's `belowId` (the project of the workspace under it). */
+  belowId: string | null;
   /** The current entry is a comic's place (its `comic`). */
   comicPlace: boolean;
 }
@@ -118,15 +135,13 @@ export interface NavStep {
 const STUDIO = 'comicstudio';
 
 /**
- * Views a popstate never moves App away from: they own their address (the readers, a chat share, the sign-in link
- * step, the model catalog, the font lab) or keep the entry they opened on (the classic editor, Page Studio, a
- * profile). Their Back works as it did.
+ * Views a popstate never moves App away from: they own their address and its entries (the readers and their
+ * immersive entry, the sign-in link step, a public comic, the font lab) or keep the entry they opened on (the classic
+ * editor, Page Studio, a profile). Their Back works as it did.
  */
 export const OWN_ADDRESS_VIEWS: ReadonlySet<string> = new Set([
   'reader',
-  'shared',
   'auth-callback',
-  'models',
   'publiccomic',
   'fontlab',
   'editor',
@@ -134,22 +149,36 @@ export const OWN_ADDRESS_VIEWS: ReadonlySet<string> = new Set([
   'profile'
 ]);
 
+/** A chat share link's path (the page loaded on it: App never writes one). */
+const SHARE_PATH = /^\/share\/[^/]+$/;
+/** The views with a path of their own: the model catalog and a chat share. */
+const pathView = (pathname: string): string | null => (pathname === '/models' ? 'models' : SHARE_PATH.test(pathname) ? 'shared' : null);
+
 export type EntryRoute =
   /** The entry is a comic workspace (?view=studio&id=…) that is not the one open: open it (the deep-link path). */
   | { kind: 'workspace'; target: StudioDeepLinkTarget }
+  /** The entry is a reader's (?view=read&id=…): open that comic in the reader (App's navigateToReader). */
+  | { kind: 'reader'; id: string }
   /** The entry is another view: show it (leaving the studio when it is open). */
   | { kind: 'view'; view: string; tab: string | null };
 
 /**
  * Where a popstate lands App (the browser has already moved; App only follows): null when the entry is the place on
- * screen, a sheet's entry above it (same address), or an entry App does not route (another path, a reader link).
- * In the studio an entry App does not keep a view for reads as My comics.
+ * screen, a sheet's entry above it (same address), or an entry App does not route (another path, the font lab).
+ * The catalog's /models and a /share/<token> link show their view again; a reader's entry reopens its comic. In the
+ * studio an entry App does not keep a view for reads as My comics: the studio never stays under another address.
  */
 export const entryRoute = (loc: Pick<Location, 'pathname' | 'search'>, current: NavPoint, restorable: ReadonlySet<string>): EntryRoute | null => {
-  if (loc.pathname !== '/' || OWN_ADDRESS_VIEWS.has(current.view)) return null;
+  if (OWN_ADDRESS_VIEWS.has(current.view)) return null;
+  if (loc.pathname !== '/') {
+    const own = pathView(loc.pathname);
+    return own && own !== current.view ? { kind: 'view', view: own, tab: null } : null;
+  }
   const params = new URLSearchParams(loc.search);
   const raw = params.get('view');
-  if (raw === 'read' || raw === 'fontlab') return null;
+  if (raw === 'fontlab') return null;
+  const readId = raw === 'read' ? params.get('id') : null;
+  if (readId) return { kind: 'reader', id: readId };
   const workspace = resolveStudioDeepLink(params);
   if (workspace) return workspace.view === current.view && workspace.id === current.id ? null : { kind: 'workspace', target: workspace };
   const view = raw === null ? 'home' : restorable.has(raw) ? raw : current.view === STUDIO ? 'dashboard' : null;
@@ -167,10 +196,11 @@ export const planNavStep = (i: NavStepInput): NavStep => {
   const isStudio = i.next.view === STUDIO;
   // A deep link or a reload of a comic: its address is already there.
   if (i.atTarget) return { back: closed, write: closed ? 'replace' : 'none' };
-  // Back to the place the comic was opened from (its Back, the panel's My comics, New comic, Settings' Back to My
-  // comics): over the comic's entry.
-  if (!isStudio && i.comicPlace && i.below === i.next.view) return { back: closed + 1, write: 'replace' };
-  // Opening a comic adds its place; coming back to it from a view that rewrote its place (Settings) reuses it.
+  // Back to the view under an entry App pushed (the comic's Back or the panel's My comics and New comic, Settings'
+  // Back to the comic or My comics, Images' or the chat's way back to My comics): over that entry, so a later Back
+  // never lands on a duplicate and Forward reopens what was left. A comic under it must be the same comic.
+  if (i.prev && i.below === i.next.view && i.belowId === i.next.id) return { back: closed + 1, write: 'replace' };
+  // Opening a comic adds its place; coming back to it from a view that rewrote its place (a profile) reuses it.
   if (isStudio && !wasStudio) return { back: closed, write: i.comicPlace ? 'replace' : 'push' };
   if (i.pushRequested && !isStudio) return { back: closed, write: 'push' };
   return { back: closed, write: 'replace' };
@@ -211,11 +241,27 @@ export interface SyncInput {
   again: (force?: boolean) => void;
 }
 
+const samePoint = (a: NavPoint | null, b: NavPoint): boolean => !!a && a.view === b.view && a.id === b.id;
+
+/**
+ * A view with an address of its own is shown again from one of App's views over an entry App pushed above the view's
+ * own (Settings' Back to the catalog or to a reader): App goes back over it, onto that view's own address.
+ */
+const returnsOverPushed = (nav: AppNav, point: NavPoint, i: SyncInput): boolean => {
+  if (typeof window === 'undefined' || !nav.prev || SELF_URL_VIEWS.has(nav.prev.view) || i.readerLinkWaiting) return false;
+  if (samePoint(nav.fromHistory, point)) return false;
+  const here = navMetaOf(window.history.state);
+  return here.below === point.view && (here.belowId ?? null) === point.id;
+};
+
 /** App's URL sync: plan the one step for this view (planNavStep), pop the left view's sheets with it, write. */
 export function syncAppHistory(nav: AppNav, i: SyncInput, force = false): void {
   if (nav.traversal) return; // its landing writes the address (and syncs again)
   const point: NavPoint = { view: i.view, id: WORKSPACE_VIEWS.has(i.view) ? i.projectId : null };
-  if (SELF_URL_VIEWS.has(i.view)) {
+  // Views that manage their own URL write nothing (unless they are returned to over an entry App pushed).
+  const ownAddress = SELF_URL_VIEWS.has(i.view);
+  if (ownAddress && !returnsOverPushed(nav, point, i)) {
+    if (samePoint(nav.fromHistory, point)) nav.fromHistory = null;
     nav.prev = point;
     return;
   }
@@ -226,6 +272,7 @@ export function syncAppHistory(nav: AppNav, i: SyncInput, force = false): void {
     // Until the link's workspace is on screen (a project id left over from a comic closed earlier is not it: Back
     // from Images onto a comic's entry waits here until that comic opens).
     if (
+      !ownAddress &&
       i.pending &&
       url.searchParams.get('id') === i.pending.id &&
       urlView !== null &&
@@ -237,7 +284,9 @@ export function syncAppHistory(nav: AppNav, i: SyncInput, force = false): void {
     const address: ViewAddress = {
       view: i.view,
       workspace: WORKSPACE_VIEWS.has(i.view) && i.projectId ? { urlView: studioViewToUrlParam(i.view as StudioDeepLinkView), id: i.projectId } : null,
-      signup: i.signup
+      signup: i.signup,
+      // The first write leaves the page's own path alone (/models, a /share/ link: their view may not be set yet).
+      keepPath: !nav.prev && !(WORKSPACE_VIEWS.has(i.view) && i.projectId)
     };
     const closedLayers = layerRunAbove({ before: i.layerMark, force });
     if (closedLayers === null) {
@@ -252,27 +301,32 @@ export function syncAppHistory(nav: AppNav, i: SyncInput, force = false): void {
       nav.traversal = wait;
       return;
     }
-    const fromHistory = !!nav.fromHistory && nav.fromHistory.view === point.view && nav.fromHistory.id === point.id;
+    const fromHistory = samePoint(nav.fromHistory, point);
     const pushRequested = nav.pushFor === point.view;
     nav.fromHistory = null;
     nav.pushFor = null;
     const below = nav.prev?.view;
+    const belowId = nav.prev?.id ?? undefined;
     const here = navMetaOf(window.history.state);
-    const step = planNavStep({
-      prev: nav.prev,
-      next: point,
-      atTarget: addressOf(viewUrl(url.href, address)) === addressOf(url),
-      fromHistory,
-      pushRequested,
-      closedLayers,
-      below: here.below ?? null,
-      comicPlace: !!here.comic
-    });
+    // A view with its own address only goes back over the entry above its own; it writes nothing there.
+    const step: NavStep = ownAddress
+      ? { back: closedLayers + 1, write: 'none' }
+      : planNavStep({
+          prev: nav.prev,
+          next: point,
+          atTarget: addressOf(viewUrl(url.href, address)) === addressOf(url),
+          fromHistory,
+          pushRequested,
+          closedLayers,
+          below: here.below ?? null,
+          belowId: here.belowId ?? null,
+          comicPlace: !!here.comic
+        });
     nav.prev = point;
     // On the entry the traversal landed on (its own params, such as a reader's ?p=, are kept).
     const write = () => {
       const target = viewUrl(window.location.href, address);
-      if (step.write === 'push') window.history.pushState(navState({ below, comic: point.view === STUDIO }), '', target);
+      if (step.write === 'push') window.history.pushState(navState({ below, belowId, comic: point.view === STUDIO }), '', target);
       else if (step.write === 'replace' && addressOf(target) !== addressOf(window.location)) {
         window.history.replaceState(navState(navMetaOf(window.history.state)), '', target);
       }
@@ -314,6 +368,8 @@ export interface PopInput {
   restorable: ReadonlySet<string>;
   /** Open a workspace link through App's deep-link path (sign-in, a missing comic, a classic project). */
   openWorkspace: (target: StudioDeepLinkTarget) => void;
+  /** Open a comic in the reader (App's navigateToReader: it keeps the reader's own entry and address). */
+  openReader: (id: string) => void;
   /** Show a view (leaving the studio when it is open); Settings with its tab. */
   showView: (view: string, tab: string | null) => void;
 }
@@ -333,6 +389,11 @@ export function followPopState(nav: AppNav, i: PopInput): void {
   if (route.kind === 'workspace') {
     nav.fromHistory = { view: route.target.view, id: route.target.id };
     i.openWorkspace(route.target);
+    return;
+  }
+  if (route.kind === 'reader') {
+    nav.fromHistory = { view: 'reader', id: null };
+    i.openReader(route.id);
     return;
   }
   nav.fromHistory = { view: route.view, id: null };

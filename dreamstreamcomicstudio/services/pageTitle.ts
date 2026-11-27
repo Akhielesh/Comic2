@@ -28,6 +28,8 @@ export interface ViewTitleContext {
   studioReader?: boolean;
   /** The public profile on screen (a username). */
   profileName?: string | null;
+  /** My comics shows its New comic form (the comics workspace's frame says "New comic"). */
+  newComic?: boolean;
 }
 
 /** Product views: named after the host. */
@@ -73,6 +75,7 @@ export function viewTitle(view: string, ctx: ViewTitleContext): string | null {
   }
   if ((view === 'editor' || view === 'pagestudio') && comic) return named(comic, host);
   if (view === 'profile' && clean(ctx.profileName)) return named(clean(ctx.profileName), SUITE_BRAND);
+  if (view === 'dashboard' && ctx.newComic) return named('New comic', host);
   if (PRODUCT_LABELS[view]) return named(PRODUCT_LABELS[view], host);
   if (SUITE_LABELS[view]) return named(SUITE_LABELS[view], SUITE_BRAND);
   return null;

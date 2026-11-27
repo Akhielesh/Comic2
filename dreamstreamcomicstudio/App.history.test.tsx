@@ -67,8 +67,10 @@ vi.mock('./services/db', async (orig) => ({
   getProfileFace: vi.fn(async () => ({ username: 'ada', avatar_url: null }))
 }));
 vi.mock('./hooks/useMemberHint', () => ({ useMemberHint: () => undefined }));
+// The comics host, except where a test opens the main site (the catalog's /models lives there).
+const hostState = vi.hoisted(() => ({ comics: true }));
 vi.mock('./components/comicshost/useComicsHost', () => ({
-  useComicsHost: () => ({ active: true, leaving: false, ownsChrome: () => false })
+  useComicsHost: () => ({ active: hostState.comics, leaving: false, ownsChrome: () => false })
 }));
 // Settings is its own screen with its own tests: a stand-in with its Back.
 vi.mock('./components/AccountSettings', () => ({
@@ -136,6 +138,17 @@ vi.mock('./components/comicstudio/ComicStudio', async () => {
   };
   return { ComicStudio: Studio };
 });
+// The reader: a stand-in with its way into the studio (an alert's Open, the reader's Edit).
+vi.mock('./components/ComicReader', () => ({
+  ComicReader: ({ project, onNavigate }: { project: Project; onNavigate: (view: string, id?: string) => void }) => (
+    <div data-testid="reader">
+      <p>Reading {project.id}</p>
+      <button type="button" onClick={() => onNavigate('comicstudio', 'p1')}>
+        Edit Salt Road
+      </button>
+    </div>
+  )
+}));
 vi.mock('./services/standaloneImages', async (original) => ({
   ...(await original<object>()),
   loadImageHistory: async () => ({ images: [], hasMore: false })
@@ -150,6 +163,7 @@ vi.mock('./components/modals/ProjectInfoModal', () => ({ ProjectInfoModal: () =>
 vi.mock('./components/comicstudio/studioApi', async (orig) => ({ ...(await orig<object>()), streamStudio: vi.fn() }));
 
 import App from './App';
+import { requestAccountSettings } from './components/account/accountNav';
 import { HISTORY_LAYERS_KEY, historyLayers, resetBackStack } from './components/comicstudio/mobile/backStack';
 import { NAV_STATE_KEY } from './services/appHistory';
 
@@ -181,6 +195,7 @@ const openComic = async (name: RegExp, id: string) => {
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
   projectsState.list = [project('p1', 'Salt Road', NOW), project('p2', 'Glass Harbour', NOW - 3_600_000)];
+  hostState.comics = true;
   sessionStorage.clear();
   localStorage.clear();
   resetBackStack();
@@ -327,7 +342,7 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('button', { name: 'Images' }));
     expect(await screen.findByLabelText(/Describe your image/, {}, SLOW)).toBeInTheDocument();
     await waitFor(() => expect(search()).toBe('?view=images'));
-    expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'comicstudio' });
+    expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'comicstudio', belowId: 'p1' });
     await waitFor(() => expect(document.title).toBe('Images · Comic Studio'));
 
     await systemBack();
@@ -340,21 +355,140 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     expect(search()).toBe('?view=dashboard');
   });
 
-  it('a comic → Settings → its Back → the comic shares one place: system Back then returns to My comics', async () => {
+  it('a comic → Settings → Settings’ Back goes back over Settings’ entry to the comic; system Back then returns to My comics', async () => {
     goTo('?view=dashboard');
     render(<App />);
     await findMyComics();
     await openComic(/^Salt Road/, 'p1');
     const length = window.history.length;
     fireEvent.click(screen.getByRole('button', { name: 'Your API keys' }));
-    fireEvent.click(within(await screen.findByTestId('settings', undefined, SLOW)).getByRole('button', { name: 'Back' }));
+    await screen.findByTestId('settings', undefined, SLOW);
+    await waitFor(() => expect(search()).toBe('?view=settings&tab=settings'));
+    // Settings has an entry of its own, above the comic's.
+    expect(window.history.length).toBe(length + 1);
+    fireEvent.click(within(screen.getByTestId('settings')).getByRole('button', { name: 'Back' }));
     expect(await screen.findByText('Studio open on p1', undefined, SLOW)).toBeInTheDocument();
     await waitFor(() => expect(search()).toBe('?view=studio&id=p1'));
-    expect(window.history.length).toBe(length);
+    // On the comic's own entry again (Settings' is ahead, for Forward): nothing new was written.
+    await waitFor(() => expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'dashboard', comic: true }));
+    expect(window.history.length).toBe(length + 1);
 
     await systemBack();
     await waitFor(() => expect(screen.queryByTestId('studio')).toBeNull());
     expect(search()).toBe('?view=dashboard');
+  });
+
+  it('system Back from Settings opened in a comic returns to that comic, as Settings’ Back does', async () => {
+    goTo('?view=dashboard');
+    render(<App />);
+    await findMyComics();
+    await openComic(/^Salt Road/, 'p1');
+    fireEvent.click(screen.getByRole('button', { name: 'Your API keys' }));
+    await screen.findByTestId('settings', undefined, SLOW);
+    await waitFor(() => expect(search()).toBe('?view=settings&tab=settings'));
+
+    await systemBack();
+    expect(await screen.findByText('Studio open on p1', undefined, SLOW)).toBeInTheDocument();
+    expect(screen.queryByTestId('settings')).toBeNull();
+    expect(search()).toBe('?view=studio&id=p1');
+    await systemBack();
+    await waitFor(() => expect(screen.queryByTestId('studio')).toBeNull());
+    expect(search()).toBe('?view=dashboard');
+  });
+
+  it('system Back from Settings opened on My comics returns to My comics, not past it', async () => {
+    goTo('?view=privacy');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'My comics' })[0]);
+    await findMyComics();
+    await waitFor(() => expect(search()).toBe('?view=dashboard'));
+    act(() => requestAccountSettings('profile'));
+    await screen.findByTestId('settings', undefined, SLOW);
+    await waitFor(() => expect(search()).toBe('?view=settings&tab=profile'));
+
+    await systemBack();
+    await waitFor(() => expect(screen.queryByTestId('settings')).toBeNull());
+    await findMyComics();
+    expect(search()).toBe('?view=dashboard');
+    // Forward shows Settings again; its own Back then goes back over it, so the next Back still leads to Privacy.
+    await systemForward();
+    await screen.findByTestId('settings', undefined, SLOW);
+    fireEvent.click(within(screen.getByTestId('settings')).getByRole('button', { name: 'Back' }));
+    await findMyComics();
+    await waitFor(() => expect(search()).toBe('?view=dashboard'));
+    await systemBack();
+    expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
+    expect(search()).toBe('?view=privacy');
+  });
+
+  it('Images’ way back to My comics goes back over Images’ entry: the next Back never reopens Images', async () => {
+    goTo('?view=privacy');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'My comics' })[0]);
+    await findMyComics();
+    await waitFor(() => expect(search()).toBe('?view=dashboard'));
+    const length = window.history.length;
+    fireEvent.click(screen.getAllByRole('button', { name: 'Images' })[0]);
+    expect(await screen.findByLabelText(/Describe your image/, {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(search()).toBe('?view=images'));
+    expect(window.history.length).toBe(length + 1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back to My comics' })[0]);
+    await findMyComics();
+    await waitFor(() => expect(search()).toBe('?view=dashboard'));
+    expect(window.history.length).toBe(length + 1);
+    await waitFor(() => expect(document.title).toBe('My comics · Comic Studio'));
+
+    await systemBack();
+    expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
+    expect(search()).toBe('?view=privacy');
+  });
+
+  it('Back from a comic onto a reader’s entry reopens that reader: the studio never stays under a reader’s address', async () => {
+    goTo('?view=read&id=p2');
+    render(<App />);
+    expect(await screen.findByTestId('reader', undefined, SLOW)).toHaveTextContent('Reading p2');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Salt Road' }));
+    expect(await screen.findByText('Studio open on p1', undefined, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(search()).toBe('?view=studio&id=p1'));
+
+    await systemBack();
+    expect(await screen.findByTestId('reader', undefined, SLOW)).toHaveTextContent('Reading p2');
+    expect(screen.queryByTestId('studio')).toBeNull();
+    expect(search()).toBe('?view=read&id=p2');
+  });
+
+  it('the New comic form names the tab', async () => {
+    goTo('?view=dashboard');
+    render(<App />);
+    await findMyComics();
+    await waitFor(() => expect(document.title).toBe('My comics · Comic Studio'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'New comic' })[0]);
+    await waitFor(() => expect(document.title).toBe('New comic · Comic Studio'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back to My comics' })[0]);
+    await waitFor(() => expect(document.title).toBe('My comics · Comic Studio'));
+  });
+
+  it('the catalog’s header Library leaves /models for /?view=gallery; Back returns to the catalog, Forward to the Library', async () => {
+    hostState.comics = false;
+    window.history.pushState({}, '', '/models');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Models' }, SLOW)).toBeInTheDocument();
+    const length = window.history.length;
+    // The header's Comic menu → Library.
+    fireEvent.click(screen.getByRole('button', { name: 'Comic' }));
+    fireEvent.click((await screen.findAllByText('Library', undefined, SLOW))[0]);
+    await waitFor(() => expect(`${window.location.pathname}${search()}`).toBe('/?view=gallery'));
+    expect(window.history.length).toBe(length + 1);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Models' })).toBeNull());
+
+    await systemBack();
+    expect(await screen.findByRole('heading', { name: 'Models' }, SLOW)).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/models');
+    await systemForward();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Models' })).toBeNull());
+    expect(`${window.location.pathname}${search()}`).toBe('/?view=gallery');
   });
 
   it('a second Back from My comics follows the entry before it, and every view names the tab', async () => {

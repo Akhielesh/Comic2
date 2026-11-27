@@ -110,12 +110,20 @@ opened from), never just change the address under an open studio.
   The entry it came from keeps its own address. A deep link or a reload whose address already is the comic adds
   nothing, and a reload keeps the comic.
 - **That entry is the comic's place.** Switching to another comic (the side panel, an alert) rewrites it, so Back from
-  any comic goes to where you were before the studio. Settings opened from the comic rewrites it too, and its Back to
-  the comic reuses it.
-- **Leaving for the place under it goes back over it**: the studio's Back, the panel's My comics, New comic, Settings'
-  Back to My comics. A later Back then lands on the entry before My comics (a second Back is predictable), and
-  Forward reopens the comic. A comic opened from a deep link has nothing of ours under it: its Back rewrites the entry
-  as My comics.
+  any comic goes to where you were before the studio. A view nothing asked a new entry for (a profile) rewrites it
+  too, and coming back to the comic from there reuses it.
+- **Settings opened from a view has its own entry** (the account menu, the header's profile, Your API keys in a
+  comic): system Back from Settings returns to that view, exactly as Settings' own Back does. Opened by its address
+  (a reload, a link) or from inside Settings it adds nothing.
+- **Leaving any entry App pushed for the view under it goes back over it** (`dsNav.below`, with `belowId` when that
+  view is a comic): the studio's Back, the panel's My comics, New comic, Settings' Back, Images' and the chat's way
+  back to My comics. A later Back then lands on the entry before (a second Back is predictable, never a duplicate
+  My comics or Images again), and Forward reopens what was left. Settings' Back to a view with an address of its own
+  (the model catalog, a reader) lands on that view's own entry. A comic opened from a deep link has nothing of ours
+  under it: its Back rewrites the entry as My comics.
+- **App's views live at `/`.** A view reached from the catalog's `/models` or a `/share/<token>` link is written at
+  `/` (`/?view=gallery`, never `/models?view=gallery`), so a reload shows that view; App's first write leaves the
+  page's own path alone while it settles.
 - **Sheets close first.** A sheet, the page editor or the drawer is a back-stack layer (`mobile/backStack.ts`): its
   entry keeps the comic's address, so Back over it closes it and App changes nothing. When App changes view, the
   entries of the sheets of the view it leaves (a drawer closed by the same tap, a studio unmounting with a sheet open,
@@ -129,12 +137,15 @@ opened from), never just change the address under an open studio.
 - **Header and panel navigation push once** (My comics, the Library, Images, Chat, Sign in): Back from Images opened
   in a comic returns to the comic. (They used to push twice: `clearReaderUrlParams` and then `pushState`.)
 - **popstate**: one listener in App follows the entry the browser landed on (`entryRoute`): a comic's entry opens it
-  through the deep-link path (sign-in, a missing comic, a classic project), an entry that no longer says the open
-  comic leaves the studio for its view, and on the other app views Back and Forward show the entry's view (home or a
-  restorable view, Settings with its `?tab=`). The views that own their address (the readers, `/models`, a chat
-  share, the sign-in link step, the font lab) and the classic editor, Page Studio and a profile are left as they were.
-  ImmersiveReader's and the account panel's own listeners are unchanged.
-- **The tab names the view** (`services/pageTitle.ts`): "My comics · Comic Studio", "Library · Comic Studio",
+  through the deep-link path (sign-in, a missing comic, a classic project), a reader's entry (`?view=read&id=`)
+  reopens that comic in the reader (`navigateToReader`, closing to where the reader was opened from), the catalog's
+  `/models` and a chat share's `/share/<token>` show their view again, an entry that no longer says the open comic
+  leaves the studio for its view, and on the other app views Back and Forward show the entry's view (home or a
+  restorable view, Settings with its `?tab=`). The studio never stays on screen under another address. The views that
+  own their entries (the readers, the sign-in link step, a public comic, the font lab) and the classic editor, Page
+  Studio and a profile are left as they were. ImmersiveReader's and the account panel's own listeners are unchanged.
+- **The tab names the view** (`services/pageTitle.ts`): "My comics · Comic Studio", "New comic · Comic Studio" (My
+  comics showing its New comic form, as the frame's header says), "Library · Comic Studio",
   "Sign in · Comic Studio", "Privacy · DreamStream"… (the host's name for product views, DreamStream for account,
   legal and suite views). An open comic ("Salt Road · Comic Studio") and the comic readers name the tab themselves and
   put back the title they found; App names it again once the next view has committed. The names load after the first

@@ -18,6 +18,14 @@ describe('viewTitle', () => {
     expect(viewTitle('images', comics)).toBe('Images · Comic Studio');
   });
 
+  it('My comics showing its New comic form names the form, as the frame’s header does', () => {
+    expect(viewTitle('dashboard', { ...comics, newComic: true })).toBe('New comic · Comic Studio');
+    expect(viewTitle('dashboard', { ...main, newComic: true })).toBe('New comic · DreamStream');
+    expect(viewTitle('dashboard', { ...comics, newComic: false })).toBe('My comics · Comic Studio');
+    // Only My comics has the form.
+    expect(viewTitle('images', { ...comics, newComic: true })).toBe('Images · Comic Studio');
+  });
+
   it('the main site’s product views say DreamStream, and its front page keeps index.html’s title', () => {
     expect(viewTitle('home', main)).toBe(SUITE_HOME_TITLE);
     expect(viewTitle('gallery', main)).toBe('Library · DreamStream');
