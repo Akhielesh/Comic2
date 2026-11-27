@@ -393,19 +393,31 @@ if (import.meta.env.MODE === 'test') {
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
+/** An earlier prefill: the box's text right after it went in, and the words it added. */
+export interface PlacedPrefill {
+  text: string;
+  add: string;
+}
+
 /**
  * Put words in a draft without losing what is there: after the draft, on a new line (a blank line between). The same
- * words already at the end are not added twice. `replaceable` is the box's text right after an earlier prefill: while
- * the draft is still exactly that (nobody typed), a new prefill takes its place instead of stacking under it.
+ * words already at the end are not added twice. `last` is the prefill placed before: while the draft is still exactly
+ * as it left it (nobody typed), a new prefill takes that one's place instead of stacking under it ("Change page 2: "
+ * then "Change page 3: "), and the person's own words before it stay.
  */
-export const withPrefill = (draft: string, add: string, replaceable?: string | null): string => {
+export const withPrefill = (draft: string, add: string, last?: PlacedPrefill | null): string => {
   if (!add) return draft;
-  if (!draft.trim() || (replaceable != null && draft === replaceable)) return add;
-  const head = draft.replace(/\s+$/, '');
+  let base = draft;
+  if (last && last.add && draft === last.text && draft.endsWith(last.add)) base = draft.slice(0, draft.length - last.add.length);
+  if (!base.trim()) return add;
+  const head = base.replace(/\s+$/, '');
   const tail = add.replace(/\s+$/, '');
-  if (tail && head.endsWith(tail)) return draft;
+  if (tail && head.endsWith(tail)) return base;
   return `${head}\n\n${add}`;
 };
+
+/** What a box remembers after a prefill (null when the words did not land at the end, or were the person's own). */
+export const placedPrefill = (text: string, add: string): PlacedPrefill | null => (add && text.endsWith(add) ? { text, add } : null);
 
 const short = (name: string) => (name.length > 60 ? `${name.slice(0, 57)}…` : name);
 

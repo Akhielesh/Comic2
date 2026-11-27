@@ -8,6 +8,7 @@ import {
   draftLostNotice,
   dropComposerDraft,
   flushComposerDrafts,
+  placedPrefill,
   readComposerDraft,
   useComposerDraft,
   withPrefill,
@@ -244,10 +245,14 @@ describe('withPrefill: a prefill never replaces what someone wrote', () => {
     expect(withPrefill('   ', 'Change page 3: ')).toBe('Change page 3: ');
     expect(withPrefill('Make the hero taller.\n', 'Change page 3: ')).toBe('Make the hero taller.\n\nChange page 3: ');
   });
-  it('replaces only a prefill nobody touched, and never doubles the same one', () => {
-    expect(withPrefill('Change page 2: ', 'Change page 3: ', 'Change page 2: ')).toBe('Change page 3: ');
-    expect(withPrefill('Change page 2: make it rain', 'Change page 3: ', 'Change page 2: ')).toBe('Change page 2: make it rain\n\nChange page 3: ');
+  it('replaces only a prefill nobody touched (the words before it stay), and never doubles the same one', () => {
+    const alone = placedPrefill('Change page 2: ', 'Change page 2: ');
+    expect(withPrefill('Change page 2: ', 'Change page 3: ', alone)).toBe('Change page 3: ');
+    expect(withPrefill('Change page 2: make it rain', 'Change page 3: ', alone)).toBe('Change page 2: make it rain\n\nChange page 3: ');
+    const afterNote = placedPrefill('Note\n\nChange page 2: ', 'Change page 2: ');
+    expect(withPrefill('Note\n\nChange page 2: ', 'Change page 3: ', afterNote)).toBe('Note\n\nChange page 3: ');
     expect(withPrefill('Note\n\nChange the cover: ', 'Change the cover: ')).toBe('Note\n\nChange the cover: ');
+    expect(placedPrefill('Note', 'Change page 2: ')).toBeNull();
   });
   it('the notice for photos that were still uploading', () => {
     expect(draftLostNotice([{ name: 'a.jpg', why: 'upload' }])).toBe('“a.jpg” was still uploading when you left. Add it again.');

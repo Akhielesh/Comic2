@@ -337,7 +337,17 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
                     onEdit={
                       pendingMessage.status === 'failed'
                         ? () => {
-                            composeInStudio({ text: pendingMessage.text });
+                            // The whole message comes back to the box, after any draft (G20): its words, and its photos
+                            // and files, before the failed bubble goes.
+                            const composer = composerRef.current;
+                            if (composer?.restore) {
+                              composer.restore({
+                                text: pendingMessage.text,
+                                attachments: pendingMessage.attachments,
+                                inboxPaths: pendingMessage.inboxPaths,
+                                attachmentTargets: pendingMessage.attachmentTargets
+                              });
+                            } else composeInStudio({ text: pendingMessage.text, append: true });
                             studio.dismissPendingMessage();
                           }
                         : undefined

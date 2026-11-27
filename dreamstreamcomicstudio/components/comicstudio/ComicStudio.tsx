@@ -27,6 +27,8 @@
 import { consumeTaskTarget, TASK_TARGET_EVENT } from './home/workspaceTaskTarget';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
+import { DraftOwnerContext } from '../../services/composerDrafts';
+import { identityKey } from '../../services/sessionIdentity';
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -1445,8 +1447,13 @@ export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ 
     onInitialIdeaConsumed?.(id);
     consumeDirectorNotes(id);
   }, [onInitialIdeaConsumed, consumeDirectorNotes]);
-  // A new project starts with a fresh shell (chat view, closed sheets, empty composer).
-  return <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} />;
+  // A new project starts with a fresh shell (chat view, closed sheets). Its message boxes open on this comic's draft for
+  // this account (services/composerDrafts.ts): empty for a new comic, the words left behind for one opened before.
+  return (
+    <DraftOwnerContext.Provider value={identityKey(user?.id)}>
+      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} />
+    </DraftOwnerContext.Provider>
+  );
 };
 
 export default ComicStudio;
