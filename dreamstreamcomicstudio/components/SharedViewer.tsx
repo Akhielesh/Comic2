@@ -143,8 +143,15 @@ export const SharedViewerStateView: React.FC<SharedViewerStateViewProps> = ({ no
     );
 };
 
+/**
+ * The share page's gutters: 16 px (24 px from sm) at the sides and 48 px above and below, or the device's safe area where
+ * that is larger. index.html sets viewport-fit=cover, so a phone in landscape draws under the notch and the rounded
+ * corners (59 px each side on an iPhone): the state's title and actions stay clear of them.
+ */
+export const SHARED_PAGE_GUTTERS =
+  'pl-[max(1rem,var(--sa-left,0px))] pr-[max(1rem,var(--sa-right,0px))] pt-[max(3rem,var(--sa-top,0px))] pb-[max(3rem,var(--sa-bottom,0px))] sm:pl-[max(1.5rem,var(--sa-left,0px))] sm:pr-[max(1.5rem,var(--sa-right,0px))]';
 /** The share page around a state: the canvas, centred, with the one <main>. */
-const SHARED_PAGE = 'flex min-h-[100dvh] min-w-0 flex-col items-center justify-center bg-[var(--ds-canvas)] px-4 py-12 text-[var(--ds-ink)] sm:px-6';
+export const SHARED_PAGE = `flex min-h-[100dvh] min-w-0 flex-col items-center justify-center bg-[var(--ds-canvas)] text-[var(--ds-ink)] ${SHARED_PAGE_GUTTERS}`;
 
 export const SharedViewer: React.FC<SharedViewerProps> = ({
     shareToken,

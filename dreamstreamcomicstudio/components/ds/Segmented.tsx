@@ -4,15 +4,19 @@
  * (mirrored right-to-left) move and choose, Home / End jump; only the chosen item is in the tab order
  * (the first enabled one while nothing is chosen, so the group is never unreachable). Each item is
  * 44 px tall under a coarse pointer, keeps a transparent edge for forced-colours mode and draws the
- * chosen one in the system highlight there.
+ * chosen one in the system highlight there. `orientation="vertical"` stands the track up for a container too
+ * narrow for the choices side by side (one full-width row per choice, its label free to wrap): the same radios and
+ * keys, with the chosen row filled in place and checked instead of the gliding pill.
  */
 import React, { useRef } from 'react';
+import { Check } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { DENSITY, FOCUS_RING_FLUSH, SEGMENTED_ITEM, SEGMENTED_PILL, SEGMENTED_TRACK } from './recipes';
+import { DENSITY, FOCUS_RING_FLUSH, SEGMENTED_ACTIVE_FILL, SEGMENTED_ITEM, SEGMENTED_PILL, SEGMENTED_TRACK } from './recipes';
 import { isRtl, nextRovingIndex } from './roving';
 import { useGlidingPill } from './useGlidingPill';
 
 export type SegmentedSize = 'sm' | 'default';
+export type SegmentedOrientation = 'horizontal' | 'vertical';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -33,6 +37,8 @@ export interface SegmentedProps<T extends string> {
   size?: SegmentedSize;
   /** Stretch across the container (items share the width). */
   fullWidth?: boolean;
+  /** 'vertical': one full-width row per choice, labels wrap, the chosen row filled and checked (no gliding pill). */
+  orientation?: SegmentedOrientation;
   disabled?: boolean;
   className?: string;
 }
@@ -41,11 +47,18 @@ export interface SegmentedProps<T extends string> {
 export const SEGMENTED_SIZE: Record<SegmentedSize, string> = { sm: 'h-7 px-2.5', default: 'h-8' };
 /** The item's own edge (transparent; forced colours draw it) and the chosen item in forced colours. */
 export const SEGMENTED_ITEM_EDGE = 'border border-transparent disabled:pointer-events-none disabled:opacity-50 forced-colors:aria-checked:border-[Highlight] forced-colors:aria-selected:border-[Highlight]';
+/** The track standing up: the full width, one row per choice. */
+export const SEGMENTED_VERTICAL_TRACK = 'flex w-full flex-col';
+/** A standing row: start-aligned, as tall as its wrapped label (32 px at least, 44 px under a coarse pointer), the check at the end. */
+export const SEGMENTED_VERTICAL_ITEM = 'h-auto min-h-8 w-full flex-none justify-between whitespace-normal py-1.5 text-start';
 
-export function Segmented<T extends string>({ value, onChange, options, label, size = 'default', fullWidth = false, disabled = false, className }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ value, onChange, options, label, size = 'default', fullWidth = false, orientation = 'horizontal', disabled = false, className }: SegmentedProps<T>) {
   const track = useRef<HTMLDivElement>(null);
   const items = useRef<Array<HTMLButtonElement | null>>([]);
-  const { rect, ready } = useGlidingPill(track, '[role="radio"][aria-checked="true"]', '[role="radio"]', `${value}|${options.length}`);
+  const vertical = orientation === 'vertical';
+  // The pill glides sideways only; standing up, the chosen row is filled in place (the measure keys on the orientation
+  // too, so the pill lands under the chosen item again when the track lies back down).
+  const { rect, ready } = useGlidingPill(track, '[role="radio"][aria-checked="true"]', '[role="radio"]', `${value}|${options.length}|${orientation}`);
   const enabled = options.map((o) => !disabled && !o.disabled);
   const checkedIndex = options.findIndex((o, i) => o.value === value && enabled[i]);
   const tabStop = checkedIndex >= 0 ? checkedIndex : enabled.indexOf(true);
@@ -64,10 +77,12 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
       role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}
+      aria-orientation={vertical ? 'vertical' : undefined}
       data-slot="segmented"
-      className={cn(SEGMENTED_TRACK, fullWidth && 'flex w-full', className)}
+      data-orientation={orientation}
+      className={cn(SEGMENTED_TRACK, (fullWidth || vertical) && 'flex w-full', vertical && SEGMENTED_VERTICAL_TRACK, className)}
     >
-      {rect ? (
+      {rect && !vertical ? (
         <span
           aria-hidden="true"
           data-slot="segmented-pill"
@@ -94,14 +109,15 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
               if (!on) onChange(o.value);
             }}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`${cn(SEGMENTED_ITEM, SEGMENTED_SIZE[size], SEGMENTED_ITEM_EDGE, DENSITY.coarse)} ${FOCUS_RING_FLUSH}`}
+            className={`${cn(SEGMENTED_ITEM, SEGMENTED_SIZE[size], SEGMENTED_ITEM_EDGE, DENSITY.coarse, vertical && SEGMENTED_VERTICAL_ITEM, vertical && on && SEGMENTED_ACTIVE_FILL)} ${FOCUS_RING_FLUSH}`}
           >
             {o.icon ? (
               <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:size-4">
                 {o.icon}
               </span>
             ) : null}
-            <span className="min-w-0 truncate">{o.label}</span>
+            <span className={vertical ? 'min-w-0 flex-1' : 'min-w-0 truncate'}>{o.label}</span>
+            {vertical && on ? <Check aria-hidden="true" data-mark="on" className="size-4 shrink-0" /> : null}
           </button>
         );
       })}

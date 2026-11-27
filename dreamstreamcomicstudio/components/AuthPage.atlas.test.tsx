@@ -19,7 +19,7 @@ vi.mock('../services/googleSignIn', () => ({ googleSignInAvailable: vi.fn(async 
 vi.mock('./Turnstile', () => ({ Turnstile: () => null, resetTurnstile: vi.fn() }));
 vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => false, buildApiUrl: (p: string) => p }));
 
-import { AuthPage } from './AuthPage';
+import { AuthPage, INVITE_CODE, INVITE_CODE_TEXT } from './AuthPage';
 import { googleSignInAvailable, startGoogleSignIn } from '../services/googleSignIn';
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -33,7 +33,8 @@ describe('AuthPage on Atlas', () => {
     const { container } = render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
     const main = screen.getByRole('main');
     expect(within(main).getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Email or username/)).toHaveAttribute('placeholder', 'user@example.com or username');
+    // Short enough to show whole in the 320 px field (it read "user@example.com or userna").
+    expect(screen.getByLabelText(/Email or username/)).toHaveAttribute('placeholder', 'Email or username');
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute('type', 'password');
     expect(container.innerHTML).not.toMatch(LEGACY);
     // The two choices are one radio group (the DS Segmented), not two loose buttons.
@@ -86,6 +87,19 @@ describe('AuthPage on Atlas', () => {
     const { container } = render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={onOpenPrivacy} onOpenTerms={onOpenTerms} pendingInviteCode="DS-ABCD-EFGH" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Create your account' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/check your invite code DS-ABCD-EFGH/);
+    // The code is one monospace block that moves to the next line whole: never "DS-" on one line and "ABCD-EFGH" on the
+    // next. Only a code longer than a whole line may wrap inside it, so the card never grows past a phone's width.
+    const code = container.querySelector('[data-slot="invite-code"]')!;
+    expect(code.className).toBe(INVITE_CODE);
+    for (const c of ['inline-block', 'max-w-full', '[overflow-wrap:anywhere]']) expect(code.classList.contains(c), c).toBe(true);
+    // The full stop travels with the code (a line may break after an inline block, even before punctuation); only the
+    // code is monospace.
+    expect(code.textContent).toBe('DS-ABCD-EFGH.');
+    const mono = code.firstElementChild!;
+    expect(mono.textContent).toBe('DS-ABCD-EFGH');
+    expect(mono.className).toBe(INVITE_CODE_TEXT);
+    expect(INVITE_CODE_TEXT).toContain('font-mono');
+    expect(code.nextSibling).toBeNull();
     const terms = screen.getByRole('link', { name: 'Terms and Conditions' });
     expect(terms).toHaveAttribute('href', '/?view=terms');
     fireEvent.click(terms);

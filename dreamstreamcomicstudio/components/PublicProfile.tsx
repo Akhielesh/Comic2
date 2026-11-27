@@ -153,7 +153,7 @@ export const PublicProfile: React.FC<PublicProfileProps> = ({ username, onNaviga
                 {/* Profile Card */}
                 <div className={cn(SECTION_CARD, 'mb-10 flex flex-col items-center gap-8 p-6 md:flex-row md:items-start md:p-8')}>
                     <div className="shrink-0">
-                        <UserAvatar url={profile.avatar_url} name={profile.username} size="lg" className="w-32 h-32 text-4xl" />
+                        <UserAvatar url={profile.avatar_url} name={profile.username} size="xl" />
                     </div>
                     <div className="flex-1 text-center md:text-left">
                         <h1 className={cn(HEADING, TEXT_3XL, 'mb-2 [overflow-wrap:anywhere]')}>{profile.username}</h1>

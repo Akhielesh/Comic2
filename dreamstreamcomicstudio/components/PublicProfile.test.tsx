@@ -89,6 +89,18 @@ describe('coverCandidates', () => {
   });
 });
 
+describe('PublicProfile — header', () => {
+  it('the avatar is the xl face, sized by `size`, so it sits centred over the name with no gap below', async () => {
+    render(<PublicProfile username="mira" onNavigate={vi.fn()} />);
+    const initial = await screen.findByText('M');
+    const face = initial.parentElement!;
+    for (const c of ['h-32', 'w-32', 'text-4xl']) expect(face.classList.contains(c)).toBe(true);
+    const wrapper = face.parentElement!;
+    expect(wrapper.className).not.toMatch(/\b(?:h|w)-32\b|text-4xl/);
+    expect(wrapper.classList.contains('w-fit')).toBe(true);
+  });
+});
+
 describe('PublicProfile — released comics', () => {
   it('a published v4 comic links to its share page with the public cover, and nothing of the owner’s is shown or signed', async () => {
     render(<PublicProfile username="mira" onNavigate={vi.fn()} />);

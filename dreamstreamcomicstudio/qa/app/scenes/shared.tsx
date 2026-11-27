@@ -2,10 +2,11 @@
 // (/share/<token>) can show before the comic opens — loading, sign in, not active (revoked, expired, not
 // shared with you, moved to a studio link) and couldn't open — in the Atlas state views, one after another on
 // one page with its one <main>. They are the same component the page renders (SharedViewerStateView); the
-// buttons are no-ops, so nothing navigates or reaches the network.
+// buttons are no-ops, so nothing navigates or reaches the network. The page keeps the share page's own gutters
+// (SHARED_PAGE_GUTTERS: clear of a landscape phone's side safe areas).
 
 import React from 'react';
-import { SharedViewerStateView, type SharedViewerNotice } from '../../../components/SharedViewer';
+import { SHARED_PAGE_GUTTERS, SharedViewerStateView, type SharedViewerNotice } from '../../../components/SharedViewer';
 import { cn } from '../../../lib/utils';
 import { CANVAS_BG, HEADING, INK, MUTED, OVERLINE, RADIUS_PANEL } from '../../../components/chat/studioDesign';
 import type { QaAppScene } from '../index';
@@ -23,7 +24,7 @@ const STATES: Array<{ id: string; label: string; notice: SharedViewerNotice }> =
 ];
 
 const SharedScene: React.FC = () => (
-  <main aria-labelledby="qa-shared-title" className={cn('min-h-[100dvh] min-w-0 px-4 py-8 sm:px-6', CANVAS_BG, INK)}>
+  <main aria-labelledby="qa-shared-title" className={cn('min-h-[100dvh] min-w-0', SHARED_PAGE_GUTTERS, 'pt-[max(2rem,var(--sa-top,0px))]', CANVAS_BG, INK)}>
     <div className="mx-auto flex max-w-3xl min-w-0 flex-col gap-6">
       <header className="flex min-w-0 flex-col gap-1">
         <p className={cn('m-0', OVERLINE)}>Shared link</p>
