@@ -42,7 +42,7 @@ describe('private preview lifetime: renewed while the person is here, never on a
       expect(renew).not.toHaveBeenCalled(); // 2.5 minutes and a moment left: not yet
       await wait(2);
       send(window, 'focus');
-      expect(renew).toHaveBeenCalledExactlyOnceWith([path, thumbnail]);
+      expect(renew).toHaveBeenCalledExactlyOnceWith([path, thumbnail], 'return');
       expect(expire).not.toHaveBeenCalled();
       await wait(150_000);
       send(window, 'online');
@@ -158,10 +158,10 @@ describe('private preview lifetime: renewed while the person is here, never on a
       const hook = renderHook(() => usePrivateUrlRenewal(entries, renew, () => undefined));
       await wait(entries[path].expiresAt - now - 60_000);
       send(window, 'focus');
-      expect(renew).toHaveBeenLastCalledWith([path, other]);
+      expect(renew).toHaveBeenLastCalledWith([path, other], 'return');
       send(window, 'online'); // within 15 s: the one taken waits, the other is offered again
       expect(renew).toHaveBeenCalledTimes(2);
-      expect(renew).toHaveBeenLastCalledWith([other]);
+      expect(renew).toHaveBeenLastCalledWith([other], 'return');
       hook.unmount();
     } finally { vi.useRealTimers(); }
   });

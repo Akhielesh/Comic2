@@ -22,7 +22,7 @@
 import { isOriginalSlug } from '../../shared/comic/originals';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { isProtectedStudioPath, directDisplayUrl, mergeUrls, type UrlEntry } from './signedAssets';
-import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
+import { usePrivateUrlRenewal, type PrivateRenewalLook } from './usePrivateUrlRenewal';
 import { createReadingRecorder } from '../../services/libraryReadingSync';
 import { rememberLibraryPage } from '../../services/libraryDiscovery';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -817,7 +817,9 @@ const replaceLocation = (href: string) => {
  *
  * Anyone but the owner gets the live public publication with it (the server sends `publication` only to them): the
  * link moves to `/c/<slug>` (keeping ?p and ?lang), the full share-link reader with Download, Share, Report, the
- * rating and its view count. The owner stays on their preview.
+ * rating and its view count. The owner stays on their preview. The preview's five-minute private links renew while
+ * the owner is here (usePrivateUrlRenewal); a renewal that fails for any reason but lost access waits for the owner to
+ * come back before it asks again — never a request per press or per failing image.
  */
 const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: PublicReaderStart; onClose?: () => void; navigate: (href: string) => void }> = ({
   projectId,
@@ -834,6 +836,8 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const abortRef = useRef<AbortController | null>(null);
   const lastRelink = useRef(0);
+  /** A quiet reload failed (not lost access): renewals wait for the person's next return (fx-readerchrome). */
+  const renewHeld = useRef(false);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const ownerRef = useRef(isOwner);
@@ -849,6 +853,7 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
       try {
         const res = await loadPublicComic(projectId, { signal: controller.signal });
         if (controller.signal.aborted) return;
+        renewHeld.current = false;
         const moveTo = !quiet && !ownerRef.current && !res.preview ? legacyShareHref(res.publication, typeof window === 'undefined' ? '' : window.location.search) : null;
         if (moveTo) {
           // The share link's own reader, in place of this one (Back returns to where the link was opened from).
@@ -869,7 +874,11 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
         if (controller.signal.aborted || (err as { kind?: string })?.kind === 'aborted') return;
         const e = (err && typeof err === 'object' ? err : {}) as { kind?: string; status?: number; message?: string };
         const notFound = e.kind === 'not_found' || e.status === 404 || e.kind === 'forbidden' || e.status === 403 || e.status === 401;
-        if (quiet && !notFound) return;
+        if (quiet && !notFound) {
+          // The backend is waking up or failing: keep what is on screen and ask again only when the person returns.
+          renewHeld.current = true;
+          return;
+        }
         setState({
           kind: 'error',
           notFound,
@@ -887,17 +896,22 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
     return () => abortRef.current?.abort();
   }, [load]);
 
-  // Signed links expire: when an image fails, refetch quietly (rate-limited).
+  // Signed links expire: when an image fails, refetch quietly (rate-limited; held after a failed reload).
   const onImageError = useCallback(() => {
     const now = Date.now();
-    if (now - lastRelink.current < RELINK_COOLDOWN_MS) return;
+    if (renewHeld.current || now - lastRelink.current < RELINK_COOLDOWN_MS) return;
     lastRelink.current = now;
     void load(true);
   }, [load]);
 
   const [expiryRevision, setExpiryRevision] = useState(0);
   const links = useMemo(() => state.kind === 'ready' ? state.urls : {}, [state]);
-  usePrivateUrlRenewal(links, () => void load(true), () => setExpiryRevision((n) => n + 1));
+  // The reload re-signs every link (`void`: every due path is asked for). After a failed one, only a return asks.
+  const renew = useCallback((_paths: string[], look: PrivateRenewalLook): readonly string[] | void => {
+    if (renewHeld.current && look !== 'return') return [];
+    void load(true);
+  }, [load]);
+  usePrivateUrlRenewal(links, renew, () => setExpiryRevision((n) => n + 1));
   const displayed = useMemo(() => Object.fromEntries(Object.entries(links)
     .filter(([path, entry]) => !isProtectedStudioPath(path) || entry.expiresAt > Date.now())
     .map(([path, entry]) => [path, entry.url])), [links, expiryRevision]);

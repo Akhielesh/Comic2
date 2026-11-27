@@ -820,9 +820,9 @@ it('attributes a direct Original, opens editable editorial feedback and avoids m
   } finally { window.removeEventListener('dreamstream:open-feedback-report',feedback); }
 });
 
-// fx-readerchrome: old /?view=read&id= links move to the full /c/<slug> reader; the owner stays on their preview; and
-// the reader speaks (and declares) the reading language.
-describe('PublicComicReader — legacy links, reader languages (fx-readerchrome)', () => {
+// fx-readerchrome: old /?view=read&id= links move to the full /c/<slug> reader; the owner stays on their preview, whose
+// renewal waits for them after a failed reload; and the reader speaks (and declares) the reading language.
+describe('PublicComicReader — legacy links, owner preview renewal, reader languages (fx-readerchrome)', () => {
   const publicPub = (over: Partial<PublicComicPayload['publication']> = {}) => payload({ visibility: 'public', ...over }).publication;
 
   it('a visitor’s legacy link moves to /c/<slug>, keeping ?p and ?lang — never the weaker reader meanwhile', async () => {
@@ -860,6 +860,47 @@ describe('PublicComicReader — legacy links, reader languages (fx-readerchrome)
     render(<PublicComicReader projectId="proj_1" isOwner navigate={navigate} />);
     await screen.findByRole('heading', { name: 'The Saffron Thief' });
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+  });
+
+  it('a renewal that fails (not lost access) waits for the owner to come back: no request per press or per failing image', async () => {
+    window.history.replaceState(null, '', '/?view=read&id=proj_1');
+    const path = 'u/member/p/proj_1/img/draft-v1-12345678-1234-4000-8000-123456789abc.webp';
+    const doc = makeSampleDoc();
+    doc.pages[0].render.asset = { ...doc.pages[0].render.asset!, path };
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      api.loadPublicComic
+        .mockResolvedValueOnce({ doc, urls: { [path]: 'https://signed.test/first' }, preview: true })
+        .mockRejectedValueOnce(Object.assign(new Error('The studio server is waking up.'), { kind: 'server', status: 503 }))
+        .mockResolvedValueOnce({ doc, urls: { [path]: 'https://signed.test/third' }, preview: true });
+      render(<PublicComicReader projectId="proj_1" isOwner />);
+      expect(await screen.findByRole('img', { name: /Page 1/ })).toBeInTheDocument();
+      now += 200_000; // under 2.5 minutes left
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      await waitFor(() => expect(api.loadPublicComic).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      // Still reading (no error screen), and the owner's presses and a failing image ask nothing.
+      expect(screen.getByRole('img', { name: /Page 1/ })).toBeInTheDocument();
+      for (const step of [20_000, 20_000, 40_000]) {
+        now += step;
+        act(() => {
+          window.dispatchEvent(new Event('pointerdown'));
+        });
+      }
+      fireEvent.error(screen.getByRole('img', { name: /Page 1/ }));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(api.loadPublicComic).toHaveBeenCalledTimes(2);
+      // Coming back asks once.
+      act(() => window.dispatchEvent(new Event('focus')));
+      await waitFor(() => expect(api.loadPublicComic).toHaveBeenCalledTimes(3));
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('declares the reading language on the page while it is open, and gives the old one back', async () => {
