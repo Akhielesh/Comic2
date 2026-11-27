@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { HUD_HIDDEN_ROW, ReaderHud, type ReaderHudProps } from './ReaderHud';
+import { readerT } from '../i18n/readerStrings';
 
 const props = (over: Partial<ReaderHudProps> = {}): ReaderHudProps => ({
   visible: true,
@@ -56,5 +57,22 @@ describe('ReaderHud', () => {
     expect(close).not.toHaveAttribute('inert');
     close.focus();
     expect(p.onFocusWithin).toHaveBeenCalled();
+  });
+});
+
+describe('ReaderHud in the reading language (fx-readerchrome)', () => {
+  it('every control speaks Hindi when the reader passes Hindi strings', () => {
+    render(<ReaderHud {...props({ t: readerT('hi'), onShare: vi.fn(), onDownload: vi.fn(), fullscreen: { on: true, supported: true } })} />);
+    for (const name of ['रीडर बंद करें', 'आमने-सामने के पन्ने', 'यह कॉमिक शेयर करें', 'डाउनलोड', 'रीडर सेटिंग्स', 'फ़ुल स्क्रीन बंद करें']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+  });
+
+  it('a download being prepared says so in the reading language; English without strings', () => {
+    const { unmount } = render(<ReaderHud {...props({ t: readerT('te'), onDownload: vi.fn(), downloadBusy: true })} />);
+    expect(screen.getByRole('button', { name: 'డౌన్‌లోడ్ సిద్ధమవుతోంది…' })).toBeDisabled();
+    unmount();
+    render(<ReaderHud {...props({ onDownload: vi.fn(), downloadBusy: true })} />);
+    expect(screen.getByRole('button', { name: 'Preparing download…' })).toBeDisabled();
   });
 });

@@ -160,7 +160,7 @@ describe('ComicReaderView', () => {
     render(<ComicReaderView doc={drawnDoc()} urlFor={fakeUrlFor} initialMode="scroll" />);
     expect(shownKeys()).toEqual(['cover', 'pg_1', 'pg_2', 'pg_3', 'pg_4', 'pg_5', 'pg_6']);
     expect(screen.getByTestId('reader-scroll').querySelectorAll('[data-testid="balloon"]').length).toBeGreaterThan(0);
-    expect(screen.getByText('The end.')).toBeInTheDocument();
+    expect(screen.getByText('The End.')).toBeInTheDocument();
   });
 
   it('scroll mode letters a textless cover with its typed title, and adds nothing to a painted one', () => {

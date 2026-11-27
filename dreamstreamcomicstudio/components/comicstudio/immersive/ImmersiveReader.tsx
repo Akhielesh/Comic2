@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, us
 import { createPortal } from 'react-dom';
 import { bookOf, readerOf, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
 import { i18nOf, localizeDoc } from '../../../shared/comic/i18n';
-import { sameLanguage } from '../../../shared/comic/languages';
+import { dirOf, sameLanguage } from '../../../shared/comic/languages';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { COMIC_STUDIO_SKIN } from '../../../services/productHost';
 import { useComicTheme } from '../useComicTheme';
@@ -21,17 +21,18 @@ import type { PdfExportResult } from '../export/pdfExport';
 import type { StudioController } from '../types';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { ensureFontsFor } from '../i18n/scriptFonts';
+import { fullStop, readerLangTag, readerT, withoutFullStop } from '../i18n/readerStrings';
 import { aspectNumber } from '../board/balloonGeometry';
 import { cx, useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
-import { chapterOf, chapterStarts, readerItems, resolvePageN, type ReaderItem } from '../reader/readerModel';
+import { bookPageTotal, chapterOf, chapterStarts, fieldLanguage, readerItems, resolvePageN, type ReaderItem } from '../reader/readerModel';
 import { averagePalette, roomBackground, themeColorFor, type Palette } from './ambient';
 import { BookStage } from './BookStage';
 import { CoverIntro } from './CoverIntro';
 import { EndCard, type EndCardActions } from './EndCard';
 import { availableCachedPath, cacheLimitsFor, connectionHints, deviceMemoryGb, pageImageCache, useCacheVersion, type CachePriority } from './pageImageCache';
-import { pageTranscript } from './pageTranscript';
+import { pageTranscriptRuns, type TranscriptRun } from './pageTranscript';
 import { closePaperSound, primePaperSound } from './paperSound';
 import { keyCommand, type ReaderCommand } from './readerInput';
 import { bookGeometry, bookViews, decideLayout, firstItemOfView, letterbox, viewIndexOfItem, type BookView, type LayoutPref, type ReaderLayout } from './readerLayout';
@@ -226,6 +227,14 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const lang = language?.current;
   const localized = useMemo(() => (lang ? localizeDoc(doc, lang) : doc), [doc, lang]);
   const items = useMemo(() => readerItems(localized), [localized]);
+  // The reading language: the edition on screen, else the comic's own. The chrome speaks it (readerStrings; English
+  // fills a gap), and the root, the transcript and the cover intro declare it (lang, dir) for screen readers.
+  const readLang = localized.format.language || 'en';
+  const t = useMemo(() => readerT(readLang), [readLang]);
+  const langTag = readerLangTag(readLang);
+  const langDir = dirOf(readLang);
+  // "Page N of M": M is the book's page count (drawn or not), never the number drawn so far.
+  const totalPages = bookPageTotal(localized);
   const rtl = localized.format.readingDirection === 'rtl';
   const kind = localized.format.kind;
   const trim = useMemo(() => trimAspect(items, aspectNumber(localized.format.pageAspect)), [items, localized.format.pageAspect]);
@@ -302,7 +311,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     if (props.initialPage !== undefined) {
       const r = resolvePageN(items, props.initialPage === 'cover' ? 0 : props.initialPage);
       view = viewIndexOfItem(vs, r.index);
-      if (!r.exact && props.initialPage !== 'cover' && items.length) note = `Page ${props.initialPage} isn’t drawn yet — showing ${r.shownN ? `page ${r.shownN}` : 'the cover'}.`;
+      if (!r.exact && props.initialPage !== 'cover' && items.length) {
+        note = r.shownN ? t('notDrawnYet', { n: props.initialPage, shown: r.shownN }) : t('notDrawnYetCover', { n: props.initialPage });
+      }
     }
     const playIntro = props.intro && props.initialPage === undefined && !introPlayed(doc.id) && items[0]?.kind === 'cover';
     return { layout0, view, note, playIntro };
@@ -529,20 +540,21 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const current = views[view];
   const firstItem = current?.items[0];
   const isEnd = !!current?.slots.some((s) => s.kind === 'end');
-  const drawnPages = items.filter((i) => i.kind === 'page');
-  const totalPages = drawnPages.length;
+  // A view's name in the reading language: "Page 3 of 12", "Pages 4–5 of 12", "Cover", "Inside cover", "The End".
   const labelOf = useCallback(
     (v: number) => {
       const vv = views[v];
       if (!vv) return '';
       const pages = vv.items.map((i) => items[i]).filter((it): it is ReaderItem => !!it?.page);
-      if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? 'The End' : 'Inside cover';
-      if (!pages.length) return 'Cover';
-      return pages.length > 1 ? `Pages ${pages[0].page!.n}–${pages[pages.length - 1].page!.n}` : `Page ${pages[0].page!.n}`;
+      if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? withoutFullStop(t('theEnd')) : t('insideCover');
+      if (!pages.length) return t('cover');
+      return pages.length > 1
+        ? t('pagesOf', { from: pages[0].page!.n, to: pages[pages.length - 1].page!.n, total: totalPages })
+        : t('pageOf', { n: pages[0].page!.n, total: totalPages });
     },
-    [views, items]
+    [views, items, t, totalPages]
   );
-  const counter = isEnd && !current?.items.length ? 'The End' : `${labelOf(view)}${labelOf(view).startsWith('Page') ? ` of ${totalPages}` : ''}`;
+  const counter = isEnd && !current?.items.length ? withoutFullStop(t('theEnd')) : labelOf(view);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
 
   const [announce, setAnnounce] = useState('');
@@ -571,8 +583,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   useEffect(() => {
     if (state.motion.kind !== 'idle' || state.phase === 'intro') return;
     const chap = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
-    const chapterStart = chap && firstItem === chap.startIndex ? ` Chapter: ${chap.title}.` : '';
-    setAnnounce(isEnd && !current?.items.length ? 'The End.' : `${counter}.${chapterStart}`);
+    const stop = fullStop(readLang);
+    const chapterStart = chap && firstItem === chap.startIndex ? ` ${t('chapterTitle', { title: chap.title })}${stop}` : '';
+    setAnnounce(isEnd && !current?.items.length ? t('theEnd') : `${counter}${stop}${chapterStart}`);
     const n = pageNOfView(views, items, view);
     props.onPageChange?.(n);
     if (firstItem !== undefined && items[firstItem]) writePosition(doc.id, { key: items[firstItem].key, at: Date.now() });
@@ -584,13 +597,14 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   }, [view, state.motion.kind, state.phase, language?.current]);
 
   // Resume chip: offered, never automatic.
-  const [resume, setResume] = useState<{ view: number; label: string } | null>(() => {
+  const [resume, setResume] = useState<{ view: number; n: number } | null>(() => {
     if (props.initialPage !== undefined) return null;
     const pos = readPosition(doc.id);
     const idx = pos ? items.findIndex((i) => i.key === pos.key) : -1;
     if (!pos || idx < 0 || !shouldOfferResume(pos, idx, Date.now())) return null;
     const v = viewIndexOfItem(viewsFor(initial.layout0), idx);
-    return v > 0 ? { view: v, label: items[idx].label } : null;
+    const n = items[idx].page?.n;
+    return v > 0 && n !== undefined ? { view: v, n } : null;
   });
   useEffect(() => {
     if (resume && view !== 0) setResume(null);
@@ -606,7 +620,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     if (!reduced && bookEl && typeof bookEl.animate === 'function') bookEl.animate([{ opacity: 0.8 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
     const sample = items.slice(0, 3).flatMap((i) => i.page?.panels.flatMap((p) => p.lines.map((l) => l.text)) ?? []).join(' ').slice(0, 400);
     void ensureFontsFor([lang], ['dialogue', 'sfx'], sample).then((r) => {
-      if (r.degraded) setToast('Some lettering uses a fallback font on this device.');
+      if (r.degraded) setToast(t('fallbackFont'));
     });
   }, [language?.current, items]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -625,13 +639,13 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         }
         await navigator.clipboard.writeText(url);
         props.onPublicShare?.('copy');
-        setToast('Link copied');
+        setToast(t('linkCopied'));
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
-        setToast('Couldn’t share — copy the link from the address bar instead.');
+        setToast(t('shareFailed'));
       }
     };
-  }, [endCard?.shareUrl, localized, props.onPublicShare]);
+  }, [endCard?.shareUrl, localized, props.onPublicShare, t]);
 
   const [downloading, setDownloading] = useState(false);
   const downloadingRef = useRef(false);
@@ -645,7 +659,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       if (downloadingRef.current) return;
       downloadingRef.current = true;
       setDownloading(true);
-      setToast('Preparing the PDF…');
+      setToast(t('preparingPdf'));
       try {
         if (hostDownload) {
           // The host's gated download (share links). Its own notice sits behind this reader, so show its line here.
@@ -666,7 +680,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         setDownloading(false);
       }
     };
-  }, [hostDownload, allowDownload, items.length, doc, lang, urlFor]);
+  }, [hostDownload, allowDownload, items.length, doc, lang, urlFor, t]);
 
   // ── Ambient room (two layers crossfade on change) ─────────────────────────
   const bg = roomBackground(palette, prefs.room);
@@ -750,7 +764,17 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   // ── Render ────────────────────────────────────────────────────────────────
   const title = localized.cover.title || localized.brief.title || 'Untitled comic';
   const visibleItems = current?.items ?? [];
-  const transcript = visibleItems.map((i) => ({ key: items[i]?.key ?? String(i), paras: pageTranscript(localized, items[i]) }));
+  const transcript = visibleItems.map((i) => ({ key: items[i]?.key ?? String(i), paras: pageTranscriptRuns(localized, items[i], doc) }));
+  // A run in another language than the reading one speaks in its own voice (and direction).
+  const transcriptRun = (r: TranscriptRun, i: number) =>
+    r.lang && !sameLanguage(r.lang, readLang) ? (
+      <span key={i} lang={readerLangTag(r.lang)} dir={dirOf(r.lang)}>
+        {r.text}
+      </span>
+    ) : (
+      <React.Fragment key={i}>{r.text}</React.Fragment>
+    );
+  const titleLang = readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title));
   const endCardNode = (
     <EndCard
       doc={localized}
@@ -773,7 +797,10 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       ref={rootRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Reading ${title}`}
+      aria-label={t('readingTitle', { title })}
+      // The reading language and its direction (the chrome mirrors for Arabic and Urdu); the stage below keeps its own.
+      lang={langTag}
+      dir={langDir}
       tabIndex={-1}
       data-testid="immersive-reader"
       data-layout={state.layout}
@@ -805,15 +832,18 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       <div
         ref={roomRef}
         className="absolute"
+        // The book's geometry is physical (left/right pages placed by the engine, which reads right to left itself),
+        // so the stage never inherits the chrome's direction.
+        dir="ltr"
         style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', top: 'var(--sa-top)', bottom: 'var(--sa-bottom)' }}
       >
         {items.length === 0 ? (
-          <div className="grid h-full place-items-center p-6 text-center">
+          <div className="grid h-full place-items-center p-6 text-center" dir={langDir}>
             <div className="max-w-sm space-y-3">
-              <p className="text-[15px] font-semibold">Nothing to read yet</p>
-              <p className="text-[13px] text-[var(--ds-reader-hud-muted)]">Pages appear here as soon as they are drawn.</p>
+              <p className="text-[15px] font-semibold">{t('nothingToRead')}</p>
+              <p className="text-[13px] text-[var(--ds-reader-hud-muted)]">{t('nothingToReadHint')}</p>
               <button type="button" onClick={() => immersive.exit()} className="press min-h-11 rounded-full bg-[var(--ds-reader-hud-hover)] px-5 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]">
-                Close
+                {t('close')}
               </button>
             </div>
           </div>
@@ -874,11 +904,14 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         {state.phase === 'intro' && (
           <CoverIntro
             title={title}
+            titleLang={titleLang}
+            lang={langTag}
             logline={localized.cover.tagline || localized.brief.logline}
             author={endCard?.authorName}
             reduced={reduced}
             rtl={rtl}
             bookEl={bookEl}
+            labels={{ open: t('openTitle', { title }), hint: t('swipeToOpen'), by: endCard?.authorName ? t('byCreator', { name: endCard.authorName }) : undefined }}
             onOpen={() => dispatch({ type: 'STEP', delta: 1 })}
           />
         )}
@@ -908,6 +941,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           chapter={chapter?.title}
           compact={ff.widthClass === 'compact'}
           language={language}
+          t={t}
           layout={{ effective: state.layout, allowSpread: decision.allowSpread, show: kind !== 'webtoon' && kind !== 'strip' }}
           onLayout={onLayout}
           onSettings={() => setSettingsOpen((o) => !o)}
@@ -921,7 +955,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           onFocusWithin={() => pokeHud(true)}
           scrubber={
             state.layout === 'scroll' ? null : (
-              <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
+              <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} sliderLabel={t('page')} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
             )
           }
         />
@@ -931,20 +965,23 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         <div className="absolute inset-x-0 top-[calc(var(--sa-top)+68px)] z-[45] flex justify-center px-4" data-no-turn>
           <div className="flex items-center gap-1 rounded-full bg-[var(--ds-reader-panel)] p-1 pl-4 text-[13px] shadow-lg backdrop-blur-md">
             <button type="button" className="press min-h-11 rounded-full px-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]" onClick={() => { dispatch({ type: 'GOTO', view: resume.view }); setResume(null); }}>
-              Continue from {resume.label.toLowerCase()}
+              {t('continueFromPage', { n: resume.n })}
             </button>
-            <button type="button" aria-label="Start from the beginning" className="press min-h-11 min-w-11 rounded-full px-3 text-[var(--ds-reader-hud-muted)] outline-none hover:bg-[var(--ds-reader-hud-wash)] focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]" onClick={() => setResume(null)}>
+            <button type="button" aria-label={t('startFromBeginning')} className="press min-h-11 min-w-11 rounded-full px-3 text-[var(--ds-reader-hud-muted)] outline-none hover:bg-[var(--ds-reader-hud-wash)] focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]" onClick={() => setResume(null)}>
               ✕
             </button>
           </div>
         </div>
       )}
 
+      {/* The settings sheet and the shortcuts list are written in English: they say so (lang, dir), so a screen reader
+          never reads them in the edition's voice. */}
+      <div lang="en" dir="ltr" className="contents">
       <ReaderSettingsSheet
         pageNumber={pageNOfView(views, items, view)}
         onCopyPageLink={props.onCopyPageLink && (async (n) => {
           const copied = await props.onCopyPageLink!(n);
-          setToast(copied ? 'Page link copied' : 'Couldn’t copy the page link.');
+          setToast(copied ? t('pageLinkCopied') : t('pageLinkFailed'));
         })}
         open={settingsOpen}
         compact={ff.widthClass === 'compact'}
@@ -964,6 +1001,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         downloadBusy={downloading}
       />
       <ReaderShortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      </div>
 
       {toast && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--sa-bottom)+76px)] z-[90] flex justify-center px-4">
@@ -973,12 +1011,12 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
-      {/* Screen readers: the page's words in reading order, and what changed. */}
-      <section className="sr-only" aria-label="Page transcript" data-testid="reader-transcript">
-        {transcript.map((t) => (
-          <div key={t.key}>
-            {t.paras.map((p, i) => (
-              <p key={i}>{p}</p>
+      {/* Screen readers: the page's words in reading order (each run in its own language), and what changed. */}
+      <section className="sr-only" aria-label={t('transcript')} data-testid="reader-transcript" lang={langTag} dir={langDir}>
+        {transcript.map((page) => (
+          <div key={page.key}>
+            {page.paras.map((runs, i) => (
+              <p key={i}>{runs.map(transcriptRun)}</p>
             ))}
           </div>
         ))}

@@ -5,10 +5,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { dirOf } from '../../../shared/comic/languages';
 import { bezierCss, readReaderTokens } from './readerTokens';
 
 export interface CoverIntroProps {
   title: string;
+  /** The language the title is written in (the edition's when it is translated, else the source's). */
+  titleLang?: string;
+  /** The reading language (the logline, the hint and the button speak it). */
+  lang?: string;
   logline?: string;
   author?: string;
   reduced: boolean;
@@ -17,6 +22,8 @@ export interface CoverIntroProps {
   bookEl: HTMLElement | null;
   /** Open the book (tap / swipe / key) — the cover turns. */
   onOpen(): void;
+  /** The words in the reading language (readerStrings openTitle / swipeToOpen / byCreator); English by default. */
+  labels?: { open?: string; hint?: string; by?: string };
 }
 
 /** Scripts whose letters must stay together to shape (Telugu, Devanagari, Arabic, CJK, emoji…). */
@@ -37,7 +44,7 @@ export const titleUnits = (title: string): { word: string; letters: string[] | n
     .map((word) => ({ word, letters: complex ? null : Array.from(word) }));
 };
 
-export const CoverIntro: React.FC<CoverIntroProps> = ({ title, logline, author, reduced, rtl, bookEl, onOpen }) => {
+export const CoverIntro: React.FC<CoverIntroProps> = ({ title, titleLang, lang, logline, author, reduced, rtl, bookEl, onOpen, labels }) => {
   const [hint, setHint] = useState(false);
   // Opens once: a swipe (pointer up after travel) and the click that may follow must not turn twice.
   const opened = useRef(false);
@@ -104,7 +111,7 @@ export const CoverIntro: React.FC<CoverIntroProps> = ({ title, logline, author, 
       <button
         type="button"
         data-testid="cover-intro"
-        aria-label={`Open ${title || 'the comic'}`}
+        aria-label={labels?.open || `Open ${title || 'the comic'}`}
         className="absolute inset-0 z-[31] cursor-pointer touch-none bg-transparent outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[var(--ds-reader-hud-focus)]"
         onPointerDown={(e) => {
           down.current = { x: e.clientX, y: e.clientY };
@@ -117,8 +124,12 @@ export const CoverIntro: React.FC<CoverIntroProps> = ({ title, logline, author, 
         }}
         onClick={open}
       />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[32] flex flex-col items-center gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-6 pb-[max(20px,var(--sa-bottom))] pt-16 text-center text-white">
-        <h1 className="max-w-[min(760px,100%)] [overflow-wrap:anywhere]" style={{ fontFamily: 'Bangers, ui-sans-serif, system-ui', fontSize: 'clamp(30px, 6vmin, 64px)', letterSpacing: '0.03em', lineHeight: 1.05 }}>
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[32] flex flex-col items-center gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-6 pb-[max(20px,var(--sa-bottom))] pt-16 text-center text-white"
+        lang={lang}
+        dir={lang ? dirOf(lang) : undefined}
+      >
+        <h1 className="max-w-[min(760px,100%)] [overflow-wrap:anywhere]" lang={titleLang} dir={titleLang ? dirOf(titleLang) : undefined} style={{ fontFamily: 'Bangers, ui-sans-serif, system-ui', fontSize: 'clamp(30px, 6vmin, 64px)', letterSpacing: '0.03em', lineHeight: 1.05 }}>
           {reduced ? (
             title
           ) : (
@@ -166,7 +177,7 @@ export const CoverIntro: React.FC<CoverIntroProps> = ({ title, logline, author, 
             transition={{ delay: reduced ? 0 : 0.6 + revealMs / 1000 + 0.1, duration: reduced ? 0.2 : 0.24 }}
           >
             {logline && <p className="text-[14px] leading-snug text-white/85 [overflow-wrap:anywhere]">{logline}</p>}
-            {author && <p className="text-[12px] text-white/70">by {author}</p>}
+            {author && <p className="text-[12px] text-white/70">{labels?.by || `by ${author}`}</p>}
           </motion.div>
         )}
         <motion.p
@@ -176,7 +187,7 @@ export const CoverIntro: React.FC<CoverIntroProps> = ({ title, logline, author, 
           transition={{ duration: reduced ? 0.15 : 0.3 }}
           aria-live="polite"
         >
-          {hint ? 'Swipe or tap to open' : ''}
+          {hint ? labels?.hint || 'Swipe or tap to open' : ''}
         </motion.p>
       </div>
     </>

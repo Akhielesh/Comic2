@@ -33,7 +33,7 @@ import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { aspectNumber, pageAspectOf } from '../board/balloonGeometry';
 import { EmptyHint, IconButton, Segmented, cx, edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
-import { readerString } from '../i18n/readerStrings';
+import { readerString, withoutFullStop } from '../i18n/readerStrings';
 import { EndCard } from '../immersive/EndCard';
 import { ImmersiveReader, pdfDownloadFailedNote, pdfDownloadNote, readerExportOptions, trimAspect, type ImmersiveReaderEndCard } from '../immersive/ImmersiveReader';
 import { availableCachedPath, connectionHints, pageImageCache } from '../immersive/pageImageCache';
@@ -57,7 +57,7 @@ import {
   shouldShowIosFullscreenNote
 } from '../../../services/fullscreen';
 import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from './PaperTurnSurface';
-import { chapterStarts, clampIndex, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
+import { bookPageTotal, chapterStarts, clampIndex, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
 import { FOCUS_ITEM, FOCUS_RING } from '../../chat/studioDesign';
@@ -364,6 +364,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const t = useCallback((key: Parameters<typeof readerString>[1], vars?: Record<string, string | number>) => readerString(chromeLang, key, vars), [chromeLang]);
   const fallback = useMemo(() => (localized !== doc ? fallbackLineIds(localized) : []), [localized, doc]);
   const drawnPages = items.filter(item => item.kind === 'page').length;
+  // "Page N of M" names the book's page count (drawn or not), never the number drawn so far.
+  const totalPages = bookPageTotal(localized);
   const rtl = localized.format.readingDirection === 'rtl';
   const kind = localized.format.kind;
   const trim = useMemo(() => trimAspect(items, aspectNumber(localized.format.pageAspect)), [items, localized.format.pageAspect]);
@@ -904,7 +906,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const drawn = drawnCount(doc);
   const shown = (currentView?.items ?? []).map((i) => items[i]).filter(Boolean);
   const shownLabel = atEnd
-    ? t('theEnd').replace(/\.$/, '')
+    ? withoutFullStop(t('theEnd'))
     : shown.length > 1 && shown.every((s) => s.page)
       ? `Pages ${shown[0].page!.n}–${shown[shown.length - 1].page!.n}`
       : shown.map((s) => (s.kind === 'cover' ? t('cover') : `${t('page')} ${s.page!.n}`)).join(' + ');
@@ -1096,7 +1098,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       const c = slot.content;
       if (c.kind === 'blank') return null;
       const item = c.kind === 'item' ? items[c.index] : undefined;
-      const label = item ? (item.kind === 'cover' ? t('cover') : t('pageOf', { n: item.page!.n, total: drawnPages })) : undefined;
+      const label = item ? (item.kind === 'cover' ? t('cover') : t('pageOf', { n: item.page!.n, total: totalPages })) : undefined;
       return (
         <div
           key={c.kind === 'item' ? `i${c.index}` : c.kind === 'endpaper' ? `ep-${c.side}` : c.kind}

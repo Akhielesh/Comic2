@@ -154,7 +154,8 @@ describe('ImmersiveReader', () => {
     expect(counter()).toBe('Page 3 of 6');
     unmount();
     render(<ImmersiveReader doc={makeSampleDoc()} urlFor={fakeUrlFor} intro={false} initialPage={3} onExit={() => undefined} />);
-    expect(counter()).toBe('Page 1 of 2');
+    // Two of the book's six pages are drawn: the total is still the book's (never "of 2").
+    expect(counter()).toBe('Page 1 of 6');
     expect(screen.getByRole('status')).toHaveTextContent('Page 3 isn’t drawn yet — showing page 1.');
   });
 
@@ -502,5 +503,106 @@ describe('ImmersiveReader on iPhone', () => {
   it('not on other phones', () => {
     render(<ImmersiveReader doc={drawnDoc()} urlFor={fakeUrlFor} intro={false} onExit={vi.fn()} />);
     expect(screen.queryByText(/keep their toolbars/)).toBeNull();
+  });
+});
+
+// fx-readerchrome: the counter counts to the book's page total, and the full-screen reader speaks the edition — its
+// HUD, counter, announcements and toasts in the reading language, its root, transcript and cover declaring it (lang,
+// dir) so a screen reader picks the right voice, and every part of the transcript in its own language.
+describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
+  const text = (t: string) => ({ text: t, status: 'reviewed', sourceHash: 'x', at: 1 });
+  /** The drawn book with one edition: the title and the first caption translated, every other line left to the source. */
+  const editionDoc = (lang: string, title: string, caption: string): ComicDoc => {
+    const doc = drawnDoc();
+    doc.i18n = {
+      glossary: [],
+      editions: { [lang]: { lang, register: 'everyday', lines: { pg_1_l1: text(caption) }, balloons: {}, cover: { title: text(title) } } }
+    } as unknown as ComicDoc['i18n'];
+    return doc;
+  };
+  const slot = (current: string): ReaderLanguageSlot => ({
+    current,
+    options: [
+      { code: 'en', label: 'English', status: 'ready' },
+      { code: current, label: current, status: 'ready' }
+    ],
+    onChange: () => undefined
+  });
+  const live = () => screen.getByTestId('reader-live').textContent;
+
+  it('a book with pages still to draw counts to its own length: "Page 5 of 6", never "of 2"', async () => {
+    reduce = true;
+    // Pages 1 and 5 of six are drawn.
+    render(<ImmersiveReader doc={makeSampleDoc()} urlFor={fakeUrlFor} intro={false} initialPage={5} onExit={() => undefined} />);
+    expect(counter()).toBe('Page 5 of 6');
+    await waitFor(() => expect(live()).toBe('Page 5 of 6.'));
+    press('ArrowLeft');
+    expect(counter()).toBe('Page 1 of 6');
+    // The scrubber names the same page and total.
+    expect(screen.getByRole('slider', { name: 'Page' })).toHaveAttribute('aria-valuetext', 'Page 1 of 6');
+  });
+
+  it('Hindi: the HUD, counter, announcement and dialog speak Hindi; the root and transcript say hi, English framing and untranslated lines say en', async () => {
+    reduce = true;
+    setViewport(1280, 800);
+    const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} language={slot('hi')} endCard={{ shareUrl: 'https://comics.example.test/c/AbCdEfGhIjKlMnOpQ' }} onExit={() => undefined} />);
+    expect(counter()).toBe('पेज 1 / 6');
+    await waitFor(() => expect(live()).toBe('पेज 1 / 6।'));
+    expect(root()).toHaveAttribute('lang', 'hi');
+    expect(root()).toHaveAttribute('dir', 'ltr');
+    expect(root()).toHaveAttribute('aria-label', 'केसर चोर पढ़ रहे हैं');
+    for (const name of ['रीडर बंद करें', 'यह कॉमिक शेयर करें', 'डाउनलोड', 'रीडर सेटिंग्स']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Close reader|Share this comic|Download|Reader settings)$/ })).toBeNull();
+    const transcript = screen.getByTestId('reader-transcript');
+    expect(transcript).toHaveAttribute('lang', 'hi');
+    expect(transcript).toHaveAttribute('dir', 'ltr');
+    expect(transcript).toHaveAccessibleName('पेज का पाठ');
+    const english = Array.from(transcript.querySelectorAll('span[lang="en"]')).map((s) => s.textContent);
+    // The transcript's own words, an untranslated line and the (never localized) panel action are English.
+    expect(english).toEqual(expect.arrayContaining(['Page 1.', 'Panel 1.', 'Just one more…', 'The spice market at dawn, stalls opening under striped awnings.']));
+    // The translated caption is Hindi: it carries no override (its own stop, never a second ".").
+    expect(english).not.toContain('पुरानी दिल्ली। गर्मी से पहले।');
+    expect(transcript).toHaveTextContent(/Caption: पुरानी दिल्ली। गर्मी से पहले।(?!\.)/);
+  });
+
+  it('Arabic: the chrome reads right to left while the stage keeps its own direction; the transcript says ar, rtl', () => {
+    reduce = true;
+    render(<ImmersiveReader doc={editionDoc('ar', 'لص الزعفران', 'دلهي القديمة.')} urlFor={fakeUrlFor} intro={false} initialPage={2} language={slot('ar')} onExit={() => undefined} />);
+    expect(counter()).toBe('الصفحة 2 من 6');
+    expect(root()).toHaveAttribute('lang', 'ar');
+    expect(root()).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByTestId('book-stage').closest('[dir]')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByTestId('reader-transcript')).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByRole('button', { name: 'إغلاق القارئ' })).toBeInTheDocument();
+    // The settings sheet is written in English and says so (an English voice, left to right).
+    fireEvent.click(screen.getByRole('button', { name: 'إعدادات القارئ' }));
+    const sheet = screen.getByRole('dialog', { name: 'Reader settings' });
+    expect(sheet.closest('[lang]')).toHaveAttribute('lang', 'en');
+    expect(sheet.closest('[dir]')).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('Japanese: the end reads おしまい with the language’s own stop; an undrawn deep link explains itself in Japanese', async () => {
+    reduce = true;
+    const doc = editionDoc('ja', 'サフランどろぼう', '旧デリー。');
+    const { unmount } = render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} language={slot('ja')} onExit={() => undefined} />);
+    expect(counter()).toBe('1 / 6 ページ');
+    press('End');
+    expect(counter()).toBe('おしまい');
+    await waitFor(() => expect(live()).toBe('おしまい。'));
+    expect(within(screen.getByTestId('end-card')).getByRole('heading', { name: 'おしまい' })).toBeInTheDocument();
+    unmount();
+    const partial = makeSampleDoc((d) => {
+      d.i18n = { glossary: [], editions: { ja: { lang: 'ja', register: 'everyday', lines: {}, balloons: {} } } } as unknown as ComicDoc['i18n'];
+    });
+    render(<ImmersiveReader doc={partial} urlFor={fakeUrlFor} intro={false} initialPage={3} language={slot('ja')} onExit={() => undefined} />);
+    expect(screen.getByRole('status')).toHaveTextContent('3ページはまだ描かれていません。1ページを表示しています。');
+  });
+
+  it('the cover intro names the book in the reading language, its title in the language it is written in', () => {
+    const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली।');
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro language={slot('hi')} onExit={() => undefined} />);
+    expect(screen.getByTestId('cover-intro')).toHaveAccessibleName('केसर चोर खोलें');
+    expect(screen.getByRole('heading', { level: 1, name: 'केसर चोर' })).toHaveAttribute('lang', 'hi');
   });
 });
