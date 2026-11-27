@@ -255,18 +255,58 @@ export const paperPixel = (spec: PaperSpec, frame: PageFrame, x: number, y: numb
   return [r + n, g + n, b + n];
 };
 
-/** Paints paper into `img` (in place) for a page laid at `frame`. */
+/**
+ * Paints paper into `img` (in place) for a page laid at `frame`: exactly paperPixel at every pixel, with the colours
+ * parsed once and the rule's cover worked out once a row and the margin's once a column (a 2K page is 3 million pixels).
+ */
 export const paintPaper = (img: Rgba, spec: PaperSpec, frame: PageFrame, opts: PaintOptions = {}): Rgba => {
   const seed = opts.seed ?? 1;
   const grain = opts.grain ?? 0.8;
+  const base = fromHex(spec.base) ?? [245, 243, 236];
+  const rule = spec.rule;
+  const rc = rule ? fromHex(rule.color) : null;
+  const rowCover = new Float32Array(img.h);
+  if (rule && rule.pitch > 0 && rc) {
+    const pitch = rule.pitch * frame.h;
+    const width = Math.max(0.8, rule.width * frame.h);
+    const y0 = frame.y + rule.first * frame.h;
+    for (let y = 0; y < img.h; y += 1) {
+      const k = Math.max(0, Math.round((y + 0.5 - y0) / pitch));
+      const d = Math.abs(y + 0.5 - (y0 + k * pitch));
+      rowCover[y] = Math.max(0, Math.min(1, width / 2 + 0.5 - d));
+    }
+  }
+  const margin = spec.margin;
+  const mc = margin ? fromHex(margin.color) : null;
+  const colCover = new Float32Array(img.w);
+  if (margin && mc) {
+    const mx = frame.x + margin.x * frame.w;
+    const width = Math.max(1, (spec.rule?.width ?? 0.002) * frame.h);
+    for (let x = 0; x < img.w; x += 1) colCover[x] = Math.max(0, Math.min(1, width / 2 + 0.5 - Math.abs(x + 0.5 - mx)));
+  }
   for (let y = 0; y < img.h; y += 1) {
+    const rcov = rowCover[y];
     for (let x = 0; x < img.w; x += 1) {
       if (opts.where && !opts.where(x, y)) continue;
-      const [r, g, b] = paperPixel(spec, frame, x, y, seed, grain);
+      let r = base[0];
+      let g = base[1];
+      let b = base[2];
+      if (rcov > 0 && rc) {
+        r += (rc[0] - r) * rcov;
+        g += (rc[1] - g) * rcov;
+        b += (rc[2] - b) * rcov;
+      }
+      const mcov = colCover[x];
+      if (mcov > 0 && mc) {
+        r += (mc[0] - r) * mcov;
+        g += (mc[1] - g) * mcov;
+        b += (mc[2] - b) * mcov;
+      }
+      const n = grain ? grainAt(x, y, seed) * grain : 0;
       const p = (y * img.w + x) * 4;
-      img.data[p] = r;
-      img.data[p + 1] = g;
-      img.data[p + 2] = b;
+      img.data[p] = r + n;
+      img.data[p + 1] = g + n;
+      img.data[p + 2] = b + n;
       img.data[p + 3] = 255;
     }
   }

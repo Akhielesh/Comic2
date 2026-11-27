@@ -2,7 +2,8 @@
 // polished twin, and the paper composite lays the measured notebook under the art without ever doubling a rule.
 import { describe, expect, it } from 'vitest';
 import { measureHand, styleMeter } from './fingerprint';
-import { findRules } from './paper';
+import { findRules, paintPaper, paperPixel } from './paper';
+import { makeImage } from './image';
 import { multiplyOnPaper, paleBlueRows, paperFor, paperlessArt, paperSeedOf, removeDrawnRules, ruleRowsOf, whitePoint } from './paperComposite';
 import { synthArt } from './__fixtures__/synthArt';
 import { handmadePasses } from './draw';
@@ -121,5 +122,20 @@ describe('the paper composite', () => {
     const a = paperFor(SPEC, 60, 80, paperSeedOf('pg_1'));
     const b = paperFor(SPEC, 60, 80, paperSeedOf('pg_1'));
     expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+  });
+});
+
+describe('the paper itself', () => {
+  it('paints exactly what paperPixel says, pixel for pixel (colours parsed once, rows and columns worked out once)', () => {
+    const frame = { x: 7, y: 11, w: 90, h: 120 };
+    const img = makeImage(110, 140);
+    paintPaper(img, SPEC, frame, { seed: 42 });
+    for (let y = 0; y < img.h; y += 1) {
+      for (let x = 0; x < img.w; x += 1) {
+        const want = paperPixel(SPEC, frame, x, y, 42, 0.8).map((v) => Math.min(255, Math.max(0, Math.round(v))));
+        const p = (y * img.w + x) * 4;
+        expect([img.data[p], img.data[p + 1], img.data[p + 2]]).toEqual(want);
+      }
+    }
   });
 });
