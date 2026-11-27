@@ -26,6 +26,15 @@
 //                                   sheets, never drawn), the drawing-only style board, the handmade look and lettering.
 //   handmade_plan {pages?}          SPEND (text), a direct ask like Read: the verbatim storyboard (handmade/planRun.ts),
 //                                   quoted by shared/comic/handmade/planQuote.ts, the button's own quote.
+//   handmade_draw {scope?, verdict?} free: offers the drawing on ONE approval card (jobs.ts offerHandmadeBook): page 1
+//                                   first while nothing is drawn, else every page still to draw ('rest'). It always waits
+//                                   for Approve, whatever the confirm setting; the cover is never drawn and the child's
+//                                   own figures get no sheet. `verdict: 'looks_right'` records the Style check.
+//   handmade_redraw {pageId}        SPEND (image), a direct ask: one drawn page again, closer to the cover (it drifted,
+//                                   or page 1 was "not quite"). The tap that states its price is the confirmation within
+//                                   the big-spend line; past it, confirm 'always' or a stale price, the standard approval
+//                                   card. It is the core render_pages (force) underneath: the same lock, keys, balance
+//                                   check, reservation and refusal of the cover. Never automatic.
 //
 // Logs carry counts and milliseconds only (never a photo's content, never a word of the story).
 
@@ -52,6 +61,8 @@ type ReadAction = Extract<StudioAction, { type: 'handmade_read' }>;
 type ConfirmAction = Extract<StudioAction, { type: 'handmade_confirm' }>;
 type BuildAction = Extract<StudioAction, { type: 'handmade_build' }>;
 type PlanAction = Extract<StudioAction, { type: 'handmade_plan' }>;
+type DrawAction = Extract<StudioAction, { type: 'handmade_draw' }>;
+type RedrawAction = Extract<StudioAction, { type: 'handmade_redraw' }>;
 
 const finished = (outcome: StartedAction['outcome']): StartedAction => ({ outcome, done: Promise.resolve() });
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -248,4 +259,41 @@ const planHandler: ActionHandler<PlanAction> = {
   run: runHandmadePlan
 };
 
-export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler, readHandler, confirmHandler, buildHandler, planHandler] as unknown as ActionHandler[];
+/** Draw: the quote on its approval card (never a spend itself). */
+export async function runHandmadeDraw(ctx: StudioContext, action: DrawAction, opts: RunActionOptions): Promise<StartedAction> {
+  const doc = ctx.session.doc;
+  const book = doc.handmade;
+  if (!book) return finished({ status: 'blocked', message: 'This comic isn’t a handmade book.', code: 'NOT_FOUND' });
+  if (!doc.pages.some((p) => p.panels.length)) return finished({ status: 'blocked', message: 'Make the storyboard first: there is nothing to draw yet.', code: 'CONFLICT' });
+  if (action?.verdict !== undefined && action.verdict !== 'looks_right') throw new StudioError('BAD_REQUEST', 'Does page 1 look like the cover?', { status: 400 });
+  if (action?.scope !== undefined && action.scope !== 'first' && action.scope !== 'rest') throw new StudioError('BAD_REQUEST', 'Draw page 1 first, or the rest?', { status: 400 });
+  if (action?.verdict === 'looks_right' && book.pilot) ctx.session.commit([{ op: 'handmade_pilot', verdict: 'looks_right' }], { origin: opts.origin ?? 'user', label: 'Page 1 looks like the cover' });
+  const drawn = doc.pages.some((p) => !!p.render.asset?.path);
+  const scope = action?.scope ?? (drawn ? 'rest' : 'first');
+  const { offerHandmadeBook } = await import('../jobs.js');
+  return offerHandmadeBook(ctx, scope, opts);
+}
+
+/** Redraw one page closer to the cover: a direct ask on the core render_pages (force). */
+export async function runHandmadeRedraw(ctx: StudioContext, action: RedrawAction, opts: RunActionOptions): Promise<StartedAction> {
+  const doc = ctx.session.doc;
+  if (!doc.handmade) return finished({ status: 'blocked', message: 'This comic isn’t a handmade book.', code: 'NOT_FOUND' });
+  const pageId = typeof action?.pageId === 'string' && SAFE_ID.test(action.pageId) ? action.pageId : null;
+  const page = pageId ? doc.pages.find((p) => p.id === pageId) : undefined;
+  if (!page) throw new StudioError('BAD_REQUEST', 'That page is no longer in the book.', { status: 400 });
+  if (!page.render.asset?.path) return finished({ status: 'blocked', message: `Page ${page.n} isn’t drawn yet: draw it first.`, code: 'CONFLICT' });
+  const jobs = await import('../jobs.js');
+  const render = { type: 'render_pages' as const, pageIds: [page.id], force: true, includeCover: false as const, ...(typeof action.quotedUsd === 'number' ? { quotedUsd: action.quotedUsd } : {}) };
+  // The tap that states its price is the confirmation within the big-spend line; past it (or confirm 'always') the
+  // standard approval card, holding the render itself.
+  const estimate = await jobs.quoteSpendFor(ctx, render);
+  const waits = !opts.confirmed || jobs.directAskWaits(ctx.session.doc, estimate, opts.priorUsd);
+  // Page 1 drawn again: the Style check asks afresh once it lands (jobs.ts offerRestAfterPilot clears the verdict).
+  return jobs.startAction(ctx, render, { ...opts, confirmed: !waits, ...(waits ? { forceGate: 'policy' as const } : {}) });
+}
+
+const drawHandler: ActionHandler<DrawAction> = { type: 'handmade_draw', spend: false, run: runHandmadeDraw };
+/** A spend with no estimate of its own: the core render_pages it starts quotes, gates and reserves (jobs.ts). */
+const redrawHandler: ActionHandler<RedrawAction> = { type: 'handmade_redraw', spend: true, run: runHandmadeRedraw };
+
+export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler, readHandler, confirmHandler, buildHandler, planHandler, drawHandler, redrawHandler] as unknown as ActionHandler[];

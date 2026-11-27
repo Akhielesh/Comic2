@@ -1,0 +1,242 @@
+// @vitest-environment node
+// Drawing a handmade book on the server, with an invented story and generated shapes only (never a real child's
+// book): the medium in the prompts (never "professionally", never an age), the artist's own drawings as sheets, the
+// child's notebook paper laid under the art (and never twice), the one approval card that always waits (page 1 first,
+// the cover never queued, no sheet for the child's figures), the rest offered after page 1, and a drifted page that
+// says so without spending anything.
+
+import sharp from 'sharp';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyDoc, normalizeDoc, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
+import { applyOps } from '../../../../shared/comic/ops.js';
+import { castIdOfName } from '../../../../shared/comic/handmade/cast.js';
+import { handmadeStyle } from '../../../../shared/comic/handmade/style.js';
+import { findRules } from '../../../../shared/comic/handmade/paper.js';
+import { paleBlueRows } from '../../../../shared/comic/handmade/paperComposite.js';
+import { handmadeDrawGate, quoteHandmadeDraw } from '../../../../shared/comic/handmade/draw.js';
+import { goldenBook } from '../../../../shared/comic/handmade/__fixtures__/synthStory.js';
+import { synthArt } from '../../../../shared/comic/handmade/__fixtures__/synthArt.js';
+import type { PaperSpec } from '../../../../shared/comic/handmade/types.js';
+import type { Rgba } from '../../../../shared/comic/handmade/image.js';
+import { HANDMADE_QC_EXTRA_USD, QC_USD_PER_PAGE } from '../../../../shared/comic/models.js';
+import { compileCharacterSheet, compileEdit, compilePage, HANDMADE_CRAFT } from '../prompts.js';
+import { estimateSpendAction, handmadeDriftNotice, startAction } from '../jobs.js';
+import { fakeImages, newSession, scriptedLlm, testContext } from '../orchestrator.fakes.js';
+import { OP_SANITIZERS } from '../sanitize/index.js';
+import { finishOnPaper, paperOfDoc } from './paper.js';
+
+const SLOW = 120_000;
+const SPEC: PaperSpec = { base: '#f7f5ee', rule: { color: '#96bae2', pitch: 0.035, first: 0.1, width: 0.0025 }, margin: { color: '#e27a7e', x: 0.12 }, aspect: 0.75 };
+const PIP = castIdOfName('n_pip');
+const NELL = castIdOfName('n_nell');
+const HAND = { strokeW: 0.011, crayonHf: 0.3, shadingLf: 0.05, detail: 0.2, palette: ['#d43a48', '#3468c6'] };
+
+beforeEach(() => {
+  vi.spyOn(console, 'info').mockImplementation(() => undefined);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+afterEach(() => vi.restoreAllMocks());
+
+const page = (id: string, n: number, castIds: string[]): Page => ({
+  id,
+  n,
+  summary: '',
+  layout: 'Row 1: one wide panel.',
+  panels: [{ id: `${id}_p1`, n: 1, size: 'wide', shot: 'full', action: 'They fly a kite in the park.', castIds, lines: [] }],
+  render: { status: 'none', history: [] },
+  balloons: []
+});
+
+/** A handmade book on ruled paper: Pip is the child's own drawing (adopted), Nell appears only in the words. */
+const handmadeDoc = (settings: Partial<ComicDoc['settings']> = {}): ComicDoc => {
+  const book = goldenBook();
+  book.paper = SPEC;
+  book.hand = HAND;
+  const base = createEmptyDoc('doc-hm', 'Untitled comic', 1_700_000_000_000);
+  let doc = normalizeDoc({ ...base, handmade: book, format: { ...base.format, pageAspect: '3:4', lettering: 'overlay' }, settings: { ...base.settings, ...settings } });
+  doc = applyOps(doc, [
+    { op: 'style', patch: handmadeStyle(HAND) },
+    { op: 'character', id: PIP, patch: { name: 'Pip', tier: 'lead', look: { summary: 'a girl with a brown ponytail' }, refs: [] } },
+    { op: 'character', id: NELL, patch: { name: 'Nell', tier: 'support', look: { summary: 'a tall girl' }, refs: [] } }
+  ]);
+  return {
+    ...doc,
+    style: { ...doc.style, board: { path: 'u/user-1/p/doc-hm/ref/board.webp', source: 'derived', at: 1 } as never },
+    cast: doc.cast.map((c) => (c.id === PIP ? { ...c, artSource: 'artwork' as const, sheet: { status: 'ready' as const, origin: 'adopted' as const, asset: { path: 'u/user-1/p/doc-hm/ref/pip.webp', source: 'derived' as const, at: 1 }, history: [] } } : c)),
+    pages: [page('pg1', 1, [PIP]), page('pg2', 2, [PIP, NELL]), page('pg3', 3, [PIP])],
+    planStatus: 'draft'
+  };
+};
+
+const pngOf = async (img: Rgba) => `data:image/png;base64,${(await sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength), { raw: { width: img.w, height: img.h, channels: 4 } }).png().toBuffer()).toString('base64')}`;
+const decodeUrl = async (url: string): Promise<Rgba> => {
+  const { data, info } = await sharp(Buffer.from(url.split(',')[1], 'base64')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), w: info.width, h: info.height };
+};
+
+describe('the prompts of a handmade book', () => {
+  it('says the medium with or without the fixes: never "professionally", never an age', () => {
+    const doc = handmadeDoc();
+    for (const storyFixes of [false, true]) {
+      const { prompt } = compilePage(doc, doc.pages[0], { storyFixes });
+      expect(prompt).toContain(HANDMADE_CRAFT);
+      expect(prompt).not.toMatch(/professionally/i);
+      expect(prompt).not.toMatch(/\b(child|children|kid|kids|toddler|year-old|years old|aged \d)\b/i);
+      expect(prompt).toContain('Panel borders: thick black marker lines drawn by hand without a ruler, slightly wobbly.');
+      expect(prompt).toContain('the paper is added afterwards');
+      expect(prompt).toContain('Keep the top fifth of every panel empty white');
+    }
+    // Any other comic keeps today's header.
+    const other = { ...doc, handmade: undefined, style: { ...doc.style, presetId: undefined, paperGround: undefined } };
+    expect(compilePage(other, other.pages[0]).prompt).toContain('professionally drawn');
+  });
+
+  it("legends the artist's own drawing as one to copy, never to improve", () => {
+    const doc = handmadeDoc();
+    const { prompt } = compilePage(doc, doc.pages[0]);
+    expect(prompt).toContain("This is the artist's own drawing of PIP: copy the exact design: head shape, dot eyes, smile, hair strokes, outfit shapes, crayon colours and proportions. Never refine, shade or beautify.");
+  });
+
+  it('draws a sheet for someone only in the words as one figure and three heads on white, from how the artist draws people', () => {
+    const doc = handmadeDoc();
+    const { prompt, references } = compileCharacterSheet(doc, doc.cast.find((c) => c.id === NELL)!);
+    expect(prompt).toContain('One front-facing full figure, standing, and below it three head close-ups (neutral, smiling, surprised). No turnaround');
+    expect(prompt).toContain('plain white');
+    expect(prompt).not.toMatch(/light-grey|studio lighting|professionally/i);
+    expect(prompt).toContain('How the artist draws people (not who)');
+    expect(references.some((r) => r.path === 'u/user-1/p/doc-hm/ref/pip.webp')).toBe(true);
+  });
+
+  it('edits a page from its drawing without the paper', () => {
+    const doc = handmadeDoc();
+    const drawn = { ...doc.pages[0], render: { status: 'ready' as const, asset: { path: 'u/user-1/p/doc-hm/img/page.webp', source: 'generated' as const, at: 1, w: 768, h: 1024, safety: { assessed: 'G' as const, by: 'check' as const, at: 1 } }, paperless: 'u/user-1/p/doc-hm/img/page-art.webp', history: [] } };
+    const { references } = compileEdit({ ...doc, pages: [drawn, ...doc.pages.slice(1)] }, drawn, { instruction: 'Give Pip a red hat', hasRegion: false });
+    expect(references[0].path).toBe('u/user-1/p/doc-hm/img/page-art.webp');
+  });
+});
+
+describe('the paper finish', () => {
+  it('lays the measured paper under the art at the rule pitch, and keeps the art without it', async () => {
+    const art = synthArt({ seed: 11, w: 480, h: 640 });
+    const done = await finishOnPaper({ dataUrl: await pngOf(art), paper: SPEC, pageId: 'pg1', hand: HAND });
+    const pageImg = await decodeUrl(done.page);
+    const found = findRules(paleBlueRows(pageImg), pageImg.h);
+    expect(found).not.toBeNull();
+    expect(Math.abs(found!.pitch - SPEC.rule!.pitch * pageImg.h)).toBeLessThan(0.6);
+    const clean = await decodeUrl(done.paperless);
+    expect(findRules(paleBlueRows(clean), clean.h)).toBeNull();
+    expect(done.fit).toBeDefined();
+    // Finished again from the paper-free art (an edit): the same page, never doubled lines.
+    const again = await finishOnPaper({ dataUrl: done.paperless, paper: SPEC, pageId: 'pg1' });
+    const twice = await decodeUrl(again.page);
+    let diff = 0;
+    for (let i = 0; i < twice.data.length; i += 4) diff = Math.max(diff, Math.abs(twice.data[i + 2] - pageImg.data[i + 2]));
+    expect(diff).toBeLessThanOrEqual(2);
+  }, SLOW);
+
+  it('applies only to a handmade book on ruled paper', () => {
+    const doc = handmadeDoc();
+    expect(paperOfDoc(doc)).toEqual(SPEC);
+    expect(paperOfDoc({ ...doc, style: { ...doc.style, presetId: 'manga-ink', paperGround: undefined } })).toBeNull();
+  });
+});
+
+describe('drawing the book', () => {
+  it('always shows the approval card, even with confirm "never": page 1 first, never the cover, no sheet for the child’s figures', async () => {
+    const session = newSession(handmadeDoc({ confirm: 'never' }));
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    const started = await startAction(ctx, { type: 'handmade_draw' }, { confirmed: false, origin: 'user' });
+    expect(started.outcome.status).toBe('gated');
+    const doc = session.doc;
+    expect(doc.handmade!.pilot).toEqual({ pageId: 'pg1' });
+    const gate = handmadeDrawGate(doc)!;
+    expect(gate.kind).toBe('first');
+    expect(gate.gate.reason).toBe('first_render');
+    expect(gate.gate.title).toBe('Draw page 1 first?');
+    expect(gate.gate.action).toMatchObject({ type: 'render_pages', pageIds: ['pg1'], includeCover: false });
+    // One page, no character card (Pip is the artist's own drawing), no cover.
+    expect(gate.gate.imageCount).toBe(1);
+    // The bench's button and the gate say the same price.
+    expect(quoteHandmadeDraw(doc, 'first', { byok: false }).estimate.usd).toBeCloseTo(gate.gate.estimateUsd, 4);
+    expect(images.calls).toHaveLength(0);
+  });
+
+  it('quotes the whole book with one card for the person only in the words, and the page check reading the cover', () => {
+    const doc = handmadeDoc();
+    const all = quoteHandmadeDraw(doc, 'all', { byok: false });
+    expect(all.pageIds).toEqual(['pg1', 'pg2', 'pg3']);
+    expect(all.sheetIds).toEqual([NELL]);
+    const plain = estimateSpendAction({ ...doc, handmade: undefined }, { type: 'render_pages', pageIds: ['pg1'], includeCover: false }, false);
+    const handmade = estimateSpendAction(doc, { type: 'render_pages', pageIds: ['pg1'], includeCover: false }, false);
+    expect(handmade.usd - plain.usd).toBeCloseTo(HANDMADE_QC_EXTRA_USD * 1.3, 4);
+    expect(QC_USD_PER_PAGE).toBeGreaterThan(HANDMADE_QC_EXTRA_USD);
+  });
+
+  it('draws page 1 only, never queues the cover, then offers the rest on its own card', async () => {
+    const session = newSession(handmadeDoc());
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    await startAction(ctx, { type: 'handmade_draw' }, { confirmed: false, origin: 'user' });
+    const gateId = session.doc.gate!.id;
+    const approved = await startAction(ctx, { type: 'approve_gate', gateId }, { confirmed: true, origin: 'user' });
+    await approved.done;
+    const doc = session.doc;
+    expect(doc.pages.find((p) => p.id === 'pg1')!.render.status).toBe('ready');
+    expect(doc.pages.find((p) => p.id === 'pg2')!.render.status).toBe('none');
+    // The cover was never drawn (no cover job), and every image was a page.
+    expect(doc.cover.render.status).toBe('none');
+    expect(images.calls).toHaveLength(1);
+    // The page is laid on paper with its art kept beside it.
+    expect(doc.pages[0].render.paperless).toMatch(/img\//);
+    // The rest waits on its own card (a quote, nothing spent).
+    const rest = handmadeDrawGate(doc)!;
+    expect(rest.kind).toBe('rest');
+    expect(rest.pageIds).toEqual(['pg2', 'pg3']);
+    expect(rest.gate.reason).toBe('plan_review');
+    expect(rest.gate.title).toBe('Draw the other 2 pages?');
+  }, SLOW);
+
+  it('a drifted page says so with a priced redraw, and spends nothing on it', () => {
+    const session = newSession(handmadeDoc());
+    const ctx = testContext(session, { images: fakeImages(), llm: scriptedLlm() });
+    const card = handmadeDriftNotice(ctx, session.doc.pages[1], { fit: { score: 0.4, flags: ['thin_lines'] }, sameHand: 0.8 });
+    expect(card).toMatchObject({ type: 'notice', tone: 'warn' });
+    expect((card as { text: string }).text).toBe('Page 2 drifted from the cover’s style: lines too thin. Nothing was redrawn.');
+    const fix = (card as { fixes: { label: string; free: boolean; action: { type: string; pageId: string; quotedUsd: number } }[] }).fixes[0];
+    expect(fix).toMatchObject({ label: 'Redraw closer to the cover', free: false, action: { type: 'handmade_redraw', pageId: 'pg2' } });
+    expect(fix.action.quotedUsd).toBeGreaterThan(0);
+    expect(session.doc.spend.totalUsd).toBe(0);
+    expect(handmadeDriftNotice(ctx, session.doc.pages[1], { fit: { score: 0.9, flags: [] }, sameHand: 0.9 })).toBeNull();
+  });
+
+  it('redraws one page as a direct ask, and waits for Approve when confirm is "always"', async () => {
+    const drawnDoc = (settings: Partial<ComicDoc['settings']>) => {
+      const d = handmadeDoc(settings);
+      return { ...d, pages: d.pages.map((p) => (p.id === 'pg1' ? { ...p, render: { status: 'ready' as const, asset: { path: 'u/user-1/p/doc-hm/img/p1.webp', source: 'generated' as const, at: 1 }, history: [] } } : p)) };
+    };
+    const asked = newSession(drawnDoc({}));
+    const images = fakeImages();
+    const ctx = testContext(asked, { images, llm: scriptedLlm() });
+    const ran = await startAction(ctx, { type: 'handmade_redraw', pageId: 'pg1' }, { confirmed: true, origin: 'user' });
+    expect(ran.outcome.status).toBe('started');
+    await ran.done;
+    expect(images.calls).toHaveLength(1);
+
+    const careful = newSession(drawnDoc({ confirm: 'always' }));
+    const images2 = fakeImages();
+    const ctx2 = testContext(careful, { images: images2, llm: scriptedLlm() });
+    const waited = await startAction(ctx2, { type: 'handmade_redraw', pageId: 'pg1' }, { confirmed: true, origin: 'user' });
+    expect(waited.outcome.status).toBe('gated');
+    expect(images2.calls).toHaveLength(0);
+  }, SLOW);
+
+  it('lets the family say what they think of page 1, and nothing else about it', () => {
+    const doc = applyOps(handmadeDoc(), [{ op: 'handmade_pilot', pageId: 'pg1' }]);
+    const pilot = OP_SANITIZERS.handmade_pilot;
+    const ctx = { userId: 'user-1', caps: {} as never, rating: 'PG' as const, now: 1 };
+    expect(pilot.sanitize(doc, { op: 'handmade_pilot', verdict: 'not_quite' } as never, ctx)).toEqual({ op: 'handmade_pilot', verdict: 'not_quite' });
+    expect(() => pilot.sanitize(doc, { op: 'handmade_pilot', pageId: 'pg2' } as never, ctx)).toThrow();
+    expect(() => pilot.sanitize(handmadeDoc(), { op: 'handmade_pilot', verdict: 'not_quite' } as never, ctx)).toThrow();
+  });
+});

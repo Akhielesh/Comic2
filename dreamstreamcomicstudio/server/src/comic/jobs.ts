@@ -25,6 +25,9 @@
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
+import { drawWhatWords, handmadeCheckWords, handmadeDrawTargets, handmadePasses, type DrawScope } from '../../../shared/comic/handmade/draw.js';
+import type { HandmadeFit } from '../../../shared/comic/handmade/types.js';
+import { finishOnPaper, paperOfDoc } from './handmade/paper.js';
 import {
   CAST_KINDS,
   archiveOf,
@@ -113,6 +116,7 @@ import { languageSpec } from '../../../shared/comic/languages.js';
 import {
   LOW_QC_SCORE as PLAN_LOW_QC_SCORE,
   coverNeedsDraw,
+  handmadeQcExtraUsd,
   missingSheetsFor as planMissingSheets,
   pageTargets as planPageTargets,
   quoteRenderPages,
@@ -1028,7 +1032,15 @@ export const priceImageJobs = (
   byok: boolean,
   prices?: PriceBook,
   pin: RunPin = runPinOf(doc)
-): SpendEstimate => estimateJobs(jobs, pin.quality, { override: pin.imageModelOverride, byok, ...(pin.lock ? { lock: pin.lock } : {}), ...(prices ? { prices } : {}) });
+): SpendEstimate =>
+  estimateJobs(jobs, pin.quality, {
+    override: pin.imageModelOverride,
+    byok,
+    ...(pin.lock ? { lock: pin.lock } : {}),
+    ...(prices ? { prices } : {}),
+    // A handmade book's page check reads the child's cover too (one more image): every checked image says so.
+    ...(handmadeQcExtraUsd(doc) ? { qcExtraUsd: handmadeQcExtraUsd(doc) } : {})
+  });
 
 /**
  * How a render_pages run treats consistency anchors (pro plan §4.2; B4 FIX note 2a): 'auto' with the
@@ -1154,6 +1166,13 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
 
 export const budgetOf = (settings: Settings): number | undefined =>
   typeof settings.budgetUsd === 'number' && Number.isFinite(settings.budgetUsd) && settings.budgetUsd > 0 ? settings.budgetUsd : undefined;
+
+/** Handmade Books: the paper-free sibling of one of a target's versions (current or in its history), if it has one. */
+export const paperlessOf = (r: RenderState | undefined, path: string | undefined): string | undefined => {
+  if (!r || !path) return undefined;
+  if (r.asset?.path === path) return r.paperless;
+  return r.history.find((v) => v.path === path)?.paperless;
+};
 
 /** No page of the project has ever been drawn (first_render guard). */
 const neverDrawn = (doc: ComicDoc): boolean => doc.pages.every((p) => !p.render.asset && !p.render.history.length);
@@ -1788,7 +1807,7 @@ function createGate(
     id: newId('gate'),
     // A Ship 2 spend rides the gate as its own shape until shared/comic/ops.ts lists it (wave note).
     action: action as unknown as StudioAction,
-    title: plan.title,
+    title: handmadeGateTitle(doc, action) ?? plan.title,
     summary,
     estimateUsd: estimate.usd,
     imageCount: estimate.imageCount,
@@ -2044,10 +2063,79 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
 }
 
 /**
+ * Handmade Books: the drawing of the book, on ONE approval card (docs/features/handmade-books.md § Draw). One
+ * render_pages through decideSpend: page 1 first (`first`, the default while nothing is drawn) or every page still to
+ * draw (`rest`), never the cover (the child's own drawing), sheets only for people who appear only in the words (the
+ * child's figures are their own sheets, never drawn). It ALWAYS waits for Approve, whatever the confirm setting:
+ * `first_render` while nothing is drawn, else `plan_review` (a budget stop stays a budget stop). It spends nothing;
+ * page 1 first is remembered in handmade.pilot. Returns what happened in words.
+ */
+export async function offerHandmadeBook(ctx: StudioContext, scope: Exclude<DrawScope, 'all'>, opts: Pick<RunActionOptions, 'origin' | 'collectCard' | 'collectNextSteps' | 'caps' | 'runAt'> = {}): Promise<StartedAction> {
+  const prices = await priceBookFor(ctx);
+  const doc = ctx.session.doc;
+  if (!doc.handmade) throw badRequest('This comic isn’t a handmade book.');
+  const pageIds = handmadeDrawTargets(doc, scope);
+  if (!pageIds.length) {
+    const text = scope === 'rest' ? 'Every page is drawn or drawing already. Nothing was spent.' : 'There is no page left to draw first. Nothing was spent.';
+    return finished({ status: 'nothing', message: text, nextSteps: [] });
+  }
+  if (scope === 'first') ctx.session.commit([{ op: 'handmade_pilot', pageId: pageIds[0] }], { origin: 'job', label: 'Page 1 first' });
+  const action: SpendAction = { type: 'render_pages', pageIds, includeCover: false };
+  // Never confirmed here, whoever asked: the card's Approve (or a priced button on it) is the confirmation.
+  const decision = decideSpend(ctx, action, { ...opts, origin: opts.origin ?? 'user', confirmed: false, budgetApproved: false, handmadeBook: true }, prices);
+  // A forced gate never says 'go'; were it ever to, nothing starts here (a quote is all this asked for).
+  return decision.kind === 'done' ? decision.started : finished({ status: 'nothing', message: 'Nothing was spent.', nextSteps: [] });
+}
+
+/**
+ * After a handmade run that drew page 1 first: the rest is offered on its own approval card (a quote, never a spend),
+ * so the Style check's "Looks like the cover" is that card's Approve. Never throws; does nothing for any other run.
+ */
+const offerRestAfterPilot = async (ctx: StudioContext, action: Extract<SpendAction, { type: 'render_pages' }>): Promise<void> => {
+  try {
+    const doc = ctx.session.doc;
+    const pilot = doc.handmade?.pilot?.pageId;
+    if (!pilot || !action.pageIds?.includes(pilot)) return;
+    const page = findPage(doc, pilot);
+    if (page?.render.status !== 'ready') return;
+    // Page 1 drawn again ("Not quite", Redraw): the Style check asks afresh.
+    if (action.force && doc.handmade?.pilot?.verdict) ctx.session.commit([{ op: 'handmade_pilot', verdict: null }], { origin: 'job', label: 'Page 1 drawn again' });
+    if (ctx.session.doc.gate?.status === 'open') return;
+    if (doc.pages.some((p) => isBusy(p.render))) return;
+    if (!handmadeDrawTargets(doc, 'rest').length) return;
+    await offerHandmadeBook(ctx, 'rest', { origin: 'job' });
+  } catch (err) {
+    logger.warn('comic_handmade_offer_rest_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+  }
+};
+
+/** A spend's estimate at real prices on the key that would draw it (feature handlers quote with it). */
+export async function quoteSpendFor(ctx: StudioContext, action: SpendAction): Promise<SpendEstimate> {
+  const prices = await priceBookFor(ctx);
+  return estimateSpendAction(ctx.session.doc, action, spendActionIsByok(ctx.session.doc, action, ctx.keys), prices);
+}
+
+/**
+ * The approval card's title for a handmade drawing, saying exactly what its Approve draws: "Draw page 1 first?" or
+ * "Draw the other 14 pages?" (the bench heads the card with the whole book: "Draw your comic: 15 pages and 2 character
+ * cards"). Null for any other spend.
+ */
+const handmadeGateTitle = (doc: ComicDoc, action: GatedSpend): string | null => {
+  if (!doc.handmade || action.type !== 'render_pages' || action.includeCover !== false || action.force || !action.pageIds?.length) return null;
+  const pilot = doc.handmade.pilot?.pageId;
+  if (action.pageIds.length === 1 && action.pageIds[0] === pilot) {
+    const n = findPage(doc, pilot)?.n ?? 1;
+    return `Draw page ${n} first?`;
+  }
+  const drawn = doc.pages.some((p) => !!p.render.asset?.path);
+  return `Draw ${drawn ? 'the other ' : ''}${drawWhatWords(action.pageIds.length, 0)}?`;
+};
+
+/**
  * Everything startSpend decides before money moves, synchronously (validation, the lock, keys, access, the quote,
  * the gate). Terminal answers are delivered here; 'go' commits nothing.
  */
-function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOptions & { quoteBook?: boolean }, prices: PriceBook): SpendDecision {
+function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOptions & { quoteBook?: boolean; handmadeBook?: boolean }, prices: PriceBook): SpendDecision {
   const done = (started: StartedAction): SpendDecision => ({ kind: 'done', started });
   const doc = ctx.session.doc;
   const problem = validateSpendAction(doc, action);
@@ -2107,7 +2195,15 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
     redraw: !opts.confirmed && replacesCurrentArt(doc, action),
     action
   });
-  const reason = opts.quoteBook && normalReason !== 'budget' ? 'plan_review' : normalReason;
+  // A handmade book's drawing always waits for Approve, whatever the confirm setting (never a small step).
+  const reason =
+    opts.handmadeBook && normalReason !== 'budget'
+      ? neverDrawn(doc)
+        ? 'first_render'
+        : 'plan_review'
+      : opts.quoteBook && normalReason !== 'budget'
+        ? 'plan_review'
+        : normalReason;
   if (reason) return done(createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom, prices }));
   return { kind: 'go', plan, spec, byok, estimate };
 }
@@ -2363,7 +2459,8 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
       done = runner.sheets(action);
       break;
     case 'render_pages':
-      done = runner.pages(action);
+      // Handmade Books: page 1 drawn first → the rest is offered on its own card (a quote).
+      done = runner.pages(action).then(() => (ctx.session.doc.handmade?.pilot ? offerRestAfterPilot(ctx, action) : undefined));
       break;
     case 'edit_page':
       done = runner.edit(action);
@@ -2622,6 +2719,8 @@ interface ImageJob {
   /** Draw at this resolution (nearest the job's model supports) instead of the kind's: place/prop anchor sheets at
    *  ANCHOR_SHEET_RES, exactly what the render_pages quote priced (anchorSheetJobFor). */
   resolution?: Resolution;
+  /** Handmade Books: the style meter's reading of this job's paper-free art (set by the paper finish, read by the page check). */
+  handmadeFit?: HandmadeFit;
 }
 
 interface JobResult {
@@ -4238,6 +4337,21 @@ class RenderRun {
       }
       toStore = finished;
     }
+    // Handmade Books: the page laid on the child's notebook paper, the paper-free art kept beside it ($0, no model). A
+    // finish that fails stores the drawing as it came (on white): paid already, never lost.
+    let paperlessArt: string | undefined;
+    const paper = job.target.kind === 'page' && (job.kind === 'page' || job.kind === 'edit' || job.kind === 'panel') ? paperOfDoc(prepared.docAtCompile) : null;
+    if (paper && job.target.kind === 'page') {
+      try {
+        const onPaper = await finishOnPaper({ dataUrl: toStore, paper, pageId: job.target.id, ...(prepared.docAtCompile.handmade?.hand ? { hand: prepared.docAtCompile.handmade.hand } : {}), ...(job.losslessSave ? { lossless: true } : {}) });
+        toStore = onPaper.page;
+        paperlessArt = onPaper.paperless;
+        if (onPaper.fit) job.handmadeFit = onPaper.fit;
+        if (onPaper.drawnRules) logger.info('comic_handmade_drawn_rules_removed', { projectId: ctx.projectId, rows: onPaper.drawnRules });
+      } catch (err) {
+        logger.warn('comic_handmade_paper_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), message: (err as Error)?.message });
+      }
+    }
     let saved: AssetRef;
     try {
       saved = await this.saveImage(toStore, compiled.spec.id, job.losslessSave);
@@ -4249,6 +4363,15 @@ class RenderRun {
       logger.error('comic_image_save_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), message: (err as Error)?.message });
       this.fail(job, "The image was drawn but couldn't be saved. Please retry.", attempts);
       return { outcome: { kind: 'done' }, asset: null };
+    }
+    // The paper-free sibling (img lane): kept with its version; a failed save only means edits start from the page.
+    let paperless: string | undefined;
+    if (paperlessArt) {
+      try {
+        paperless = (await this.saveImage(paperlessArt, compiled.spec.id, job.losslessSave)).path;
+      } catch (err) {
+        logger.warn('comic_handmade_paperless_save_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), message: (err as Error)?.message });
+      }
     }
     await reservation.settle({ costUsd: settleUsd, imageUnits: 1 });
     // Storage and settlement await external work. Recheck immediately before the synchronous render commit,
@@ -4281,6 +4404,7 @@ class RenderRun {
             updatedAt: Date.now(),
             error: undefined,
             ...prepared.meta,
+            ...(paperless ? { paperless } : {}),
             ...(job.kind === 'edit' || job.kind === 'panel' ? { origin: 'edit' as const } : { origin: 'render' as const }),
             ...(safe && !job.note ? { note: 'Safer take' } : {})
           }
@@ -4320,7 +4444,8 @@ class RenderRun {
     const parent = prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path;
     const base = async () => {
       if (!parent) throw new StudioError('NOT_FOUND', 'There is no drawing to paste into.', { status: 404 });
-      return this.ctx.assets.loadDataUrl(parent);
+      // Handmade Books: paste into the drawing without the paper (the paper is laid under the result again).
+      return this.ctx.assets.loadDataUrl(paperlessOf(getRender(prepared.docAtCompile, job.target), parent) ?? parent);
     };
     try {
       const out = await job.finish!({ drawn, base, doc: prepared.docAtCompile, aspect: prepared.compiled.aspect });
@@ -4409,7 +4534,7 @@ class RenderRun {
         // Past the per-user hourly cap it is skipped and the page check's verdict stands (a pass stays by:'qc').
         capped = !takePageCheckSlot(ctx);
         const [lettered, checked] = await Promise.all([
-          letterPage(ctx, job.qcPageId, dataUrl, this.signal, (card) => held.push(card)).finally(() => (qcMs = Date.now() - startedAt)),
+          letterPage(ctx, job.qcPageId, dataUrl, this.signal, (card) => held.push(card), job.handmadeFit ? { handmadeFit: job.handmadeFit } : {}).finally(() => (qcMs = Date.now() - startedAt)),
           capped ? undefined : imageCheck()
         ]);
         verdict = mergeRenderVerdicts(lettered.safety, checked);
@@ -4568,7 +4693,7 @@ class RenderRun {
         if (ref.path === PANEL_EDIT_REFERENCE_PATH) {
           const page = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
           if (!job.panelCrop || !page?.render.asset?.path) throw badRequest('The panel image is no longer available.');
-          const dataUrl = await cropPanelContext(await this.ctx.assets.loadDataUrl(page.render.asset.path), job.panelCrop);
+          const dataUrl = await cropPanelContext(await this.ctx.assets.loadDataUrl(page.render.paperless || page.render.asset.path), job.panelCrop);
           references.push({ label: ref.label, dataUrl });
           attached.push(`${PANEL_EDIT_REFERENCE_PATH}:${page.render.asset.path}:${JSON.stringify(job.panelCrop)}`);
           continue;
@@ -4654,7 +4779,8 @@ class RenderRun {
       }
       const asset = page.render.asset;
       if (!asset?.path || !canServeToOwner(asset)) return null;
-      const pageUrl = await this.ctx.assets.loadDataUrl(asset.path);
+      // Handmade Books: the drawing without the paper (edits and panel fixes never see the notebook lines).
+      const pageUrl = await this.ctx.assets.loadDataUrl(page.render.paperless || asset.path);
       if (path === PAGE_REFERENCE_PATH) return { dataUrl: pageUrl, key: asset.path };
       const cut = job.panelId ? cutFor(page, job.panelId) : undefined;
       if (!cut) return null;
@@ -4676,7 +4802,9 @@ class RenderRun {
     const page = job.kind === 'page' && job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
     const previousPage = page ? previousPageFor(docAtCompile, page, { chains: this.p5.runChains }) : undefined;
     const previousPath = previousPage?.render.asset?.path;
-    const continuityPath = previousPath && attached.includes(previousPath) ? previousPath : undefined;
+    // A handmade book's previous page is attached without its paper (VersionMeta.paperless): still that page.
+    const previousArt = previousPage?.render.paperless;
+    const continuityPath = previousPath && (attached.includes(previousPath) || (!!previousArt && attached.includes(previousArt))) ? previousPath : undefined;
     // The compiler's own list of USER refs, filtered to what was really attached. An empty list is recorded
     // too: "drawn without photos" lets sheetRefsChanged offer a redraw once photos are added.
     const attachedSet = new Set(attached);
@@ -4995,13 +5123,17 @@ export async function letterPage(
   dataUrl: string | null,
   signal: AbortSignal,
   onNotice: (card: Card) => void,
-  opts: { forceVision?: boolean } = {}
+  /** handmadeFit: the style meter's reading of a fresh drawing (Handmade Books; the paper finish made it). */
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
   if (!page) return { visionRan: false };
   const overlay = doc.format.lettering !== 'in_art';
   const stored = page.render.asset ? page.render.qc : undefined;
+  // Handmade Books: the check reads the child's own drawing beside the page; the meter's fit (fresh, else stored) joins it.
+  const handmadeFit = opts.handmadeFit ?? stored?.handmade?.fit;
+  const handmadeCheck = paperOfDoc(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
   let qc: QcReport | undefined;
   let balloons: Balloon[] | undefined;
   let safety: SafetyVerdict | undefined;
@@ -5023,11 +5155,13 @@ export async function letterPage(
         dataUrl,
         llm: billedLlm(ctx, { stage: 'qc', operation: 'comic.text.vision', tracker }),
         signal,
-        ...qcV2
+        ...qcV2,
+        ...(handmadeCheck ? { handmade: handmadeCheck } : {})
       });
       visionRan = true;
       // Ship 2 (B3): readings → findings with fix offers and score caps ($0, pure; the stub keeps the report as it is).
       qc = findingsFor(ctx, analysis.qc, doc, page);
+      if (handmadeFit) qc = { ...qc, handmade: { fit: handmadeFit, ...(analysis.handmade?.sameHand !== undefined ? { sameHand: analysis.handmade.sameHand } : {}), ...(analysis.handmade?.drift.length ? { drift: analysis.handmade.drift } : {}), ...(analysis.handmade?.cast.length ? { cast: analysis.handmade.cast } : {}) } };
       balloons = analysis.balloons;
       // The safety block rides the QC answer (verdictFromVision); absent ⇒ unchecked, never a pass.
       safety = analysis.safety;
@@ -5040,7 +5174,7 @@ export async function letterPage(
         logger.warn('comic_page_qc_failed', { projectId: ctx.projectId, pageId, code: error.code, message: error.message });
       }
     } finally {
-      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE, tracker.byok);
+      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + handmadeQcExtraUsd(doc), tracker.byok);
       recordTextSpend(ctx, tracker, 'qc', `Check page ${page.n}`);
       // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
       if (tracker.calls) {
@@ -5064,6 +5198,10 @@ export async function letterPage(
   // Re-read: lines may have been edited while the check ran.
   const current = findPage(ctx.session.doc, pageId);
   if (!current) return { ...(safety ? { safety } : {}), visionRan, ...(visionError ? { visionError } : {}) };
+  // Handmade Books: a fresh drawing whose check could not run still keeps its style meter reading (the bench shows it).
+  if (!qc && opts.handmadeFit && dataUrl && current.render.asset && !current.render.qc) {
+    qc = { score: 0.5, issues: ['Automatic page check returned no usable result — balloons were placed from the layout; review them.'], checkedAt: Date.now(), handmade: { fit: opts.handmadeFit } };
+  }
   // A shape mismatch is a QC fact too (the board and the timeline show it).
   const r = current.render;
   if (qc && r.asset && r.aspect && !aspectMatches(r.aspect, r.asset.w, r.asset.h)) {
@@ -5094,8 +5232,36 @@ export async function letterPage(
       })
     : null;
   if (notice) onNotice({ ...noticeCard(notice.tone, notice.text), ...(notice.fixes.length ? { fixes: notice.fixes } : {}) });
+  // Handmade Books: a page that drifted from the cover's hand says so, with a priced redraw the family may ask for.
+  // Never an automatic redraw, never a spend here.
+  const drift = qc?.handmade && opts.handmadeFit ? handmadeDriftNotice(ctx, latest, qc.handmade) : null;
+  if (drift) onNotice(drift);
   return { ...(safety ? { safety } : {}), visionRan, ...(visionError ? { visionError } : {}) };
 }
+
+/** The style board and the cast for a handmade book's page check (the board small: one more image). Never throws. */
+const handmadeCheckExtras = async (ctx: StudioContext, doc: ComicDoc): Promise<{ board: string; cast: { id: string; name: string }[] } | undefined> => {
+  const path = doc.style.board?.path;
+  if (!path) return undefined;
+  try {
+    const board = await ctx.assets.previewDataUrl(path, 768);
+    return { board, cast: doc.cast.filter((c) => c.name).map((c) => ({ id: c.id, name: c.name })) };
+  } catch (err) {
+    logger.warn('comic_handmade_board_load_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return undefined;
+  }
+};
+
+/** The note a drifted handmade page posts: what drifted, and "Redraw closer to the cover" with its price (a direct ask). */
+export const handmadeDriftNotice = (ctx: StudioContext, page: Page, check: NonNullable<QcReport['handmade']>): Card | null => {
+  if (handmadePasses(check) !== false) return null;
+  const words = handmadeCheckWords(check).text;
+  const doc = ctx.session.doc;
+  const redraw: SpendAction = { type: 'render_pages', pageIds: [page.id], force: true, includeCover: false };
+  const usd = quoteOf(doc, redraw, spendActionIsByok(doc, redraw, ctx.keys));
+  const text = `Page ${page.n} ${words[0].toLowerCase()}${words.slice(1)} Nothing was redrawn.`;
+  return { type: 'notice', id: newId('card'), tone: 'warn', text, fixes: [{ label: 'Redraw closer to the cover', free: false, action: { type: 'handmade_redraw', pageId: page.id, quotedUsd: usd } }] };
+};
 
 /** The page check's extra argument (contactSheet.boardForCheck's `board`, nothing else); {} when it can't be made. Never throws. */
 const checkExtras = async (ctx: StudioContext, doc: ComicDoc, page: Page, signal: AbortSignal): Promise<{ board?: unknown }> => {
@@ -5682,7 +5848,7 @@ const clientLook = (raw: unknown): Record<string, string | undefined> | undefine
 };
 
 const ARCHIVE_ONLY_KEYS = ['targetKey', 'archivedAt', 'starred', 'balloons'] as const;
-const META_KEYS = ['specHash', 'qc', 'costUsd', 'resolution', 'aspect', 'jobHash', 'origin', 'note', 'parentPath', 'continuityPath', 'refPaths'] as const;
+const META_KEYS = ['specHash', 'qc', 'costUsd', 'resolution', 'aspect', 'jobHash', 'origin', 'note', 'parentPath', 'continuityPath', 'refPaths', 'paperless'] as const;
 
 /** An asset as a plain reference: version/archive bookkeeping stripped (refs carry no render meta). */
 const asPlainRef = (a: AssetRef): AssetRef => {
