@@ -187,8 +187,9 @@ describe('drawing the book', () => {
     // The cover was never drawn (no cover job), and every image was a page.
     expect(doc.cover.render.status).toBe('none');
     expect(images.calls).toHaveLength(1);
-    // The page is laid on paper with its art kept beside it.
+    // The page is laid on paper with its art kept beside it, and the style meter's reading is on its check.
     expect(doc.pages[0].render.paperless).toMatch(/img\//);
+    expect(doc.pages[0].render.qc?.handmade?.fit).toMatchObject({ score: expect.any(Number), flags: expect.any(Array) });
     // The rest waits on its own card (a quote, nothing spent).
     const rest = handmadeDrawGate(doc)!;
     expect(rest.kind).toBe('rest');
@@ -238,5 +239,18 @@ describe('drawing the book', () => {
     expect(pilot.sanitize(doc, { op: 'handmade_pilot', verdict: 'not_quite' } as never, ctx)).toEqual({ op: 'handmade_pilot', verdict: 'not_quite' });
     expect(() => pilot.sanitize(doc, { op: 'handmade_pilot', pageId: 'pg2' } as never, ctx)).toThrow();
     expect(() => pilot.sanitize(handmadeDoc(), { op: 'handmade_pilot', verdict: 'not_quite' } as never, ctx)).toThrow();
+  });
+});
+
+describe('when no card can be made', () => {
+  it('takes page 1 first back and spends nothing (no key to draw with)', async () => {
+    const session = newSession(handmadeDoc());
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm(), keys: {} });
+    const started = await startAction(ctx, { type: 'handmade_draw' }, { confirmed: false, origin: 'user' });
+    expect(started.outcome.status).toBe('blocked');
+    expect(session.doc.handmade!.pilot).toBeUndefined();
+    expect(session.doc.gate).toBeFalsy();
+    expect(images.calls).toHaveLength(0);
   });
 });

@@ -2079,10 +2079,17 @@ export async function offerHandmadeBook(ctx: StudioContext, scope: Exclude<DrawS
     const text = scope === 'rest' ? 'Every page is drawn or drawing already. Nothing was spent.' : 'There is no page left to draw first. Nothing was spent.';
     return finished({ status: 'nothing', message: text, nextSteps: [] });
   }
+  // Page 1 first is named before the card is made (the card says "Draw page 1 first?"), and taken back when no card
+  // came of it (no key, a model that is down, nothing left to draw): the bench then offers the quote again.
+  const before = doc.handmade.pilot;
   if (scope === 'first') ctx.session.commit([{ op: 'handmade_pilot', pageId: pageIds[0] }], { origin: 'job', label: 'Page 1 first' });
   const action: SpendAction = { type: 'render_pages', pageIds, includeCover: false };
   // Never confirmed here, whoever asked: the card's Approve (or a priced button on it) is the confirmation.
   const decision = decideSpend(ctx, action, { ...opts, origin: opts.origin ?? 'user', confirmed: false, budgetApproved: false, handmadeBook: true }, prices);
+  const gated = decision.kind === 'done' && decision.started.outcome.status === 'gated';
+  if (scope === 'first' && !gated) {
+    ctx.session.commit([before ? { op: 'handmade_pilot', pageId: before.pageId, verdict: before.verdict ?? null } : { op: 'handmade_pilot', pageId: null }], { origin: 'job', label: 'Page 1 first' });
+  }
   // A forced gate never says 'go'; were it ever to, nothing starts here (a quote is all this asked for).
   return decision.kind === 'done' ? decision.started : finished({ status: 'nothing', message: 'Nothing was spent.', nextSteps: [] });
 }
@@ -5133,7 +5140,6 @@ export async function letterPage(
   const stored = page.render.asset ? page.render.qc : undefined;
   // Handmade Books: the check reads the child's own drawing beside the page; the meter's fit (fresh, else stored) joins it.
   const handmadeFit = opts.handmadeFit ?? stored?.handmade?.fit;
-  const handmadeCheck = paperOfDoc(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
   let qc: QcReport | undefined;
   let balloons: Balloon[] | undefined;
   let safety: SafetyVerdict | undefined;
@@ -5148,6 +5154,8 @@ export async function letterPage(
       const extras = await checkExtras(ctx, doc, page, signal);
       // P5-QC (COMIC_QC_V2): acting, gaze, sides, inscriptions; an edit with collapsed heads keeps its parent's marks.
       const qcV2 = p5FlagOn('qcV2', ctx.caps?.admin === true) ? { qcV2: { previousMarks: lastTrustedMarks(page) } } : {};
+      // Handmade Books: the child's cover (the style board) rides the same call as THE ARTIST'S OWN DRAWING.
+      const handmadeCheck = paperOfDoc(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
       const analysis = await analyzePageRender({
         ...extras,
         doc,
