@@ -328,7 +328,7 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     opening: 'খুলছে…', more: 'আরও', report: 'এই কমিকটি রিপোর্ট করুন',
     madeWith: '{name} দিয়ে তৈরি', coverOf: '{title}-এর প্রচ্ছদ', loadingCover: 'প্রচ্ছদ লোড হচ্ছে',
     coverUnavailable: 'প্রচ্ছদ পাওয়া যাচ্ছে না', byCreator: 'নির্মাতা: {name}', pageCount: '{n} পাতা',
-    onePage: '১টি পাতা', createdBy: 'নির্মাতা: {name}', starring: 'চরিত্র: {names}',
+    onePage: '1টি পাতা', createdBy: 'নির্মাতা: {name}', starring: 'চরিত্র: {names}',
     upNext: 'এরপর', readNext: 'পরেরটি পড়ুন', nextIssue: 'পরের: {label}',
     browseLibrary: 'লাইব্রেরি দেখুন', makeComicsLikeThis: 'এমন কমিক বানান', readIn: '{name}-এ পড়ুন'
   },
