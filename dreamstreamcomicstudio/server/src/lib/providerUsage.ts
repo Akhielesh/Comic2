@@ -108,7 +108,7 @@ const DEFAULT_BUDGETS: Record<string, ProviderBudget> = {
   stooq: { perMin: 30, perDay: 2000 },
   alpaca: { perMin: 150, perDay: 20000 }, // plan allows ~200/min
   ipinfo: { perMin: 60, perDay: 5000 },
-  // Paid HTTPS plans only, each with a monthly quota; a pinned flight tile refreshes every few minutes.
+  // Paid HTTPS plans only, each with a monthly quota; a pinned flight tile reads again on each visit after 5 minutes.
   // Kept small on purpose: raise it with PROVIDER_BUDGETS to match the plan.
   aviationstack: { perMin: 5, perDay: 30 },
   'jina-reader': { perMin: 15, perDay: 400 }, // anonymous tier ~20 rpm/IP — stay under

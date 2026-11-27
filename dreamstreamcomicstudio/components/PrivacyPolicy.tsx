@@ -12,7 +12,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                 <header className="mb-8 sm:mb-10">
                     <p className={OVERLINE_DISPLAY}>Legal</p>
                     <h1 className={cn(DISPLAY_SECTION, 'mt-4 text-[var(--ds-ink)]')}>Privacy Policy</h1>
-                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: November 26, 2026</p>
+                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: November 27, 2026</p>
                 </header>
                 <div className={cn(SECTION_CARD, 'p-6 sm:p-8')}>
                 <div className={LEGAL_PROSE}>
@@ -49,7 +49,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                     <ul className="list-disc pl-5 space-y-2">
                         <li><strong>Supabase:</strong> Authentication, database tables, and cloud storage.</li>
                         <li><strong>Cloudflare Workers, Durable Objects, and R2:</strong> Transactional email delivery, Stream Studio live-event routing, room state, chat/lobby state, replay segment storage, and optional recording storage/retention.</li>
-                        <li><strong>Artwork backup (Cloudflare R2):</strong> A private backup copy of Comic Studio artwork, including your drafts and the reference photos you add to a comic, with each file's storage name and a checksum, kept in our Cloudflare account so we can recover lost files. It does not copy images held for safety review or Image Studio pictures, and it is never public.</li>
+                        <li><strong>Artwork backup (Cloudflare R2):</strong> A private backup copy of Comic Studio artwork, including your drafts and the reference photos you add to a comic, with each file's storage name and a checksum, kept in our Cloudflare account so we can recover lost files. It does not copy images while they are held for safety review, or Image Studio pictures, and it is never public.</li>
                         <li><strong>Postmark.</strong> When enabled for product updates, Postmark processes recipient addresses, campaign messages and unsubscribe requests.</li>
                         <li><strong>Google Gemini APIs:</strong> Text, image, and vision processing.</li>
                         <li><strong>OpenRouter:</strong> Routes Comic Studio image requests to the model you pick.</li>
@@ -80,7 +80,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                     <p>The main site also sets one first-party cookie, <code>ds_member</code>, with a fixed value and no identifier, only while you are signed in on dreamstreamstudio.ai (it is removed when you sign out there and otherwise expires after a year). It is used only to decide which front page to show your browser, and it gives no access to anything.</p>
 
                     <h3>7. Retention and Deletion</h3>
-                    <p>We keep account and project data while needed to operate the service and satisfy legal/security obligations. You can delete projects and some user content from the app; account deletion/support requests may be required for full removal workflows. When artwork is deleted from Comic Studio, its backup copies are removed about 30 days later; the backup is checked four times a day, so a file deleted within hours of its upload may never be copied. Images held for safety review are not backed up. Stream Studio replay segments are designed to expire after about 24 hours, and server-side recordings are designed to expire after about 7 days unless a newer product flow explicitly states otherwise. Certain logs may be retained where required for abuse prevention, accounting, or legal compliance.</p>
+                    <p>We keep account and project data while needed to operate the service and satisfy legal/security obligations. You can delete projects and some user content from the app; account deletion/support requests may be required for full removal workflows. When artwork is deleted from Comic Studio, its backup copies are removed about 30 days later; the backup is checked four times a day, so a file deleted within hours of its upload may never be copied. Images held for safety review are not copied; a copy made before an image was held is removed about 30 days after the hold, like deleted artwork. Stream Studio replay segments are designed to expire after about 24 hours, and server-side recordings are designed to expire after about 7 days unless a newer product flow explicitly states otherwise. Certain logs may be retained where required for abuse prevention, accounting, or legal compliance.</p>
 
                     <h3>8. Children</h3>
                     <p>The service is not intended for children under applicable legal age requirements. If you believe a child submitted personal data, contact support for review/removal.</p>

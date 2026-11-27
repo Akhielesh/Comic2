@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ChatArtifact, LiveMonitorArtifact } from '../../../apiTypes';
 import { cn } from '../../../lib/utils';
-import { Skeleton, isStale, useRefreshWhenStale } from '../../ds';
-import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_PANEL, TRANSITION } from '../studioDesign';
+import { Button, Skeleton, isStale, useRefreshWhenStale } from '../../ds';
+import { INK, MUTED, RADIUS_PANEL, TRANSITION } from '../studioDesign';
 import { LiveDataContext, relativeTime, useCompact } from './kit';
 
 // Live monitor — the /loop skill's widget. Wraps ONE refresh-whitelisted tool call
@@ -122,23 +122,18 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
         <span className={cn('flex shrink-0 items-center gap-1 text-[10px] tabular-nums', MUTED)}>
           <span title={asOf && !refreshing ? `${how} Last read ${new Date(asOf).toLocaleString()}.` : how}>{status}</span>
           <span aria-hidden="true">·</span>
-          <button
-            type="button"
+          {/* The ds Button: 44 px under a coarse pointer, and `loading` keeps a keyboard user's focus on it while it reads. */}
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={refreshing}
             onClick={() => void refresh()}
-            disabled={refreshing}
             aria-label={failed ? `Try again: ${label}` : `Refresh ${label}`}
-            className={cn(
-              'inline-flex min-h-6 items-center gap-1 px-1 font-semibold disabled:opacity-60 [@media(pointer:coarse)]:min-h-8',
-              RADIUS_CONTROL,
-              TRANSITION,
-              FOCUS_RING,
-              INK,
-              'hover:bg-[var(--ds-hover)]'
-            )}
+            className={cn('gap-1 px-2 text-[11px] font-semibold has-[>svg]:px-2', INK)}
           >
-            <RefreshCw aria-hidden="true" className={cn('size-3', refreshing && 'animate-spin')} />
+            {refreshing ? null : <RefreshCw aria-hidden="true" className="size-3" />}
             {failed ? 'Try again' : 'Refresh'}
-          </button>
+          </Button>
         </span>
       </div>
       <p className="sr-only">{how}</p>

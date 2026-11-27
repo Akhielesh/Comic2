@@ -129,6 +129,29 @@ describe('LiveMonitorCard: sleepable', () => {
     expect(screen.getByText(/Refreshes when you tap Refresh/)).toBeInTheDocument();
   });
 
+  it('Refresh is the ds Button: a keyboard user keeps focus on it while it reads', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    let finish: (value: { artifacts: ChatArtifact[]; asOf: string }) => void = () => {};
+    api.refreshArtifact.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    render(<LiveMonitorCard data={monitor()} renderEmbedded={embedded} />);
+    const button = screen.getByRole('button', { name: 'Refresh TEST monitor' });
+    expect(button).toHaveAttribute('data-slot', 'button');
+    button.focus();
+    fireEvent.click(button);
+    await flush();
+    expect(screen.getByText('Updating…')).toBeInTheDocument();
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).toBe(button);
+    // A second press while it reads is ignored.
+    fireEvent.click(button);
+    await flush();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ artifacts: [quote(3)], asOf: new Date(Date.now()).toISOString() }); });
+    expect(screen.getByTestId('embedded')).toHaveTextContent('price 3');
+    expect(document.activeElement).toBe(button);
+  });
+
   it('cadence words', () => {
     expect([30, 90, 300, 3600].map(cadenceLabel)).toEqual(['30 sec', '90 sec', '5 min', '1 hr']);
   });

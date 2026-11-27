@@ -146,6 +146,8 @@ describe('private versioned archive',()=>{
     await expect(backupBatch(state)).rejects.toThrow('source_changed');
     expect(await state.BACKUP.get('control/state.json')).toBeNull();
     expect([...state.BACKUP.memory.keys()].some(k=>k.startsWith('manifests/'))).toBe(false);
+    // The content written before the recheck is taken back out: no manifest names it, so nothing else would.
+    expect([...state.BACKUP.memory.keys()].some(k=>k.startsWith('art/'))).toBe(false);
   });
 
   it('refuses cross-origin signed links, leaves source untouched, and has no HTTP control route',async()=>{
@@ -257,6 +259,42 @@ describe('retention: copies of deleted artwork go 30 days after the source does'
     expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
   });
 
+  it('deletes content no manifest names with the rest of a deleted object',async()=>{
+    items=[publicItem(1),publicItem(2)];
+    await scan(T0);
+    // Content an interrupted copy left beside the sealed version (written, then the worker stopped).
+    const stray='art/comic-assets/'+idOf(1)+'/'+'c'.repeat(64);
+    await state.BACKUP.put(stray,'abcd');
+    items=[publicItem(2)];
+    await scan(T0+7*60*60_000);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(2);
+    await scan(T0+7*60*60_000+RETENTION_MS);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1)+'/')).toEqual([]);
+    expect(keysUnder(state.BACKUP,'manifests/comic-assets/'+idOf(1)+'/')).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(2))).toHaveLength(1);
+  });
+
+  it('an object that kept changing during capture leaves nothing once it is deleted',async()=>{
+    const changing={...publicItem(1),etag:null};
+    items=[changing];
+    // Each download sees a newer revision than the listing: the recheck fails on every delivery.
+    download.mockImplementation(()=>{items=[{...items[0],updatedAt:new Date(Date.now()+Math.random()*1e6).toISOString()}];return new Response(fromText('abcd'));});
+    clock.mockReturnValue(T0);
+    await backupBatch(state,{attempt:SKIP_AFTER_ATTEMPTS});
+    expect((await (await state.BACKUP.get('control/state.json')).json()).failures).toHaveLength(1);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/')).toEqual([]);
+    await backupBatch(state);
+    expect((await status()).completedAt).not.toBeNull();
+    // It settles and is archived by the next scan, then the creator deletes it.
+    download.mockImplementation(()=>new Response(fromText('abcd')));
+    await scan(T0+7*60*60_000);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
+    items=[publicItem(2)];
+    await scan(T0+14*60*60_000);
+    await scan(T0+14*60*60_000+RETENTION_MS);
+    expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1)+'/')).toEqual([]);
+  });
+
   it('a bucket that reads empty marks its ids but deletes nothing for being gone',async()=>{
     items=[publicItem(1)];
     await scan(T0);
@@ -308,6 +346,30 @@ describe('one unreadable object no longer stops every later backup',()=>{
     download.mockImplementation(()=>new Response(fromText('abcd'),{headers:{etag:'"tag"'}}));
     await scan(T0+3*7*60*60_000);
     expect((await status()).state).toBe('ok');
+  });
+
+  it("a new scan reads no better than the last one until it completes",async()=>{
+    for (let n=0;n<3;n++) {
+      brokenFirst();
+      clock.mockReturnValue(T0+n*7*60*60_000);
+      await backupBatch(state,{attempt:SKIP_AFTER_ATTEMPTS});
+      await backupBatch(state,{attempt:SKIP_AFTER_ATTEMPTS});
+    }
+    expect((await status()).state).toBe('failed');
+    // The next scan's first page has not reached a failure yet: it still reads 'failed', not 'ok'.
+    items=[publicItem(2)];
+    download.mockImplementation(()=>new Response(fromText('abcd'),{headers:{etag:'"tag"'}}));
+    clock.mockReturnValue(T0+3*7*60*60_000);
+    await backupBatch(state);
+    const midway=await status();
+    expect(midway.completedAt).toBeNull();
+    expect(midway.state).toBe('failed');
+    expect(midway.lastScanState).toBe('failed');
+    expect(midway.failures.items).toBe(0);
+    await backupBatch(state);
+    const done=await status();
+    expect(done.completedAt).not.toBeNull();
+    expect(done.state).toBe('ok');
   });
 
   it('an archive-side failure still stops the page, whatever the delivery',async()=>{

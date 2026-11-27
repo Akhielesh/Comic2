@@ -87,8 +87,9 @@ Besides the Studio (§2.0), four things used to call `/api` on a clock. None doe
 - **Lifecycle email** ran a claim RPC every 60 s while the container was awake. It now drains on boot, the newsletter
   routes and real requests (at most once a minute; `services/lifecycleEmail.ts`). The optional database wake
   (`pg_cron` + `pg_net`, `wake_url`) GETs `/api/health` every 5 min only while a job is due; with
-  `server/sql/email_lifecycle_wake.sql` applied it holds after three wakes that left the queue unchanged, and a
-  dormant mailer closes due jobs as skipped, so a queue that cannot drain no longer keeps the container awake
+  `server/sql/email_lifecycle_wake.sql` applied it holds after three wakes that left the queue unchanged, so a queue
+  that cannot drain (a claim error, a dormant mailer, which leaves fresh jobs for a configured runner) no longer keeps
+  the container awake
   (docs/email/SETUP.md "Sleeping containers"). **Apply that file** where the wake is configured.
 
 ### 2.0b Railway (dormant)
@@ -179,9 +180,10 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
   rollup pruning before you approach 500 MB to avoid being forced onto Pro ($25/mo).
 - **R2:** janitor must keep live segments bounded (§3).
 - **R2 artwork archive** (`dreamstream-comic-artwork-backup`): copies of deleted source artwork are deleted 30 days
-  after the scan that first misses them; quarantine and Image Studio pictures are never copied. Superseded versions
-  of objects that still exist stay (docs/production/comic-artwork-backups.md "Retention"). Its size should track the
-  two source buckets, not grow without bound.
+  after the scan that first misses them (a copy made before a safety hold counts as deleted); quarantine and Image
+  Studio pictures are never copied. Superseded versions of objects that still exist stay
+  (docs/production/comic-artwork-backups.md "Retention"). Its size should track the two source buckets, not grow
+  without bound.
 - Periodically prune orphaned `image_assets` / `comic-assets` objects with no parent row.
 
 ---

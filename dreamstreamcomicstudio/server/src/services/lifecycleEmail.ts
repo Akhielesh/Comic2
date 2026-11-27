@@ -85,10 +85,12 @@ export const processLifecycleEmail = async (db: Db, job: Job): Promise<void> => 
 
 /** A real request wakes the queue at most this often: one claim RPC, only while people are using the app. */
 export const REQUEST_WAKE_MIN_MS = 60_000;
-/** After a pass fails (queue SQL missing, service role revoked), requests leave the queue alone this long. */
-export const REQUEST_WAKE_FAILURE_PAUSE_MS = 10 * 60_000;
-/** Most due jobs one pass marks skipped while the mailer is dormant. */
-export const DORMANT_SKIP_MAX = 100;
+/**
+ * After a pass fails (queue SQL missing, service role revoked, a database blip), requests leave the queue alone this
+ * long. Shorter than the database wake's five-minute cadence (email_lifecycle_wake.sql), so each wake GET after a
+ * failure still runs a real pass: the tick holds only after three wakes that truly tried and changed nothing.
+ */
+export const REQUEST_WAKE_FAILURE_PAUSE_MS = 4 * 60_000;
 
 let running: Promise<void> | undefined;
 let nextRequestWake = 0;
@@ -99,25 +101,29 @@ const claim = async (db: Db): Promise<Job | undefined> => {
   return Array.isArray(data) ? data[0] as Job | undefined : undefined;
 };
 
-// A dormant mailer (EMAIL_WORKER_URL or EMAIL_HMAC_SECRET missing) can send nothing. Leaving its jobs queued kept them
-// "due" forever, so the database's wake schedule GET /api/health every five minutes and the container never slept.
-// Each due job is claimed under a lease and closed as skipped instead; a later verification or signup gets its own job.
-const skipWhileDormant = async (db: Db): Promise<void> => {
-  let skipped = 0;
-  while (skipped < DORMANT_SKIP_MAX) {
-    const job = await claim(db);
-    if (!job) break;
-    const { error } = await db.from('email_lifecycle_jobs').update({ state: 'skipped', lease_id: null, lease_until: null })
-      .eq('id', job.id).eq('lease_id', job.lease_id);
-    if (error) throw error;
-    skipped++;
-  }
-  if (skipped) console.warn(`[email] mailer DORMANT: marked ${skipped} lifecycle message(s) skipped (see docs/email/SETUP.md)`);
+// A dormant mailer (EMAIL_WORKER_URL or EMAIL_HMAC_SECRET missing) can send nothing, and it may be a process that
+// should not touch this queue at all: a dev server on the shared project, or a deploy briefly missing a secret while
+// the real runner is fine. So it never claims (a claim burns an attempt and leases the job away from that runner) and
+// leaves every job inside its one-day lifetime queued. It only closes, with a direct update, jobs that deliver()
+// would drop anyway: queued, or abandoned under an expired lease, and older than a day. A fresh job a dormant API
+// cannot send stops waking the container through the wake tick, which holds after three wakes that changed nothing.
+const closeExpiredWhileDormant = async (db: Db): Promise<void> => {
+  const expired = new Date(Date.now() - DAY).toISOString();
+  const now = new Date().toISOString();
+  const skip = { state: 'skipped', lease_id: null, lease_until: null };
+  const queued = await db.from('email_lifecycle_jobs').update(skip)
+    .eq('state', 'queued').lt('created_at', expired).select('id');
+  if (queued.error) throw queued.error;
+  const abandoned = await db.from('email_lifecycle_jobs').update(skip)
+    .eq('state', 'sending').lt('lease_until', now).lt('created_at', expired).select('id');
+  if (abandoned.error) throw abandoned.error;
+  const closed = (queued.data?.length ?? 0) + (abandoned.data?.length ?? 0);
+  if (closed) console.warn(`[email] mailer DORMANT: closed ${closed} expired lifecycle message(s) as skipped (see docs/email/SETUP.md)`);
 };
 
 /**
- * One pass over the due lifecycle jobs: up to ten deliveries, or, with a dormant mailer, closing them as skipped. A
- * pass already running absorbs the call. Nothing calls this on a timer (CLAUDE.md "Keep it sleepable"): boot, the
+ * One pass over the due lifecycle jobs: up to ten deliveries, or, with a dormant mailer, closing only the jobs past
+ * their one-day lifetime. A pass already running absorbs the call. Nothing calls this on a timer (CLAUDE.md "Keep it sleepable"): boot, the
  * newsletter routes, and real requests through lifecycleEmailOnRequest do.
  */
 export const wakeLifecycleEmail = (): void => {
@@ -125,7 +131,7 @@ export const wakeLifecycleEmail = (): void => {
   const dormant = !mailerConfigured();
   running = (async () => {
     const db = getSupabaseAdmin();
-    if (dormant) return skipWhileDormant(db);
+    if (dormant) return closeExpiredWhileDormant(db);
     for (let count = 0; count < BATCH; count++) {
       const job = await claim(db);
       if (!job) return;

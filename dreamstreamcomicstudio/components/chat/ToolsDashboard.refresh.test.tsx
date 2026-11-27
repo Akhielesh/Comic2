@@ -81,4 +81,17 @@ describe('ToolsDashboard: provider usage without a timer', () => {
     expect(screen.getByText(/10 \/ 1,000 today/)).toBeInTheDocument();
     expect(screen.getByText('Couldn’t refresh · showing the reading from 2m ago')).toBeInTheDocument();
   });
+
+  it('a failed first read (a backend still starting) says so and offers Refresh', async () => {
+    fetchMock.mockImplementationOnce(async () => new Response('{"error":"backend_starting"}', { status: 503 }));
+    render(<ToolsDashboard />);
+    await flush();
+    expect(usageReads()).toBe(1);
+    expect(screen.getByText(/Couldn’t load provider usage/)).toHaveAttribute('role', 'status');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh provider usage' }));
+    await flush();
+    expect(usageReads()).toBe(2);
+    expect(screen.getByText(/10 \/ 1,000 today/)).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn’t load provider usage/)).not.toBeInTheDocument();
+  });
 });

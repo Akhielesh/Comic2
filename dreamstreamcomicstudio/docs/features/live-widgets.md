@@ -66,7 +66,8 @@ sleepable"; one visible tab polling kept the backend container awake all day). T
 reads again through this same endpoint:
 
 - on **Refresh** (the strip reads `Updated 3m ago · Refresh`, or `Couldn't refresh · Try again`
-  after a failed read, which keeps the last snapshot);
+  after a failed read, which keeps the last snapshot); the control is the ds `Button` (44 px under a
+  coarse pointer, and it keeps keyboard focus while it reads);
 - on its first view, on window focus and on the tab becoming visible, once the snapshot is
   older than the cadence, and only while the card is on screen (`useRefreshWhenStale`,
   components/ds; it shares useInViewPause's one IntersectionObserver);
@@ -79,6 +80,11 @@ clock is visual: a 30 s re-render keeps "Updated …" honest. The Gallery demo p
 Custom dashboards (`components/chat/DashboardsView.tsx`) follow the same rule per tile: a
 tile reads when it first comes on screen, on Refresh or edit, and on focus or visibility once
 its data is older than five minutes while it is on screen. There is no board-wide refresh timer.
+
+Settings → Tools (admins) reads provider usage on mount, on Refresh, and on focus or visibility once the reading is
+older than 30 s. A failed read keeps the last reading and says `Couldn't refresh · showing the reading from …`; a
+first read that fails (a backend still starting) still shows the panel, with `Couldn't load provider usage` and
+Refresh.
 
 It is enforced server-side (the endpoint 400s for anything else) and mirrored
 client-side to decide when to show the refresh button

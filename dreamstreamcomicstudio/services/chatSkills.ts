@@ -197,7 +197,7 @@ export const CHAT_SKILLS: ChatSkill[] = [
     command: 'loop',
     aliases: ['monitor', 'watch', 'repeat'],
     label: 'Live monitor',
-    description: 'Loop a live widget on an interval — "/loop 5m NVDA" keeps the quote refreshing itself; works for stocks, weather, news, crypto & more',
+    description: 'Keep a live widget fresh — "/loop 5m NVDA" reads the quote again when you come back after 5 min, or on Refresh; works for stocks, weather, news, crypto & more',
     emoji: '🔄',
     category: 'research',
     recipeId: 'live-monitor',

@@ -8,6 +8,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installInViewObserver } from './ds.testkit';
 import { isStale, lastReadAt, useRefreshWhenStale } from './useRefreshWhenStale';
+import { useInViewPause } from './useInViewPause';
 
 let visibility: DocumentVisibilityState = 'visible';
 const setVisibility = (next: DocumentVisibilityState) => {
@@ -149,5 +150,26 @@ describe('useRefreshWhenStale with the shared IntersectionObserver', () => {
     setVisibility('visible');
     // Both the observer's "back on screen" and the page's visibility arrive; the caller's in-flight guard dedupes.
     expect(refresh).toHaveBeenCalled();
+  });
+  it('a hook that joins an element already reported on screen hears that it is on screen', () => {
+    const io = installInViewObserver();
+    const refresh = vi.fn();
+    const Watcher: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> = ({ target }) => {
+      useRefreshWhenStale(target, { lastAt: Date.now() - 10 * 60_000, staleAfterMs: 60_000, refresh });
+      return null;
+    };
+    // A live dot observes the element first; the refreshing hook mounts on the same element later.
+    const Shared: React.FC<{ watch: boolean }> = ({ watch }) => {
+      const ref = React.useRef<HTMLDivElement>(null);
+      useInViewPause(ref);
+      return <div ref={ref} data-testid="shared">{watch && <Watcher target={ref} />}</div>;
+    };
+    const { getByTestId, rerender } = render(<Shared watch={false} />);
+    act(() => io.report(getByTestId('shared'), true));
+    rerender(<Shared watch />);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 60_000);
+    focus();
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 });

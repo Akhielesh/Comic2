@@ -950,8 +950,9 @@ const playGameTool: ChatTool = {
 };
 
 // Turn one refresh-whitelisted tool call into a LIVE MONITOR: the widget re-runs
-// the call on an interval client-side (via /api/chat/tool-refresh), so the embedded
-// card stays fresh without any model round-trip. This is the /loop skill's engine.
+// the call client-side (via /api/chat/tool-refresh) on Refresh, or when the person
+// comes back to it once the snapshot is older than intervalSec (never on a timer, so
+// the backend can sleep), with no model round-trip. This is the /loop skill's engine.
 // Defined here (not in a tool pack) because it resolves other tools at execute time.
 const MIN_MONITOR_SEC = 30;
 const MAX_MONITOR_SEC = 3600;

@@ -78,8 +78,12 @@ function observe(element: Element, listener?: InViewListener) {
     existing.users += 1;
     if (listener) {
       existing.listeners.add(listener);
-      // A late joiner hears the state the others already know.
-      if (existing.told !== null) listener(existing.told);
+      // A late joiner hears the state already known, even when nobody was listening when the observer reported it.
+      if (existing.intersecting !== null) {
+        const inView = existing.intersecting && !isPageHidden();
+        if (existing.told === inView) listener(inView);
+        else tell(existing);
+      }
     }
     return;
   }

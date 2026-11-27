@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request, Response } from 'express';
 import {
-  __lifecycleWakeForTests, __resetLifecycleWakeForTests, DORMANT_SKIP_MAX, lifecycleEmailOnRequest, processLifecycleEmail,
+  __lifecycleWakeForTests, __resetLifecycleWakeForTests, lifecycleEmailOnRequest, processLifecycleEmail,
   REQUEST_WAKE_FAILURE_PAUSE_MS, REQUEST_WAKE_MIN_MS, startLifecycleEmail, wakeLifecycleEmail
 } from './lifecycleEmail.js';
 
@@ -132,6 +132,28 @@ const dueQueue = (due: number, failClaim = false) => {
   queue.client = { rpc, from, auth: { admin: { getUserById: async () => ({ data: { user: null }, error: null }) } } };
   return { rpc, updates };
 };
+type Row = { id: string; state: string; created_at: string; lease_until: string | null };
+/** The jobs table for a dormant pass: update(...).eq/lt(...).select() applies to the matching rows. */
+const jobTable = (rows: Row[]) => {
+  const rpc = vi.fn(async () => ({ data: [], error: null }));
+  const from = () => {
+    let patch: Partial<Row> = {};
+    const tests: Array<(row: Row) => boolean> = [];
+    const chain = {
+      update: (value: Partial<Row>) => { patch = value; return chain; },
+      eq: (column: keyof Row, value: unknown) => { tests.push((row) => row[column] === value); return chain; },
+      lt: (column: keyof Row, value: string) => { tests.push((row) => row[column] !== null && String(row[column]) < value); return chain; },
+      select: async () => {
+        const hit = rows.filter((row) => tests.every((test) => test(row)));
+        hit.forEach((row) => Object.assign(row, patch));
+        return { data: hit.map((row) => ({ id: row.id })), error: null };
+      }
+    };
+    return chain;
+  };
+  queue.client = { rpc, from };
+  return { rpc, rows };
+};
 const settle = async () => { await __lifecycleWakeForTests(); };
 const request = (method = 'GET', headers: Record<string, string> = {}) =>
   ({ method, get: (name: string) => headers[name] }) as unknown as Request;
@@ -185,28 +207,59 @@ describe('lifecycle queue wake: requests and boot, never a timer', () => {
     expect(updates.map((u) => u.value.state)).toEqual(['sent', 'sent']);
   });
 
-  it('a dormant mailer closes due jobs as skipped (so the wake schedule stops) and sends nothing', async () => {
+  it('a dormant mailer never claims and leaves every job inside its lifetime for the configured runner', async () => {
+    vi.useFakeTimers();
+    const now = Date.parse('2026-11-26T12:00:00Z');
+    vi.setSystemTime(now);
     mailer.configured = false;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { rpc, updates } = dueQueue(3);
+    const at = (ms: number) => new Date(now + ms).toISOString();
+    const { rpc, rows } = jobTable([
+      { id: 'fresh-welcome', state: 'queued', created_at: at(-60 * 60_000), lease_until: null },
+      { id: 'fresh-abandoned', state: 'sending', created_at: at(-2 * 60 * 60_000), lease_until: at(-60_000) },
+      { id: 'expired', state: 'queued', created_at: at(-25 * 60 * 60_000), lease_until: null },
+      { id: 'expired-abandoned', state: 'sending', created_at: at(-30 * 60 * 60_000), lease_until: at(-60_000) },
+      { id: 'expired-leased', state: 'sending', created_at: at(-30 * 60 * 60_000), lease_until: at(5 * 60_000) }
+    ]);
     wakeLifecycleEmail();
     await settle();
+    expect(rpc).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(updates.map((u) => [u.id, u.value])).toEqual(['job-0', 'job-1', 'job-2'].map((id) => [id, { state: 'skipped', lease_id: null, lease_until: null }]));
-    expect(rpc).toHaveBeenCalledTimes(4);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('marked 3 lifecycle message(s) skipped'));
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.state]))).toEqual({
+      'fresh-welcome': 'queued', 'fresh-abandoned': 'sending', expired: 'skipped', 'expired-abandoned': 'skipped',
+      'expired-leased': 'sending'
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('closed 2 expired lifecycle message(s)'));
   });
 
-  it('a dormant pass is bounded', async () => {
+  it('a dormant pass with nothing expired writes nothing and says nothing', async () => {
     mailer.configured = false;
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { updates } = dueQueue(DORMANT_SKIP_MAX + 5);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { rows } = jobTable([{ id: 'fresh', state: 'queued', created_at: new Date().toISOString(), lease_until: null }]);
     wakeLifecycleEmail();
     await settle();
-    expect(updates).toHaveLength(DORMANT_SKIP_MAX);
+    expect(rows[0].state).toBe('queued');
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  it('a failing queue pauses request wakes for ten minutes; without a service role nothing runs', async () => {
+  it("after a failed pass, the database wake's next GET five minutes later runs a pass", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2026-11-26T03:00:00Z'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(REQUEST_WAKE_FAILURE_PAUSE_MS).toBeLessThan(5 * 60_000);
+    const { rpc } = dueQueue(0, true);
+    // The wake GET boots the container: boot's pass fails once, and the GET itself is absorbed by it.
+    startLifecycleEmail();
+    pass(request());
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    pass(request());
+    await settle();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failing queue pauses request wakes for a few minutes; without a service role nothing runs', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse('2026-11-26T12:00:00Z'));
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

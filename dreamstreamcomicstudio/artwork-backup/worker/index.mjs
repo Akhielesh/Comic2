@@ -9,8 +9,8 @@
 //    RETENTION_MS after the marker deletes every archived version. An object seen again drops its marker.
 //  - Failures: an object whose source read keeps failing no longer stalls every later backup. From a page's
 //    SKIP_AFTER_ATTEMPTS-th delivery it is recorded in the scan's failures and the checkpoint moves past it; status
-//    reads 'failed' once one object has failed PERSISTENT_SCANS scans in a row. Archive-side and security errors still
-//    stop the page.
+//    reads 'failed' once one object has failed PERSISTENT_SCANS scans in a row, and a scan still running reads no
+//    better than the last completed one. Archive-side and security errors still stop the page.
 const SOURCE_ORIGIN = 'https://bdjfmxfmhqhzvgrhbbzm.supabase.co';
 const BUCKETS = ['comic-assets', 'comic-private'];
 const BATCH = 30;
@@ -174,13 +174,20 @@ async function copyObject(env,item) {
   } else {
     sourceHash=await stage('r2_write',()=>storeAndHash(r2,archive,response.body,size,contentType));
   }
-  const stored=await stage('r2_read',()=>r2.get(archive));
-  if (!stored || stored.size!==size || await stage('integrity',()=>hashArchive(stored))!==sourceHash) throw new BackupError('integrity');
-  if (!expectedTag || !actualTag) await verifySourceRevision(env,item);
-  // The source name stays in the private manifest. Signed URLs and credentials never do.
-  const entry={schema:1,bucket:item.bucket,id:item.id,name:item.name,version:item.version??null,updatedAt:item.updatedAt,
-    etag:item.etag??null,size,sha256:sourceHash,archive,contentType,copiedAt:new Date().toISOString()};
-  await stage('manifest_write',()=>r2.put(manifest,JSON.stringify(entry),jsonOptions));
+  try {
+    const stored=await stage('r2_read',()=>r2.get(archive));
+    if (!stored || stored.size!==size || await stage('integrity',()=>hashArchive(stored))!==sourceHash) throw new BackupError('integrity');
+    if (!expectedTag || !actualTag) await verifySourceRevision(env,item);
+    // The source name stays in the private manifest. Signed URLs and credentials never do.
+    const entry={schema:1,bucket:item.bucket,id:item.id,name:item.name,version:item.version??null,updatedAt:item.updatedAt,
+      etag:item.etag??null,size,sha256:sourceHash,archive,contentType,copiedAt:new Date().toISOString()};
+    await stage('manifest_write',()=>r2.put(manifest,JSON.stringify(entry),jsonOptions));
+  } catch (error) {
+    // No manifest seals this copy (a source that changed during capture keeps a new identity next time): take it back
+    // out rather than leave content nothing names. The sweep also lists each id's content when it deletes one.
+    await r2.delete(archive).catch(()=>{});
+    throw error;
+  }
   return {archive,sha256:sourceHash,size,copied:true};
 }
 
@@ -211,7 +218,8 @@ function freshState(previous) {
   for (const f of previous?.failures ?? []) lastFailures[f.bucket+'/'+f.id]=f.scans;
   return {schema:1,startedAt:Date.now(),completedAt:null,bucketIndex:0,afterId:null,sample:null,
     counts:Object.fromEntries(BUCKETS.map(b=>[b,{seen:0,copied:0,reused:0,bytes:0}])),
-    failures:[],failureCount:0,lastFailures,sweep:Object.fromEntries(BUCKETS.map(b=>[b,sweepTally()]))};
+    failures:[],failureCount:0,lastFailures,lastHealth:previous ? scanHealth(previous).state : null,
+    sweep:Object.fromEntries(BUCKETS.map(b=>[b,sweepTally()]))};
 }
 
 // A checkpoint written before failures and the sweep existed.
@@ -219,6 +227,7 @@ function upgrade(state) {
   state.failures??=[];
   state.failureCount??=state.failures.length;
   state.lastFailures??={};
+  state.lastHealth??=null;
   state.sweep??={};
   for (const b of BUCKETS) state.sweep[b]??=sweepTally();
   return state;
@@ -255,10 +264,24 @@ async function archivedIn(r2,prefix,afterId,upperId) {
   return groups;
 }
 
-const archiveKeys=(bucket,id,group)=>[
-  ...group.versions.flatMap(key=>[key,'art/'+bucket+'/'+id+'/'+key.slice(key.lastIndexOf('/')+1,-'.json'.length)]),
-  ...group.markers.map(m=>m.key)
-];
+/**
+ * Every archived key of one source id: its manifests and markers, the content they name, and any other content under
+ * `art/<bucket>/<id>/` (a copy interrupted between its content and its manifest names none). One R2 list.
+ */
+async function archiveKeys(r2,bucket,id,group) {
+  const keys=new Set([
+    ...group.versions.flatMap(key=>[key,'art/'+bucket+'/'+id+'/'+key.slice(key.lastIndexOf('/')+1,-'.json'.length)]),
+    ...group.markers.map(m=>m.key)
+  ]);
+  let cursor;
+  for (let page=0;page<SWEEP_LIST_PAGES;page++) {
+    const listing=await stage('r2_read',()=>r2.list({prefix:'art/'+bucket+'/'+id+'/',limit:1000,...(cursor ? {cursor} : {})}));
+    for (const {key} of listing.objects) keys.add(key);
+    if (!listing.truncated || !listing.cursor) break;
+    cursor=listing.cursor;
+  }
+  return [...keys];
+}
 
 /** The original name in an archived manifest; null when it cannot be read. */
 async function archivedName(r2,key) {
@@ -296,7 +319,7 @@ async function sweep(env,state,bucket,listed,lastPage) {
       budget--;
       outOfScope=name!==null && !inScope(name);
     }
-    if (outOfScope) { doomed.push(...archiveKeys(bucket,id,group)); tally.removed++; continue; }
+    if (outOfScope) { doomed.push(...await archiveKeys(r2,bucket,id,group)); budget--; tally.removed++; continue; }
     if (!group.markers.length) {
       const goneAt=Date.now();
       await stage('r2_write',()=>r2.put(prefix+id+'/gone-'+goneAt+'.json',JSON.stringify({schema:1,goneAt:new Date(goneAt).toISOString()}),jsonOptions));
@@ -304,7 +327,11 @@ async function sweep(env,state,bucket,listed,lastPage) {
       tally.marked++;
       continue;
     }
-    if (mayPurge && Date.now()-Math.min(...group.markers.map(m=>m.at))>=RETENTION_MS) { doomed.push(...archiveKeys(bucket,id,group)); tally.purged++; }
+    if (mayPurge && Date.now()-Math.min(...group.markers.map(m=>m.at))>=RETENTION_MS) {
+      doomed.push(...await archiveKeys(r2,bucket,id,group));
+      budget--;
+      tally.purged++;
+    }
   }
   for (let i=0;i<doomed.length;i+=1000) await stage('r2_write',()=>r2.delete(doomed.slice(i,i+1000)));
 }
@@ -316,14 +343,23 @@ function recordFailure(state,bucket,item,code) {
   state.failures.push({bucket,id:item.id,code,scans});
 }
 
-/** The scan's health: 'failed' once an object has failed PERSISTENT_SCANS scans running, 'incomplete' with any failure. */
+const HEALTH_RANK={ok:0,incomplete:1,failed:2};
+
+/**
+ * The scan's health: 'failed' once an object has failed PERSISTENT_SCANS scans running, 'incomplete' with any failure.
+ * A scan still running starts with no failures of its own, so until it completes it reads no better than the last
+ * completed scan: a persistent failure does not read 'ok' until the scan reaches that object again. `failures` counts
+ * this scan's only.
+ */
 export function scanHealth(state) {
   const failures=state.failures ?? [];
   const persistent=failures.filter(f=>f.scans>=PERSISTENT_SCANS).length;
   const codes={};
   for (const f of failures) codes[f.code]=(codes[f.code] ?? 0)+1;
   const items=state.failureCount ?? failures.length;
-  return {state:persistent ? 'failed' : items ? 'incomplete' : 'ok',failures:{items,persistent,codes}};
+  const own=persistent ? 'failed' : items ? 'incomplete' : 'ok';
+  const last=state.completedAt ? null : state.lastHealth;
+  return {state:HEALTH_RANK[last]>HEALTH_RANK[own] ? last : own,failures:{items,persistent,codes}};
 }
 
 export async function backupBatch(env, {attempt=1}={}) {
@@ -380,7 +416,7 @@ export async function backupBatch(env, {attempt=1}={}) {
   const health=scanHealth(state);
   // Counts, ids-free failure totals and sweep tallies only: no names, paths or ids.
   const status={schema:1,startedAt:state.startedAt,completedAt:state.completedAt,checkedAt:Date.now(),counts:state.counts,
-    restore:state.restore??null,state:health.state,failures:health.failures,sweep:state.sweep};
+    restore:state.restore??null,state:health.state,lastScanState:state.lastHealth??null,failures:health.failures,sweep:state.sweep};
   await r2.put(STATUS,JSON.stringify(status),jsonOptions);
   if (!state.completedAt) await env.TASKS.send({scan:true});
   else console.log(JSON.stringify({event:'artwork_backup_complete',counts:state.counts,restore:state.restore.verified,state:health.state,failures:health.failures.items}));

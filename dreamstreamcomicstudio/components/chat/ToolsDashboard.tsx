@@ -246,7 +246,9 @@ export const ToolsDashboard: React.FC = () => {
   const [query, setQuery] = useState('');
   const [activeCat, setActiveCat] = useState<ToolCategory | 'all'>('all');
   const [snapshot, setSnapshot] = useState<{ owner: string; rows: ProviderUsageRow[]; at: number } | null>(null);
-  const [usageRead, setUsageRead] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [usageLoading, setUsageLoading] = useState(false);
+  // The account whose last read failed (a cold-starting backend answers 503): the panel says so and offers Refresh.
+  const [usageFailedFor, setUsageFailedFor] = useState<string | null>(null);
   const usageRequest = useRef<AbortController | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const owner = useAuth().user?.id;
@@ -268,7 +270,7 @@ export const ToolsDashboard: React.FC = () => {
     if (!isAdmin || !owner || usageRequest.current) return;
     const controller = new AbortController();
     usageRequest.current = controller;
-    setUsageRead('loading');
+    setUsageLoading(true);
     try {
       const authorization = await ownerBearer(owner, controller.signal);
       const response = await fetch(buildApiUrl('/api/usage/providers'), {
@@ -278,11 +280,13 @@ export const ToolsDashboard: React.FC = () => {
       if (!Array.isArray(data?.providers)) throw new Error('Provider usage unavailable');
       if (controller.signal.aborted) return;
       setSnapshot({ owner, rows: data.providers, at: Date.now() });
-      setUsageRead('idle');
+      setUsageFailedFor(null);
     } catch {
-      if (!controller.signal.aborted) setUsageRead('failed');
+      if (!controller.signal.aborted) setUsageFailedFor(owner);
     } finally {
       if (usageRequest.current === controller) usageRequest.current = null;
+      // A newer read keeps its own spinner; an aborted one leaves none behind.
+      if (!usageRequest.current) setUsageLoading(false);
     }
   }, [isAdmin, owner]);
   // A new account (or losing admin) drops the read in flight; its answer belongs to nobody here.
@@ -291,6 +295,10 @@ export const ToolsDashboard: React.FC = () => {
     usageRequest.current = null;
   }, [isAdmin, owner]);
   const usageAt = isAdmin && snapshot?.owner === owner ? snapshot.at : null;
+  const usageFailed = isAdmin && !!owner && usageFailedFor === owner;
+  const usageRows = usage && usage.length > 0 ? usage : null;
+  // A first read that failed still shows the panel, so the admin can see why it is empty and read again.
+  const usageMissing = usageAt === null && usageFailed;
   useRefreshWhenStale(rootRef, {
     lastAt: usageAt,
     staleAfterMs: USAGE_STALE_AFTER_MS,
@@ -419,7 +427,7 @@ export const ToolsDashboard: React.FC = () => {
       {/* Server-side provider usage & budgets — the guardrail view. Counts come from
           the backend meter (every upstream call, all users), unlike the local
           per-device tool analytics below. */}
-      {usage && usage.length > 0 && (
+      {(usageRows || usageMissing) && (
         <div className={`${SECTION_CARD} p-3`}>
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
             <Activity className="w-4 h-4 text-[var(--ds-accent)]" />
@@ -428,14 +436,19 @@ export const ToolsDashboard: React.FC = () => {
               Counts vs. the free-tier budgets the backend enforces — spikes here mean the agent is over-calling a source
             </span>
             <span className="ml-auto flex items-center gap-1.5">
-              {usageAt !== null && <UsageFreshness at={usageAt} failed={usageRead === 'failed'} />}
-              <Button type="button" size="sm" variant="ghost" loading={usageRead === 'loading'} onClick={() => void loadUsage()} aria-label="Refresh provider usage">
+              {usageAt !== null && <UsageFreshness at={usageAt} failed={usageFailed} />}
+              <Button type="button" size="sm" variant="ghost" loading={usageLoading} onClick={() => void loadUsage()} aria-label="Refresh provider usage">
                 <RefreshCw aria-hidden className="size-3.5" />Refresh
               </Button>
             </span>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {usage.map((u) => {
+          {usageMissing && (
+            <p role="status" className={`text-[11px] ${MUTED} ${WRAP_TEXT}`}>
+              Couldn’t load provider usage. The backend may be starting up; Refresh in a moment.
+            </p>
+          )}
+          {usageRows && <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {usageRows.map((u) => {
               const health: Record<ProviderUsageRow['health'], { label: string; cls: string }> = {
                 ok: { label: 'OK', cls: 'border-[color:color-mix(in_srgb,var(--ds-success)_30%,transparent)] text-[var(--ds-success-text)] bg-[color:color-mix(in_srgb,var(--ds-success)_10%,transparent)]' },
                 hot: { label: 'HOT', cls: 'border-[color:color-mix(in_srgb,var(--ds-warning)_40%,transparent)] text-[var(--ds-warning-text)] bg-[color:color-mix(in_srgb,var(--ds-warning)_10%,transparent)]' },
@@ -464,7 +477,7 @@ export const ToolsDashboard: React.FC = () => {
                 </div>
               );
             })}
-          </div>
+          </div>}
         </div>
       )}
 

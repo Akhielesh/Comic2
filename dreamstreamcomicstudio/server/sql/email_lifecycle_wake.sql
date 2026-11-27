@@ -11,8 +11,9 @@
 --     new job arrived, an operator requeued one). Then it wakes again, with three more tries.
 --   * Nothing is due: no GET and no write.
 --
--- The API (services/lifecycleEmail.ts) also closes due jobs as skipped while its mailer is dormant, so a healthy API
--- empties the due set on the first wake and the tick goes quiet on its own.
+-- A healthy API empties the due set on the first wake and the tick goes quiet on its own. A dormant one
+-- (services/lifecycleEmail.ts) claims nothing and leaves fresh jobs for a configured runner, so this hold is what stops
+-- it being woken for them.
 begin;
 create table if not exists public.email_lifecycle_wake (
   id boolean primary key default true check (id),
