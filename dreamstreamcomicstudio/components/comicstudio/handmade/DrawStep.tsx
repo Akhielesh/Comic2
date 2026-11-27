@@ -7,12 +7,14 @@
 //   style check    page 1 beside the cover (StyleCheckCard): "Looks like the cover" approves the rest's own card;
 //                  "Not quite" opens the free look chips and a priced Redraw.
 //   drawing/more   the Comes Alive stage; a drifted page offers its priced redraw; pages still to draw get their card.
-//   done           "Your book is drawn" and [Read your book]: the reader opens on its cover intro.
+//   done           "Your book is drawn" and [Read your book]: the reader opens on its cover intro. Watched live, the
+//                  reader opens by itself once the last page has faded in (that fade's own end event; at once under
+//                  reduced motion): the child's real cover lifts, then page 1 turns.
 //
 // Every paid button is ink and states its price; nothing here spends on its own. The stage follows the doc the run's
 // own stream updates; nothing polls.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
 import type { StudioAction } from '../../../shared/comic/ops';
@@ -27,6 +29,7 @@ import type { ComicStudioController } from '../useStudio';
 import { actOutcomeOf } from '../useStudio';
 import type { StudioController } from '../types';
 import { useStudioPrices } from '../usage/useStudioPrices';
+import { usePrefersReducedMotion } from '../../studio/kit/motion';
 import { ComesAlive } from './ComesAlive';
 import { drawCardOf, redrawOf, styleCheckOf } from './drawModel';
 import { StyleCheckCard } from './StyleCheckCard';
@@ -35,6 +38,8 @@ export interface DrawStepProps {
   studio: StudioController;
   presentation: 'phone' | 'tablet' | 'desktop';
   urlFor(path: string | undefined, width?: number): string | undefined;
+  /** Close the bench (the reader opens behind it otherwise). */
+  onClose?(): void;
 }
 
 type Busy = 'approve' | 'offer' | 'redraw' | 'verdict' | string | null;
@@ -60,8 +65,27 @@ export function useDrawActions(studio: StudioController) {
   return { busy, problem, run };
 }
 
-export function DrawStep({ studio, presentation, urlFor }: DrawStepProps) {
+export function DrawStep({ studio, presentation, urlFor, onClose }: DrawStepProps) {
   const doc = studio.doc;
+  const reduced = usePrefersReducedMotion();
+  // The last page landing while the family watches: the book opens on its cover intro once that page has faded in.
+  const phaseNow = doc?.handmade ? drawPhaseOf(doc) : 'none';
+  const lastPhase = useRef(phaseNow);
+  const [finale, setFinale] = useState(false);
+  useEffect(() => {
+    const was = lastPhase.current;
+    lastPhase.current = phaseNow;
+    if (phaseNow === 'done' && (was === 'drawing' || was === 'pilot_drawing')) setFinale(true);
+  }, [phaseNow]);
+  const openBook = () => {
+    setFinale(false);
+    onClose?.();
+    studio.runClientAction?.({ type: 'open_reader', immersive: true, intro: true });
+  };
+  useEffect(() => {
+    if (finale && reduced) openBook();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finale, reduced]);
   const cost = useCostFormat(studio);
   const prices = useStudioPrices(studio);
   const byok = !!studio.caps?.byok;
@@ -80,7 +104,20 @@ export function DrawStep({ studio, presentation, urlFor }: DrawStepProps) {
     const page = doc.pages.find((p) => p.id === pageId);
     return page && page.render.qc?.handmade ? { ...redrawOf(doc, page, 'Redraw closer to the cover', opts), pageId } : null;
   };
-  const stage = <ComesAlive view={view} urlFor={urlFor} presentation={presentation} redrawOf={redrawFor} onRedraw={(id) => { const r = redrawFor(id); if (r) void run(id, r.action); }} busy={busy} />;
+  const stage = (
+    <ComesAlive
+      view={view}
+      urlFor={urlFor}
+      presentation={presentation}
+      redrawOf={redrawFor}
+      onRedraw={(id) => {
+        const r = redrawFor(id);
+        if (r) void run(id, r.action);
+      }}
+      busy={busy}
+      onRevealed={finale ? () => openBook() : undefined}
+    />
+  );
 
   let body: React.ReactNode;
   if (phase === 'none') {
@@ -127,7 +164,7 @@ export function DrawStep({ studio, presentation, urlFor }: DrawStepProps) {
         {phase === 'done' && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="m-0 text-[15px] font-semibold leading-5 text-[var(--ds-ink)]">Your book is drawn.</p>
-            <Button onClick={() => studio.runClientAction?.({ type: 'open_reader', immersive: true, intro: true })}>
+            <Button onClick={openBook}>
               <BookOpen aria-hidden />
               Read your book
             </Button>

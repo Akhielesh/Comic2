@@ -26,6 +26,8 @@ export interface ComesAliveProps {
   redrawOf?(pageId: string): (PricedButton & { pageId: string }) | null;
   onRedraw?(pageId: string): void;
   busy?: string | null;
+  /** A page's drawing has finished fading in (its transition's end: an event, never a timer). */
+  onRevealed?(pageId: string): void;
 }
 
 /** The cross-fade between the handwriting and the drawing (the motion tokens; reduced motion: instant). */
@@ -33,8 +35,16 @@ const FADE = 'transition-opacity duration-[var(--ds-motion-slow)] ease-[var(--ds
 
 const STATE_WORDS: Record<RevealPage['state'], string> = { waiting: 'Waiting', drawing: 'Drawing…', drawn: 'Drawn', failed: 'Didn’t finish' };
 
-function Paper({ src, alt, shown }: { src?: string; alt: string; shown: boolean }) {
-  return src ? <img src={src} alt={shown ? alt : ''} aria-hidden={!shown} className={cn('absolute inset-0 size-full object-contain', FADE, shown ? 'opacity-100' : 'opacity-0')} /> : null;
+function Paper({ src, alt, shown, onShown }: { src?: string; alt: string; shown: boolean; onShown?: () => void }) {
+  return src ? (
+    <img
+      src={src}
+      alt={shown ? alt : ''}
+      aria-hidden={!shown}
+      className={cn('absolute inset-0 size-full object-contain', FADE, shown ? 'opacity-100' : 'opacity-0')}
+      onTransitionEnd={onShown && shown ? (e) => e.propertyName === 'opacity' && onShown() : undefined}
+    />
+  ) : null;
 }
 
 /** A page's frame; the one page being drawn carries the making sweep (the only one in the stage). */
@@ -47,12 +57,12 @@ function Frame({ page, making, children }: { page: RevealPage; making: boolean; 
 }
 
 /** One page: its handwriting, becoming the drawing in place (phone and desktop). */
-function AliveTile({ page, current, urlFor }: { page: RevealPage; current: boolean; urlFor: ComesAliveProps['urlFor'] }) {
+function AliveTile({ page, current, urlFor, onRevealed }: { page: RevealPage; current: boolean; urlFor: ComesAliveProps['urlFor']; onRevealed?(pageId: string): void }) {
   const drawn = page.state === 'drawn' && !!page.art;
   return (
     <Frame page={page} making={current}>
       <Paper src={urlFor(page.then[0], 720)} alt={`The handwritten page ${page.n} came from`} shown={!drawn} />
-      <Paper src={drawn ? urlFor(page.art, 720) : undefined} alt={`Page ${page.n}, drawn`} shown={drawn} />
+      <Paper src={drawn ? urlFor(page.art, 720) : undefined} alt={`Page ${page.n}, drawn`} shown={drawn} onShown={onRevealed ? () => onRevealed(page.pageId) : undefined} />
       {!page.then.length && !drawn && <span className={cn('absolute inset-0 grid place-items-center px-3 text-center text-[13px]', MUTED)}>Page {page.n}</span>}
     </Frame>
   );
@@ -80,7 +90,7 @@ function PageStatus({ page, redraw, onRedraw, busy }: { page: RevealPage; redraw
   );
 }
 
-export function ComesAlive({ view, urlFor, presentation, redrawOf, onRedraw, busy }: ComesAliveProps) {
+export function ComesAlive({ view, urlFor, presentation, redrawOf, onRedraw, busy, onRevealed }: ComesAliveProps) {
   // The page being drawn stays in view on a phone (a scroll, never a timer): when the stream moves it on.
   const row = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -115,7 +125,7 @@ export function ComesAlive({ view, urlFor, presentation, redrawOf, onRedraw, bus
                 <figure className="m-0 flex min-w-0 flex-col gap-1.5">
                   <figcaption className={OVERLINE}>Now</figcaption>
                   <Frame page={page} making={current}>
-                    <Paper src={drawn ? urlFor(page.art, 720) : undefined} alt={`Page ${page.n}, drawn`} shown={drawn} />
+                    <Paper src={drawn ? urlFor(page.art, 720) : undefined} alt={`Page ${page.n}, drawn`} shown={drawn} onShown={onRevealed ? () => onRevealed(page.pageId) : undefined} />
                   </Frame>
                   <PageStatus page={page} redraw={redrawOf?.(page.pageId) ?? null} onRedraw={onRedraw} busy={busy} />
                 </figure>
@@ -137,7 +147,7 @@ export function ComesAlive({ view, urlFor, presentation, redrawOf, onRedraw, bus
       >
         {view.pages.map((page) => (
           <li key={page.pageId} data-page={page.pageId} className={cn('flex min-w-0 flex-col gap-2', phone && 'w-[82%] shrink-0 snap-center')}>
-            <AliveTile page={page} current={page.pageId === view.current} urlFor={urlFor} />
+            <AliveTile page={page} current={page.pageId === view.current} urlFor={urlFor} onRevealed={onRevealed} />
             <PageStatus page={page} redraw={redrawOf?.(page.pageId) ?? null} onRedraw={onRedraw} busy={busy} />
           </li>
         ))}

@@ -533,7 +533,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const body =
     step === 'draw' && bench.book ? (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-        <DrawStep studio={studio} presentation={presentation} urlFor={urlFor} />
+        <DrawStep studio={studio} presentation={presentation} urlFor={urlFor} onClose={onClose} />
       </div>
     ) : step === 'cast' && bench.book?.text?.confirmedAt ? (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">

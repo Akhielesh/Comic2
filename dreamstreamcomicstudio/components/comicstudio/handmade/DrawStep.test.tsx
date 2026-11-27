@@ -176,6 +176,31 @@ describe('Comes Alive', () => {
   });
 });
 
+describe('the book is drawn', () => {
+  it('watched live, opens the reader on its cover intro once the last page has faded in (an event, not a timer)', () => {
+    const drawing = bookDoc([page(1, drawn(1)), page(2, { status: 'rendering' })]);
+    const studio = makeFakeStudio({ doc: drawing });
+    const onClose = vi.fn();
+    const urlFor = (p?: string) => (p ? `https://cdn.test/${p}` : undefined);
+    const { rerender } = render(<DrawStep studio={studio} presentation="desktop" urlFor={urlFor} onClose={onClose} />);
+    // The stream lands the last page.
+    (studio as { doc: ComicDoc }).doc = bookDoc([page(1, drawn(1)), page(2, drawn(2))]);
+    rerender(<DrawStep studio={studio} presentation="desktop" urlFor={urlFor} onClose={onClose} />);
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(screen.getByAltText('Page 2, drawn'), { propertyName: 'opacity' });
+    expect(onClose).toHaveBeenCalled();
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', immersive: true, intro: true });
+  });
+
+  it('opened later on a finished book, waits for "Read your book"', () => {
+    const studio = makeFakeStudio({ doc: bookDoc([page(1, drawn(1))]) });
+    render(<DrawStep studio={studio} presentation="desktop" urlFor={(p) => p} onClose={vi.fn()} />);
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Read your book/ }));
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', immersive: true, intro: true });
+  });
+});
+
 describe('colour and spark beside a spend', () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, rel), 'utf8');
   it('uses no hue anywhere in the Draw step, and the making sweep once, in the stage only', () => {

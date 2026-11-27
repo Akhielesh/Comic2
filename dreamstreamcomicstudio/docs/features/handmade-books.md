@@ -328,9 +328,10 @@ event) the handwriting cross-fades into the drawing (`--ds-motion-slow`; reduced
 runs on the one page being drawn, nowhere else. *5 of 15 drawn*. Phone: one page at a time, a swipe row that keeps the
 page being drawn in view. Tablet: **Then and now**, handwritten left, comic right. Desktop: a grid beside the
 conversation (the bench is a side sheet there). Nothing polls and nothing sets a timer: the doc the run's own stream
-updates is the only clock. When the whole book is drawn, **[Read your book]** opens the immersive reader on its cover
-intro (`open_reader {immersive, intro}`): the child's real cover, then page 1. It does not open on its own: a
-full-screen takeover with no tap would cover the bench and the chat.
+updates is the only clock. When the whole book is drawn while the family watches, the bench closes and the immersive
+reader opens on its cover intro (`open_reader {immersive, intro}`) once the last page has faded in (that fade's own
+`transitionend`; at once under reduced motion): the child's real cover lifts, then page 1 turns. A book finished while
+nobody was watching waits for **[Read your book]**, which does the same.
 
 **Their page** (the owner's reader only). The inline reader's toolbar and the immersive HUD gain an ink **Their page**
 on a page whose words came from handwriting (`drawModel.theirPagesMap`: each lettered line's `src` → its source segment
