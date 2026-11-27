@@ -133,17 +133,32 @@ module, `components/comicstudio/handmade/`, header slot "Handmade book") takes t
 worker, always re-encoded on the phone, sent three at a time, each cleaned by software into a straight page (here for
 the preview, on the server for good). The child's cover becomes the comic's cover as it is and is never redrawn.
 
-- Ops: `handmade_order`, `handmade_role`, `handmade_recipe`, `handmade_line`, `handmade_choices`, `handmade_gap`
-  (client, free, all undoable); `handmade_status`, `handmade_photo`, `handmade_flat`, `handmade_page_read`,
-  `handmade_cover_read`, `handmade_story` (server). Photos are the `handmade` ref owner (24 per book). A retake is one
+- Ops: `handmade_order`, `handmade_role`, `handmade_recipe`, `handmade_line`, `handmade_choices`, `handmade_gap`,
+  `handmade_figure`, `handmade_pick` (client, free, all undoable); `handmade_status`, `handmade_photo`, `handmade_flat`,
+  `handmade_page_read`, `handmade_cover_read`, `handmade_story`, `handmade_built` (server). Photos are the `handmade` ref owner (24 per book). A retake is one
   upload with `replaces=<photoId>` (the server swaps it in, in its story place and role).
 - Actions: `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`, `handmade_confirm` (free; a refusal is a stream
   error in words; `secondLook` asks another model about stopped words, `noTitle` leaves a stopped cover title out) and
   `handmade_read` (SpendKind `read`: a small text step asked for directly, `ActionHandler.directAsk`;
   it shows the approval card past the big-spend line, a budget or confirm 'always').
-- The rail is Photos · Read · Check: Read states its price and reads every page and the cover (words type in as each
-  page lands, the order comes from the writing, a missing page is flagged); Check puts every line beside its
-  handwriting and confirms the words (free) as the comic's source after the platform text check.
+- The rail is Photos · Read · Check · Cast & look · Storyboard: Read states its price and reads every page and the
+  cover (words type in as each page lands, the order comes from the writing, a missing page is flagged); Check puts
+  every line beside its handwriting and confirms the words (free) as the comic's source after the platform text check;
+  Cast & look (free, `handmade_build`) adopts the child's figures as their sheets (`Character.artSource: 'artwork'`, no
+  sheet is ever drawn or quoted for them), sets the drawing-only style board and the measured, locked `handmade` look
+  (`StyleBible.paperGround: 'ruled'`); Storyboard (`handmade_plan`, SpendKind `plan`, a direct ask like Read) makes the
+  verbatim plan.
+- **Verbatim mode.** `planPages(ctx, {mode: 'verbatim'})` (and any whole plan of a book whose words are confirmed) is
+  the storyboard of `server/src/comic/handmade/planRun.ts`: the writer's VERBATIM section replaces FAITHFULNESS, the
+  planner returns spans and code fills the exact words (`shared/comic/handmade/verbatim.ts`), every scene starts a page
+  (`pagePlanCheck.ts sceneBreakIssues`), and a deterministic adapter keeps every word when the planner cannot. Each
+  lettered line carries `Line.src {segmentId, from, to}` (never hashed): the storyboard's badge counts every word
+  against it, and a word fixed in Check re-fills the lettering for free. Rewriting some pages of such a book is refused
+  in words; "Draft it for me" arranges the book's own words and never rewrites its source, premise or title.
+- **Notebook lettering.** A free `notebook` lettering look (base faces only, so no Pro lock): wobbly `shantell-sans`
+  balloons whose outline matches the artist's measured marker (1.2-3.2), cloud thoughts, dashed whispers, jagged
+  `permanent-marker` shouts, and `kalam` captions in pencil on the new `note` shape (a lined strip with a margin rule,
+  drawn by the vector renderer like every shape). Handmade books get it from the build; any comic can pick it.
 - The slot keeps the bench mounted after Done, and mounts it hidden while a page waits for its flat: photos on their
   way are sent and pages straightened (the cover first, one at a time, on events only), and the comic's cover follows
   the Cover tile. Narrow compact headers (under 524 px) move "Handmade book" into the ⋯ menu.

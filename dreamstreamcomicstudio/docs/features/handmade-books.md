@@ -1,12 +1,14 @@
-# Handmade Books: pages from photos, then the words
+# Handmade Books: pages from photos, the words, the cast and the storyboard
 
 A family photographs a child's handmade book: the cover and its pages. Comic Studio turns the photos into a straight,
 clean shelf of pages at no cost, and the child's real cover becomes the comic's cover as it is: cleaned, cropped and
 straightened by software, never redrawn. Then one tap reads every page and the cover (a small paid step that states
 its price), and the family checks every word, the order and who is speaking before anything else is spent; the words
-they confirm become the comic's source. This doc covers the photos, the cleanup, Read, Check, where everything is
-stored and the privacy of the originals. (The cast, the storyboard and the drawing are later steps; the bench's step
-rail shows only the steps that exist: Photos · Read · Check.)
+they confirm become the comic's source. Then the child's own figures become the cast at no cost, the comic's look comes
+from the cover, and the storyboard keeps every one of the child's words, each scene starting a new page. This doc
+covers the photos, the cleanup, Read, Check, Cast & look, the Storyboard, where everything is stored and the privacy of
+the originals. (Drawing the pages is a later step; the bench's rail is Photos · Read · Check · Cast & look · Storyboard,
+and a step opens once the one before it is done.)
 
 Module name in code: `handmade` (never "originals", which is DreamStream Originals).
 
@@ -159,6 +161,88 @@ stopped. The allowance is the picture appeal's, 5 a day, counted in the store as
 case with categories only, `auto_cleared` or `resolved`), so a restart does not reset it. There is no human queue for
 words: what the second look agrees with is changed by the family.
 
+## Cast & look (free; `handmade_build`, software only)
+
+The words confirmed, the bench opens on **Cast & look** and the server builds the cast (`server/src/comic/handmade/
+build.ts`, run right after a confirm and again after every cast change; it skips when nothing it reads changed, by
+`buildHashOf`). No model and no image client anywhere in it.
+
+- **The cover's figures.** The cleaned cover shows a box on each person and thing the cover reading found, tinted with
+  `hueChip(i)` (telling them apart is an allowed use of colour; each box also carries its number or name in words, and
+  the tints stay away from the bottom bar). Tap a person: **Who's this?** with the names found in the words, **Someone
+  else** to type one (the new cast member and who they are go in one patch), or **Nobody in the story**. The chosen box
+  has four corner handles (44 px on touch) and keys: arrows move it, Shift + arrows resize it, Alt for a finer step;
+  the box commits on release (`handmade_figure`).
+- **The moment.** A figure just named glides out of its spot on the cover into its cast card (a FLIP on
+  `--ds-motion-enter`; a cross-fade with reduced motion). Until the crop lands, the card shows that region of the cover.
+- **Drawn by the artist.** The build crops each named figure (its box plus 8 %, the notebook's rules and paper turned
+  white, the title and by-line whitened, padded to 3:4, upscaled with lanczos to at least 512 px), adds it to that
+  character's photos (`subject: 'artwork'`, `full_body`, `addedBy: 'import'`, note *the artist's own drawing; keep these
+  proportions*) and adopts it as their sheet with `render_use`: origin adopted, no spec hash, `Character.artSource =
+  'artwork'`. `sheetWanted` is false for them, so no sheet is ever drawn or quoted (`sheetTargets` and
+  `missingSheetsFor` leave them out). The card says *Drawn by the artist: used exactly as drawn*; its look fields (hair,
+  clothes, colours, what they always have) come from the cover reading and are free to fix.
+- **Only in the words.** A name found at least twice in the story (or who speaks, or the story's "I") with no drawing
+  is a support character whose look is the story's own words about them; the card says *We'll draw them the way the
+  cover draws people*, with **Draw them yourself and snap it** (the photo joins the book as a drawing that is not a
+  page, role `other`, cleaned as art, and the whole of it becomes their own drawing) and **Pick from another page** (box
+  them on any inside page; `handmade_pick`). Both are free.
+- **Props.** A thing drawn on the cover whose name the story uses becomes a prop (kind object), adopted the same way.
+- **The look card, "Drawn like the cover".** The drawing-only style board, the artist's measured crayons as swatches
+  (inside `ART_SCOPE`, never beside a price) and *thick marker · crayon fill · lined paper*. **Change** opens the
+  studio's style picker; picking another look takes the notebook paper away (`paperGround` clears). A book with no
+  drawings offers **Pick a look** or **Snap a drawing**.
+
+What the build sets:
+
+| What | How |
+|---|---|
+| The style board | The cleaned cover with the rules (±15° of the rule's hue, near its tone, never ink or a pixel touching ink) and paper turned white, the title and by-line boxes whitened, cropped to the drawing plus 4 %; set like "Set as style board" (`style.board`) |
+| Two style references | A crop of all the figures (`linework`, *how the artist draws people*) and of the things (`color`, *how the artist colours*), replacing the build's last ones |
+| The hand | `fingerprint.ts measureHand`: the marker's width (median shorter ink run, a fraction of the page width), the crayon's texture, slow shading, edge detail, the palette |
+| The look | `style.ts handmadeStyle`: the hidden `handmade` preset (`stylePresets.ts HANDMADE_PRESET`, not in the picker), the spec with the measured stroke (*bold, uneven black outlines about 0.6% of the page width*), the cover's palette, `status: 'locked'`, `paperGround: 'ruled'`. It describes the medium only, never the artist's age |
+| Format and lettering | Pages 3:4, overlay lettering, the free `notebook` lettering with its balloon outline matched to the marker (1.2-3.2) |
+
+A family's own pick of another look (locked, another preset) is never overwritten by a later build.
+
+## Storyboard (`handmade_plan`, SpendKind `plan`)
+
+**Make the storyboard · ≈1% of your usage** (or *about $0.15* for own keys and admins): a small direct ask. The tap is
+the confirmation within the big-spend line with the turn's prior spend; past it, over a budget, or under confirm
+'always', the standard approval card shows in the bench. The quote is `planQuote.ts quoteHandmadePlan`, the same
+function the server gates and charges with (`models.ts estimateVerbatimPlan`: the writer chain's dearest prices, locked
+to `textModels.ts` by a test). A muted line says the words go to our story planner, which arranges them without
+changing any.
+
+- **Every word stays.** The planner (`writer.ts` VERBATIM section, which replaces FAITHFULNESS) returns spans of the
+  source's segments, never text: `{seg, from, to, kind, speakerId}`. Code fills every line from the source's own tokens
+  (`verbatim.ts pagesOfPlan`), so a plan can never letter a word the book does not have, and each line carries
+  `src: {segmentId, from, to}`.
+- **Validate** (`verbatim.ts validateVerbatim`): every token once, in order; each scene starts a page; a span over 25
+  words is split by code at a clause, else a word, into chained balloons; a panel over three balloons splits; a page
+  over about 160 words, and a speaker who is not in the cast, go back. One repair round, then the **fallback adapter**
+  (`fallbackPlan`): quotes as speech for their speaker, narration as captions, a panel every two sentences, a page every
+  four panels or about 160 words, each scene on new pages. It always keeps every word; the badge then says *Arranged
+  simply*.
+- **Parts.** The book is arranged in parts of whole scenes, about four pages each (`planPartsOf`); each part's pages land
+  as it is ready, so the plan cards appear one after another (*Arranging part 2 of 4*). A stop or a failure part-way
+  puts the storyboard back as it was; what the calls cost settles to actuals.
+- **The badge** (`coverageOf`): *Every word is here: 1,812 of 1,812*; after edits, honestly *3 words changed*.
+- **Length.** Roomier / Balanced / Fewer (about 100, 120 and 150 words a page, each scene at least one page): picking
+  one shows **Re-plan with 12 pages · ≈1%** in the bar. It never re-plans on its own.
+- **Free edits** (the words never change): move a line to the panel before or after (`line_move`), a caption into a
+  balloon or back, who says it, split a balloon at a word (both halves keep their source range).
+- **A scene break is a page break** for good: `pagePlanCheck.ts sceneBreakIssues` flags a page whose words come from two
+  scenes.
+- **Fixing a word later** in Check re-fills the bound lettering at once, for free (`refillBoundLines`, in the
+  `handmade_line` op itself, so Undo puts the words back too).
+- **The director.** Once the words are confirmed, a whole plan of this comic is always the verbatim storyboard
+  (`planPages(ctx, {mode: 'verbatim'})`), "Draft it for me" arranges the book's own words (never a new source, premise,
+  title or page count from the idea), and rewriting some pages is refused in words: the book is arranged, never
+  rewritten.
+- **In the conversation**, the storyboard's card (`handmade_plan`) says *Storyboard · 15 pages · every one of 1,812
+  words*, the first lines, and **Open the storyboard**. The result shows in the studio's Cast, Style and Pages views.
+
 ## The cleanup (`shared/comic/handmade/`)
 
 The same pure TypeScript runs in the phone's worker (the preview) and on the server (the stored flat), on plain RGBA.
@@ -218,7 +302,8 @@ no EXIF in the stored flat, and no image-model call.
 ## Data (JSON in the doc; no SQL)
 
 `doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline },
-read?, cover?, text?, names?, joins?, check? }` (`read` the lease, `cover` the cover's reading, `text` the family's
+read?, cover?, text?, names?, joins?, check?, picks?, build? }` (`picks` the figures boxed on other photos, `build` the
+last cast build's hash and board) (`read` the lease, `cover` the cover's reading, `text` the family's
 choices and what they confirmed, `names` found in the words, `joins` why each page follows the one before, `check` the
 pages the text check stopped). A photo's `read` is its `PageRead` (lines with boxes, unclear words, quotes).
 Each `HandmadePhoto` holds its original `ref`, `role`, `captureRank`, `recipe` + `recipeHash`, the server's `flat`
@@ -235,6 +320,9 @@ project's 150, no expiry).
 | `handmade_line` | client | one read line: the family's words (unclear words inside the change go, the rest move with it), checked, a page turn or a title, who says a quote; the exact restore an Undo sends |
 | `handmade_choices` | client | the spelling (as written / tidy), speech tags (keep / drop), who the "I" is |
 | `handmade_gap` | client | a suspected missing page: dismissed, continue, or suspected again |
+| `handmade_figure` | client | who a cover figure is (a cast member, or nobody) and its box (a new box is cropped again) |
+| `handmade_pick` | client | a figure or a thing boxed on another photo, or a drawing snapped for someone (never its crop) |
+| `handmade_built` | server | what the build made: each figure's and pick's crop, the measured hand, the build's hash and board |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
 | `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start (and the read's lease, the confirmed words, the text check), what an upload's cleanup found, a stored flat (accepted only for its recipe) |
 | `handmade_page_read`, `handmade_cover_read` | server | a reading, accepted only for the photo, recipe and model it read |
@@ -246,7 +334,9 @@ project's 150, no expiry).
 | `handmade_cover {photoId}` | free |
 | `handmade_take_inbox {paths}` | free |
 | `handmade_read {photoIds?}` | text, a direct ask that states its price (gated past the big-spend line, a budget or confirm 'always') |
-| `handmade_confirm {secondLook?}` | free (the platform pays the text check) |
+| `handmade_confirm {secondLook?}` | free (the platform pays the text check); the cast is built right after |
+| `handmade_build` | free (software only) |
+| `handmade_plan {pages?}` | text, a direct ask that states its price (gated like Read) |
 
 A client can never write a flat, a public flat, a reading as such (its boxes, confidence, tidy text or key), the cover's
 reading, the names, the order's reasons, the read's lease, the confirmed words, the paper or the artist's hand
@@ -281,12 +371,19 @@ nothing ever plans to redraw it.
 ## Key files
 
 - `shared/comic/handmade/` (types, book, ops, start, recipe, geometry, image, detect, cleanup, paper, palette, reading,
-  readQuote, order, source, copy, ink, fixtures incl. `synthBook`)
+  readQuote, order, source, copy, ink; Cast & look and Storyboard: cast, fingerprint, board, style, verbatim,
+  planQuote; fixtures incl. `synthBook` and the golden invented story `synthStory`)
+- `shared/comic/stylePresets.ts` (`HANDMADE_PRESET`, hidden), `shared/comic/lettering/style.ts` (`notebook`) and
+  `shapes.ts` (`note`), `shared/comic/pagePlanCheck.ts` (`sceneBreakIssues`)
+- `server/src/comic/handmade/build.ts`, `planRun.ts`, `server/src/comic/writer.ts` (VERBATIM), `jobs.ts planPages`
+  (`mode: 'verbatim'`), `directorDraft.ts`, `storySource.ts` (scenes as hard boundaries)
 - `server/src/comic/handmade/flatten.ts`, `read.ts`, `readRun.ts`, `server/src/comic/actions/handmade.ts`,
   `server/src/comic/sanitize/handmade.ts`, `server/src/comic/safety/index.ts screenBookText` + `secondLookBookText`
 - `server/src/routes/comicRefs.ts` (`to=handmade`), `server/src/routes/comic.ts` (`start: 'handmade'`)
 - `components/comicstudio/handmade/` (HandmadeBench, PhotoTray, PhotoTile, CornerAdjust, HandmadeSlot, HandmadeNudge,
   handmadeModel, handmadeAnalysis, handmadeWorker, handmade.worker, useHandmadeBench; Read and Check: readModel,
   useHandmadeRead, ReadStep, ReadThrough, LineStrip, PhotoPane, OrderStrip + GapCard, WordFix, BookChoices,
-  TypedWords, handmade.css)
+  TypedWords, handmade.css; Cast & look and Storyboard: castModel, useHandmadeCast, CastLookStep, CoverCast,
+  BoxEditor, HandmadeCastCard, LookCard, StoryboardStep (+ LengthControl, StoryboardBar), HandmadePlanCard,
+  HandmadeGallery)
 - `components/comicstudio/home/MyComicCard.tsx` (the contained cover)

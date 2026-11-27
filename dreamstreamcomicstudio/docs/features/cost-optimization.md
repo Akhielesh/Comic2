@@ -54,6 +54,16 @@ function on the button and the server (`quoteHandmadeRead` → `estimateHandmade
 - **The owner's example** (cover plus 7 dense pages): about $0.11 provider, about $0.14 charged (×1.3), worded
   *Read my book · ≈1% of your usage* for the allowance.
 
+## A handmade book's cast and storyboard
+
+- **The cast and the look cost nothing**: the child's figures are cropped and adopted as their sheets (`artSource:
+  'artwork'`), so no sheet is drawn or quoted for them; the board, the crops and the measured style are software only.
+- **The storyboard** (SpendKind `plan`, docs/features/handmade-books.md § Storyboard) is quoted by `quoteHandmadePlan` →
+  `estimateVerbatimPlan` on the button and the server: the writer chain's dearest prices ($2 in / $10 out per 1M
+  tokens, locked to `textModels.ts`), 2,400 tokens a part plus 5 a word in, 560 a page out. The planner writes spans,
+  never words, so the output stays small. A 1,800-word book on 15 pages in 4 parts is about $0.11 provider, about
+  $0.15 charged. A repair round is rare and settles to actuals; the balance check holds room for it.
+
 ## Status
 
 - ✅ Telemetry capture (per stage/model/provider, real OpenRouter cost).
