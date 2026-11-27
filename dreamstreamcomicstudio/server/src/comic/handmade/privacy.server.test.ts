@@ -19,7 +19,9 @@ import { measurePaper } from '../../../../shared/comic/handmade/paper.js';
 import type { Box1000 } from '../../../../shared/comic/handmade/types.js';
 import { createMemoryAssetStore, type MemoryAssetStore } from '../assets.js';
 import { startAction } from '../jobs.js';
-import { newSession, testContext, type FakeAssetStore, type TestContext } from '../orchestrator.fakes.js';
+import { fakeAssetStore, newSession, scriptedLlm, testContext, type FakeAssetStore, type TestContext } from '../orchestrator.fakes.js';
+import { synthBook } from '../../../../shared/comic/handmade/__fixtures__/synthBook.js';
+import type { LlmRequest } from '../types.js';
 import { OP_SANITIZERS } from '../sanitize/index.js';
 import { installSafetyFakes, resetSafety, type SafetyFakes } from '../safety/testkit.js';
 import { __resetPublishBudget, configurePublication, payloadOf, publishWithOutcome } from '../publication/publication.js';
@@ -85,7 +87,7 @@ const handmadeDoc = (): ComicDoc => {
     n,
     summary: '',
     layout: '',
-    panels: [{ id: `pn_${n}`, n: 1, size: 'full' as const, shot: 'wide' as const, action: '', castIds: [], lines: [{ id: `ln_${n}`, kind: 'caption' as const, text: `Page ${n} of the kite day.` }] }],
+    panels: [{ id: `pn_${n}`, n: 1, size: 'wide' as const, shot: 'wide' as const, action: '', castIds: [], lines: [{ id: `ln_${n}`, kind: 'caption' as const, text: `Page ${n} of the kite day.` }] }],
     render: { ...emptyRender(), status: 'ready' as const, asset: pageAsset(n) },
     balloons: []
   }));
@@ -349,6 +351,43 @@ describe('removing the photos of the book', () => {
     const started = await startAction(ctx, { type: 'handmade_forget_photos' }, { confirmed: true, origin: 'user' });
     expect(started.outcome).toMatchObject({ status: 'blocked' });
     expect(session.doc.handmade!.photos.every((p) => !!p.ref)).toBe(true);
+  }, SLOW);
+});
+
+describe('the by-line read from the cover', () => {
+  it('is kept as salted hashes only: the doc holds the name nowhere, and Names in this story still finds it', async () => {
+    const book = synthBook({ docId: DOC, pages: [['Once there was a kite.']] });
+    book.photos = book.photos.map(({ read: _r, ...p }) => p);
+    delete book.cover;
+    const base = createEmptyDoc(DOC, 'Untitled comic', 1_700_000_000_000);
+    const doc = normalizeDoc({ ...base, handmade: book, format: { ...base.format, pageAspect: '3:4', lettering: 'overlay' } });
+    const llm = scriptedLlm({});
+    const inner = llm.complete.bind(llm);
+    llm.complete = async (req: LlmRequest) => {
+      const name = req.jsonSchema?.name;
+      const json =
+        name === 'handmade_cover_read'
+          ? { title: { text: 'The Kite Day', box: TITLE }, byline: { text: `by ${ARTIST}`, box: BYLINE }, figures: [], objects: [], alt: 'A kite.' }
+          : name === 'handmade_page_read'
+            ? { readable: 'ok', kind: 'story', pageNumberSeen: '', startsMid: false, endsMid: false, lines: [{ text: 'Once there was a kite.', tidy: '', conf: 0.97, cut: 'none', box: [60, 100, 880, 70], kind: 'text', unclear: [], quotes: [] }], names: [] }
+            : { lines: [] };
+      llm.script[req.role] = [{ json, model: 'google/gemini-3.8-flash', costUsd: 0.01, promptTokens: 3000, completionTokens: 500 }];
+      return inner(req);
+    };
+    const assets = fakeAssetStore();
+    for (const p of doc.handmade!.photos) assets.files.set(p.flat!.path, dataUrl(pagePng));
+    const session = newSession(doc, undefined, USER);
+    const ctx = testContext(session, { llm, assets });
+    const started = await startAction(ctx, { type: 'handmade_read' } as never, { confirmed: true, origin: 'user' });
+    await started.done;
+    await ctx.settled();
+    expect(session.doc.handmade!.cover?.byline?.tokenHashes.length).toBeGreaterThan(0);
+    // Nowhere in the doc, nowhere in the logs.
+    expect(JSON.stringify(session.doc)).not.toMatch(/wren|halloway/i);
+    expect(logs.join('\n')).not.toMatch(/wren|halloway/i);
+    // The family types the name into the title: the check finds it from the hashes alone.
+    const titled = { ...session.doc, brief: { ...session.doc.brief, title: 'Wren’s Kite Day' } };
+    expect(namesCheck(titled).byline.map((m) => [m.place, m.word])).toEqual([['title', 'Wren’s']]);
   }, SLOW);
 });
 

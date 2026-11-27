@@ -6,7 +6,7 @@
 // free doc op (handmade_share), and the masked copy is made right after it (handmade_mask, free, software only).
 // Ink controls only; the state is a word and an icon; the paper's own colours sit inside ART_SCOPE, nowhere near a price.
 
-import React, { useCallback, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, LoaderCircle, PenLine, ScanLine } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { Box1000, PaperSpec } from '../../../shared/comic/handmade/types';
@@ -45,6 +45,15 @@ export function useByline(studio: StudioController) {
     },
     [studio, mask]
   );
+  // A masked copy still to be made when the card is shown (the one made after the reading did not land): asked for once
+  // for this cover and box while the card is open (a view, never a timer).
+  const asked = useRef(new Set<string>());
+  const wanted = view?.state === 'pending' && view.box ? `${view.coverPath}|${view.box.join(',')}` : null;
+  useEffect(() => {
+    if (!wanted || asked.current.has(wanted)) return;
+    asked.current.add(wanted);
+    void mask();
+  }, [wanted, mask]);
   return { view, setHide, setBox, problem };
 }
 
