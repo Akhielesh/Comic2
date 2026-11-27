@@ -10,7 +10,6 @@ import type { McpServerConfig } from '../../apiTypes';
 import { estimateTokens } from '../../services/chatUtils';
 import { ChatMessageView } from './ChatMessageView';
 import { ChatComposer } from './ChatComposer';
-import type { ChatSendOptions, ChatSendResult } from './ChatComposer';
 import { ChatContextMeter } from './ChatContextMeter';
 import { ChatModelSuggester } from './ChatModelSuggester';
 import { ChatModelChip } from './ChatModelChip';
@@ -19,6 +18,7 @@ import type { ConnectedDataAction } from './connectorPrivacy';
 import { CHAT_COLUMN } from './chatColumn';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
+import type { ChatSendOptions, ChatSendResult } from './ChatComposer';
 import {
   CANVAS_BG, GLASS, HAIRLINE, MENU, MUTED, INK, TRANSITION, SHADOW_SOFT,
   CONTROL_BTN, PILL, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, TONE_TEXT

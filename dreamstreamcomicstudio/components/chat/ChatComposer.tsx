@@ -85,12 +85,6 @@ interface ChatComposerProps {
 
 const MAX_ATTACHMENTS = MAX_IMAGE_ATTACHMENTS;
 
-/** A chat attachment in storage is its id and name only: its bytes stay on this page, so a reload names it instead. */
-const CHAT_DRAFT_CODEC: DraftCodec<ChatAttachment> = {
-  toRef: (a) => ({ id: a.id, name: a.name }),
-  fromRef: () => null
-};
-
 /** Shown when /api/chat/enhance answers `skipped: 'usage'`: nothing was spent and the draft is unchanged. */
 export const ENHANCE_PAUSED_NOTE = 'Prompt polish is paused while your usage is used up — your draft is unchanged, and you can still send it.';
 /** Shown when the enhance request failed (network, server): calm, no raw error. */
@@ -110,6 +104,12 @@ const fileToAttachment = (file: File): Promise<ChatAttachment> =>
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+
+/** A chat attachment in storage is its id and name only: its bytes stay on this page, so a reload names it instead. */
+const CHAT_DRAFT_CODEC: DraftCodec<ChatAttachment> = {
+  toRef: (a) => ({ id: a.id, name: a.name }),
+  fromRef: () => null
+};
 
 // Pasting a wall of text shouldn't bury the composer (and degrades quality). Past this
 // many characters we stash it as a "Pasted text" chip instead; it's inlined back into
