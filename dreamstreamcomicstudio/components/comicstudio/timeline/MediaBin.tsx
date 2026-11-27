@@ -241,7 +241,6 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
                 <button
                   type="button"
                   aria-expanded={!isClosed}
-                  data-media-group={g.key}
                   onClick={() => toggle(g.key)}
                   className={cx('flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-lg text-left hover:text-[var(--ds-ink)]', OVERLINE, FOCUS_RING)}
                 >

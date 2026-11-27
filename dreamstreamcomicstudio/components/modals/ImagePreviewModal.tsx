@@ -4,6 +4,7 @@ import { buttonClasses } from '../ds/Button';
 import { IconButton } from '../ds/IconButton';
 import { HAIRLINE, RADIUS_PANEL, RADIUS_PILL, SCRIM, SHADOW_SOFT, TWO_LINE_TEXT, Z } from '../chat/studioDesign';
 import { ModalPortal } from './ModalPortal';
+import { useDialogA11y } from '../studio/kit/useDialogA11y';
 
 interface ImagePreviewModalProps {
   imageUrl: string;
@@ -13,29 +14,36 @@ interface ImagePreviewModalProps {
 
 /**
  * The classic editor's big view of one picture. A modal for the keyboard too: it is a named dialog, focus moves to
- * Close when it opens and back to whatever opened it when it closes, and Esc closes it.
+ * Close when it opens, Tab and Shift+Tab stay on its two controls (Download, Close) instead of reaching the page under
+ * the scrim, and Esc closes it and puts focus back on whatever opened it (the shared useDialogA11y).
  */
 export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({ imageUrl, title, onClose }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  // Declared first, so it notes the opener before Close takes the focus.
+  useDialogA11y(true, onClose);
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      onCloseRef.current();
+      const dialog = dialogRef.current;
+      if (event.key !== 'Tab' || !dialog) return;
+      const controls = Array.from(dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
+      if (!controls.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const at = document.activeElement;
+      const inside = !!at && dialog.contains(at);
+      if (event.shiftKey ? at === first || !inside : at === last || !inside) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (opener?.isConnected) opener.focus();
-    };
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
   return (
     <ModalPortal>
-      <div role="dialog" aria-modal="true" aria-label={title || 'Image preview'} className={`fixed inset-0 ${Z.dialog} ${SCRIM} flex items-center justify-center p-4`} onClick={onClose}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title || 'Image preview'} className={`fixed inset-0 ${Z.dialog} ${SCRIM} flex items-center justify-center p-4`} onClick={onClose}>
         <div className="relative flex max-h-[90vh] w-full max-w-5xl flex-col items-center" onClick={e => e.stopPropagation()}>
           <div className="absolute right-0 top-0 -mt-12 flex items-center gap-2">
             <a

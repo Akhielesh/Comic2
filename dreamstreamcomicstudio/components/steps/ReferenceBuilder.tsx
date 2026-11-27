@@ -49,6 +49,30 @@ const LoaderIcon = () => (
   </svg>
 );
 
+/** The removals map without this card's entry (the same object when it has none). */
+const forgetRemoval = <T,>(removed: Record<string, T>, entityId: string): Record<string, T> => {
+  if (!(entityId in removed)) return removed;
+  const { [entityId]: _gone, ...rest } = removed;
+  return rest;
+};
+
+/**
+ * A reference control's tooltip opens on keyboard focus only. Radix opens it on any focus that no press on that same
+ * control started, so the focus this board moves in code (to the next X after a removal, to the photo after Undo, back
+ * to the thumbnail when the preview closes) popped a tooltip after a tap or a click, and on touch nothing closed it
+ * (ds/Tooltip: a plain tap shows nothing). `:focus-visible` is the browser's own word on whether that focus came from
+ * the keyboard; a prevented focus event makes Radix skip its open. An engine without `:focus-visible` keeps Radix's way.
+ */
+const tipOnKeyboardFocus = (event: React.FocusEvent<HTMLElement>) => {
+  let keyboard = true;
+  try {
+    keyboard = event.currentTarget.matches(':focus-visible');
+  } catch {
+    /* no :focus-visible: as before */
+  }
+  if (!keyboard) event.preventDefault();
+};
+
 interface ReferenceBuilderProps {
   scenes: Scene[];
   script?: string; // Add script prop
@@ -129,9 +153,12 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const entitiesRef = useRef({ characters: initialCharacters, items: initialItems, locations: initialLocations });
   const autoConfirmedWorldRef = useRef(false);
-  // A removed reference photo can come back from its toast's Undo (code-recent-ref-thumb-removes). The toast is the
-  // app's one slot (ds/Toast); a newer removal replaces it. Focus follows the change: see refFocus below.
-  const removalToast = useRef<ToastHandle | null>(null);
+  // A removed reference photo can come back (code-recent-ref-thumb-removes). The toast is a heads-up with an Undo, but
+  // it is the app's one slot (ds/Toast): a newer toast replaces it, and it is the last stop in the tab order. So the
+  // card keeps its own Undo under its photos (refRemoved, its latest removal) until that photo comes back or the card
+  // changes. Focus follows the change: see refFocus below.
+  const removalToast = useRef<{ handle: ToastHandle; entityId: string; refId: string } | null>(null);
+  const [refRemoved, setRefRemoved] = useState<Record<string, { refId: string; index: number }>>({});
   const [refFocus, setRefFocus] = useState<{ entityId: string; kind: 'remove' | 'preview' | 'upload'; refId?: string } | null>(null);
 
   const makeContinuity = useCallback(
@@ -233,18 +260,19 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
   }, [characters, items, locations, projectId]);
 
   // The toast's Undo writes through this card's state; once the board is gone there is nothing to put it back into.
-  useEffect(() => () => removalToast.current?.dismiss(), []);
+  useEffect(() => () => removalToast.current?.handle.dismiss(), []);
 
   // After a removal the pressed X is gone: focus the photo that took its place (else the one before it, else the card's
-  // upload control). After Undo, the restored photo's preview. Only from the page body, this card's photos or the toast
-  // whose Undo was pressed (it is leaving): never from a field the person moved to.
+  // upload control). After Undo, the restored photo's preview. Only from the page body, this card's photos and Undo or
+  // the toast whose Undo was pressed (it is leaving): never from a field the person moved to. The focus is for the
+  // keyboard and screen readers; after a tap or a click it opens no tooltip (tipOnKeyboardFocus).
   useEffect(() => {
     if (!refFocus) return;
     setRefFocus(null);
     const card = document.getElementById(`card-${refFocus.entityId}`);
     if (!card) return;
     const current = document.activeElement;
-    const movable = !current || current === document.body || !!card.querySelector('[data-ref-list]')?.contains(current) || !!current.closest('[data-slot="toast"]');
+    const movable = !current || current === document.body || !!card.querySelector('[data-ref-area]')?.contains(current) || !!current.closest('[data-slot="toast"]');
     if (!movable) return;
     const target = refFocus.kind === 'upload'
       ? card.querySelector<HTMLElement>('input[type="file"]')
@@ -338,6 +366,8 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
       if (current && added.length) {
         updateEntity(type, id, { referenceImageIds: [...(current.referenceImageIds || []), ...added.map(item => item.imageId)] });
         setReferenceUrlMap(prev => ({ ...prev, ...Object.fromEntries(added.map(item => [item.imageId, item.data])) }));
+        // New photos are the card's next change: its "removed" line and Undo give way to them.
+        setRefRemoved(prev => forgetRemoval(prev, id));
       }
       setRefNotice(prev => ({ ...prev, [id]: notice }));
     } finally { activeUploads.current.delete(id); }
@@ -346,26 +376,40 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
   const cardName = (type: Tab, entity: { name?: string }) =>
     entity.name?.trim() || (type === 'characters' ? 'this character' : type === 'items' ? 'this item' : 'this location');
 
-  /** Puts a removed photo back where it was (its old index, clamped), unless it is back already or the card is full. */
+  /**
+   * Puts a removed photo back where it was (its old index, clamped), unless it is back already or the card is full
+   * (then the card's status line says so). Either way this removal's line and Undo on the card are done.
+   */
   const restoreReference = (type: Tab, entityId: string, refId: string, index: number) => {
+    setRefRemoved(prev => (prev[entityId]?.refId === refId ? forgetRemoval(prev, entityId) : prev));
     const entity = entitiesRef.current[type].find(item => item.id === entityId);
     if (!entity) return;
     const ids: string[] = entity.referenceImageIds || [];
     if (ids.includes(refId)) return;
     if (ids.length >= MAX_IMAGE_ATTACHMENTS) {
-      setRefNotice(prev => ({ ...prev, [entityId]: `Couldn't bring the photo back: ${cardName(type, entity)} already has ${MAX_IMAGE_ATTACHMENTS} references. Remove one first.` }));
+      setRefNotice(prev => ({ ...prev, [entityId]: `Couldn't bring the photo back: ${cardName(type, entity)} already has ${MAX_IMAGE_ATTACHMENTS} references.` }));
       return;
     }
     const next = [...ids];
     next.splice(Math.min(Math.max(0, index), next.length), 0, refId);
     updateEntity(type, entityId, { referenceImageIds: next });
+    setRefNotice(prev => ({ ...prev, [entityId]: '' }));
     setRefFocus({ entityId, kind: 'preview', refId });
   };
   // The toast outlives this render: its Undo calls the newest restore (the newest props and state).
   const restoreReferenceRef = useRef(restoreReference);
   restoreReferenceRef.current = restoreReference;
 
-  /** Removes one reference photo (the image itself stays saved), with an Undo toast. */
+  /** The card's own Undo, for its latest removal; the toast for that same removal has nothing left to do. */
+  const undoCardRemoval = (type: Tab, entityId: string) => {
+    const removed = refRemoved[entityId];
+    if (!removed) return;
+    const shown = removalToast.current;
+    if (shown && shown.entityId === entityId && shown.refId === removed.refId) shown.handle.dismiss();
+    restoreReference(type, entityId, removed.refId, removed.index);
+  };
+
+  /** Removes one reference photo (the image itself stays saved), with an Undo on the card and in a toast. */
   const removeReference = (type: Tab, entityId: string, refId: string) => {
     const entity = entitiesRef.current[type].find(item => item.id === entityId);
     const ids: string[] = entity?.referenceImageIds || [];
@@ -373,13 +417,20 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
     if (!entity || index < 0) return;
     const next = ids.filter(ref => ref !== refId);
     updateEntity(type, entityId, { referenceImageIds: next });
+    // An older line ("couldn't bring the photo back", an upload's notice) no longer describes the card.
+    setRefNotice(prev => ({ ...prev, [entityId]: '' }));
+    setRefRemoved(prev => ({ ...prev, [entityId]: { refId, index } }));
     const neighbour = next[index] ?? next[index - 1];
     setRefFocus(neighbour ? { entityId, kind: 'remove', refId: neighbour } : { entityId, kind: 'upload' });
-    removalToast.current = toast({
-      title: `Reference ${index + 1} removed from ${cardName(type, entity)}`,
-      tone: 'active',
-      action: { label: 'Undo', onClick: () => restoreReferenceRef.current(type, entityId, refId, index) }
-    });
+    removalToast.current = {
+      entityId,
+      refId,
+      handle: toast({
+        title: `Reference ${index + 1} removed from ${cardName(type, entity)}`,
+        tone: 'active',
+        action: { label: 'Undo', onClick: () => restoreReferenceRef.current(type, entityId, refId, index) }
+      })
+    };
   };
 
   const markGenerating = (id: string, active: boolean) => {
@@ -710,57 +761,67 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
           </div>
 
           {/* Reference photos: the thumbnail is a preview (it enlarges the photo); removing is its own labelled X beside
-              it, and the toast can undo it. Each tooltip says exactly what the control's name says. */}
-          <TooltipProvider>
-            <ul data-ref-list className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label={`Reference photos for ${cardName(type, entity)}`}>
-              {(entity.referenceImageIds || []).map((id: string, i: number) => {
-                const who = cardName(type, entity);
-                const enlarge = `Enlarge reference ${i + 1} for ${who}`;
-                const remove = `Remove reference ${i + 1} for ${who}`;
-                const url = referenceUrlMap[id];
-                return (
-                  <li key={id} className="flex items-center gap-0.5">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={enlarge}
-                          aria-disabled={url ? undefined : true}
-                          data-ref-preview={id}
-                          onClick={() => { if (url) setPreviewImage({ url, title: `${who} · reference ${i + 1}` }); }}
-                          className={cn('group/ref relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-muted)]', url ? 'cursor-zoom-in' : 'cursor-default', 'rounded-[var(--ds-radius-sm)]', DENSITY.coarseSquare, FOCUS_RING)}
-                        >
-                          {url ? <img alt="" src={url} className="h-full w-full object-cover" /> : <ImageIcon size={16} aria-hidden="true" />}
-                          {url && (
-                            <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center bg-[var(--ds-raised)] text-[var(--ds-ink)] opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100', 'rounded-[var(--ds-radius-sm)]', TRANSITION)}>
-                              <Maximize2 className="size-3" />
-                            </span>
-                          )}
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>{enlarge}</TooltipContent>
-                    </Tooltip>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <IconButton label={remove} title={null} size="sm" data-ref-remove={id} data-export-ignore="true" className="text-[var(--ds-muted)] hover:text-[var(--ds-ink)]" onClick={() => removeReference(type, entity.id, id)}>
-                          <X />
-                        </IconButton>
-                      </TooltipTrigger>
-                      <TooltipContent>{remove}</TooltipContent>
-                    </Tooltip>
-                  </li>
-                );
-              })}
-              <li className="flex">
-                <label className={cn(UPLOAD_TILE, 'h-10 min-h-10 w-10 justify-center p-0', DENSITY.coarseSquare)}>
-                  <UploadCloud size={16} aria-hidden="true" />
-                  <input type="file" multiple accept="image/*" className="sr-only" aria-label={`Upload references for ${entity.name}`} disabled={(entity.referenceImageIds?.length || 0) >= MAX_IMAGE_ATTACHMENTS} onChange={e => { void handleRefUpload(type, entity.id, e.target.files); e.target.value = ''; }} />
-                </label>
-              </li>
-            </ul>
-          </TooltipProvider>
+              it, and the card's Undo under the photos (or the toast's) brings it back. Each tooltip says exactly what the
+              control's name says, and shows on keyboard focus, a mouse's rest or a long press, never after a tap. */}
+          <div data-ref-area className="flex flex-col gap-2">
+            <TooltipProvider>
+              <ul data-ref-list className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label={`Reference photos for ${cardName(type, entity)}`}>
+                {(entity.referenceImageIds || []).map((id: string, i: number) => {
+                  const who = cardName(type, entity);
+                  const enlarge = `Enlarge reference ${i + 1} for ${who}`;
+                  const remove = `Remove reference ${i + 1} for ${who}`;
+                  const url = referenceUrlMap[id];
+                  return (
+                    <li key={id} className="flex items-center gap-0.5">
+                      <Tooltip>
+                        <TooltipTrigger asChild onFocus={tipOnKeyboardFocus}>
+                          <button
+                            type="button"
+                            aria-label={enlarge}
+                            aria-disabled={url ? undefined : true}
+                            data-ref-preview={id}
+                            onClick={() => { if (url) setPreviewImage({ url, title: `${who} · reference ${i + 1}` }); }}
+                            className={cn('group/ref relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-muted)]', url ? 'cursor-zoom-in' : 'cursor-default', 'rounded-[var(--ds-radius-sm)]', DENSITY.coarseSquare, FOCUS_RING)}
+                          >
+                            {url ? <img alt="" src={url} className="h-full w-full object-cover" /> : <ImageIcon size={16} aria-hidden="true" />}
+                            {url && (
+                              <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center bg-[var(--ds-raised)] text-[var(--ds-ink)] opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100', 'rounded-[var(--ds-radius-sm)]', TRANSITION)}>
+                                <Maximize2 className="size-3" />
+                              </span>
+                            )}
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>{enlarge}</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild onFocus={tipOnKeyboardFocus}>
+                          <IconButton label={remove} title={null} size="sm" data-ref-remove={id} data-export-ignore="true" className="text-[var(--ds-muted)] hover:text-[var(--ds-ink)]" onClick={() => removeReference(type, entity.id, id)}>
+                            <X />
+                          </IconButton>
+                        </TooltipTrigger>
+                        <TooltipContent>{remove}</TooltipContent>
+                      </Tooltip>
+                    </li>
+                  );
+                })}
+                <li className="flex">
+                  <label className={cn(UPLOAD_TILE, 'h-10 min-h-10 w-10 justify-center p-0', DENSITY.coarseSquare)}>
+                    <UploadCloud size={16} aria-hidden="true" />
+                    <input type="file" multiple accept="image/*" className="sr-only" aria-label={`Upload references for ${cardName(type, entity)}`} disabled={(entity.referenceImageIds?.length || 0) >= MAX_IMAGE_ATTACHMENTS} onChange={e => { void handleRefUpload(type, entity.id, e.target.files); e.target.value = ''; }} />
+                  </label>
+                </li>
+              </ul>
+            </TooltipProvider>
+            {refRemoved[entity.id] && (
+              <p data-export-ignore="true" className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ds-muted)]">
+                <span>Reference {refRemoved[entity.id].index + 1} removed.</span>
+                <Button size="sm" variant="outline" onClick={() => undoCardRemoval(type, entity.id)}>Undo</Button>
+              </p>
+            )}
+          </div>
 
-          {refNotice[entity.id] && <p role="status" className="text-xs">{refNotice[entity.id]}</p>}
+          {/* Kept mounted (out of the layout while empty), so a notice that appears is announced. */}
+          <p role="status" className={refNotice[entity.id] ? 'text-xs' : 'sr-only'}>{refNotice[entity.id]}</p>
           {(entity.referenceImageIds?.length || 0) > 3 && <p className="text-xs">Your photos are saved. The classic Flash image model uses the first three references, including the active style.</p>}
 
           {/* Img/PDF show busy with aria-busy + disabled, not the Button spinner: its icon would widen
