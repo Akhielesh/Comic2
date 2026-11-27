@@ -445,6 +445,35 @@ describe('runAction render_pages', () => {
     expect(session.doc.pages[1].render).toMatchObject({ status: 'failed', error: "Couldn't load the references for this page. Nothing was spent — try again." });
   });
 
+  it("a reference download that fails right now (storage 5xx, timeout) stops the page before reservation; a gone one is still left out", async () => {
+    const doc = plannedDoc();
+    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'maya.webp', source: 'generated', at: 1 } };
+    doc.cast[1].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'arjun.webp', source: 'generated', at: 1 } };
+    const session = newSession(structuredClone(doc));
+    const ctx = testContext(session);
+    const load = ctx.assetsFake.loadDataUrl;
+    ctx.assetsFake.loadDataUrl = async (path) => {
+      if (path === 'maya.webp') throw new StudioError('INTERNAL', "A reference image couldn't be loaded right now. Please try again.", { status: 503, retryable: true });
+      return load(path);
+    };
+    await runAction(ctx, { type: 'render_pages', pageIds: ['pg_2'], force: true }, { confirmed: true });
+    expect(ctx.imagesFake.calls).toEqual([]);
+    expect(ctx.billingFake.reserves.filter((r) => r.operation.startsWith('comic.image'))).toEqual([]);
+    expect(session.doc.pages[1].render).toMatchObject({ status: 'failed', error: "Couldn't load the references for this page. Nothing was spent — try again." });
+
+    // Gone for good (404): dropped and recompiled as before, so the page still draws.
+    const gone = newSession(structuredClone(doc));
+    const goneCtx = testContext(gone);
+    const base = goneCtx.assetsFake.loadDataUrl;
+    goneCtx.assetsFake.loadDataUrl = async (path) => {
+      if (path === 'maya.webp') throw new StudioError('NOT_FOUND', 'A reference image is missing from storage. Re-render or re-upload it and try again.', { status: 404 });
+      return base(path);
+    };
+    await runAction(goneCtx, { type: 'render_pages', pageIds: ['pg_2'], force: true }, { confirmed: true });
+    expect(goneCtx.imagesFake.calls).toHaveLength(1);
+    expect(gone.doc.pages[1].render.status).toBe('ready');
+  });
+
   it("looks up a page's reference locations once, before reading them, and a failed lookup stops before reservation", async () => {
     const doc = plannedDoc();
     doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 'maya.webp', source: 'generated', at: 1 } };

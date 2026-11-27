@@ -184,8 +184,8 @@ import { compileFixPanel, finishFixPanel, fixPanelJobs, fixPanelMeta, fixPanelPr
 import { enrichPagesQuote } from './actions/consistency.js';
 import { boardForCheck, boardImage } from './consistency/contactSheet.js';
 import { withFindings } from './consistency/findings.js';
-import { isProjectPageArt } from './assets.js';
-import { isArtLocationFailure, referencesUnavailable } from './legacyArtLocation.js';
+import { isProjectPageArt, isTransientArtRead } from './assets.js';
+import { referencesUnavailable } from './legacyArtLocation.js';
 import { previousPageFor, runDrawsAnchors, scheduleRun, type RunSchedule } from './consistency/schedule.js';
 import { cropForPanel, cropPanelContext, panelContextBox, PANEL_CROP_CONTEXT, pasteRegion, REGION_FEATHER } from './panelize/raster.js';
 import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
@@ -3804,8 +3804,9 @@ class RenderRun {
   }
 
   /**
-   * Compile, attach references (dropping any that can't be loaded), reuse an identical job
-   * (R3/R7), bill, draw (safe-take retry once), save, check the shape, record the version.
+   * Compile, attach references (an image that is gone is dropped; one that can't be read right now fails the job
+   * before anything is reserved), reuse an identical job (R3/R7), bill, draw (safe-take retry once), save, check the
+   * shape, record the version.
    */
   private async draw(job: ImageJob): Promise<DrawOutcome> {
     const { ctx } = this;
@@ -4509,7 +4510,7 @@ class RenderRun {
       }
       // One location lookup for this pass's stored references; one that can't be verified stops here, before any reservation.
       await this.ctx.assets.locate?.(compiled.references.map((r) => r.path)).catch((err: unknown) => {
-        throw isArtLocationFailure(err) ? referencesUnavailable(job.target.kind, err) : err;
+        throw isTransientArtRead(err) ? referencesUnavailable(job.target.kind, err) : err;
       });
       const references: ImageReference[] = [];
       const attached: string[] = [];
@@ -4518,7 +4519,10 @@ class RenderRun {
         if (ref.path === PANEL_EDIT_REFERENCE_PATH) {
           const page = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
           if (!job.panelCrop || !page?.render.asset?.path) throw badRequest('The panel image is no longer available.');
-          const dataUrl = await cropPanelContext(await this.ctx.assets.loadDataUrl(page.render.asset.path), job.panelCrop);
+          const current = await this.ctx.assets.loadDataUrl(page.render.asset.path).catch((err: unknown) => {
+            throw isTransientArtRead(err) ? referencesUnavailable(job.target.kind, err) : err;
+          });
+          const dataUrl = await cropPanelContext(current, job.panelCrop);
           references.push({ label: ref.label, dataUrl });
           attached.push(`${PANEL_EDIT_REFERENCE_PATH}:${page.render.asset.path}:${JSON.stringify(job.panelCrop)}`);
           continue;
@@ -4564,8 +4568,9 @@ class RenderRun {
           references.push({ label: ref.label, dataUrl: await this.ctx.assets.loadDataUrl(ref.path) });
           attached.push(ref.path);
         } catch (err) {
-          // A lookup hiccup is never a missing reference: the job stops, nothing spent, rather than draw off-model.
-          if (isArtLocationFailure(err)) throw referencesUnavailable(job.target.kind, err);
+          // A lookup or download hiccup is never a missing reference: the job stops, nothing spent, rather than draw
+          // off-model. Only an image that is gone (NOT_FOUND) or unreadable for good is dropped below.
+          if (isTransientArtRead(err)) throw referencesUnavailable(job.target.kind, err);
           if (job.kind === 'edit' && references.length === 0) {
             throw new StudioError('NOT_FOUND', "Couldn't load the current page image to edit. Try redrawing the page.", { status: 404, cause: err });
           }
@@ -5201,7 +5206,7 @@ export async function planPages(
     const maximumQuote = PLAN_WRITER_PASSES * planPagesUsd(before, byok, await planRates());
     const cap = budgetOf(before.settings);
     if (cap !== undefined && before.spend.totalUsd + pendingUsdOf(ctx.session) + maximumQuote > cap + 1e-9) {
-      throw new StudioError('BUDGET_EXCEEDED', "The remaining comic budget is below the planning estimate including the writer's repairs. Change the scope or budget to start.", { status: 402 });
+      throw new StudioError('BUDGET_EXCEEDED', 'The remaining comic budget is below the planning estimate including a writer repair. Change the scope or budget to start.', { status: 402 });
     }
   }
   // Real prices for the chips (the draw chips start at the price they show): fetched while the writer works.
@@ -5244,8 +5249,7 @@ export async function planPages(
   const revising = !!pageIds;
 
   // credit-safety.md §2: a direct paid step, so the balance check runs before the writer does. The need is the honest
-  // bound the quote gives (one writer pass, up to PLAN_WRITER_PASSES for a whole plan with its repairs, two for a
-  // rewrite of pages), for the pages being written.
+  // bound the quote gives (PLAN_WRITER_PASSES for a whole plan, REVISION_WRITER_PASSES for chosen pages), for the pages being written.
   const rewriting = revising && !rewroteAll ? before.pages.filter((p) => pageIds!.includes(p.id)) : [];
   const short = await planCreditShort(ctx, runOpts, {
     what: revising && !rewroteAll ? (rewriting.length ? `rewriting ${pagesPhrase(rewriting)}` : 'rewriting pages') : 'the page plan',
@@ -5258,7 +5262,7 @@ export async function planPages(
   // cost per page feeds the next "Plan the pages" quote (models/textRates.ts). A rewrite of some pages (revise_pages,
   // a written insert) is not tagged: it sends the whole brief, cast and source for one or two pages, so its cost per
   // page says nothing about a whole plan's. A repair round is marked on its own call (completeStructured) and left out
-  // of the rate, since the quote bounds the repair separately (up to twice the pass).
+  // of the rate, since the quote bounds the repairs separately (up to PLAN_WRITER_PASSES times the pass).
   const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
   const end = activity(ctx, revising && !rewroteAll ? 'Rewriting pages' : 'Writing the page plan', 'text');
   // Expose the writer's in-flight allowance to the same budget checks used by image jobs.

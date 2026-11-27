@@ -47,7 +47,7 @@ import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { extractBalancedJson } from '../ai/jsonCoerce.js';
 import { effectiveLayout, harmonizePanelSizes, layoutPanelCount, parseLayout, synthesizeLayout } from './prompts.js';
 import { prefilterText } from './safety/index.js';
-import { StudioError, type LlmClient, type LlmResult, type TextRole } from './types.js';
+import { StudioError, type LlmClient, type LlmResult, type StudioErrorCode, type TextRole } from './types.js';
 import { OUTLINE_CHANGE_FIELDS, outlinePageContinuity, readOutlineChanges, writerHandoff, type OutlineChange } from './outlineContinuity.js';
 import { longStorySource } from './storySource.js';
 
@@ -159,6 +159,10 @@ const toStudioError = (err: unknown, signal: AbortSignal | undefined, failure: s
   return new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true, cause: err });
 };
 
+/** A call that was refused rather than failed: no credit, the budget cap, a changed or stopped draft. */
+const REFUSALS: ReadonlySet<StudioErrorCode> = new Set<StudioErrorCode>(['BILLING_DENIED', 'BUDGET_EXCEEDED', 'CONFLICT', 'CANCELLED']);
+const isRefusal = (err: unknown): boolean => err instanceof StudioError && REFUSALS.has(err.code);
+
 /**
  * One strict-schema completion, validated by `validate`. When the first reply has
  * problems the model gets them back once ("repair"); the repaired reply is used if it is
@@ -169,7 +173,8 @@ const toStudioError = (err: unknown, signal: AbortSignal | undefined, failure: s
  * `mustFix` names what a usable reply may not keep (a whole plan's page count). The latest usable reply
  * without it wins; when every reply after the repair round still has it, ONE targeted call (also a repair)
  * sends back only that, on a compact conversation. A reply still wrong after it comes back as it is, and the
- * caller checks it again: a lossless fix or an honest failure, never a silent pad or drop.
+ * caller checks it again: a lossless fix or an honest failure, never a silent pad or drop. A repair call that was
+ * refused (credit, budget, a changed or stopped draft) while the reply still has it is rethrown instead.
  */
 export async function completeStructured<T>(args: {
   llm: LlmClient;
@@ -225,9 +230,10 @@ export async function completeStructured<T>(args: {
         ...(attempt > 1 ? { repair: true } : {})
       });
     } catch (err) {
-      // A failed repair call still leaves the first (usable) answer.
+      // A failed repair call still leaves the first (usable) answer. When that answer still has a must-fix problem
+      // and the call was refused (credit, budget, a changed or stopped draft), the refusal is the honest reason.
       const kept = got.settled ?? got.usable;
-      if (kept !== undefined && !args.signal?.aborted) return best(kept, attempt - 1);
+      if (kept !== undefined && !args.signal?.aborted && !(got.settled === undefined && isRefusal(err))) return best(kept, attempt - 1);
       throw toStudioError(err, args.signal, args.failure);
     }
     costUsd = addCost(costUsd, result.costUsd);
@@ -275,8 +281,9 @@ export async function completeStructured<T>(args: {
       model = result.model || model;
       readReply(result);
     } catch (err) {
-      // A failed targeted call still leaves the best usable answer (the caller checks it again).
-      if (args.signal?.aborted) throw toStudioError(err, args.signal, args.failure);
+      // A refused targeted call (credit, budget, a changed or stopped draft) is why the count stays wrong: say that.
+      // Any other failure still leaves the best usable answer (the caller checks it again).
+      if (args.signal?.aborted || isRefusal(err)) throw toStudioError(err, args.signal, args.failure);
     }
     return best((got.settled ?? got.usable) as T, 3);
   }
@@ -1592,7 +1599,8 @@ export async function writePagePlan(args: {
           );
           if (!numbered) return { problems: [`Return pages ${from} to ${to}, each exactly once. Keep each page's events on its outline number.`] };
           const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes });
-          if (!check.value) return { problems: check.problems };
+          // A page with no usable panels would vanish from the book and shift every beat after it: not usable.
+          if (!check.value || check.value.pages.length !== group.length) return { problems: check.problems };
           return { value: { pages, newCast: asArray(json.newCast).filter(isObject) }, problems: check.problems };
         },
         failure: `The writer couldn't produce pages ${from}–${to} this time. Please try again.`,
@@ -1609,6 +1617,8 @@ export async function writePagePlan(args: {
     };
     const check = normalizePlan(combined, { doc, targets: null, pageCount, rating, storyFixes });
     if (!check.value) throw new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true });
+    // The outline is binding (its continuity is read by page number): never re-paced by splitting or joining pages.
+    if (check.value.pages.length !== pageCount) throw pageCountFailure(pageCount);
     normalized = check.value;
   }
 
@@ -1617,10 +1627,12 @@ export async function writePagePlan(args: {
   const enforced = targets ? normalized.pages : enforcePageCount(normalized.pages, pageCount, doc);
   if (!targets && enforced.length !== pageCount) throw pageCountFailure(pageCount);
   const written = normalized.pages.length;
+  const one = Math.abs(written - pageCount) === 1;
+  const repaced = written < pageCount
+    ? one ? 'the fullest page was split' : 'the fullest pages were split'
+    : one ? 'two neighbouring pages were joined' : 'the lightest neighbouring pages were joined';
   const repacedNote =
-    !targets && written !== pageCount
-      ? `The writer wrote ${written} page${written === 1 ? '' : 's'}, so ${written < pageCount ? 'the fullest pages were split' : 'the lightest neighbouring pages were joined'} to make exactly ${pageCount}.`
-      : undefined;
+    !targets && written !== pageCount ? `The writer wrote ${written} page${written === 1 ? '' : 's'}, so ${repaced} to make exactly ${pageCount}.` : undefined;
   const softened = softenPlanPages(enforced, rating);
   // Pages that page-count enforcement re-made get the same free fit pass (never another writer call).
   const meter = planMeter(doc);

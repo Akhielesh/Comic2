@@ -65,8 +65,11 @@ Runs on the server right before an approved paid step starts, never at quote tim
   for), and the page re-check (`startRecheck`, both ways).
 - Planning, through `planCreditShort` before the writer runs (`planPages`): "Plan the pages", the planning inside
   "Draft it for me", `revise_pages` and a written new page (the clip menu's Write). The need is the quote's honest
-  bound: twice one pass for the pages being written (one pass, and one repair if the plan check sends it back). A
-  shortfall writes nothing and posts the card ("…haven't started the page plan…"); the draft stops as interrupted with
+  bound for the pages being written: a whole plan needs `PLAN_WRITER_PASSES` (3) passes (the pass, one repair round if
+  the plan check sends it back, and one targeted repair if the page count is still wrong), a rewrite of chosen pages
+  `REVISION_WRITER_PASSES` (2) (it keeps its pages by id, so it never needs the count repair). Each writer call is
+  still reserved and checked on its own; a call refused for credit or budget part-way says so, never "try a different
+  page count". A shortfall writes nothing and posts the card ("…haven't started the page plan…"); the draft stops as interrupted with
   its idea kept, so it can start again after a top-up.
 - A model switch that redraws (`change_image_model` with redraw), before anything is switched: the whole redraw on
   the new model (sheets, pages and cover) against what its payer has left. Short: nothing is switched, so the book is

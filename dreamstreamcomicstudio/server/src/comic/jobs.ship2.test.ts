@@ -734,6 +734,20 @@ describe('verified single-panel edit', () => {
     expect(render).toMatchObject({ parentPath: own('p1'), origin: 'edit', cuts: CUTS, qc: { checkedAt: 0, panelShapes: ['rect', 'rect', 'rect'] } });
     expect(render.history.map((v) => v.path)).toContain(own('p1'));
   });
+  it("a panel fix whose page image can't be read right now stops before anything is reserved, in the references' words", async () => {
+    const doc = verifiedDoc();
+    const session = newSession(doc), ctx = testContext(session);
+    const load = ctx.assetsFake.loadDataUrl.bind(ctx.assetsFake);
+    ctx.assetsFake.loadDataUrl = async (path: string) => {
+      if (path === own('p1')) throw new StudioError('NOT_AVAILABLE', 'Artwork storage could not be verified. Please try again.', { status: 503, retryable: true });
+      return load(path);
+    };
+    await (await startAction(ctx, { type: 'edit_page', pageId: 'pg_1', panelN: 2, instruction: 'Red scarf', pasteBack: 'page' }, { confirmed: true })).done;
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(ctx.billingFake.reserves).toHaveLength(0);
+    expect(session.doc.pages[0].render.error).toBe("Couldn't load the references for this page. Nothing was spent — try again.");
+    expect(session.doc.pages[0].render.asset?.path).toBe(own('p1'));
+  });
   it('runs real crop and compositor end to end, retaining every outside pixel and allowing another panel edit', async () => {
     const raster = await vi.importActual<typeof import('./panelize/raster.js')>('./panelize/raster.js');
     vi.mocked(cropPanelContext).mockImplementation(raster.cropPanelContext);

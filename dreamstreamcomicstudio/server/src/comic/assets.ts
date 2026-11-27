@@ -20,7 +20,7 @@ import crypto from 'crypto';
 import sharp from 'sharp';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../services/supabase.js';
-import { forgetUnmigrated, legacyArtScope, migratedArtPaths } from './legacyArtLocation.js';
+import { forgetUnmigrated, isArtLocationFailure, legacyArtScope, migratedArtPaths } from './legacyArtLocation.js';
 import { logger } from '../lib/logger.js';
 import type { AspectRatio, AssetRef, AssetVariant, Box, RefAsset, RefQuality } from '../../../shared/comic/doc.js';
 import { REF_LIMITS, UPLOAD_MIME } from '../../../shared/comic/refs.js';
@@ -145,6 +145,13 @@ export const isProjectPageArt = (path: string, userId: string, projectId: string
   const prefix = 'u/' + userId + '/p/' + projectId + '/img/';
   return path.startsWith(prefix) && /^[a-zA-Z0-9_-]+\.webp$/.test(path.slice(prefix.length));
 };
+
+/**
+ * A stored image that couldn't be read right now, as opposed to one that is gone (NOT_FOUND): its location couldn't be
+ * verified (NOT_AVAILABLE) or the download failed or timed out (downloadBytes' retryable INTERNAL). A drawing stops on it.
+ */
+export const isTransientArtRead = (err: unknown): boolean =>
+  isArtLocationFailure(err) || (err instanceof StudioError && err.code === 'INTERNAL' && err.retryable);
 
 /** The owner (and project, when project-scoped) encoded in a user-lane path. */
 export const pathOwner = (path: string): { userId: string; projectId?: string } | null => {
