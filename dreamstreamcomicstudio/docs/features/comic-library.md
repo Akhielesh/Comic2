@@ -29,6 +29,17 @@ not be made or read, or storage is not configured); a start result may carry a `
 the console shows. The LQIP is a blurred WebP data URL of at most 20 px and 1,200 characters (`LIBRARY_LQIP_MAX`),
 painted while the image loads (`components/comicstudio/library/LibraryImage.tsx`).
 
+## Handmade books in the public Library: the cover mask (NB-5)
+
+A comic made from a child's handmade book reaches the public Library (Discover) only when the family explicitly picks
+"Library + link" ("Anyone can find it in the Library."), and only while it is live, public and rated PG-13 or lower
+(`comic_discovery.sql`, unchanged; `server/sql/tests/comic_discovery.test.sql` pins a handmade book listed when public,
+never as a family link, never over the rating, and the listing never carrying the private book). Its Library cover is
+the publication's own `pub/<key>/` cover copy, which is the **masked cover**: the child's cover with the artist's name
+at the bottom filled with the notebook's own paper (`shared/comic/handmade/publicCover.ts publicCoverOf`; the full
+rules in `docs/features/handmade-books.md` § Privacy and sharing). The family can show the name with an explicit switch;
+until then no listing, card or preview ever carries it.
+
 ## S2a lead decisions
 
 - Model Lab calls are recorded as `lab_<kind>` (`lab_page`, `lab_sheet`) instead of `page` / `sheet`. The model-stats

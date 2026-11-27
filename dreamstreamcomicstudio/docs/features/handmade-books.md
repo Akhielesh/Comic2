@@ -6,8 +6,9 @@ straightened by software, never redrawn. Then one tap reads every page and the c
 its price), and the family checks every word, the order and who is speaking before anything else is spent; the words
 they confirm become the comic's source. Then the child's own figures become the cast at no cost, the comic's look comes
 from the cover, and the storyboard keeps every one of the child's words, each scene starting a new page. This doc
-covers the photos, the cleanup, Read, Check, Cast & look, the Storyboard, where everything is stored and the privacy of
-the originals. (Drawing the pages is a later step; the bench's rail is Photos · Read · Check · Cast & look · Storyboard,
+covers the photos, the cleanup, Read, Check, Cast & look, the Storyboard, privacy and sharing (the artist's name hidden
+on every shared copy, the family link, "Names in this story", removing the photos), where everything is stored and the
+privacy of the originals. (Drawing the pages is a later step; the bench's rail is Photos · Read · Check · Cast & look · Storyboard,
 and a step opens once the one before it is done.)
 
 Module name in code: `handmade` (never "originals", which is DreamStream Originals).
@@ -340,16 +341,86 @@ no EXIF in the stored flat, and no image-model call.
   composer, an old phone) is found on the server first. A photo used "as it is" gets a flat too: turned and sized,
   never warped or toned. So a page, and the comic's cover, is always a derived image: the private original never is.
 
+## Privacy and sharing (NB-5)
+
+The child's work and name stay private. Nothing reaches the Library unless the family chooses Public, and every copy
+that leaves the private lane hides the artist's name on the cover unless the family turns it on.
+
+**The by-line card** (Cast & look, `handmade/BylineCard.tsx`): "The name at the bottom of the cover is the artist's.
+Shared copies hide it." The switch "Hide the artist's name on the cover" is on by default; the state is a word and an
+icon ("Hidden on shared copies", "Hiding it on shared copies…", "Shown on shared copies", "Not hidden yet"). The
+preview is the server's masked copy once it is made for the box as it is, and the same paper drawn live (an SVG of the
+paper's base, its rules and its margin, in the page's own coordinates and with the server's reach, `MASK_PAD`) while
+the box moves or until then. [Adjust the box] edits it in place (corner handles, the box drags; arrows move it, Shift
+and arrows resize it), [Use the found box] goes back to the reading's. When the reading found no name: "We didn't find
+a name on the cover. If there is one, draw a box over it." [Draw a box over the name] [There's no name] (the switch
+off). Every change is a free `handmade_share` op, then `handmade_mask` makes the masked copy (free, software only).
+
+**The masked cover** (`shared/comic/handmade/publicCover.ts`, `mask.ts`; `server/src/comic/handmade/flatten.ts`
+`makePublicFlat` / `ensurePublicCover`): the cover image with the by-line box (the family's own for this cover photo,
+else the reading's), grown by 12 per mille, filled with the notebook's measured paper (`paperPixel`: the base, the
+ruled lines and the margin laid in page coordinates, a light seeded grain), stored in the private ref lane as the cover
+photo's `publicFlat` with its 480/1080 variants and the cover's content verdict, keyed by `maskKeyOf(cover image, box,
+paper)`. A moved box or a new cover image makes it out of date at once (`handmade_public_flat` lands only for the key
+as it is now); the copy it replaces leaves storage unless something else uses it. It is made after the cover's flat
+lands, after the cover is read, by `handmade_mask`, and inside every publish.
+
+**`publicCoverOf(doc)`** is the one cover every shared copy takes: the masked copy while the name is hidden and the
+cover is the child's (`publicCoverState` `masked`), the cover as it is when the family shows the name (`shown`) or for
+any other comic (`plain`), and nothing while the masked copy is wanted but not current (`pending`) or there is no box
+(`no_box`): never the plain cover in its place. It feeds the snapshot (`planSnapshot` copies it, `buildSnapshot`
+publishes it), the link's preview image (`buildOg` draws the card from it), the publish gate's cover check (the gate
+rates the masked copy and records its verdict on it), readiness ("needs a box over the artist's name"), the content
+fingerprint (hiding, showing or moving the box is a change since publishing) and `publishedArtDoc` (a Library switch
+re-gates the masked copy readers have). A publish runs `ensurePublicCover` first and refuses with 503 ("Couldn't hide
+the artist's name on the cover just now, so nothing was published") rather than send the name; with no box the cover is
+left out (the preview falls back to page 1). `doc.handmade` never reaches a snapshot (allow-list), and no original or
+flat ever gets a `pub/` copy.
+
+**The share sheet** (`share/ShareSheet.tsx`, `handmade/HandmadeShare.tsx`) for a handmade book:
+- "Link only" reads **Family link** and is preselected on a comic never published (once the owner view says so):
+  read-only, downloads on, "Show my username" off (`PUBLISH_DEFAULTS` are untouched; the preselection is the UI's).
+- The publish panel carries "The artist's name" (the switch, the preview, the box), an optional **dedication** ("For
+  Grandma", `ReaderSettings.dedication`; credits are never filled from the by-line) and **Names in this story**: where
+  the by-line's name appears in what a link shows (the title, the logline, the cover's line, the blurb, the credits, the
+  dedication, chapter titles and every lettered line), found on the device with the by-line's salted hashes
+  (`shared/comic/handmade/privacy.ts`: `nameTokensOf` folding (case, accents, a possessive) on whole words only), and
+  the names the reading found in the story: "These names appear in the story. Real friends' names will be visible to
+  anyone with the link."
+- Publish (and Update, and the other republish buttons) wait, with the reason in words, for a box over the name or the
+  name shown, and for "Share with the name in it" when the name is in the words.
+- "Library + link" stays an explicit choice: "Anyone can find it in the Library." Discover lists only live public
+  comics rated PG-13 or lower (unchanged; `comic_discovery.test.sql` pins a handmade book, public or a family link, and
+  over the rating).
+- A live link: the switch and the preview under Link settings ("Readers see a change here after you update the link").
+
+**Remove the photos of the book** (Comic settings, `handmade/RemovePhotos.tsx`; action `handmade_forget_photos`,
+free): after an AlertDialog ("This can't be undone." [Keep them] [Remove the photos]) the originals and the page flats
+are deleted from storage first (only the files nothing else in the doc still uses: a page's flat that is a version of
+the cover stays with the cover), then `handmade_forget` clears every photo's `ref` and every non-cover flat and stamps
+`photosRemovedAt`. The cover's flat, its masked copy, the crops the cast uses, the look's board and every word stay. It
+waits while the book is being read or a page is being straightened, and changes nothing when storage refuses. After
+it: no tile for a removed page (the Photos step says the photos were removed), Read never asks for a removed page,
+Check shows the words only, "Pick from another page" is gone, nothing that needs an original can change (sanitizer and
+appliers), the build keeps each crop and the look as they were, and "Their page" (the reader's flip) reads
+`photosRemoved(book)` to hide itself.
+
+**Logs**: the mask, the publish, the name check and removing the photos log counts and milliseconds only, never a name
+or a word of the story (`privacy.server.test.ts` reads every line).
+
 ## Data (JSON in the doc; no SQL)
 
-`doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline },
-read?, cover?, text?, names?, joins?, check?, picks?, build?, refill? }` (`picks` the figures boxed on photos and the
+`doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline,
+box?, boxFor? }, read?, cover?, text?, names?, joins?, check?, picks?, build?, refill?, photosRemovedAt? }` (`share.box`
+the family's box over the name, for the cover photo `boxFor`; `photosRemovedAt` when the photos were removed) (`picks` the figures boxed on photos and the
 drawing snapped for the look, `build` the last cast build's hash, board and board key, `refill` the storyboard lines
 waiting for the next confirm) (`read` the lease, `cover` the cover's reading, `text` the family's
 choices and what they confirmed, `names` found in the words, `joins` why each page follows the one before, `check` the
 pages the text check stopped). A photo's `read` is its `PageRead` (lines with boxes, unclear words, quotes).
-Each `HandmadePhoto` holds its original `ref`, `role`, `captureRank`, `recipe` + `recipeHash`, the server's `flat`
-with the `flatHash` of the recipe it was made from, and `cleanup` (confidence and flags). A flat is the photo's page
+Each `HandmadePhoto` holds its original `ref` (absent once the photos were removed: the photo keeps its reading, which
+can then no longer change, `readMatches`), `role`, `captureRank`, `recipe` + `recipeHash`, the server's `flat` with the
+`flatHash` of the recipe it was made from, the cover's `publicFlat` + `publicFlatKey`, and `cleanup` (confidence and
+flags). A flat is the photo's page
 only while `flatHash === recipeHash` (`currentFlat`): after Fix corners the old one waits, unshown, until the new one
 lands, and an Undo makes it current again at once with no new flatten (undo is exact, as for every client op). The photos are the `handmade` ref owner (24 per book, counted toward the
 project's 150, no expiry).
@@ -365,6 +436,9 @@ project's 150, no expiry).
 | `handmade_figure` | client | who a cover figure is (a cast member, or nobody) and its box (a new box is cropped again) |
 | `handmade_pick` | client | a figure or a thing boxed on a photo, a drawing snapped for someone, or one snapped for the look (kind `look`; never its crop, and its Undo never carries one) |
 | `handmade_built` | server | what the build made: each figure's and pick's crop, the measured hand, the build's hash and board |
+| `handmade_share` | client | hide or show the artist's name on shared copies, the family's box over it (null: the found one); invertible |
+| `handmade_public_flat` | server | the cover's masked copy, accepted only for the key (cover image, box, paper) as it is now |
+| `handmade_forget` | server | removes the photos of the book: every `ref` and every non-cover flat, `photosRemovedAt` |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
 | `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start (and the read's lease, the confirmed words, the text check), what an upload's cleanup found, a stored flat (accepted only for its recipe) |
 | `handmade_page_read`, `handmade_cover_read` | server | a reading, accepted only for the photo, recipe and model it read |
@@ -379,6 +453,8 @@ project's 150, no expiry).
 | `handmade_confirm {secondLook?}` | free (the platform pays the text check); the cast is built right after |
 | `handmade_build` | free (software only) |
 | `handmade_plan {pages?}` | text, a direct ask that states its price (gated like Read) |
+| `handmade_mask` | free (software only): the masked cover for the box as it is |
+| `handmade_forget_photos` | free: "Remove the photos of the book" |
 
 A client can never write a flat, a public flat, a reading as such (its boxes, confidence, tidy text or key), the cover's
 reading, the names, the order's reasons, the read's lease, the confirmed words, the paper or the artist's hand
@@ -397,14 +473,15 @@ nothing ever plans to redraw it.
 | The book (photos, recipes, findings, order) | `doc.handmade` in the private comic doc | The owner only |
 | The transcript, choices, boxes, by-line token hashes | `doc.handmade` (never in a snapshot) | The owner only |
 | The confirmed words | `doc.source.script` | The owner (the storyboard plans from it) |
-| The cover | The cover's render (the adopted flat) | The owner; a public copy only after a publish |
+| The cover | The cover's render (the adopted flat) | The owner |
+| The masked cover (`publicFlat`) | The private ref lane, next to the flat | The owner; its `pub/<key>/` copy after a publish is what readers get |
 
 - The comic is private from the first second (`is_public` stays false).
 - The originals and the page flats are never published; a public snapshot is an allow-list and never carries
   `doc.handmade` (a test pins it).
 - History never rewinds the book: `doc.handmade` is excluded from versions, like the composer's inbox.
-- The originals stay until the family removes them or deletes the comic (the existing clean-up removes what nothing
-  references).
+- The originals stay until the family removes them ("Remove the photos of the book") or deletes the comic (the existing
+  clean-up removes what nothing references).
 - Logs carry counts and milliseconds only, never a word of the story (a test reads every log line of a read).
 - The by-line's words are never stored: a box and salted token hashes only.
 - My comics' row (private rows only) carries `coverFit: 'contain'` and `coverTone` (the paper's base colour) so the
@@ -422,6 +499,10 @@ nothing ever plans to redraw it.
 - `server/src/comic/handmade/flatten.ts`, `read.ts`, `readRun.ts`, `server/src/comic/actions/handmade.ts`,
   `server/src/comic/sanitize/handmade.ts`, `server/src/comic/safety/index.ts screenBookText` + `secondLookBookText`
 - `server/src/routes/comicRefs.ts` (`to=handmade`), `server/src/routes/comic.ts` (`start: 'handmade'`)
+- Privacy and sharing: `shared/comic/handmade/publicCover.ts`, `privacy.ts`, `mask.ts`;
+  `server/src/comic/handmade/flatten.ts` (`makePublicFlat`, `ensurePublicCover`), `publication/snapshot.ts` +
+  `publication.ts` + `safety/publishGate.ts` (`publicCoverOf`); `components/comicstudio/handmade/BylineCard.tsx`,
+  `bylineModel.ts`, `HandmadeShare.tsx`, `RemovePhotos.tsx`
 - `components/comicstudio/handmade/` (HandmadeBench, PhotoTray, PhotoTile, CornerAdjust, HandmadeSlot, HandmadeNudge,
   handmadeModel, handmadeAnalysis, handmadeWorker, handmade.worker, useHandmadeBench; Read and Check: readModel,
   useHandmadeRead, ReadStep, ReadThrough, LineStrip, PhotoPane, OrderStrip + GapCard, WordFix, BookChoices,
