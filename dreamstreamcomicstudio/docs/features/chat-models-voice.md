@@ -129,6 +129,9 @@ guide) asks Chat for one voice entry.
   only once finished; the action row's sizes.
 - `components/comicshost/landing/StudioDirectory.test.tsx` and `StudioGuide.test.tsx`: "Talk by voice" only where the
   browser can listen.
+- `qa/app/scenes/chat-voice.tsx` (new): a voice chat answered by a locked model, with the "Tap to talk" sheet, the
+  Speak replies switch and one finished exchange, in the layout smoke's app scenes.
 - The layout smoke's Chat scene (`qa/app/scenes/chat.tsx`) no longer needs the three `chat-reply-*` known failures (the
   Listen name, the action row's size and its overlap with the ratings on touch); they are removed from
-  `tests/e2e/allowlist.json`.
+  `tests/e2e/allowlist.json`. Checked with `node scripts/layout-smoke.mjs --project smoke-320x568 --project
+  smoke-1440x900 -- --grep @app`: every app scene, light and dark, 0 findings (none new, none allowlisted).
