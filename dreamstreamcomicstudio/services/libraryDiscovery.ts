@@ -15,17 +15,25 @@ export const GUEST_LIBRARY_HISTORY_KEY = 'ds.library.reads.v1.guest';
 export const LIBRARY_HISTORY_CHANGED = 'ds:library-history-changed';
 /**
  * A member's Studio Originals positions in this tab, one key per account (never read by a guest or another account).
- * Synced progress (services/libraryReadingSync.ts) is the member's record; this keeps Continue Reading for the
- * Originals while the database cannot save an edition's position yet (server/sql/comic_reader_library_originals.sql
- * not applied), and stays a same-tab backup after. Cleared with the member's reading history.
+ * Synced progress (services/libraryReadingSync.ts) is the member's record. This holds only the places the account
+ * could not save (an Original before server/sql/comic_reader_library_originals.sql is applied), each under the consent
+ * epoch it was recorded in: the reader writes one only after the account confirmed sync is on, and the Library reads
+ * only those of the account's current epoch, so a clear or opt-out on any device retires them. Once the account saves
+ * a book, the tab holds no new place for it.
  */
 export const MEMBER_ORIGINALS_HISTORY_PREFIX = 'ds.library.reads.v1.originals.';
-/** Whose tab history to read or write: a guest's (the default), or one signed-in account's Originals. */
+/**
+ * Whose tab history to read or write: a guest's (the default), or one signed-in account's Originals under one consent
+ * epoch (a member scope without an epoch reads and writes nothing).
+ */
 export interface LibraryHistoryScope {
   owner?: string | null;
+  epoch?: string | null;
 }
 const historyKey = (scope?: LibraryHistoryScope) =>
   scope?.owner ? MEMBER_ORIGINALS_HISTORY_PREFIX + scope.owner : GUEST_LIBRARY_HISTORY_KEY;
+/** The consent epoch a stored row must carry for this scope: none for a guest, the scope's own for a member. */
+const rowEpoch = (scope?: LibraryHistoryScope) => (scope?.owner ? scope.epoch || undefined : undefined);
 
 function validRead(row: LibraryRead, now: number) {
   return (
@@ -43,12 +51,15 @@ function validRead(row: LibraryRead, now: number) {
   );
 }
 export function libraryReads(now = Date.now(), scope?: LibraryHistoryScope): LibraryRead[] {
+  const epoch = rowEpoch(scope);
+  if (scope?.owner && !epoch) return [];
   try {
     const data = JSON.parse(window.sessionStorage.getItem(historyKey(scope)) ?? '[]');
     if (!Array.isArray(data)) return [];
     const seen = new Set<string>();
     return data
-      .filter((row) => validRead(row, now))
+      .filter((row) => validRead(row, now) && (epoch === undefined || row.epoch === epoch))
+      .map((row): LibraryRead => ({ slug: row.slug, page: row.page, lastPage: row.lastPage, at: row.at }))
       .sort((a, b) => b.at - a.at)
       .filter((row) => {
         if (seen.has(row.slug)) return false;
@@ -67,10 +78,12 @@ export function rememberLibraryPage(
   scope?: LibraryHistoryScope
 ) {
   if (publication.visibility !== 'public') return;
-  // A member's tab keeps only the Originals: their own publications' positions are synced or not kept at all.
-  if (scope?.owner && !isOriginalSlug(publication.slug)) return;
+  // A member's tab keeps only the Originals, and only under a confirmed consent epoch: their own publications'
+  // positions are synced or not kept at all.
+  const epoch = rowEpoch(scope);
+  if (scope?.owner && (!epoch || !isOriginalSlug(publication.slug))) return;
   const at = Date.now();
-  const next = { slug: publication.slug, page, lastPage, at };
+  const next: LibraryRead & { epoch?: string } = { slug: publication.slug, page, lastPage, at, ...(epoch ? { epoch } : {}) };
   if (!validRead(next, at)) return;
   try {
     const old = libraryReads(at, scope);
@@ -81,9 +94,15 @@ export function rememberLibraryPage(
       at - old[0].at < 60_000
     )
       return;
+    // Rows of an older epoch are dropped here: libraryReads already left them out.
     window.sessionStorage.setItem(
       historyKey(scope),
-      JSON.stringify([next, ...old.filter((row) => row.slug !== next.slug)].slice(0, HISTORY_LIMIT))
+      JSON.stringify(
+        [next, ...old.filter((row) => row.slug !== next.slug).map((row) => (epoch ? { ...row, epoch } : row))].slice(
+          0,
+          HISTORY_LIMIT
+        )
+      )
     );
     window.dispatchEvent(new Event(LIBRARY_HISTORY_CHANGED));
   } catch {

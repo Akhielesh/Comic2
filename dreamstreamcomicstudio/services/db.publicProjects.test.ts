@@ -98,7 +98,7 @@ describe('getPublicProjectsByUser — cards', () => {
     expect(JSON.stringify(projects)).not.toContain('old draft');
   });
 
-  it('never asks for the owner\'s id (a card that carried it would tie a shown username to every comic of theirs); the profile still knows whose they are', async () => {
+  it('never asks for the owner\'s id (a card has no use for it); the profile still knows whose comics they are', async () => {
     sb.rows = [row('v4', { content_rating: 'PG' })];
     expect(GALLERY_CARD_SELECT.split(',')).not.toContain('user_id');
     const projects = await getPublicProjectsByUser('u1');

@@ -64,18 +64,29 @@ A member's place in a Studio Original is synced like a member publication's. The
 through the same recorder (`PublicComicReader.tsx`), and `server/sql/comic_reader_library_originals.sql` lets the account
 save and list it. The edition's place lives in `comic_reader_private.original_positions`, keyed by the edition, with no
 slug, URL or title. `comic_reader_private.listed_originals` holds the live, checked editions and their frozen page counts;
-`listed` keeps its shape. `library()` uses one consent epoch, one per-member revision counter, one 24-place cap and the
-30-day boundary across both kinds of book. Clear and Turn off delete both. An edition that leaves or re-enters live, or
-gets a new slug or asset key, loses its saved places. `expire_positions()` expires both tables.
+`listed` keeps its shape. An edition that leaves or re-enters live, or gets a new slug or asset key, loses its saved
+places.
 
-**Status: ask-first, not applied.** Apply it after `comic_reader_library.sql` and `studio_original_editions.sql`, and
-re-apply it whenever `comic_reader_library.sql` is re-applied (that file re-creates `library()` and `expire_positions()`
-without the editions). Test: `server/sql/tests/comic_reader_library_originals.test.sql`. Until it is applied, a save of
-an Original answers "not saved" and the recorder stops. Until then the reader also keeps a member's place in an Original
-in the tab, under that account's own key (`ds.library.reads.v1.originals.<account>`, Originals only, never read by a
-guest or another account). The Library adds those places to the synced ones while sync is on, the newest place per book
-winning (`mergeLibraryReads`). Clear reading history and Turn off sync clear them too. With sync off, a member gets no
-Continue Reading, as before.
+`comic_reader_library.sql` holds the one definition of `library()` and `expire_positions()`. Each also covers
+`original_positions` whenever that table exists (checked at run time), so re-applying either file never drops the other's
+behaviour. With both applied, `library()` uses one consent epoch, one per-member revision counter, one 24-place cap and
+the 30-day boundary across both kinds of book; Clear and Turn off delete both; `expire_positions()` expires both tables.
+
+**Status: ask-first, not applied.** Re-apply the current `comic_reader_library.sql`, then apply
+`comic_reader_library_originals.sql` after `studio_original_editions.sql`. The Originals file stops with "apply the
+current comic_reader_library.sql" when the database still has the older functions. Tests:
+`server/sql/tests/comic_reader_library_originals.test.sql` (including a re-apply of the base file on its own) and
+`server/sql/tests/comic_reader_library.test.sql`.
+
+Until it is applied, the account answers "not saved" for an Original. The recorder (`createReadingRecorder`,
+`keepUnsaved`) then keeps the member's place in the tab, under that account's own key
+(`ds.library.reads.v1.originals.<account>`, Originals only, never read by a guest or another account). It does so only
+after the account confirmed that sync is on, and it stores the consent epoch it confirmed on each place. The Library
+adds the places of the account's current epoch to the synced ones while sync is on, the newest place per book winning
+(`mergeLibraryReads`). A clear or Turn off on any device gives the account a new epoch, so this tab's places drop out
+at the Library's next refresh; Clear and Turn off in this tab also delete the key. With sync off nothing is kept, and
+turning sync on never brings back places read before. Once the account has saved a book, the tab keeps no new place for
+it, so the tab copy ends by itself when the migration is applied.
 
 Apply `server/sql/comic_reader_library.sql` after `comic_publications.sql` and the project content-rating guard. Its authenticated, owner-bound `comic_reader_library` RPC exposes no direct table grants. The migration installs a ten-minute, bounded expiry cleanup when `pg_cron` is enabled. On installations without `pg_cron`, schedule `select comic_reader_private.expire_positions()` as the migration owner for physical expiry of inactive accounts’ rows. Reads always enforce the 30-day boundary. Auth-user deletions cascade. The rollback path is to revert the client, unschedule `comic-reader-expiry` if installed, and withdraw the authenticated execute grants on both the public wrapper and the private implementation. Preserve private records for recovery unless an intentional data deletion has been approved.
 
@@ -137,15 +148,18 @@ page). Every copy reads its heart and count from that record. A tap writes it: t
 or the old state again after a failure (with "Your like for “…” could not be saved."). So the heart and count change on
 every copy, and a second tap undoes the like instead of repeating it. A comic that is both liked and partly read comes
 back as one card, liked. A partly read comic that is not among the recent likes asks for its own like state. Fetched
-pages refresh the record, except for a comic whose like is still in flight. A record belongs to one account: an answer
-that arrives after the account changed is dropped.
+pages refresh the record, except for a comic whose like is still in flight; that comic's heart stays busy until its like
+settles, across a new sort or filter too. A record belongs to one account: an answer that arrives after the account
+changed is dropped. The like notification to the comic's owner is best effort and the heart never waits for it.
 
 ## When something does not load
 
 - **The comics and the Studio Originals both fail:** one notice, "The Library could not be loaded.", with one **Try
   again** that reloads both. No separate Originals notice.
 - **Only the Originals fail:** the comics show, with "Studio Originals could not be loaded." and a **Try Originals
-  again** button (the ds `Button`, outline, small; 44 px under touch).
+  again** button (the ds `Button`, outline, small; 44 px under touch). When the listing itself is empty, that notice
+  stands alone: the empty-state lines ("No matching comics.", "No kids-friendly comics yet.", "Keep exploring the
+  Library.") appear only for a search, the Kids-friendly filter or further pages.
 - **Only the comics fail, or a later page fails:** "The Library could not be loaded." (the samples stay below) or "The
   next comics could not be loaded. Your place is saved.", each with **Try again** for that request.
 

@@ -10,8 +10,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ComicDoc } from '../../shared/comic/doc';
 import type { PublicComicPayload } from '../../shared/comic/publication';
 import { libraryReads } from '../../services/libraryDiscovery';
-const memberSync = vi.hoisted(() => ({ record: vi.fn(), close: vi.fn() }));
-vi.mock('../../services/libraryReadingSync', () => ({ createReadingRecorder: () => memberSync }));
+const memberSync = vi.hoisted(() => ({ record: vi.fn(), close: vi.fn(), options: [] as unknown[] }));
+vi.mock('../../services/libraryReadingSync', () => ({
+  createReadingRecorder: (_owner: string, _slug: string, options?: unknown) => {
+    memberSync.options.push(options);
+    return memberSync;
+  }
+}));
 import { makeSampleDoc } from './board/__fixtures__/sampleDoc';
 import { availableCachedPath, pageImageCache } from './immersive/pageImageCache';
 import { legacyPagePath, signedLegacyPreview } from './legacyPreview.testkit';
@@ -782,7 +787,7 @@ describe('PublicComicReader — the End card the host gives', () => {
 
 describe('account-scoped Library history at the reader entry point', () => {
   it.each(['public','unlisted'] as const)('remembers actual page turns only for a public publication (%s)',async visibility=>{
-    localStorage.clear();sessionStorage.clear();memberSync.record.mockClear();
+    localStorage.clear();sessionStorage.clear();memberSync.record.mockClear();memberSync.options=[];
     api.loadPublicComicBySlug.mockResolvedValue(payload({visibility}));
     render(<PublicComicReader source={{kind:'slug',slug:SLUG}} libraryReaderId="member" start={{page:2}}/>);
     await screen.findAllByTestId('reader-page');
@@ -792,8 +797,8 @@ describe('account-scoped Library history at the reader entry point', () => {
       expect(memberSync.record).not.toHaveBeenCalled();
     }
     expect(libraryReads()).toEqual([]);
-    // A member publication's place is synced or not kept at all: never in the tab.
-    expect(libraryReads(Date.now(), { owner: 'member' })).toEqual([]);
+    // A member publication's place is synced or not kept at all: never in the tab, so its recorder has nowhere else to put it.
+    expect(memberSync.options.every(options => options === undefined)).toBe(true);
   });
 });
 
@@ -804,7 +809,7 @@ it('attributes a direct Original, opens editable editorial feedback, counts no r
   edition.publication.card.creator='DreamStream Studio Originals';
   const feedback=vi.fn();
   window.addEventListener('dreamstream:open-feedback-report',feedback);
-  memberSync.record.mockClear();
+  memberSync.record.mockClear();memberSync.options=[];
   try {
     api.loadPublicComicBySlug.mockResolvedValue(edition);
     const {unmount}=render(<PublicComicReader source={{kind:'slug',slug}} libraryReaderId="member" />);
@@ -819,12 +824,18 @@ it('attributes a direct Original, opens editable editorial feedback, counts no r
     render(<PublicComicReader source={{kind:'slug',slug}} libraryReaderId="member" start={{page:2}} />);
     await screen.findAllByTestId('reader-page');
     expect(api.trackPublicEvent).not.toHaveBeenCalled();
-    // Continue reading for members (code-recent-originals-continue-reading): the place in an Original is synced like
-    // any public book's, and this tab keeps it for that account until the database can save an edition's place.
+    // Continue reading for members: the place in an Original is synced like any public book's. The reader itself writes
+    // nothing to the tab (with sync off nothing may be kept); only the recorder, once the account confirmed consent and
+    // answered that it cannot save the edition yet, hands the place over with that consent epoch.
     await waitFor(()=>expect(memberSync.record).toHaveBeenCalledWith(2, expect.any(Number)));
-    expect(libraryReads(Date.now(), { owner: 'member' })).toMatchObject([{ slug, page: 2 }]);
+    expect(libraryReads(Date.now(), { owner: 'member', epoch: 'epoch-1' })).toEqual([]);
+    const { keepUnsaved } = memberSync.options.at(-1) as { keepUnsaved: (read: { page: number; lastPage: number }, epoch: string) => void };
+    keepUnsaved({ page: 2, lastPage: 3 }, 'epoch-1');
+    expect(libraryReads(Date.now(), { owner: 'member', epoch: 'epoch-1' })).toMatchObject([{ slug, page: 2, lastPage: 3 }]);
+    expect(libraryReads(Date.now(), { owner: 'member', epoch: 'epoch-2' })).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'member' })).toEqual([]);
     expect(libraryReads()).toEqual([]);
-    expect(libraryReads(Date.now(), { owner: 'someone-else' })).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'someone-else', epoch: 'epoch-1' })).toEqual([]);
   } finally { window.removeEventListener('dreamstream:open-feedback-report',feedback); }
 });
 

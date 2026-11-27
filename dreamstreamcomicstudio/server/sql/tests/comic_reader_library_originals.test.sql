@@ -1,7 +1,7 @@
 -- Continue reading for the Studio Originals (comic_reader_library_originals.sql) on the real reader-library schema:
 -- a member with sync on saves and gets a place in a live edition like a member publication's, under one cap, one
 -- revision counter and one consent epoch; a withdrawn edition is never saved or listed and loses its places; nothing
--- new is granted to any client role.
+-- new is granted to any client role; re-applying comic_reader_library.sql alone keeps all of it.
 \set ON_ERROR_STOP 1
 set client_min_messages = warning;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
@@ -142,14 +142,35 @@ select set_config('request.jwt.claims','{}',false);
 select comic_reader_private.expire_positions();
 do $$ begin assert not exists(select 1 from comic_reader_private.original_positions); end $$;
 
--- Re-applying comic_reader_library.sql (which knows no editions) and then this file restores Originals.
+-- Re-applying comic_reader_library.sql on its own keeps the Originals working: it holds the one library() and
+-- expire_positions(), which cover original_positions whenever the table exists. Save, list, clear and expiry all still
+-- reach an Original's place.
 \ir ../comic_reader_library.sql
-\ir ../comic_reader_library_originals.sql
 set role authenticated;
 select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',false);
 do $$ declare me uuid=pg_temp.member(1); e uuid=(public.comic_reader_library(pg_temp.member(1))->>'epoch')::uuid; begin
   assert public.comic_reader_library(me,'save',e,'DSOriginalTree001',3,15,0)->>'saved'='true';
   assert public.comic_reader_library(me)->'reads'->0->>'slug'='DSOriginalTree001';
+  e=(public.comic_reader_library(me,'clear',e)->>'epoch')::uuid;
+  assert public.comic_reader_library(me)->'reads'='[]'::jsonb;
+  assert public.comic_reader_library(me,'save',e,'DSOriginalFox0001',4,15,0)->>'saved'='true';
+end $$;
+reset role;
+select set_config('request.jwt.claims','{}',false);
+do $$ begin
+  assert (select count(*) from comic_reader_private.original_positions)=1;
+  assert not exists(select 1 from comic_reader_private.original_positions where book_key='orchard');
+end $$;
+update comic_reader_private.original_positions set updated_at=now()-interval '31 days';
+select comic_reader_private.expire_positions();
+do $$ begin assert not exists(select 1 from comic_reader_private.original_positions); end $$;
+-- And this file again on top changes nothing.
+\ir ../comic_reader_library_originals.sql
+set role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',false);
+do $$ declare me uuid=pg_temp.member(1); e uuid=(public.comic_reader_library(pg_temp.member(1))->>'epoch')::uuid; begin
+  assert public.comic_reader_library(me,'save',e,'DSOriginalTree001',5,15,0)->>'saved'='true';
+  assert public.comic_reader_library(me)->'reads'->0->>'page'='5';
 end $$;
 reset role;
 \echo COMIC_READER_LIBRARY_ORIGINALS_OK

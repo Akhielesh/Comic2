@@ -271,23 +271,23 @@ const ReaderShell: React.FC<ShellProps> = ({
     publication?.visibility === 'public' && publication.slug === slug ? slug : undefined;
   const memberRecorder = useRef<ReturnType<typeof createReadingRecorder> | undefined>(undefined);
   // A member's place is synced for every public book, the Studio Originals included (the database saves an edition's
-  // place once comic_reader_library_originals.sql is applied; before that it answers "not saved" and the recorder stops).
+  // place once comic_reader_library_originals.sql is applied; before that it answers "not saved"). With sync on, a place
+  // in an Original the account cannot save stays in this tab under the consent epoch the recorder confirmed, so the
+  // Library can offer Continue reading (services/libraryDiscovery.ts MEMBER_ORIGINALS_HISTORY_PREFIX). Never with sync off.
   useEffect(() => {
     if (!readingSlug || !libraryReaderId) return;
-    const recorder = createReadingRecorder(libraryReaderId, readingSlug);
+    const recorder = createReadingRecorder(libraryReaderId, readingSlug, editorial ? {
+      keepUnsaved: (read, epoch) =>
+        rememberLibraryPage({ slug: readingSlug, visibility: 'public' }, read.page, read.lastPage, { owner: libraryReaderId, epoch })
+    } : undefined);
     memberRecorder.current = recorder;
     return () => { recorder.close(); memberRecorder.current = undefined; };
-  }, [readingSlug, libraryReaderId]);
+  }, [readingSlug, libraryReaderId, editorial]);
   useEffect(() => {
     if (!readingSlug || !page) return;
     if (libraryReaderId === null) rememberLibraryPage({ slug: readingSlug, visibility: 'public' }, page, lastPageN);
-    else if (libraryReaderId) {
-      void memberRecorder.current?.record(page, lastPageN);
-      // This tab also keeps a member's place in an Original, so the Library can offer Continue reading while the
-      // account cannot save it yet (services/libraryDiscovery.ts MEMBER_ORIGINALS_HISTORY_PREFIX).
-      if (editorial) rememberLibraryPage({ slug: readingSlug, visibility: 'public' }, page, lastPageN, { owner: libraryReaderId });
-    }
-  }, [readingSlug, libraryReaderId, page, lastPageN, editorial]);
+    else if (libraryReaderId) void memberRecorder.current?.record(page, lastPageN);
+  }, [readingSlug, libraryReaderId, page, lastPageN]);
 
   // "Complete" means read through to the end: a link that opens on the last page (?p=, the author's
   // start page) only counts once the reader has been on an earlier page too.

@@ -48,17 +48,29 @@ describe('local Library reading', () => {
 });
 
 // A signed-in member's Studio Originals positions in this tab (the fallback while the database cannot save an
-// edition's position): one key per account, Originals only, never the guest history and never another account's.
+// edition's position): one key per account, Originals only, each under a consent epoch, never the guest history and
+// never another account's.
 describe('a member’s Originals in this tab', () => {
   const ORIGINAL = 'DSOriginalTree001';
-  const member = { owner: 'member-a' };
+  const member = { owner: 'member-a', epoch: 'epoch-1' };
   it('keeps an Original’s place for that account only, apart from the guest history', () => {
     rememberLibraryPage({ slug: ORIGINAL, visibility: 'public' }, 6, 15, member);
-    expect(libraryReads(Date.now(), member)).toMatchObject([{ slug: ORIGINAL, page: 6, lastPage: 15 }]);
+    expect(libraryReads(Date.now(), member)).toEqual([{ slug: ORIGINAL, page: 6, lastPage: 15, at: expect.any(Number) }]);
     expect(libraryReads()).toEqual([]);
-    expect(libraryReads(Date.now(), { owner: 'member-b' })).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'member-b', epoch: 'epoch-1' })).toEqual([]);
     expect(sessionStorage.getItem(GUEST_LIBRARY_HISTORY_KEY)).toBeNull();
     expect(localStorage.length).toBe(0);
+  });
+  it('keeps and reads nothing without a consent epoch, and only the places of the epoch asked for', () => {
+    rememberLibraryPage({ slug: ORIGINAL, visibility: 'public' }, 6, 15, { owner: 'member-a' });
+    expect(sessionStorage.length).toBe(0);
+    rememberLibraryPage({ slug: ORIGINAL, visibility: 'public' }, 6, 15, member);
+    expect(libraryReads(Date.now(), { owner: 'member-a' })).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'member-a', epoch: 'epoch-2' })).toEqual([]);
+    // A place under a new epoch (sync cleared and still on) retires the old epoch's places for good.
+    rememberLibraryPage({ slug: 'DSOriginalFox0001', visibility: 'public' }, 2, 15, { owner: 'member-a', epoch: 'epoch-2' });
+    expect(libraryReads(Date.now(), { owner: 'member-a', epoch: 'epoch-2' }).map((row) => row.slug)).toEqual(['DSOriginalFox0001']);
+    expect(libraryReads(Date.now(), member)).toEqual([]);
   });
   it('never keeps a member publication there (that is synced progress, or nothing)', () => {
     rememberLibraryPage({ slug: slug(1), visibility: 'public' }, 2, 5, member);

@@ -193,8 +193,7 @@ describe('PublicGallery lists only current Comic Studio comics', () => {
     expect(items).not.toContain('state');
     expect(query.columns).not.toMatch(/versions|script/);
     for (const item of items) if (columnsRead(item)[0] === 'state') expect(item).toMatch(/^[A-Za-z]+:state->[A-Za-z]+$/);
-    // Never who made it (code-public-creator-correlation): with the owner's id on every row, one comic that shows its
-    // maker's username would name every other comic of theirs, even those whose owner kept the name hidden.
+    // A card has no use for an owner id, so the listing never asks for one.
     expect(columnsRead(query.columns)).not.toContain('user_id');
     const shipped = rows.value.map((r) => projectRow(r, query.columns));
     expect(shipped.some((r) => 'user_id' in r)).toBe(false);
@@ -690,6 +689,35 @@ describe('Library fixes (fx-library)', { timeout: 20000 }, () => {
     expect(screen.queryByText('Studio Originals could not be loaded.')).toBeNull();
   });
 
+  it('an empty listing with only the Originals failing shows the Originals notice alone, never a filter the reader did not use', async () => {
+    rows.value = [];
+    originalsRpc.mockResolvedValue({ data: null, error: { message: 'Unavailable' } });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByText('Studio Originals could not be loaded.', {}, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText('0 comics', {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try Originals again' })).toBeInTheDocument();
+    expect(screen.queryByText(/kids-friendly/i)).toBeNull();
+    expect(screen.queryByText(/rated G or PG/)).toBeNull();
+    expect(document.querySelector('.library-empty')).toBeNull();
+  });
+
+  it('a heart whose like is still in flight stays busy across a new sort, and frees up once the like settles', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    let settle!: (value: { liked: boolean; persisted: boolean }) => void;
+    vi.mocked(db.toggleProjectLike).mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Like Story 003, 1 likes' }, WAIT));
+    expect(screen.getByRole('button', { name: 'Unlike Story 003, 2 likes' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Trending' }));
+    // The listing reloads for the new sort; the comic's one like record (and its busy heart) carries over.
+    await waitFor(() => expect(fakeSupabase.queriesOn('projects').filter((q) => q.filters.includes('range=0-47'))).toHaveLength(2), WAIT);
+    expect(await screen.findByRole('button', { name: 'Unlike Story 003, 2 likes' }, WAIT)).toBeDisabled();
+    await act(async () => { settle({ liked: true, persisted: true }); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlike Story 003, 2 likes' })).not.toBeDisabled(), WAIT);
+    expect(db.toggleProjectLike).toHaveBeenCalledTimes(1);
+  });
+
   it('a comic liked and partly read, shown from earlier reading, keeps its filled heart; a tap updates it and a second tap undoes that', async () => {
     viewer.id = 'member-a';
     rows.value = manyRows(60);
@@ -743,25 +771,56 @@ describe('Library fixes (fx-library)', { timeout: 20000 }, () => {
     rows.value = manyRows(8);
     originalsRpc.mockResolvedValue({ data: [orchard], error: null });
     settings.mockImplementation(async (_owner, action) => ({ enabled: true, epoch: action === 'clear' ? 'consent-b' : 'consent-a', reads: [] }));
-    rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a' });
+    rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a', epoch: 'consent-a' });
     // Another account's and the guest's places in this tab are not this member's.
-    rememberLibraryPage({ slug: 'DSOriginalFox0001', visibility: 'public' }, 3, 15, { owner: 'member-b' });
+    rememberLibraryPage({ slug: 'DSOriginalFox0001', visibility: 'public' }, 3, 15, { owner: 'member-b', epoch: 'consent-a' });
     render(<PublicGallery onReadComic={vi.fn()} />);
     expect(await screen.findByRole('link', { name: 'Continue The Last Orchard on Six from page 6' }, WAIT)).toHaveAttribute('href', '/c/DSOriginalTree001?p=6');
     fireEvent.click(screen.getByText('Reading progress', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear reading history' }));
     expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
-    expect(libraryReads(Date.now(), { owner: 'member-a' })).toEqual([]);
-    expect(libraryReads(Date.now(), { owner: 'member-b' })).toHaveLength(1);
+    expect(libraryReads(Date.now(), { owner: 'member-a', epoch: 'consent-a' })).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'member-b', epoch: 'consent-a' })).toHaveLength(1);
   });
 
-  it('with sync off, a member’s tab places are not used (progress stays opt-in)', async () => {
+  it('a clear or opt-out on another device retires this tab’s Original places at the next refresh', async () => {
     viewer.id = 'member-a';
     rows.value = manyRows(8);
     originalsRpc.mockResolvedValue({ data: [orchard], error: null });
+    let epoch = 'consent-a';
+    settings.mockImplementation(async () => ({ enabled: true, epoch, reads: [] }));
+    rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a', epoch: 'consent-a' });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Continue The Last Orchard on Six from page 6' }, WAIT)).toBeInTheDocument();
+    // The phone pressed Clear reading history: the account answers with a new consent epoch and no places.
+    epoch = 'consent-b';
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Continue The Last Orchard/ })).toBeNull();
+  });
+
+  it('with sync off, a member’s tab places are not used, and turning sync on does not bring back places read before', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    originalsRpc.mockResolvedValue({ data: [orchard], error: null });
+    settings.mockImplementation(async (_owner, action) => action === 'enable'
+        ? { enabled: true, epoch: 'consent-new', reads: [] }
+        : { enabled: false, epoch: 'consent-off', reads: [] });
+    // Without a confirmed epoch nothing is kept at all.
     rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a' });
+    expect(sessionStorage.getItem('ds.library.reads.v1.originals.member-a')).toBeNull();
+    // Rows an earlier build kept with no epoch, or under an earlier consent, belong to no current consent.
+    const at = Date.now();
+    sessionStorage.setItem('ds.library.reads.v1.originals.member-a', JSON.stringify([
+      { slug: orchard.slug, page: 6, lastPage: 15, at },
+      { slug: 'DSOriginalFox0001', page: 3, lastPage: 15, at, epoch: 'consent-off' }
+    ]));
     render(<PublicGallery onReadComic={vi.fn()} />);
     expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Continue The Last Orchard/ })).toBeNull();
+    fireEvent.click(screen.getByText('Reading progress', { selector: 'summary' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync my reading progress' }, WAIT));
+    expect(await screen.findByText('Sync is on', {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Continue / })).toBeNull();
   });
 });

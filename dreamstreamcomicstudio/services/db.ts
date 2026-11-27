@@ -520,10 +520,8 @@ const isUndefinedColumnError = (error: unknown): boolean => isRecord(error) && S
 // cover, the rating badge and the cover fallbacks (shareSlugOf, publicCoverUrl, gateRatingOf,
 // coverCandidates, hydratePreview). Never the whole state: a public classic comic's `versions` alone are
 // ~0.7 MB, and every gallery view shipped every public comic's.
-// Never the owner's id: one publication that shows its maker's username (comic_share_card's creator) would tie that
-// name to every other listed comic with the same id, including those whose owner kept "Show my username" off. A
-// profile grid already knows whose comics it lists (getPublicProjectsByUser), and a like finds the one owner it
-// notifies (toggleProjectLike).
+// Cards never carry an owner id: a profile grid knows whose comics it lists (getPublicProjectsByUser), and a like
+// looks up its one owner (toggleProjectLike).
 export const GALLERY_CARD_STATE_KEYS = ['studioVersion', 'shareSlug', 'publicCover', 'publishedAt', 'coverImageId', 'coverImageUrl', 'panels', 'styleVariants'] as const;
 export const GALLERY_CARD_SELECT = [
   'id,name,created_at,updated_at,cover_image_url,is_public,is_forced_private,likes_count,views_count,content_rating',
@@ -902,8 +900,8 @@ export const getProjectLikeMap = async (projectIds: string[], expectedOwner?: st
 
 /**
  * Tell a comic's owner about a new like. A Library card carries no owner id (GALLERY_CARD_SELECT), so without one this
- * reads the owner of this one comic, for the signed-in liker only, after the like was made. Best effort: a failed
- * lookup or insert never undoes the like.
+ * reads the owner of this one comic, for the signed-in liker only, after the like was made. Best effort and never
+ * awaited by the like: a failed lookup or insert never undoes the like, and the heart settles without waiting for it.
  */
 const notifyLikeOwner = async (projectId: string, likerId: string, ownerUserId?: string): Promise<void> => {
   try {
@@ -937,7 +935,7 @@ export const toggleProjectLike = async (projectId: string, ownerUserId?: string,
     localLikes.add(projectId);
     setLocalLikedProjects(localLikes, user.id);
     await incrementLikeCount(projectId).catch(() => null);
-    await notifyLikeOwner(projectId, user.id, ownerUserId);
+    void notifyLikeOwner(projectId, user.id, ownerUserId);
     return { liked: true, persisted: false };
   }
   const { data: existing, error: selectError } = await supabase
@@ -960,7 +958,7 @@ export const toggleProjectLike = async (projectId: string, ownerUserId?: string,
     localLikes.add(projectId);
     setLocalLikedProjects(localLikes, user.id);
     await incrementLikeCount(projectId).catch(() => null);
-    await notifyLikeOwner(projectId, user.id, ownerUserId);
+    void notifyLikeOwner(projectId, user.id, ownerUserId);
     return { liked: true, persisted: false };
   }
 
@@ -992,14 +990,14 @@ export const toggleProjectLike = async (projectId: string, ownerUserId?: string,
     localLikes.add(projectId);
     setLocalLikedProjects(localLikes, user.id);
     await incrementLikeCount(projectId).catch(() => null);
-    await notifyLikeOwner(projectId, user.id, ownerUserId);
+    void notifyLikeOwner(projectId, user.id, ownerUserId);
     return { liked: true, persisted: false };
   }
 
   localLikes.add(projectId);
   setLocalLikedProjects(localLikes, user.id);
   await incrementLikeCount(projectId).catch(() => null);
-  await notifyLikeOwner(projectId, user.id, ownerUserId);
+  void notifyLikeOwner(projectId, user.id, ownerUserId);
   return { liked: true, persisted: true };
 };
 

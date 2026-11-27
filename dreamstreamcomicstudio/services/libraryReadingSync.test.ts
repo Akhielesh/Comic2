@@ -80,6 +80,76 @@ describe('private reading sync', () => {
     await pending;
     expect(rpc).toHaveBeenCalledTimes(1);
   });
+  // A Studio Original before the account can save one (comic_reader_library_originals.sql not applied): the place goes
+  // to keepUnsaved, under the epoch the account just confirmed, and never without consent or once the account saved it.
+  describe('places the account cannot save', () => {
+    const original = 'DSOriginalTree001';
+    it('with sync off nothing is kept anywhere', async () => {
+      rpc.mockResolvedValue(result({ enabled: false, epoch: 'epoch-off', reads: [] }));
+      const keepUnsaved = vi.fn();
+      const recorder = createReadingRecorder('member', original, { keepUnsaved });
+      await recorder.record(2, 15);
+      await recorder.record(3, 15);
+      expect(keepUnsaved).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+    it('a book the account never held and cannot save is kept under the confirmed epoch, with no further saves', async () => {
+      rpc.mockResolvedValueOnce(result(enabled)).mockResolvedValueOnce(result({ saved: false }));
+      const keepUnsaved = vi.fn();
+      const recorder = createReadingRecorder('member', original, { keepUnsaved });
+      await recorder.record(2, 15);
+      await recorder.record(3, 15);
+      expect(keepUnsaved.mock.calls).toEqual([
+        [{ page: 2, lastPage: 15 }, 'epoch-1'],
+        [{ page: 3, lastPage: 15 }, 'epoch-1']
+      ]);
+      expect(rpc.mock.calls.map((c) => c[1].p_action)).toEqual(['get', 'save']);
+      recorder.close();
+      await recorder.record(4, 15);
+      expect(keepUnsaved).toHaveBeenCalledTimes(2);
+    });
+    it('a turn made while the first save is in flight is kept too, in order', async () => {
+      let answer!: (value: ReturnType<typeof result>) => void;
+      rpc.mockResolvedValueOnce(result(enabled)).mockReturnValueOnce(new Promise((r) => { answer = r; }));
+      const keepUnsaved = vi.fn();
+      const recorder = createReadingRecorder('member', original, { keepUnsaved });
+      const first = recorder.record(2, 15);
+      await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+      await recorder.record(5, 15);
+      answer(result({ saved: false }));
+      await first;
+      expect(keepUnsaved.mock.calls.map((c) => c[0].page)).toEqual([2, 5]);
+    });
+    it('a refusal for a book the account holds or already saved is a conflict: it stops, keeping nothing', async () => {
+      rpc
+        .mockResolvedValueOnce(result({ ...enabled, reads: [{ slug: original, page: 2, lastPage: 15, at: Date.now(), revision: 4 }] }))
+        .mockResolvedValueOnce(result({ saved: false }));
+      const held = vi.fn();
+      const reader = createReadingRecorder('member', original, { keepUnsaved: held });
+      await reader.record(3, 15);
+      await reader.record(4, 15);
+      expect(held).not.toHaveBeenCalled();
+      rpc.mockReset();
+      rpc
+        .mockResolvedValueOnce(result(enabled))
+        .mockResolvedValueOnce(result({ saved: true, revision: 1 }))
+        .mockResolvedValueOnce(result({ saved: false }));
+      const saved = vi.fn();
+      const another = createReadingRecorder('member', original, { keepUnsaved: saved });
+      await another.record(2, 15);
+      await another.record(3, 15);
+      await another.record(4, 15);
+      expect(saved).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledTimes(3);
+    });
+    it('without somewhere to keep it, a refused save just stops (a member publication)', async () => {
+      rpc.mockResolvedValueOnce(result(enabled)).mockResolvedValueOnce(result({ saved: false }));
+      const recorder = createReadingRecorder('member', slug);
+      await recorder.record(2, 5);
+      await recorder.record(3, 5);
+      expect(rpc).toHaveBeenCalledTimes(2);
+    });
+  });
   it('rejects malformed or inaccessible settings and does not expose unexpected server fields', async () => {
     rpc
       .mockResolvedValueOnce({ data: null, error: { code: '42501' } })

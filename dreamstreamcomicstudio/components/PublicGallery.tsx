@@ -184,8 +184,7 @@ function publicCards(received: Record<string, unknown>[], kidsOnly = false): Pub
             && isPubliclyListed(row) && !isOriginalSlug(row.state.shareSlug) && (!kidsOnly || isKidsFriendly(gateRatingOf(row))));
     // No maker on a card, by name or by id: profiles are readable by their owner only, and a publication's "show my
     // name" choice is not on the listing row, so a name here would be wrong or a stand-in id. The listing does not
-    // even ask for the owner's id (GALLERY_CARD_SELECT): with it, one comic that shows its maker's username would tie
-    // that name to every other comic of theirs, including those whose owner kept the name hidden.
+    // ask for an owner id at all (GALLERY_CARD_SELECT): a card has no use for one.
     return rows.map((row: any): PublicProject => ({
         id: row.id, name: row.name,
         publicOverview: typeof row.publishedOverview === 'string' ? row.publishedOverview.slice(0,600) : '',
@@ -223,11 +222,14 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const cloud = progress.current?.data;
     // A guest's places live in this tab. A member's are synced; while sync is on, the tab also lends the places in the
     // Studio Originals that the account could not save yet (comic_reader_library_originals.sql), the newest place winning.
+    // Only places recorded under the account's current consent epoch count, so a clear or opt-out anywhere retires them.
     const reads = useMemo(() => {
         if (authLoading) return [];
         if (!owner) return libraryReads();
         const synced = cloud?.reads ?? [];
-        return cloud?.enabled ? mergeLibraryReads(synced, libraryReads(Date.now(), { owner }).filter(read => isOriginalSlug(read.slug))) : synced;
+        return cloud?.enabled && cloud.epoch
+            ? mergeLibraryReads(synced, libraryReads(Date.now(), { owner, epoch: cloud.epoch }).filter(read => isOriginalSlug(read.slug)))
+            : synced;
     }, [authLoading, owner, cloud, historyVersion]);
     useEffect(() => {
         const reload = () => setHistoryVersion(n => n + 1);
@@ -411,7 +413,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         const generation = ++requestGeneration.current;
         pageBusy.current = false;
         setLikeError(null);
-        setLikeBusy({});
+        // A heart stays busy across a new sort or filter: its like belongs to the comic's one record, not to this listing.
         effectiveSort.current = filter === 'recent' ? 'created_at' : 'likes_count';
         setProjects([]);
         setListingOwner(undefined);
@@ -621,7 +623,9 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                             </li>;
                         })}
                     </ul>}
-                    {!loadNotice && filteredProjects.length === 0 && <div className="library-empty"><BookOpen aria-hidden /><h3>{hasMore ? 'Keep exploring the Library.' : query ? 'No matching comics.' : 'No kids-friendly comics yet.'}</h3><p>{hasMore ? 'No readable comics appeared in this batch. Load the next comics below.' : query ? 'Try another title.' : 'Only published comics rated G or PG show here.'}</p>{(query || kidsOnly) && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}</div>}
+                    {/* Said only when it is true: more pages, a search or the filter. An empty listing with only the Originals
+                        failing shows the Originals notice alone, never a filter the reader did not turn on. */}
+                    {!loadNotice && filteredProjects.length === 0 && (hasMore || !!query || kidsOnly) && <div className="library-empty"><BookOpen aria-hidden /><h3>{hasMore ? 'Keep exploring the Library.' : query ? 'No matching comics.' : 'No kids-friendly comics yet.'}</h3><p>{hasMore ? 'No readable comics appeared in this batch. Load the next comics below.' : query ? 'Try another title.' : 'Only published comics rated G or PG show here.'}</p>{(query || kidsOnly) && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}</div>}
                     {loadNotice && <div role="alert" className="library-load-error"><p className="[overflow-wrap:anywhere]">{loadNotice}</p><p>{showSamples ? 'Studio samples are still available below.' : 'Check your connection and try again.'}</p><Button variant="outline" onClick={retryLoad}>Try again</Button></div>}
                     {hasMore && !loadNotice && <div className="library-more"><Button type="button" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading more comics…' : 'Load more comics'}{!loadingMore && <ArrowRight aria-hidden />}</Button><p>Showing {filteredProjects.length} of {shownCount} comics.</p></div>}
                 </>
