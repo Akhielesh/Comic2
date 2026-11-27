@@ -4,7 +4,7 @@
 //   handmade_role     one photo's role (the cover, a page, a drawing, a blank page, something else)
 //   handmade_recipe   one photo's cleanup: corners (convex, ≥ 10 % of the photo, inside [-0.05, 1.05]), a quarter turn,
 //                     the half of a spread, art/text, "Just crop it", "Use the photo as it is", Reset
-//   handmade_line     one read line: the family's words, checked, a page turn or a title, who says a quote (and the
+//   handmade_line     one read line: the family's words, checked, a page turn, a title or "part of the story", who says a quote (and the
 //                     exact restore an Undo sends: its unclear words, quote anchors, edited and cut marks)
 //   handmade_choices  the spelling (as written / tidy), speech tags (keep / drop), who the "I" is
 //   handmade_gap      a suspected missing page: Nothing's missing (dismissed), Continue without it, or suspected again

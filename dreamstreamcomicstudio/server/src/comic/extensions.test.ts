@@ -241,8 +241,9 @@ describe('action registry', () => {
     for (const type of all) expect(CORE_ACTION_TYPES.has(type) !== registered.includes(type)).toBe(true);
     for (const type of registered) expect(all.has(type)).toBe(true);
     for (const type of CORE_ACTION_TYPES) expect(all.has(type)).toBe(true);
-    // Spend handlers: translate, and Ship 2's enrich_pages (a writer pass, quoted and gated like translate).
-    const spends = ['translate', 'enrich_pages'];
+    // Spend handlers: translate, Ship 2's enrich_pages (a writer pass, quoted and gated like translate), and Handmade
+    // Books' handmade_read (a small text step asked for directly, quoted and gated the same way).
+    const spends = ['translate', 'enrich_pages', 'handmade_read'];
     for (const type of spends) expect(ACTION_HANDLERS[type].spend, type).toBe(true);
     for (const type of registered.filter((t) => !spends.includes(t))) expect(ACTION_HANDLERS[type].spend, type).toBe(false);
   });
