@@ -56,7 +56,7 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
-import { composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
+import { actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
 import { deriveLock } from '../../../shared/comic/modelLock';
@@ -87,7 +87,7 @@ import { FormatPanel } from './panels/FormatPanel';
 import { StylePanel } from './panels/StylePanel';
 import { QualityPanel } from './panels/QualityPanel';
 import { AspectGlyph, cx } from './ui';
-import { useElementSize } from '../board/ui';
+import { edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { importScriptFile, scriptKindOf, ScriptImportError, SCRIPT_ACCEPT } from './scriptImport';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
@@ -462,17 +462,14 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // opens the attach sheet; a mouse on a wide composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
   const attachSheet = coarse || fit.researchInMenu || !roomy || savedPhotos.length > 0;
-  // The chip row scrolls sideways when even its own row is too narrow — fade the clipped edge so it reads as "more".
-  const [chipsClipped, setChipsClipped] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
-  const measureClip = useCallback(() => {
-    const el = chipsRef.current;
-    if (!el) return;
-    const start = el.scrollLeft > 2;
-    const end = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
-    setChipsClipped((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
-  }, []);
+  // The chip row scrolls sideways when even its own row is too narrow — fade the clipped edge so it reads as "more"
+  // (the board's edge-clip hook and fade: one implementation for every sideways strip).
+  const { clip: chipsClipped, measure: measureClip } = useEdgeClip(chipsRef, []);
+  // The action group at its widest in this mode (Stop + Queue while a turn runs with the queue on): the chips decide
+  // their row against it, so they do not jump to their own row on every send and back at the end of every turn.
+  const actionsReserve = actionGroupReserve({ queueMode: Array.isArray(studio.queue), coarse, roomy });
   // The natural widths composerFit compares. Each is the same whichever row the chips sit on (the chips and the
-  // controls never shrink), so the decision cannot flip back and forth.
+  // controls never shrink), and the action group counts at its widest, so the decision cannot flip back and forth.
   const measureFit = useCallback(() => {
     const row = toolbarRef.current;
     const tools = toolsRef.current;
@@ -480,13 +477,13 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     if (!row || !tools || !actions) return;
     const next = {
       row: row.clientWidth,
-      tools: tools.getBoundingClientRect().width + actions.getBoundingClientRect().width,
+      tools: tools.getBoundingClientRect().width + Math.max(actions.getBoundingClientRect().width, actionsReserve),
       chips: contentWidthOf(chipsRef.current)
     };
     setNatural((prev) =>
       Math.abs(prev.row - next.row) < 0.5 && Math.abs(prev.tools - next.tools) < 0.5 && Math.abs(prev.chips - next.chips) < 0.5 ? prev : next
     );
-  }, []);
+  }, [actionsReserve]);
   const measureLayout = useCallback(() => {
     measureClip();
     measureFit();
@@ -504,7 +501,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // Chip labels change width (style name, page count, tier) and the row moves when the chips stack or unstack.
   useLayoutEffect(measureLayout, [measureLayout, roomy, fit.stackChips, fit.researchInMenu, doc?.style.name, doc?.style.status, doc?.settings.quality, doc?.format.pageAspect, doc?.format.pageCount]);
   // A mouse wheel turned over the chips scrolls them sideways while they overflow (a trackpad swipe and Shift+wheel
-  // already do); at either end the wheel goes back to the page. Non-passive, so the page does not scroll as well.
+  // already do); at either end the wheel goes back to the page, and Ctrl/⌘ + wheel or a pinch still zooms it.
+  // Non-passive, so the page does not scroll as well.
   useEffect(() => {
     const el = chipsRef.current;
     if (!el) return;
@@ -1429,7 +1427,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => cameraInputRef.current?.click())}
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
-          {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Places, events and pictures from Wikipedia', () => setResearchOpen(true))}
+          {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
           {voiceOk && voiceSendOk && !showVoiceToggleInline && (
             <button
               type="button"
@@ -1532,7 +1530,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         ref={composerBoxRef}
         data-composer-box
         className={cx(
-          `${GLASS_STRONG} ${HAIRLINE} ${inSheet ? '' : SHADOW_SOFT} ${RADIUS_PANEL} px-3 pb-2.5 pt-2 transition-shadow duration-[var(--ds-motion-slow)] focus-within:border-[var(--ds-focus)] focus-within:shadow-[shadow:var(--ds-shadow-panel)]`,
+          `${GLASS_STRONG} ${HAIRLINE} ${inSheet ? '' : SHADOW_SOFT} ${RADIUS_PANEL} px-3 transition-shadow duration-[var(--ds-motion-slow)] focus-within:border-[var(--ds-focus)] focus-within:shadow-[shadow:var(--ds-shadow-panel)]`,
+          // Two rows of controls (the chips stacked): a little less padding above the box and below the tools, so the
+          // composer gives back on a phone the height its chips row takes (P1-QA phone-content, 45 %).
+          fit.stackChips ? 'pb-1.5 pt-1.5' : 'pb-2.5 pt-2',
           dragOver && 'border-ds-accent/60 ring-2 ring-ds-accent/30'
         )}
       >
@@ -1715,14 +1716,17 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
             </div>
           )}
 
-          {/* One toolbar row, in reading order: the option chips, the tools, then Stop / Queue / Send. Stacked
-              (composerFit), the chips take the whole first line under the box; inline, `order-first` puts the tools
-              before them. The chips never remount between the two, so an open Format or Style panel keeps its anchor
-              and its focus return. flex-wrap is the last safety net: the action group wraps whole, never clipped. */}
+          {/* One toolbar row, in reading order: the option chips, the tools, then Stop / Queue / Send, and the screen
+              shows them in that same order (Tab follows what you see). Stacked (composerFit), the chips take the whole
+              first line under the box; inline, they lead the row and the tools sit beside the action group. Nothing
+              reorders or remounts between the two, so an open Format or Style panel keeps its anchor and its focus
+              return. flex-wrap is the last safety net: the action group wraps whole, never clipped. Stacked, the rows
+              sit 4 px apart (the strip keeps 2 px round the chips for their focus ring), so the two rows cost the
+              message list as little height as they can on a phone. */}
           <div
             ref={toolbarRef}
             data-composer-toolbar
-            className={cx('flex min-w-0 flex-wrap items-center gap-1.5', inlineRow && 'max-w-[62%]')}
+            className={cx('flex min-w-0 flex-wrap items-center gap-x-1.5', fit.stackChips ? 'gap-y-1' : 'gap-y-1.5', inlineRow && 'max-w-[62%]')}
           >
             <input ref={fileInputRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-file-input" />
             <input ref={photoInputRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-photo-input" />
@@ -1747,13 +1751,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   // `relative`: the chips' screen-reader words (sr-only, absolutely placed) scroll and clip with the strip
                   // instead of escaping it and widening the page (a phone in landscape scrolled sideways by 54 px).
                   'relative flex w-full min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden items-center gap-1.5 overflow-x-auto px-0.5 py-0.5',
-                  chipsClipped.end && chipsClipped.start
-                    ? '[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-28px),transparent)]'
-                    : chipsClipped.end
-                      ? '[mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)]'
-                      : chipsClipped.start
-                        ? '[mask-image:linear-gradient(to_right,transparent,black_20px)]'
-                        : ''
+                  edgeFadeMask(chipsClipped)
                 )}
                 role="toolbar"
                 aria-label="Comic options"
@@ -1828,16 +1826,23 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                 </button>
               )}
             </div>
-            <div ref={toolsRef} data-composer-tools className={cx('flex shrink-0 items-center gap-1.5', !fit.stackChips && 'order-first')}>
+            <div ref={toolsRef} data-composer-tools className="flex shrink-0 items-center gap-1.5">
               <button
                 ref={plusRef}
                 type="button"
                 onClick={() => (attachSheet ? setAttachOpen((o) => !o) : fileInputRef.current?.click())}
                 disabled={!ready}
-                aria-label="Add images or a script"
+                // Research lives in this menu on a narrow composer: the name says so, or nothing on the toolbar would.
+                aria-label={fit.researchInMenu ? 'Add images, a script or research' : 'Add images or a script'}
                 aria-haspopup={attachSheet ? 'menu' : undefined}
                 aria-expanded={attachSheet ? attachOpen : undefined}
-                title={attachSheet ? 'Attach an image or script' : 'Add character photos, style references or a script (.txt, .md)'}
+                title={
+                  fit.researchInMenu
+                    ? 'Attach an image or script, or research your comic'
+                    : attachSheet
+                      ? 'Attach an image or script'
+                      : 'Add character photos, style references or a script (.txt, .md)'
+                }
                 className={`${iconBtn} ${CONTROL_BTN} ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
               >
                 <Plus className="h-4 w-4" />

@@ -1,7 +1,8 @@
 // ux-studio-nextstep-chip-label-squeeze: beside a long badge ("uses a little of your usage", ~150 px and never
 // shrinking) a next-step label in a narrow column broke letter by letter ("Dra / w / pa…"). The chip now wraps: the
-// label keeps at least 8 characters (or the whole chip) and breaks only between words, and the badge — the shared
-// ChipBadge, ink on the well, no hue beside a price — moves under the label when both no longer fit on one line.
+// badge — the shared ChipBadge, ink on the well, no hue beside a price — moves under the label only when both no longer
+// fit on one line, and the label breaks only between words. The label has no minimum width: an 8ch floor made a short
+// label ("Read it", "Undo") wider than its words, so "Read it · Free" took two lines at every width.
 
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -29,8 +30,10 @@ describe('NextStepChips: the label never breaks letter by letter beside its badg
     expect(classes(draw)).toEqual(expect.arrayContaining(['flex-wrap', 'min-w-0']));
     const label = draw.querySelector('[data-next-step-label]') as HTMLElement;
     expect(label.textContent).toBe('Draw pages 3–5');
-    expect(classes(label)).toEqual(expect.arrayContaining(['min-w-[min(100%,8ch)]', '[overflow-wrap:break-word]']));
+    expect(classes(label)).toEqual(expect.arrayContaining(['min-w-0', '[overflow-wrap:break-word]']));
     expect(label.className).not.toContain('anywhere');
+    // No minimum width beyond its words: a short label keeps its badge beside it.
+    expect(label.className).not.toMatch(/min-w-\[/);
     const badge = draw.querySelector('[data-chip-badge]') as HTMLElement;
     expect(badge.textContent).toBe(UNKNOWN_USAGE_SHARE);
     // Several words: it may wrap between them, and it no longer refuses to shrink.

@@ -113,31 +113,41 @@ The composer lays out by the width it is given, measured on its own root (`conve
 ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 768 px iPad, 352 px at 1024, 387 px at
 1280 and 451 px at 1440, narrower than most phones.
 - **From 400 px (roomy):** the long placeholder, the quality chip's "{Tier} · {Model}", the voice toggle beside the mic.
-- **Under 420 px (narrow):** Research is a row of the **+** menu ("Research for your comic"), so + always opens the menu
-  there, and the option chips (Quality, Format, Style) take **their own row under the box**.
+- **Under 420 px (narrow):** Research is a row of the **+** menu ("Research for your comic", "Wikipedia and Wikimedia
+  Commons"), so + always opens the menu there and says so: its name is "Add images, a script or research" and its tip
+  "Attach an image or script, or research your comic". The option chips (Quality, Format, Style) take **their own row
+  under the box**; with two rows of controls the box keeps a little less padding above and below and the rows sit 4 px
+  apart, so on a phone the chips' row costs the message list as little as it can.
 - **From 420 px:** the chips share the toolbar row only when their natural width fits beside the tools and the action
-  group (both measured); otherwise they take their own row too. The measured widths do not depend on the row the chips
-  sit on, so the layout never flips back and forth, and the chips never remount (an open Format or Style panel keeps
-  its place and gives focus back to its chip). In the DOM the chips come first, then the tools, then the actions: the
-  reading order of the stacked layout; inline, the tools are moved first visually.
+  group (both measured; the action group counts at its widest for the mode, Stop + Queue with the queue on, so a turn
+  starting or ending never moves the chips). The measured widths do not depend on the row the chips sit on, so the
+  layout never flips back and forth, and the chips never remount (an open Format or Style panel keeps its place and
+  gives focus back to its chip). The chips come first, then the tools, then the actions, in the DOM and on screen in
+  both layouts, so Tab follows what you see.
 - **Stop / Queue / Send / Stop drawing** are one group that never shrinks and never sits inside the chips' scroller, so
   they are always whole on screen, at 320 px with notes queued and in the phone board's "Ask the Director" sheet too
   (it is the same composer). The toolbar wraps as a last resort; nothing is clipped.
 - Chips that still overflow their row keep the faded edge; with a mouse, a chevron sits on each clipped edge
   (mouse-only: hidden from assistive tech and out of the Tab order, since Tab already reaches every chip), and a
-  vertical wheel over the row scrolls it sideways until an end, where the wheel goes back to the page.
+  vertical wheel over the row scrolls it sideways until an end, where the wheel goes back to the page (Ctrl/⌘ + wheel
+  and a trackpad pinch still zoom the page). The fade and the clipped-edge measure are the board's (`useEdgeClip`,
+  `edgeFadeMask` in `board/ui.tsx`).
 - Phones in landscape (`single-rail`) keep the box and every control on one row (height is the scarce thing there).
 - Touch keeps 44 px targets for every control and chip.
 - Cards in the conversation size to the column as well: the "Styles that fit" tiles are two across, three once the
   card is 22rem wide, and the empty conversation's starters go two across from 22rem (CSS container queries on the
   card and on the empty state; Tailwind arbitrary `[@container(min-width:…)]` variants). Next-step chips wrap their
-  price or usage badge under the label instead of breaking the label letter by letter.
+  price or usage badge under the label only when the two do not fit on one line, instead of breaking the label letter
+  by letter; a short label keeps its badge beside it ("Read it · Free" is one line).
 - The stream-error banner above the composer: one row on a wide column with a mouse; on a narrow column (under 480 px)
-  or on touch the text takes the row and Resync goes under it (✕ stays in the corner); under 360 px a resyncable error
-  is one line, "Connection lost · Resync ✕" ("Changed elsewhere" for a conflict, "Something went wrong" otherwise),
-  with the full message behind the lead (a disclosure) and still read out in full by a screen reader.
+  or on touch the text takes the row and Resync goes under it (✕ stays in the corner); a resyncable error under 360 px,
+  or under 480 px on touch (every phone), is one line, "Connection lost · Resync ✕" ("Changed elsewhere" for a
+  conflict, "Something went wrong" otherwise), with the full message behind the lead (a disclosure) and still read out
+  in full by a screen reader. The lead never ends in "…": in a 320 px phone's column it wraps to a second line inside
+  its 44 px button.
 Checked by `composerFit.test.ts`, the composer, banner and card tests, and `tests/e2e/layout.smoke.spec.ts` `@composer`
-(idle, queued, error and the Ask sheet with the `clip` check on every smoke viewport and smoke-320x568).
+(idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks on every smoke viewport and
+smoke-320x568; the states still under the 45 % message-list floor are named in `tests/e2e/allowlist.json`).
 
 ### Voice
 Mic in the composer reuses `hooks/useDictation` (private on-device Whisper, or the browser's online dictation).

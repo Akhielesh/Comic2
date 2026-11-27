@@ -8,7 +8,8 @@ change it in the same change that alters the behaviour.
 
 - **Research sheet** (`components/comicstudio/conversation/StudioComposer.tsx`, the composer's research button, label
   "Research for your comic"; on a composer narrower than 420 px it is the "Research for your comic" row of the **+**
-  menu instead, so Send keeps its room (`conversation/composerFit.ts`); the panel is `ResearchPanel.tsx`, lazy-loaded). One search box ("Place, event, or topic",
+  menu instead ("Wikipedia and Wikimedia Commons"; the + is then named "Add images, a script or research"), so Send
+  keeps its room (`conversation/composerFit.ts`); the panel is `ResearchPanel.tsx`, lazy-loaded). One search box ("Place, event, or topic",
   2-120 characters) and a Search button. Results:
   - up to **4 Wikipedia articles**: title, the description (or the article's opening when a result carries one)
     clamped to 2 lines with **More**/**Less** when it overflows, a "Wikipedia" link ("Wikipedia · <language name>"

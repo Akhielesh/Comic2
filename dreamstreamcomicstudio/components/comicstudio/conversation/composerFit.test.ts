@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROOMY_PX, STACK_PX, TOOLBAR_GAP_PX, chipsFitInline, composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
+import { ACTION_BTN_PX, QUEUE_LABELLED_PX, ROOMY_PX, STACK_PX, TOOLBAR_GAP_PX, actionGroupReserve, chipsFitInline, composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
 
 // Widths measured on the QA harness at the base of fx-composer (the composer's own width, not the viewport's):
 // 320 → 296, 360 → 336, 390 → 366, 768 split → 287 (mouse) / 280 (touch), 1024 → 352, 1180 touch → 386, 1280 → 387,
@@ -46,6 +46,24 @@ describe('composerFit: the composer lays out by its own width', () => {
   });
 });
 
+describe('actionGroupReserve: the chips keep their row through a turn', () => {
+  it('Send and Stop take the same room; with the queue on, Stop and Queue side by side', () => {
+    expect(actionGroupReserve({ queueMode: false, coarse: false, roomy: true })).toBe(ACTION_BTN_PX.fine);
+    expect(actionGroupReserve({ queueMode: false, coarse: true, roomy: true })).toBe(ACTION_BTN_PX.coarse);
+    expect(actionGroupReserve({ queueMode: true, coarse: false, roomy: true })).toBe(36 + TOOLBAR_GAP_PX + QUEUE_LABELLED_PX);
+    // Not roomy: Queue is icon-only, as wide as Stop.
+    expect(actionGroupReserve({ queueMode: true, coarse: true, roomy: false })).toBe(44 + TOOLBAR_GAP_PX + 44);
+  });
+
+  it('the inline decision against the reserve does not flip when a turn starts (the chat-only desktop pane)', () => {
+    // A 768 px composer (744 px row): 166 px of tools, 440 px of chips. Idle the group is Send (36), busy Stop + Queue (~132).
+    const reserve = actionGroupReserve({ queueMode: true, coarse: false, roomy: true });
+    const idle = composerFit({ width: 768, phone: false, row: 744, tools: 166 + Math.max(36, reserve), chips: 440 });
+    const busy = composerFit({ width: 768, phone: false, row: 744, tools: 166 + Math.max(132, reserve), chips: 440 });
+    expect(idle.stackChips).toBe(busy.stackChips);
+  });
+});
+
 describe('contentWidthOf: the chips’ natural width', () => {
   const strip = (rects: Array<[number, number]>, padding = '2px') => {
     const el = document.createElement('div');
@@ -89,5 +107,11 @@ describe('wheelToHorizontal: a mouse wheel reaches every chip', () => {
     expect(wheelToHorizontal({ deltaX: 0, deltaY: 100 }, { scrollLeft: 0, scrollWidth: 200, clientWidth: 200 })).toBe(0);
     expect(wheelToHorizontal({ deltaX: 80, deltaY: 10 }, s)).toBe(0);
     expect(wheelToHorizontal({ deltaX: 0, deltaY: 100, shiftKey: true }, s)).toBe(0);
+  });
+
+  it('never takes Ctrl/⌘ + wheel or a trackpad pinch (a ctrlKey wheel): those zoom the page', () => {
+    expect(wheelToHorizontal({ deltaX: 0, deltaY: 100, ctrlKey: true }, s)).toBe(0);
+    expect(wheelToHorizontal({ deltaX: 0, deltaY: -3.2, ctrlKey: true }, { ...s, scrollLeft: 50 })).toBe(0);
+    expect(wheelToHorizontal({ deltaX: 0, deltaY: 100, metaKey: true }, s)).toBe(0);
   });
 });

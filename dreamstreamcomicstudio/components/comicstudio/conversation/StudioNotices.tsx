@@ -92,7 +92,10 @@ const CLOSE_BTN =
 
 /** Below this banner width a resync banner reads as one line ("Connection lost · Resync"), its detail behind a tap. */
 export const BANNER_COMPACT_PX = 360;
-/** Below this banner width (or on touch, where Resync is a 44 px button) Resync takes its own line under the text. */
+/**
+ * Below this banner width (or on touch, where Resync is a 44 px button) Resync takes its own line under the text; on
+ * touch a resync banner this narrow is the one line instead.
+ */
 export const BANNER_INLINE_PX = 480;
 
 export type BannerLayout = 'inline' | 'stacked' | 'compact';
@@ -100,11 +103,13 @@ export type BannerLayout = 'inline' | 'stacked' | 'compact';
 /**
  * How the error banner lays out, by its own width (the conversation column's, never the viewport's): one row on a wide
  * column with a mouse; the text across the row and Resync under it on a narrow column or on touch (a 44 px Resync beside
- * the text squeezed it into a 110 px column, six lines tall, at 320 px); and, under 360 px, a resync banner is one line
- * with its detail behind a disclosure. Width 0 (not measured yet): the pointer decides between inline and stacked.
+ * the text squeezed it into a 110 px column, six lines tall, at 320 px); and a resync banner is one line with its detail
+ * behind a disclosure under 360 px, or under 480 px on touch: there the stacked form (the message, then a 44 px Resync
+ * on its own line) was 122 px tall in a 390 px phone's column and left the message list under the 45 % floor (P1-QA
+ * phone-content). Width 0 (not measured yet): the pointer decides between inline and stacked.
  */
 export const bannerLayout = (width: number, coarse: boolean, resync: boolean): BannerLayout => {
-  if (width > 0 && width < BANNER_COMPACT_PX && resync) return 'compact';
+  if (resync && width > 0 && width < (coarse ? BANNER_INLINE_PX : BANNER_COMPACT_PX)) return 'compact';
   if (coarse || (width > 0 && width < BANNER_INLINE_PX)) return 'stacked';
   return 'inline';
 };
@@ -180,11 +185,15 @@ export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, '
             onClick={() => setOpen((o) => !o)}
             title={open ? 'Hide the details' : 'Show the details'}
             className={cx(
-              'inline-flex min-h-[28px] min-w-0 flex-1 items-center gap-0.5 rounded-full px-0.5 text-left text-[12.5px] font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] coarse:min-h-[44px]',
+              'inline-flex min-h-[28px] min-w-0 flex-1 items-center gap-0.5 rounded-full px-0.5 text-left text-[12.5px] font-semibold leading-tight text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] coarse:min-h-[44px]',
               FOCUS_RING
             )}
           >
-            <span className="min-w-0 truncate">{resyncLead(studio.error, studio.errorCode)}</span>
+            {/* Never cut: in a 296 px column on touch about 104 px are left for these words, so "Changed elsewhere" and
+                "Something went wrong" wrap to a second line (inside the 44 px button) instead of ending in "…". */}
+            <span data-banner-lead="" className="min-w-0 [overflow-wrap:break-word]">
+              {resyncLead(studio.error, studio.errorCode)}
+            </span>
             <ChevronDown className={cx('h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]', open && 'rotate-180')} aria-hidden />
           </button>
           {resync}

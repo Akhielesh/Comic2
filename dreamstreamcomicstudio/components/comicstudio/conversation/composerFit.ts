@@ -17,6 +17,13 @@ export const ROOMY_PX = 400;
 export const STACK_PX = 420;
 /** The toolbar's gap (gap-1.5). */
 export const TOOLBAR_GAP_PX = 6;
+/** Send, Stop and the icon-only Queue: 36 px with a mouse, 44 on touch (h-9 / coarse:h-11). */
+export const ACTION_BTN_PX = { fine: 36, coarse: 44 } as const;
+/**
+ * The spelled-out Queue on a roomy composer: px-3.5 on each side, the 16 px icon, a 6 px gap and "Queue" in 13 px
+ * medium (about 40 px in IBM Plex Sans), rounded up so a slightly wider fallback face still fits.
+ */
+export const QUEUE_LABELLED_PX = 96;
 
 export interface ComposerFitInput {
   /** The composer's measured width; 0 before the first measure. */
@@ -41,6 +48,17 @@ export interface ComposerFit {
   /** The chips take their own row under the box. */
   stackChips: boolean;
 }
+
+/**
+ * The widest the action group gets in this mode, so the chips do not change rows the moment a turn starts: Send alone
+ * and Stop take the same room, but with the queue on a turn shows Stop and Queue side by side. The inline layout is
+ * decided against this, never the group's current width (which would move the chips to their own row on every send
+ * and back at the end of every turn).
+ */
+export const actionGroupReserve = ({ queueMode, coarse, roomy }: { queueMode: boolean; coarse: boolean; roomy: boolean }): number => {
+  const btn = coarse ? ACTION_BTN_PX.coarse : ACTION_BTN_PX.fine;
+  return queueMode ? btn + TOOLBAR_GAP_PX + (roomy ? QUEUE_LABELLED_PX : btn) : btn;
+};
 
 /** Whether the chips fit on the toolbar row beside the tools and the actions (unknown sizes: they are taken to fit). */
 export const chipsFitInline = (row: number, tools: number, chips: number): boolean => !(row > 0 && tools > 0 && chips > 0) || tools + 2 * TOOLBAR_GAP_PX + chips <= row;
@@ -82,12 +100,14 @@ export const contentWidthOf = (el: HTMLElement | null): number => {
 
 /**
  * A vertical mouse wheel over a strip that scrolls sideways: how far to move it, or 0 to leave the wheel to the page
- * (the gesture is already sideways, nothing overflows, or the strip is at that end already).
+ * (the gesture is already sideways, it is a zoom, nothing overflows, or the strip is at that end already).
  */
 export const wheelToHorizontal = (
-  e: { deltaX: number; deltaY: number; deltaMode?: number; shiftKey?: boolean },
+  e: { deltaX: number; deltaY: number; deltaMode?: number; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
   strip: { scrollLeft: number; scrollWidth: number; clientWidth: number }
 ): number => {
+  // Ctrl/⌘ + wheel and a trackpad pinch (a wheel with ctrlKey) zoom the page: never taken over (as the timeline's wheel).
+  if (e.ctrlKey || e.metaKey) return 0;
   if (e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return 0; // a trackpad's sideways swipe, or Shift+wheel: the browser's own
   const max = strip.scrollWidth - strip.clientWidth;
   if (max <= 1) return 0;

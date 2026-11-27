@@ -596,6 +596,39 @@
       },
       "reason": "Pro view at 360 px with a balloon selected (flag COMIC_PRO_EDITOR_V2 on): the rotate and height handles sit 21 px above and below the selected balloon, so the probes from a short balloon's hit box and its 20 px tail handle land on them. Found by the new @pro smoke (PE-SHELL (c)) at the S2b integration; the phone handle layout goes to PE-SHELL-2 (S3). pro-inspector-docked (the same selected balloon, a qa/pro scene added at M14) shows the same two findings.",
       "removeBy": "S3"
+    },
+    {
+      "id": "composer-phone-content-320x568",
+      "check": "phone-content",
+      "owner": "P2-CONVERSATION",
+      "projects": [
+        "smoke-320x568"
+      ],
+      "surfaces": [
+        "studio"
+      ],
+      "scenes": [
+        "composer-*",
+        "style-picker"
+      ],
+      "reason": "fx-composer: on the shortest phone (iPhone SE 1st gen, 320 x 568) the composer's own chips row (Format and Style under the box, so Send / Queue / Stop are never cut) leaves the message list 213 px = 37 % idle, 163 px = 29 % queued and 143 px = 25 % with the error banner; before the package it was 45 % idle, 36 % queued and 18 % with the banner. Nothing measured this size for the studio before the @composer smoke. A further cut (chips beside the tools when they fit, or a shorter header on this height) is for the lead to pick.",
+      "removeBy": "wave3"
+    },
+    {
+      "id": "composer-phone-content-360-error",
+      "check": "phone-content",
+      "owner": "P2-CONVERSATION",
+      "projects": [
+        "smoke-360x740*"
+      ],
+      "surfaces": [
+        "studio"
+      ],
+      "scenes": [
+        "composer-error"
+      ],
+      "reason": "fx-composer: at 360 x 740 the stream-error banner (now one 62 px line, 131 px before) and its 8 px gap in ConversationPane leave the message list 315 px = 43 %, under the 45 % floor; it was 39 % before the package. Idle (52 %) and queued (45 %) pass at this size; closing the last 18 px needs the dock's spacing in ConversationPane, which this package leaves alone.",
+      "removeBy": "wave3"
     }
   ],
   "knownTestFailures": [

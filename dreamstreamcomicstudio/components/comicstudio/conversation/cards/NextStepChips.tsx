@@ -295,8 +295,11 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
             className="min-w-0 flex-wrap"
           >
             {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />}
-            {/* At least 8 characters wide (or the whole chip, if narrower); a word longer than the line still breaks. */}
-            <span data-next-step-label="" className="min-w-[min(100%,8ch)] [overflow-wrap:break-word]">
+            {/* The chip's own line breaking moves the badge under the label only when both do not fit at their natural
+                widths, so the label is never squeezed beside it; alone on its line it breaks between words (a word
+                longer than the line still breaks). No minimum width: one would push a short label's badge ("Read it ·
+                Free") onto a second line at every width. */}
+            <span data-next-step-label="" className="min-w-0 [overflow-wrap:break-word]">
               {label}
             </span>
             {/* The name a screen reader announces is the visible text: "Make the cover, ≈2% of your usage". */}

@@ -74,16 +74,21 @@ describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)',
       </FormFactorProvider>
     );
 
-  it('the layout by width and pointer: inline, stacked (narrow or touch), compact (under 360, resync only)', () => {
+  it('the layout by width and pointer: inline, stacked (narrow or touch), compact (resync only: under 360, or 480 on touch)', () => {
     expect(bannerLayout(0, false, true)).toBe('inline');
     expect(bannerLayout(0, true, true)).toBe('stacked');
     expect(bannerLayout(BANNER_INLINE_PX, false, true)).toBe('inline');
     expect(bannerLayout(BANNER_INLINE_PX - 1, false, true)).toBe('stacked');
     expect(bannerLayout(600, true, false)).toBe('stacked');
-    expect(bannerLayout(BANNER_COMPACT_PX, true, true)).toBe('stacked');
-    expect(bannerLayout(BANNER_COMPACT_PX - 1, true, true)).toBe('compact');
+    expect(bannerLayout(BANNER_COMPACT_PX, false, true)).toBe('stacked');
+    expect(bannerLayout(BANNER_COMPACT_PX - 1, false, true)).toBe('compact');
+    // Touch: a 44 px Resync on its own line costs a phone's message list too much, so the one line holds to 480 px.
+    expect(bannerLayout(366, true, true)).toBe('compact');
+    expect(bannerLayout(BANNER_INLINE_PX - 1, true, true)).toBe('compact');
+    expect(bannerLayout(BANNER_INLINE_PX, true, true)).toBe('stacked');
     // Nothing to resync: the text is the banner, so it is never folded away.
     expect(bannerLayout(296, true, false)).toBe('stacked');
+    expect(bannerLayout(366, true, false)).toBe('stacked');
   });
 
   it('the compact lead says what happened, from the message or the code only', () => {
@@ -105,10 +110,10 @@ describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)',
     }
   });
 
-  it('a 366 px phone column (390 px phone): the text takes the row, Resync goes under it, ✕ stays in the corner', () => {
-    const spy = bannerWidth(366);
+  it('a 400 px column with a mouse: the text takes the row, Resync goes under it, ✕ stays in the corner', () => {
+    const spy = bannerWidth(400);
     try {
-      renderAt(makeFakeStudio({ error: LOST }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      renderAt(makeFakeStudio({ error: LOST }), formFactorFor({ w: 1024, h: 768, coarse: false }));
       const alert = screen.getByRole('alert');
       expect(alert).toHaveAttribute('data-banner-layout', 'stacked');
       const resync = screen.getByRole('button', { name: /Resync/ });
@@ -139,6 +144,39 @@ describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)',
       fireEvent.click(screen.getByRole('button', { name: /Resync/ }));
       expect(studio.clearError).toHaveBeenCalled();
       expect(studio.refresh).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a 366 px phone column (390 px phone, touch): the one line too, so the message list keeps its 45 %', () => {
+    const spy = bannerWidth(366);
+    try {
+      renderAt(makeFakeStudio({ error: LOST }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      expect(screen.getByRole('alert')).toHaveAttribute('data-banner-layout', 'compact');
+      expect(screen.getByRole('button', { name: 'Connection lost' })).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('the one-line lead is never cut off: "Changed elsewhere" and "Something went wrong" wrap inside their button', () => {
+    const spy = bannerWidth(296);
+    try {
+      for (const [error, errorCode, lead] of [
+        ['This comic changed somewhere else.', 'CONFLICT', 'Changed elsewhere'],
+        ['The server had a problem.', null, 'Something went wrong'],
+        ['The server had a problem.', 'SOMETHING_NEW', 'Something went wrong']
+      ] as const) {
+        const { unmount } = renderAt(makeFakeStudio({ error, errorCode }), formFactorFor({ w: 320, h: 568, coarse: true }));
+        expect(screen.getByRole('alert')).toHaveAttribute('data-banner-layout', 'compact');
+        const words = screen.getByRole('button', { name: lead }).querySelector('[data-banner-lead]') as HTMLElement;
+        expect(words).toHaveTextContent(lead);
+        const cls = words.className.split(/\s+/);
+        expect(cls).not.toContain('truncate');
+        expect(cls).toEqual(expect.arrayContaining(['min-w-0', '[overflow-wrap:break-word]']));
+        unmount();
+      }
     } finally {
       spy.mockRestore();
     }

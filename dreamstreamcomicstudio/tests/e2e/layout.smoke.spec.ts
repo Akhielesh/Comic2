@@ -182,11 +182,15 @@ test.describe('layout smoke @smoke', () => {
 // phone board's "Ask the Director" sheet — on every smoke viewport (the 768 split and 1280 × 800 among them) and on
 // smoke-320x568 (devices.ts smokeTags), with `clip` on top of the smoke checks: before fx-composer, Queue was cut 5 px
 // at 320 and the sheet's Send in half. On top of the page checks, every tool and action button must be whole inside the
-// composer box and the viewport, and on touch at least 44 px. The 45 % message-list floor (`phone-content`) stays with
-// the conversation tests above (360 px and up): at 320 × 568 the list was under it before this package (45 % idle,
-// 36 % queued), so these tests measure what the composer owns.
+// composer box and the viewport, and on touch at least 44 px. The 45 % message-list floor (`phone-content`, phones
+// only) holds in every state too: the chips' own row costs about 46 px, which the stacked composer's tighter padding
+// and the one-line banner on touch give back at 360 × 740 (idle, queued). What stays under the floor is named in
+// allowlist.json with its numbers: the error state at 360 (39 % before this package) and every state at 320 × 568,
+// the shortest phone (45 % idle and 36 % queued before it).
 
-const COMPOSER_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'popover', 'spill', 'collision', 'input-clip', 'textarea-clip', 'landmarks'];
+const COMPOSER_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'popover', 'spill', 'collision', 'input-clip', 'textarea-clip', 'phone-content', 'landmarks'];
+/** The banner's detail opened on purpose: the person chose to read it, so the list may give it room. */
+const DETAIL_CHECKS: CheckId[] = COMPOSER_CHECKS.filter((c) => c !== 'phone-content');
 /** The shared dictation split is allowlisted for its size on touch (allowlist.json composer-dictation-split). */
 const DICTATION_LABEL = /^(Start voice dictation|Stop voice dictation|Stop dictation|Dictation settings)$/;
 
@@ -241,12 +245,12 @@ test.describe('composer fits @smoke @composer', () => {
         const banner = page.locator('[role="alert"][data-banner-layout]').first();
         await expect(banner, 'the connection-lost banner shows').toBeVisible();
         await expect(banner.getByRole('button', { name: /Resync/ })).toBeVisible();
-        // Under 360 px of column it is one line; its detail is one tap away.
+        // Under 360 px of column (480 on touch) it is one line; its detail is one tap away.
         if ((await banner.getAttribute('data-banner-layout')) === 'compact') {
           const lead = banner.getByRole('button', { name: 'Connection lost' });
           await lead.click();
           await expect(lead).toHaveAttribute('aria-expanded', 'true');
-          await qa.check('studio', 'composer-error-detail', { checks: COMPOSER_CHECKS });
+          await qa.check('studio', 'composer-error-detail', { checks: DETAIL_CHECKS });
           await lead.click();
         }
       }
