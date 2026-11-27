@@ -616,14 +616,6 @@
       "removeBy": "wave3"
     },
     {
-      "id": "public-header-safe-area",
-      "test": "public\\.reader\\.spec\\.ts › .*header respects the top safe area",
-      "owner": "P2-READER-PUBLIC",
-      "reason": "PublicComicReader's header ignores --sa-top, so its controls start inside the status-bar / notch inset.",
-      "mode": "fail",
-      "removeBy": "wave3"
-    },
-    {
       "id": "back-landscape-gate-banner",
       "test": "studio\\.back\\.spec\\.ts › Back closes the top layer › ",
       "owner": "P2-BOARD",
