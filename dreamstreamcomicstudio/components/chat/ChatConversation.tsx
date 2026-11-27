@@ -309,7 +309,12 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   useEffect(() => {
     const before = lastBusy.current;
     lastBusy.current = { id: session.id, busy };
-    if (before.id !== session.id || !before.busy || busy || !session.spokenReplies) return;
+    // Another chat: its answers were read (or not) where they landed; coming back never reads one again.
+    if (before.id !== session.id) {
+      setSpeakTurnId(null);
+      return;
+    }
+    if (!before.busy || busy || !session.spokenReplies) return;
     const last = session.turns[session.turns.length - 1];
     if (last && last.role === 'assistant' && !last.error && !last.notice && last.content.trim()) setSpeakTurnId(last.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

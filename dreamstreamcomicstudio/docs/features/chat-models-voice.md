@@ -79,7 +79,7 @@ guide) asks Chat for one voice entry.
   to send (sending spends, so a take never sends by itself here); in a voice chat focus then moves to Send rather than
   the box, so a phone keyboard does not spring up.
 - **Spoken replies:** each answer that finishes in that chat while it is on screen is read aloud once (Listen's
-  `autoPlay`). The chat's toggles row shows a "Speak replies" switch (`aria-pressed`); other chats never asked and show
+  `autoPlay`; coming back to the chat never reads it again). The chat's toggles row shows a "Speak replies" switch (`aria-pressed`); other chats never asked and show
   none. Starting a take stops a reading (the mic must not hear it).
 - **Where the browser cannot listen** (no microphone API), the landing does not offer "Talk by voice" (only "Start a
   chat" / "Open chat"), and Chat shows no sheet (`services/dictation/support.ts`, which imports nothing).
@@ -122,6 +122,8 @@ guide) asks Chat for one voice entry.
   new Auto chat sent to a model that sees; the hidden selector opening Settings, no stale picker; the lock in the pill,
   features and request; a pinned chat keeping its own model; a seed queued during a slow load; a seed while the
   Library is open; the voice entry read once.
+- `components/chat/ChatConversation.spoken.test.tsx`: a voice chat reads the answer that just finished once; a typed
+  chat never does; coming back to the chat does not read it again.
 - `services/readAloud.test.ts`, `components/chat/ReadReplyAloud.test.tsx`, `components/chat/ChatMessageView.listen.test.tsx`:
   the spoken text, pieces, language and voice; no stop on a re-render, stop on another version; autoPlay once; Listen
   only once finished; the action row's sizes.
