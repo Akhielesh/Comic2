@@ -271,7 +271,9 @@ export const CharacterCard: React.FC<{ studio: StudioController; doc: ComicDoc; 
   const appearances = doc.pages.reduce((n, p) => n + p.panels.filter((panel) => panel.castIds.includes(c.id)).length, 0);
   // "Drawn from older photos": the ready sheet's photos differ from today's pick (a SET compare).
   const hint = sheetHint(doc, { kind: 'character', id: c.id }, byok, undefined, prices);
-  const olderPhotos = !!hint?.changed;
+  // Handmade Books: the sheet is the artist's own drawing, used as drawn: it is never redrawn (no price, no Re-roll).
+  const artwork = c.artSource === 'artwork';
+  const olderPhotos = !!hint?.changed && !artwork;
   const priceId = `price-sheet-${c.id}`;
   const lookFields = LOOK_FIELDS.filter((f) => !f.nonHuman || kind !== 'person' || !!c.look[f.key]);
   const findings = cardLintOn(studio.caps?.admin) ? lintLook(c) : [];
@@ -312,7 +314,7 @@ export const CharacterCard: React.FC<{ studio: StudioController; doc: ComicDoc; 
             onRetry={renderSheet}
             overImage={drawn && !!src.url}
             staleLabel="Look changed — re-render"
-            onRerender={renderSheet}
+            {...(artwork ? {} : { onRerender: renderSheet })}
             compact
           />
         }
@@ -432,7 +434,9 @@ export const CharacterCard: React.FC<{ studio: StudioController; doc: ComicDoc; 
         />
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {drawn ? (
+          {artwork ? (
+            <span className="text-[12px] leading-snug text-[var(--ds-muted)]">Drawn by the artist: used exactly as drawn</span>
+          ) : drawn ? (
             <GhostButton size="xs" busy={busyKey === 'sheet'} disabled={busy} onClick={renderSheet} aria-describedby={priceId}>
               <Sparkles className="h-3 w-3" aria-hidden /> Re-roll sheet
             </GhostButton>
@@ -445,9 +449,11 @@ export const CharacterCard: React.FC<{ studio: StudioController; doc: ComicDoc; 
               <Sparkles className="h-3 w-3" aria-hidden /> Render sheet
             </PrimaryButton>
           )}
-          <span id={priceId} className="text-[11px] tabular-nums text-[var(--ds-muted)]">
-            {cost.quote(price)}
-          </span>
+          {!artwork && (
+            <span id={priceId} className="text-[11px] tabular-nums text-[var(--ds-muted)]">
+              {cost.quote(price)}
+            </span>
+          )}
           <VersionsButton studio={studio} target={{ kind: 'sheet', id: c.id }} label={`${c.name} sheet`} />
           <IconButton size="sm" label={`Remove ${c.name}`} className="ml-auto" onClick={() => setConfirmRemove(true)}>
             <Trash2 className="h-3.5 w-3.5" />

@@ -3,7 +3,7 @@
 // them the way the cover draws people") with "Draw them yourself and snap it" and "Pick from another page" (both free).
 
 import React, { forwardRef, useEffect, useState } from 'react';
-import { Camera, Crop, PenLine } from 'lucide-react';
+import { Camera, Crop, PenLine, X } from 'lucide-react';
 import type { CharacterLook } from '../../../shared/comic/doc';
 import { Button } from '../../ds/Button';
 import { Input } from '../../ds/Input';
@@ -17,6 +17,8 @@ export interface HandmadeCastCardProps {
   onLook(patch: Partial<CharacterLook>): void;
   onSnap?(): void;
   onPick?(): void;
+  /** A picked drawing no longer used (they are drawn the way the cover draws people again). */
+  onUnpick?(): void;
 }
 
 /** A look field saved when it is left (Enter or blur), never on every key. */
@@ -44,7 +46,7 @@ function LookField({ label, value, onSave }: { label: string; value: string; onS
   );
 }
 
-export const HandmadeCastCard = forwardRef<HTMLElement, HandmadeCastCardProps>(function HandmadeCastCard({ card, urlFor, onLook, onSnap, onPick }, ref) {
+export const HandmadeCastCard = forwardRef<HTMLElement, HandmadeCastCardProps>(function HandmadeCastCard({ card, urlFor, onLook, onSnap, onPick, onUnpick }, ref) {
   const drawn = card.from !== 'words';
   const crop = card.cropPath ? urlFor(card.cropPath, 480) : undefined;
   const pending = !crop && card.pending ? urlFor(card.pending.path, 1080) : undefined;
@@ -97,12 +99,20 @@ export const HandmadeCastCard = forwardRef<HTMLElement, HandmadeCastCardProps>(f
             </div>
           </>
         )}
-        {card.from === 'pick' && onPick && (
-          <div>
-            <Button size="sm" variant="ghost" onClick={onPick}>
-              <Crop aria-hidden />
-              Pick another
-            </Button>
+        {card.from === 'pick' && (onPick || onUnpick) && (
+          <div className="flex flex-wrap gap-2">
+            {onPick && (
+              <Button size="sm" variant="ghost" onClick={onPick}>
+                <Crop aria-hidden />
+                Pick another
+              </Button>
+            )}
+            {onUnpick && (
+              <Button size="sm" variant="ghost" onClick={onUnpick}>
+                <X aria-hidden />
+                Don't use this drawing
+              </Button>
+            )}
           </div>
         )}
       </div>

@@ -1216,8 +1216,9 @@ export type Card =
   | { type: 'share'; id: string }
   | { type: 'translation'; id: string; languages: string[] }
   /** Handmade Books: the verbatim storyboard landed. `pages` and `words` as planned; `arranged` 'simply' when the
-   *  deterministic adapter laid it out (the model's plan could not keep every word). */
-  | { type: 'handmade_plan'; id: string; pages: number; words: number; arranged?: 'simply' }
+   *  deterministic adapter laid it out (the model's plan could not keep every word); `tags` / `spelling` the word
+   *  choices it was planned with when not the defaults (a later change asks for a re-plan). */
+  | { type: 'handmade_plan'; id: string; pages: number; words: number; arranged?: 'simply'; tags?: 'drop'; spelling?: 'tidy' }
   /** reliability.md: a provider outage became a calm card with real options; `blockedAction` is the spend
    *  the preflight refused (re-sent once by "wait and retry" when the model is ok again). normalizeOutageCard
    *  keeps it only when its `type` is a known StudioAction type; the server validates the whole action when the

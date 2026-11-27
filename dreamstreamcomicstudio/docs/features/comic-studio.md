@@ -153,8 +153,12 @@ the preview, on the server for good). The child's cover becomes the comic's cove
   planner returns spans and code fills the exact words (`shared/comic/handmade/verbatim.ts`), every scene starts a page
   (`pagePlanCheck.ts sceneBreakIssues`), and a deterministic adapter keeps every word when the planner cannot. Each
   lettered line carries `Line.src {segmentId, from, to}` (never hashed): the storyboard's badge counts every word
-  against it, and a word fixed in Check re-fills the lettering for free. Rewriting some pages of such a book is refused
-  in words; "Draft it for me" arranges the book's own words and never rewrites its source, premise or title.
+  against it (in reading order), and a word fixed in Check reaches the lettering for free once the words are confirmed
+  again (they pass the text check first; a line re-lettered by hand keeps its text). Rewriting some pages of such a
+  book is refused in words; "Draft it for me" arranges the book's own words and never rewrites its source, premise or
+  title. On every path the storyboard plans only confirmed words and runs the balance check first (room for one repair
+  round a part); Plan the pages on a confirmed book opens the storyboard on the bench, where its price is stated. An
+  artist's own drawing (`artSource: 'artwork'`) is never redrawn as a sheet, even on a forced redraw.
 - **Notebook lettering.** A free `notebook` lettering look (base faces only, so no Pro lock): wobbly `shantell-sans`
   balloons whose outline matches the artist's measured marker (1.2-3.2), cloud thoughts, dashed whispers, jagged
   `permanent-marker` shouts, and `kalam` captions in pencil on the new `note` shape (a lined strip with a margin rule,

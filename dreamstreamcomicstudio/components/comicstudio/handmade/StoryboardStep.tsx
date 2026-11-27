@@ -42,10 +42,44 @@ export function LengthControl({ studio, cast }: { studio: StudioController; cast
   );
 }
 
-function LineRow({ line, page, panelIndex, onMove, onKind, onSplit }: { line: PlanLineView; page: PlanPageView; panelIndex: number; onMove(dir: -1 | 1): void; onKind(): void; onSplit(at: number): void }) {
+interface Speaker {
+  id: string;
+  name: string;
+}
+
+/**
+ * One line and its free edits. A line moves to the panel before only when it is its panel's first line, and to the
+ * panel after only when it is the last, so a move never puts the child's words out of order. Every balloon has its
+ * own "Who says it".
+ */
+function LineRow({
+  line,
+  page,
+  panelIndex,
+  speakers,
+  locked,
+  onMove,
+  onKind,
+  onSpeaker,
+  onSplit
+}: {
+  line: PlanLineView;
+  page: PlanPageView;
+  panelIndex: number;
+  speakers: Speaker[];
+  /** The storyboard is still arranging: edits wait until it lands (each part adds pages). */
+  locked: boolean;
+  onMove(dir: -1 | 1): void;
+  onKind(): void;
+  onSpeaker(id: string): void;
+  onSplit(at: number): void;
+}) {
   const [splitting, setSplitting] = useState(false);
   const words = line.text.split(/\s+/).filter(Boolean);
   const caption = line.kind === 'caption';
+  const short = line.text.length > 30 ? `${line.text.slice(0, 30)}…` : line.text;
+  const canEarlier = panelIndex > 0 && line.first;
+  const canLater = panelIndex < page.panels.length - 1 && line.last;
   return (
     <li className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-start gap-2">
@@ -55,25 +89,43 @@ function LineRow({ line, page, panelIndex, onMove, onKind, onSplit }: { line: Pl
         <p className="m-0 min-w-0 flex-1 text-[14px] leading-5 text-[var(--ds-ink)]">{line.text}</p>
       </div>
       <div className="flex flex-wrap gap-1 pl-1">
-        <Button size="sm" variant="ghost" disabled={panelIndex === 0} onClick={() => onMove(-1)} aria-label={`Move “${line.text.slice(0, 30)}” to the panel before`}>
-          <ArrowUp aria-hidden />
-          Earlier panel
-        </Button>
-        <Button size="sm" variant="ghost" disabled={panelIndex === page.panels.length - 1} onClick={() => onMove(1)} aria-label={`Move “${line.text.slice(0, 30)}” to the panel after`}>
-          <ArrowDown aria-hidden />
-          Later panel
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onKind}>
+        {(canEarlier || canLater) && (
+          <>
+            {canEarlier && (
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => onMove(-1)} aria-label={`Move “${short}” to the panel before`}>
+                <ArrowUp aria-hidden />
+                Earlier panel
+              </Button>
+            )}
+            {canLater && (
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => onMove(1)} aria-label={`Move “${short}” to the panel after`}>
+                <ArrowDown aria-hidden />
+                Later panel
+              </Button>
+            )}
+          </>
+        )}
+        <Button size="sm" variant="ghost" disabled={locked} onClick={onKind} aria-label={`${caption ? 'Make it a balloon' : 'Make it a caption'}: “${short}”`}>
           {caption ? <MessageSquare aria-hidden /> : <Type aria-hidden />}
           {caption ? 'Make it a balloon' : 'Make it a caption'}
         </Button>
         {words.length > 1 && (
-          <Button size="sm" variant="ghost" aria-expanded={splitting} onClick={() => setSplitting((v) => !v)}>
+          <Button size="sm" variant="ghost" disabled={locked} aria-expanded={splitting} onClick={() => setSplitting((v) => !v)} aria-label={`Split “${short}”`}>
             <Scissors aria-hidden />
             Split
           </Button>
         )}
       </div>
+      {!caption && speakers.length > 0 && (
+        <div role="group" aria-label={`Who says “${short}”`} className="flex flex-wrap items-center gap-1 pl-1">
+          <span className={cn('text-[12px] leading-4', MUTED)}>Who says it:</span>
+          {speakers.map((c) => (
+            <Button key={c.id} size="sm" variant={line.speakerId === c.id ? 'default' : 'outline'} aria-pressed={line.speakerId === c.id} disabled={locked} onClick={() => onSpeaker(c.id)}>
+              {c.name}
+            </Button>
+          ))}
+        </div>
+      )}
       {splitting && (
         <div role="group" aria-label="Split the balloon before a word" className="flex flex-wrap gap-1 pl-1">
           {words.slice(1).map((w, i) => (
@@ -96,9 +148,9 @@ function LineRow({ line, page, panelIndex, onMove, onKind, onSplit }: { line: Pl
   );
 }
 
-function PageCard({ page, studio, cast }: { page: PlanPageView; studio: StudioController; cast: HandmadeCast }) {
+function PageCard({ page, studio, cast, locked }: { page: PlanPageView; studio: StudioController; cast: HandmadeCast; locked: boolean }) {
   const doc = studio.doc;
-  const speakers = doc?.cast.filter((c) => (c.kind ?? 'person') !== 'object') ?? [];
+  const speakers = useMemo(() => (doc?.cast ?? []).filter((c) => (c.kind ?? 'person') !== 'object').map((c) => ({ id: c.id, name: c.name })), [doc?.cast]);
   return (
     <article className={cn(SECTION_CARD, 'flex min-w-0 flex-col gap-3 p-4')} aria-label={`Page ${page.n}`}>
       <p className={OVERLINE}>Page {page.n}</p>
@@ -116,29 +168,18 @@ function PageCard({ page, studio, cast }: { page: PlanPageView; studio: StudioCo
                   line={l}
                   page={page}
                   panelIndex={pi}
+                  speakers={speakers}
+                  locked={locked}
                   onMove={(dir) => {
                     const to = page.panels[pi + dir];
                     if (to) void cast.moveLine(page.id, l.id, to.id, dir < 0 ? to.lines.length : 0);
                   }}
-                  onKind={() => void cast.setKind(page.id, pan.id, l.id, l.kind === 'caption' ? 'speech' : 'caption', speakers[0]?.id)}
+                  // A caption made a balloon is said by whoever the book says says it (else nobody yet: pick below).
+                  onKind={() => void cast.setKind(page.id, pan.id, l.id, l.kind === 'caption' ? 'speech' : 'caption', l.sourceSpeakerId)}
+                  onSpeaker={(id) => void cast.setSpeaker(page.id, pan.id, l.id, id)}
                   onSplit={(at) => void cast.splitLine(page.id, pan.id, l.id, at)}
                 />
               ))}
-              {pan.lines.some((l) => l.kind !== 'caption') && speakers.length > 0 && (
-                <li role="group" aria-label={`Who speaks in panel ${pan.n}`} className="flex flex-wrap items-center gap-1">
-                  <span className={cn('text-[12px] leading-4', MUTED)}>Who says it:</span>
-                  {pan.lines
-                    .filter((l) => l.kind !== 'caption')
-                    .slice(0, 1)
-                    .map((l) =>
-                      speakers.map((c) => (
-                        <Button key={`${l.id}-${c.id}`} size="sm" variant={l.speakerId === c.id ? 'default' : 'outline'} aria-pressed={l.speakerId === c.id} onClick={() => void cast.setSpeaker(page.id, pan.id, l.id, c.id)}>
-                          {c.name}
-                        </Button>
-                      ))
-                    )}
-                </li>
-              )}
             </ul>
           </li>
         ))}
@@ -153,6 +194,8 @@ export function StoryboardStep({ studio, cast, columns }: StoryboardStepProps) {
   const gate = doc?.gate && doc.gate.status === 'open' && doc.gate.action.type === 'handmade_plan' ? doc.gate : null;
   const gateCard = useMemo<Extract<Card, { type: 'gate' }> | null>(() => (gate ? { type: 'gate', id: `bench_${gate.id}`, gateId: gate.id } : null), [gate]);
   const live = [...(studio.activity ?? [])].reverse().find((a) => a.phase === 'start' && a.cost === 'text' && /^Arranging/.test(a.label));
+  // While it arranges, the words still to come are not missing: no badge, and the edits wait until it lands.
+  const arranging = !!live || cast.sending === 'plan';
   if (!doc || !view) return null;
   return (
     <div className="flex min-w-0 flex-col gap-4" data-slot="handmade-storyboard">
@@ -167,7 +210,7 @@ export function StoryboardStep({ studio, cast, columns }: StoryboardStepProps) {
           {cast.problem}
         </p>
       )}
-      {view.badge && (
+      {view.badge && !arranging && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="m-0 flex items-center gap-2 text-[14px] font-medium leading-5 text-[var(--ds-ink)]" aria-live="polite">
             <BookCheck className="size-4 shrink-0" aria-hidden />
@@ -176,14 +219,14 @@ export function StoryboardStep({ studio, cast, columns }: StoryboardStepProps) {
           {view.badge.note && <p className={cn('m-0 text-[13px] leading-5', MUTED)}>{view.badge.note}</p>}
         </div>
       )}
-      {doc.pages.length > 0 && <LengthControl studio={studio} cast={cast} />}
+      {doc.pages.length > 0 && !arranging && <LengthControl studio={studio} cast={cast} />}
       {!doc.pages.length && !live && (
         <p className={cn('m-0 text-[13px] leading-5', MUTED)}>The storyboard lays every one of the book's words on comic pages, in order, each part on a new page. Nothing is drawn yet.</p>
       )}
       <ol className={cn('m-0 grid list-none gap-3 p-0', columns === 3 ? 'grid-cols-3' : columns === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
         {view.pages.map((p) => (
           <li key={p.id} className="ds-rise-in min-w-0">
-            <PageCard page={p} studio={studio} cast={cast} />
+            <PageCard page={p} studio={studio} cast={cast} locked={arranging} />
           </li>
         ))}
       </ol>

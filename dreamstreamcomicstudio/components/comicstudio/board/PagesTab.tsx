@@ -25,6 +25,7 @@ import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
+import { openHandmadeBench } from '../handmade/HandmadeSlot';
 import { useLongPress, type LongPressHandlers } from '../mobile/touch/useLongPress';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { SafetyVeil } from '../safety/SafetyVeil';
@@ -915,6 +916,18 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         return;
     }
   };
+
+  if (!pages.length && doc.handmade?.text?.confirmedAt) {
+    // A handmade book's pages are its own words arranged (the storyboard): made on the Book bench, which states its price.
+    return (
+      <div className="p-4 sm:p-5">
+        <EmptyHint icon={<EmptyIllustration variant="pages" />} title="No pages planned yet" action={<PrimaryButton size="sm" onClick={openHandmadeBench}>Open the storyboard</PrimaryButton>}>
+          The storyboard lays every one of the book's own words on comic pages, in order, each part on a new page. It never rewrites them. Nothing is
+          drawn until you approve.
+        </EmptyHint>
+      </div>
+    );
+  }
 
   if (!pages.length) {
     return (

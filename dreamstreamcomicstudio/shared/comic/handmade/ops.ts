@@ -27,7 +27,7 @@ import {
   READ_LIMITS
 } from './reading.js';
 import { normalizeBuild, normalizePick, PICKS_MAX } from './cast.js';
-import { refillBoundLines } from './verbatim.js';
+import { refillConfirmed, remapBoundLines } from './verbatim.js';
 import { normalizeBox } from './reading.js';
 import {
   CLEANUP_FLAGS,
@@ -390,7 +390,9 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
         if (check) next.check = check;
         else delete next.check;
       }
-      return next === book && doc.handmade ? doc : withBook(doc, next);
+      if (next === book && doc.handmade) return doc;
+      // Confirmed again: the lettering waiting on a fixed word takes it now (the words passed the text check).
+      return op.confirmed && next.text?.confirmedAt ? refillConfirmed(withBook(doc, next)) : withBook(doc, next);
     }
     case 'handmade_photo': {
       const book = doc.handmade;
@@ -479,8 +481,9 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
         lines[i] = line;
         return { ...r, lines };
       });
-      // A word fixed after the storyboard: the lettering bound to it re-fills (overlay text, free; never redrawn).
-      return next ? refillBoundLines(doc, withBook(doc, next)) : doc;
+      // A word fixed after the storyboard: the lettering bound to the book's words follows it, and the lines it touched
+      // take the fixed words at the next confirm (they pass the text check first; overlay text, free, never redrawn).
+      return next ? remapBoundLines(doc, withBook(doc, next)) : doc;
     }
     case 'handmade_choices': {
       const book = doc.handmade;
@@ -764,7 +767,11 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
     }
     case 'handmade_pick': {
       const prev = (book.picks ?? []).find((p) => p.id === op.id);
-      return [{ op: 'handmade_pick', id: op.id, pick: prev ?? null }];
+      if (!prev) return [{ op: 'handmade_pick', id: op.id, pick: null }];
+      // The crop is the build's (a client pick never carries one): the inverse is the pick as the family made it.
+      const { cropPath: _crop, ...made } = prev;
+      void _crop;
+      return [{ op: 'handmade_pick', id: op.id, pick: made }];
     }
     default:
       return null;

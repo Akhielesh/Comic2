@@ -124,6 +124,25 @@ describe('the golden story', () => {
     expect(after.changed).toBeGreaterThan(0);
     expect(badgeOf(after).text).toMatch(/^\d+ words? changed$/);
   });
+
+  it('a line moved out of order is counted, never "every word is here"', () => {
+    const pages = pagesOfPlan(fallbackPlan(ctx), src, idOf);
+    // The second line of the page's second panel read before the first panel's lines (words out of order).
+    const page = pages.find((p) => p.panels.length > 1 && p.panels[1].lines.length > 1)!;
+    const [a, b, ...rest] = page.panels[1].lines;
+    const moved = { ...page, panels: page.panels.map((pan, j) => (j === 0 ? { ...pan, lines: [...pan.lines, b] } : j === 1 ? { ...pan, lines: [a, ...rest] } : pan)) };
+    const c = coverageOf({ ...doc, pages: pages.map((p) => (p.id === page.id ? moved : p)) }, src)!;
+    expect(c.changed).toBeGreaterThan(0);
+    expect(badgeOf(c).ok).toBe(false);
+  });
+
+  it('a line added before the book\'s first words counts as added, wherever it is', () => {
+    const pages = pagesOfPlan(fallbackPlan(ctx), src, idOf);
+    const first = pages[0];
+    const added = { ...first, panels: first.panels.map((pan, j) => (j ? pan : { ...pan, lines: [{ id: 'ln_added', kind: 'caption' as const, text: 'Long ago and far away' }, ...pan.lines] })) };
+    const c = coverageOf({ ...doc, pages: [added, ...pages.slice(1)] }, src)!;
+    expect(c.changed).toBe(5);
+  });
 });
 
 describe('validateVerbatim', () => {
@@ -222,6 +241,20 @@ describe('lengths, parts and the quote', () => {
     expect(o.fewer).toBeGreaterThanOrEqual(Math.ceil(src.words / VERBATIM_PAGE_WORDS));
   });
 
+  it('cuts a long scene into parts of about four pages, so no reply outgrows its cap', () => {
+    // The whole book as one scene: about 600 words over 12 pages.
+    const one = { ...src, scenes: [{ segments: src.scenes.flatMap((sc) => sc.segments) }] };
+    const parts = planPartsOf(one, 12);
+    expect(parts.length).toBeGreaterThanOrEqual(3);
+    expect(parts[0].from).toBe(0);
+    expect(parts[parts.length - 1].to).toBe(src.tokens.length);
+    for (let i = 1; i < parts.length; i += 1) expect(parts[i].from).toBe(parts[i - 1].to);
+    for (const p of parts) expect(p.pages).toBeLessThanOrEqual(5);
+    expect(parts.reduce((n, p) => n + p.pages, 0)).toBe(12);
+    // The quote prices every part's prompt.
+    expect(estimateVerbatimPlan(one.words, 12, { byok: false, parts: parts.length }).usd).toBeGreaterThan(estimateVerbatimPlan(one.words, 12, { byok: false, parts: 1 }).usd);
+  });
+
   it('arranges whole scenes in parts that together cover the book', () => {
     const parts = planPartsOf(src, 6);
     expect(parts[0].from).toBe(0);
@@ -238,6 +271,8 @@ describe('lengths, parts and the quote', () => {
     expect(quoteHandmadePlan(doc, { byok: true }).estimate.usd).toBeLessThan(q.estimate.usd);
     expect(quoteHandmadePlan(doc, { byok: false, pages: q.options.fewer }).pages).toBe(q.options.fewer);
     expect(quoteHandmadePlan({ ...doc, handmade: { ...doc.handmade!, text: { ...doc.handmade!.text!, confirmedAt: undefined } } }, { byok: false }).blocked).toMatch(/Confirm the words/);
+    // Words edited after Confirm never reach the planner (they have not passed the text check).
+    expect(quoteHandmadePlan({ ...doc, handmade: { ...doc.handmade!, text: { ...doc.handmade!.text!, hash: 'not-these-words' } } }, { byok: false }).blocked).toMatch(/Confirm the words again/);
   });
 
   it('a 1,800-word book quotes about 15 cents charged', () => {

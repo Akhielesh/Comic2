@@ -40,7 +40,7 @@ import { logger } from '../../lib/logger.js';
 import type { ActionHandler } from '../extensions.js';
 import { detectStored, flattenPhoto } from '../handmade/flatten.js';
 import { estimateHandmadeReadAction, handmadeReadUnavailable, runHandmadeConfirm, runHandmadeRead } from '../handmade/readRun.js';
-import { buildHandmadeCast, runHandmadeBuild } from '../handmade/build.js';
+import { buildInBackground, runHandmadeBuild } from '../handmade/build.js';
 import { estimateHandmadePlanAction, handmadePlanUnavailable, runHandmadePlan } from '../handmade/planRun.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import { StudioError, type StudioContext } from '../types.js';
@@ -154,6 +154,12 @@ export async function runHandmadeFlatten(ctx: StudioContext, action: FlattenActi
     if (coverNow) adoptHandmadeCover(ctx, photo.id, origin);
     end(true);
     logger.info('comic_handmade_flattened', { projectId: ctx.projectId, ms: Date.now() - started, geometryOnly: result.geometryOnly, cover: coverNow });
+    // A drawing the cast or the look uses (snapped for someone, a figure picked on this page) is straight now: the cast
+    // is built with it (free), in this stream, so the card shows the drawing as soon as it is cut.
+    const book = ctx.session.doc.handmade;
+    if (book?.text?.confirmedAt && (book.picks ?? []).some((p) => p.photoId === photo!.id)) {
+      return { outcome: { status: 'done', message: 'Page found and straightened.' }, done: ctx.track(buildInBackground(ctx, origin, 'flatten')).then(() => undefined, () => undefined) };
+    }
     return finished({ status: 'done', message: 'Page found and straightened.' });
   } catch (err) {
     end(false);
@@ -226,14 +232,9 @@ const readHandler: ActionHandler<ReadAction> = {
 const confirmAndBuild = async (ctx: StudioContext, action: ConfirmAction, opts: RunActionOptions): Promise<StartedAction> => {
   const started = await runHandmadeConfirm(ctx, action, opts);
   if (started.outcome.status !== 'done') return started;
-  const build = (async () => {
-    try {
-      await buildHandmadeCast(ctx, { origin: opts.origin });
-    } catch (err) {
-      logger.warn('comic_handmade_build_after_confirm_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code });
-    }
-  })();
-  return { outcome: started.outcome, done: ctx.track(build).then(() => undefined, () => undefined) };
+  // The confirm's own stream carries "Getting the cast ready" while it builds (Cast & look shows it).
+  const build = buildInBackground(ctx, opts.origin, 'confirm');
+  return { outcome: started.outcome, done: ctx.track(Promise.all([started.done, build])).then(() => undefined, () => undefined) };
 };
 const confirmHandler: ActionHandler<ConfirmAction> = { type: 'handmade_confirm', spend: false, run: confirmAndBuild };
 const buildHandler: ActionHandler<BuildAction> = { type: 'handmade_build', spend: false, run: runHandmadeBuild };

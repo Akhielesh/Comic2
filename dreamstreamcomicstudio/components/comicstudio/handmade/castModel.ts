@@ -5,13 +5,13 @@
 
 import type { CharacterLook, ComicDoc, LineKind } from '../../../shared/comic/doc';
 import { currentFlat, photoById } from '../../../shared/comic/handmade/book';
-import { castIdOfName, castPlanOf, propIdOf, type CastEntry } from '../../../shared/comic/handmade/cast';
+import { castIdOfName, castPlanOf, propIdOf, speakerCastId, type CastEntry } from '../../../shared/comic/handmade/cast';
 import { quoteHandmadePlan, type HandmadePlanQuote } from '../../../shared/comic/handmade/planQuote';
 import { storyPhotos } from '../../../shared/comic/handmade/reading';
 import { buildSource, type SourceBook } from '../../../shared/comic/handmade/source';
-import { HANDMADE_LOOK_NAME, HANDMADE_LOOK_WORDS } from '../../../shared/comic/handmade/style';
+import { familyPickedLook, HANDMADE_LOOK_NAME, HANDMADE_LOOK_WORDS } from '../../../shared/comic/handmade/style';
 import type { Box1000, HandmadeBook } from '../../../shared/comic/handmade/types';
-import { badgeOf, coverageOf, PLAN_LENGTH_LABELS, PLAN_LENGTHS, type PlanLength } from '../../../shared/comic/handmade/verbatim';
+import { badgeOf, coverageOf, PLAN_LENGTH_LABELS, PLAN_LENGTHS, segmentAt, type PlanLength } from '../../../shared/comic/handmade/verbatim';
 import { HANDMADE_PRESET_ID } from '../../../shared/comic/stylePresets';
 import { amountInSentence } from '../../../services/costDisplay';
 import type { CostFormat } from '../conversation/cost';
@@ -30,6 +30,8 @@ export interface FigureView {
   named: boolean;
   characterId?: string;
   thing: boolean;
+  /** A box the family drew on the cover ("Add a box"): a pick, named and moved through it. */
+  pickId?: string;
 }
 
 /** The cover's people and things, numbered in reading order, each with its tint slot. */
@@ -46,7 +48,13 @@ export const figuresOf = (doc: Pick<ComicDoc, 'cast'>, book: HandmadeBook | unde
     const name = nameOf(id);
     return { id: o.id, box: o.box, hue: (people.length + i) % 7, label: name ?? o.name, named: !!name, ...(name ? { characterId: id } : {}), thing: true };
   });
-  return [...people, ...things];
+  // Boxes the family drew on the cover around someone the read missed.
+  const drawnHere = (book?.picks ?? []).filter((p) => p.photoId === book?.coverPhotoId && p.kind === 'figure' && p.characterId);
+  const added = drawnHere.map((p, i): FigureView => {
+    const name = nameOf(p.characterId) ?? 'Someone';
+    return { id: p.id, box: p.box, hue: (people.length + things.length + i) % 7, label: name, named: true, characterId: p.characterId!, thing: false, pickId: p.id };
+  });
+  return [...people, ...things, ...added];
 };
 
 export interface NameChip {
@@ -124,6 +132,8 @@ export interface CastCardView {
   pending?: { path: string; box: Box1000 };
   /** The figure on the cover it came from (FLIP origin). */
   figureId?: string;
+  /** The pick it came from ("Pick another" replaces it; "Use the cover's way" removes it). */
+  pickId?: string;
   look: CharacterLook;
   /** The story's own words about them (a name only in the words). */
   storyWords?: string;
@@ -131,8 +141,13 @@ export interface CastCardView {
   note: string;
 }
 
+/** The activity line of the cast build (server handmade/build.ts BUILD_ACTIVITY): "Getting the cast ready…". */
+export const BUILD_ACTIVITY_LABEL = 'Getting the cast ready';
+
 export const ARTWORK_LINE = 'Drawn by the artist: used exactly as drawn';
 export const WORDS_LINE = "We'll draw them the way the cover draws people";
+/** A drawing snapped or picked whose photo is still being straightened (the build cuts it as soon as it is). */
+export const STRAIGHTENING_LINE = 'Straightening the drawing…';
 
 /** Every cast card of the book, in the cast plan's order (the cover's figures first). */
 export const castCardsOf = (doc: Pick<ComicDoc, 'cast'>, book: HandmadeBook | undefined, src?: SourceBook): CastCardView[] => {
@@ -153,18 +168,22 @@ export const castCardsOf = (doc: Pick<ComicDoc, 'cast'>, book: HandmadeBook | un
     const box = e.drawing.from === 'cover' ? e.drawing.figure.box : e.drawing.pick.box;
     return {
       ...base,
-      note: ARTWORK_LINE,
+      // Said only once it is true or about to be: a drawing still being straightened says so.
+      note: crop || flat ? ARTWORK_LINE : STRAIGHTENING_LINE,
       ...(crop ? { cropPath: crop } : flat ? { pending: { path: flat.path, box } } : {}),
-      ...(e.drawing.from === 'cover' ? { figureId: e.drawing.figure.id } : {})
+      // A box drawn on the cover glides out of the cover too (its pick id is its box's id there).
+      ...(e.drawing.from === 'cover' ? { figureId: e.drawing.figure.id } : { pickId: e.drawing.pick.id, ...(e.drawing.pick.photoId === book.coverPhotoId ? { figureId: e.drawing.pick.id } : {}) })
     };
   });
 };
 
-/** Inside pages a figure can be picked from (story pages and drawings snapped, with a straight page). */
+/** Photos a figure can be boxed on: the cover (a figure the read missed), the story pages and drawings snapped. */
 export const pickablePhotosOf = (book: HandmadeBook | undefined): { photoId: string; path: string; label: string }[] => {
   if (!book) return [];
   const story = storyPhotos(book);
   const out: { photoId: string; path: string; label: string }[] = [];
+  const cover = currentFlat(photoById(book, book.coverPhotoId));
+  if (cover && book.coverPhotoId) out.push({ photoId: book.coverPhotoId, path: cover.path, label: 'The cover' });
   story.forEach((p, i) => {
     const flat = currentFlat(p);
     if (flat) out.push({ photoId: p.id, path: flat.path, label: `Page ${i + 1}` });
@@ -191,10 +210,14 @@ export interface LookView {
 
 export const lookOf = (doc: Pick<ComicDoc, 'style'>, book: HandmadeBook | undefined): LookView => {
   const style = doc.style;
-  if (style.presetId && style.presetId !== HANDMADE_PRESET_ID && style.status === 'locked') return { kind: 'other', name: style.name ?? 'Another look', words: 'Your pick', palette: style.palette ?? [], ...(style.board ? { boardPath: style.board.path } : {}) };
-  const drawn = (book?.cover?.figures.length ?? 0) + (book?.cover?.objects.length ?? 0) > 0;
+  // The family's own pick (the build leaves it too: one rule, shared/comic/handmade/style.ts).
+  if (familyPickedLook(doc, book)) return { kind: 'other', name: style.name ?? 'Another look', words: 'Your pick', palette: style.palette ?? [], ...(style.board ? { boardPath: style.board.path } : {}) };
   if (style.presetId === HANDMADE_PRESET_ID && style.board) return { kind: 'drawn', name: HANDMADE_LOOK_NAME, words: HANDMADE_LOOK_WORDS, boardPath: style.board.path, palette: (book?.hand?.palette ?? style.palette ?? []).slice(0, 8) };
-  if (book?.cover && !drawn && book.build) return { kind: 'none', name: 'Pick a look', words: 'The book has no drawings to take the look from.', palette: [] };
+  // Nothing to take the look from (no cover drawings, no cover at all, or a cover nobody could read) once the build
+  // ran: pick a look, or snap a drawing for it. A drawing snapped for the look is on its way: getting it ready.
+  const coverDrawn = (book?.cover?.figures.length ?? 0) + (book?.cover?.objects.length ?? 0) > 0 && !!currentFlat(photoById(book, book?.coverPhotoId));
+  const snapped = (book?.picks ?? []).some((p) => p.kind === 'look');
+  if (book?.build && !coverDrawn && !snapped) return { kind: 'none', name: 'Pick a look', words: 'The book has no drawings to take the look from.', palette: [] };
   return { kind: 'waiting', name: HANDMADE_LOOK_NAME, words: HANDMADE_LOOK_WORDS, palette: (book?.hand?.palette ?? []).slice(0, 8) };
 };
 
@@ -220,6 +243,8 @@ export const planBarOf = (doc: Pick<ComicDoc, 'handmade' | 'pages'>, opts: { byo
   const book = doc.handmade;
   if (!book) return none;
   const base = quoteHandmadePlan(doc, { byok: opts.byok });
+  // Pages are drawn: the storyboard is never made again (the server refuses), so no re-plan is offered.
+  if (doc.pages.some((p) => !!p.render.asset?.path || p.render.history.length > 0)) return { ...none, quote: base, pages: base.pages };
   const pages = opts.length ? base.options[opts.length] : base.pages;
   const quote = opts.length ? quoteHandmadePlan(doc, { byok: opts.byok, pages }) : base;
   if (quote.blocked) return { ...none, quote, blocked: quote.blocked };
@@ -232,7 +257,8 @@ export const planBarOf = (doc: Pick<ComicDoc, 'handmade' | 'pages'>, opts: { byo
 };
 
 export const lengthOptionsOf = (doc: Pick<ComicDoc, 'handmade' | 'pages'>): { value: PlanLength; label: string; pages: number }[] => {
-  if (!doc.handmade) return [];
+  // No length to pick once a page is drawn (nothing re-plans then).
+  if (!doc.handmade || doc.pages.some((p) => !!p.render.asset?.path || p.render.history.length > 0)) return [];
   const q = quoteHandmadePlan(doc, { byok: false });
   return PLAN_LENGTHS.map((l) => ({ value: l, label: `${PLAN_LENGTH_LABELS[l]} · ${q.options[l]}`, pages: q.options[l] }));
 };
@@ -247,6 +273,11 @@ export interface PlanLineView {
   speakerName?: string;
   /** The line letters the book's own words (its src). */
   bound: boolean;
+  /** Who the book says these words (its source segment's speaker, as a cast id): "Make it a balloon" gives it them. */
+  sourceSpeakerId?: string;
+  /** The first and last line of its panel (a move to the panel before or after keeps the words in order only then). */
+  first: boolean;
+  last: boolean;
   /** Words in it (a balloon of two words or more can be split). */
   words: number;
 }
@@ -274,6 +305,13 @@ export const LINE_KIND_WORDS: Readonly<Record<LineKind, string>> = { speech: 'Ba
 
 export const storyboardOf = (doc: Pick<ComicDoc, 'pages' | 'cast' | 'handmade' | 'conversation'>): StoryboardView => {
   const name = (id?: string) => (id ? doc.cast.find((c) => c.id === id)?.name : undefined);
+  const book = doc.handmade;
+  const src = book ? buildSource(book) : undefined;
+  const sourceSpeaker = (from: number | undefined): string | undefined => {
+    if (!src || !book || from === undefined) return undefined;
+    const seg = segmentAt(src, from);
+    return seg?.kind === 'speech' ? speakerCastId(doc, book, seg.speakerId) : undefined;
+  };
   const pages = [...doc.pages]
     .sort((a, b) => a.n - b.n)
     .map((p): PlanPageView => ({
@@ -284,19 +322,39 @@ export const storyboardOf = (doc: Pick<ComicDoc, 'pages' | 'cast' | 'handmade' |
         n: pan.n,
         description: pan.action,
         castNames: pan.castIds.map((id) => name(id)).filter((n): n is string => !!n),
-        lines: pan.lines.map((l) => ({
-          id: l.id,
-          kind: l.kind,
-          text: l.text,
-          ...(l.speakerId ? { speakerId: l.speakerId, ...(name(l.speakerId) ? { speakerName: name(l.speakerId) } : {}) } : {}),
-          bound: !!l.src,
-          words: l.text.split(/\s+/).filter(Boolean).length
-        }))
+        lines: pan.lines.map((l, i) => {
+          const said = sourceSpeaker(l.src?.from);
+          return {
+            id: l.id,
+            kind: l.kind,
+            text: l.text,
+            ...(l.speakerId ? { speakerId: l.speakerId, ...(name(l.speakerId) ? { speakerName: name(l.speakerId) } : {}) } : {}),
+            bound: !!l.src,
+            ...(said ? { sourceSpeakerId: said } : {}),
+            first: i === 0,
+            last: i === pan.lines.length - 1,
+            words: l.text.split(/\s+/).filter(Boolean).length
+          };
+        })
       }))
     }));
-  const card = [...doc.conversation].reverse().flatMap((m) => [...(m.cards ?? [])].reverse()).find((c) => c.type === 'handmade_plan') as { arranged?: 'simply' } | undefined;
-  const coverage = coverageOf(doc);
-  return { pages, badge: coverage ? badgeOf(coverage, card?.arranged) : null, simply: card?.arranged === 'simply' };
+  const card = [...doc.conversation].reverse().flatMap((m) => [...(m.cards ?? [])].reverse()).find((c) => c.type === 'handmade_plan') as { arranged?: 'simply'; tags?: 'drop'; spelling?: 'tidy' } | undefined;
+  const coverage = src ? coverageOf(doc, src) : null;
+  return { pages, badge: coverage ? badgeFor(coverage, book, card) : null, simply: card?.arranged === 'simply' };
+};
+
+/**
+ * The badge, honest about why words differ: the word choices changed since the plan (spelling, speech tags) ask for a
+ * re-plan rather than count every shifted word; a word fixed in Check waits for the words to be confirmed again.
+ */
+const badgeFor = (coverage: NonNullable<ReturnType<typeof coverageOf>>, book: HandmadeBook | undefined, card: { arranged?: 'simply'; tags?: 'drop'; spelling?: 'tidy' } | undefined): StoryboardView['badge'] => {
+  const text = book?.text;
+  if (card && text && ((card.tags ?? 'keep') !== text.tags || (card.spelling ?? 'as_written') !== text.spelling)) {
+    return { text: 'Re-plan to use your new choices', note: 'The spelling or the speech tags changed since this storyboard was made.', ok: false };
+  }
+  const badge = badgeOf(coverage, card?.arranged);
+  if (book?.refill && Object.keys(book.refill).length) return { ...badge, note: 'Confirm the words again in Check to use your fixes.' };
+  return badge;
 };
 
 /** A line split at word `at` (1..words-1): the two halves' text and source ranges, the source's own words only. */

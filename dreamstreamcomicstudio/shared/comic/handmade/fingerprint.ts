@@ -9,7 +9,7 @@
 //
 // The title and the by-line are writing, not drawing: their boxes are left out. Each measure is 0..1.
 
-import { boxBlur, chromaOf, lumaOf, makePlane, type Rgba } from './image.js';
+import { boxBlur, chromaOf, lumaOf, makePlane, type Rgba, type YieldFn } from './image.js';
 import { paletteOf } from './palette.js';
 import type { Box1000, HandFingerprint } from './types.js';
 
@@ -81,7 +81,7 @@ export const strokeWidthPx = (img: Rgba, skip?: Uint8Array): number => {
  * The hand's measures on a cleaned cover. `exclude`: boxes that are writing, not drawing (the title, the by-line).
  * Async only for the blur (it yields between rows on the server).
  */
-export async function measureHand(img: Rgba, opts: { exclude?: readonly Box1000[]; palette?: string[] } = {}): Promise<HandFingerprint> {
+export async function measureHand(img: Rgba, opts: { exclude?: readonly Box1000[]; palette?: string[]; tick?: YieldFn } = {}): Promise<HandFingerprint> {
   const { w, h, data } = img;
   const skip = opts.exclude?.length ? boxMask(w, h, opts.exclude) : undefined;
   const strokeW = w > 0 ? strokeWidthPx(img, skip) / w : 0;
@@ -119,8 +119,9 @@ export async function measureHand(img: Rgba, opts: { exclude?: readonly Box1000[
     }
   }
   // Local contrast inside fills (the crayon's strokes), against a 3×3 mean.
-  const near = await boxBlur(L, 1);
-  const wide = await boxBlur(L, Math.max(2, Math.round(Math.min(w, h) / 40)));
+  if (opts.tick) await opts.tick();
+  const near = await boxBlur(L, 1, opts.tick);
+  const wide = await boxBlur(L, Math.max(2, Math.round(Math.min(w, h) / 40)), opts.tick);
   let hf = 0;
   let lfSum = 0;
   let lfSq = 0;

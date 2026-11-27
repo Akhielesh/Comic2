@@ -267,9 +267,11 @@ const pick: OpSanitizer<Op<'handmade_pick'>> = {
     if (!isObject(op.pick)) throw bad('Box a figure on a page.');
     onlyKeys(op.pick as unknown as Record<string, unknown>, ['id', 'photoId', 'box', 'kind', 'characterId'], 'a figure boxed on a page');
     const photoId = photoIdArg(doc, op.pick.photoId);
-    const kind = op.pick.kind === 'prop' ? 'prop' : op.pick.kind === 'figure' || op.pick.kind === undefined ? 'figure' : null;
+    const kind = op.pick.kind === 'prop' ? 'prop' : op.pick.kind === 'look' ? 'look' : op.pick.kind === 'figure' || op.pick.kind === undefined ? 'figure' : null;
     if (!kind) throw bad('Is it a person or a thing?');
-    const out: HandmadePick = { id: op.id, photoId, box: boxArg(op.pick.box, kind === 'prop' ? 'the thing' : 'the figure'), kind };
+    const out: HandmadePick = { id: op.id, photoId, box: boxArg(op.pick.box, kind === 'prop' ? 'the thing' : kind === 'look' ? 'the drawing' : 'the figure'), kind };
+    // A drawing for the look is nobody's.
+    if (kind === 'look' && op.pick.characterId !== undefined) throw bad('A drawing for the look is not a person.');
     if (op.pick.characterId !== undefined) out.characterId = castIdArg(doc, op.pick.characterId);
     const book = bookOf(doc);
     if (!(book.picks ?? []).some((p) => p.id === op.id) && (book.picks?.length ?? 0) >= PICKS_MAX) throw bad(`That's ${PICKS_MAX} figures picked, the most one book keeps.`);

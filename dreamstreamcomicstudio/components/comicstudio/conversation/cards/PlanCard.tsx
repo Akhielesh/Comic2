@@ -9,6 +9,7 @@
 // the server gate's own targeting).
 
 import React, { useState } from 'react';
+import { openHandmadeBench } from '../../handmade/HandmadeSlot';
 import { BookOpen, Check, LayoutTemplate } from 'lucide-react';
 import { isPageStale, type Card, type Character, type ComicDoc, type Msg, type Page } from '../../../../shared/comic/doc';
 import { getImageModel, type SpendEstimate } from '../../../../shared/comic/models';
@@ -111,9 +112,16 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
       <CardShell title="Page plan" icon={<LayoutTemplate className="h-4 w-4" />} aria-label="Page plan">
         <p className="text-[13px] text-[var(--ds-muted)]">The page plan was cleared. Ask me to plan the pages again when you're ready.</p>
         <div className="mt-3">
-          <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages' })}>
-            Plan the pages
-          </GhostButton>
+          {doc.handmade?.text?.confirmedAt ? (
+            // A handmade book's storyboard is made on the Book bench (its own words, its own stated price).
+            <GhostButton size="sm" className="tap-target" onClick={openHandmadeBench}>
+              Open the storyboard
+            </GhostButton>
+          ) : (
+            <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages' })}>
+              Plan the pages
+            </GhostButton>
+          )}
         </div>
       </CardShell>
     );

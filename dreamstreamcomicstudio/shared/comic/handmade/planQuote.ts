@@ -2,9 +2,10 @@
 // gates and charges against (handmade_plan), so the two never disagree (tests lock them). Pure.
 
 import type { ComicDoc } from '../doc.js';
+import type { HandmadeBook } from './types.js';
 import { DOC_LIMITS } from '../limits.js';
 import { estimateVerbatimPlan, type SpendEstimate } from '../models.js';
-import { buildSource, type SourceBook } from './source.js';
+import { buildSource, sourceHashOf, type SourceBook } from './source.js';
 import { pageOptionsOf, planPartsOf, type PlanLength } from './verbatim.js';
 
 export interface HandmadePlanQuote {
@@ -21,6 +22,13 @@ export interface HandmadePlanQuote {
   blocked: string | null;
 }
 
+/**
+ * The words were edited (or their choices changed) after Confirm: they have not passed the text check, so nothing is
+ * made from them until they are confirmed again (the Check step says "Changed since you confirmed").
+ */
+export const wordsChangedSinceConfirm = (book: HandmadeBook, src?: SourceBook | null): boolean =>
+  !!book.text?.confirmedAt && !!book.text.hash && book.text.hash !== sourceHashOf(src ?? buildSource(book));
+
 /** The storyboard's quote: `pages` long (clamped to what the book allows), else the book's balanced length. */
 export function quoteHandmadePlan(doc: Pick<ComicDoc, 'handmade' | 'pages'>, opts: { byok: boolean; pages?: number; src?: SourceBook }): HandmadePlanQuote {
   const book = doc.handmade;
@@ -35,8 +43,10 @@ export function quoteHandmadePlan(doc: Pick<ComicDoc, 'handmade' | 'pages'>, opt
     ? 'This comic has no handmade book.'
     : !book.text?.confirmedAt
       ? 'Confirm the words first: the storyboard keeps every one of them.'
-      : !words
-        ? 'There are no words to arrange yet.'
-        : null;
+      : wordsChangedSinceConfirm(book, src)
+        ? 'Confirm the words again first: they changed since you confirmed them.'
+        : !words
+          ? 'There are no words to arrange yet.'
+          : null;
   return { estimate: estimateVerbatimPlan(words, pages, { byok: opts.byok, parts }), pages, words, parts, options, blocked };
 }

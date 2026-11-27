@@ -22,6 +22,9 @@ export const PICKS_MAX = 24;
 /** The cast id of a name found in the words (n_mia → hm_mia): the same on every device, so a chip names one character. */
 export const castIdOfName = (nameId: string): string => `hm_${nameId.replace(/^n_/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 56) || 'someone'}`;
 
+/** The pick a family's snapped drawing for the look uses (one a book: a new snap replaces it). */
+export const LOOK_PICK_ID = 'pick_look';
+
 /** The cast id of a thing drawn on the cover (a prop). */
 export const propIdOf = (objectId: string): string => `hm_obj_${objectId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 52)}`;
 
@@ -29,8 +32,8 @@ export const normalizePick = (raw: unknown): HandmadePick | null => {
   if (!isObject(raw) || typeof raw.id !== 'string' || !SAFE_ID.test(raw.id) || typeof raw.photoId !== 'string' || !SAFE_ID.test(raw.photoId)) return null;
   const box = normalizeBox(raw.box);
   if (!box) return null;
-  const out: HandmadePick = { id: raw.id, photoId: raw.photoId, box, kind: raw.kind === 'prop' ? 'prop' : 'figure' };
-  if (typeof raw.characterId === 'string' && SAFE_ID.test(raw.characterId)) out.characterId = raw.characterId;
+  const out: HandmadePick = { id: raw.id, photoId: raw.photoId, box, kind: raw.kind === 'prop' ? 'prop' : raw.kind === 'look' ? 'look' : 'figure' };
+  if (out.kind !== 'look' && typeof raw.characterId === 'string' && SAFE_ID.test(raw.characterId)) out.characterId = raw.characterId;
   if (typeof raw.cropPath === 'string' && raw.cropPath) out.cropPath = raw.cropPath;
   return out;
 };
@@ -48,9 +51,27 @@ export const normalizePicks = (raw: unknown, photoIds: ReadonlySet<string>): Han
   return out.length ? out : undefined;
 };
 
+/** Bound lines waiting for a confirm (line id → its lettered text); undefined when none. */
+export const normalizeRefill = (raw: unknown): Record<string, string> | undefined => {
+  if (!isObject(raw)) return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [id, text] of Object.entries(raw)) {
+    if (n >= 600 || !SAFE_ID.test(id) || typeof text !== 'string') continue;
+    out[id] = text.slice(0, 2000);
+    n += 1;
+  }
+  return n ? out : undefined;
+};
+
 export const normalizeBuild = (raw: unknown): BookBuild | undefined => {
   if (!isObject(raw) || typeof raw.at !== 'number' || !Number.isFinite(raw.at) || typeof raw.hash !== 'string') return undefined;
-  return { at: raw.at, hash: raw.hash.slice(0, 32), ...(typeof raw.board === 'string' && raw.board ? { board: raw.board } : {}) };
+  return {
+    at: raw.at,
+    hash: raw.hash.slice(0, 32),
+    ...(typeof raw.board === 'string' && raw.board ? { board: raw.board } : {}),
+    ...(typeof raw.boardKey === 'string' && raw.boardKey ? { boardKey: raw.boardKey.slice(0, 32) } : {})
+  };
 };
 
 // ── Who is in the story ──────────────────────────────────────────────────────
@@ -125,8 +146,11 @@ export function castPlanOf(doc: Pick<ComicDoc, 'cast'>, book: HandmadeBook, src:
     if (!name) continue;
     out.set(f.characterId, { characterId: f.characterId, name, kind: f.kind, drawing: { from: 'cover', figure: f }, look: { summary: '', ...f.look } });
   }
+  // The latest pick of each person wins ("Pick another" replaces the one before); the cards keep the picks' order.
+  const latest = new Map<string, string>();
+  for (const p of book.picks ?? []) if (p.kind !== 'look' && p.characterId) latest.set(p.characterId, p.id);
   for (const p of book.picks ?? []) {
-    if (!p.characterId || out.has(p.characterId)) continue;
+    if (p.kind === 'look' || !p.characterId || latest.get(p.characterId) !== p.id || out.has(p.characterId)) continue;
     const name = nameOf(p.characterId);
     if (!name) continue;
     out.set(p.characterId, { characterId: p.characterId, name, kind: p.kind === 'prop' ? 'object' : 'person', drawing: { from: 'pick', pick: p }, look: { summary: '' } });

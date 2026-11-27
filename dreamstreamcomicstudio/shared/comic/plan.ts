@@ -80,7 +80,9 @@ export function pageTargets(doc: ComicDoc, opts: { pageIds?: string[]; force?: b
     .sort((a, b) => a.n - b.n);
 }
 
-const sheetWanted = (c: Character, force?: boolean) => c.tier !== 'extra' && !isBusy(c.sheet) && (force || c.sheet.status !== 'ready');
+/** A sheet to draw: never an extra's, never the artist's own drawing (Handmade Books, artSource 'artwork': adopted as it
+ *  is and never generated, even on a forced redraw). */
+const sheetWanted = (c: Character, force?: boolean) => c.tier !== 'extra' && c.artSource !== 'artwork' && !isBusy(c.sheet) && (force || c.sheet.status !== 'ready');
 
 /** Lead/support/companions whose sheet should be drawn; never extras. */
 export function sheetTargets(doc: ComicDoc, opts: { characterIds?: string[]; force?: boolean } = {}): Character[] {

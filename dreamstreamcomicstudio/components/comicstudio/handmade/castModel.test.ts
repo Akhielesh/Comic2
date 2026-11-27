@@ -84,6 +84,27 @@ describe('the cast cards', () => {
     expect(lookOf(styled, styled.handmade)).toMatchObject({ kind: 'drawn', name: 'Drawn like the cover', words: 'thick marker · crayon fill · lined paper' });
     const other = applyOps(styled, [{ op: 'style', patch: { presetId: 'noir-ink', status: 'locked', name: 'Noir ink' } }]);
     expect(lookOf(other, other.handmade).kind).toBe('other');
+    // The studio's picker applies a look as drafted: once the build set the handmade look, that is the family's pick too.
+    const built = { ...styled, handmade: { ...styled.handmade!, build: { at: 1, hash: 'h' } } };
+    const picked = applyOps(built, [{ op: 'style', patch: { presetId: 'noir-ink', status: 'drafted', name: 'Noir ink' } }]);
+    expect(lookOf(picked, picked.handmade).kind).toBe('other');
+  });
+
+  it('a book with no drawings to take the look from offers to pick one or snap one, never "Getting it ready" for good', () => {
+    const doc = docOf();
+    // Only inside pages: no cover at all.
+    const noCover = { ...doc, handmade: { ...doc.handmade!, cover: undefined, coverPhotoId: undefined, build: { at: 1, hash: 'h' } } };
+    expect(lookOf(noCover, noCover.handmade).kind).toBe('none');
+    // A drawing snapped for the look: on its way.
+    const snapped = { ...noCover, handmade: { ...noCover.handmade!, picks: [{ id: 'pick_look', photoId: 'page1', box: [20, 20, 960, 960] as [number, number, number, number], kind: 'look' as const }] } };
+    expect(lookOf(snapped, snapped.handmade).kind).toBe('waiting');
+  });
+
+  it('the cover can be boxed on too (a figure the read missed), and a drawn box shows on the cover with its name', () => {
+    const doc = docOf();
+    const book = { ...doc.handmade!, picks: [{ id: 'pk1', photoId: doc.handmade!.coverPhotoId!, box: [600, 100, 200, 300] as [number, number, number, number], kind: 'figure' as const, characterId: PIP }] };
+    const figs = figuresOf(doc, book);
+    expect(figs.at(-1)).toMatchObject({ id: 'pk1', label: 'Pip', named: true, pickId: 'pk1', thing: false });
   });
 });
 
@@ -113,6 +134,9 @@ describe('the Storyboard button', () => {
     const fewer = planBarOf(planned, { byok: false, cost: governed, length: 'fewer' });
     expect(fewer.label).toMatch(/^Re-plan with \d+ pages · ≈1% of your usage$/);
     expect(fewer.replan).toBe(true);
+    // A page drawn: the storyboard is never made again, so nothing offers it (the server refuses it too).
+    const drawn = { ...planned, pages: planned.pages.map((p, i) => (i ? p : { ...p, render: { status: 'ready' as const, asset: { path: 'u/u1/p/c1/pages/p1.png', source: 'generated' as const, at: 1 }, history: [] } })) };
+    expect(planBarOf(drawn, { byok: false, cost: governed, length: 'fewer' })).toMatchObject({ label: null, replan: false });
   });
 });
 
@@ -130,5 +154,31 @@ describe('the plan cards', () => {
     expect(`${halves.first.text} ${halves.second.text}`).toBe(line.text);
     expect(halves.first.src!.to).toBe(halves.second.src!.from);
     expect(splitLineAt(src, line, 0)).toBeNull();
+    // Each line knows if it starts or ends its panel (moves keep the words in order).
+    const pan = view.pages[0].panels[0];
+    expect(pan.lines[0].first).toBe(true);
+    expect(pan.lines.at(-1)!.last).toBe(true);
+  });
+
+  it('a change of word choices since the plan asks for a re-plan instead of counting shifted words', () => {
+    const doc = docOf();
+    const src = buildSource(doc.handmade!);
+    let n = 0;
+    const planned = {
+      ...doc,
+      pages: pagesOfPlan(fallbackPlan({ src, castIds: new Set([PIP]), speakerCast: () => undefined }), src, (k) => `${k}${(n += 1)}`),
+      conversation: [{ id: 'm1', role: 'assistant' as const, text: '', at: 1, cards: [{ type: 'handmade_plan' as const, id: 'c1', pages: 3, words: src.words }] }]
+    };
+    const dropped = { ...planned, handmade: { ...planned.handmade!, text: { ...planned.handmade!.text!, tags: 'drop' as const } } };
+    expect(storyboardOf(dropped).badge).toMatchObject({ ok: false, text: 'Re-plan to use your new choices' });
+  });
+
+  it('a caption made a balloon knows who the book says says it', () => {
+    const doc = docOf();
+    const src = buildSource(doc.handmade!);
+    let n = 0;
+    const planned = { ...doc, pages: pagesOfPlan(fallbackPlan({ src, castIds: new Set([PIP]), speakerCast: () => undefined }), src, (k) => `${k}${(n += 1)}`) };
+    const lines = storyboardOf(planned).pages.flatMap((p) => p.panels.flatMap((pan) => pan.lines));
+    expect(lines.find((l) => l.text.startsWith('We could go to the hill'))?.sourceSpeakerId).toBe(PIP);
   });
 });

@@ -726,7 +726,8 @@ export const VERBATIM_MAX_TOKENS = 9000;
 /**
  * The one quote of a storyboard (its button, the server's gate and its re-check): the planner reading `words` words in
  * `parts` parts and arranging `pages` pages, provider cost × PLATFORM_MARKUP unless BYOK. A rare repair round is not in
- * the quote (it settles to actuals; the balance check holds room for it).
+ * the quote: the balance check before the storyboard starts asks for twice it (room for one repair a part, as for the
+ * page plan), and what the calls cost settles to actuals.
  */
 export const estimateVerbatimPlan = (words: number, pages: number, opts: { byok?: boolean; parts?: number } = {}): SpendEstimate => {
   const markup = opts.byok ? 1 : PLATFORM_MARKUP;

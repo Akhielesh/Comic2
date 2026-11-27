@@ -25,7 +25,7 @@ import { estimateSpendAction, startAction } from '../jobs.js';
 import { fakeImages, newSession, scriptedLlm, testContext, type FakeAssetStore, type ScriptedLlm } from '../orchestrator.fakes.js';
 import { OP_SANITIZERS } from '../sanitize/index.js';
 import { TEXT_MODEL_PRICES_PER_M, TEXT_ROLE_DEFAULTS } from '../textModels.js';
-import type { LlmRequest } from '../types.js';
+import { StudioError, type LlmRequest } from '../types.js';
 import { verbatimContextOf } from './planRun.js';
 import { ARTWORK_NOTE } from './build.js';
 
@@ -168,6 +168,86 @@ describe('handmade_build', () => {
     expect(pip.refs.filter((r) => r.note === ARTWORK_NOTE)).toHaveLength(1);
   }, SLOW);
 
+  it('a name tapped while a build runs is never lost: the build starts over from the doc as it is, one at a time', async () => {
+    const doc = bookDoc();
+    // Only Pip named at first; Tam is named while the first build decodes the cover.
+    const start = { ...doc, handmade: { ...doc.handmade!, cover: { ...doc.handmade!.cover!, figures: doc.handmade!.cover!.figures.map((f) => (f.id === 'f2' ? { ...f, characterId: undefined } : f)) } } };
+    const session = newSession(normalizeDoc(start), undefined, 'user-1');
+    const assets = assetsFor(start);
+    const load = assets.loadDataUrl.bind(assets);
+    let tapped = false;
+    assets.loadDataUrl = async (path: string) => {
+      if (!tapped) {
+        tapped = true;
+        session.commit([{ op: 'handmade_figure', figureId: 'f2', patch: { characterId: TAM } }], { origin: 'user' });
+      }
+      return load(path);
+    };
+    const ctx = testContext(session, { assets: assets as unknown as FakeAssetStore, images: fakeImages() });
+    const [a, b] = await Promise.all([
+      startAction(ctx, { type: 'handmade_build' }, { confirmed: true, origin: 'user' }),
+      startAction(ctx, { type: 'handmade_build' }, { confirmed: true, origin: 'user' })
+    ]);
+    await Promise.all([a.done, b.done]);
+    const after = session.doc;
+    for (const id of [PIP, TAM]) {
+      const c = after.cast.find((x) => x.id === id)!;
+      expect(c.artSource, id).toBe('artwork');
+      expect(c.refs.filter((r) => r.note === ARTWORK_NOTE)).toHaveLength(1);
+    }
+    expect(after.style.refs.filter((r) => r.addedBy === 'import')).toHaveLength(2);
+    // Nothing left to do: the hash is of what the build made from the doc it read.
+    const again = await startAction(ctx, { type: 'handmade_build' }, { confirmed: true, origin: 'user' });
+    expect(again.outcome.status).toBe('nothing');
+  }, SLOW);
+
+  it('renaming a figure keeps the board (no drawn page goes out of date) and gives the drawing back from the old name', async () => {
+    const first = await build();
+    const board = first.session.doc.style.board!.path;
+    const styleRefs = first.session.doc.style.refs.map((r) => r.path);
+    // Figure 1 was Tam all along; figure 2 is nobody.
+    first.session.commit([{ op: 'handmade_figure', figureId: 'f1', patch: { characterId: TAM } }, { op: 'handmade_figure', figureId: 'f2', patch: { characterId: null } }], { origin: 'user' });
+    const again = await startAction(first.ctx, { type: 'handmade_build' }, { confirmed: true, origin: 'user' });
+    await again.done;
+    const doc = first.session.doc;
+    expect(doc.style.board!.path).toBe(board);
+    expect(doc.style.refs.map((r) => r.path)).toEqual(styleRefs);
+    const pip = doc.cast.find((c) => c.id === PIP)!;
+    expect(pip.artSource).toBeUndefined();
+    expect(pip.refs.filter((r) => r.note === ARTWORK_NOTE)).toHaveLength(0);
+    // Pip's sheet was figure 1's drawing: it is out of date now (drawn the way the cover draws people when asked).
+    expect(pip.sheet.status).toBe('stale');
+    expect(sheetTargets(doc).map((c) => c.id)).toContain(PIP);
+    // The look Pip took from figure 1's reading went with it.
+    expect(pip.look.hair).toBeUndefined();
+    expect(doc.cast.find((c) => c.id === TAM)!.artSource).toBe('artwork');
+  }, SLOW);
+
+  it('a look, a page shape or lettering the family picks after the build stays theirs', async () => {
+    const first = await build();
+    first.session.commit(
+      [
+        { op: 'style', patch: { presetId: 'noir-ink', status: 'drafted', name: 'Noir ink' } },
+        { op: 'format', patch: { pageAspect: '2:3' } },
+        { op: 'letter_style', patch: { presetId: 'classic', kinds: null as unknown as undefined } }
+      ],
+      { origin: 'user' }
+    );
+    first.session.commit([{ op: 'handmade_figure', figureId: 'f1', patch: { box: [190, 300, 280, 450] } }], { origin: 'user' });
+    const again = await startAction(first.ctx, { type: 'handmade_build' }, { confirmed: true, origin: 'user' });
+    await again.done;
+    const doc = first.session.doc;
+    expect(doc.style.presetId).toBe('noir-ink');
+    expect(doc.format.pageAspect).toBe('2:3');
+    expect(doc.letterStyle?.presetId).toBe('classic');
+  }, SLOW);
+
+  it('words edited after Confirm build nothing until they are confirmed again', async () => {
+    const doc = bookDoc();
+    const changed = { ...doc, handmade: { ...doc.handmade!, text: { ...doc.handmade!.text!, hash: 'not-these-words' } } };
+    await expect(build(changed)).rejects.toThrow(/Confirm the words again/);
+  }, SLOW);
+
   it('the family names a figure from a chip, a new name in the same patch', () => {
     const doc = bookDoc();
     const sanitize = OP_SANITIZERS.handmade_figure;
@@ -273,6 +353,37 @@ describe('handmade_plan', () => {
       expect(p.output).toBeLessThanOrEqual(VERBATIM_PLAN_PRICES_PER_M.output);
     }
   });
+
+  it('a refusal keeps its own words (never a retryable "Try again"), and nothing half-made stays', async () => {
+    const doc = bookDoc();
+    const llm = scriptedLlm({});
+    const inner = llm.complete.bind(llm);
+    llm.complete = async (req: LlmRequest) => {
+      if (req.jsonSchema?.name === 'handmade_storyboard') throw new StudioError('SAFETY_BLOCKED', 'The story planner would not arrange this part.', { status: 422 });
+      return inner(req);
+    };
+    const { session } = await plan(doc, llm);
+    expect(session.doc.pages).toHaveLength(0);
+    const notice = session.doc.conversation.flatMap((m) => m.cards ?? []).find((c) => c.type === 'notice') as { text: string } | undefined;
+    expect(notice?.text).toBe('The story planner would not arrange this part.');
+  }, SLOW);
+
+  it('words edited after Confirm are never planned', async () => {
+    const doc = bookDoc();
+    const llm = plannerFor(doc);
+    const { session } = await plan({ ...doc, handmade: { ...doc.handmade!, text: { ...doc.handmade!.text!, hash: 'not-these-words' } } }, llm);
+    expect(session.doc.pages).toHaveLength(0);
+    expect(llm.calls.filter((c) => c.jsonSchema?.name === 'handmade_storyboard')).toHaveLength(0);
+  }, SLOW);
+
+  it('the approval card names the pages the storyboard plans, not the comic’s default count', async () => {
+    const doc = bookDoc();
+    const { session } = await plan({ ...doc, format: { ...doc.format, pageCount: 1 }, settings: { ...doc.settings, confirm: 'always' } }, plannerFor(doc));
+    const pages = quoteHandmadePlan(doc, { byok: false }).pages;
+    expect(pages).toBeGreaterThan(1);
+    expect(session.doc.gate?.status).toBe('open');
+    expect(`${session.doc.gate?.title} ${session.doc.gate?.summary}`).toContain(`${pages} pages`);
+  }, SLOW);
 
   it('a confirmed book is never rewritten page by page', async () => {
     const doc = bookDoc();

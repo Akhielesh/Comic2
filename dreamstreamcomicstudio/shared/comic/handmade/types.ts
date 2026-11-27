@@ -232,15 +232,16 @@ export interface HandFingerprint {
 }
 
 /**
- * A figure or a thing the family boxed on a photo other than the cover ("Pick from another page"), or a drawing they
- * snapped for someone who appears only in the words ("Draw them yourself and snap it": its whole page). The build crops
- * it like a cover figure and adopts it as that character's sheet.
+ * A figure or a thing the family boxed on a photo ("Pick from another page", "Add a box" on the cover), or a drawing
+ * they snapped for someone who appears only in the words ("Draw them yourself and snap it": its whole page). The build
+ * crops it like a cover figure and adopts it as that character's sheet. Kind 'look' (no character): a drawing snapped
+ * for a book whose cover has no drawings, which the look is taken from (the board, the style references, the hand).
  */
 export interface HandmadePick {
   id: string;
   photoId: string;
   box: Box1000;
-  kind: 'figure' | 'prop';
+  kind: 'figure' | 'prop' | 'look';
   /** The cast member it is (a doc.cast id, castIdOfName for a name in the words). */
   characterId?: string;
   /** SERVER-ONLY. The crop the build made of it. */
@@ -254,6 +255,10 @@ export interface BookBuild {
   hash: string;
   /** The drawing-only board it set as the style board. */
   board?: string;
+  /** What the board, the two style references and the measured hand were made from (the drawing's flat, the paper,
+   *  the writing and the drawn boxes): unchanged, the next build keeps them, so naming a figure never makes a new
+   *  board (and never marks a drawn page out of date). */
+  boardKey?: string;
 }
 
 export type HandmadeOrderItem = { photoId: string } | { gapId: string; state: 'suspected' | 'dismissed' | 'continue' };
@@ -291,4 +296,10 @@ export interface HandmadeBook {
   picks?: HandmadePick[];
   /** SERVER-ONLY. The last cast and look build. */
   build?: BookBuild;
+  /**
+   * Storyboard lines whose words were fixed in Check since the last confirm (line id → the text they letter now): they
+   * take the fixed words when the words are confirmed again (verbatim.ts remapBoundLines, refillConfirmed). Written by
+   * the appliers on both sides, never by a patch.
+   */
+  refill?: Record<string, string>;
 }

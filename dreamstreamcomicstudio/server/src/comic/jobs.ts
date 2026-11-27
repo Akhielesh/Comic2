@@ -24,6 +24,7 @@
 
 import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/comic/handmade/book.js';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
+import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import {
   CAST_KINDS,
   archiveOf,
@@ -1461,7 +1462,7 @@ async function textCreditShort(ctx: StudioContext, opts: RunActionOptions, actio
  * revise_pages and a written new page): the same payer and set-aside as textCreditShort. A known shortfall writes
  * nothing and posts the one "Not enough credit" card; null = go (fits, or unknown).
  */
-async function planCreditShort(ctx: StudioContext, opts: RunActionOptions, step: { what: string; usd: number }): Promise<ActionOutcome | null> {
+export async function planCreditShort(ctx: StudioContext, opts: RunActionOptions, step: { what: string; usd: number }): Promise<ActionOutcome | null> {
   const payer = textPayerOf(ctx.keys);
   if (!payer || !(step.usd > 0)) return null;
   const budget = await creditBudgetFor(ctx, payer, { needUsd: step.usd, heldUsd: heldUsdFor(ctx.session, payer) });
@@ -1688,8 +1689,9 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
         : { what: `reading your handmade book (${plural(n, 'photo')})`, title: 'Read your book?', kind: 'page' };
     }
     case 'handmade_plan':
-      // Handmade Books: the storyboard, in pages (its words are the book's own, never a sentence of them).
-      return { what: `your book's storyboard (${plural(action.pages ?? Math.max(1, doc.format.pageCount || 1), 'page')}, every word kept)`, title: 'Make the storyboard?', kind: 'page' };
+      // Handmade Books: the storyboard, in the pages its own quote plans (its words are the book's own, never a sentence
+      // of them).
+      return { what: `your book's storyboard (${plural(quoteHandmadePlan(doc, { byok: false, ...(action.pages ? { pages: action.pages } : {}) }).pages, 'page')}, every word kept)`, title: 'Make the storyboard?', kind: 'page' };
     case 'recheck_page': {
       const page = findPage(doc, action.pageId);
       // in_art comics have their words painted in: the re-check only renews the page check (QC).

@@ -64,7 +64,7 @@ import {
   type PlacedPage,
   type VerbatimContext
 } from '../../../shared/comic/handmade/verbatim.js';
-import { VERBATIM_MAX_TOKENS } from '../../../shared/comic/models.js';
+import { VERBATIM_MAX_TOKENS, VERBATIM_OUT_TOKENS_PER_PAGE } from '../../../shared/comic/models.js';
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
@@ -409,8 +409,7 @@ const budgetRules = (doc: ComicDoc): string[] => {
   ];
 };
 
-export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, mode?: 'verbatim'): string => {
-  if (mode === 'verbatim') return verbatimSystemPrompt(doc, rating);
+export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating): string => {
   const slots = characterSlots(doc);
   const language = languageName(doc.format.language);
   const inArt = doc.format.lettering === 'in_art';
@@ -584,7 +583,8 @@ export async function writeVerbatimPart(args: {
     },
     failure: "The storyboard couldn't be made this time. Please try again.",
     temperature: 0.4,
-    maxTokens: VERBATIM_MAX_TOKENS,
+    // A part is about four pages (planPartsOf); a longer one gets room for its pages and their thinking.
+    maxTokens: Math.max(VERBATIM_MAX_TOKENS, Math.ceil(args.pages * VERBATIM_OUT_TOKENS_PER_PAGE * 2.5)),
     signal: args.signal
   });
   return { pages: result.value, arranged: simply || result.fellBack ? 'simply' : 'model', ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), model: result.model, attempts: result.attempts };

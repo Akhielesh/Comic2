@@ -418,11 +418,15 @@ export const pageOptionsOf = (src: Pick<SourceBook, 'words' | 'scenes'>, maxPage
   return { roomier: of('roomier'), balanced: of('balanced'), fewer: of('fewer') };
 };
 
+/** Pages a part holds at most: what one planner reply can arrange within VERBATIM_MAX_TOKENS (models.ts). */
+export const VERBATIM_PART_PAGES = 4;
+
 /**
  * The book in parts the planner arranges one at a time (each lands as it is ready): whole scenes, about four pages a
- * part, each with its share of `pages`. A scene longer than a part is its own part.
+ * part, each with its share of `pages`. A scene longer than a part is cut into parts of about four pages at segment
+ * boundaries (a page break may fall inside a scene; only a scene break forces one), so no reply outgrows its cap.
  */
-export const planPartsOf = (src: SourceBook, pages: number, perPart = 4): { from: number; to: number; pages: number; scenes: number[] }[] => {
+export const planPartsOf = (src: SourceBook, pages: number, perPart = VERBATIM_PART_PAGES): { from: number; to: number; pages: number; scenes: number[] }[] => {
   const total = Math.max(1, src.words);
   const shares = src.scenes.map((scene) => {
     const from = scene.segments[0]?.from ?? 0;
@@ -433,6 +437,29 @@ export const planPartsOf = (src: SourceBook, pages: number, perPart = 4): { from
   const parts: { from: number; to: number; pages: number; scenes: number[] }[] = [];
   shares.forEach((s, k) => {
     const last = parts[parts.length - 1];
+    if (want[k] > perPart) {
+      // A long scene: pieces of about `perPart` pages, each a run of whole segments with its share of the words.
+      const segs = src.scenes[k].segments;
+      const pieces = Math.ceil(want[k] / perPart);
+      const target = s.words / pieces;
+      let start = 0;
+      let words = 0;
+      let assigned = 0;
+      let made = 0;
+      for (let i = 0; i < segs.length; i += 1) {
+        words += countWords(src.tokens, segs[i].from, segs[i].to);
+        const lastSeg = i === segs.length - 1;
+        if (!lastSeg && (made === pieces - 1 || words < target * (made + 1))) continue;
+        // The pages the scene's words so far are worth, less those the earlier pieces took.
+        const upTo = lastSeg ? want[k] : Math.round((want[k] * words) / Math.max(1, s.words));
+        const piecePages = Math.max(1, upTo - assigned);
+        assigned += piecePages;
+        parts.push({ from: segs[start].from, to: segs[i].to, pages: piecePages, scenes: [k] });
+        made += 1;
+        start = i + 1;
+      }
+      return;
+    }
     if (last && last.pages + want[k] <= perPart) {
       last.to = s.to;
       last.pages += want[k];
@@ -502,31 +529,44 @@ export interface Coverage {
   changed: number;
 }
 
-/** What the storyboard's badge says: every lettered word compared with the words it is bound to. */
+/**
+ * What the storyboard's badge says: every lettered word compared with the words it is bound to, in reading order. A
+ * line whose words come before words already read (a line moved past its neighbours) counts as changed: the book's
+ * words are no longer in order there.
+ */
 export const coverageOf = (doc: Pick<ComicDoc, 'pages' | 'handmade'>, src?: SourceBook): Coverage | null => {
   if (!doc.handmade) return null;
   const source = src ?? buildSource(doc.handmade);
   const seen = new Uint8Array(source.tokens.length);
   let changed = 0;
+  let added = 0;
   let bound = false;
-  for (const page of doc.pages) {
+  let reach = 0;
+  for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     for (const panel of page.panels) {
       for (const line of panel.lines) {
         if (!line.src) {
-          // A line the family or the director added: its words are not the book's.
-          if (bound) changed += wordsOf(line.text).length;
+          // A line the family or the director added (anywhere, the first panel included): its words are not the book's.
+          added += wordsOf(line.text).length;
           continue;
         }
         bound = true;
         const want = source.tokens.slice(line.src.from, line.src.to).filter((t) => WORDY.test(t));
         const got = wordsOf(line.text);
         for (let i = line.src.from; i < Math.min(line.src.to, seen.length); i += 1) seen[i] = 1;
+        if (line.src.from < reach) {
+          // Out of order: these words are read after words that follow them in the book.
+          changed += Math.max(want.length, got.length);
+          continue;
+        }
+        reach = Math.max(reach, line.src.to);
         const n = Math.max(want.length, got.length);
         for (let i = 0; i < n; i += 1) if (want[i] !== got[i]) changed += 1;
       }
     }
   }
   if (!bound) return null;
+  changed += added;
   let missing = 0;
   for (let i = 0; i < source.tokens.length; i += 1) if (!seen[i] && WORDY.test(source.tokens[i])) missing += 1;
   const total = source.words;
@@ -543,12 +583,48 @@ export const badgeOf = (c: Coverage, arranged?: 'simply'): { text: string; note?
 
 // ── Fixing a word after the storyboard ───────────────────────────────────────
 
+/** Bound lines waiting for the next confirm, at most (a book's lettering is far smaller). */
+export const REFILL_MAX = 600;
+
+/** Every lettered line of the doc, mapped (identity kept for pages and panels nothing changed in). */
+const mapLines = (doc: ComicDoc, fn: (line: Line) => Line): ComicDoc => {
+  let changed = false;
+  const pages = doc.pages.map((page) => {
+    let pageChanged = false;
+    const panels = page.panels.map((panel) => {
+      let panelChanged = false;
+      const lines = panel.lines.map((line) => {
+        const next = fn(line);
+        if (next !== line) panelChanged = true;
+        return next;
+      });
+      if (!panelChanged) return panel;
+      pageChanged = true;
+      return { ...panel, lines };
+    });
+    if (!pageChanged) return page;
+    changed = true;
+    return { ...page, panels };
+  });
+  return changed ? { ...doc, pages } : doc;
+};
+
+const withRefill = (doc: ComicDoc, refill: Record<string, string>): ComicDoc => {
+  const book = { ...doc.handmade! };
+  if (Object.keys(refill).length) book.refill = refill;
+  else delete book.refill;
+  return { ...doc, handmade: book };
+};
+
 /**
- * After a word is fixed in Check (one line of the book edited), the lettering bound to the book's words re-fills: token
- * positions before the change stay, after it shift by the change, inside it scale; each bound line takes its words again.
- * Overlay text only (free): nothing is drawn. `before` and `after` differ only in that one edit.
+ * After a word is fixed in Check (one line of the book edited), the lettering bound to the book's words follows it:
+ * token positions before the change stay, after it shift by the change, inside it scale. Only the lines whose words the
+ * fix touched, and that still letter exactly their old words, take the fixed words, and not now: the words have not
+ * passed the text check yet, so those lines wait in `book.refill` for the next confirm (refillConfirmed). A line the
+ * family or the director re-lettered by hand keeps its text, and every line elsewhere keeps its text. Overlay text only
+ * (free): nothing is drawn. `before` and `after` differ only in that one edit.
  */
-export function refillBoundLines(before: ComicDoc, after: ComicDoc): ComicDoc {
+export function remapBoundLines(before: ComicDoc, after: ComicDoc): ComicDoc {
   if (!after.handmade || !before.handmade || !after.pages.some((p) => p.panels.some((pan) => pan.lines.some((l) => l.src)))) return after;
   const a = buildSource(before.handmade).tokens;
   const srcAfter = buildSource(after.handmade);
@@ -566,29 +642,42 @@ export function refillBoundLines(before: ComicDoc, after: ComicDoc): ComicDoc {
     if (oldMid <= 0) return p + (end ? newMid : 0);
     return p + Math.round(((i - p) * newMid) / oldMid);
   };
-  let changed = false;
-  const pages = after.pages.map((page) => {
-    let pageChanged = false;
-    const panels = page.panels.map((panel) => {
-      let panelChanged = false;
-      const lines = panel.lines.map((line) => {
-        if (!line.src) return line;
-        const from = map(line.src.from, false);
-        const to = map(line.src.to, true);
-        if (to <= from) return line;
-        const seg = segmentAt(srcAfter, from);
-        const text = b.slice(from, to).join(' ');
-        if (text === line.text && from === line.src.from && to === line.src.to && seg?.id === line.src.segmentId) return line;
-        panelChanged = true;
-        return { ...line, text, src: { segmentId: seg?.id ?? line.src.segmentId, from, to } };
-      });
-      if (!panelChanged) return panel;
-      pageChanged = true;
-      return { ...panel, lines };
-    });
-    if (!pageChanged) return page;
-    changed = true;
-    return { ...page, panels };
+  const refill: Record<string, string> = { ...(after.handmade.refill ?? {}) };
+  const out = mapLines(after, (line) => {
+    if (!line.src) return line;
+    const from = map(line.src.from, false);
+    const to = map(line.src.to, true);
+    if (to <= from) return line;
+    const seg = segmentAt(srcAfter, from);
+    const was = a.slice(line.src.from, line.src.to).join(' ');
+    const now = b.slice(from, to).join(' ');
+    // The fix touched this line's words and it letters them as they were: it takes the fixed words at the next confirm.
+    if (now !== was && line.text === was && !(line.id in refill) && Object.keys(refill).length < REFILL_MAX) refill[line.id] = line.text;
+    if (from === line.src.from && to === line.src.to && seg?.id === line.src.segmentId) return line;
+    return { ...line, src: { segmentId: seg?.id ?? line.src.segmentId, from, to } };
   });
-  return changed ? { ...after, pages } : after;
+  // A line whose words are its own again (the fix undone) waits for nothing.
+  const lines = new Map(out.pages.flatMap((pg) => pg.panels.flatMap((pan) => pan.lines)).map((l) => [l.id, l]));
+  for (const id of Object.keys(refill)) {
+    const l = lines.get(id);
+    if (!l?.src || b.slice(l.src.from, l.src.to).join(' ') === l.text) delete refill[id];
+  }
+  const same = JSON.stringify(refill) === JSON.stringify(after.handmade.refill ?? {});
+  return same ? out : withRefill(out, refill);
+}
+
+/**
+ * The words were confirmed again: each bound line waiting in `book.refill` takes its words from the confirmed source,
+ * unless it was re-lettered by hand meanwhile. Nothing else changes.
+ */
+export function refillConfirmed(doc: ComicDoc): ComicDoc {
+  const pending = doc.handmade?.refill;
+  if (!pending || !Object.keys(pending).length) return doc;
+  const tokens = buildSource(doc.handmade!).tokens;
+  const out = mapLines(doc, (line) => {
+    if (!line.src || !(line.id in pending) || pending[line.id] !== line.text) return line;
+    const text = tokens.slice(line.src.from, line.src.to).join(' ');
+    return text && text !== line.text ? { ...line, text } : line;
+  });
+  return withRefill(out, {});
 }

@@ -5,8 +5,10 @@
 // button prices with, and jobs.ts runFeatureAction gates it like Read. The book is arranged in parts (whole scenes, about
 // four pages each), one writer call each through billedLlm (stage plan): the planner returns spans, code fills the words
 // (verbatim.ts). A part the planner cannot arrange after one repair round is laid out simply by the deterministic adapter,
-// so "Every word is here" never depends on a model. Each part's pages commit as it lands (the plan cards appear one
-// after another). A stop or a failure part-way puts the storyboard back as it was; what the calls cost settles to actuals.
+// so "Every word is here" never depends on a model. Each part's pages land after the pages already there (the plan cards
+// appear one after another, and a line moved meanwhile stays moved). A stop or a failure part-way puts the storyboard
+// back as it was; what the calls cost settles to actuals. A refusal or a dead key keeps its own words; the balance check
+// runs before the planner on every path that starts it.
 
 import { newId, type Card, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
@@ -26,6 +28,7 @@ import {
   pendingUsdOf,
   holdPendingSpend,
   newTextSpendTracker,
+  planCreditShort,
   recordTextSpend,
   spendIsByok,
   type ActionOutcome,
@@ -44,7 +47,6 @@ const hasArt = (p: Page) => !!p.render.asset?.path || p.render.history.length > 
 
 /** Storyboards being made now, per session: a double tap never plans (or pays) twice. */
 const planning = new WeakMap<object, true>();
-export const handmadePlanRunning = (ctx: Pick<StudioContext, 'session'>): boolean => planning.has(ctx.session);
 
 const pagesArg = (raw: unknown): number | undefined => {
   if (raw === undefined) return undefined;
@@ -52,12 +54,25 @@ const pagesArg = (raw: unknown): number | undefined => {
   return raw;
 };
 
+/** Pages already drawn refuse a new storyboard (the drawings could land on the wrong words). */
+const drawnRefusal = (doc: ComicDoc): string | null => {
+  const drawn = doc.pages.filter(hasArt).sort((a, b) => a.n - b.n);
+  if (!drawn.length) return null;
+  return `${drawn.length === 1 ? `Page ${drawn[0].n} is` : 'Some pages are'} drawn already, so the storyboard isn't made again (the drawings could land on the wrong words). Fix a word in Check, or move a line here: both are free.`;
+};
+
 /** Why the storyboard cannot be made at all (checked before any quote or gate), or null. */
 export const handmadePlanUnavailable = (ctx: StudioContext): string | null => {
   const doc = ctx.session.doc;
   if (!doc.handmade) return 'This comic has no handmade book.';
   if (!resolveTextRoute('writer', ctx.keys)) return 'Making the storyboard needs an AI key: connect an OpenRouter or Gemini key in Settings → API keys.';
-  return quoteHandmadePlan(doc, { byok: false }).blocked;
+  return drawnRefusal(doc) ?? quoteHandmadePlan(doc, { byok: false }).blocked;
+};
+
+/** What a failure inside the storyboard becomes: a refusal or a dead key keeps its own words (never "try again"). */
+const failureOf = (err: unknown): StudioError => {
+  if (err instanceof StudioError && (!err.retryable || err.code === 'SAFETY_BLOCKED' || err.code === 'RATE_LIMIT' || err.code === 'TIMEOUT' || err.code === 'BILLING_DENIED')) return err;
+  return new StudioError('PROVIDER_ERROR', "Couldn't make the storyboard. Try again.", { status: 502, retryable: true });
 };
 
 /** The storyboard as the server prices it (the same function as the button). */
@@ -87,12 +102,20 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
   const book = before.handmade;
   if (!book) throw new StudioError('NOT_FOUND', 'This comic has no handmade book.', { status: 404 });
   if (planning.has(ctx.session)) throw new StudioError('CONFLICT', 'The storyboard is being made right now. Its pages appear as each part is ready.', { status: 409, retryable: true });
-  const drawn = before.pages.filter(hasArt);
-  if (drawn.length) {
-    throw new StudioError('CONFLICT', `${drawn.length === 1 ? `Page ${drawn[0].n} is` : 'Some pages are'} drawn already, so the storyboard isn't made again (the drawings could land on the wrong words). Fix a word in Check, or move a line here: both are free.`, { status: 409 });
-  }
+  const refused = drawnRefusal(before);
+  if (refused) throw new StudioError('CONFLICT', refused, { status: 409 });
   const route = resolveTextRoute('writer', ctx.keys);
   if (!route) throw new StudioError('NO_TEXT_KEY', handmadePlanUnavailable(ctx) ?? 'Making the storyboard needs an AI key.', { status: 400 });
+  // One storyboard at a time, from here (a second tab, or the director during a tap, is refused above).
+  planning.set(ctx.session, true);
+  try {
+    return await planGuarded(ctx, opts, args, before, route.key.byok);
+  } finally {
+    planning.delete(ctx.session);
+  }
+}
+
+async function planGuarded(ctx: StudioContext, opts: RunActionOptions, args: { pages?: number }, before: ComicDoc, byok: boolean): Promise<ActionOutcome> {
   // The cast first (free): the planner names the cast members the child drew.
   try {
     await buildHandmadeCast(ctx, { origin: opts.origin });
@@ -101,7 +124,6 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
   }
   const doc = ctx.session.doc;
   const src = buildSource(doc.handmade!);
-  const byok = route.key.byok;
   const quote = quoteHandmadePlan(doc, { byok, pages: args.pages, src });
   if (quote.blocked) throw new StudioError('NOT_READY', quote.blocked, { status: 409 });
   const fmt = costFormatter(costViewFor(opts.caps ?? ctx.caps));
@@ -111,10 +133,14 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
   if (budget !== undefined && !opts.budgetApproved && Math.round((doc.spend.totalUsd + pendingUsdOf(ctx.session) + quote.estimate.usd) * 1e4) / 1e4 > budget + 1e-9) {
     throw new StudioError('BUDGET_EXCEEDED', `The storyboard (${fmt.approx(quote.estimate.usd)}) would go past this comic's budget. Raise the budget in Settings to make it. Nothing was spent.`, { status: 402 });
   }
+  // credit-safety.md: the balance check before the planner runs, on every path (the tap, "Draft it for me", Plan the
+  // pages and the director's plan_pages): room for the quote and one repair round a part, as for the page plan. A known
+  // shortfall plans nothing and posts the one "Not enough credit" card.
+  const short = await planCreditShort(ctx, opts, { what: "your book's storyboard", usd: 2 * quote.estimate.usd });
+  if (short) return short;
   const rating = ctx.rating ?? effectiveRating(doc, ctx.caps?.ratingCeiling).rating;
   const parts = planPartsOf(src, quote.pages);
   const signal = ctx.session.abort.signal;
-  planning.set(ctx.session, true);
   const release = holdPendingSpend(ctx.session, quote.estimate.usd);
   const tracker = newTextSpendTracker();
   const llm = billedLlm(ctx, { stage: 'plan', operation: 'comic.handmade.plan', tracker });
@@ -123,7 +149,6 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
   let committed = false;
   let simply = 0;
   let repaired = 0;
-  const all: PlacedPage[] = [];
   const idOf = (kind: 'page' | 'panel' | 'line') => newId(kind === 'page' ? 'pg' : kind === 'panel' ? 'pn' : 'ln');
   let pages: Page[] = [];
   try {
@@ -134,44 +159,65 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
       const label = parts.length > 1 ? `Arranging part ${i + 1} of ${parts.length}` : 'Arranging the storyboard';
       const id = newId('act');
       ctx.session.emit({ type: 'activity', id, label, phase: 'start', cost: 'text' });
+      let placed: PlacedPage[];
       try {
         const out = await writeVerbatimPart({ doc: ctx.session.doc, llm, ctx: verbatimContextOf(ctx.session.doc, src, { from: part.from, to: part.to }), pages: part.pages, part: i + 1, parts: parts.length, rating, signal });
         if (out.arranged === 'simply') simply += 1;
         if (out.attempts > 1) repaired += 1;
-        all.push(...out.pages);
+        placed = out.pages;
         ctx.session.emit({ type: 'activity', id, label, phase: 'end', ok: true, cost: 'text' });
       } catch (err) {
         ctx.session.emit({ type: 'activity', id, label, phase: 'end', ok: false, cost: 'text' });
         throw err;
       }
-      // This part's pages land now (the cards appear one after another); the words come from the source alone.
-      pages = pagesOfPlan(all, src, idOf);
+      // This part's pages land after the ones already there (the cards appear one after another; the pages that
+      // landed keep their ids). The words come from the source alone.
+      const kept = committed ? ctx.session.doc.pages : [];
+      const added = pagesOfPlan(placed, src, idOf, kept.length + 1);
+      pages = [...kept, ...added];
       ctx.session.commit([{ op: 'pages', pages }], { origin: 'job', label: 'Storyboard' });
+      pages = ctx.session.doc.pages;
       committed = true;
     }
   } catch (err) {
     // Nothing half-made stays: the storyboard is put back as it was.
     if (committed) ctx.session.commit([{ op: 'pages', pages: restore.pages }, { op: 'plan_status', status: restore.planStatus }], { origin: 'job' });
     if (ctx.session.doc.format.pageCount !== restore.pageCount) ctx.session.commit([{ op: 'format', patch: { pageCount: restore.pageCount } }], { origin: 'job' });
-    planning.delete(ctx.session);
     release();
     recordTextSpend(ctx, tracker, 'plan', 'Storyboard (stopped)');
     logger.info('comic_handmade_plan', { projectId: ctx.projectId, ok: false, code: (err as StudioError)?.code, parts: parts.length, ms: Date.now() - started, calls: tracker.calls });
     if (err instanceof StudioError && err.code === 'CANCELLED') return { status: 'blocked', message: 'Stopped: the storyboard is as it was.', code: 'CANCELLED' };
-    if (err instanceof StudioError && err.code === 'BILLING_DENIED') throw err;
-    throw new StudioError('PROVIDER_ERROR', "Couldn't make the storyboard. Try again.", { status: 502, retryable: true });
+    const failure = failureOf(err);
+    if (failure.code === 'BILLING_DENIED') {
+      // The balance ran out part-way (the director's draft waits for a top-up): said in the conversation, blocked.
+      const text = `${failure.userMessage} The storyboard is as it was.`;
+      commitWithMessage(ctx, opts, [], text, [{ type: 'notice', id: newId('card'), tone: 'warn', text }]);
+      return { status: 'blocked', message: text, code: 'BILLING_DENIED' };
+    }
+    throw failure;
   }
-  planning.delete(ctx.session);
   release();
   recordTextSpend(ctx, tracker, 'plan', `Storyboard (${plural(pages.length, 'page')})`);
   const after = ctx.session.doc;
   const coverage = coverageOf(after, src);
-  const arranged = simply === parts.length || (simply > 0 && simply >= parts.length / 2) ? 'simply' : undefined;
-  const card: Card = { type: 'handmade_plan', id: newId('card'), pages: pages.length, words: src.words, ...(simply ? { arranged: 'simply' as const } : {}) };
+  // "Arranged simply" when every part, or at least half of them, was laid out by the adapter (one rule: the card,
+  // the message and the log say the same).
+  const arranged = simply === parts.length || (simply > 0 && simply >= parts.length / 2) ? ('simply' as const) : undefined;
+  const choices = after.handmade?.text;
+  const card: Card = {
+    type: 'handmade_plan',
+    id: newId('card'),
+    pages: pages.length,
+    words: src.words,
+    ...(arranged ? { arranged } : {}),
+    // The word choices it was planned with (a later change asks for a re-plan instead of counting words).
+    ...(choices?.tags === 'drop' ? { tags: 'drop' as const } : {}),
+    ...(choices?.spelling === 'tidy' ? { spelling: 'tidy' as const } : {})
+  };
   const cost = tracker.calls ? ` (${fmt.approx(tracker.usd)})` : '';
   const kept = coverage && coverage.changed === 0 ? `every one of the book's ${src.words.toLocaleString('en-US')} words in order` : `${src.words.toLocaleString('en-US')} words`;
   const text = governDollars(
-    `Here's the storyboard: ${plural(pages.length, 'page')}, ${kept}${src.scenes.length > 1 ? `, each part on a new page` : ''}${cost}.${simply ? ` ${simply === parts.length ? 'It is' : 'Some of it is'} arranged simply, so every word stays.` : ''} Move a line or change who says it for free.`,
+    `Here's the storyboard: ${plural(pages.length, 'page')}, ${kept}${src.scenes.length > 1 ? `, each part on a new page` : ''}${cost}.${simply ? ` ${arranged ? 'It is' : 'Some of it is'} arranged simply, so every word stays.` : ''} Move a line or change who says it for free.`,
     costViewFor(opts.caps ?? ctx.caps)
   );
   const ops: DocOp[] = [

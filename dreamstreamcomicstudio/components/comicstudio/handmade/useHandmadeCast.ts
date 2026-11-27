@@ -4,8 +4,9 @@
 // free edits (move a line, caption ↔ balloon, who says it, split a balloon at a word). Nothing here polls: the doc
 // carries every result, and the stream the tap opened carries the progress.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newId, type CharacterLook, type LineKind } from '../../../shared/comic/doc';
+import { LOOK_PICK_ID } from '../../../shared/comic/handmade/cast';
 import type { DocOp } from '../../../shared/comic/ops';
 import { buildSource } from '../../../shared/comic/handmade/source';
 import type { Box1000, HandmadeBook } from '../../../shared/comic/handmade/types';
@@ -27,7 +28,10 @@ export interface HandmadeCast {
   build(): Promise<void>;
   nameFigure(figureId: string, chip: NameChip | null): Promise<void>;
   moveFigure(figureId: string, box: Box1000): Promise<void>;
-  pick(pick: { id?: string; photoId: string; box: Box1000; kind: 'figure' | 'prop'; characterId: string }): Promise<void>;
+  /** Box a figure on a photo for someone (a new name in the same patch), or replace their pick (`id`). */
+  pick(pick: { id?: string; photoId: string; box: Box1000; kind: 'figure' | 'prop'; characterId: string; create?: NameChip }): Promise<void>;
+  /** A drawing snapped for the look of a book with no drawings on its cover (it replaces the one before). */
+  pickLook(photoId: string): Promise<void>;
   removePick(id: string): Promise<void>;
   setLook(characterId: string, patch: Partial<CharacterLook>): Promise<void>;
   plan(): Promise<void>;
@@ -52,7 +56,8 @@ export function useHandmadeCast(studio: StudioController, book: HandmadeBook | u
       setSending(what);
       try {
         const out = actOutcomeOf(await studio.act(action));
-        if (out && !out.ok && !out.aborted) setProblem(out.error || failed);
+        // A tap the studio dropped as a duplicate of one in flight is not a failure.
+        if (out && !out.ok && !out.aborted && !out.skipped) setProblem(out.error || failed);
       } finally {
         setSending(null);
       }
@@ -60,7 +65,28 @@ export function useHandmadeCast(studio: StudioController, book: HandmadeBook | u
     [studio]
   );
 
-  const build = useCallback(() => act('build', { type: 'handmade_build' }, 'The cast couldn’t be made just now. Try again in a moment.'), [act]);
+  // One build at a time from this bench, and never a change left out: a change made while a build runs queues one more
+  // build, which reads the doc as it is then (the server builds one at a time too).
+  const queue = useRef<{ running: Promise<void> | null; again: boolean }>({ running: null, again: false });
+  const build = useCallback((): Promise<void> => {
+    const q = queue.current;
+    if (q.running) {
+      q.again = true;
+      return q.running;
+    }
+    const run = (async () => {
+      try {
+        do {
+          q.again = false;
+          await act('build', { type: 'handmade_build' }, 'The cast couldn’t be made just now. Try again in a moment.');
+        } while (q.again);
+      } finally {
+        q.running = null;
+      }
+    })();
+    q.running = run;
+    return run;
+  }, [act]);
 
   const nameFigure = useCallback(
     async (figureId: string, chip: NameChip | null) => {
@@ -82,9 +108,20 @@ export function useHandmadeCast(studio: StudioController, book: HandmadeBook | u
   );
 
   const pick = useCallback(
-    async (p: { id?: string; photoId: string; box: Box1000; kind: 'figure' | 'prop'; characterId: string }) => {
+    async (p: { id?: string; photoId: string; box: Box1000; kind: 'figure' | 'prop'; characterId: string; create?: NameChip }) => {
       const id = p.id ?? newId('pick');
-      await studio.patch([{ op: 'handmade_pick', id, pick: { id, photoId: p.photoId, box: p.box, kind: p.kind, characterId: p.characterId } }], { label: 'pick a figure from a page' });
+      const ops: DocOp[] = [];
+      if (p.create && !p.create.exists) ops.push({ op: 'character', id: p.create.castId, patch: { name: p.create.name, tier: 'lead', look: { summary: '' }, refs: [] } });
+      ops.push({ op: 'handmade_pick', id, pick: { id, photoId: p.photoId, box: p.box, kind: p.kind, characterId: p.characterId } });
+      await studio.patch(ops, { label: p.id ? 'pick another drawing' : 'pick a figure from a page' });
+      await build();
+    },
+    [studio, build]
+  );
+
+  const pickLook = useCallback(
+    async (photoId: string) => {
+      await studio.patch([{ op: 'handmade_pick', id: LOOK_PICK_ID, pick: { id: LOOK_PICK_ID, photoId, box: [20, 20, 960, 960], kind: 'look' } }], { label: 'take the look from a drawing' });
       await build();
     },
     [studio, build]
@@ -102,11 +139,24 @@ export function useHandmadeCast(studio: StudioController, book: HandmadeBook | u
     await studio.patch([{ op: 'character', id: characterId, patch: { look: patch as CharacterLook } }], { label: 'fix how someone looks' });
   }, [studio]);
 
+  // A storyboard that could not be made says why in the conversation (the server's notice or credit card); the bench,
+  // which may cover the conversation, says it too: the first such message after the tap, unless the storyboard landed.
+  const planFrom = useRef<number | null>(null);
   const plan = useCallback(async () => {
     const quotedUsd = bar.quote?.estimate.usd;
+    planFrom.current = studio.doc?.conversation.length ?? 0;
     await act('plan', { type: 'handmade_plan', ...(bar.replan || length ? { pages: bar.pages } : {}), ...(quotedUsd !== undefined ? { quotedUsd } : {}) }, "The storyboard didn't start. Try again in a moment.");
     setLength(null);
-  }, [act, bar, length]);
+  }, [act, bar, length, studio.doc]);
+  const conversation = doc?.conversation;
+  useEffect(() => {
+    if (planFrom.current === null || sending === 'plan' || !conversation) return;
+    const since = conversation.slice(planFrom.current);
+    planFrom.current = null;
+    if (since.some((m) => m.cards?.some((c) => c.type === 'handmade_plan' || c.type === 'gate'))) return;
+    const failed = [...since].reverse().find((m) => m.role === 'assistant' && m.cards?.some((c) => c.type === 'notice' || c.type === 'credit'));
+    if (failed?.text) setProblem(failed.text);
+  }, [conversation, sending]);
 
   const moveLine = useCallback(async (pageId: string, lineId: string, toPanelId: string, index?: number) => {
     await studio.patch([{ op: 'line_move', pageId, id: lineId, toPanelId, ...(index !== undefined ? { index } : {}) }], { label: 'move a line to another panel' });
@@ -141,5 +191,5 @@ export function useHandmadeCast(studio: StudioController, book: HandmadeBook | u
     [studio]
   );
 
-  return { cost, byok, bar, length, setLength, problem, clearProblem: () => setProblem(null), sending, build, nameFigure, moveFigure, pick, removePick, setLook, plan, moveLine, setKind, setSpeaker, splitLine };
+  return { cost, byok, bar, length, setLength, problem, clearProblem: () => setProblem(null), sending, build, nameFigure, moveFigure, pick, pickLook, removePick, setLook, plan, moveLine, setKind, setSpeaker, splitLine };
 }

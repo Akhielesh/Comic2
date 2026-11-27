@@ -1,8 +1,10 @@
 // A box on a page photo, adjusted by touch, pointer or keys: four corner handles (44 px targets on coarse pointers), the
 // box itself drags to move it, arrows move it, Shift + arrows resize it (Alt for a finer step). The box is per-mille of
-// the image. `onChange` follows every move (the drawn box), `onCommit` runs once on release (the patch).
+// the image. `onChange` follows every move (the drawn box), `onCommit` runs once on release: when the pointer lifts, or
+// when the arrow keys stop (on key up, a moment after the last press, or when the box loses focus), never on every
+// press, so holding an arrow makes one patch and one build. `frameRef` is the box's own element (where a FLIP starts).
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Box1000 } from '../../../shared/comic/handmade/types';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, RADIUS_CONTROL } from '../../chat/studioDesign';
@@ -18,20 +20,46 @@ export interface BoxEditorProps {
   onChange?(box: Box1000): void;
   onCommit(box: Box1000): void;
   className?: string;
+  /** Focus the box when it appears (a figure just chosen with the keyboard keeps its place). */
+  autoFocus?: boolean;
+  /** The box's frame element. */
+  frameRef?: React.Ref<HTMLDivElement | null>;
 }
+
+/** Keys pressed this long apart are one gesture (an auto-repeat runs at about 30 ms). */
+const KEY_SETTLE_MS = 400;
 
 const CORNERS = [0, 1, 2, 3] as const;
 const CORNER_NAMES = ['top left', 'top right', 'bottom right', 'bottom left'];
 
 /** The box over its image (the parent is the positioned image frame). */
-export function BoxEditor({ box, label, tint, coarse, onChange, onCommit, className }: BoxEditorProps) {
+export function BoxEditor({ box, label, tint, coarse, onChange, onCommit, className, autoFocus, frameRef }: BoxEditorProps) {
   const [live, setLive] = useState<Box1000>(box);
   const liveRef = useRef(live);
   liveRef.current = live;
   const frame = useRef<HTMLDivElement>(null);
+  useImperativeHandle(frameRef, () => frame.current, []);
+  const moveButton = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ kind: 'move' | (typeof CORNERS)[number]; start: [number, number]; from: Box1000 } | null>(null);
   const [announce, setAnnounce] = useState('');
   useEffect(() => setLive(box), [box]);
+  useEffect(() => {
+    if (autoFocus) moveButton.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+
+  // Keys: the box follows every press; the commit waits until the presses stop.
+  const keyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyed = useRef(false);
+  const onCommitRef = useRef(onCommit);
+  onCommitRef.current = onCommit;
+  const settleKeys = useCallback(() => {
+    if (keyTimer.current) clearTimeout(keyTimer.current);
+    keyTimer.current = null;
+    if (!keyed.current) return;
+    keyed.current = false;
+    onCommitRef.current(liveRef.current);
+  }, []);
+  useEffect(() => () => settleKeys(), [settleKeys]);
 
   const toMille = (e: React.PointerEvent): [number, number] => {
     const parent = frame.current?.parentElement?.getBoundingClientRect();
@@ -74,8 +102,13 @@ export function BoxEditor({ box, label, tint, coarse, onChange, onCommit, classN
     const dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
     const next = e.shiftKey ? nudgeBox(liveRef.current, { dw: dx, dh: dy }) : nudgeBox(liveRef.current, { dx, dy });
     set(next);
-    onCommit(next);
+    keyed.current = true;
+    if (keyTimer.current) clearTimeout(keyTimer.current);
+    keyTimer.current = setTimeout(settleKeys, KEY_SETTLE_MS);
     setAnnounce(e.shiftKey ? `${label}: ${Math.round(next[2] / 10)} by ${Math.round(next[3] / 10)} percent of the page` : `${label} moved`);
+  };
+  const onKeyUp = (e: React.KeyboardEvent) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) settleKeys();
   };
 
   const [x, y, w, h] = live;
@@ -90,11 +123,14 @@ export function BoxEditor({ box, label, tint, coarse, onChange, onCommit, classN
       onPointerCancel={up}
     >
       <button
+        ref={moveButton}
         type="button"
         aria-label={`${label}: drag to move, arrows to move, Shift and arrows to resize`}
         className={cn('absolute inset-0 cursor-move border-2 border-[var(--ds-ink)] bg-transparent', RADIUS_CONTROL, FOCUS_RING)}
         onPointerDown={down('move')}
         onKeyDown={onKey}
+        onKeyUp={onKeyUp}
+        onBlur={settleKeys}
       >
         {tint && <span aria-hidden className={cn('absolute inset-0 opacity-40', RADIUS_CONTROL, tint)} />}
       </button>

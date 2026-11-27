@@ -5,11 +5,10 @@
 // `openHandmadeBench()`: New comic's third start (the comic opens on its empty book), the empty conversation's
 // "Bring a handmade book", and the composer's "Use these photos" (HandmadeNudge).
 
+import { handmadePlanSummary } from '../../../shared/comic/settle';
 import type { FeatureModule } from '../extensions';
 import { HandmadePlanCard } from './HandmadePlanCard';
 import { HandmadeSlot } from './HandmadeSlot';
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export const feature: FeatureModule = {
   // After the usage meter (220), before Read (300).
@@ -19,8 +18,7 @@ export const feature: FeatureModule = {
     {
       type: 'handmade_plan',
       Component: HandmadePlanCard,
-      settledSummary: (card: { pages?: number; words?: number }) =>
-        `Storyboard${card.pages ? ` · ${plural(card.pages, 'page')}` : ''}${card.words ? ` · every one of ${card.words.toLocaleString('en-US')} words` : ''}`
+      settledSummary: (card: { pages?: number; words?: number }) => handmadePlanSummary(card)
     }
   ]
 };

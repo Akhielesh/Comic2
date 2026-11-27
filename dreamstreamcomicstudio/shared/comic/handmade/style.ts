@@ -3,9 +3,9 @@
 // "child": an image model draws a medium, and age words invite refusals).
 
 import type { LetteringStyle, LetterStylePatch } from '../lettering/style.js';
-import type { StyleBible } from '../doc.js';
+import type { ComicDoc, StyleBible } from '../doc.js';
 import { HANDMADE_PRESET, HANDMADE_PRESET_ID } from '../stylePresets.js';
-import type { HandFingerprint } from './types.js';
+import type { HandFingerprint, HandmadeBook } from './types.js';
 
 /** What the look card says the look is, in three words. */
 export const HANDMADE_LOOK_WORDS = 'thick marker · crayon fill · lined paper';
@@ -62,4 +62,15 @@ export const notebookLettering = (strokeW: number | undefined): LetteringStyle =
   const borderWidth = notebookBorderWidth(strokeW);
   const speech: LetterStylePatch = { borderWidth };
   return { presetId: 'notebook', kinds: { speech, thought: { borderWidth }, shout: { borderWidth } } };
+};
+
+/**
+ * The look is the family's own pick, so the build leaves it as it is: a locked look other than the handmade one, or,
+ * once the build has set the handmade look, any other look the family chose since (the studio's picker applies a preset
+ * as drafted). Before the first build a drafted look is only a suggestion: the child's own look replaces it.
+ */
+export const familyPickedLook = (doc: Pick<ComicDoc, 'style'>, book: Pick<HandmadeBook, 'build'> | undefined): boolean => {
+  const s = doc.style;
+  if (s.presetId === HANDMADE_PRESET_ID || s.status === 'empty') return false;
+  return s.status === 'locked' || !!book?.build;
 };

@@ -62,7 +62,9 @@ function on the button and the server (`quoteHandmadeRead` → `estimateHandmade
   `estimateVerbatimPlan` on the button and the server: the writer chain's dearest prices ($2 in / $10 out per 1M
   tokens, locked to `textModels.ts`), 2,400 tokens a part plus 5 a word in, 560 a page out. The planner writes spans,
   never words, so the output stays small. A 1,800-word book on 15 pages in 4 parts is about $0.11 provider, about
-  $0.15 charged. A repair round is rare and settles to actuals; the balance check holds room for it.
+  $0.15 charged. A repair round is rare and settles to actuals; the balance check before it starts asks for twice the
+  quote (room for one repair a part), on the tap and on the director's and "Draft it for me" paths alike. A long scene
+  is cut into parts of about four pages, so no reply outgrows its cap (a truncated reply would pay for a repair).
 
 ## Status
 

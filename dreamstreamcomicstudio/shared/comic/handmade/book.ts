@@ -1,7 +1,7 @@
 // The handmade book in the doc: normalization (older and newer docs load), the photo a stored original becomes, and
 // the questions the studio asks of it (which photo is the cover, is the comic's cover the child's own). Pure.
 
-import { normalizeBuild, normalizePicks } from './cast.js';
+import { normalizeBuild, normalizePicks, normalizeRefill } from './cast.js';
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
@@ -157,6 +157,11 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
     const build = normalizeBuild(input.build);
     if (build) out.build = build;
     else delete out.build;
+  }
+  if (input.refill !== undefined) {
+    const refill = normalizeRefill(input.refill);
+    if (refill) out.refill = refill;
+    else delete out.refill;
   }
   return out;
 };

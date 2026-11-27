@@ -4,10 +4,12 @@
 // desktop: the cover on the left, the cards on the right.
 //
 // The moment: naming a figure glides it out of its spot on the cover into its card (a FLIP on --ds-motion-enter; a
-// cross-fade with reduced motion). The cast is built on the server (handmade_build, free) right after each change.
+// cross-fade with reduced motion). The cast is built on the server (handmade_build, free) right after each change, and
+// right after the words are confirmed ("Getting the cast ready…"); a build that never landed offers to try again.
+// "Change" on the look closes the bench and opens the studio's Style tab; a book with no drawings snaps one for its look.
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Crop } from 'lucide-react';
+import { Crop, RotateCw } from 'lucide-react';
 import type { CharacterLook } from '../../../shared/comic/doc';
 import { buildSource } from '../../../shared/comic/handmade/source';
 import type { Box1000 } from '../../../shared/comic/handmade/types';
@@ -18,8 +20,8 @@ import { FOCUS_RING, MUTED, OVERLINE, RADIUS_CONTROL } from '../../chat/studioDe
 import { cn } from '../../../lib/utils';
 import type { StudioController } from '../types';
 import { BoxEditor } from './BoxEditor';
-import { castCardsOf, figuresOf, lookOf, nameChipsOf, pickablePhotosOf, type CastCardView } from './castModel';
-import { CoverCast } from './CoverCast';
+import { BUILD_ACTIVITY_LABEL, castCardsOf, figuresOf, lookOf, nameChipsOf, pickablePhotosOf, type CastCardView, type NameChip } from './castModel';
+import { CoverCast, NEW_BOX_KEY } from './CoverCast';
 import { HandmadeCastCard } from './HandmadeCastCard';
 import { LookCard } from './LookCard';
 import type { HandmadeCast } from './useHandmadeCast';
@@ -33,6 +35,10 @@ export interface CastLookStepProps {
   urlFor(path: string | undefined, width?: number): string | undefined;
   /** "Draw them yourself and snap it": the bench takes the photo and makes it this character's drawing. */
   onSnap(characterId: string): void;
+  /** "Snap a drawing" on a book with no drawings: the bench takes the photo and the look comes from it. */
+  onSnapLook?(): void;
+  /** Closes the bench (the look's "Change" opens the studio's Style tab behind it). */
+  onClose?(): void;
 }
 
 /** Reads a motion token's duration in ms (e.g. "320ms"), with a fallback. */
@@ -45,7 +51,8 @@ const motionMs = (token: string, fallback: number): number => {
 
 /** Pick from another page: choose a page, box the figure, use it. */
 function PickDialog({ open, onClose, photos, name, urlFor, coarse, onUse }: { open: boolean; onClose(): void; photos: { photoId: string; path: string; label: string }[]; name: string; urlFor: CastLookStepProps['urlFor']; coarse: boolean; onUse(photoId: string, box: Box1000): void }) {
-  const [photoId, setPhotoId] = useState<string | null>(null);
+  // One photo to box on: straight to it.
+  const [photoId, setPhotoId] = useState<string | null>(photos.length === 1 ? photos[0].photoId : null);
   const [box, setBox] = useState<Box1000>([300, 250, 400, 500]);
   const chosen = photos.find((p) => p.photoId === photoId);
   return (
@@ -69,7 +76,7 @@ function PickDialog({ open, onClose, photos, name, urlFor, coarse, onUse }: { op
               ))}
             </ul>
           ) : (
-            <p className={cn('m-0 text-[13px] leading-5', MUTED)}>No inside pages are ready yet.</p>
+            <p className={cn('m-0 text-[13px] leading-5', MUTED)}>No pages are straight yet.</p>
           )
         ) : (
           <div className={cn('relative mx-auto w-full max-w-md overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)]', RADIUS_CONTROL)} style={{ aspectRatio: '3 / 4' }}>
@@ -103,7 +110,7 @@ function PickDialog({ open, onClose, photos, name, urlFor, coarse, onUse }: { op
   );
 }
 
-export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: CastLookStepProps) {
+export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap, onSnapLook, onClose }: CastLookStepProps) {
   const doc = studio.doc;
   const book = doc?.handmade;
   const reduce = useReducedMotion();
@@ -114,6 +121,7 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
   const look = useMemo(() => (doc ? lookOf(doc, book) : null), [doc, book]);
   const coverFlat = currentFlat(photoById(book, book?.coverPhotoId));
   const coverUrl = coverFlat ? urlFor(coverFlat.path, 1080) : undefined;
+  const coverPhotoId = coverFlat ? book?.coverPhotoId : undefined;
   const pickable = useMemo(() => pickablePhotosOf(book), [book]);
   const [picking, setPicking] = useState<CastCardView | null>(null);
 
@@ -147,9 +155,18 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
 
   if (!doc || !book || !look) return null;
   const confirmed = !!book.text?.confirmedAt;
-  const building = cast.sending === 'build';
+  // This bench's own build, or one the server runs for the confirm or a straightened drawing (its stream's activity).
+  const building = cast.sending === 'build' || (studio.activity ?? []).some((a) => a.phase === 'start' && a.label === BUILD_ACTIVITY_LABEL);
   const drawnCards = cards.filter((c) => c.from !== 'words');
   const wordCards = cards.filter((c) => c.from === 'words');
+  /** The glide starts where the box is now (the chosen box's frame, or the new box). */
+  const glideFrom = (key: string, characterId: string) => {
+    const el = boxEls.current.get(key);
+    if (!el) return;
+    flying.current = { figureId: key, characterId, from: el.getBoundingClientRect() };
+    known.current.delete(characterId);
+  };
+  const pickOf = (figureId: string) => figures.find((f) => f.id === figureId && f.pickId);
 
   const cover = (
     <CoverCast
@@ -162,14 +179,29 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
         else boxEls.current.delete(id);
       }}
       onName={(figureId, chip) => {
-        const el = boxEls.current.get(figureId);
-        if (el && chip) {
-          flying.current = { figureId, characterId: chip.castId, from: el.getBoundingClientRect() };
-          known.current.delete(chip.castId);
+        if (chip) glideFrom(figureId, chip.castId);
+        const drawnHere = pickOf(figureId);
+        if (drawnHere && coverPhotoId) {
+          // A box the family drew: named again, or gone ("Nobody in the story").
+          if (chip) void cast.pick({ id: drawnHere.id, photoId: coverPhotoId, box: drawnHere.box, kind: 'figure', characterId: chip.castId, create: chip });
+          else void cast.removePick(drawnHere.id);
+          return;
         }
         void cast.nameFigure(figureId, chip);
       }}
-      onBox={(figureId, box) => void cast.moveFigure(figureId, box)}
+      onBox={(figureId, box) => {
+        const drawnHere = pickOf(figureId);
+        if (drawnHere && coverPhotoId && drawnHere.characterId) void cast.pick({ id: drawnHere.id, photoId: coverPhotoId, box, kind: 'figure', characterId: drawnHere.characterId });
+        else void cast.moveFigure(figureId, box);
+      }}
+      {...(confirmed && coverPhotoId
+        ? {
+            onAdd: (box: Box1000, chip: NameChip) => {
+              glideFrom(NEW_BOX_KEY, chip.castId);
+              void cast.pick({ photoId: coverPhotoId, box, kind: 'figure', characterId: chip.castId, create: chip });
+            }
+          }
+        : {})}
     />
   );
 
@@ -187,6 +219,7 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
             onLook={(patch: Partial<CharacterLook>) => void cast.setLook(c.characterId, patch)}
             {...(c.from === 'words' ? { onSnap: () => onSnap(c.characterId) } : {})}
             {...(c.from !== 'cover' ? { onPick: () => setPicking(c) } : {})}
+            {...(c.from === 'pick' && c.pickId ? { onUnpick: () => void cast.removePick(c.pickId!) } : {})}
           />
         </li>
       ))}
@@ -200,6 +233,16 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
         <p className={cn('m-0 text-[13px] leading-5', MUTED)} role="status" aria-live="polite">
           Getting the cast ready…
         </p>
+      )}
+      {confirmed && !book.build && !building && (
+        // The build after Confirm never landed (a storage hiccup): the storyboard opens once it does.
+        <div className="flex flex-wrap items-center gap-2" role="status">
+          <p className="m-0 min-w-0 flex-1 text-[13px] leading-5 text-[var(--ds-ink)]">The cast and the look aren't ready yet. It's free.</p>
+          <Button size="sm" variant="outline" onClick={() => void cast.build()}>
+            <RotateCw aria-hidden />
+            Try again
+          </Button>
+        </div>
       )}
       {cast.problem && (
         <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]" role="alert">
@@ -218,7 +261,16 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
           {cardList(wordCards)}
         </section>
       )}
-      <LookCard look={look} urlFor={urlFor} onChange={() => studio.setTab('style')} onSnap={wordCards[0] ? () => onSnap(wordCards[0].characterId) : undefined} />
+      <LookCard
+        look={look}
+        urlFor={urlFor}
+        // The picker is the studio's Style tab, behind the bench: the bench closes to show it.
+        onChange={() => {
+          onClose?.();
+          studio.setTab('style');
+        }}
+        {...(onSnapLook ? { onSnap: onSnapLook } : {})}
+      />
     </div>
   );
 
@@ -243,7 +295,8 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap }: Cas
           name={picking.name}
           urlFor={urlFor}
           coarse={coarse}
-          onUse={(photoId, box) => void cast.pick({ photoId, box, kind: picking.thing ? 'prop' : 'figure', characterId: picking.characterId })}
+          // "Pick another" replaces the pick it came from; a first pick is a new one.
+          onUse={(photoId, box) => void cast.pick({ ...(picking.pickId ? { id: picking.pickId } : {}), photoId, box, kind: picking.thing ? 'prop' : 'figure', characterId: picking.characterId })}
         />
       )}
     </div>

@@ -913,6 +913,13 @@ const PUBLISH_WORDS: Record<PublishMode, { done: string; failed: string; kept: s
   regenerate: { done: 'New link made', failed: 'Didn’t make a new link', kept: 'Kept the current link' }
 };
 
+/** A storyboard card in one line ("Storyboard · 15 pages · every one of 1,812 words"): its settled summary everywhere. */
+export const handmadePlanSummary = (card: { pages?: unknown; words?: unknown }): string => {
+  const pages = typeof card.pages === 'number' && card.pages > 0 ? card.pages : 0;
+  const words = typeof card.words === 'number' && card.words > 0 ? card.words : 0;
+  return `Storyboard${pages ? ` · ${plural(pages, 'page')}` : ''}${words ? ` · every one of ${words.toLocaleString('en-US')} words` : ''}`;
+};
+
 /**
  * The settled card's one line (§5.2, D3): words only, prices through the viewer's `cost` (none without it), and for
  * renders and media cards one plain link to where the pictures live. null while the card is open or live.
@@ -952,9 +959,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'handmade_plan': {
       if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
-      const pages = typeof card.pages === 'number' && card.pages > 0 ? card.pages : 0;
-      const words = typeof card.words === 'number' && card.words > 0 ? card.words : 0;
-      return { text: `Storyboard${pages ? ` · ${plural(pages, 'page')}` : ''}${words ? ` · every one of ${words.toLocaleString('en-US')} words` : ''}`, tone: 'plain' };
+      return { text: handmadePlanSummary(card), tone: 'plain' };
     }
     case 'style_choice': {
       const style = doc.style;

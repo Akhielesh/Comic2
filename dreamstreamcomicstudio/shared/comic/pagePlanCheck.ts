@@ -222,6 +222,8 @@ export function checkPagePlan(doc: ComicDoc, page: Page, opts: PlanCheckOptions 
       text: `${label}, panel ${p.n} is ${pct(p.area)}; ${p.minArea === PANEL_LIMITS.minArea ? `a panel with people or words needs at least ${pct(PANEL_LIMITS.minArea)}` : `even a silent insert needs ${pct(p.minArea)}`}.`
     });
   }
+  // A handmade book's scene break is a page break (the page script shows it; the writer's check sends it back).
+  for (const s of sceneBreakIssues([page])) check.issues.push(s.issue);
   return check;
 }
 
@@ -439,7 +441,7 @@ export function sceneBreakIssues(pages: Pick<Page, 'id' | 'n' | 'panels'>[]): { 
   return out;
 }
 
-/** Check every page plus the book rules (splash spacing; establishing panels opening scenes; scene breaks). */
+/** Check every page (a handmade book's scene breaks included) plus the book rules (splash spacing; establishing panels opening scenes). */
 export function checkBookPlan(doc: ComicDoc, opts: { pages?: Page[]; measure?: Measure; fixLayout?: boolean } = {}): PagePlanCheck[] {
   const pages = [...(opts.pages ?? doc.pages)].sort((a, b) => a.n - b.n);
   const meter = needMeter(doc, { aspect: letteringAspect(doc, null), measure: opts.measure });
@@ -447,7 +449,6 @@ export function checkBookPlan(doc: ComicDoc, opts: { pages?: Page[]; measure?: M
 
   const byId = new Map(pages.map((p, i) => [p.id, i]));
   for (const issue of splashIssues(doc, pages)) checks[byId.get(issue.pageId)!].issues.push(issue.issue);
-  for (const issue of sceneBreakIssues(pages)) checks[byId.get(issue.pageId)!].issues.push(issue.issue);
 
   // An establishing panel in a full-width row opens each scene (a new place).
   let place: string | undefined;

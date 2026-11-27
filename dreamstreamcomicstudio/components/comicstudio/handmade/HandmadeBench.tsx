@@ -277,8 +277,10 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   };
 
   // "Draw them yourself and snap it": the photo joins the book as a drawing that is not a page (role other, cleaned as
-  // art), then the whole of it becomes that character's own drawing (a pick the build adopts as their sheet). Free.
-  const snapFor = useRef<{ characterId: string; known: Set<string> } | null>(null);
+  // art), then the whole of it becomes that character's own drawing (a pick the build adopts as their sheet), or, on a
+  // book with no drawings, the drawing the look is taken from. Free. The server builds the cast again the moment the
+  // photo is straight (actions/handmade.ts), so the drawing is cut as soon as it can be.
+  const snapFor = useRef<{ characterId: string | null; known: Set<string> } | null>(null);
   const snapInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const snap = snapFor.current;
@@ -288,12 +290,13 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     if (!added) return;
     snapFor.current = null;
     void (async () => {
-      await studio.patch([{ op: 'handmade_role', photoId: added.id, role: 'other' }], { label: 'add a drawing of someone' });
-      await cast.pick({ photoId: added.id, box: [20, 20, 960, 960], kind: 'figure', characterId: snap.characterId });
+      await studio.patch([{ op: 'handmade_role', photoId: added.id, role: 'other' }], { label: snap.characterId ? 'add a drawing of someone' : 'add a drawing for the look' });
+      if (snap.characterId) await cast.pick({ photoId: added.id, box: [20, 20, 960, 960], kind: 'figure', characterId: snap.characterId });
+      else await cast.pickLook(added.id);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photoIds]);
-  const snapDrawing = (characterId: string) => {
+  const snapDrawing = (characterId: string | null) => {
     snapFor.current = { characterId, known: new Set(bench.book?.photos.map((p) => p.id) ?? []) };
     snapInput.current?.click();
   };
@@ -512,7 +515,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const body =
     step === 'cast' && bench.book?.text?.confirmedAt ? (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-        <CastLookStep studio={studio} cast={cast} wide={presentation !== 'phone' && ff.width >= 720} coarse={ff.coarse} urlFor={urlFor} onSnap={snapDrawing} />
+        <CastLookStep studio={studio} cast={cast} wide={presentation !== 'phone' && ff.width >= 720} coarse={ff.coarse} urlFor={urlFor} onSnap={snapDrawing} onSnapLook={() => snapDrawing(null)} onClose={onClose} />
       </div>
     ) : step === 'storyboard' && bench.book?.text?.confirmedAt ? (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">

@@ -213,22 +213,46 @@ describe('figures, picks and fixing a word after the storyboard', () => {
     expect(applyOps(after, inverseOps(doc, ops)).handmade!.picks).toBeUndefined();
   });
 
-  it('re-fills the bound lettering when a word is fixed in Check, for free', () => {
+  it('a word fixed in Check reaches the bound lettering only once the words are confirmed again, keeping hand edits', () => {
     const doc = base();
     const src = buildSource(doc.handmade!);
     let k = 0;
     const planned: ComicDoc = { ...doc, pages: pagesOfPlan(fallbackPlan({ src, castIds: new Set(doc.cast.map((c) => c.id)), speakerCast: () => undefined }), src, (kind) => `${kind}${(k += 1)}`) };
-    const line = planned.handmade!.photos.find((p) => p.id === 'page1')!.read!.lines[0];
+    // The family re-lettered the last line by hand (the badge counts it): no fix in Check may undo that.
+    const lastPage = planned.pages.at(-1)!;
+    const lastPanel = lastPage.panels.at(-1)!;
+    const lastLine = lastPanel.lines.at(-1)!;
+    const handEdited = applyOps(planned, [{ op: 'line', pageId: lastPage.id, panelId: lastPanel.id, id: lastLine.id, patch: { text: 'The very end' } }]);
+    const line = handEdited.handmade!.photos.find((p) => p.id === 'page1')!.read!.lines[0];
     const fix: DocOp = { op: 'handmade_line', photoId: 'page1', lineId: line.id, patch: { text: line.text.replace('fox called Pip', 'clever fox called Pip') } };
-    const after = applyOps(planned, [fix]);
-    const words = after.pages.flatMap((p) => p.panels.flatMap((pan) => pan.lines.map((l) => l.text))).join(' ');
-    expect(words).toContain('clever fox called Pip');
-    // Every bound line is still exactly its source words, and nothing after the fix moved out of place.
+    const after = applyOps(handEdited, [fix]);
+    const lettered = (d: ComicDoc) => d.pages.flatMap((p) => p.panels.flatMap((pan) => pan.lines.map((l) => l.text))).join(' ');
+    // Not yet: the fixed words have not passed the text check. The line waits, its words' place already moved.
+    expect(lettered(after)).not.toContain('clever');
+    expect(Object.keys(after.handmade!.refill ?? {})).toHaveLength(1);
     const srcAfter = buildSource(after.handmade!);
-    for (const l of after.pages.flatMap((p) => p.panels.flatMap((pan) => pan.lines))) expect(srcAfter.tokens.slice(l.src!.from, l.src!.to).join(' ')).toBe(l.text);
     expect(after.pages.at(-1)!.panels.at(-1)!.lines.at(-1)!.src!.to).toBe(srcAfter.tokens.length);
-    // Undo puts the words back.
-    const undone = applyOps(after, inverseOps(planned, [fix]));
-    expect(undone.pages.flatMap((p) => p.panels.flatMap((pan) => pan.lines.map((l) => l.text))).join(' ')).not.toContain('clever');
+    // Confirmed again: the waiting line takes the fixed words; the hand-edited line keeps its text.
+    const confirmed = applyOps(after, [{ op: 'handmade_status', status: 'confirmed', confirmed: { at: 2, words: srcAfter.words, hash: 'h2' } }]);
+    expect(lettered(confirmed)).toContain('clever fox called Pip');
+    expect(confirmed.handmade!.refill).toBeUndefined();
+    for (const l of confirmed.pages.flatMap((p) => p.panels.flatMap((pan) => pan.lines))) {
+      if (l.id === lastLine.id) expect(l.text).toBe('The very end');
+      else expect(srcAfter.tokens.slice(l.src!.from, l.src!.to).join(' ')).toBe(l.text);
+    }
+    // Undo of the fix puts everything back exactly (nothing left waiting).
+    const undone = applyOps(after, inverseOps(handEdited, [fix]));
+    expect(undone.handmade!.refill).toBeUndefined();
+    expect(undone.pages).toEqual(handEdited.pages);
+  });
+
+  it('the inverse of a built pick never carries its crop (the sanitizer refuses one)', () => {
+    const doc = base();
+    const pick: DocOp = { op: 'handmade_pick', id: 'p1', pick: { id: 'p1', photoId: 'page2', box: [100, 100, 300, 400], kind: 'figure', characterId: castIdOfName('n_pip') } };
+    const made = applyOps(doc, [pick, { op: 'handmade_built', picks: { p1: 'u/u1/p/c1/ref/pick.webp' }, build: { at: 1, hash: 'h' } }]);
+    expect(made.handmade!.picks![0].cropPath).toBe('u/u1/p/c1/ref/pick.webp');
+    const moved: DocOp = { op: 'handmade_pick', id: 'p1', pick: { id: 'p1', photoId: 'page2', box: [120, 100, 300, 400], kind: 'figure', characterId: castIdOfName('n_pip') } };
+    const inverse = inverseOps(made, [moved]);
+    expect(inverse).toEqual([{ op: 'handmade_pick', id: 'p1', pick: { id: 'p1', photoId: 'page2', box: [100, 100, 300, 400], kind: 'figure', characterId: castIdOfName('n_pip') } }]);
   });
 });

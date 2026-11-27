@@ -44,12 +44,23 @@ const confirmedDoc = (opts: { built?: boolean; planned?: boolean } = {}): ComicD
 const bench = (doc: ComicDoc, form: FormFactor = ff(1440, 900, false), caps: Record<string, unknown> = {}) => {
   const studio = makeFakeStudio({ doc, caps: { ...makeFakeStudio().caps, ...caps } });
   studio.act.mockImplementation(async () => ({ ok: true, aborted: false, retryable: false, gated: false }));
-  render(
+  const onClose = vi.fn();
+  const view = (
     <FormFactorProvider value={form}>
-      <HandmadeBench studio={studio} open onClose={vi.fn()} />
+      <HandmadeBench studio={studio} open onClose={onClose} />
     </FormFactorProvider>
   );
-  return { studio };
+  const r = render(view);
+  /** The doc as the server's echo leaves it (the fake studio keeps whatever doc it is given). */
+  const update = (next: ComicDoc) => {
+    (studio as { doc: ComicDoc }).doc = next;
+    r.rerender(
+      <FormFactorProvider value={form}>
+        <HandmadeBench studio={studio} open onClose={onClose} />
+      </FormFactorProvider>
+    );
+  };
+  return { studio, onClose, update };
 };
 
 describe('Cast & look', () => {
@@ -76,6 +87,55 @@ describe('Cast & look', () => {
     const look = screen.getByRole('region', { name: 'The look' });
     fireEvent.click(within(look).getByRole('button', { name: /Change/ }));
     expect(studio.setTab).toHaveBeenCalledWith('style');
+  });
+
+  it('the look’s Change closes the bench so the studio’s Style tab behind it shows', () => {
+    const { studio, onClose } = bench(confirmedDoc());
+    fireEvent.click(within(screen.getByRole('region', { name: 'The look' })).getByRole('button', { name: /Change/ }));
+    expect(onClose).toHaveBeenCalled();
+    expect(studio.setTab).toHaveBeenCalledWith('style');
+  });
+
+  it('a chosen figure takes the keyboard focus, and naming it gives the focus back to the figure', async () => {
+    bench(confirmedDoc());
+    fireEvent.click(screen.getByRole('button', { name: 'Person 1: who is this?' }));
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Person 1: drag to move/);
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('group', { name: /Who's this\?/ })).getByRole('button', { name: 'Done' }));
+    });
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Person 1: who is this?');
+  });
+
+  it('naming a figure glides it from its box on the cover into its card', async () => {
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 10, top: 20, width: 100, height: 130, right: 110, bottom: 150, x: 10, y: 20, toJSON: () => ({}) } as DOMRect);
+    const doc = confirmedDoc();
+    const { update } = bench(doc);
+    fireEvent.click(screen.getByRole('button', { name: 'Person 1: who is this?' }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('group', { name: /Who's this\?/ })).getByRole('button', { name: 'Pip' }));
+    });
+    // The server's echo: Pip exists and is figure 1.
+    const named = applyOps(doc, [
+      { op: 'character', id: PIP, patch: { name: 'Pip', tier: 'lead', look: { summary: '' }, refs: [] } },
+      { op: 'handmade_figure', figureId: 'f1', patch: { characterId: PIP } }
+    ]);
+    act(() => update(named));
+    expect(animate).toHaveBeenCalled();
+    delete (HTMLElement.prototype as { animate?: unknown }).animate;
+  });
+
+  it('"Add a box" draws a box around someone the read missed and names it, as a pick on the cover', async () => {
+    const { studio } = bench(confirmedDoc());
+    fireEvent.click(screen.getByRole('button', { name: /Add a box/ }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('group', { name: "Who's in the new box?" })).getByRole('button', { name: 'Tam' }));
+    });
+    const ops = studio.patch.mock.calls.at(-1)![0] as { op: string; pick?: { photoId: string; kind: string; characterId: string } }[];
+    const pick = ops.find((o) => o.op === 'handmade_pick')!;
+    expect(pick.pick).toMatchObject({ photoId: 'cover', kind: 'figure', characterId: castIdOfName('n_tam') });
+    expect(studio.act.mock.calls.some((c) => (c[0] as { type: string }).type === 'handmade_build')).toBe(true);
   });
 
   it('works on a phone: the cover full width, the cards below, one bar', () => {
@@ -115,5 +175,20 @@ describe('Storyboard', () => {
     });
     const ops = studio.patch.mock.calls.at(-1)![0] as { op: string; patch: { kind: string } }[];
     expect(ops[0]).toMatchObject({ op: 'line', patch: { kind: 'speech' } });
+  });
+
+  it('moves a line only from the edge of its panel (the words stay in order), and every balloon has its own speaker', () => {
+    bench(confirmedDoc({ planned: true }));
+    for (const page of screen.getAllByRole('article', { name: /^Page \d+$/ })) {
+      for (const panel of within(page).getAllByRole('list').filter((l) => l.tagName === 'UL')) {
+        const rows = within(panel).queryAllByRole('listitem');
+        rows.forEach((row, i) => {
+          if (i > 0) expect(within(row).queryByRole('button', { name: /to the panel before/ })).toBeNull();
+          if (i < rows.length - 1) expect(within(row).queryByRole('button', { name: /to the panel after/ })).toBeNull();
+        });
+      }
+    }
+    const balloons = screen.getAllByRole('group', { name: /^Who says “/ });
+    expect(balloons.length).toBeGreaterThan(1);
   });
 });
