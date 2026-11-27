@@ -820,8 +820,48 @@ it('attributes a direct Original, opens editable editorial feedback and avoids m
   } finally { window.removeEventListener('dreamstream:open-feedback-report',feedback); }
 });
 
-// fx-readerchrome: the reader speaks (and declares) the reading language.
-describe('PublicComicReader — reader languages (fx-readerchrome)', () => {
+// fx-readerchrome: old /?view=read&id= links move to the full /c/<slug> reader; the owner stays on their preview; and
+// the reader speaks (and declares) the reading language.
+describe('PublicComicReader — legacy links, reader languages (fx-readerchrome)', () => {
+  const publicPub = (over: Partial<PublicComicPayload['publication']> = {}) => payload({ visibility: 'public', ...over }).publication;
+
+  it('a visitor’s legacy link moves to /c/<slug>, keeping ?p and ?lang — never the weaker reader meanwhile', async () => {
+    window.history.replaceState(null, '', '/?view=read&id=proj_1&p=3&lang=hi');
+    const navigate = vi.fn();
+    api.loadPublicComic.mockResolvedValue({ doc: makeSampleDoc(), urls, languages: [], publication: publicPub() });
+    render(<PublicComicReader projectId="proj_1" navigate={navigate} />);
+    await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(`/c/${SLUG}?p=3&lang=hi`));
+    expect(screen.queryByTestId('comic-reader')).toBeNull();
+    expect(screen.getByText('Opening the comic…')).toBeInTheDocument();
+    expect(api.loadPublicComic).toHaveBeenCalledTimes(1);
+  });
+
+  it('the owner stays on their preview, with Download (their own comic)', async () => {
+    window.history.replaceState(null, '', '/?view=read&id=proj_1');
+    const navigate = vi.fn();
+    api.loadPublicComic.mockResolvedValue({ doc: makeSampleDoc(), urls, languages: [], preview: true });
+    render(<PublicComicReader projectId="proj_1" isOwner navigate={navigate} />);
+    await screen.findByRole('heading', { name: 'The Saffron Thief' });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+  });
+
+  it('a legacy link that stays (the viewer took it for their own) follows the author’s download switch and shows the rating', async () => {
+    window.history.replaceState(null, '', '/?view=read&id=proj_1');
+    const navigate = vi.fn();
+    api.loadPublicComic.mockResolvedValue({ doc: makeSampleDoc(), urls, languages: [], publication: publicPub({ allowDownload: false, rating: 'PG' }) });
+    const { unmount } = render(<PublicComicReader projectId="proj_1" isOwner navigate={navigate} />);
+    await screen.findByRole('heading', { name: 'The Saffron Thief' });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(within(screen.getByTestId('public-reader-header')).getByRole('img', { name: 'Rated PG' })).toBeInTheDocument();
+    unmount();
+    api.loadPublicComic.mockResolvedValue({ doc: makeSampleDoc(), urls, languages: [], publication: publicPub({ allowDownload: true }) });
+    render(<PublicComicReader projectId="proj_1" isOwner navigate={navigate} />);
+    await screen.findByRole('heading', { name: 'The Saffron Thief' });
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+  });
+
   it('declares the reading language on the page while it is open, and gives the old one back', async () => {
     document.documentElement.setAttribute('lang', 'en');
     const doc = snapshotDoc((d) => {

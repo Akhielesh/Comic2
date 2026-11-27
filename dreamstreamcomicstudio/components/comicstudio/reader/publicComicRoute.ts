@@ -4,6 +4,7 @@
 // Any `/c/…` path is the public reader: a malformed or unknown slug still renders the reader's honest
 // "This link isn't active" state (never the home page, never a hint that a slug exists).
 
+import { buildShareUrl, SLUG_RE, type PublicPublicationInfo } from '../../../shared/comic/publication';
 import { parseReaderParams } from '../immersive/readerUrl';
 
 export interface PublicComicRoute {
@@ -35,4 +36,15 @@ export interface PublicReaderStart {
 export const readerStartFromSearch = (search: string | null | undefined): PublicReaderStart => {
   const r = parseReaderParams(search || '');
   return r.p === undefined ? {} : { page: Math.min(500, r.p) };
+};
+
+/**
+ * Where a legacy `/?view=read&id=` link moves to: the live public publication's `/c/<slug>`, keeping the link's page
+ * (?p=, 0 = the cover) and edition (?lang=). Null unless the publication is public and its slug well formed (an unlisted
+ * comic never surfaces by id; the server answers those 404 anyway).
+ */
+export const legacyShareHref = (publication: Pick<PublicPublicationInfo, 'slug' | 'visibility'> | null | undefined, search: string | null | undefined): string | null => {
+  if (!publication || publication.visibility !== 'public' || typeof publication.slug !== 'string' || !SLUG_RE.test(publication.slug)) return null;
+  const r = parseReaderParams(search || '');
+  return buildShareUrl('', publication.slug, { page: r.p, lang: r.lang });
 };

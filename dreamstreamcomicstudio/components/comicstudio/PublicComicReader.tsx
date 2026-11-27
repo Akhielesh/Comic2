@@ -8,7 +8,8 @@
 //             Report (never for the owner), the "Make your own" call to action, and one honest
 //             "This link isn't active" for unknown, revoked, unpublished and suspended links alike.
 //   project — the legacy `/?view=read&id=` link and the owner's preview: /api/comic/public/:id
-//             (signed links that expire mid-read are refreshed quietly).
+//             (signed links that expire mid-read are refreshed quietly). Anyone but the owner moves on to the
+//             comic's `/c/<slug>` page (keeping ?p and ?lang), the full reader above.
 //
 // READ-ONLY by construction: this file only GETs the snapshot, posts anonymous view/complete/share
 // events and the report form. Nothing here can edit, spend or reach anything but the published comic.
@@ -48,7 +49,7 @@ import { EmptyArt } from './library/procedural/EmptyArt';
 import { useFormFactor } from './mobile/useFormFactor';
 import { ComicReaderView, ReaderMenu, type ReaderMenuItem } from './reader/ComicReaderView';
 import { ReaderCoverCard } from './reader/ReaderCoverCard';
-import { readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
+import { legacyShareHref, readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
 import { fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
 import { RatingBadge } from './safety/RatingBadge';
 import { ReportDialog } from './safety/ReportDialog';
@@ -76,6 +77,12 @@ export interface PublicComicReaderProps {
   libraryReaderId?: string | null;
   /** Where the reader starts (default: read from the address bar: ?p= ?guided=1 ?panel=). */
   start?: PublicReaderStart;
+  /**
+   * How a legacy link (`project`) moves to the comic's `/c/<slug>` page: a full navigation that replaces the entry
+   * (default location.replace). A host with a history layer of its own pops it first, so Back never lands on the old
+   * link (which would move again).
+   */
+  navigate?: (href: string) => void;
 }
 
 type Status = 'loading' | 'ready' | 'not_found' | 'error';
@@ -206,7 +213,9 @@ const ReaderShell: React.FC<ShellProps> = ({
       else html.setAttribute('lang', prev);
     };
   }, [lang]);
-  const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : isOwner;
+  // A share link follows the author's switch; a legacy link carries the live publication's own (the owner's preview
+  // has none: their own comic downloads).
+  const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : publication ? !!publication.allowDownload : isOwner;
   const rating = ratingOf(publication, doc);
   // Never offered to the owner — not even for the moment before their identity is known.
   const editorial = !!slug && isOriginalSlug(slug);
@@ -798,12 +807,37 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   );
 };
 
-/** `/?view=read&id=` and the owner preview: /api/comic/public/:id with quiet relinking. */
-const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: PublicReaderStart; onClose?: () => void }> = ({ projectId, isOwner, start, onClose }) => {
-  type LoadState = { kind: 'loading' } | { kind: 'ready'; doc: ComicDoc; urls: Record<string, UrlEntry> } | { kind: 'error'; message: string; notFound: boolean };
+/** How a legacy link leaves for the comic's own page: a full navigation that replaces this history entry. */
+const replaceLocation = (href: string) => {
+  window.location.replace(href);
+};
+
+/**
+ * `/?view=read&id=` and the owner preview: /api/comic/public/:id with quiet relinking.
+ *
+ * Anyone but the owner gets the live public publication with it (the server sends `publication` only to them): the
+ * link moves to `/c/<slug>` (keeping ?p and ?lang), the full share-link reader with Download, Share, Report, the
+ * rating and its view count. The owner stays on their preview.
+ */
+const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: PublicReaderStart; onClose?: () => void; navigate: (href: string) => void }> = ({
+  projectId,
+  isOwner,
+  start,
+  onClose,
+  navigate
+}) => {
+  type LoadState =
+    | { kind: 'loading' }
+    | { kind: 'moving' }
+    | { kind: 'ready'; doc: ComicDoc; urls: Record<string, UrlEntry>; publication?: PublicPublicationInfo }
+    | { kind: 'error'; message: string; notFound: boolean };
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const abortRef = useRef<AbortController | null>(null);
   const lastRelink = useRef(0);
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const ownerRef = useRef(isOwner);
+  ownerRef.current = isOwner;
 
   const load = useCallback(
     async (quiet = false) => {
@@ -815,9 +849,21 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
       try {
         const res = await loadPublicComic(projectId, { signal: controller.signal });
         if (controller.signal.aborted) return;
+        const moveTo = !quiet && !ownerRef.current && !res.preview ? legacyShareHref(res.publication, typeof window === 'undefined' ? '' : window.location.search) : null;
+        if (moveTo) {
+          // The share link's own reader, in place of this one (Back returns to where the link was opened from).
+          setState({ kind: 'moving' });
+          navigateRef.current(moveTo);
+          return;
+        }
         setState((prev) => {
           const next = mergeUrls(prev.kind === 'ready' ? prev.urls : {}, res.urls, Date.now());
-          return { kind: 'ready', doc: res.doc, urls: Object.fromEntries(Object.keys(res.urls || {}).filter((path) => next[path]).map((path) => [path, next[path]])) };
+          return {
+            kind: 'ready',
+            doc: res.doc,
+            urls: Object.fromEntries(Object.keys(res.urls || {}).filter((path) => next[path]).map((path) => [path, next[path]])),
+            ...(res.publication ? { publication: res.publication } : {})
+          };
         });
       } catch (err) {
         if (controller.signal.aborted || (err as { kind?: string })?.kind === 'aborted') return;
@@ -856,7 +902,7 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
     .filter(([path, entry]) => !isProtectedStudioPath(path) || entry.expiresAt > Date.now())
     .map(([path, entry]) => [path, entry.url])), [links, expiryRevision]);
 
-  const status: Status = state.kind === 'loading' ? 'loading' : state.kind === 'ready' ? 'ready' : state.notFound ? 'not_found' : 'error';
+  const status: Status = state.kind === 'loading' || state.kind === 'moving' ? 'loading' : state.kind === 'ready' ? 'ready' : state.notFound ? 'not_found' : 'error';
   return (
     <ReaderShell
       mode="project"
@@ -867,6 +913,7 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
       urls={state.kind === 'ready' ? displayed : null}
       onImageError={onImageError}
       boot={null}
+      publication={state.kind === 'ready' ? state.publication ?? null : null}
       embed={false}
       start={start}
       isOwner={isOwner}
@@ -876,14 +923,14 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
   );
 };
 
-export const PublicComicReader: React.FC<PublicComicReaderProps> = ({ source, projectId, onClose, isOwner = false, identityReady = true, libraryReaderId, start }) => {
+export const PublicComicReader: React.FC<PublicComicReaderProps> = ({ source, projectId, onClose, isOwner = false, identityReady = true, libraryReaderId, start, navigate = replaceLocation }) => {
   const resolved: PublicComicSource | null = source ?? (projectId ? { kind: 'project', projectId } : null);
   const [startFromUrl] = useState<PublicReaderStart>(() => start ?? (typeof window !== 'undefined' ? readerStartFromSearch(window.location.search) : {}));
   if (!resolved) return null;
   if (resolved.kind === 'slug') {
     return <SlugReader key={`${resolved.slug}:${!!resolved.embed}`} slug={resolved.slug} embed={!!resolved.embed} isOwner={isOwner} identityReady={identityReady} libraryReaderId={libraryReaderId} start={startFromUrl} onClose={onClose} />;
   }
-  return <ProjectReader key={resolved.projectId} projectId={resolved.projectId} isOwner={isOwner} start={startFromUrl} onClose={onClose} />;
+  return <ProjectReader key={resolved.projectId} projectId={resolved.projectId} isOwner={isOwner} start={startFromUrl} onClose={onClose} navigate={navigate} />;
 };
 
 export default PublicComicReader;

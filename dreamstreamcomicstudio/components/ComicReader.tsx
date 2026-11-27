@@ -253,8 +253,15 @@ const StudioComicReader: React.FC<{ projectId: string; isReadOnly?: boolean; onC
           </div>
         }
       >
-        {/* The owner reads their own comic (isReadOnly is false only for a local project): no Report, no analytics. */}
-        <PublicComicReader source={{ kind: 'project', projectId }} isOwner={!isReadOnly} onClose={() => leave(onClose)} />
+        {/* The owner reads their own comic (isReadOnly is false only for a local project): no Report, no analytics.
+            Anyone else's legacy link moves on to the comic's /c/<slug> page: this layer's history entry goes first, so
+            the move replaces the ?view=read entry itself and Back never lands on a link that would move again. */}
+        <PublicComicReader
+          source={{ kind: 'project', projectId }}
+          isOwner={!isReadOnly}
+          onClose={() => leave(onClose)}
+          navigate={(href) => leave(() => window.location.replace(href))}
+        />
       </Suspense>
     </div>
   );
