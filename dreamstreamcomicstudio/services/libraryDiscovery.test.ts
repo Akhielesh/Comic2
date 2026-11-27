@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearLibraryReads,
+  GUEST_LIBRARY_HISTORY_KEY,
   libraryPicks,
   libraryReads,
+  mergeLibraryReads,
   rememberLibraryPage,
   type DiscoveryComic
 } from './libraryDiscovery';
@@ -45,6 +47,48 @@ describe('local Library reading', () => {
   });
 });
 
+// A signed-in member's Studio Originals positions in this tab (the fallback while the database cannot save an
+// edition's position): one key per account, Originals only, never the guest history and never another account's.
+describe('a member’s Originals in this tab', () => {
+  const ORIGINAL = 'DSOriginalTree001';
+  const member = { owner: 'member-a' };
+  it('keeps an Original’s place for that account only, apart from the guest history', () => {
+    rememberLibraryPage({ slug: ORIGINAL, visibility: 'public' }, 6, 15, member);
+    expect(libraryReads(Date.now(), member)).toMatchObject([{ slug: ORIGINAL, page: 6, lastPage: 15 }]);
+    expect(libraryReads()).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'member-b' })).toEqual([]);
+    expect(sessionStorage.getItem(GUEST_LIBRARY_HISTORY_KEY)).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+  it('never keeps a member publication there (that is synced progress, or nothing)', () => {
+    rememberLibraryPage({ slug: slug(1), visibility: 'public' }, 2, 5, member);
+    expect(libraryReads(Date.now(), member)).toEqual([]);
+  });
+  it('clears with that account’s reading history and leaves the guest’s alone', () => {
+    rememberLibraryPage({ slug: slug(1), visibility: 'public' }, 2, 5);
+    rememberLibraryPage({ slug: ORIGINAL, visibility: 'public' }, 3, 15, member);
+    clearLibraryReads(member);
+    expect(libraryReads(Date.now(), member)).toEqual([]);
+    expect(libraryReads()).toHaveLength(1);
+  });
+});
+
+describe('mergeLibraryReads', () => {
+  const read = (n: number, page: number, at: number) => ({ slug: slug(n), page, lastPage: 9, at });
+  it('keeps the newest place per comic, newest first', () => {
+    const synced = [read(1, 2, 100), read(2, 4, 50)];
+    const tab = [read(2, 7, 80), read(3, 1, 120)];
+    expect(mergeLibraryReads(synced, tab)).toEqual([read(3, 1, 120), read(1, 2, 100), read(2, 7, 80)]);
+  });
+  it('a synced place at the same moment wins over the tab’s copy', () => {
+    expect(mergeLibraryReads([read(1, 2, 100)], [read(1, 5, 100)])).toEqual([read(1, 2, 100)]);
+  });
+  it('holds at most 24', () => {
+    const many = Array.from({ length: 30 }, (_, i) => read(i + 1, 1, i));
+    expect(mergeLibraryReads(many.slice(0, 15), many.slice(15))).toHaveLength(24);
+  });
+});
+
 describe('recommendations from currently listed cards', () => {
   const a = comic(1, 'Moonrise', { owner: 'a', overview: 'An astronomer maps starships in orbit.' });
   const b = comic(2, 'Night Watch', { owner: 'b', overview: 'Two starships rendezvous in orbit.' });
@@ -70,6 +114,13 @@ describe('recommendations from currently listed cards', () => {
       reason: 'Because you liked “Moonrise”'
     });
     expect(libraryPicks(candidates, [], [a])[0].slug).toBe(c.slug);
+  });
+  it('ranks member comics without knowing who made them, and keeps the Studio Originals from taking every pick', () => {
+    const originals = [comic(6, 'Orchard Original', { owner: 'studio-originals', likes: 40 }), comic(7, 'Harbor Original', { owner: 'studio-originals', likes: 39, publishedAt: 9 })];
+    const members = [comic(8, 'Kite', { likes: 2, publishedAt: 1 }), comic(9, 'Lantern', { likes: 1, publishedAt: 5 })];
+    const picks = libraryPicks([...originals, ...members], []).map((p) => p.slug);
+    expect(picks).toHaveLength(3);
+    expect(picks.filter((s) => s === slug(6) || s === slug(7))).toHaveLength(1);
   });
   it('cannot resurrect unavailable titles or slugs from history', () => {
     rememberLibraryPage({ slug: a.slug, visibility: 'public' }, 2, 5);

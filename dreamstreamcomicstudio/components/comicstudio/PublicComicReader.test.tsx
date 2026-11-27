@@ -792,10 +792,12 @@ describe('account-scoped Library history at the reader entry point', () => {
       expect(memberSync.record).not.toHaveBeenCalled();
     }
     expect(libraryReads()).toEqual([]);
+    // A member publication's place is synced or not kept at all: never in the tab.
+    expect(libraryReads(Date.now(), { owner: 'member' })).toEqual([]);
   });
 });
 
-it('attributes a direct Original, opens editable editorial feedback and avoids member publication writes', async () => {
+it('attributes a direct Original, opens editable editorial feedback, counts no read and keeps a member\'s place in it', async () => {
   const slug='DSOriginalTree001';
   const doc=snapshotDoc(d=>{d.cover.title='The Last Orchard on Six'; d.cover.readerAlt='An apprentice kneels beside a pear tree above a blue planet.';});
   const edition=payload({slug,visibility:'public'},doc);
@@ -813,10 +815,16 @@ it('attributes a direct Original, opens editable editorial feedback and avoids m
     expect(feedback.mock.calls[0][0].detail.editorialContext).toContain('The Last Orchard on Six');
     expect(screen.queryByRole('heading',{name:'Report this comic'})).toBeNull();
     unmount();
+    sessionStorage.clear();
     render(<PublicComicReader source={{kind:'slug',slug}} libraryReaderId="member" start={{page:2}} />);
     await screen.findAllByTestId('reader-page');
     expect(api.trackPublicEvent).not.toHaveBeenCalled();
-    expect(memberSync.record).not.toHaveBeenCalled();
+    // Continue reading for members (code-recent-originals-continue-reading): the place in an Original is synced like
+    // any public book's, and this tab keeps it for that account until the database can save an edition's place.
+    await waitFor(()=>expect(memberSync.record).toHaveBeenCalledWith(2, expect.any(Number)));
+    expect(libraryReads(Date.now(), { owner: 'member' })).toMatchObject([{ slug, page: 2 }]);
+    expect(libraryReads()).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'someone-else' })).toEqual([]);
   } finally { window.removeEventListener('dreamstream:open-feedback-report',feedback); }
 });
 
