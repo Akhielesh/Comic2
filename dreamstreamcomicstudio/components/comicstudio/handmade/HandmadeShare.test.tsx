@@ -17,6 +17,8 @@ import { ShareSheet } from '../share/ShareSheet';
 import { BylineCard } from './BylineCard';
 import { bylineViewOf, previewPatchOf, previewRulesOf } from './bylineModel';
 import { RemovePhotos } from './RemovePhotos';
+import { needsFlatten, tilesOf } from './handmadeModel';
+import { checkViewOf } from './readModel';
 
 vi.mock('../studioApi', async (orig) => {
   const mod = await orig<typeof import('../studioApi')>();
@@ -164,6 +166,12 @@ describe('Remove the photos of the book', () => {
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'handmade_forget_photos' }));
     const gone = applyOps(handmadeDoc(), [{ op: 'handmade_forget', at: 5 }]);
     rerender(<RemovePhotos studio={makeFakeStudio({ doc: gone })} />);
+    // The bench afterwards: only the cover keeps a tile, nothing is queued for straightening, every page reads as read.
+    const tiles = tilesOf({ book: gone.handmade, locals: [], flattening: new Set(), failed: new Set(), dismissed: new Set() });
+    expect(tiles.map((t) => t.pageLabel)).toEqual(['Cover']);
+    expect(tiles[0].status).toBe('ready');
+    expect(needsFlatten(gone.handmade, new Set(), new Set())).toEqual([]);
+    expect(checkViewOf(gone.handmade!).pages.every((p) => p.state === 'read')).toBe(true);
     expect(screen.getByRole('status')).toHaveTextContent('The photos of the book were removed. The words, the cover and the drawings are kept.');
     expect(screen.queryByRole('button', { name: /Remove the photos/ })).toBeNull();
   });

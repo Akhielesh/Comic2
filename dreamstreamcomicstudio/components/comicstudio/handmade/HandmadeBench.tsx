@@ -380,6 +380,8 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
       comicUrl={comicUrl}
       notice={bench.coverHint}
       removed={photosRemoved(bench.book)}
+      // The photos of the book were removed: the pages are not photographed again here (the cover tile stays).
+      trayOnly={photosRemoved(bench.book)}
       urlFor={urlFor}
       onFiles={(files) => bench.addFiles(files)}
       onProblem={onProblem}
