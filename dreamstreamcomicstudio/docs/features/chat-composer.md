@@ -58,8 +58,9 @@ and cost change (honour the flag: off means no plugin, and never the plugin on f
 - **Single-line fields** (Chat's title, a sidebar rename) return early on `isImeComposing(e)` before reading Enter or
   Escape: the composition keeps its Enter (pick a candidate, never rename) and its Escape (cancel the composition, not
   the rename).
-- Used by ChatComposer, the ChatConversation title field and ChatSidebar's rename. StudioComposer keeps its own copy
-  of the same rule for now; UniversalAssistant moves to the helper in its own package.
+- Used by ChatComposer, the ChatConversation title field, ChatSidebar's rename and the Universal Assistant's question box
+  (a single-line box: `isImeComposing` first, then Enter sends; `docs/features/universal-assistant.md`). StudioComposer
+  keeps its own copy of the same rule for now.
 
 Text in the box is 16 px on every coarse pointer, so iOS never zooms into it.
 
