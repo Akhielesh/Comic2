@@ -436,20 +436,25 @@ export function buildSource(book: HandmadeBook, choices?: Partial<SourceChoices>
       return besideSpeech && ws.slice(0, 6).concat(ws.slice(-6)).some((t) => SPEECH_VERBS.has(bare(t.text)));
     };
     const scene: SourceScene = { segments: [] };
+    // Speech tags first: a tag after its quote ("Yes," said Mia.) names that quote's speaker before the quote's segment
+    // is made ("said Mia." → Mia; "I said" → the narrator).
+    const tagAt = segs.map((_, i) => isTag(i));
     segs.forEach((s, i) => {
-      const tag = isTag(i);
+      if (!tagAt[i]) return;
+      const named = s.toks.map((t) => nameIdOfWord.get(bare(t.text))).find(Boolean) ?? (s.toks.some((t) => PRONOUN_I.has(bare(t.text))) ? narratorId ?? NARRATOR_ID : undefined);
+      const target = (segs[i - 1]?.quote ?? -1) >= 0 ? segs[i - 1].quote : segs[i + 1]?.quote;
+      if (named && target !== undefined && target >= 0) {
+        const q = quotes[baseQuote + target];
+        if (q && !q.suggested) q.suggested = named;
+      }
+    });
+    segs.forEach((s, i) => {
+      const tag = tagAt[i];
       const id = `s${si + 1}_${i + 1}`;
       const src: SourceSrc[] = [];
       for (const t of s.toks) if (!src.some((x) => x.photoId === t.src.photoId && x.lineId === t.src.lineId)) src.push(t.src);
       if (tag) {
         tags.push(id);
-        // The tag names the speaker of the quote beside it ("said Mia." → Mia; "I said" → the narrator).
-        const named = s.toks.map((t) => nameIdOfWord.get(bare(t.text))).find(Boolean) ?? (s.toks.some((t) => PRONOUN_I.has(bare(t.text))) ? narratorId ?? NARRATOR_ID : undefined);
-        const target = (segs[i - 1]?.quote ?? -1) >= 0 ? segs[i - 1].quote : segs[i + 1]?.quote;
-        if (named && target !== undefined && target >= 0) {
-          const q = quotes[baseQuote + target];
-          if (q && !q.suggested) q.suggested = named;
-        }
         if (tagsChoice === 'drop') return;
       }
       const from = tokens.length;

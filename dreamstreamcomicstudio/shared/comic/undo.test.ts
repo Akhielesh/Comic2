@@ -6,7 +6,8 @@ import { describeOps, inverseOps, isUndoable } from './undo';
 import { refsOf } from './refs';
 import { defaultRecipe, recipeHashOf, type RecipePatch } from './handmade/recipe';
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, type Quad } from './handmade/types';
-import { synthRead } from './handmade/__fixtures__/synthBook';
+import { synthRead, SYNTH_MODEL } from './handmade/__fixtures__/synthBook';
+import { readKeyOf } from './handmade/reading';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -110,7 +111,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Handmade Books (NB-1): story order, a photo's role, its cleanup recipe (corners, turn, half, mode) ---
     'handmade_order', 'handmade_role', 'handmade_recipe',
     // --- Handmade Books (NB-2): fix or check a read line, the book's word choices, a suspected missing page ---
-    'handmade_line', 'handmade_choices', 'handmade_gap'
+    'handmade_line', 'handmade_choices', 'handmade_gap',
+    // --- Handmade Books (NB-3): who a cover figure is and its box, a figure boxed on another page ---
+    'handmade_figure', 'handmade_pick'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -328,6 +331,21 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     }
     case 'handmade_role':
       return { op: 'handmade_role', photoId, role: pick(HANDMADE_ROLES) };
+    case 'handmade_figure': {
+      const figs = doc.handmade?.cover?.figures || [];
+      const x = Math.round(r() * 500);
+      return {
+        op: 'handmade_figure',
+        figureId: figs.length ? pick(figs).id : 'ghost',
+        patch: pick([{ characterId: doc.cast.length && chance(0.7) ? pick(doc.cast).id : null }, { box: [x, 100, 200 + Math.round(r() * 200), 300] }, { box: [x, 50, 150, 250], characterId: doc.cast.length ? pick(doc.cast).id : null }] as const) as never
+      };
+    }
+    case 'handmade_pick': {
+      const id = pick(['p_1', 'p_2']);
+      return chance(0.25)
+        ? { op: 'handmade_pick', id, pick: null }
+        : { op: 'handmade_pick', id, pick: { id, photoId, box: [Math.round(r() * 400), 100, 300, 400], kind: chance(0.5) ? 'figure' : 'prop', ...(doc.cast.length && chance(0.6) ? { characterId: pick(doc.cast).id } : {}) } };
+    }
     case 'handmade_recipe':
       return {
         op: 'handmade_recipe',
@@ -384,8 +402,22 @@ describe('inverseOps (contract §6)', () => {
       out = applyOps(out, [
         { op: 'handmade_page_read', photoId: rb.id, read: readB },
         { op: 'handmade_page_read', photoId: rc.id, read: synthRead(rc, ['* * *', 'Tam said "yes" and they went.']) },
-        { op: 'handmade_story', order: [{ photoId: a.id }, { photoId: b.id }, { gapId: 'g_1', state: 'suspected' }, { photoId: c.id }], names: [{ id: 'n_pip', name: 'Pip' }, { id: 'n_tam', name: 'Tam' }] }
+        { op: 'handmade_story', order: [{ photoId: a.id }, { photoId: b.id }, { gapId: 'g_1', state: 'suspected' }, { photoId: c.id }], names: [{ id: 'n_pip', name: 'Pip' }, { id: 'n_tam', name: 'Tam' }] },
+        {
+          op: 'handmade_cover_read',
+          cover: {
+            key: readKeyOf(out.handmade!.photos[0], SYNTH_MODEL),
+            model: SYNTH_MODEL,
+            photoId: out.handmade!.photos[0].id,
+            figures: [
+              { id: 'f1', box: [100, 200, 300, 400], kind: 'person', look: {}, palette: [] },
+              { id: 'f2', box: [500, 200, 300, 400], kind: 'person', look: {}, palette: [] }
+            ],
+            objects: []
+          }
+        }
       ], 1);
+      expect(out.handmade!.cover?.figures.length).toBe(2);
       expect(out.handmade!.photos[1].read?.lines.length).toBe(2);
       expect(out.handmade!.photos[2].read?.lines.length).toBe(2);
       return out;

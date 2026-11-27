@@ -73,7 +73,7 @@ export const nameMentions = (src: SourceBook, names: readonly BookName[]): Map<s
   return out;
 };
 
-const LOOK_WORDS = /\b(hair|ponytail|braid|plait|curl|curly|dress|skirt|shirt|top|jumper|sweater|coat|hat|cap|shoes|boots|glasses|tall|short|little|big|small|tiny|old|young|baby|eyes|wore|wears|wearing|red|blue|green|yellow|pink|purple|orange|brown|black|white|gr[ae]y|blond|blonde|ginger)\b/i;
+const LOOK_WORDS = /\b(hair|ponytail|braid|plait|curl|curly|dress|skirt|shirt|top|jumper|sweater|coat|hat|cap|shoes|boots|glasses|tall|short|little|big|small|tiny|old|young|baby|eyes|ears|tail|fur|bushy|spots|spotty|stripes|stripy|wings|wore|wears|wearing|red|blue|green|yellow|pink|purple|orange|brown|black|white|gr[ae]y|blond|blonde|ginger)\b/i;
 
 /** The story's own words about a person (up to two sentences that name them and say how they look), as a look. */
 export const textLookOf = (src: SourceBook, name: string): CharacterLook => {
