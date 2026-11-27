@@ -76,10 +76,10 @@ project header, the account row, Collapse and the folded rail's buttons (which n
 sidebar hides on touch. A code block's sideways-scrolling code takes focus (named "ts code", "Code"…, with the focus
 outline inside its edge), so a keyboard can scroll it.
 
-Not yet 44 px, and owned by the packages that edit those files this release: the follow-up chips under the latest
-answer (`FollowUpChips.tsx`, fx-chatstop), and the reply's action row, Retry, Copy, Listen, .md and Branch, with the
-Listen button's name (`ChatMessageView.tsx` and `ReadReplyAloud.tsx`, fx-chatmodels). The last three are known failures
-in `tests/e2e/allowlist.json` (below).
+The reply's action row (Retry, Copy, Listen, .md, .zip, Playground, Branch, the version arrows) and the person's own
+Copy and Edit are 24 px with a mouse and 44 × 44 on touch, and Listen is named by its word (`chat-models-voice.md`).
+Not yet 44 px, and owned by the package that edits that file this release: the follow-up chips under the latest answer
+(`FollowUpChips.tsx`, fx-chatstop).
 
 ## Where you left off
 
@@ -132,6 +132,6 @@ person's edit. The copied check reads `TONE_TEXT.success` and the Task label is 
 - `qa/app/scenes/chat.tsx` in the layout smoke at 320×568, 320×640, 360, 768, 1024, 1280, 1440, 852×393 and the Fold
   (light and dark, the Atlas skin, motion on), and in the declutter and overflow loops. The scene found five things in
   the thread itself that predate this work. The code block's two (its keyboard-unreachable scroller and its 17 px
-  Copy / Save) are fixed here. Three are known failures in `tests/e2e/allowlist.json` (`chat-reply-*`, owner
-  `P5-FX-CHATMODELS`, the fixes release's fx-chatmodels package, which edits that action row and `ReadReplyAloud`):
-  the Listen button's name, the reply action row's 16 px links, and their overlap with the rating buttons on touch.
+  Copy / Save) are fixed here. The other three (the Listen button's name, the reply action row's 16 px links, and
+  their overlap with the rating buttons on touch) are fixed by fx-chatmodels (`chat-models-voice.md`), and their
+  `chat-reply-*` known failures are gone from `tests/e2e/allowlist.json`.

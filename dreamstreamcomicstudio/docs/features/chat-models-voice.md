@@ -1,0 +1,132 @@
+# Chat: models, handoffs, voice and Listen
+
+What decides which model answers a chat and what the chat shows about it, how other parts of the app hand a draft or
+a file to Chat, what "Talk by voice" opens, and how Listen reads a reply. The composer's layout and the Enter rule are
+in `chat-composer.md`; dictation itself is in `voice-dictation.md`.
+
+## Which model answers, and what the chat says
+
+One rule decides the model of a message (`resolveRequest` in `components/chat/AIChatPlatform.tsx`, with
+`services/chatModelResolve.ts` `applyLockedChatModel`):
+
+| The chat | Who answers | The chip and the header pill | Features (pictures, Reasoning, context meter) |
+| --- | --- | --- | --- |
+| Pinned to its own model | That model, always (a Settings lock never replaces it) | Its name and service | That model's |
+| Auto (or no pinned model) with a model locked in Settings | The locked model | The locked model's name, "Locked · <service>"; the pill reads "Locked · <name>" | The locked model's |
+| Auto, nothing locked | Auto's pick per message (`pickAutoModel`) | "Auto · best per message" | Auto's (below) |
+
+- **Auto takes pictures** (`services/chatFeatures.ts` `deriveAutoFeatures`): Auto can see pictures when one of the
+  models it may pick from (in scope, from the chat's Auto source when it has one; image generators excluded) reads
+  images. A message that carries a picture, this turn's or one in the history sent with it, then goes to one of those
+  models: Auto picks among them only and tells the recommender the turn needs vision
+  (`services/chatSuggest.ts` `recommendModels(…, { vision: true })`), even when the words never say "image". Until the
+  model list loads, or where no such model is in scope, Auto says it cannot take pictures, as before.
+- **No key:** when the locked model's service has no usable key, the chip reads "Locked · no key" (the attention ink and
+  a key icon) and the pill's detail "<service> · no key", instead of failing at Send.
+- **The selector hidden in Settings** (Settings → General → "Show model selector in chat" off): the chip is not shown,
+  and every way to choose a model, "Branch + new model" and a connected-data notice's "Use a standard model" when it
+  needs a choice, opens Settings on General, whose first section is Model (`openModelChoice`). The picker is never
+  asked for while it is hidden (that showed nothing, locked the page's scroll, stopped Escape closing the phone
+  drawer, and popped the picker up later), and hiding the selector clears any request already made.
+
+## Handoffs into Chat
+
+- **The Library's "Use in chat"** always opens a NEW chat with the open chat's settings (tools, sources, model choice),
+  never a blank chat that happened to exist (it could carry any model). A picture handed to a chat pinned to a model
+  that cannot see pictures opens the new chat on Auto instead. The file travels with the chat as a composer prop
+  (`seedAttachment`), so it is attached as the composer opens.
+- **"Ask the chat" and "Add to calendar"** from QuickFinder (select text anywhere, or right-click) are queued
+  (`services/chatStorage.ts` `queueChatSeed`, in sessionStorage so a reload on the way keeps it), never a timed window
+  event: Chat takes the queue once its chats are loaded from IndexedDB however long that takes, and whenever something
+  is queued while it is open.
+  - Coming from another view (a cold open, Home, Library…): a new chat with the words as its draft. The last chat, and
+    its draft, are untouched.
+  - Reading a chat already: the words go after that chat's draft (`dreamstream:compose` with `append`), keeping the
+    conversation's context.
+- **In Comic Studio** the menu's "Ask the chat" reads "Ask the Director" and writes into the Director's composer, after
+  its draft (`composeInStudio`), so the person stays in the comic and the Director knows which comic it is about. "Add
+  to calendar" and the inline answer's "Open in full chat" still go to Chat (they need its calendar tools).
+- Chats started on purpose (New chat, a handoff, a voice entry) survive the background cloud merge while still empty
+  (it drops untouched placeholders when real history arrives).
+- Home's starters, Dashboards' "ask", the palette's ask and the Gallery's "Try" hand their words over the same way
+  (`composerSeed`), so they are in the box from the composer's first frame.
+
+## QuickFinder's right-click
+
+`components/QuickFinder.tsx` listens for `contextmenu` on the document. It stays out of the way when:
+
+- the event's default was already prevented: a surface answered the right-click with its own menu (a timeline clip,
+  a page card, an Android long-press, which fires `contextmenu`);
+- the target is inside `[data-no-quickfinder]`: Comic Studio's board (`BoardPane`), the book timeline
+  (`BookTimeline`) and the classic reader's page art (`ComicReader`: the cover, the scroll grid of panels and pages,
+  each flip page's art). The browser's own menu comes back there, so a reader can Save or Copy an image.
+
+A text selection still gets the slim pill everywhere. Dialogs (the page editor, the immersive reader) were already
+skipped.
+
+## Talk by voice
+
+The landing's "Talk by voice" (`AUTH_WORKSPACE_PATHS.voice`, `/?view=chat&voice=1`; `StudioDirectory` and the studio
+guide) asks Chat for one voice entry.
+
+- **Read once** (`services/voiceEntry.ts`): the first look takes `voice=1` out of the address bar
+  (`history.replaceState`, keeping the entry's state), so a later visit to Chat, a reload, or the sign-in return never
+  repeats it. A guest who signs in first keeps it until Chat opens.
+- **A voice chat:** a new chat with spoken replies on (`ChatSession.spokenReplies`, where the browser can speak), whose
+  composer opens on a **"Tap to talk"** sheet: a 96 px round mic button (focused), one line of help, and "Type instead"
+  (or Escape) to close it and go to the box. The browser opens the microphone only from a gesture, so the tap starts
+  the composer's own take inside that tap (`DictationButton`'s `controlRef`). The words land in the box for the person
+  to send (sending spends, so a take never sends by itself here); in a voice chat focus then moves to Send rather than
+  the box, so a phone keyboard does not spring up.
+- **Spoken replies:** each answer that finishes in that chat while it is on screen is read aloud once (Listen's
+  `autoPlay`). The chat's toggles row shows a "Speak replies" switch (`aria-pressed`); other chats never asked and show
+  none. Starting a take stops a reading (the mic must not hear it).
+- **Where the browser cannot listen** (no microphone API), the landing does not offer "Talk by voice" (only "Start a
+  chat" / "Open chat"), and Chat shows no sheet (`services/dictation/support.ts`, which imports nothing).
+
+## Listen
+
+`components/chat/ReadReplyAloud.tsx` with `services/readAloud.ts`:
+
+- **Only when the answer is finished** (`ChatMessageView`: nothing is generating, or it is an earlier answer with a
+  response time). A reading stops only on Stop, when its reply leaves the screen, or when another version of the reply
+  is shown (`resetKey`), never because the reply re-rendered.
+- **Plain spoken text** (`toSpokenText`): a fenced code block is "Code block."; inline code is its text; a link reads
+  its words, a bare address its site's name; an image its alt text; headings, list items and table rows end as
+  sentences, and a table reads "Header: cell, Header: cell." per row; emphasis, quotes, rules, HTML, citation markers
+  ([1], [^n]) and footnote lines go.
+- **Sentence-sized pieces** (`speechChunks`, at most 220 characters, Intl.Segmenter sentences with a fallback): each
+  starts when the last one ends, so Stop is immediate and a long reply never stalls.
+- **Language** (`readAloudLang`): the reply's own when its text makes it clear (its script: Cyrillic, Greek, Hebrew,
+  Arabic, Devanagari, Thai, Hangul, kana, Han; or the common words of English, Spanish, French, German, Portuguese,
+  Italian and Dutch), in the reader's regional form when the browser lists one; else the browser's language; else the
+  page's `lang`. Only voices on this device are used (`pickReadAloudVoice`: the exact locale, then the same language).
+  When the reply's language is clear and no local voice speaks it, it says "Install a <Language> voice on this device
+  to listen to this reply." rather than read it in the wrong accent.
+- **The action row:** Retry, Copy, Listen, .md, .zip, Playground, Branch and the version arrows (and the person's own
+  Copy and Edit) are 24 px tall with a mouse and 44 × 44 on touch (`REPLY_ACTION`), with no `::after` hit area spilling
+  onto the ratings under the row; Listen is named by its visible word ("Listen", "Stop"), with a title that says what
+  it does. Branch's menu opens above its button.
+
+## Tests
+
+- `services/chatFeatures.auto.test.ts`: Auto's vision, and the vision need with a picture.
+- `components/chat/ChatModelChip.locked.test.tsx`: "Locked · <service>" and "Locked · no key".
+- `services/chatHandoff.test.ts`: the seed queue (order, once, storage blocked) and the voice flag read once.
+- `components/QuickFinder.menu.test.tsx`: a prevented right-click and `[data-no-quickfinder]` get no menu (the latter
+  keeps the browser's), and "Ask the Director" in the studio.
+- `components/chat/ChatComposer.voice.test.tsx`: "Tap to talk" starts the take in its tap, Type instead / Escape, no
+  sheet without a microphone, the Speak replies switch, focus to Send after a voice take, the Library picture in Auto,
+  and a handoff appended after the draft.
+- `components/chat/AIChatPlatform.models.test.tsx` (the real platform over a fake IndexedDB): the Library picture in a
+  new Auto chat sent to a model that sees; the hidden selector opening Settings, no stale picker; the lock in the pill,
+  features and request; a pinned chat keeping its own model; a seed queued during a slow load; a seed while the
+  Library is open; the voice entry read once.
+- `services/readAloud.test.ts`, `components/chat/ReadReplyAloud.test.tsx`, `components/chat/ChatMessageView.listen.test.tsx`:
+  the spoken text, pieces, language and voice; no stop on a re-render, stop on another version; autoPlay once; Listen
+  only once finished; the action row's sizes.
+- `components/comicshost/landing/StudioDirectory.test.tsx` and `StudioGuide.test.tsx`: "Talk by voice" only where the
+  browser can listen.
+- The layout smoke's Chat scene (`qa/app/scenes/chat.tsx`) no longer needs the three `chat-reply-*` known failures (the
+  Listen name, the action row's size and its overlap with the ratings on touch); they are removed from
+  `tests/e2e/allowlist.json`.
