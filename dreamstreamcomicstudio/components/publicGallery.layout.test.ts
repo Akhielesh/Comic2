@@ -73,6 +73,8 @@ describe('the Library search at 320 px', () => {
     expect(inMedia('.library-search-submit-icon', narrow).display).toBe('block');
     expect(inMedia('.library-search-submit-label', narrow).display).toBe('none');
     expect(inMedia('.library-search-form .library-search-submit', narrow).width).toBe('2.75rem');
+    // A finger's target under touch, at every width.
+    expect(inMedia('.library-search-form .library-search-submit', /pointer:\s*coarse/)['min-height']).toBe('2.75rem');
   });
 });
 

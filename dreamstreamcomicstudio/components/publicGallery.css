@@ -71,6 +71,8 @@
 .library-search-field input::-webkit-search-cancel-button { display: none; }
 .library-search-form .library-search-submit { align-self: center; flex-shrink: 0; margin-right: .5rem; min-height: 2.5rem; }
 .library-search-submit-icon { display: none; }
+/* A finger's target under touch (the field is taller still). */
+@media (pointer: coarse) { .library-search-form .library-search-submit { min-height: 2.75rem; } }
 .library-clear-search { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; min-height: 2.75rem; align-self: center; border-radius: var(--ds-radius-control); }
 .library-clear-search svg { width: 1rem; height: 1rem; }
 .library-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1rem; }
@@ -207,7 +209,7 @@
 .library-chips { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; max-width: 100%; }
 .library-chip { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 /* "Start a comic like this": one line wherever the card has the room; on a card narrower than the label it breaks
-   once, before "this", and the arrow stays on the end of the words (never floating at the card's edge). */
+   once between words, and the arrow stays on the end of "this" (never floating at the card's edge). */
 .library-look-action { display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; color: var(--ds-ink); text-align: left; text-decoration: underline; text-underline-offset: .2em; }
 .library-look-tail { white-space: nowrap; }
 .library-look-action svg { display: inline-block; width: 1rem; height: 1rem; margin-left: .375rem; vertical-align: -.1875em; }
