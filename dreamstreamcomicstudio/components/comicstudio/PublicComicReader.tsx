@@ -29,7 +29,7 @@ import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, La
 import type { AssetRef, ComicDoc } from '../../shared/comic/doc';
 import { buildShareUrl, SHARE_PATH, SLUG_RE, type PublicPublicationInfo, type ShareChannel } from '../../shared/comic/publication';
 import { canServeToOwner, isContentRating, type ContentRating } from '../../shared/comic/safety';
-import { languageSpec, sameLanguage } from '../../shared/comic/languages';
+import { dirOf, languageSpec, sameLanguage } from '../../shared/comic/languages';
 import { COMIC_STUDIO_SKIN, COMICS_ORIGIN, comicsUrl } from '../../services/productHost';
 import { useComicTheme } from './useComicTheme';
 import { CANVAS_BG, FOCUS_RING } from '../chat/studioDesign';
@@ -38,7 +38,7 @@ import { GhostButton, IconButton, cx } from './board/ui';
 import { aspectNumber } from './board/balloonGeometry';
 import { ReaderLanguagePicker } from './i18n/ReaderLanguagePicker';
 import { nextLanguage, readUrlLang, useReaderLanguage } from './i18n/readerLanguage';
-import { readerString } from './i18n/readerStrings';
+import { readerLangTag, readerString } from './i18n/readerStrings';
 import { ImmersiveReader } from './immersive/ImmersiveReader';
 import { connectionHints, pageImageCache } from './immersive/pageImageCache';
 import { slotStandIn } from './immersive/ReaderSlot';
@@ -49,7 +49,7 @@ import { useFormFactor } from './mobile/useFormFactor';
 import { ComicReaderView, ReaderMenu, type ReaderMenuItem } from './reader/ComicReaderView';
 import { ReaderCoverCard } from './reader/ReaderCoverCard';
 import { readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
-import { readerItems, resolvePageN } from './reader/readerModel';
+import { fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
 import { RatingBadge } from './safety/RatingBadge';
 import { ReportDialog } from './safety/ReportDialog';
 import { ShareButton } from './share/ShareButton';
@@ -190,9 +190,22 @@ const ReaderShell: React.FC<ShellProps> = ({
   const lang = L.lang;
   const [languageConfirmed, setLanguageConfirmed] = useState(false);
   const chooseBeforeReading = mode === 'slug' && !embed && !!L.slot && !languageConfirmed;
-  const t = useCallback((key: Parameters<typeof readerString>[1]) => readerString(lang, key), [lang]);
+  // The reader's chrome speaks the reading language (readerStrings; English fills a gap).
+  const t = useCallback((key: Parameters<typeof readerString>[1], vars?: Record<string, string | number>) => readerString(lang, key, vars), [lang]);
   const localized = L.localized;
   const source = doc?.format.language || 'en';
+  // The page declares the reading language while the reader is open (the chrome is in it; screen readers pick the
+  // voice from <html lang>), and gives the app's back on the way out.
+  useEffect(() => {
+    if (typeof document === 'undefined' || !lang) return;
+    const html = document.documentElement;
+    const prev = html.getAttribute('lang');
+    html.setAttribute('lang', readerLangTag(lang));
+    return () => {
+      if (prev === null) html.removeAttribute('lang');
+      else html.setAttribute('lang', prev);
+    };
+  }, [lang]);
   const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : isOwner;
   const rating = ratingOf(publication, doc);
   // Never offered to the owner — not even for the moment before their identity is known.
@@ -388,12 +401,12 @@ const ReaderShell: React.FC<ShellProps> = ({
     else setReportOpen(true);
   };
   const moreItems: ReaderMenuItem[] = canReport
-    ? [{ id: 'report', label: 'Report this comic', icon: <Flag className="h-4 w-4" aria-hidden />, onSelect: reportComic }]
+    ? [{ id: 'report', label: t('report'), icon: <Flag className="h-4 w-4" aria-hidden />, onSelect: reportComic }]
     : [];
 
   if (pageLinkAvailable && view === 'inline' && page > 0) {
-    moreItems.unshift({ id: 'page-link', label: `Copy link to page ${page}`, icon: <BookOpen className="h-4 w-4" aria-hidden />, onSelect: async () => {
-      setNotice(await copyPageLink(page) ? 'Page link copied' : 'Couldn’t copy the page link.');
+    moreItems.unshift({ id: 'page-link', label: t('copyPageLink', { n: page }), icon: <BookOpen className="h-4 w-4" aria-hidden />, onSelect: async () => {
+      setNotice(await copyPageLink(page) ? t('pageLinkCopied') : t('pageLinkFailed'));
     } });
   }
   const endCard = useMemo(
@@ -447,12 +460,12 @@ const ReaderShell: React.FC<ShellProps> = ({
       }
       if (!await copyText(shareUrl)) throw new Error('Copy failed');
       onShared('copy');
-      setNotice('Link copied');
+      setNotice(t('linkCopied'));
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      setNotice('Couldn’t share — copy the link from the address bar instead.');
+      setNotice(t('shareFailed'));
     }
-  }, [shareUrl, onShared, sharedTitle]);
+  }, [shareUrl, onShared, sharedTitle, t]);
 
   // Keep the publication's preloaded cover variant after the snapshot arrives. Only try the
   // original when the variant fails, so an ordinary share never downloads the cover twice.
@@ -461,7 +474,11 @@ const ReaderShell: React.FC<ShellProps> = ({
   const shareCoverUrl = mode === 'slug' ? publication?.card.coverUrl || boot?.card.coverUrl : undefined;
   const coverUrl = shareCoverUrl || originalCoverUrl;
   const coverAspect = coverAsset?.w && coverAsset.h ? coverAsset.w / coverAsset.h : parseAspect(boot?.card.aspect) ?? (doc ? aspectNumber(doc.format.pageAspect) : undefined);
+  // How many pages there are to read (the share card counts the same: a snapshot's drawn pages).
   const pageCount = doc ? readerItems(doc).filter((i) => i.kind === 'page').length : boot?.card.pageCount;
+  // The language the title and logline are written in: the edition's when it translated them, else the source's.
+  const titleLang = doc && localized ? fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title) : boot?.lang;
+  const loglineLang = doc && localized ? fieldLanguage(doc, localized, (d) => d.brief.logline || d.cover.tagline) : boot?.lang;
   const rtl = doc?.format.readingDirection === 'rtl';
   const compact = ff.widthClass === 'compact';
 
@@ -473,7 +490,7 @@ const ReaderShell: React.FC<ShellProps> = ({
       data-testid="public-reader-header"
     >
       {onClose ? (
-        <IconButton label={sameLanguage(lang, 'en') ? 'Close reader' : t('close')} onClick={onClose}>
+        <IconButton label={t('closeReader')} onClick={onClose}>
           <X className="h-4 w-4" />
         </IconButton>
       ) : (
@@ -483,8 +500,16 @@ const ReaderShell: React.FC<ShellProps> = ({
         {doc || boot ? (
           <>
             {/* The cover card carries the page's h1; the inline reader's title is the header's. */}
-            {React.createElement(view === 'card' && status !== 'not_found' && status !== 'error' ? 'p' : 'h1', { className: 'truncate text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]' }, title)}
-            {logline && !compact && <p className="truncate text-[12px] leading-snug text-[var(--ds-muted)]">{logline}</p>}
+            {React.createElement(
+              view === 'card' && status !== 'not_found' && status !== 'error' ? 'p' : 'h1',
+              { className: 'truncate text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]', ...(titleLang ? { lang: readerLangTag(titleLang), dir: dirOf(titleLang) } : {}) },
+              title
+            )}
+            {logline && !compact && (
+              <p className="truncate text-[12px] leading-snug text-[var(--ds-muted)]" {...(loglineLang ? { lang: readerLangTag(loglineLang), dir: dirOf(loglineLang) } : {})}>
+                {logline}
+              </p>
+            )}
           </>
         ) : status === 'loading' ? (
           <div className="space-y-1.5 py-0.5" aria-hidden>
@@ -503,7 +528,7 @@ const ReaderShell: React.FC<ShellProps> = ({
             <ShareButton compact target={{ url: shareUrl, title: sharedTitle, text: sharedDescription || undefined, onShared }} />
           )}
           {downloadItems.length > 0 && <ReaderMenu label={t('download')} icon={<Download className="h-4 w-4" />} items={downloadItems} />}
-          {moreItems.length > 0 && <ReaderMenu label="More" items={moreItems} />}
+          {moreItems.length > 0 && <ReaderMenu label={t('more')} items={moreItems} />}
         </div>
       )}
     </header>
@@ -596,8 +621,21 @@ const ReaderShell: React.FC<ShellProps> = ({
             confirmReadingLanguage();
             setView('inline');
           }}
-          cta={isOwner ? undefined : { label: 'Made with Comic Studio', href: MAKE_YOUR_OWN_HREF }}
-          labels={{ read: t('startReading'), readsRightToLeft: t('readsRightToLeft'), chooseLanguage: t('chooseLanguage') }}
+          cta={isOwner ? undefined : { label: t('madeWith', { name: 'Comic Studio' }), href: MAKE_YOUR_OWN_HREF }}
+          lang={titleLang ? readerLangTag(titleLang) : undefined}
+          loglineLang={loglineLang ? readerLangTag(loglineLang) : undefined}
+          labels={{
+            read: t('startReading'),
+            readHere: t('readHere'),
+            opening: t('opening'),
+            readsRightToLeft: t('readsRightToLeft'),
+            chooseLanguage: t('chooseLanguage'),
+            byCreator: (name) => t('byCreator', { name }),
+            pageCount: (n) => (n === 1 ? t('onePage') : t('pageCount', { n })),
+            coverOf: (name) => t('coverOf', { title: name }),
+            loadingCover: t('loadingCover'),
+            coverUnavailable: t('coverUnavailable')
+          }}
         />
       </div>
     );

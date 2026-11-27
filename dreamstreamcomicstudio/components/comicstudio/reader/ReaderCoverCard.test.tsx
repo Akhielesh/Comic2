@@ -48,8 +48,11 @@ describe('ReaderCoverCard call to action', () => {
     const path = await import('node:path');
     const src = readFileSync(path.resolve(__dirname, '..', 'PublicComicReader.tsx'), 'utf8');
     const cta = src.split('\n').find((line) => line.includes('cta={isOwner')) ?? '';
-    expect(cta).toContain("label: 'Made with Comic Studio'");
+    // In the reader's language (readerStrings madeWith), naming the studio: "Made with Comic Studio" in English.
+    expect(cta).toContain("t('madeWith', { name: 'Comic Studio' })");
     expect(cta).not.toMatch(/make your own|DreamStream/i);
+    const { readerString } = await import('../i18n/readerStrings');
+    expect(readerString('en', 'madeWith', { name: 'Comic Studio' })).toBe('Made with Comic Studio');
   });
 });
 

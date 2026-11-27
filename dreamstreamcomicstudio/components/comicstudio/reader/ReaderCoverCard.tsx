@@ -2,6 +2,8 @@
 // colour, the title, logline, "by …", page count and reading direction, then **Read** (the immersive
 // reader with its cover intro). It paints instantly from the server-injected boot card, before the comic itself arrives.
 // The room is the same in both themes (like the immersive reader), so its ink is fixed white.
+// Its words come in the reader's language (`labels`, from readerStrings; English when absent), and the title and
+// logline declare the language they are written in (`lang`), so a screen reader reads them in the right voice.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Rows3, Sparkles } from 'lucide-react';
@@ -36,7 +38,22 @@ export interface ReaderCoverCardProps {
   onReadHere?(): void;
   /** Footer call to action (hidden in embeds). */
   cta?: { label: string; href: string };
-  labels?: { read?: string; readHere?: string; readsRightToLeft?: string; chooseLanguage?: string };
+  labels?: {
+    read?: string;
+    readHere?: string;
+    opening?: string;
+    readsRightToLeft?: string;
+    chooseLanguage?: string;
+    byCreator?: (name: string) => string;
+    pageCount?: (n: number) => string;
+    coverOf?: (title: string) => string;
+    loadingCover?: string;
+    coverUnavailable?: string;
+  };
+  /** The language the title is written in (the edition's, or the source's when the edition kept it). */
+  lang?: string;
+  /** The logline's language, when it differs from the title's. */
+  loglineLang?: string;
   onCoverReady?(): void;
   onReadingIntent?(): void;
   /** The cover image failed (expired link). */
@@ -78,8 +95,11 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
   labels,
   onCoverReady,
   onReadingIntent,
-  onCoverError
+  onCoverError,
+  lang,
+  loglineLang
 }) => {
+  const langOf = (tag?: string) => (tag ? { lang: tag, dir: dirOf(tag) } : {});
   const a = aspect && Number.isFinite(aspect) && aspect > 0.2 && aspect < 5 ? aspect : 2 / 3;
   const coverImage = useRef<HTMLImageElement>(null);
   const [failedCovers, setFailedCovers] = useState<string[]>([]);
@@ -89,9 +109,9 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
     if (!loading && (!visibleCover || (img?.complete && img.naturalWidth > 0))) onCoverReady?.();
   }, [loading, onCoverReady, visibleCover]);
   const meta = [
-    creator ? `by ${creator}` : null,
+    creator ? labels?.byCreator?.(creator) || `by ${creator}` : null,
     kindLabel || null,
-    typeof pageCount === 'number' && pageCount > 0 ? `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : null,
+    typeof pageCount === 'number' && pageCount > 0 ? labels?.pageCount?.(pageCount) || `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : null,
     rtl ? labels?.readsRightToLeft || 'Reads right to left' : null
   ].filter(Boolean) as string[];
   return (
@@ -111,7 +131,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
             <img
               ref={coverImage}
               src={visibleCover}
-              alt={coverAlt || `Cover of ${title}`}
+              alt={coverAlt || labels?.coverOf?.(title) || `Cover of ${title}`}
               className="absolute inset-0 h-full w-full object-cover"
               decoding="async"
               fetchPriority="high"
@@ -122,15 +142,21 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
               }}
             />
           ) : (
-            <div className="absolute inset-0 grid place-items-center text-white/50" role="img" aria-label={loading ? 'Loading cover' : 'Cover unavailable'}>
+            <div className="absolute inset-0 grid place-items-center text-white/50" role="img" aria-label={loading ? labels?.loadingCover || 'Loading cover' : labels?.coverUnavailable || 'Cover unavailable'}>
               <BookOpen className="size-7" aria-hidden />
             </div>
           )}
         </div>
         <div className="reader-cover-card-details flex w-full min-w-0 flex-col items-center gap-4">
           <div className="reader-cover-card-summary flex w-full min-w-0 flex-col items-center gap-1.5 text-center">
-            <h1 className={`max-w-full text-[22px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-[26px] ${FONT_DISPLAY}`}>{title}</h1>
-            {logline && <p className="line-clamp-3 max-w-full text-[14px] leading-snug text-white/75 [overflow-wrap:anywhere]">{logline}</p>}
+            <h1 className={`max-w-full text-[22px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-[26px] ${FONT_DISPLAY}`} {...langOf(lang)}>
+              {title}
+            </h1>
+            {logline && (
+              <p className="line-clamp-3 max-w-full text-[14px] leading-snug text-white/75 [overflow-wrap:anywhere]" {...langOf(loglineLang ?? lang)}>
+                {logline}
+              </p>
+            )}
             {(meta.length > 0 || rating) && (
               <div className="reader-cover-card-meta flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[12px] text-white/70">
                 {rating && <RatingBadge rating={rating} />}
@@ -167,7 +193,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
               aria-busy={loading || undefined}
               className={`${BTN} bg-[var(--ds-accent)] ${ON_ACCENT_TEXT} hover:bg-[var(--ds-accent-hover)]`}
             >
-              <BookOpen className="h-4 w-4" aria-hidden /> {loading ? 'Opening…' : labels?.read || 'Read'}
+              <BookOpen className="h-4 w-4" aria-hidden /> {loading ? labels?.opening || 'Opening…' : labels?.read || 'Read'}
             </button>
           </div>
           {onReadHere && (

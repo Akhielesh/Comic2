@@ -819,3 +819,43 @@ it('attributes a direct Original, opens editable editorial feedback and avoids m
     expect(memberSync.record).not.toHaveBeenCalled();
   } finally { window.removeEventListener('dreamstream:open-feedback-report',feedback); }
 });
+
+// fx-readerchrome: the reader speaks (and declares) the reading language.
+describe('PublicComicReader — reader languages (fx-readerchrome)', () => {
+  it('declares the reading language on the page while it is open, and gives the old one back', async () => {
+    document.documentElement.setAttribute('lang', 'en');
+    const doc = snapshotDoc((d) => {
+      d.i18n = { editions: { te: { lang: 'te', lines: {}, balloons: {}, register: 'neutral' } as never }, glossary: [] };
+    });
+    api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'te'], defaultLang: 'te' }, doc));
+    const { unmount } = render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
+    await screen.findByRole('combobox');
+    await waitFor(() => expect(document.documentElement.getAttribute('lang')).toBe('te'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'en' } });
+    await waitFor(() => expect(document.documentElement.getAttribute('lang')).toBe('en'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'te' } });
+    await waitFor(() => expect(document.documentElement.getAttribute('lang')).toBe('te'));
+    unmount();
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
+  });
+
+  it('Hindi: the cover card and the header speak Hindi; the title says the language it is written in', async () => {
+    const text = (t: string) => ({ text: t, status: 'reviewed', sourceHash: 'h', at: 1 });
+    const doc = snapshotDoc((d) => {
+      d.i18n = { editions: { hi: { lang: 'hi', lines: {}, balloons: {}, brief: { title: text('केसर चोर') }, register: 'neutral' } as never }, glossary: [] };
+    });
+    api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'hi'], defaultLang: 'hi' }, doc));
+    render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
+    const heading = await screen.findByRole('heading', { level: 1, name: 'केसर चोर' });
+    expect(heading).toHaveAttribute('lang', 'hi');
+    // The logline was not translated: it says so.
+    expect(screen.getByText('A pickpocket steals saffron to pay for her brother’s surgery.', { selector: '[data-testid="reader-cover-card"] p' })).toHaveAttribute('lang', 'en');
+    expect(screen.getByRole('button', { name: /पढ़ना शुरू करें/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /इसी पेज पर पढ़ें/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Comic Studio से बनाया गया' })).toHaveAttribute('href', '/');
+    expect(screen.getByText('6 पेज')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'केसर चोर का कवर' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('public-reader-header')).getByRole('button', { name: 'और' }));
+    expect(screen.getByRole('menuitem', { name: 'इस कॉमिक की शिकायत करें' })).toBeInTheDocument();
+  });
+});
