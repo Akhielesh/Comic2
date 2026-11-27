@@ -12,6 +12,11 @@ interface ChatModelChipProps {
   source?: string | null;
   autoMode?: boolean;
   lockedSource?: string | null;
+  /**
+   * The model locked in Settings when it answers THIS chat (applyLockedChatModel: an Auto chat, or one with no pinned
+   * model). The chip then names it, never "Auto".
+   */
+  locked?: { id: string; name: string; source: string } | null;
   onClick: () => void;
 }
 
@@ -24,7 +29,7 @@ interface ChatModelChipProps {
  *   • USAGE   — the active key's spend vs. its monthly limit, so you see how much room is left.
  * Stays live by re-reading the local key store on API_KEYS_CHANGED, window focus, and a slow tick.
  */
-export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName, source, autoMode, lockedSource, onClick }) => {
+export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName, source, autoMode, lockedSource, locked, onClick }) => {
   const [, setTick] = useState(0);
   useEffect(() => {
     const bump = () => setTick((t) => t + 1);
@@ -38,14 +43,28 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
     };
   }, []);
 
-  const auto = Boolean(autoMode) || !modelId;
-  const name = auto ? 'Auto' : modelName || modelId || 'Auto';
-  const effSource = auto ? lockedSource || null : source || null;
+  const auto = !locked && (Boolean(autoMode) || !modelId);
+  const name = locked ? locked.name || locked.id : auto ? 'Auto' : modelName || modelId || 'Auto';
+  const effSource = locked ? locked.source : auto ? lockedSource || null : source || null;
   const def = effSource ? getProviderDef(effSource) : null;
 
   let status: React.ReactNode = null;
   let titleHint = 'Switch model';
-  if (auto) {
+  if (locked) {
+    // Settings answers this chat: say so, and say when that model's service has no key (it would fail at send).
+    const short = sourceShortLabel(locked.source);
+    if (isModelSourceUsable(locked.source)) {
+      titleHint = `Locked · ${name} (${def?.label || short}). Change it in Settings → General → Model, or pick a model for this chat.`;
+      status = <span className="text-[var(--ds-muted)]">Locked · {short}</span>;
+    } else {
+      titleHint = `Locked · ${name}: no ${def?.label || short} key. Add one in Settings → API Configuration, or change the lock in Settings → General → Model.`;
+      status = (
+        <span className={`flex items-center gap-0.5 font-semibold ${STATUS_INK.attention}`}>
+          <KeyRound className="w-2.5 h-2.5 shrink-0" aria-hidden /> Locked · no key
+        </span>
+      );
+    }
+  } else if (auto) {
     status = <span className="text-[var(--ds-muted)]">{lockedSource ? `Auto · ${sourceShortLabel(lockedSource)}` : 'Auto · best per message'}</span>;
   } else if (effSource) {
     const short = sourceShortLabel(effSource);
