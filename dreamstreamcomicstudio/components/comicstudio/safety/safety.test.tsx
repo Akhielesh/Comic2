@@ -207,6 +207,17 @@ describe('ReportDialog', () => {
       expect(chip(o.label).querySelector('[data-mark="on"]')).toBeNull();
       for (const c of REASON_CHIP_OFF.split(' ')) expect(chip(o.label).classList.contains(c)).toBe(true);
     }
+    // Choosing never changes the chip's width (the row would re-wrap under the finger): the chosen chip's two sides,
+    // check and gap take exactly the room the unchosen chip's wider sides do.
+    const rem = (el: Element, prefix: string): number => {
+      const cls = (el.getAttribute('class') ?? '').split(/\s+/);
+      const hit = cls.map((c) => c.match(new RegExp(`^${prefix}-(?:\\[(\\d*\\.?\\d+)rem\\]|(\\d*\\.?\\d+))$`))).find(Boolean);
+      if (!hit) throw new Error(`no ${prefix}- class on ${el.getAttribute('class')}`);
+      return hit[1] ? Number(hit[1]) : Number(hit[2]) * 0.25;
+    };
+    const unchosen = chip('Self-harm');
+    const check = chosen.querySelector('svg[data-mark="on"]')!;
+    expect(2 * rem(chosen, 'px') + rem(check, 'size') + rem(chosen, 'gap')).toBeCloseTo(2 * rem(unchosen, 'px'), 6);
     // Every chip is a 44 px target at any pointer and may wrap a long reason.
     expect(REASON_CHIP).toContain('min-h-[var(--ds-density-touch)]');
     expect(REASON_CHIP).toContain('whitespace-normal');

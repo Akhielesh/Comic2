@@ -62,7 +62,9 @@ the room around the artwork. Reduced-motion and low-power settings still apply i
 
 Report this comic (`components/comicstudio/safety/ReportDialog.tsx`, for readers who are not the owner) asks for one
 reason as chips: the chosen reason is the ink chip with a check (`REASON_CHIP_ON`, the kit's `FILTER_CHIP_ON`), the
-others stay outlined, and every chip is 44 px tall and may wrap. "About page N" is the ds Checkbox, ticked by default.
+others stay outlined, and every chip is 44 px tall and may wrap. An unchosen chip's sides hold the room the check
+takes, so choosing a reason never changes its width and the row never re-wraps under the finger. "About page N" is the
+ds Checkbox, ticked by default.
 The note, the quick check and the private thank-you are unchanged.
 
 Deferred (carried to later packages):

@@ -25,8 +25,12 @@ export const REASON_CHIP = cn(
   'transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none',
   'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ds-focus)]'
 );
-/** Not chosen: ink words on the page, a control border, the hover tint. */
-export const REASON_CHIP_OFF = 'border-[var(--ds-control-border)] bg-[var(--ds-canvas)] text-[var(--ds-ink)] hover:border-[var(--ds-control-border-hover)] hover:bg-[var(--ds-hover)]';
+/**
+ * Not chosen: ink words on the page, a control border, the hover tint. Its sides each hold half the room the chosen
+ * chip's check takes (px-3 + the 0.875rem check + the 0.375rem gap = 2 × 1.375rem), so choosing a reason never
+ * changes its chip's width and the row never re-wraps under the finger.
+ */
+export const REASON_CHIP_OFF = 'px-[1.375rem] border-[var(--ds-control-border)] bg-[var(--ds-canvas)] text-[var(--ds-ink)] hover:border-[var(--ds-control-border-hover)] hover:bg-[var(--ds-hover)]';
 /** Chosen: the ink chip (FILTER_CHIP_ON) with a check, so the choice shows in shape as well as fill. */
 export const REASON_CHIP_ON = FILTER_CHIP_ON;
 
