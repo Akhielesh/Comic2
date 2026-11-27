@@ -98,6 +98,15 @@ describe('getPublicProjectsByUser — cards', () => {
     expect(JSON.stringify(projects)).not.toContain('old draft');
   });
 
+  it('never asks for the owner\'s id (a card that carried it would tie a shown username to every comic of theirs); the profile still knows whose they are', async () => {
+    sb.rows = [row('v4', { content_rating: 'PG' })];
+    expect(GALLERY_CARD_SELECT.split(',')).not.toContain('user_id');
+    const projects = await getPublicProjectsByUser('u1');
+    const [query] = fakeSupabase.queriesOn('projects');
+    expect(columnsRead(query.columns)).not.toContain('user_id');
+    expect(projects[0].userId).toBe('u1');
+  });
+
   it('never returns a comic held by moderation, nor another creator\'s or a private one', async () => {
     sb.rows = [
       row('mine', { content_rating: 'G' }),
