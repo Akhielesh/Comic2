@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The reply's action row (fx-chatmodels): Listen shows only once the answer is finished (a streaming answer used to
-// offer it, then cut its own reading off at the next word), a re-render while reading never stops it, and Retry,
-// Copy, Listen, .md and Branch are real 24 px targets with a mouse and 44 x 44 on touch (no ::after spill onto the
-// ratings under the row). Synthetic turns.
+// offer it, then cut its own reading off at the next word; only the answer being written hides it), a re-render while
+// reading never stops it, and Retry, Copy, Listen, .md and Branch are real 24 px targets with a mouse and 44 x 44 on
+// touch (no ::after spill onto the ratings under the row). Synthetic turns.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -31,19 +31,33 @@ const answer = (over: Partial<ChatTurn> = {}): ChatTurn => ({
 });
 
 describe('ChatMessageView: Listen', () => {
-  it('is not offered while the last answer streams, and appears once it is done', () => {
-    const view = render(<ChatMessageView turn={answer({ startedAt: 1 })} busy isLast onRegenerate={() => {}} />);
+  it('is not offered while the answer streams, and appears once it is done', () => {
+    const view = render(<ChatMessageView turn={answer({ startedAt: 1 })} busy isLast generating onRegenerate={() => {}} />);
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
     view.rerender(<ChatMessageView turn={answer({ durationMs: 900 })} busy={false} isLast onRegenerate={() => {}} />);
     expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
   });
 
-  it('an earlier, finished answer keeps Listen while a later one streams; a regenerating one does not', () => {
-    render(<ChatMessageView turn={answer({ durationMs: 900 })} busy isLast={false} />);
-    expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
-    cleanup();
-    render(<ChatMessageView turn={answer({ startedAt: 5 })} busy isLast={false} />);
+  it('every answer but the one being written keeps Listen while the chat streams, with or without a response time', () => {
+    // A finished earlier answer, the last answer while an earlier one is retried, and a stopped answer (no time).
+    for (const [turn, isLast] of [[answer({ durationMs: 900 }), false], [answer({ durationMs: 900 }), true], [answer({ startedAt: 5 }), false]] as const) {
+      render(<ChatMessageView turn={turn} busy isLast={isLast} />);
+      expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
+      cleanup();
+    }
+    // The one being regenerated, wherever it sits, waits.
+    render(<ChatMessageView turn={answer({ startedAt: 5 })} busy isLast={false} generating />);
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+  });
+
+  it('a reading of a stopped answer (no response time) goes on when a follow-up starts streaming', () => {
+    const stopped = answer({ startedAt: 5 });
+    const view = render(<ChatMessageView turn={stopped} isLast />);
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    view.rerender(<ChatMessageView turn={stopped} busy isLast={false} />);
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
   });
 
   it('keeps reading when the next message starts generating, and stops on another version', () => {

@@ -34,6 +34,11 @@ describe('toSpokenText', () => {
     expect(toSpokenText('Set my_value to 3. ![A red kite](https://x.test/k.png)\n\n[^1]: a note')).toBe('Set my_value to 3. A red kite.');
   });
 
+  it('keeps the sentence’s full stop after a bare address, so the pause stays', () => {
+    expect(toSpokenText('See https://www.example.org/path. Also try this.')).toBe('See example.org. Also try this.');
+    expect(toSpokenText('Open https://example.com/a, then sign in.')).toBe('Open example.com, then sign in.');
+  });
+
   it('is empty for an empty or markup-only reply', () => {
     expect(toSpokenText('')).toBe('');
     expect(toSpokenText('---')).toBe('');
@@ -68,6 +73,37 @@ describe('language', () => {
     expect(readAloudLang('Here is the answer and what you can do with it.', ['es-ES'], 'en')).toEqual({ lang: 'en', confident: true });
     expect(readAloudLang('Okay.', ['es-ES'], 'en')).toEqual({ lang: 'es-ES', confident: false });
     expect(readAloudLang('Okay.', [], 'fr')).toEqual({ lang: 'fr', confident: false });
+  });
+
+  it('reads short, ordinary replies in their own language, whatever the browser’s', () => {
+    // Words shared by several languages ('de', 'en', 'la', 'a', 'in', 'is') no longer decide: these used to read as
+    // Dutch (Spanish and French) or in the browser's Spanish voice (English).
+    const spanish = [
+      'La fiesta de cumpleaños de mi hermana es en julio.',
+      'Te recomiendo un libro de cocina de Ferran Adrià.',
+      'Puedes usar la función de búsqueda en la parte de arriba de la pantalla.',
+      'Sí, se puede hacer en dos minutos.'
+    ];
+    for (const reply of spanish) expect(readAloudLang(reply, ['es-ES', 'es']), reply).toEqual({ lang: 'es-ES', confident: true });
+    expect(readAloudLang('Le phare est sur la côte et on le voit depuis le village.', ['fr-FR'])).toEqual({ lang: 'fr-FR', confident: true });
+    expect(readAloudLang('Il faut enregistrer le fichier avant de fermer la page.', ['fr-FR'])).toEqual({ lang: 'fr-FR', confident: true });
+    const english = [
+      'Great question. In short, yes: you can do it as long as the file is small.',
+      'Tokyo is a great place to visit in spring.',
+      'Use a lighter colour in the sky.'
+    ];
+    for (const reply of english) expect(readAloudLang(reply, ['es-ES', 'es']), reply).toEqual({ lang: 'en', confident: true });
+    expect(guessReplyLang('De vuurtoren staat aan de kust in het noorden.')).toBe('nl');
+    expect(guessReplyLang('Der Leuchtturm steht an der Küste im Norden.')).toBe('de');
+    expect(guessReplyLang('O farol fica na costa e você pode vê-lo da vila.')).toBe('pt');
+    expect(guessReplyLang('Il faro è sulla costa e si vede dal paese.')).toBe('it');
+  });
+
+  it('a reply its words cannot tell apart is read in the browser’s language', () => {
+    // Only shared words: as Spanish as it is French, so the French browser's voice reads it.
+    expect(guessReplyLang('Voici la liste de la semaine de travail.')).toBe('fr');
+    expect(guessReplyLang('La liste de la semaine.')).toBeNull();
+    expect(readAloudLang('La liste de la semaine.', ['fr-FR'])).toEqual({ lang: 'fr-FR', confident: false });
   });
 
   it('picks a local voice: exact, then the same language; none for a clear language it lacks', () => {

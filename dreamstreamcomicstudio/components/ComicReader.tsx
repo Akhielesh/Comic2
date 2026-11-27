@@ -240,11 +240,14 @@ const StudioComicReader: React.FC<{ projectId: string; isReadOnly?: boolean; onC
   // Back closes the comic; the v4 view's own full-viewport fallback is a 'fullscreen' layer above this one, so Back
   // leaves that first. Closing from the reader pops the entries before onClose runs.
   const leave = useBackLayer(true, onClose, readerLayerKey(projectId));
+  // data-no-quickfinder: the comic's pages keep the browser's own right-click menu (Save image, Copy image) here too,
+  // as in the classic reader and the studio board; a text selection still gets QuickFinder's pill.
   return (
     <div
       className={`fixed inset-x-0 top-0 ${Z.reader} overflow-hidden bg-[var(--ds-canvas)]`}
       style={{ height: 'var(--app-h, 100dvh)' }}
       data-testid="studio-comic-reader"
+      data-no-quickfinder=""
     >
       <Suspense
         fallback={

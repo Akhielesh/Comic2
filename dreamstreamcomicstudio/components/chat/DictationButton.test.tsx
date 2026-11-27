@@ -50,7 +50,7 @@ vi.mock('../../hooks/useDictation', () => ({
   }
 }));
 
-import { DictationButton } from './DictationButton';
+import { DictationButton, type DictationControl } from './DictationButton';
 import { placeVoiceBox, placeVoiceBoxClearOf } from './dictationPlacement';
 
 /** Tailwind width/height classes → px for the sizes this control uses. */
@@ -77,10 +77,19 @@ beforeEach(() => {
 });
 
 describe('DictationButton target sizes', () => {
-  it('focuses the microphone on a voice entry without opening it or recording', () => {
-    render(<DictationButton onFinal={vi.fn()} focusOnEntry />);
-    expect(screen.getByRole('button', { name: 'Start voice dictation' })).toHaveFocus();
-    expect(state.start).not.toHaveBeenCalled();
+  it('a take started from the caller’s own control (Tap to talk) has the focus on the mic, its Done', () => {
+    const control: { current: DictationControl | null } = { current: null };
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    const view = render(<DictationButton onFinal={vi.fn()} controlRef={control} />);
+    act(() => control.current?.start());
+    expect(state.start).toHaveBeenCalledOnce();
+    // The control that asked goes away (the sheet closes): the focus is already on the mic, not the page body.
+    outside.remove();
+    state.status = 'recording';
+    view.rerender(<DictationButton onFinal={vi.fn()} controlRef={control} />);
+    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveFocus();
   });
 
   it('the caret is ≥ 24 px wide with a mouse; on touch both halves are 44 px', () => {

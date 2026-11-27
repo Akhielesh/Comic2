@@ -226,6 +226,22 @@ describe('the Library hands a picture to Auto', () => {
     expect(net.streams[0].body.model).toBe(SEES.id);
   });
 
+  it('an Auto chat limited to a source with no model that sees hands the picture to Auto over every source', async () => {
+    // Auto · NVIDIA here has no model that can see pictures (none of its models is in the catalog).
+    net.catalog = [TEXT, SEES];
+    const old = await storedChat({ autoMode: true, lockedSource: 'nvidia', modelId: null, modelName: 'Auto · NVIDIA', source: null });
+    window.history.replaceState(null, '', '/?view=chat&cview=library');
+    await mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Use harbour.png in chat' }));
+    await flush();
+    expect(text('session')).not.toBe(old.id);
+    expect(text('vision')).toBe('sees pictures');
+    expect(text('attachment')).toBe('harbour.png');
+    fireEvent.click(screen.getByRole('button', { name: 'send picture' }));
+    await waitFor(() => expect(net.streams).toHaveLength(1));
+    expect(net.streams[0].body.model).toBe(SEES.id);
+  });
+
   it('a chat pinned to a model that cannot see pictures hands the picture to a new Auto chat', async () => {
     await storedChat({ autoMode: false, modelId: TEXT.id, modelName: 'Long Text', source: 'openrouter' });
     window.history.replaceState(null, '', '/?view=chat&cview=library');

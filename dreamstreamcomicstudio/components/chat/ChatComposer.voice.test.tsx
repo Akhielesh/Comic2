@@ -15,16 +15,14 @@ const mic = vi.hoisted(() => ({
   supported: true,
   start: vi.fn(),
   onStart: undefined as undefined | (() => void),
-  onFinal: undefined as undefined | ((text: string) => void),
-  focusOnEntry: undefined as unknown
+  onFinal: undefined as undefined | ((text: string) => void)
 }));
 vi.mock('../../hooks/useDictation', () => ({ voiceInputSupported: () => mic.supported }));
 vi.mock('./DictationButton', () => ({
-  DictationButton: (props: { controlRef?: React.MutableRefObject<DictationControl | null>; onStart?: () => void; onFinal: (t: string) => void; focusOnEntry?: boolean }) => {
+  DictationButton: (props: { controlRef?: React.MutableRefObject<DictationControl | null>; onStart?: () => void; onFinal: (t: string) => void }) => {
     if (props.controlRef) props.controlRef.current = { start: mic.start };
     mic.onStart = props.onStart;
     mic.onFinal = props.onFinal;
-    mic.focusOnEntry = props.focusOnEntry;
     return <button type="button">Start voice dictation</button>;
   }
 }));
@@ -81,8 +79,6 @@ describe('Talk by voice', () => {
     fireEvent.click(talk);
     expect(mic.start).toHaveBeenCalledOnce();
     expect(done).toHaveBeenCalledOnce();
-    // The address bar no longer drives the mic: nothing focuses it on its own.
-    expect(mic.focusOnEntry).toBeUndefined();
   });
 
   it('Type instead (or Escape) closes it and goes to the box, without listening', () => {

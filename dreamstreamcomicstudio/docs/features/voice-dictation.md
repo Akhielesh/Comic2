@@ -284,8 +284,10 @@ same-origin documents only, still denied to embedded third-party frames.
   never reads Send.
 - **Writing it down:** "Writing down what you said…", with Discard (the words are dropped when the step ends).
 - **Started from the caller's own control:** `controlRef` gives the caller `start()`, which starts a take exactly as
-  a tap on the mic does (ignored while one runs). Chat's "Tap to talk" sheet (a voice entry, `chat-models-voice.md`)
-  calls it inside its own tap, since the browser opens the microphone only from a gesture.
+  a tap on the mic does (ignored while one runs) and moves the focus to the mic, the take's Done ("Finish
+  dictation"), since the caller's control may close. Chat's "Tap to talk" sheet (a voice entry,
+  `chat-models-voice.md`) calls it inside its own tap, since the browser opens the microphone only from a gesture.
+  Nothing focuses the mic on its own any more (the old `focusOnEntry` prop is gone).
 - **Where it can show at all:** `services/dictation/support.ts` (`dictationSupported`, no imports) says whether the
   browser has the microphone and Web Audio APIs; the landing asks it before offering "Talk by voice".
 - **Error:** one calm sentence and one action (Try again · Type instead), a Dismiss, and the technical detail (the

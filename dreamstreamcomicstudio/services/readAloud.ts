@@ -44,7 +44,11 @@ const inline = (s: string): string =>
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     // Autolinks and bare addresses: the site's name.
     .replace(/<(https?:\/\/[^>\s]+)>/g, (_, url: string) => hostOf(url))
-    .replace(/\bhttps?:\/\/[^\s)<>\]]+/g, (url) => hostOf(url.replace(/[.,;:!?]+$/, '')))
+    // A full stop or comma after the address is the sentence's, not the link's: it stays, so the pause stays.
+    .replace(/\bhttps?:\/\/[^\s)<>\]]+/g, (url) => {
+      const tail = /[.,;:!?]+$/.exec(url)?.[0] ?? '';
+      return hostOf(url.slice(0, url.length - tail.length)) + tail;
+    })
     // HTML tags.
     .replace(/<\/?[a-z][^>]*>/gi, '')
     // Inline code: its text.
@@ -200,15 +204,18 @@ const SCRIPTS: Array<[RegExp, string]> = [
   [/[฀-๿]/g, 'th']
 ];
 
-// The commonest short words of a few Latin-script languages: enough to tell them apart in a sentence or two.
+// The commonest short words of a few Latin-script languages: enough to tell them apart in a sentence or two. A word
+// that several of them use often ('de', 'en', 'la', 'a', 'in', 'is'…) is in each of their lists, so a shared word
+// never tips the guess on its own (a short Spanish reply full of 'de' and 'en' used to read as Dutch); the words only
+// one of them uses decide.
 const STOPWORDS: Record<string, string[]> = {
-  en: ['the', 'and', 'is', 'are', 'of', 'to', 'you', 'that', 'it', 'with', 'for', 'this', 'what', 'can', 'your', 'have'],
-  es: ['el', 'los', 'las', 'del', 'que', 'y', 'es', 'una', 'por', 'para', 'con', 'como', 'pero', 'muy', 'está', 'puedes'],
-  fr: ['le', 'les', 'des', 'et', 'est', 'une', 'pour', 'dans', 'que', 'qui', 'vous', 'pas', 'avec', 'sur', 'au', 'ce'],
-  de: ['der', 'die', 'das', 'und', 'ist', 'nicht', 'ein', 'eine', 'mit', 'auf', 'für', 'sie', 'ich', 'du', 'den', 'zu'],
-  pt: ['o', 'os', 'as', 'não', 'uma', 'com', 'para', 'você', 'mais', 'isso', 'muito', 'também', 'são', 'pelo', 'na', 'do'],
-  it: ['il', 'gli', 'che', 'di', 'è', 'una', 'per', 'non', 'con', 'sono', 'della', 'anche', 'questo', 'molto', 'ma', 'nel'],
-  nl: ['de', 'het', 'een', 'en', 'van', 'is', 'niet', 'dat', 'op', 'met', 'voor', 'zijn', 'je', 'ook', 'maar', 'wat']
+  en: ['the', 'and', 'is', 'are', 'was', 'of', 'to', 'a', 'an', 'in', 'on', 'at', 'by', 'as', 'do', 'be', 'it', 'you', 'your', 'that', 'this', 'with', 'for', 'from', 'what', 'can', 'have', 'has', 'will', 'not', 'yes', 'if', 'or', 'but', 'so', 'they', 'there', 'would', 'which', 'about', 'just', 'when', 'how', 'we', 'my', 'i', 'me', 'no', 'all', 'here', 'some'],
+  es: ['el', 'la', 'los', 'las', 'de', 'del', 'en', 'un', 'una', 'y', 'a', 'al', 'que', 'es', 'por', 'para', 'con', 'como', 'pero', 'muy', 'está', 'puedes', 'puede', 'se', 'no', 'lo', 'le', 'les', 'su', 'mi', 'te', 'me', 'si', 'sí', 'más', 'o', 'hay', 'son', 'esto', 'eso', 'también', 'aquí', 'tu', 'yo'],
+  fr: ['le', 'la', 'les', 'de', 'des', 'du', 'un', 'une', 'et', 'est', 'en', 'à', 'a', 'au', 'aux', 'pour', 'dans', 'que', 'qui', 'vous', 'pas', 'avec', 'sur', 'ce', 'cette', 'ces', 'il', 'elle', 'je', 'ne', 'se', 'on', 'nous', 'sont', 'mais', 'plus', 'ou', 'tu', 'son', 'sa', 'ses', 'très', 'aussi', 'voici', 'si'],
+  de: ['der', 'die', 'das', 'und', 'ist', 'nicht', 'ein', 'eine', 'einen', 'mit', 'auf', 'für', 'sie', 'ich', 'du', 'den', 'dem', 'zu', 'es', 'in', 'im', 'an', 'von', 'sich', 'auch', 'wir', 'kann', 'wie', 'oder', 'aber', 'wenn', 'noch', 'nur', 'so', 'was', 'da', 'hier', 'sind'],
+  pt: ['o', 'os', 'a', 'as', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'um', 'uma', 'e', 'é', 'que', 'não', 'com', 'para', 'por', 'você', 'mais', 'isso', 'muito', 'também', 'são', 'pelo', 'ao', 'se', 'mas', 'seu', 'sua', 'eu', 'ele', 'ela', 'te', 'me', 'como'],
+  it: ['il', 'lo', 'la', 'gli', 'le', 'i', 'di', 'del', 'della', 'un', 'una', 'e', 'è', 'a', 'al', 'che', 'per', 'non', 'con', 'sono', 'anche', 'questo', 'molto', 'ma', 'nel', 'in', 'da', 'mi', 'ti', 'ci', 'si', 'se', 'te', 'come', 'più', 'cosa', 'io', 'o'],
+  nl: ['de', 'het', 'een', 'en', 'van', 'is', 'niet', 'dat', 'op', 'met', 'voor', 'zijn', 'je', 'ook', 'maar', 'wat', 'te', 'in', 'er', 'was', 'aan', 'die', 'naar', 'om', 'kan', 'als', 'bij', 'ik', 'we', 'hoe', 'dit', 'wel']
 };
 const STOP_SETS = Object.fromEntries(Object.entries(STOPWORDS).map(([k, v]) => [k, new Set(v)])) as Record<string, Set<string>>;
 
@@ -230,8 +237,9 @@ export const guessReplyLang = (text: string): string | null => {
     .map(([lang, set]) => ({ lang, hits: words.reduce((n, w) => n + (set.has(w) ? 1 : 0), 0) }))
     .sort((a, b) => b.hits - a.hits);
   const [top, second] = scores;
-  // Clear only with at least two hits and a lead over the runner-up (the languages share a few words).
-  if (top.hits >= 2 && top.hits >= second.hits * 1.5 + 1) return top.lang;
+  // Clear with at least two hits and more than any other language (the shared words count for each language that uses
+  // them, so a lead comes from words of its own). A tie stays unsure: the browser's language reads it.
+  if (top.hits >= 2 && top.hits > second.hits) return top.lang;
   return null;
 };
 

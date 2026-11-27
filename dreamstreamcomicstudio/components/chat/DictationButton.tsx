@@ -42,8 +42,6 @@ import { columnBounds, placeVoiceBox, placeVoiceBoxClearOf, visibleBoundsOf } fr
 
 interface DictationButtonProps {
   disabled?: boolean;
-  /** Bring the microphone into focus for an explicit voice entry. Recording still requires a click. */
-  focusOnEntry?: boolean;
   /** Streamed words while a take runs (the whole take so far). Omit to keep the input untouched until the end. */
   onPartial?: (text: string) => void;
   /** The take's words and why it ended (`info.end === 'user'` only when the person tapped Done). */
@@ -68,14 +66,15 @@ interface DictationButtonProps {
   onEngineChange?: (engine: DictationEngine) => void;
   /**
    * Lets the caller start a take from its own control (Chat's "Tap to talk"), inside that control's tap: the browser
-   * opens the microphone only from a gesture, so `start()` must run in the click that asked for it.
+   * opens the microphone only from a gesture, so `start()` must run in the click that asked for it. The take then has
+   * the focus on the mic (its Done), as a tap on the mic itself leaves it: the caller's control may go away.
    */
   controlRef?: React.MutableRefObject<DictationControl | null>;
 }
 
 /** What `controlRef` gives the caller. */
 export interface DictationControl {
-  /** Start a take, as a tap on the mic does (ignored while one runs). */
+  /** Start a take, as a tap on the mic does, and move the focus to the mic (ignored while one runs). */
   start: () => void;
 }
 
@@ -243,7 +242,6 @@ const RECORD_BTN = `grid h-7 w-7 shrink-0 place-items-center ${RADIUS_CONTROL} c
 
 export const DictationButton: React.FC<DictationButtonProps> = ({
   disabled,
-  focusOnEntry = false,
   onPartial,
   onFinal,
   onStart,
@@ -261,9 +259,6 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const caretRef = useRef<HTMLButtonElement>(null);
   const micRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (focusOnEntry) micRef.current?.focus();
-  }, [focusOnEntry]);
   const menuRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -342,7 +337,11 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
     if (!controlRef) return;
     controlRef.current = {
       start: () => {
-        if (!busyRef.current) startTakeRef.current();
+        if (busyRef.current) return;
+        startTakeRef.current();
+        // Keyboard and screen-reader focus lands on the take's own control (it reads "Finish dictation" while
+        // listening), never on the page body when the control that asked (the "Tap to talk" sheet) closes.
+        micRef.current?.focus();
       }
     };
     return () => {

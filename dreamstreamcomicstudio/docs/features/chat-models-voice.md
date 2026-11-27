@@ -32,8 +32,9 @@ One rule decides the model of a message (`resolveRequest` in `components/chat/AI
 ## Handoffs into Chat
 
 - **The Library's "Use in chat"** always opens a NEW chat with the open chat's settings (tools, sources, model choice),
-  never a blank chat that happened to exist (it could carry any model). A picture handed to a chat pinned to a model
-  that cannot see pictures opens the new chat on Auto instead. The file travels with the chat as a composer prop
+  never a blank chat that happened to exist (it could carry any model). A picture handed to a chat that could not see
+  it (pinned to a model that cannot, Auto limited to a service with no model that can, or no model at all) opens the
+  new chat on Auto over every service instead. The file travels with the chat as a composer prop
   (`seedAttachment`), so it is attached as the composer opens.
 - **"Ask the chat" and "Add to calendar"** from QuickFinder (select text anywhere, or right-click) are queued
   (`services/chatStorage.ts` `queueChatSeed`, in sessionStorage so a reload on the way keeps it), never a timed window
@@ -58,8 +59,10 @@ One rule decides the model of a message (`resolveRequest` in `components/chat/AI
 - the event's default was already prevented: a surface answered the right-click with its own menu (a timeline clip,
   a page card, an Android long-press, which fires `contextmenu`);
 - the target is inside `[data-no-quickfinder]`: Comic Studio's board (`BoardPane`), the book timeline
-  (`BookTimeline`) and the classic reader's page art (`ComicReader`: the cover, the scroll grid of panels and pages,
-  each flip page's art). The browser's own menu comes back there, so a reader can Save or Copy an image.
+  (`BookTimeline`), the classic reader's page art (`ComicReader`: the cover, the scroll grid of panels and pages,
+  each flip page's art) and the whole v4 reader layer a signed-in person reads their own comics in
+  (`StudioComicReader`, around `PublicComicReader`; `PaperTurnSurface` is untouched). The browser's own menu comes
+  back there, so a reader can Save or Copy an image.
 
 A text selection still gets the slim pill everywhere. Dialogs (the page editor, the immersive reader) were already
 skipped.
@@ -75,12 +78,15 @@ guide) asks Chat for one voice entry.
 - **A voice chat:** a new chat with spoken replies on (`ChatSession.spokenReplies`, where the browser can speak), whose
   composer opens on a **"Tap to talk"** sheet: a 96 px round mic button (focused), one line of help, and "Type instead"
   (or Escape) to close it and go to the box. The browser opens the microphone only from a gesture, so the tap starts
-  the composer's own take inside that tap (`DictationButton`'s `controlRef`). The words land in the box for the person
+  the composer's own take inside that tap (`DictationButton`'s `controlRef`) and moves the focus to the mic, which
+  now reads "Finish dictation" (the sheet closes, and focus must not fall to the page). The words land in the box for the person
   to send (sending spends, so a take never sends by itself here); in a voice chat focus then moves to Send rather than
   the box, so a phone keyboard does not spring up.
-- **Spoken replies:** each answer that finishes in that chat while it is on screen is read aloud once (Listen's
-  `autoPlay`; coming back to the chat never reads it again). The chat's toggles row shows a "Speak replies" switch (`aria-pressed`); other chats never asked and show
-  none. Starting a take stops a reading (the mic must not hear it).
+- **Spoken replies:** the answer that was being written when the chat's generation ends (a new one, or an earlier one
+  retried in place) is read aloud once, if it finished normally (it has its response time) and the chat is on screen
+  (Listen's `autoPlay`). An answer the person stopped, a cut-off or failed one and a notice are never read by
+  themselves, and coming back to the chat never reads one again. The chat's toggles row shows a "Speak replies" switch
+  (`aria-pressed`); other chats never asked and show none. Starting a take stops a reading (the mic must not hear it).
 - **Where the browser cannot listen** (no microphone API), the landing does not offer "Talk by voice" (only "Start a
   chat" / "Open chat"), and Chat shows no sheet (`services/dictation/support.ts`, which imports nothing).
 
@@ -88,9 +94,12 @@ guide) asks Chat for one voice entry.
 
 `components/chat/ReadReplyAloud.tsx` with `services/readAloud.ts`:
 
-- **Only when the answer is finished** (`ChatMessageView`: nothing is generating, or it is an earlier answer with a
-  response time). A reading stops only on Stop, when its reply leaves the screen, or when another version of the reply
-  is shown (`resetKey`), never because the reply re-rendered.
+- **Only when the answer is finished:** only the answer being written now hides Listen (`ChatMessageView`'s
+  `generating`, from `ChatConversation` `generatingTurnOf`: the assistant turn the running generation started last,
+  after the person's newest message, while it has no response time). Every other answer, the last one while an earlier
+  one is retried, a stopped answer, a notice or an older saved one, keeps Listen and any reading of it while another
+  streams. A reading stops only on Stop, when its reply leaves the screen, or when another version of the reply is
+  shown (`resetKey`), never because the reply re-rendered.
 - **Plain spoken text** (`toSpokenText`): a fenced code block is "Code block."; inline code is its text; a link reads
   its words, a bare address its site's name; an image its alt text; headings, list items and table rows end as
   sentences, and a table reads "Header: cell, Header: cell." per row; emphasis, quotes, rules, HTML, citation markers
@@ -100,7 +109,10 @@ guide) asks Chat for one voice entry.
 - **Language** (`readAloudLang`): the reply's own when its text makes it clear (its script: Cyrillic, Greek, Hebrew,
   Arabic, Devanagari, Thai, Hangul, kana, Han; or the common words of English, Spanish, French, German, Portuguese,
   Italian and Dutch), in the reader's regional form when the browser lists one; else the browser's language; else the
-  page's `lang`. Only voices on this device are used (`pickReadAloudVoice`: the exact locale, then the same language).
+  page's `lang`. A word several of those languages use often ('de', 'en', 'la', 'a', 'in', 'is') counts for each of
+  them, so only words of a language's own decide, and a tie is unsure (the browser's language reads it): a short
+  Spanish reply full of 'de' and 'en' is no longer taken for Dutch, nor a short English one read in the browser's
+  Spanish voice. A bare address keeps the sentence's full stop after it, so the pause stays. Only voices on this device are used (`pickReadAloudVoice`: the exact locale, then the same language).
   When the reply's language is clear and no local voice speaks it, it says "Install a <Language> voice on this device
   to listen to this reply." rather than read it in the wrong accent.
 - **The action row:** Retry, Copy, Listen, .md, .zip, Playground, Branch and the version arrows (and the person's own
@@ -114,19 +126,25 @@ guide) asks Chat for one voice entry.
 - `components/chat/ChatModelChip.locked.test.tsx`: "Locked · <service>" and "Locked · no key".
 - `services/chatHandoff.test.ts`: the seed queue (order, once, storage blocked) and the voice flag read once.
 - `components/QuickFinder.menu.test.tsx`: a prevented right-click and `[data-no-quickfinder]` get no menu (the latter
-  keeps the browser's), and "Ask the Director" in the studio.
+  keeps the browser's), and "Ask the Director" in the studio. `components/ComicReader.studio.test.tsx`: a right-click
+  inside the v4 reader gets no QuickFinder menu and keeps the browser's.
 - `components/chat/ChatComposer.voice.test.tsx`: "Tap to talk" starts the take in its tap, Type instead / Escape, no
   sheet without a microphone, the Speak replies switch, focus to Send after a voice take, the Library picture in Auto,
   and a handoff appended after the draft.
 - `components/chat/AIChatPlatform.models.test.tsx` (the real platform over a fake IndexedDB): the Library picture in a
-  new Auto chat sent to a model that sees; the hidden selector opening Settings, no stale picker; the lock in the pill,
+  new Auto chat sent to a model that sees, also from an Auto chat limited to a service with no model that sees; the hidden selector opening Settings, no stale picker; the lock in the pill,
   features and request; a pinned chat keeping its own model; a seed queued during a slow load; a seed while the
   Library is open; the voice entry read once.
 - `components/chat/ChatConversation.spoken.test.tsx`: a voice chat reads the answer that just finished once; a typed
-  chat never does; coming back to the chat does not read it again.
+  chat never does; coming back to the chat does not read it again; a stopped answer is never read, nor read again when
+  the next answer fails; a retried earlier answer is the one read, while the last answer keeps its Listen.
+- `components/chat/DictationButton.test.tsx`: a take started through `controlRef` has the focus on the mic ("Finish
+  dictation").
 - `services/readAloud.test.ts`, `components/chat/ReadReplyAloud.test.tsx`, `components/chat/ChatMessageView.listen.test.tsx`:
-  the spoken text, pieces, language and voice; no stop on a re-render, stop on another version; autoPlay once; Listen
-  only once finished; the action row's sizes.
+  the spoken text (a bare address keeps its sentence's full stop), pieces, language (short Spanish, French and
+  English replies on a Spanish or French browser; a tie goes to the browser) and voice; no stop on a re-render, stop on
+  another version; autoPlay once; Listen hidden only on the answer being written, a reading of a stopped answer going
+  on while a follow-up streams; the action row's sizes.
 - `components/comicshost/landing/StudioDirectory.test.tsx` and `StudioGuide.test.tsx`: "Talk by voice" only where the
   browser can listen.
 - `qa/app/scenes/chat-voice.tsx` (new): a voice chat answered by a locked model, with the "Tap to talk" sheet, the

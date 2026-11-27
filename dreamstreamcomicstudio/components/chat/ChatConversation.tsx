@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PanelLeftOpen, PanelLeftClose, ChevronDown, Sparkles, Pencil, Check, X, Hash, Braces } from 'lucide-react';
-import type { ChatSession, ChatAttachment } from '../../services/chatStorage';
+import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatModelFeatures } from '../../services/chatFeatures';
@@ -175,6 +175,28 @@ const ChatDebugMenu: React.FC<{ session: ChatSession }> = ({ session }) => {
   );
 };
 
+/**
+ * The assistant turn a running generation is writing: the one it started last (runGeneration stamps `startedAt` on a
+ * new answer and on one it regenerates in place, always after the person's newest message), while it has no response
+ * time yet. Null when that turn is already finished (the answer landed a moment before the stream closed) or has not
+ * been added yet (an earlier answer, stopped before the newest message, is never mistaken for it).
+ */
+export const generatingTurnOf = (turns: readonly ChatTurn[]): string | null => {
+  let asked = -Infinity;
+  let newest: ChatTurn | null = null;
+  for (const t of turns) {
+    if (t.role === 'user') asked = Math.max(asked, t.createdAt || 0);
+    if (t.role !== 'assistant' || typeof t.startedAt !== 'number') continue;
+    if (!newest || t.startedAt >= (newest.startedAt as number)) newest = t;
+  }
+  if (!newest || typeof newest.durationMs === 'number' || (newest.startedAt as number) < asked) return null;
+  return newest.id;
+};
+
+/** An answer that finished normally (withAnswer gave it its response time): not stopped, cut off, failed or a notice. */
+const finishedAnswer = (t: ChatTurn): boolean =>
+  t.role === 'assistant' && !t.error && !t.notice && typeof t.durationMs === 'number' && Boolean(t.content.trim());
+
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   session,
   features,
@@ -302,23 +324,36 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
 
   const modelLabel = lockedModel?.name || session.modelName || session.modelId || 'Auto (free)';
 
+  // The answer this chat is writing now: the assistant turn the running generation started last (a new answer at the
+  // end, or an earlier one being regenerated in place), while it has no response time yet. Only that answer hides
+  // Listen; every other answer keeps it (and a reading of it) while this one streams.
+  const generatingTurnId = useMemo(() => (busy ? generatingTurnOf(session.turns) : null), [busy, session.turns]);
+
   // A chat with spoken replies reads its new answer once, the moment it lands: when this chat's generation ends (busy
-  // goes true -> false for the SAME chat; a switch to an idle chat is not an answer landing).
+  // goes true -> false for the SAME chat; a switch to an idle chat is not an answer landing), the answer that was
+  // generating is read if it finished normally (it has its response time). A reply the person stopped, a cut-off or
+  // failed one, and a notice are never read by themselves.
   const [speakTurnId, setSpeakTurnId] = useState<string | null>(null);
-  const lastBusy = useRef({ id: session.id, busy });
+  const answering = useRef<{ chat: string; turn: string | null }>({ chat: session.id, turn: null });
   useEffect(() => {
-    const before = lastBusy.current;
-    lastBusy.current = { id: session.id, busy };
     // Another chat: its answers were read (or not) where they landed; coming back never reads one again.
-    if (before.id !== session.id) {
+    if (answering.current.chat !== session.id) {
+      answering.current = { chat: session.id, turn: null };
       setSpeakTurnId(null);
+    }
+    if (busy) {
+      // A new generation: the last answer read is no longer the newest, and this one is remembered for its end.
+      setSpeakTurnId(null);
+      if (generatingTurnId) answering.current.turn = generatingTurnId;
       return;
     }
-    if (!before.busy || busy || !session.spokenReplies) return;
-    const last = session.turns[session.turns.length - 1];
-    if (last && last.role === 'assistant' && !last.error && !last.notice && last.content.trim()) setSpeakTurnId(last.id);
+    const turnId = answering.current.turn;
+    answering.current.turn = null;
+    if (!turnId || !session.spokenReplies) return;
+    const done = session.turns.find((t) => t.id === turnId);
+    if (done && finishedAnswer(done)) setSpeakTurnId(done.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, session.id]);
+  }, [busy, session.id, generatingTurnId]);
 
   const usedTokens = useMemo(
     () => session.turns.reduce((sum, t) => sum + estimateTokens(t.content) + (t.attachments?.length || 0) * 800, 0),
@@ -460,6 +495,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               onSelectVariant={(index) => onSelectVariant(turn.id, index)}
               onNoticeAction={turn.notice && onNoticeAction ? (action) => onNoticeAction(turn.id, action) : undefined}
               isLast={i === session.turns.length - 1}
+              generating={turn.id === generatingTurnId}
               autoSpeak={turn.id === speakTurnId}
             />
           ))

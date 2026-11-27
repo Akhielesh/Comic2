@@ -1733,13 +1733,21 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // generated/searched images (remote URLs — vision models accept those too).
   //
   // Always a NEW chat with the open chat's settings (a reused blank chat could carry any model). A picture into a chat
-  // pinned to a model that cannot see pictures starts on Auto instead, which picks one that can. The file travels with
-  // the chat (`composerAttachment`), so it is attached as the composer opens.
+  // that could not see it (pinned to a model that cannot, or Auto limited to a source with no model that can) starts on
+  // Auto over every source instead, which picks one that can. The file travels with the chat (`composerAttachment`),
+  // so it is attached as the composer opens.
   const handleUseLibraryItem = (item: LibraryItem) => {
     const image = item.kind !== 'file';
     const base = openSession();
     const pinned = base && !base.autoMode && base.modelId ? catalog.get(base.modelId) : undefined;
-    const blind = image && pinned && !getCapabilities(pinned).imageInput;
+    // What the new chat would see with these settings (the features rule above): a chat with no model of its own and
+    // no Auto sees nothing.
+    const sees = pinned
+      ? getCapabilities(pinned).imageInput
+      : base && !base.autoMode
+        ? false
+        : deriveAutoFeatures(autoCandidatesOf(catalog, base?.lockedSource)).vision;
+    const blind = image && !sees;
     startFreshChat(blind ? { autoMode: true, lockedSource: null, modelId: null, modelName: 'Auto', source: null } : {});
     setComposerAttachment({
       name: item.name,

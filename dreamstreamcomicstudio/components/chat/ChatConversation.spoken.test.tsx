@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // A chat opened by "Talk by voice" reads each new answer aloud once, the moment it lands (fx-chatmodels,
-// ux-app-voice-entry-noop): only when this chat's generation ends, never for a chat without spoken replies, and never
+// ux-app-voice-entry-noop): only when this chat's generation ends, only the answer that was being written and only when
+// it finished (never one the person stopped, nor a failed one), never for a chat without spoken replies, and never
 // again on coming back to the chat. Synthetic turns; the reading itself is ReadReplyAloud's (stubbed synthesis).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 
 vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
@@ -96,5 +97,33 @@ describe('spoken replies', () => {
     view.rerender(ui(other, false));
     view.rerender(ui(done, false));
     expect(synth.speak).toHaveBeenCalledOnce();
+  });
+
+  it('never reads an answer the person stopped, nor reads it again when the next answer fails', () => {
+    const voice = createEmptySession({ id: 'voice', spokenReplies: true, turns: turns({ content: 'A warm', startedAt: 2 }) });
+    const view = render(ui(voice, true));
+    // Stop: the partial answer stays, with no response time.
+    const stopped = { ...voice, turns: turns({ content: 'A warm', startedAt: 2 }) };
+    view.rerender(ui(stopped, false));
+    expect(synth.speak).not.toHaveBeenCalled();
+    // A follow-up streams, then fails.
+    const follow = [...stopped.turns, { id: 'u2', role: 'user' as const, content: 'And shoes?', createdAt: 3 }];
+    view.rerender(ui({ ...stopped, turns: [...follow, { id: 'a2', role: 'assistant', content: '', createdAt: 4, startedAt: 4 }] }, true));
+    view.rerender(ui({ ...stopped, turns: [...follow, { id: 'a2', role: 'assistant', content: "**Couldn't complete that.**", createdAt: 4, startedAt: 4, error: true }] }, false));
+    expect(synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('a retried earlier answer is the one read, and the last answer keeps its Listen meanwhile', () => {
+    const later: ChatTurn[] = [
+      { id: 'u2', role: 'user', content: 'And for the evening?', createdAt: 3 },
+      { id: 'a2', role: 'assistant', content: 'A lantern.', createdAt: 4, startedAt: 4, durationMs: 600 }
+    ];
+    const voice = createEmptySession({ id: 'voice', spokenReplies: true, turns: [...turns({ content: 'Boots', startedAt: 10 }), ...later] });
+    const view = render(ui(voice, true));
+    // Only the answer being rewritten (streaming again) waits; the last one can still be listened to.
+    expect(screen.getAllByRole('button', { name: 'Listen' })).toHaveLength(1);
+    view.rerender(ui({ ...voice, turns: [...turns({ content: 'Boots and a scarf.', startedAt: 10, durationMs: 700 }), ...later] }, false));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    expect(synth.speak).toHaveBeenCalledWith(expect.objectContaining({ text: 'Boots and a scarf.' }));
   });
 });

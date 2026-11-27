@@ -118,6 +118,8 @@ interface ChatMessageViewProps {
   busy?: boolean;
   /** Whether this is the last turn in the conversation. */
   isLast?: boolean;
+  /** This answer is the one being written now (a new answer, or this one regenerating): Listen waits for it. */
+  generating?: boolean;
   /** Branch a new conversation from this assistant turn. `chooseNewModel` opens the model picker. */
   onBranch?: (chooseNewModel: boolean) => void;
   /** Regenerate this assistant turn (keeps prior answers as versions). */
@@ -132,7 +134,7 @@ interface ChatMessageViewProps {
   autoSpeak?: boolean;
 }
 
-export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction, autoSpeak = false }) => {
+export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, generating = false, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction, autoSpeak = false }) => {
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
@@ -149,9 +151,10 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   // Version navigation (regenerate history) for assistant turns.
   const variantCount = turn.variants?.length || 0;
   const activeVariant = typeof turn.activeVariant === 'number' ? turn.activeVariant : variantCount - 1;
-  // The answer is finished (Listen only then): nothing is generating, or this is an earlier answer that has its
-  // response time (a regenerated answer streams with none, wherever it sits in the thread).
-  const answerDone = !busy || (!isLast && typeof turn.durationMs === 'number');
+  // The answer is finished (Listen only then) unless it is the one being written now. Every other answer keeps Listen,
+  // and a reading of it, while another streams, whether or not it has a response time (a stopped answer, a notice or
+  // an older saved one has none).
+  const answerDone = !generating;
   // Live reasoning: show the model's thinking as it streams — and KEEP it visible
   // after the answer text starts (it used to vanish the moment the first content
   // token arrived, so you could never actually watch the agent think).
