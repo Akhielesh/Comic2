@@ -30,6 +30,7 @@ import {
   collectAssetPaths,
   cutFor,
   emptyRender,
+  lineSrcOf,
   findCharacter,
   findPage,
   findPlace,
@@ -1686,6 +1687,9 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
         ? { what: `reading the rest of your book (${plural(n, 'photo')})`, title: 'Read the rest of your book?', kind: 'page' }
         : { what: `reading your handmade book (${plural(n, 'photo')})`, title: 'Read your book?', kind: 'page' };
     }
+    case 'handmade_plan':
+      // Handmade Books: the storyboard, in pages (its words are the book's own, never a sentence of them).
+      return { what: `your book's storyboard (${plural(action.pages ?? Math.max(1, doc.format.pageCount || 1), 'page')}, every word kept)`, title: 'Make the storyboard?', kind: 'page' };
     case 'recheck_page': {
       const page = findPage(doc, action.pageId);
       // in_art comics have their words painted in: the re-check only renews the page check (QC).
@@ -5223,13 +5227,24 @@ const knownPlanHash = (session: StudioSessionApi): string | undefined => session
  */
 export async function planPages(
   ctx: StudioContext,
-  args: { instructions?: string; pageIds?: string[] },
+  args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
   opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin'> & {
     draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string };
   } = {}
 ): Promise<ActionOutcome> {
   const signal = ctx.session.abort.signal;
   const before = ctx.session.doc;
+  // Handmade Books: a book whose words the family confirmed is arranged, never rewritten. A whole plan is the verbatim
+  // storyboard (every word in order, each scene a new page); rewriting some of its pages would paraphrase the child.
+  if (args.mode === 'verbatim' || before.handmade?.text?.confirmedAt) {
+    if (args.pageIds?.length && args.mode !== 'verbatim') {
+      const text = "This book keeps the artist's own words, so its pages are arranged from them, never rewritten. Fix a word in Check, move a line between panels, or make the storyboard again.";
+      deliver(ctx, { ...opts, confirmed: false } as RunActionOptions, text, [noticeCard('info', text)]);
+      return { status: 'blocked', message: `${text} Nothing was spent.`, code: 'CONFLICT' };
+    }
+    const { planHandmadeBook } = await import('./handmade/planRun.js');
+    return planHandmadeBook(ctx, { ...opts, confirmed: true } as RunActionOptions, { ...(args.pages ? { pages: args.pages } : {}) });
+  }
   const instructions = clean(args.instructions, 8000);
   let pageIds = Array.isArray(args.pageIds) && args.pageIds.length ? args.pageIds : undefined;
   const origin = originOf(opts);
@@ -5916,8 +5931,11 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         if (!castIds.has(charId) && !patch.name) throw badRequest('A new character needs a name.');
         // A sheet comes back only with a re-created character (Undo of a removal), never over a live one.
         if (castIds.has(charId)) delete patch.sheet;
+        const created = !castIds.has(charId);
         castIds.add(charId);
         out.push({ op: 'character', id: charId, patch: patch as Partial<Character> });
+        // A character this batch creates exists for the feature ops after it ("Who's this?" → a new name, in one patch).
+        if (created) working = applyOp(working, { op: 'character', id: charId, patch: patch as Partial<Character> });
         break;
       }
       case 'character_remove':
@@ -6007,7 +6025,9 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
               const kept = lineStyleIdOf({ letterStyle: { ...(working.letterStyle ?? DEFAULT_LETTERING), named } }, v, existing?.styleId);
               return kept === undefined ? DROP : kept === null ? CLEAR : kept;
             },
-            noTranslate: (v) => (typeof v === 'boolean' ? v : undefined)
+            noTranslate: (v) => (typeof v === 'boolean' ? v : undefined),
+            // Handmade Books: the book's words a line letters (a split balloon keeps each half bound); never its text.
+            src: (v) => lineSrcOf(v) ?? DROP
           },
           'line'
         );

@@ -9,8 +9,17 @@ function excerpt(text: string, budget: number): string {
   return [text.slice(0, width), text.slice(middle, middle + width), text.slice(-width)].join(GAP);
 }
 
+/** A scene break a handmade book's source carries (handmade/source.ts sourceScript): a line of "* * *". */
+const SCENE_BREAK = /\n[\t ]*\*[\t ]*\*[\t ]*\*[\t ]*\n/;
+
 export function longStorySource(script: string, count: number, budget: number, requested?: readonly number[]): string {
   if (script.length <= budget) return script;
+  // Scene markers are hard boundaries: each scene is excerpted on its own, never cut across another.
+  const scenes = script.split(SCENE_BREAK).map((s) => s.trim()).filter(Boolean);
+  if (scenes.length > 1) {
+    const allowance = Math.floor((budget - scenes.length * 12) / scenes.length);
+    return scenes.map((scene) => excerpt(scene, Math.max(120, allowance))).join('\n\n* * *\n\n');
+  }
   // Trust page markers only when they form the entire sequential manuscript.
   // A stray "Page 2" or a mismatch in adaptation length is not a page map.
   const headings = [...script.matchAll(/^[\t ]*(?:#{1,4}[\t ]+)?(?:page|pg\.)[\t ]+(\d{1,3})[\t ]*(?=[:.\u2014\u2013-]|\r?$)/gim)];

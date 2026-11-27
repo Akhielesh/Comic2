@@ -8,6 +8,9 @@
 //                     exact restore an Undo sends: its unclear words, quote anchors, edited and cut marks)
 //   handmade_choices  the spelling (as written / tidy), speech tags (keep / drop), who the "I" is
 //   handmade_gap      a suspected missing page: Nothing's missing (dismissed), Continue without it, or suspected again
+//   handmade_figure   "Who's this?" on a cover figure (a cast member of this comic, or nobody) and its box fixed by hand
+//   handmade_pick     a figure or a thing boxed on another photo of the book, or a drawing snapped for a cast member
+//                     (never its crop: the build makes that)
 //
 // Each op is rebuilt from known keys only: a client can never write a photo's flat, public flat, a page's reading as
 // such (its boxes, confidence, tidy text or key), the cover's reading, the names, the order's reasons, the read's lease,
@@ -18,8 +21,10 @@
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { quadProblem, RECIPE_PATCH_KEYS, type RecipePatch } from '../../../../shared/comic/handmade/recipe.js';
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, UNCLEAR_WHYS, type HandmadeRole, type LineKind, type LineQuote, type Quad, type UnclearWord } from '../../../../shared/comic/handmade/types.js';
-import { CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, type ChoicesPatch, type GapState, type LinePatch } from '../../../../shared/comic/handmade/ops.js';
-import { READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
+import { CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, type ChoicesPatch, type FigurePatch, type GapState, type LinePatch } from '../../../../shared/comic/handmade/ops.js';
+import { normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
+import { PICKS_MAX } from '../../../../shared/comic/handmade/cast.js';
+import type { Box1000, HandmadePick } from '../../../../shared/comic/handmade/types.js';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
 import type { OpSanitizer } from '../extensions.js';
 import { StudioError } from '../types.js';
@@ -225,4 +230,51 @@ const gap: OpSanitizer<Op<'handmade_gap'>> = {
   }
 };
 
-export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap] as unknown as OpSanitizer[];
+const castIdArg = (doc: ComicDoc, v: unknown): string => {
+  if (typeof v !== 'string' || !SAFE_ID.test(v)) throw bad('Who is it?');
+  if (!doc.cast.some((c) => c.id === v)) throw bad('Add them to the cast first.');
+  return v;
+};
+
+const boxArg = (v: unknown, what: string): Box1000 => {
+  const box = normalizeBox(v);
+  if (!box || box[2] < 10 || box[3] < 10) throw bad(`Draw a box around ${what}.`);
+  return box;
+};
+
+const figure: OpSanitizer<Op<'handmade_figure'>> = {
+  op: 'handmade_figure',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'figureId', 'patch'], 'a figure on the cover');
+    const cover = bookOf(doc).cover;
+    if (typeof op.figureId !== 'string' || !SAFE_ID.test(op.figureId) || !cover?.figures.some((f) => f.id === op.figureId)) throw bad('That figure isn’t on the cover any more.');
+    if (!isObject(op.patch)) throw bad('What changes about this figure?');
+    onlyKeys(op.patch, ['box', 'characterId'], 'who a figure is and its box');
+    const patch: FigurePatch = {};
+    if (op.patch.box !== undefined) patch.box = boxArg(op.patch.box, 'the figure');
+    if (op.patch.characterId === null) patch.characterId = null;
+    else if (op.patch.characterId !== undefined) patch.characterId = castIdArg(doc, op.patch.characterId);
+    return { op: 'handmade_figure', figureId: op.figureId, patch };
+  }
+};
+
+const pick: OpSanitizer<Op<'handmade_pick'>> = {
+  op: 'handmade_pick',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'id', 'pick'], 'a figure boxed on a page');
+    if (typeof op.id !== 'string' || !SAFE_ID.test(op.id)) throw bad('Which figure?');
+    if (op.pick === null) return { op: 'handmade_pick', id: op.id, pick: null };
+    if (!isObject(op.pick)) throw bad('Box a figure on a page.');
+    onlyKeys(op.pick as unknown as Record<string, unknown>, ['id', 'photoId', 'box', 'kind', 'characterId'], 'a figure boxed on a page');
+    const photoId = photoIdArg(doc, op.pick.photoId);
+    const kind = op.pick.kind === 'prop' ? 'prop' : op.pick.kind === 'figure' || op.pick.kind === undefined ? 'figure' : null;
+    if (!kind) throw bad('Is it a person or a thing?');
+    const out: HandmadePick = { id: op.id, photoId, box: boxArg(op.pick.box, kind === 'prop' ? 'the thing' : 'the figure'), kind };
+    if (op.pick.characterId !== undefined) out.characterId = castIdArg(doc, op.pick.characterId);
+    const book = bookOf(doc);
+    if (!(book.picks ?? []).some((p) => p.id === op.id) && (book.picks?.length ?? 0) >= PICKS_MAX) throw bad(`That's ${PICKS_MAX} figures picked, the most one book keeps.`);
+    return { op: 'handmade_pick', id: op.id, pick: out };
+  }
+};
+
+export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap, figure, pick] as unknown as OpSanitizer[];

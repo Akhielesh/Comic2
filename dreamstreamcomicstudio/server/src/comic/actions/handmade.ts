@@ -20,7 +20,12 @@
 //                                   every page, lets session.ts recoveryOps say "interrupted" after a restart.
 //   handmade_confirm {secondLook?}  free (the platform pays the text check): the family's words become the comic's source,
 //                                   its title, its title page and a name-free cover description; words the check stops
-//                                   say which page, and "Ask for a second look" asks another model (5 a day).
+//                                   say which page, and "Ask for a second look" asks another model (5 a day). The cast
+//                                   and the look are built right after (handmade_build).
+//   handmade_build                  free, software only: the cast from the child's own figures (crops adopted as their
+//                                   sheets, never drawn), the drawing-only style board, the handmade look and lettering.
+//   handmade_plan {pages?}          SPEND (text), a direct ask like Read: the verbatim storyboard (handmade/planRun.ts),
+//                                   quoted by shared/comic/handmade/planQuote.ts, the button's own quote.
 //
 // Logs carry counts and milliseconds only (never a photo's content, never a word of the story).
 
@@ -35,6 +40,8 @@ import { logger } from '../../lib/logger.js';
 import type { ActionHandler } from '../extensions.js';
 import { detectStored, flattenPhoto } from '../handmade/flatten.js';
 import { estimateHandmadeReadAction, handmadeReadUnavailable, runHandmadeConfirm, runHandmadeRead } from '../handmade/readRun.js';
+import { buildHandmadeCast, runHandmadeBuild } from '../handmade/build.js';
+import { estimateHandmadePlanAction, handmadePlanUnavailable, runHandmadePlan } from '../handmade/planRun.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import { StudioError, type StudioContext } from '../types.js';
 
@@ -43,6 +50,8 @@ type CoverAction = Extract<StudioAction, { type: 'handmade_cover' }>;
 type TakeInboxAction = Extract<StudioAction, { type: 'handmade_take_inbox' }>;
 type ReadAction = Extract<StudioAction, { type: 'handmade_read' }>;
 type ConfirmAction = Extract<StudioAction, { type: 'handmade_confirm' }>;
+type BuildAction = Extract<StudioAction, { type: 'handmade_build' }>;
+type PlanAction = Extract<StudioAction, { type: 'handmade_plan' }>;
 
 const finished = (outcome: StartedAction['outcome']): StartedAction => ({ outcome, done: Promise.resolve() });
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -213,6 +222,29 @@ const readHandler: ActionHandler<ReadAction> = {
   estimate: (ctx, action) => estimateHandmadeReadAction(ctx, action),
   run: runHandmadeRead
 };
-const confirmHandler: ActionHandler<ConfirmAction> = { type: 'handmade_confirm', spend: false, run: runHandmadeConfirm };
+/** Confirm, then the cast and the look from the drawings (free) once the words are the comic's. */
+const confirmAndBuild = async (ctx: StudioContext, action: ConfirmAction, opts: RunActionOptions): Promise<StartedAction> => {
+  const started = await runHandmadeConfirm(ctx, action, opts);
+  if (started.outcome.status !== 'done') return started;
+  const build = (async () => {
+    try {
+      await buildHandmadeCast(ctx, { origin: opts.origin });
+    } catch (err) {
+      logger.warn('comic_handmade_build_after_confirm_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code });
+    }
+  })();
+  return { outcome: started.outcome, done: ctx.track(build).then(() => undefined, () => undefined) };
+};
+const confirmHandler: ActionHandler<ConfirmAction> = { type: 'handmade_confirm', spend: false, run: confirmAndBuild };
+const buildHandler: ActionHandler<BuildAction> = { type: 'handmade_build', spend: false, run: runHandmadeBuild };
+/** The storyboard: a text spend with its own quote, gated like Read (the tap is the confirmation within the line). */
+const planHandler: ActionHandler<PlanAction> = {
+  type: 'handmade_plan',
+  spend: true,
+  directAsk: true,
+  unavailable: (ctx) => handmadePlanUnavailable(ctx),
+  estimate: (ctx, action) => estimateHandmadePlanAction(ctx, action),
+  run: runHandmadePlan
+};
 
-export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler, readHandler, confirmHandler] as unknown as ActionHandler[];
+export const HANDMADE_ACTIONS: ActionHandler[] = [flattenHandler, coverHandler, takeInboxHandler, readHandler, confirmHandler, buildHandler, planHandler] as unknown as ActionHandler[];
