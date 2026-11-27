@@ -224,14 +224,14 @@ export const guessReplyLang = (text: string): string | null => {
   }
   // A script counts when it is a real share of the letters (a stray symbol in an English reply does not).
   if (best && best[1] >= Math.max(2, letters * 0.2)) return best[0];
-  const words = sample.toLowerCase().match(/\p{L}+/gu) || [];
+  const words: string[] = sample.toLowerCase().match(/\p{L}+/gu) ?? [];
   if (words.length < 3) return null;
-  const scores = Object.entries(STOP_SETS)
-    .map(([lang, set]) => [lang, words.reduce((n, w) => n + (set.has(w) ? 1 : 0), 0)] as const)
-    .sort((a, b) => b[1] - a[1]);
+  const scores: Array<{ lang: string; hits: number }> = Object.entries(STOP_SETS)
+    .map(([lang, set]) => ({ lang, hits: words.reduce((n, w) => n + (set.has(w) ? 1 : 0), 0) }))
+    .sort((a, b) => b.hits - a.hits);
   const [top, second] = scores;
   // Clear only with at least two hits and a lead over the runner-up (the languages share a few words).
-  if (top[1] >= 2 && top[1] >= second[1] * 1.5 + 1) return top[0];
+  if (top.hits >= 2 && top.hits >= second.hits * 1.5 + 1) return top.lang;
   return null;
 };
 
