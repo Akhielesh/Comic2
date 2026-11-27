@@ -91,6 +91,31 @@ describe('StudioComposer — sending', () => {
     expect(studio.send).toHaveBeenCalledExactlyOnceWith('My revised rooftop idea', []);
   });
 
+  it('a seed that waits for Send (the assistant’s notes): its own hint, kept until a message from the box goes', async () => {
+    const studio = makeFakeStudio();
+    const consumed = vi.fn();
+    const notes = { id: 'assistant-notes:n1', text: 'Notes from my chat with the assistant:\n\nOpen on the rooftop.', hint: 'Your notes from the assistant are ready. Review them, then Send to the Director.', keepUntilSent: true };
+    const first = render(<StudioComposer studio={studio} initialIdea={notes} onInitialIdeaConsumed={consumed} />);
+    expect(textarea()).toHaveValue(notes.text);
+    // The hint is the box's placeholder (it shows once the box is cleared): the notes' own words, not a first idea's.
+    expect(textarea()).toHaveAttribute('placeholder', notes.hint);
+    // Opened and left without Send: nothing is forgotten, so the next open has the notes again.
+    expect(consumed).not.toHaveBeenCalled();
+    first.unmount();
+
+    render(<StudioComposer studio={studio} initialIdea={notes} onInitialIdeaConsumed={consumed} />);
+    expect(textarea()).toHaveValue(notes.text);
+    // A refused send keeps them.
+    studio.send.mockResolvedValueOnce('refused');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(textarea()).toHaveValue(notes.text));
+    expect(consumed).not.toHaveBeenCalled();
+    // A sent one forgets them, once.
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(consumed).toHaveBeenCalledExactlyOnceWith(notes.id));
+    expect(studio.send).toHaveBeenCalledTimes(2);
+  });
+
   it('preserves an existing draft and uses the normal long-script send path for a prepared idea', () => {
     const studio = makeFakeStudio();
     const { rerender } = render(<StudioComposer studio={studio} />);

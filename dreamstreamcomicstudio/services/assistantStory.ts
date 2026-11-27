@@ -6,13 +6,17 @@
 //   world builder and drawing read.
 // - A Comic Studio (v4) comic has no such field: its Director reads only its conversation. The note waits here, per
 //   account and per comic in this tab's sessionStorage, and the next time that comic opens the studio puts it in the
-//   message box (the studio's own project-scoped first-draft prefill, ComicStudio `initialIdea`). Nothing is sent, and
+//   message box (ComicStudio reads it with useDirectorSeed and hands it to the box's project-scoped first-draft
+//   prefill, StudioComposer `initialIdea`). Nothing is sent, and
 //   nothing spends, until the person presses Send. The studio and the assistant never show at the same time
-//   (services/assistantChrome.ts), so a note always waits for the next open.
-// Every storage read and write sits in try/catch: a blocked storage keeps the notes for this page only.
+//   (services/assistantChrome.ts), so a note always waits for the next open, and it keeps waiting until a message
+//   goes from that box: a comic opened and left without Send gets the notes again next time.
+// The notes live in a per-identity store (services/identityStore.ts): a blocked storage keeps them for this page only.
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { Project } from '../types';
+import { createIdentityStore } from './identityStore';
+import { IDENTITY_RECORDS } from './sessionIdentity';
 import { isStudioV4Project } from './studioDeepLink';
 
 /** Where a reply saves: a classic comic's story, or a note for a Comic Studio comic's Director. */
@@ -23,7 +27,11 @@ export const storyTargetOf = (project: Project | null | undefined): StoryTarget 
   return isStudioV4Project(project) ? 'director' : 'story';
 };
 
-export type StorySaveOutcome = 'saved' | 'full' | 'missing';
+/**
+ * 'full': notes already wait for that comic and this one would pass the cap; 'too-long': this reply alone is past it
+ * (a long outline), so no amount of sending first would make room; 'missing': the comic is not here.
+ */
+export type StorySaveOutcome = 'saved' | 'full' | 'too-long' | 'missing';
 
 /**
  * Characters of notes one comic may hold. The studio saves any message longer than 6,000 characters as the comic's
@@ -42,27 +50,16 @@ export interface DirectorNote {
 
 type AccountNotes = Record<string, DirectorNote[]>;
 
-export const DIRECTOR_NOTES_PREFIX = 'ds.assistant.director-notes.v1.';
+export const DIRECTOR_NOTES_PREFIX = IDENTITY_RECORDS.directorNotes;
 const MAX_COMICS = 40;
 const EMPTY_NOTES: readonly DirectorNote[] = Object.freeze([]) as readonly DirectorNote[];
-
-const memory = new Map<string, AccountNotes>();
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((fn) => fn());
-
-const storage = (): Storage | null => {
-  try {
-    return typeof window !== 'undefined' && window.sessionStorage ? window.sessionStorage : null;
-  } catch {
-    return null;
-  }
-};
+const NO_NOTES: AccountNotes = Object.freeze({}) as AccountNotes;
 
 const sanitizeNotes = (raw: unknown): AccountNotes => {
   const out: AccountNotes = {};
-  if (!raw || typeof raw !== 'object' || (raw as { v?: unknown }).v !== 1) return out;
+  if (!raw || typeof raw !== 'object' || (raw as { v?: unknown }).v !== 1) return NO_NOTES;
   const comics = (raw as { comics?: unknown }).comics;
-  if (!comics || typeof comics !== 'object') return out;
+  if (!comics || typeof comics !== 'object') return NO_NOTES;
   for (const [projectId, list] of Object.entries(comics as Record<string, unknown>).slice(0, MAX_COMICS)) {
     if (!projectId || projectId.length > 120 || !Array.isArray(list)) continue;
     let total = 0;
@@ -79,33 +76,14 @@ const sanitizeNotes = (raw: unknown): AccountNotes => {
   return out;
 };
 
-const read = (accountId: string): AccountNotes => {
-  const cached = memory.get(accountId);
-  if (cached) return cached;
-  let loaded: AccountNotes = {};
-  try {
-    const raw = storage()?.getItem(DIRECTOR_NOTES_PREFIX + accountId);
-    if (raw && raw.length <= 200_000) loaded = sanitizeNotes(JSON.parse(raw));
-  } catch {
-    loaded = {};
-  }
-  memory.set(accountId, loaded);
-  return loaded;
-};
-
-const write = (accountId: string, next: AccountNotes) => {
-  memory.set(accountId, next);
-  try {
-    const store = storage();
-    if (store) {
-      if (Object.keys(next).length) store.setItem(DIRECTOR_NOTES_PREFIX + accountId, JSON.stringify({ v: 1, comics: next }));
-      else store.removeItem(DIRECTOR_NOTES_PREFIX + accountId);
-    }
-  } catch {
-    /* private mode or a full quota: the notes still wait for this page */
-  }
-  notify();
-};
+const notesStore = createIdentityStore<AccountNotes>('directorNotes', {
+  empty: NO_NOTES,
+  maxChars: 200_000,
+  decode: sanitizeNotes,
+  encode: (comics) => (Object.keys(comics).length ? JSON.stringify({ v: 1, comics }) : null)
+});
+const read = notesStore.read;
+const write = notesStore.write;
 
 /** The notes waiting for one comic's Director. */
 export const directorNotesFor = (accountId: string | null | undefined, projectId: string | null | undefined): readonly DirectorNote[] =>
@@ -114,10 +92,14 @@ export const directorNotesFor = (accountId: string | null | undefined, projectId
 const noteId = (): string =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `note-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-/** Keep a reply for a comic's Director. 'full' when it would pass DIRECTOR_NOTES_MAX_CHARS for that comic. */
-export const addDirectorNote = (accountId: string, projectId: string, text: string): 'saved' | 'full' => {
+/**
+ * Keep a reply for a comic's Director. 'too-long' when the reply alone passes DIRECTOR_NOTES_MAX_CHARS, 'full' when the
+ * notes already waiting for that comic leave no room for it.
+ */
+export const addDirectorNote = (accountId: string, projectId: string, text: string): 'saved' | 'full' | 'too-long' => {
   const clean = text.trim();
   if (!clean) return 'saved';
+  if (clean.length > DIRECTOR_NOTES_MAX_CHARS) return 'too-long';
   const all = read(accountId);
   const notes = all[projectId] ?? [];
   const used = notes.reduce((n, note) => n + note.text.length, 0);
@@ -132,11 +114,18 @@ export const addDirectorNote = (accountId: string, projectId: string, text: stri
   return 'saved';
 };
 
-/** What the message box receives when the comic opens: one id per set of notes, and the joined text. */
+/**
+ * What the message box receives when the comic opens: one id per set of notes, the joined text, the hint above the
+ * box, and keepUntilSent (the studio forgets the notes only once a message goes from that box, never on prefill).
+ */
 export interface DirectorSeed {
   id: string;
   text: string;
+  hint: string;
+  keepUntilSent: true;
 }
+
+export const DIRECTOR_NOTES_HINT = 'Your notes from the assistant are ready. Review them, then Send to the Director.';
 
 const SEED_PREFIX = 'assistant-notes:';
 
@@ -144,11 +133,13 @@ export const directorSeedOf = (notes: readonly DirectorNote[]): DirectorSeed | u
   if (!notes.length) return undefined;
   return {
     id: `${SEED_PREFIX}${notes[notes.length - 1].id}`,
-    text: `${DIRECTOR_NOTES_HEADING}\n\n${notes.map((n) => n.text).join('\n\n')}`
+    text: `${DIRECTOR_NOTES_HEADING}\n\n${notes.map((n) => n.text).join('\n\n')}`,
+    hint: DIRECTOR_NOTES_HINT,
+    keepUntilSent: true
   };
 };
 
-/** The notes went into the message box: forget them, up to and including the seed's last note (a newer one stays). */
+/** A message carrying the notes went out: forget them, up to and including the seed's last note (a newer one stays). */
 export const consumeDirectorSeed = (accountId: string | null | undefined, projectId: string | null | undefined, seedId: string): void => {
   if (!accountId || !projectId || !seedId.startsWith(SEED_PREFIX)) return;
   const all = read(accountId);
@@ -163,45 +154,12 @@ export const consumeDirectorSeed = (accountId: string | null | undefined, projec
   write(accountId, next);
 };
 
-/** Keep only the current account's notes (App calls it once the identity has settled, as for the idea drafts). */
-export const forgetOtherDirectorNotes = (accountId: string | null): void => {
-  let changed = false;
-  for (const k of [...memory.keys()]) {
-    if (k !== accountId) {
-      memory.delete(k);
-      changed = true;
-    }
-  }
-  try {
-    const store = storage();
-    if (store) {
-      for (let i = store.length - 1; i >= 0; i--) {
-        const k = store.key(i);
-        if (k?.startsWith(DIRECTOR_NOTES_PREFIX) && k !== (accountId ? DIRECTOR_NOTES_PREFIX + accountId : null)) store.removeItem(k);
-      }
-    }
-  } catch {
-    /* storage unavailable: memory is already clean */
-  }
-  if (changed) notify();
-};
-
-/** Test helper: empty the notes in memory (storage is the test's own to clear). */
-export const resetDirectorNotesForTests = (): void => {
-  memory.clear();
-  notify();
-};
-
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-};
+/** Test helper: empty the notes in memory, as a reload does (storage is the test's own to clear). */
+export const resetDirectorNotesForTests = (): void => notesStore.resetForTests();
 
 /** The seed for the comic the studio is about to show (stable while the notes are unchanged). */
 export const useDirectorSeed = (accountId: string | null | undefined, projectId: string | null | undefined): DirectorSeed | undefined => {
-  const notes = useSyncExternalStore(subscribe, () => directorNotesFor(accountId, projectId), () => EMPTY_NOTES);
+  const notes = useSyncExternalStore(notesStore.subscribe, () => directorNotesFor(accountId, projectId), () => EMPTY_NOTES);
   return useMemo(() => directorSeedOf(notes), [notes]);
 };
 

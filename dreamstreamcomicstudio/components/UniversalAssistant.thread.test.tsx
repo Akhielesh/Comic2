@@ -17,7 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { UniversalAssistantResponse } from '../apiTypes';
 import type { Project } from '../types';
-import { resetAssistantThreadsForTests } from '../services/assistantThread';
+import { ASSISTANT_THREAD_PREFIX, resetAssistantThreadsForTests } from '../services/assistantThread';
+import { DIRECTOR_NOTES_MAX_CHARS, addDirectorNote, directorNotesFor, resetDirectorNotesForTests } from '../services/assistantStory';
 
 const auth = vi.hoisted(() => ({ user: { id: 'account-a' } as null | { id: string } }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
@@ -56,6 +57,7 @@ afterEach(() => {
   // Storage first: a still-mounted panel re-reads the thread when memory empties, and must find nothing.
   window.sessionStorage.clear();
   resetAssistantThreadsForTests();
+  resetDirectorNotesForTests();
   vi.clearAllMocks();
 });
 
@@ -128,6 +130,30 @@ describe('the thread survives', () => {
     expect(history).toEqual([]);
     expect(screen.getAllByText('Will this come back?')).toHaveLength(1);
     expect(screen.queryByText('Stopped before a reply.')).toBeNull();
+  });
+
+  it('a reload while a reply is on its way: the question comes back Stopped, with Ask again', async () => {
+    query.mockReturnValueOnce(new Promise(() => undefined));
+    const first = render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+    open();
+    ask('Still there?');
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    // A reload runs no React cleanup: this tab keeps the record as it was the moment the page went.
+    const atReload = window.sessionStorage.getItem(ASSISTANT_THREAD_PREFIX + 'account-a');
+    expect(atReload).toContain('Still there?');
+    first.unmount();
+    window.sessionStorage.setItem(ASSISTANT_THREAD_PREFIX + 'account-a', atReload!);
+    resetAssistantThreadsForTests();
+
+    render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+    open();
+    expect(screen.getByText('Still there?')).toBeInTheDocument();
+    expect(screen.getByText('Stopped before a reply.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Assistant is typing')).toBeNull();
+    query.mockResolvedValueOnce(reply('Here I am.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
+    expect(await screen.findByText('Here I am.')).toBeInTheDocument();
+    expect(query.mock.calls[1][0]).toBe('Still there?');
   });
 
   it('Stop cancels the reply and marks the question stopped; Send comes back', async () => {
@@ -203,26 +229,56 @@ describe('calm errors', () => {
       [{ role: 'user', text: 'Three' }, { role: 'model', text: 'Answer three.' }]
     ]);
   });
+
+  it('a note that says to sign in has Sign in under it; the panel steps aside for the sign-in page', async () => {
+    auth.user = null;
+    const onSignIn = vi.fn();
+    query.mockRejectedValueOnce(apiError(429, 'Assistant guest limit reached (5 requests/hour).', 'ASSISTANT_RATE_LIMITED', { scope: 'guest', limit: 5 }));
+    const guest = render(<UniversalAssistant currentView="home" projects={[]} onSignIn={onSignIn} />);
+    open();
+    ask('A sixth question');
+    await screen.findByText(/^Guests can ask 5 questions an hour\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'DreamStream assistant' })).toBeNull());
+    guest.unmount();
+
+    // Signed in: an ended sign-in says so and offers it; asking a lot only says to wait.
+    auth.user = { id: 'account-a' };
+    query.mockRejectedValueOnce(apiError(401, 'Unauthorized'));
+    query.mockRejectedValueOnce(apiError(429, 'Too many requests', undefined, { scope: 'user' }));
+    render(<UniversalAssistant currentView="dashboard" projects={[]} onSignIn={onSignIn} />);
+    open();
+    ask('Hello');
+    await screen.findByText('Your sign-in has ended. Sign in again to keep chatting.');
+    expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(1);
+    ask('Again');
+    await screen.findByText("You've asked a lot in a short time. Wait a moment, then ask again.");
+    expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(1);
+  });
 });
 
 describe('save to the right story', () => {
   it('a project change says what the chat is about and offers a fresh start; a reply still saves into its own comic', async () => {
     query.mockResolvedValueOnce(reply('Give the festival a lost dog.'));
-    const onSaveToStory = vi.fn(() => 'saved' as const);
-    const view = render(<UniversalAssistant currentView="editor" projects={[harbour, lanterns]} activeProject={harbour} onSaveToStory={onSaveToStory} />);
+    const onUpdateProject = vi.fn();
+    const view = render(<UniversalAssistant currentView="editor" projects={[harbour, lanterns]} activeProject={harbour} onUpdateProject={onUpdateProject} />);
     open();
     ask('What would make the festival funnier?');
     await screen.findByText('Give the festival a lost dog.');
     expect(screen.getByRole('button', { name: 'Save to story' })).toBeInTheDocument();
     expect(screen.queryByText(/This chat is about/)).toBeNull();
 
-    view.rerender(<UniversalAssistant currentView="editor" projects={[harbour, lanterns]} activeProject={lanterns} onSaveToStory={onSaveToStory} />);
+    view.rerender(<UniversalAssistant currentView="editor" projects={[harbour, lanterns]} activeProject={lanterns} onUpdateProject={onUpdateProject} />);
     const banner = screen.getByText(/This chat is about/).closest('[data-thread-moved-on]') as HTMLElement;
     expect(banner).toHaveTextContent('This chat is about Harbour Festival.');
     // The reply names its own comic, and saves there: never into the comic open now.
     const save = screen.getByRole('button', { name: 'Save to story · Harbour Festival' });
     fireEvent.click(save);
-    expect(onSaveToStory).toHaveBeenCalledExactlyOnceWith('comic-a', 'Give the festival a lost dog.');
+    expect(onUpdateProject).toHaveBeenCalledTimes(1);
+    const [savedId, updater] = onUpdateProject.mock.calls[0];
+    expect(savedId).toBe('comic-a');
+    expect(updater(harbour).state.creativeDirection).toBe('Give the festival a lost dog.');
     expect(screen.getByRole('button', { name: 'Saved to story · Harbour Festival' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start fresh' }));
@@ -234,27 +290,58 @@ describe('save to the right story', () => {
   it('a Comic Studio comic: Save for the Director; a full note box says so; no comic: no save at all', async () => {
     query.mockResolvedValueOnce(reply('Open on the rooftop at night.'));
     query.mockResolvedValueOnce(reply('A general answer.'));
-    const onSaveToStory = vi.fn(() => 'full' as const);
-    const view = render(<UniversalAssistant currentView="reader" projects={[studioComic]} activeProject={studioComic} onSaveToStory={onSaveToStory} />);
+    // Notes already waiting fill this comic's box.
+    addDirectorNote('account-a', 'comic-v4', 'w'.repeat(DIRECTOR_NOTES_MAX_CHARS - 5));
+    const onUpdateProject = vi.fn();
+    const view = render(<UniversalAssistant currentView="reader" projects={[studioComic]} activeProject={studioComic} onUpdateProject={onUpdateProject} />);
     open();
     ask('How should it open?');
     await screen.findByText('Open on the rooftop at night.');
     fireEvent.click(screen.getByRole('button', { name: 'Save for the Director' }));
-    expect(onSaveToStory).toHaveBeenCalledWith('comic-v4', 'Open on the rooftop at night.');
+    expect(onUpdateProject).not.toHaveBeenCalled();
+    expect(directorNotesFor('account-a', 'comic-v4')).toHaveLength(1);
     expect(screen.getByText("There's already a lot waiting for the Director in Rooftop Heist. Open it and send that first.")).toBeInTheDocument();
     // That line stays on screen with a mouse too (its row does not fade out under it).
     const row = document.querySelector('[data-reply-actions]') as HTMLElement;
     expect(opacityWithMouse(await compile(row.className.split(/\s+/).filter(Boolean)), row)).toBe('1');
 
-    view.rerender(<UniversalAssistant currentView="dashboard" projects={[studioComic]} onSaveToStory={onSaveToStory} />);
+    view.rerender(<UniversalAssistant currentView="dashboard" projects={[studioComic]} onUpdateProject={onUpdateProject} />);
     ask('Something general');
     await screen.findByText('A general answer.');
     expect(screen.getAllByRole('button', { name: /^Save/ })).toHaveLength(1);
   });
 
+  it('one long reply for a Director with nothing waiting says it is too long, never that a lot is waiting', async () => {
+    const outline = `An outline. ${'Page by page. '.repeat(340)}`;
+    query.mockResolvedValueOnce(reply(outline));
+    render(<UniversalAssistant currentView="reader" projects={[studioComic]} activeProject={studioComic} onUpdateProject={vi.fn()} />);
+    open();
+    ask('Outline the whole comic');
+    await screen.findByText(/^An outline\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Save for the Director' }));
+    expect(screen.getByText("This reply is too long to keep for the Director. Copy the part you need into the comic's message box.")).toBeInTheDocument();
+    expect(screen.queryByText(/already a lot waiting/)).toBeNull();
+    expect(directorNotesFor('account-a', 'comic-v4')).toEqual([]);
+  });
+
+  it('a comic left behind (App still holds it after New comic, Library or Back) is not what the chat is about', async () => {
+    query.mockResolvedValueOnce(reply('A heist on a moving train.'));
+    const onUpdateProject = vi.fn();
+    const view = render(<UniversalAssistant currentView="dashboard" projects={[studioComic, harbour]} activeProject={studioComic} onUpdateProject={onUpdateProject} />);
+    open();
+    ask('Give me an idea for a heist comic');
+    await screen.findByText('A heist on a moving train.');
+    // Asked on the dashboard: about no comic, so no save into the one left behind.
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+    // Opening a comic later says nothing about the old one either: the chat was tagged with none.
+    view.rerender(<UniversalAssistant currentView="editor" projects={[studioComic, harbour]} activeProject={harbour} onUpdateProject={onUpdateProject} />);
+    expect(screen.queryByText(/This chat is about/)).toBeNull();
+    expect(onUpdateProject).not.toHaveBeenCalled();
+  });
+
   it('the saved mark outlives a remount', async () => {
     query.mockResolvedValueOnce(reply('Keep the lanterns warm.'));
-    const props = { currentView: 'editor', projects: [lanterns], activeProject: lanterns, onSaveToStory: vi.fn(() => 'saved' as const) };
+    const props = { currentView: 'editor', projects: [lanterns], activeProject: lanterns, onUpdateProject: vi.fn() };
     const first = render(<UniversalAssistant {...props} />);
     open();
     ask('Colour?');

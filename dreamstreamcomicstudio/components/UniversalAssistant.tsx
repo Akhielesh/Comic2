@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertTriangle, Bot, BookmarkPlus, Check, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
+import { AlertTriangle, Bot, BookmarkPlus, Check, LogIn, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import { AssistantLimitInfo, UniversalAssistantContext } from '../apiTypes';
 import { DictationButton } from './chat/DictationButton';
 import { ReadReplyAloud } from './chat/ReadReplyAloud';
@@ -18,7 +18,8 @@ import {
   withoutItems,
   type AssistantThreadItem
 } from '../services/assistantThread';
-import { storyTargetOf, type StorySaveOutcome } from '../services/assistantStory';
+import { saveReplyToStory, storyTargetOf } from '../services/assistantStory';
+import { assistantSeesProject } from '../services/assistantChrome';
 import { Project } from '../types';
 import { buildProjectSnapshot, summarizeAllProjects, summarizeProject } from '../services/assistantContext';
 import { loadArtifactsForProject } from '../services/db';
@@ -61,13 +62,17 @@ const TEXT_ACTION = cn('inline-flex min-h-6 items-center gap-1 px-1 text-[11px] 
 
 type UniversalAssistantProps = {
   currentView: string;
+  /** App's last opened comic. It counts as the comic being talked about only on a view that shows it (assistantSeesProject). */
   activeProject?: Project;
   projects: Project[];
   /**
-   * When set, a reply about a comic offers to save it into that comic (the comic open when it was asked, never one
-   * opened later): a classic comic's story, or a note for a Comic Studio comic's Director (services/assistantStory.ts).
+   * When set, a reply about a comic offers to save it into that comic (the comic on screen when it was asked, never one
+   * opened later): a classic comic's story, written through this update, or a note for a Comic Studio comic's Director
+   * (services/assistantStory.ts saveReplyToStory).
    */
-  onSaveToStory?: (projectId: string, text: string) => StorySaveOutcome;
+  onUpdateProject?: (id: string, updater: (prev: Project) => Partial<Project>) => void;
+  /** Sign in: offered under a bubble that says to (a guest's hourly limit, an ended sign-in). */
+  onSignIn?: () => void;
   /** Hide the floating launcher (a reading surface: it would sit over the art). An open panel is not closed by it. */
   hideLauncher?: boolean;
 };
@@ -113,11 +118,15 @@ const TypingDots: React.FC = () => (
 
 export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
   currentView,
-  activeProject,
+  activeProject: lastOpenedProject,
   projects,
-  onSaveToStory,
+  onUpdateProject,
+  onSignIn,
   hideLauncher = false
 }) => {
+  // App keeps its last comic active after the person leaves it (New comic, Library, the editor's Back): only a comic on
+  // screen is the one this chat is about, so a question asked on the dashboard never saves into a comic left behind.
+  const activeProject = assistantSeesProject(currentView) ? lastOpenedProject : undefined;
   const { user } = useAuth();
   const reducedMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
@@ -326,15 +335,15 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
 
   /** Where a reply saves: the comic it was asked about, if that comic is still here and can take it. */
   const saveTargetOf = (message: AssistantThreadItem) => {
-    if (!onSaveToStory || message.role !== 'model' || message.local || message.offTopicBlocked || !message.projectId || !message.text.trim()) return null;
+    if (!onUpdateProject || message.role !== 'model' || message.local || message.offTopicBlocked || !message.projectId || !message.text.trim()) return null;
     const project = projects.find((p) => p.id === message.projectId);
     const kind = storyTargetOf(project);
     return project && kind ? { project, kind } : null;
   };
 
   const saveReply = (message: AssistantThreadItem, project: Project) => {
-    if (!onSaveToStory) return;
-    const outcome = onSaveToStory(project.id, message.text);
+    if (!onUpdateProject) return;
+    const outcome = saveReplyToStory({ project, accountId: user?.id, updateProject: onUpdateProject }, message.text);
     if (outcome === 'saved') {
       updateThread((t) => ({ ...t, items: t.items.map((m) => (m.id === message.id ? { ...m, saved: true } : m)) }));
       setSaveNotes(({ [message.id]: _gone, ...rest }) => rest);
@@ -343,9 +352,17 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
         ...notes,
         [message.id]: outcome === 'full'
           ? `There's already a lot waiting for the Director in ${project.name || 'this comic'}. Open it and send that first.`
-          : 'That comic is no longer here, so this could not be saved.'
+          : outcome === 'too-long'
+            ? "This reply is too long to keep for the Director. Copy the part you need into the comic's message box."
+            : 'That comic is no longer here, so this could not be saved.'
       }));
     }
+  };
+
+  /** Sign in from a bubble that asks for it: the panel steps aside so it never sits over the sign-in form. */
+  const signIn = () => {
+    setIsOpen(false);
+    onSignIn?.();
   };
 
   // The thread is about the comic its last question was asked in. When another comic is open now, say so (and offer a
@@ -484,6 +501,14 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
                             }}
                           >
                             <RotateCcw aria-hidden="true" /> Try again
+                          </Button>
+                        </div>
+                      )}
+                      {/* The note says to sign in (a guest's hourly limit, an ended sign-in): the way to do it sits under it. */}
+                      {onSignIn && !message.retryText && (message.local === 'signin' || (message.local === 'rate' && !isAuthenticated)) && (
+                        <div className="mt-1 px-1">
+                          <Button type="button" size="sm" variant="outline" onClick={signIn}>
+                            <LogIn aria-hidden="true" /> Sign in
                           </Button>
                         </div>
                       )}

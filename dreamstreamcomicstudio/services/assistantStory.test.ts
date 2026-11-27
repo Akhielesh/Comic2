@@ -3,19 +3,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../types';
 import {
   DIRECTOR_NOTES_HEADING,
+  DIRECTOR_NOTES_HINT,
   DIRECTOR_NOTES_MAX_CHARS,
   DIRECTOR_NOTES_PREFIX,
   addDirectorNote,
   consumeDirectorSeed,
   directorNotesFor,
   directorSeedOf,
-  forgetOtherDirectorNotes,
   resetDirectorNotesForTests,
   saveReplyToStory,
   storyTargetOf,
   useConsumeDirectorSeed,
   useDirectorSeed
 } from './assistantStory';
+import { forgetOtherIdentities } from './sessionIdentity';
 
 afterEach(() => {
   window.sessionStorage.clear();
@@ -79,12 +80,28 @@ describe('director notes', () => {
     expect(DIRECTOR_NOTES_MAX_CHARS + DIRECTOR_NOTES_HEADING.length).toBeLessThan(6000);
   });
 
+  it('one reply past the cap on its own is too long, not "a lot waiting" (nothing waits)', () => {
+    expect(addDirectorNote('acct', 'studio-1', 'c'.repeat(4_500))).toBe('too-long');
+    expect(addDirectorNote('acct', 'studio-1', 'c'.repeat(DIRECTOR_NOTES_MAX_CHARS + 1))).toBe('too-long');
+    expect(directorNotesFor('acct', 'studio-1')).toEqual([]);
+    expect(saveReplyToStory({ project: studio, accountId: 'acct', updateProject: vi.fn() }, 'd'.repeat(4_500))).toBe('too-long');
+    // Exactly at the cap still fits an empty box.
+    expect(addDirectorNote('acct', 'studio-1', 'e'.repeat(DIRECTOR_NOTES_MAX_CHARS))).toBe('saved');
+  });
+
+  it('the seed carries its own hint and waits for Send (the studio forgets it only once a message goes)', () => {
+    addDirectorNote('acct', 'studio-1', 'A note.');
+    const seed = directorSeedOf(directorNotesFor('acct', 'studio-1'))!;
+    expect(seed.hint).toBe(DIRECTOR_NOTES_HINT);
+    expect(seed.keepUntilSent).toBe(true);
+  });
+
   it('a reload reads them back; another account never sees them', () => {
     addDirectorNote('acct', 'studio-1', 'Keep this.');
     resetDirectorNotesForTests();
     expect(directorNotesFor('acct', 'studio-1').map((n) => n.text)).toEqual(['Keep this.']);
     expect(directorNotesFor('other', 'studio-1')).toEqual([]);
-    forgetOtherDirectorNotes('other');
+    forgetOtherIdentities('other');
     expect(window.sessionStorage.getItem(DIRECTOR_NOTES_PREFIX + 'acct')).toBeNull();
     expect(directorNotesFor('acct', 'studio-1')).toEqual([]);
   });

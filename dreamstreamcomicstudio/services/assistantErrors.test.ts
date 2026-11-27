@@ -26,6 +26,17 @@ describe('assistantFailure: one calm bubble per failure', () => {
     for (const text of Object.values(ASSISTANT_FAILURE_COPY)) expect(text).not.toMatch(/\$|\bCT\b|cents|USD/);
   });
 
+  it('402 when the usage could not be checked: nothing is used up, so Try again is there; a real limit has none', () => {
+    const said = "We couldn't check your usage just now, so nothing was spent. Please try again in a moment — or switch to your own key (it's on file) in Settings → API keys.";
+    expect(assistantFailure(apiError(402, said, 'BILLING_LIMIT_EXCEEDED', { reason: 'usage_budget_unavailable', pctLeft: 0 }))).toEqual({ kind: 'limit', text: said, retry: true });
+    expect(assistantFailure(apiError(402, 'Usage limit reached (usage_budget_unavailable).', 'BILLING_LIMIT_EXCEEDED', { reason: 'usage_budget_unavailable' }))).toEqual({
+      kind: 'limit',
+      text: ASSISTANT_FAILURE_COPY.usageUnchecked,
+      retry: true
+    });
+    expect(assistantFailure(apiError(402, USAGE_SENTENCE, 'BILLING_LIMIT_EXCEEDED', { reason: 'usage_budget_exhausted' })).retry).toBe(false);
+  });
+
   it('503 busy free model: the server’s sentence, with Try again', () => {
     const said = "The assistant's free model is busy right now. Nothing was spent — try again in a minute.";
     expect(assistantFailure(apiError(503, said, 'ASSISTANT_BUSY'))).toEqual({ kind: 'busy', text: said, retry: true });

@@ -2,12 +2,13 @@
 //
 // App mounts the assistant only on some views (services/assistantChrome.ts): a visit to Chat or to a Comic Studio comic
 // unmounts it, and a reload starts the page again. The thread lives here instead: one per identity (the account id, or
-// 'guest'), in module memory for this page and mirrored to sessionStorage for a reload in this tab. Every storage read
-// and write sits in try/catch: a private window or a full quota only loses the reload, never the thread on screen.
-// Anything read back is sanitized; nothing stored is trusted.
+// 'guest'), in a per-identity store (services/identityStore.ts: module memory for this page, mirrored to sessionStorage
+// for a reload in this tab, every storage call in try/catch). Anything read back is sanitized; nothing stored is trusted.
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AssistantMessage } from '../apiTypes';
+import { createIdentityStore } from './identityStore';
+import { IDENTITY_RECORDS, identityKey } from './sessionIdentity';
 
 /** A bubble the app wrote itself (a limit, a busy model, a failure): shown in the thread, never sent to the model. */
 export type AssistantLocalKind = 'limit' | 'busy' | 'rate' | 'offline' | 'signin' | 'unavailable' | 'error';
@@ -43,7 +44,7 @@ export interface AssistantThread {
   project?: AssistantThreadProject;
 }
 
-export const ASSISTANT_THREAD_PREFIX = 'ds.assistant.thread.v1.';
+export const ASSISTANT_THREAD_PREFIX = IDENTITY_RECORDS.assistantThread;
 export const ASSISTANT_THREAD_LIMITS = {
   /** Bubbles kept (the newest). The model only ever hears the last 24 (the server's cap). */
   items: 80,
@@ -56,19 +57,7 @@ export const ASSISTANT_THREAD_LIMITS = {
 const EMPTY: AssistantThread = Object.freeze({ items: [] }) as AssistantThread;
 
 /** The store key for an identity: the account id, or 'guest' signed out. */
-export const assistantThreadKey = (accountId?: string | null): string => (accountId ? accountId : 'guest');
-
-const memory = new Map<string, AssistantThread>();
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((fn) => fn());
-
-const storage = (): Storage | null => {
-  try {
-    return typeof window !== 'undefined' && window.sessionStorage ? window.sessionStorage : null;
-  } catch {
-    return null;
-  }
-};
+export const assistantThreadKey = identityKey;
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
 
@@ -96,6 +85,14 @@ export const sanitizeAssistantItem = (raw: unknown): AssistantThreadItem | null 
   };
 };
 
+/**
+ * A thread read back from this tab is on a new page, where no request from it can still answer: a question with no
+ * reply after it (the page reloaded, or the tab came back, while it was on its way) says "Stopped" in place, with
+ * Ask again, instead of waiting for good.
+ */
+const settleUnanswered = (items: AssistantThreadItem[]): AssistantThreadItem[] =>
+  items.map((m, i) => (m.role === 'user' && !m.stopped && items[i + 1]?.role !== 'model' ? { ...m, stopped: true } : m));
+
 const sanitizeThread = (raw: unknown): AssistantThread => {
   if (!raw || typeof raw !== 'object') return EMPTY;
   const r = raw as { v?: unknown; items?: unknown; project?: unknown };
@@ -110,60 +107,40 @@ const sanitizeThread = (raw: unknown): AssistantThread => {
   }
   const p = r.project as { id?: unknown; name?: unknown } | undefined;
   const project = p && typeof p.id === 'string' && p.id ? { id: p.id.slice(0, 120), name: str(p.name, 200) } : undefined;
-  return items.length ? { items, ...(project ? { project } : {}) } : EMPTY;
+  return items.length ? { items: settleUnanswered(items), ...(project ? { project } : {}) } : EMPTY;
 };
 
-const load = (key: string): AssistantThread => {
-  try {
-    const raw = storage()?.getItem(ASSISTANT_THREAD_PREFIX + key);
-    if (!raw || raw.length > ASSISTANT_THREAD_LIMITS.storedChars) return EMPTY;
-    return sanitizeThread(JSON.parse(raw));
-  } catch {
-    return EMPTY;
+const encodeThread = (thread: AssistantThread): string | null => {
+  if (!thread.items.length) return null;
+  const record = (items: AssistantThreadItem[]) => JSON.stringify({ v: 1, items, ...(thread.project ? { project: thread.project } : {}) });
+  let items = thread.items;
+  let raw = record(items);
+  // Too big for one record: keep the newest bubbles that fit (the thread on screen is untouched).
+  while (raw.length > ASSISTANT_THREAD_LIMITS.storedChars && items.length > 1) {
+    items = items.slice(Math.ceil(items.length / 4));
+    raw = record(items);
   }
+  return raw.length > ASSISTANT_THREAD_LIMITS.storedChars ? null : raw;
 };
 
-const persist = (key: string, thread: AssistantThread) => {
-  try {
-    const store = storage();
-    if (!store) return;
-    if (!thread.items.length) {
-      store.removeItem(ASSISTANT_THREAD_PREFIX + key);
-      return;
-    }
-    let items = thread.items;
-    let raw = JSON.stringify({ v: 1, items, ...(thread.project ? { project: thread.project } : {}) });
-    // Too big for one record: keep the newest bubbles that fit (the thread on screen is untouched).
-    while (raw.length > ASSISTANT_THREAD_LIMITS.storedChars && items.length > 1) {
-      items = items.slice(Math.ceil(items.length / 4));
-      raw = JSON.stringify({ v: 1, items, ...(thread.project ? { project: thread.project } : {}) });
-    }
-    if (raw.length > ASSISTANT_THREAD_LIMITS.storedChars) return;
-    store.setItem(ASSISTANT_THREAD_PREFIX + key, raw);
-  } catch {
-    /* private mode or a full quota: the thread still works for this page */
-  }
-};
+const threads = createIdentityStore<AssistantThread>('assistantThread', {
+  empty: EMPTY,
+  maxChars: ASSISTANT_THREAD_LIMITS.storedChars,
+  decode: sanitizeThread,
+  encode: encodeThread
+});
 
 /** This identity's thread (the same object until it changes, as useSyncExternalStore needs). */
-export const readAssistantThread = (key: string): AssistantThread => {
-  const cached = memory.get(key);
-  if (cached) return cached;
-  const loaded = load(key);
-  memory.set(key, loaded);
-  return loaded;
-};
+export const readAssistantThread = (key: string): AssistantThread => threads.read(key);
 
 /** Change this identity's thread. The newest ASSISTANT_THREAD_LIMITS.items bubbles are kept. */
 export const updateAssistantThread = (key: string, change: (thread: AssistantThread) => AssistantThread): AssistantThread => {
-  const before = readAssistantThread(key);
+  const before = threads.read(key);
   const after = change(before);
   if (after === before) return before;
   const items = after.items.length > ASSISTANT_THREAD_LIMITS.items ? after.items.slice(-ASSISTANT_THREAD_LIMITS.items) : after.items;
   const next: AssistantThread = items.length ? { items, ...(after.project ? { project: after.project } : {}) } : EMPTY;
-  memory.set(key, next);
-  persist(key, next);
-  notify();
+  threads.write(key, next);
   return next;
 };
 
@@ -172,48 +149,12 @@ export const clearAssistantThread = (key: string): void => {
   updateAssistantThread(key, () => EMPTY);
 };
 
-/**
- * Keep only the current identity's thread: a sign-out, or another account signing in on this tab, drops the previous
- * account's conversation from memory and from this tab's storage. App calls it once the identity has settled.
- */
-export const forgetOtherAssistantThreads = (key: string): void => {
-  let changed = false;
-  for (const k of [...memory.keys()]) {
-    if (k !== key) {
-      memory.delete(k);
-      changed = true;
-    }
-  }
-  try {
-    const store = storage();
-    if (store) {
-      for (let i = store.length - 1; i >= 0; i--) {
-        const k = store.key(i);
-        if (k?.startsWith(ASSISTANT_THREAD_PREFIX) && k !== ASSISTANT_THREAD_PREFIX + key) store.removeItem(k);
-      }
-    }
-  } catch {
-    /* storage unavailable: memory is already clean */
-  }
-  if (changed) notify();
-};
-
-/** Test helper: empty every thread in memory (storage is the test's own to clear). */
-export const resetAssistantThreadsForTests = (): void => {
-  memory.clear();
-  notify();
-};
-
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-};
+/** Test helper: empty every thread in memory, as a reload does (storage is the test's own to clear). */
+export const resetAssistantThreadsForTests = (): void => threads.resetForTests();
 
 /** The thread for one identity, and a way to change it. */
 export const useAssistantThread = (key: string): [AssistantThread, (change: (thread: AssistantThread) => AssistantThread) => void] => {
-  const thread = useSyncExternalStore(subscribe, () => readAssistantThread(key), () => EMPTY);
+  const thread = useSyncExternalStore(threads.subscribe, () => threads.read(key), () => EMPTY);
   const update = useCallback((change: (thread: AssistantThread) => AssistantThread) => {
     updateAssistantThread(key, change);
   }, [key]);

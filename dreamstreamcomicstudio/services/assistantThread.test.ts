@@ -5,7 +5,6 @@ import {
   assistantHistoryOf,
   assistantThreadKey,
   clearAssistantThread,
-  forgetOtherAssistantThreads,
   markStopped,
   readAssistantThread,
   resetAssistantThreadsForTests,
@@ -13,6 +12,7 @@ import {
   withoutItems,
   type AssistantThreadItem
 } from './assistantThread';
+import { forgetOtherIdentities, IDENTITY_RECORDS } from './sessionIdentity';
 
 afterEach(() => {
   window.sessionStorage.clear();
@@ -78,6 +78,18 @@ describe('the thread store', () => {
     expect(readAssistantThread('acct-1')).toBe(after);
   });
 
+  it('a reload while a reply was on its way: the question says Stopped (no request from the old page can answer it)', () => {
+    updateAssistantThread('acct-1', () => ({ items: [q('1', 'Hi'), a('2', 'Hello'), q('3', 'Waiting'), q('4', 'Also waiting')] }));
+    // On this page the question still waits for its reply.
+    expect(readAssistantThread('acct-1').items[2].stopped).toBeUndefined();
+    resetAssistantThreadsForTests();
+    expect(readAssistantThread('acct-1').items).toEqual([q('1', 'Hi'), a('2', 'Hello'), q('3', 'Waiting', { stopped: true }), q('4', 'Also waiting', { stopped: true })]);
+    // A question answered by the app's own note is answered: it stays as it was.
+    updateAssistantThread('acct-2', () => ({ items: [q('5', 'Busy?'), a('6', 'Try again in a minute.', { local: 'busy', retryText: 'Busy?' })] }));
+    resetAssistantThreadsForTests();
+    expect(readAssistantThread('acct-2').items[0].stopped).toBeUndefined();
+  });
+
   it('never trusts what it reads: malformed bubbles go, a broken record is empty', () => {
     window.sessionStorage.setItem(
       ASSISTANT_THREAD_PREFIX + 'acct-1',
@@ -106,12 +118,18 @@ describe('the thread store', () => {
   });
 
   it('forgets every other identity, in memory and in this tab', () => {
-    updateAssistantThread('acct-1', () => ({ items: [q('1', 'Mine')] }));
-    updateAssistantThread('guest', () => ({ items: [q('2', 'Guest')] }));
-    forgetOtherAssistantThreads('guest');
+    updateAssistantThread('acct-1', () => ({ items: [q('1', 'Mine'), a('1a', 'Yours')] }));
+    updateAssistantThread('guest', () => ({ items: [q('2', 'Guest'), a('2a', 'Hello guest')] }));
+    // Another identity's record from earlier on this tab, never loaded on this page.
+    window.sessionStorage.setItem(ASSISTANT_THREAD_PREFIX + 'acct-old', JSON.stringify({ v: 1, items: [q('3', 'Old')] }));
+    window.sessionStorage.setItem('ds.other.v1.acct-1', 'kept');
+    forgetOtherIdentities('guest');
+    expect(ASSISTANT_THREAD_PREFIX).toBe(IDENTITY_RECORDS.assistantThread);
     expect(window.sessionStorage.getItem(ASSISTANT_THREAD_PREFIX + 'acct-1')).toBeNull();
+    expect(window.sessionStorage.getItem(ASSISTANT_THREAD_PREFIX + 'acct-old')).toBeNull();
+    expect(window.sessionStorage.getItem('ds.other.v1.acct-1')).toBe('kept');
     expect(readAssistantThread('acct-1').items).toEqual([]);
-    expect(readAssistantThread('guest').items).toEqual([q('2', 'Guest')]);
+    expect(readAssistantThread('guest').items).toEqual([q('2', 'Guest'), a('2a', 'Hello guest')]);
   });
 
   it('clearing empties the thread and its storage', () => {

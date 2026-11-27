@@ -393,8 +393,21 @@ export interface StudioComposerProps {
   /** Placeholder override (the sheet: "Ask the director about this board…"). */
   placeholder?: string;
   /** An App-owned, project-scoped first draft. This prefills only; sending remains explicit. */
-  initialIdea?: { id: string; text: string };
+  initialIdea?: ComposerSeed;
   onInitialIdeaConsumed?: (id: string) => void;
+}
+
+/**
+ * A project-scoped first draft for the message box: a new comic's first idea, or the notes the assistant saved for this
+ * comic's Director (services/assistantStory.ts). `hint` is the box's prompt (its placeholder once the words are cleared);
+ * `keepUntilSent` holds the consume call back until a message goes from this box, so a comic opened and left without
+ * Send gets the draft again.
+ */
+export interface ComposerSeed {
+  id: string;
+  text: string;
+  hint?: string;
+  keepUntilSent?: boolean;
 }
 
 export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, className, variant = 'docked', onSent, placeholder: placeholderProp, initialIdea, onInitialIdeaConsumed }) => {
@@ -405,6 +418,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const inSheet = variant === 'sheet';
   const [text, setText] = useState('');
   const consumedIdeas = useRef(new Set<string>());
+  /** A keepUntilSent seed now in the box: consumed once a message from this box is sent or queued. */
+  const seedInBox = useRef<string | null>(null);
+  const onSeedConsumed = useRef(onInitialIdeaConsumed);
+  onSeedConsumed.current = onInitialIdeaConsumed;
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [panel, setPanel] = useState<ComposerPanel | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -543,8 +560,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     consumedIdeas.current.add(key);
     // A person may have started typing while the project loaded. Keep that draft too.
     setText((draft) => draft.trim() ? `${draft.trimEnd()}\n\n${initialIdea.text}` : initialIdea.text);
-    setHint('Your idea is ready. Review it, then Send to the Director.');
-    onInitialIdeaConsumed?.(initialIdea.id);
+    setHint(initialIdea.hint ?? 'Your idea is ready. Review it, then Send to the Director.');
+    if (initialIdea.keepUntilSent) seedInBox.current = initialIdea.id;
+    else onInitialIdeaConsumed?.(initialIdea.id);
     focusEnd();
   }, [doc?.id, initialIdea, inSheet, onInitialIdeaConsumed, focusEnd]);
 
@@ -1039,6 +1057,12 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       void Promise.resolve(studio.send(sendText, opts))
         .then(sendOutcomeOf, () => 'refused' as const)
         .then((outcome) => {
+          if (outcome !== 'refused' && seedInBox.current) {
+            // The box's draft went out (both send paths send the whole box): its seed has done its job.
+            const seed = seedInBox.current;
+            seedInBox.current = null;
+            onSeedConsumed.current?.(seed);
+          }
           if (outcome !== 'refused') {
             // Sent photos leave the pipeline (their inbox copies now belong to the message).
             for (const a of list) {

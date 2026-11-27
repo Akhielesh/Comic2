@@ -35,6 +35,7 @@ const MONEY = /[$¢€£]|\bcents?\b|\bUSD\b|\bCT\b|\bcomic tokens?\b/;
 export const ASSISTANT_FAILURE_COPY = {
   usageUsedUp: "You've used your DreamStream usage for now, so I can't answer this one. Nothing was spent.",
   assistantLimit: 'The assistant has reached its limit on your account for now. Nothing was spent — try again later.',
+  usageUnchecked: "I couldn't check your usage just now, so nothing was spent. Try again in a moment.",
   busy: "The assistant's free model is busy right now. Nothing was spent — try again in a minute.",
   unavailable: "The assistant isn't available right now. Nothing was spent — please try again later.",
   waking: 'DreamStream is waking up. Try again in a moment.',
@@ -86,7 +87,10 @@ export const assistantFailure = (err: unknown): AssistantFailure => {
   if (status === 402) {
     // The usage gate (BILLING_LIMIT_EXCEEDED) writes a percent-only sentence; the assistant's own minimum
     // (ASSISTANT_TOKEN_LIMIT_REACHED) and older servers may not, or may name a CT figure: then ours.
+    // The gate could not read the usage (usage_budget_unavailable): nothing is used up, and the sentence asks the person
+    // to try again in a moment, so Try again is there. A real limit has none.
     const said = serverSentence(e.message);
+    if (details.reason === 'usage_budget_unavailable') return { kind: 'limit', text: said ?? ASSISTANT_FAILURE_COPY.usageUnchecked, retry: true };
     return { kind: 'limit', text: said ?? (code === 'BILLING_LIMIT_EXCEEDED' ? ASSISTANT_FAILURE_COPY.usageUsedUp : ASSISTANT_FAILURE_COPY.assistantLimit), retry: false };
   }
   if (status === 503 && code === 'ASSISTANT_BUSY') {

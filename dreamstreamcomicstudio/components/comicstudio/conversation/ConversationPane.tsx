@@ -33,7 +33,7 @@ import { composeInStudio } from './composerBus';
 import { EmptyConversation } from './EmptyConversation';
 import { AssistantMessageRow, DirectorMark, assistantRowEmpty, PendingMessageRow, UserMessageRow, seedEntrances, useRowStudio } from './MessageItem';
 import { rateableReplyIds } from './replyRating';
-import { StudioComposer, type StudioComposerHandle } from './StudioComposer';
+import { StudioComposer, type ComposerSeed, type StudioComposerHandle } from './StudioComposer';
 import { SavedByEditorNote, StudioErrorBanner, StudioNoticeToast } from './StudioNotices';
 import { AgentThinking } from '../../studio/kit/streamMotion';
 import { subscribeKeyboardInset } from '../mobile/useKeyboardInset';
@@ -90,7 +90,7 @@ export interface ConversationPaneProps {
    * of the line plus a "N pages rendering · View" pill).
    */
   onViewActivity?: () => void;
-  initialIdea?: { id: string; text: string };
+  initialIdea?: ComposerSeed;
   onInitialIdeaConsumed?: (id: string) => void;
   /** Brings a waiting step into view for the shell (the stage strip's "Next: review the estimate / follow the Director"). */
   revealApiRef?: React.Ref<ConversationRevealHandle>;

@@ -26,6 +26,7 @@
 
 import { consumeTaskTarget, TASK_TARGET_EVENT } from './home/workspaceTaskTarget';
 import { useAuth } from '../../contexts/AuthContext';
+import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -63,7 +64,7 @@ import { registerStudioRefresh } from './board/ui';
 import { hasReadablePage } from './reader/readerModel';
 import { SPEND_KIND_LABEL, pageProgress } from './board/boardModel';
 import { ConversationPane, type ConversationRevealHandle } from './conversation/ConversationPane';
-import { StudioComposer, type StudioComposerHandle } from './conversation/StudioComposer';
+import { StudioComposer, type ComposerSeed, type StudioComposerHandle } from './conversation/StudioComposer';
 import { COMPOSE_EVENT } from './conversation/composerBus';
 import { QualityPanel } from './conversation/panels/QualityPanel';
 import { costFormat, useCostContext, useCostFormat, type CostDisplayContext, type CostFormat } from './conversation/cost';
@@ -956,7 +957,7 @@ interface WorkspaceProps {
   onBack: () => void;
   /** App's destinations and the comic list for the side panel (without them it shows this comic's own sections). */
   panel?: ComicPanelLinks;
-  initialIdea?: { id: string; text: string };
+  initialIdea?: ComposerSeed;
   onInitialIdeaConsumed?: (id: string) => void;
 }
 
@@ -1434,8 +1435,18 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
 
 export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ projectId, onBack, panel, initialIdea, onInitialIdeaConsumed }) => {
   const studio = useStudio(projectId);
+  // The message box opens with a new comic's first idea (App's), else the notes the assistant saved for this comic's
+  // Director (services/assistantStory.ts). Both only prefill; the notes are forgotten once a message from the box goes.
+  const { user } = useAuth();
+  const directorNotes = useDirectorSeed(user?.id, projectId);
+  const consumeDirectorNotes = useConsumeDirectorSeed(user?.id, projectId);
+  const seed = initialIdea ?? directorNotes;
+  const seedConsumed = useCallback((id: string) => {
+    onInitialIdeaConsumed?.(id);
+    consumeDirectorNotes(id);
+  }, [onInitialIdeaConsumed, consumeDirectorNotes]);
   // A new project starts with a fresh shell (chat view, closed sheets, empty composer).
-  return <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={initialIdea} onInitialIdeaConsumed={onInitialIdeaConsumed} />;
+  return <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} />;
 };
 
 export default ComicStudio;
