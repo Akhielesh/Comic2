@@ -707,6 +707,36 @@ export const estimateHandmadeRead = (work: HandmadeReadWork, opts: { byok?: bool
   return { usd, imageCount: 0, model: 'the reading model', lines };
 };
 
+// ── A handmade book's storyboard (text-priced; docs/features/handmade-books.md § Storyboard) ──
+
+/**
+ * Provider prices (USD per 1M tokens) of the storyboard's planner: the dearest model of the writer role's chain, so a
+ * quote is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
+ */
+export const VERBATIM_PLAN_PRICES_PER_M = { input: 2, output: 10 } as const;
+/** The instructions, the cast and the schema around each part. */
+export const VERBATIM_PROMPT_TOKENS = 2400;
+/** Each word of the book as the planner reads it (its segment ids, counts and the words themselves). */
+export const VERBATIM_IN_TOKENS_PER_WORD = 5;
+/** What the planner writes for a page (spans and drawn descriptions, never the words), with its thinking. */
+export const VERBATIM_OUT_TOKENS_PER_PAGE = 560;
+/** A part's reply cap (thinking included). */
+export const VERBATIM_MAX_TOKENS = 9000;
+
+/**
+ * The one quote of a storyboard (its button, the server's gate and its re-check): the planner reading `words` words in
+ * `parts` parts and arranging `pages` pages, provider cost × PLATFORM_MARKUP unless BYOK. A rare repair round is not in
+ * the quote (it settles to actuals; the balance check holds room for it).
+ */
+export const estimateVerbatimPlan = (words: number, pages: number, opts: { byok?: boolean; parts?: number } = {}): SpendEstimate => {
+  const markup = opts.byok ? 1 : PLATFORM_MARKUP;
+  const parts = Math.max(1, Math.floor(opts.parts ?? 1));
+  const inTokens = parts * VERBATIM_PROMPT_TOKENS + Math.max(0, words) * VERBATIM_IN_TOKENS_PER_WORD;
+  const outTokens = Math.max(1, pages) * VERBATIM_OUT_TOKENS_PER_PAGE + parts * 200;
+  const usd = Math.round(((inTokens * VERBATIM_PLAN_PRICES_PER_M.input + outTokens * VERBATIM_PLAN_PRICES_PER_M.output) / 1_000_000) * markup * 10000) / 10000;
+  return { usd, imageCount: 0, model: 'the story planner', lines: [{ label: pages === 1 ? 'Storyboard, 1 page' : `Storyboard, ${pages} pages`, count: 1, usd }] };
+};
+
 /** "≈ $0.42" style display (two decimals, at least $0.01 when non-zero). */
 export const formatUsd = (usd: number): string => {
   if (!Number.isFinite(usd) || usd <= 0) return '$0.00';

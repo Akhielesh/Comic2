@@ -551,3 +551,14 @@ export const seededRandom = (seed: number): (() => number) => {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 };
+
+/** A rectangle of the image (clipped to it), as a new image. */
+export const crop = (img: Rgba, x: number, y: number, w: number, h: number): Rgba => {
+  const x0 = Math.max(0, Math.min(img.w - 1, Math.floor(x)));
+  const y0 = Math.max(0, Math.min(img.h - 1, Math.floor(y)));
+  const W = Math.max(1, Math.min(img.w - x0, Math.round(w)));
+  const H = Math.max(1, Math.min(img.h - y0, Math.round(h)));
+  const out = new Uint8ClampedArray(W * H * 4);
+  for (let r = 0; r < H; r += 1) out.set(img.data.subarray(((y0 + r) * img.w + x0) * 4, ((y0 + r) * img.w + x0 + W) * 4), r * W * 4);
+  return { data: out, w: W, h: H };
+};

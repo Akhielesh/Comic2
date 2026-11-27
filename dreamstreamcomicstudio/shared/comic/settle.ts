@@ -230,6 +230,7 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
   if (!isCard(card)) return null;
   switch (card.type) {
     case 'plan':
+    case 'handmade_plan':
       return 'book';
     case 'breakdown':
       return card.gateId ? null : 'book';
@@ -294,7 +295,8 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   research: { kind: 'status', settles: 'moved past' },
   notice: { kind: 'status', settles: 'moved past; a taken fix retires its alternatives (NoticeCard)' },
   model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “wait and retry” is waiting in this tab' },
-  credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' }
+  credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
+  handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -511,6 +513,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       if (ctx.retrying.has(card.id)) return LIVE;
       return passed ? settled('passed') : LIVE;
     case 'plan':
+    case 'handmade_plan':
     case 'style_choice':
     case 'cast':
     case 'recap':
@@ -946,6 +949,12 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       return counts
         ? { text: `Page plan · ${plural(counts.pages, 'page')} · ${plural(counts.panels, 'panel')}`, tone: 'plain' }
         : { text: 'An earlier page plan', tone: 'plain' };
+    }
+    case 'handmade_plan': {
+      if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
+      const pages = typeof card.pages === 'number' && card.pages > 0 ? card.pages : 0;
+      const words = typeof card.words === 'number' && card.words > 0 ? card.words : 0;
+      return { text: `Storyboard${pages ? ` · ${plural(pages, 'page')}` : ''}${words ? ` · every one of ${words.toLocaleString('en-US')} words` : ''}`, tone: 'plain' };
     }
     case 'style_choice': {
       const style = doc.style;

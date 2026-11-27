@@ -219,14 +219,41 @@ export interface PaperSpec {
   aspect: number;
 }
 
-/** The artist's hand, measured on the cover. The palette is measured from the first flatten of the cover; the four
- *  style measures arrive with the style baseline and are absent until then. */
+/** The artist's hand, measured on the cover (fingerprint.ts measureHand). The palette is measured from the first flatten
+ *  of the cover; the four style measures arrive with the cast and look build and are absent until then: strokeW is the
+ *  marker's width as a fraction of the page width, crayonHf the crayon's stroke texture, shadingLf the slow tone change
+ *  across a fill, detail the edge density (each 0..1). */
 export interface HandFingerprint {
   strokeW?: number;
   crayonHf?: number;
   shadingLf?: number;
   detail?: number;
   palette: string[];
+}
+
+/**
+ * A figure or a thing the family boxed on a photo other than the cover ("Pick from another page"), or a drawing they
+ * snapped for someone who appears only in the words ("Draw them yourself and snap it": its whole page). The build crops
+ * it like a cover figure and adopts it as that character's sheet.
+ */
+export interface HandmadePick {
+  id: string;
+  photoId: string;
+  box: Box1000;
+  kind: 'figure' | 'prop';
+  /** The cast member it is (a doc.cast id, castIdOfName for a name in the words). */
+  characterId?: string;
+  /** SERVER-ONLY. The crop the build made of it. */
+  cropPath?: string;
+}
+
+/** SERVER-ONLY. What the last build made (handmade_build): skipped when nothing it reads changed. */
+export interface BookBuild {
+  at: number;
+  /** The inputs it was made from (the cover's flat, the figures, the picks, the names, the words). */
+  hash: string;
+  /** The drawing-only board it set as the style board. */
+  board?: string;
 }
 
 export type HandmadeOrderItem = { photoId: string } | { gapId: string; state: 'suspected' | 'dismissed' | 'continue' };
@@ -260,4 +287,8 @@ export interface HandmadeBook {
   solvedOrder?: string[];
   /** SERVER-ONLY. The last text check that stopped the words. */
   check?: BookCheck;
+  /** Figures and things boxed on other photos, and drawings snapped for a character. */
+  picks?: HandmadePick[];
+  /** SERVER-ONLY. The last cast and look build. */
+  build?: BookBuild;
 }

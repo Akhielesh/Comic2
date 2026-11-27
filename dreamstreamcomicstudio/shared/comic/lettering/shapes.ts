@@ -432,6 +432,20 @@ const scrollParts = (w: number, h: number, seed: number) => {
   return { body, extras: rolls, inner: [...rolls, ...curls].join(''), extent: { x: -rx, y: Math.min(-amp, h / 2 - ry), w: w + 2 * rx, h: Math.max(h + 2 * amp, 2 * ry) } };
 };
 
+/**
+ * Notebook strip: the caption rect with ruled lines across it and a margin rule near the reading-start edge (inner, so
+ * they are stroked in the border colour after the fill and under the text). One rule per text line height.
+ */
+const noteParts = (w: number, h: number, inset: TextInset, rtl: boolean) => {
+  const pitch = Math.max(6, Math.min(h, Math.max(1, inset.y) * 2.2));
+  const rules: string[] = [];
+  for (let y = pitch; y < h - pitch * 0.35; y += pitch) rules.push(`M0 ${fmt(y)}L${fmt(w)} ${fmt(y)}`);
+  const mx = Math.max(2, Math.min(w * 0.08, Math.max(0, inset.x) * 0.55));
+  const x = rtl ? w - mx : mx;
+  rules.push(`M${fmt(x)} 0L${fmt(x)} ${fmt(h)}`);
+  return { body: captionPath(w, h), inner: rules.join('') };
+};
+
 /** Banner: body rect + two V-notched fishtails behind it at the ends (shaded). */
 const ribbonParts = (w: number, h: number) => {
   const t = h * 0.35;
@@ -812,6 +826,12 @@ export function bubbleGeometry(
     case 'notched':
       body = notchedPath(W, H, inset, !!opts.rtl);
       break;
+    case 'note': {
+      const n = noteParts(W, H, inset, !!opts.rtl);
+      body = n.body;
+      inner = n.inner;
+      break;
+    }
     case 'scroll': {
       const s = scrollParts(W, H, seed);
       body = s.body;

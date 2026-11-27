@@ -11,7 +11,7 @@
 import { newId, type AssetRef, type Card, type ComicDoc, type Msg, type StyleBible } from '../../../../shared/comic/doc.js';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
 import { LIBRARY_MANIFEST_VERSION, styleAnchorId, stylePreviewId } from '../../../../shared/comic/library.js';
-import { STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
+import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
 import { COMIC_LIBRARY_PRESET_BOARD } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { notAvailableAction, type ActionHandler } from '../extensions.js';
@@ -107,7 +107,8 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
     ctx.session.commit([{ op: 'message', msg }], { origin: opts?.origin ?? 'user' });
   };
 
-  const preset = typeof action.presetId === 'string' ? getStylePreset(action.presetId) : undefined;
+  // The handmade look is measured from a child's cover (handmade_build sets it): never picked by name.
+  const preset = typeof action.presetId === 'string' && action.presetId !== HANDMADE_PRESET_ID ? getStylePreset(action.presetId) : undefined;
   if (!preset) {
     const message = `There's no “${String(action.presetId ?? '').slice(0, 40)}” style. The presets are: ${STYLE_PRESETS.map((p) => p.name).join(', ')}.`;
     say(message, 'warn');

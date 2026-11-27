@@ -387,6 +387,10 @@ export interface StyleBible {
   /** The locked style board — the canonical visual anchor for every render. */
   board?: AssetRef;
   options: StyleOption[];
+  /** SERVER-ONLY (Handmade Books). The pages sit on the artist's own ruled notebook paper (doc.handmade.paper): the art
+   *  is drawn on white and the paper laid under it. Set with the handmade look; a style patch that picks another preset
+   *  clears it (ops.ts). */
+  paperGround?: 'ruled';
 }
 
 export interface CharacterLook {
@@ -432,6 +436,9 @@ export interface Character {
   count?: number;
   /** Pages: 'auto' (default) = sheet + main photo for photo-based leads when spare character slots exist. */
   likeness?: 'auto' | 'sheet_only' | 'sheet_and_photo';
+  /** SERVER-ONLY (Handmade Books). The sheet is the artist's own drawing of this character, adopted as it is (never
+   *  generated), so no sheet is ever drawn or quoted for them. */
+  artSource?: 'artwork';
 }
 
 export interface Place {
@@ -463,12 +470,32 @@ export interface Line {
   lang?: string;
   /** Never translate this line (spell, made-up word, song). Never hashed. */
   noTranslate?: boolean;
+  /** Handmade Books: the words of the child's book this line letters, as a token range [from, to) of the source book
+   *  (shared/comic/handmade/source.ts): fixing a word in Check re-fills it, and the storyboard's badge counts every
+   *  word against it. Never hashed (overlay lettering is never drawn). */
+  src?: LineSrc;
   /** A named lettering style this line uses (agent-editor plan §3 C7; LINKED: editing the style restyles every line
    *  using it): a key of `letterStyle.named`. Optional; never part of a spec hash (pageSpecHash, planInputHash: a style
    *  reference changes no drawn art). The publication fingerprint does count it once set (a restyle is a change since
    *  publishing), appended only when present so old comics keep their fingerprint. */
   styleId?: string;
 }
+
+/** Where a lettered line's words come from in a handmade book's source (global token range). */
+export interface LineSrc {
+  segmentId: string;
+  from: number;
+  to: number;
+}
+
+/** A well-formed LineSrc, or undefined. */
+export const lineSrcOf = (v: unknown): LineSrc | undefined => {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1_000_000;
+  if (typeof o.segmentId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(o.segmentId) || !ok(o.from) || !ok(o.to) || o.to <= o.from) return undefined;
+  return { segmentId: o.segmentId, from: o.from, to: o.to };
+};
 
 export interface Panel {
   id: string;
@@ -1188,6 +1215,9 @@ export type Card =
     }
   | { type: 'share'; id: string }
   | { type: 'translation'; id: string; languages: string[] }
+  /** Handmade Books: the verbatim storyboard landed. `pages` and `words` as planned; `arranged` 'simply' when the
+   *  deterministic adapter laid it out (the model's plan could not keep every word). */
+  | { type: 'handmade_plan'; id: string; pages: number; words: number; arranged?: 'simply' }
   /** reliability.md: a provider outage became a calm card with real options; `blockedAction` is the spend
    *  the preflight refused (re-sent once by "wait and retry" when the model is ok again). normalizeOutageCard
    *  keeps it only when its `type` is a known StudioAction type; the server validates the whole action when the
@@ -1216,8 +1246,8 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'render_style_options', 'render_sheets', 'render_pages', 'edit_page', 'render_cover', 'translate', 'recheck_page',
   // --- Ship 2 (pro plan §5.3): a one-panel fix and a page detail pass ---
   'fix_panel', 'enrich_pages',
-  // --- Handmade Books: reading the book's words (a small text step) ---
-  'handmade_read'
+  // --- Handmade Books: reading the book's words, and its storyboard (small text steps) ---
+  'handmade_read', 'handmade_plan'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1237,7 +1267,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos into the book are free ---
   'handmade_flatten', 'handmade_cover', 'handmade_take_inbox',
   // --- Handmade Books: the family's words become the source (the platform pays the text check) ---
-  'handmade_confirm'
+  'handmade_confirm',
+  // --- Handmade Books: the cast, the board and the look from the child's own drawings (software only) ---
+  'handmade_build'
 ]);
 
 export type RenderTarget =
@@ -2254,7 +2286,7 @@ const normalizePageShip2 = (page: Page): Page => {
 };
 
 const normalizeLine = (l: Line): Line => {
-  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined) return l; // identity
+  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined && l.src === undefined) return l; // identity
   const next: Line = { ...l }; // key order kept
   // Load: a newer build's Pro lettering is kept (structurally checked) so a rollback never strips it; resolveLetterStyle
   // draws only what this build knows. Client patches go through the same sanitizer WITHOUT the option.
@@ -2265,6 +2297,11 @@ const normalizeLine = (l: Line): Line => {
   if (l.noTranslate !== true) delete next.noTranslate;
   // A named style reference (agent-editor plan §3 C7): a short id; whether it names a saved style is the sanitizer's check.
   if (typeof l.styleId !== 'string' || !l.styleId || l.styleId.length > 64) delete next.styleId;
+  if (l.src !== undefined) {
+    const src = lineSrcOf(l.src);
+    if (src) next.src = src;
+    else delete next.src;
+  }
   return next;
 };
 
@@ -3107,9 +3144,9 @@ export const displayAssetPaths = (doc: ComicDoc): string[] => {
 
 /** Keys that never affect drawn art. Lines without them keep object identity → identical JSON. */
 const hashableLine = (l: Line): Line => {
-  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined) return l;
+  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined && l.src === undefined) return l;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { style: _s, lang: _l, noTranslate: _n, styleId: _id, ...rest } = l; // insertion order of the rest is preserved
+  const { style: _s, lang: _l, noTranslate: _n, styleId: _id, src: _src, ...rest } = l; // insertion order of the rest is preserved
   return rest as Line;
 };
 

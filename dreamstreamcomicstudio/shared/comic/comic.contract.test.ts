@@ -1101,7 +1101,7 @@ describe('v5 §16.5 sets', () => {
       // Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos in are free
       handmade_flatten: true, handmade_cover: true, handmade_take_inbox: true,
       // Handmade Books NB-2: reading the book is a small text spend; confirming the words is free
-      handmade_read: true, handmade_confirm: true
+      handmade_read: true, handmade_confirm: true, handmade_build: true, handmade_plan: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);

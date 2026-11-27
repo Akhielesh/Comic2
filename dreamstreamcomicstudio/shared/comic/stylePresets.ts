@@ -384,7 +384,29 @@ export const STYLE_PRESETS: StylePreset[] = [
   }
 ];
 
-export const getStylePreset = (id?: string) => (id ? STYLE_PRESETS.find((p) => p.id === id) : undefined);
+// ── Handmade Books: the artist's own look (hidden) ─────────────────────────────────────────────
+// A handmade book is drawn like its child's cover. The look is measured from that cover (shared/comic/handmade/style.ts
+// writes the spec, palette and linework with the measured stroke), so it is never offered in the picker: STYLE_PRESETS
+// does not list it, and getStylePreset still names it for a comic that carries it. The words describe the medium only.
+
+export const HANDMADE_PRESET_ID = 'handmade';
+export const HANDMADE_PRESET: StylePreset = {
+  id: HANDMADE_PRESET_ID,
+  name: 'Drawn like the cover',
+  tagline: 'Thick marker, crayon fill, lined paper',
+  spec:
+    'Naive hand-drawn picture in thick black felt-tip marker and wax crayon, exactly like the STYLE BOARD: bold, uneven black outlines with no tapering; flat crayon colour with visible strokes and white showing through, sometimes past the lines; people as simple shapes with round heads, dot eyes and a few-line smile; everything faces the viewer, flat, no perspective; objects drawn flat from the front like icons.',
+  palette: ['#1b1b1b', '#e94b3c', '#f6c344', '#3b7dd8', '#4caf50'],
+  linework: 'Thick uneven felt-tip marker, no tapering',
+  avoid: ['shading', 'gradients', 'highlights', 'realistic proportions', 'perspective or depth', 'detailed backgrounds', 'thin or tapered ink', 'polished picture-book styling', 'studio-animation styling', 'anime eyes', 'lined paper', 'paper texture or edges', 'letters or numbers'],
+  bestFor: ['handmade'],
+  colorMode: 'color',
+  swatch: 'linear-gradient(135deg,#fdfaf2 0%,#f6c344 45%,#e94b3c 75%,#3b7dd8 100%)',
+  tags: { colour: 'full', medium: 'pastel' }
+};
+
+/** A preset by id: the picker's looks, and the hidden handmade look a handmade book carries. */
+export const getStylePreset = (id?: string) => (id ? (id === HANDMADE_PRESET_ID ? HANDMADE_PRESET : STYLE_PRESETS.find((p) => p.id === id)) : undefined);
 
 // ── Ink + one colour (styles.md §5; PROGRAM3 A20, D7) ────────────────────────────────────────
 // The owner's "black and white, but colour where needed": black ink, paper white and ONE accent.

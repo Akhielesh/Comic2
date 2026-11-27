@@ -26,6 +26,9 @@ import {
   readKeyOf,
   READ_LIMITS
 } from './reading.js';
+import { normalizeBuild, normalizePick, PICKS_MAX } from './cast.js';
+import { refillBoundLines } from './verbatim.js';
+import { normalizeBox } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -37,8 +40,12 @@ import {
   type HandmadePhoto,
   type HandmadeRole,
   type HandmadeStatus,
+  type BookBuild,
   type BookCheck,
   type BookName,
+  type Box1000,
+  type HandFingerprint,
+  type HandmadePick,
   type BookText,
   type CoverRead,
   type JoinWhy,
@@ -115,10 +122,21 @@ export type HandmadeOp =
   | { op: 'handmade_page_read'; photoId: string; read: PageRead | null }
   | { op: 'handmade_cover_read'; cover: CoverRead | null }
   /** `solved`: the story pages in the order the writing gave (familyOrdered compares the family's order with it). */
-  | { op: 'handmade_story'; order: HandmadeOrderItem[]; joins?: Record<string, JoinWhy>; names?: BookName[]; solved?: string[] };
+  | { op: 'handmade_story'; order: HandmadeOrderItem[]; joins?: Record<string, JoinWhy>; names?: BookName[]; solved?: string[] }
+  /** "Who's this?" and a box fixed by hand: a cover figure's box, or the cast member it is (null: nobody yet). */
+  | { op: 'handmade_figure'; figureId: string; patch: FigurePatch }
+  /** A figure or a thing boxed on another photo, or a drawing snapped for someone (null removes it). */
+  | { op: 'handmade_pick'; id: string; pick: HandmadePick | null }
+  /** What the cast and look build made: each figure's and pick's crop (null: none), the measured hand, the build. */
+  | { op: 'handmade_built'; figures?: Record<string, string | null>; picks?: Record<string, string | null>; hand?: HandFingerprint; build: BookBuild };
 
-export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap'] as const;
-export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story'] as const;
+export interface FigurePatch {
+  box?: Box1000;
+  characterId?: string | null;
+}
+
+export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick'] as const;
+export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story', 'handmade_built'] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -461,7 +479,8 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
         lines[i] = line;
         return { ...r, lines };
       });
-      return next ? withBook(doc, next) : doc;
+      // A word fixed after the storyboard: the lettering bound to it re-fills (overlay text, free; never redrawn).
+      return next ? refillBoundLines(doc, withBook(doc, next)) : doc;
     }
     case 'handmade_choices': {
       const book = doc.handmade;
@@ -573,6 +592,105 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       }
       return withBook(doc, next);
     }
+    case 'handmade_figure': {
+      const book = doc.handmade;
+      const cover = book?.cover;
+      if (!book || !cover || typeof op.figureId !== 'string' || !isObject(op.patch)) return doc;
+      const i = cover.figures.findIndex((f) => f.id === op.figureId);
+      if (i < 0) return doc;
+      const fig = { ...cover.figures[i] };
+      if (op.patch.box !== undefined) {
+        const box = normalizeBox(op.patch.box);
+        if (!box) return doc;
+        // A new box is cropped again by the next build.
+        if (!sameJson(box, fig.box)) delete fig.cropPath;
+        fig.box = box;
+      }
+      if (op.patch.characterId === null) delete fig.characterId;
+      else if (typeof op.patch.characterId === 'string') {
+        if (!SAFE_ID.test(op.patch.characterId)) return doc;
+        fig.characterId = op.patch.characterId;
+      }
+      if (sameJson(fig, cover.figures[i])) return doc;
+      const figures = cover.figures.slice();
+      figures[i] = fig;
+      return withBook(doc, { ...book, cover: { ...cover, figures } });
+    }
+    case 'handmade_pick': {
+      const book = doc.handmade;
+      if (!book || typeof op.id !== 'string' || !SAFE_ID.test(op.id)) return doc;
+      const picks = book.picks ?? [];
+      const at = picks.findIndex((p) => p.id === op.id);
+      if (op.pick === null) {
+        if (at < 0) return doc;
+        const rest = picks.filter((p) => p.id !== op.id);
+        const out = { ...book, picks: rest };
+        if (!rest.length) delete out.picks;
+        return withBook(doc, out);
+      }
+      const pick = normalizePick({ ...op.pick, id: op.id });
+      if (!pick || !book.photos.some((p) => p.id === pick.photoId)) return doc;
+      // The crop belongs to the build: a client's pick never carries one (a changed box is cropped again).
+      const prev = at >= 0 ? picks[at] : undefined;
+      if (prev?.cropPath && prev.photoId === pick.photoId && sameJson(prev.box, pick.box)) pick.cropPath = prev.cropPath;
+      else delete pick.cropPath;
+      if (prev && sameJson(prev, pick)) return doc;
+      if (at < 0 && picks.length >= PICKS_MAX) return doc;
+      const next = picks.slice();
+      if (at >= 0) next[at] = pick;
+      else next.push(pick);
+      return withBook(doc, { ...book, picks: next });
+    }
+    case 'handmade_built': {
+      const book = doc.handmade;
+      const build = normalizeBuild(op.build);
+      if (!book || !build) return doc;
+      const next: HandmadeBook = { ...book, build };
+      if (book.cover && isObject(op.figures)) {
+        const crops = op.figures as Record<string, unknown>;
+        next.cover = {
+          ...book.cover,
+          figures: book.cover.figures.map((f) => {
+            if (!(f.id in crops)) return f;
+            const v = crops[f.id];
+            const out = { ...f };
+            if (typeof v === 'string' && v) out.cropPath = v;
+            else delete out.cropPath;
+            return out;
+          }),
+          objects: book.cover.objects.map((o) => {
+            if (!(o.id in crops)) return o;
+            const v = crops[o.id];
+            const out = { ...o };
+            if (typeof v === 'string' && v) out.cropPath = v;
+            else delete out.cropPath;
+            return out;
+          })
+        };
+      }
+      if (book.picks && isObject(op.picks)) {
+        const crops = op.picks as Record<string, unknown>;
+        next.picks = book.picks.map((p) => {
+          if (!(p.id in crops)) return p;
+          const v = crops[p.id];
+          const out = { ...p };
+          if (typeof v === 'string' && v) out.cropPath = v;
+          else delete out.cropPath;
+          return out;
+        });
+      }
+      if (isObject(op.hand) && Array.isArray(op.hand.palette)) {
+        const h = op.hand as unknown as HandFingerprint;
+        const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : undefined);
+        const hand: HandFingerprint = { palette: h.palette.filter((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).slice(0, 12) };
+        for (const k of ['strokeW', 'crayonHf', 'shadingLf', 'detail'] as const) {
+          const v = unit(h[k]);
+          if (v !== undefined) hand[k] = v;
+        }
+        next.hand = hand;
+      }
+      return withBook(doc, next);
+    }
     default:
       return doc;
   }
@@ -639,6 +757,14 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
     case 'handmade_gap': {
       const gap = book.order.find((it) => 'gapId' in it && it.gapId === op.gapId) as { gapId: string; state: GapState } | undefined;
       return gap ? [{ op: 'handmade_gap', gapId: op.gapId, state: gap.state }] : [];
+    }
+    case 'handmade_figure': {
+      const fig = book.cover?.figures.find((f) => f.id === op.figureId);
+      return fig ? [{ op: 'handmade_figure', figureId: op.figureId, patch: { box: fig.box, characterId: fig.characterId ?? null } }] : [];
+    }
+    case 'handmade_pick': {
+      const prev = (book.picks ?? []).find((p) => p.id === op.id);
+      return [{ op: 'handmade_pick', id: op.id, pick: prev ?? null }];
     }
     default:
       return null;

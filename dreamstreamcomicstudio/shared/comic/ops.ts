@@ -142,6 +142,7 @@ import { applyHistoryRestore, type RestoreKernel } from './history/apply.js';
 import type { HistoryRestoreOp, HistoryStudioAction } from './history/types.js';
 // --- Handmade Books: the book's ops (pure appliers) and its photos as the `handmade` ref owner ---
 import { handmadeAssets } from './handmade/book.js';
+import { HANDMADE_PRESET_ID } from './stylePresets.js';
 import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
 export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch } from './handmade/ops.js';
 
@@ -401,6 +402,9 @@ export type SpendAction =
    *  text step asked for directly (the tap states its cost); it gates over the big-spend line, a budget or confirm
    *  'always'. Pages already read for their photo, recipe and model cost nothing. */
   | ({ type: 'handmade_read'; photoIds?: string[] } & Quoted)
+  /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
+   *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
+  | ({ type: 'handmade_plan'; pages?: number } & Quoted)
   // --- Ship 2 (pro plan §5.3): a one-panel fix (image) and a detail pass (text) ---
   | FixPanelAction
   | EnrichPagesAction;
@@ -439,6 +443,8 @@ export type StudioAction =
    * edit here).
    */
   | { type: 'handmade_confirm'; secondLook?: boolean; noTitle?: boolean }
+  /** Free: the cast, the style board and the look from the child's own drawings (crops adopted as sheets, never drawn). */
+  | { type: 'handmade_build' }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }
@@ -750,7 +756,7 @@ const applyRenderPatch = (doc: ComicDoc, target: RenderTarget, patch: Partial<Re
 };
 
 /** Optional Character fields a patch may clear (contract R4: null — or undefined after the server's sanitizer — means unset). */
-const CLEARABLE_CHARACTER_KEYS = ['role', 'personality', 'voice', 'kind', 'count', 'likeness'] as const;
+const CLEARABLE_CHARACTER_KEYS = ['role', 'personality', 'voice', 'kind', 'count', 'likeness', 'artSource'] as const;
 
 /**
  * A character with its cleared optional fields REMOVED, not stored as null/undefined. The Undo inverse of a
@@ -2129,8 +2135,12 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return { ...doc, settings: { ...doc.settings, ...op.patch } };
     case 'source':
       return { ...doc, source: { ...doc.source, ...op.patch } };
-    case 'style':
-      return { ...doc, style: { ...doc.style, ...op.patch, options: doc.style.options } };
+    case 'style': {
+      const style: StyleBible = { ...doc.style, ...op.patch, options: doc.style.options };
+      // Handmade Books: the notebook paper belongs to the artist's own look; picking another look takes it away.
+      if (style.paperGround && style.presetId !== HANDMADE_PRESET_ID) delete style.paperGround;
+      return { ...doc, style };
+    }
     case 'style_option': {
       const existing = doc.style.options.find((o) => o.id === op.id);
       if (!existing) {
@@ -2418,6 +2428,9 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'handmade_page_read':
     case 'handmade_cover_read':
     case 'handmade_story':
+    case 'handmade_figure':
+    case 'handmade_pick':
+    case 'handmade_built':
       return applyHandmadeOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
