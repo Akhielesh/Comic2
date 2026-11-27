@@ -19,7 +19,7 @@ vi.mock('../services/googleSignIn', () => ({ googleSignInAvailable: vi.fn(async 
 vi.mock('./Turnstile', () => ({ Turnstile: () => null, resetTurnstile: vi.fn() }));
 vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => false, buildApiUrl: (p: string) => p }));
 
-import { AuthPage, INVITE_CODE } from './AuthPage';
+import { AuthPage, INVITE_CODE, INVITE_CODE_TEXT } from './AuthPage';
 import { googleSignInAvailable, startGoogleSignIn } from '../services/googleSignIn';
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -90,9 +90,16 @@ describe('AuthPage on Atlas', () => {
     // The code is one monospace block that moves to the next line whole: never "DS-" on one line and "ABCD-EFGH" on the
     // next. Only a code longer than a whole line may wrap inside it, so the card never grows past a phone's width.
     const code = container.querySelector('[data-slot="invite-code"]')!;
-    expect(code).toHaveTextContent('DS-ABCD-EFGH');
     expect(code.className).toBe(INVITE_CODE);
-    for (const c of ['inline-block', 'max-w-full', 'font-mono', '[overflow-wrap:anywhere]']) expect(code.classList.contains(c), c).toBe(true);
+    for (const c of ['inline-block', 'max-w-full', '[overflow-wrap:anywhere]']) expect(code.classList.contains(c), c).toBe(true);
+    // The full stop travels with the code (a line may break after an inline block, even before punctuation); only the
+    // code is monospace.
+    expect(code.textContent).toBe('DS-ABCD-EFGH.');
+    const mono = code.firstElementChild!;
+    expect(mono.textContent).toBe('DS-ABCD-EFGH');
+    expect(mono.className).toBe(INVITE_CODE_TEXT);
+    expect(INVITE_CODE_TEXT).toContain('font-mono');
+    expect(code.nextSibling).toBeNull();
     const terms = screen.getByRole('link', { name: 'Terms and Conditions' });
     expect(terms).toHaveAttribute('href', '/?view=terms');
     fireEvent.click(terms);

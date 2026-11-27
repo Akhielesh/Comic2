@@ -49,12 +49,16 @@ interface AuthPageProps {
 }
 
 /**
- * The invite code in the notice: monospace, and never split at its hyphens (DS-QA00-SCNE read as "DS-" / "QA00-SCNE" on a
- * 320 px phone). An inline block moves to the next line whole when the rest of the line is too short; only a code longer
- * than the whole line (the link accepts up to 40 characters) wraps inside it, so it never pushes the card past the screen.
- * (Not whitespace-nowrap: one line that nothing can cut is the overflow guard's G1.)
+ * The invite code in the notice: never split at its hyphens (DS-QA00-SCNE read as "DS-" / "QA00-SCNE" on a 320 px
+ * phone). An inline block moves to the next line whole when the rest of the line is too short; only a code longer than
+ * the whole line (the link accepts up to 40 characters) wraps inside it, so it never pushes the card past the screen.
+ * The sentence's full stop sits inside the block too: a line may break after any inline block, even before
+ * punctuation, which left a lone "." on the next line. (Not whitespace-nowrap: one line that nothing can cut is the
+ * overflow guard's G1.)
  */
-export const INVITE_CODE = 'inline-block max-w-full font-mono font-medium [overflow-wrap:anywhere]';
+export const INVITE_CODE = 'inline-block max-w-full [overflow-wrap:anywhere]';
+/** The code itself, inside INVITE_CODE: monospace (the full stop after it keeps the sentence's face). */
+export const INVITE_CODE_TEXT = 'font-mono font-medium';
 
 export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivacy, onOpenTerms, initialMode = 'signin', onModeChange, pendingInviteCode = null, returnToWorkspace, returnToOriginal, checkGoogleAvailability = googleSignInAvailable }) => {
     const [takenUsername, setTakenUsername] = useState('');
@@ -412,7 +416,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                             <Ticket aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--ds-muted)]" />
                             <span className="min-w-0">
                                 Create an account or sign in to check your invite code{' '}
-                                <span data-slot="invite-code" className={INVITE_CODE}>{pendingInviteCode}</span>.
+                                <span data-slot="invite-code" className={INVITE_CODE}><span className={INVITE_CODE_TEXT}>{pendingInviteCode}</span>.</span>
                             </span>
                         </div>
                     )}
