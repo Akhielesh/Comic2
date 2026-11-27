@@ -98,10 +98,17 @@ export const isStaticFilePath = (pathname: string): boolean => {
  */
 export const shouldGatePage = (pathname: string): boolean => !isAgentOpenPath(pathname) && !isStaticFilePath(pathname);
 
-/** The legacy reader link `/?view=read&id=<id>`: the Pages middleware injects that comic's preview
- *  head, which generic branding must not overwrite. */
+/** The legacy reader link `/?view=read&id=<id>`: for a PUBLIC publication the Pages middleware injects that
+ *  comic's preview head, which generic branding must not overwrite. */
 export const isLegacyReaderLink = (url: URL): boolean =>
   url.pathname === '/' && url.searchParams.get('view') === 'read' && url.searchParams.has('id');
+
+/** Set by the Pages middleware (functions/_middleware.ts SHARE_HEAD_HEADER) on a page whose head it replaced with a
+ *  comic's share head. Internal: the edge reads it, then drops it from every reply. */
+export const SHARE_HEAD_HEADER = 'x-ds-share-head';
+
+/** The upstream page carries a comic's share head (the middleware said so). */
+export const hasShareHead = (headers: Headers): boolean => (headers.get(SHARE_HEAD_HEADER) || '').trim() === '1';
 
 // ── The Library ───────────────────────────────────────────────────────────────────────
 
@@ -129,8 +136,13 @@ export const libraryLocation = (url: URL, cfg: EdgeConfig): string => {
   return target.toString();
 };
 
-/** HTML the edge rebrands as Comic Studio (everything but share pages and legacy reader heads). */
-export const shouldBrandHtml = (url: URL): boolean => !isSharePath(url.pathname) && !isLegacyReaderLink(url);
+/**
+ * HTML the edge rebrands as Comic Studio: everything but share pages and a legacy reader link whose page the
+ * middleware gave a comic's share head. A legacy link it left alone (a classic, unlisted or unpublished comic) still
+ * carries the suite's title and manifest, so it is branded like every other page.
+ */
+export const shouldBrandHtml = (url: URL, upstream: Headers): boolean =>
+  !isSharePath(url.pathname) && !(isLegacyReaderLink(url) && hasShareHead(upstream));
 
 // ── Redirect targets ───────────────────────────────────────────────────────────────────
 

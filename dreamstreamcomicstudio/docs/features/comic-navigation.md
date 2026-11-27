@@ -199,7 +199,7 @@ each visible row is one `treeitem` with its level, position and set size, so a c
 `My comics › Salt Road › Cast › Maya`, in the studio header where the title was (StudioHeader gains one prop, `trail`:
 the shell's way to build the trail from the card you are on, which `LiveStudioBreadcrumb` reads from the store).
 
-- **My comics** leaves the studio (the shell's Back).
+- **My comics** leaves the studio (the shell's Back; it goes back over the comic's history entry, as system Back does: [comic-studio.md § Back and the address bar](comic-studio.md#back-and-the-address-bar-apptsx-servicesapphistoryts)).
 - **The comic** is its name field: click to rename, Enter or leaving it saves, Escape puts it back, as before. It sizes
   to its words: a hidden copy sets its width and the field lies over it (absolutely placed, so the field's own
   intrinsic width, which a browser sizes for its widest glyph, never widens it), so the crumbs after it sit right
