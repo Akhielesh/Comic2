@@ -638,17 +638,6 @@
       ]
     },
     {
-      "id": "reader-landscape-fit-width",
-      "test": "reader\\.formfactor\\.spec\\.ts › .*default layout and the page fits the viewport",
-      "owner": "P1-READER",
-      "reason": "Phone landscape: the reader leaves ~24 px gutters (page 568 px in a 616 px stage); mobile.md §7.1 asks for fit:width (page = stage width ± 2 px).",
-      "mode": "fail",
-      "removeBy": "wave3",
-      "projects": [
-        "iphone-15-landscape"
-      ]
-    },
-    {
       "id": "keyboard-landscape-composer",
       "test": "studio\\.keyboard\\.spec\\.ts › ",
       "owner": "P1-SHELL",
@@ -672,14 +661,6 @@
       "test": "editor\\.touch\\.spec\\.ts › .*after a 2× pinch a 60 px drag",
       "owner": "P2-EDITOR",
       "reason": "PageEditor does not mount TouchCanvas yet, so there is no pinch zoom to drag at (mobile.md §5.1/§10.4: at 2× a 60 px drag must move the balloon 30 px of page).",
-      "mode": "fail",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "reader-hidden-hud-taps",
-      "test": "reader\\.formfactor\\.spec\\.ts › .*a hidden HUD takes no taps",
-      "owner": "P1-READER",
-      "reason": "ReaderHud hides its rows with opacity-0 + pointer-events-none, but the bars inside keep pointer-events-auto, so Close reader / Guided View / Reader settings / Full screen stay tappable while invisible (a tap meant to bring the HUD back can close the reader). Fix: pointer-events-none on the bars too (or inert) while hidden.",
       "mode": "fail",
       "removeBy": "wave3"
     },
