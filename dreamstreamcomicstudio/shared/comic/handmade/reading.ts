@@ -61,20 +61,30 @@ const isHex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{
 /** 16 hex characters from two FNV passes (dependency-free; the same on the phone and the server). */
 export const hash16 = (s: string): string => `${hashString(s)}${hashString(`\u0001${s}`)}`;
 
-/** The key of a photo's reading by `model`. The original's fingerprint (or its path, which is unique) ‖ recipe ‖ model. */
+/**
+ * The key of a photo's reading by `model`. The original's fingerprint (or its path, which is unique) ‖ recipe ‖ model.
+ * A photo whose original was removed has no key any more: nothing can read it again (readMatches keeps its reading).
+ */
 export const readKeyOf = (photo: Pick<HandmadePhoto, 'ref' | 'recipeHash'>, model: string): string =>
-  hash16(`${photo.ref.hash || photo.ref.path}|${photo.recipeHash}|${model}`);
+  photo.ref ? hash16(`${photo.ref.hash || photo.ref.path}|${photo.recipeHash}|${model}`) : '';
+
+/**
+ * A reading (of the page or of the cover) still belongs to this photo as it is: made from its original and recipe by
+ * `model`, or kept as it was because the original was removed (the photo can no longer change, so neither can it).
+ */
+export const readMatches = (photo: Pick<HandmadePhoto, 'ref' | 'recipeHash'>, read: { key: string; model: string }): boolean =>
+  !photo.ref || read.key === readKeyOf(photo, read.model);
 
 /** A photo's reading is current: ready, and made from this photo and recipe (by the model that made it). */
 export const readIsCurrent = (photo: HandmadePhoto): boolean => {
   const r = photo.read;
-  return !!r && r.status === 'ready' && r.key === readKeyOf(photo, r.model);
+  return !!r && r.status === 'ready' && readMatches(photo, r);
 };
 
 /** The cover's reading is current for the photo that is the cover now. */
 export const coverReadIsCurrent = (book: HandmadeBook): boolean => {
   const cover = book.coverPhotoId ? book.photos.find((p) => p.id === book.coverPhotoId) : undefined;
-  return !!cover && !!book.cover && !book.cover.failed && book.cover.photoId === cover.id && book.cover.key === readKeyOf(cover, book.cover.model);
+  return !!cover && !!book.cover && !book.cover.failed && book.cover.photoId === cover.id && readMatches(cover, book.cover);
 };
 
 /** The story's photos in order: pages and drawings (never the cover, a blank page or something else). */

@@ -10,9 +10,14 @@
 // handmade_page_read / handmade_cover_read (a reading, accepted only for the photo and recipe it read) and
 // handmade_story (the order found from the writing, with its gaps, reasons and names). Photos themselves come and go
 // through the ref ops on the `handmade` owner (ref_add on upload, ref_transfer from the composer, ref_remove).
+// Sharing (NB-5): handmade_share (client: hide the artist's name on shared copies, the family's box over it),
+// handmade_public_flat (server: the cover with that box filled with paper, kept only for the flat, box and paper it was
+// made from) and handmade_forget (server: "Remove the photos of the book": every original and every page flat leave the
+// book, the cover's flat and its masked copy stay, and nothing about a removed photo can change again).
 
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
-import { emptyBook, newPhotoFor, photoIdOf } from './book.js';
+import { currentFlat, emptyBook, newPhotoFor, photoIdOf } from './book.js';
+import { bylineBoxOf, maskKeyOf } from './publicCover.js';
 import { canonicalRecipe, parseRecipe, patchRecipe, recipeHashOf, type RecipePatch } from './recipe.js';
 import {
   defaultBookText,
@@ -128,15 +133,28 @@ export type HandmadeOp =
   /** A figure or a thing boxed on another photo, or a drawing snapped for someone (null removes it). */
   | { op: 'handmade_pick'; id: string; pick: HandmadePick | null }
   /** What the cast and look build made: each figure's and pick's crop (null: none), the measured hand, the build. */
-  | { op: 'handmade_built'; figures?: Record<string, string | null>; picks?: Record<string, string | null>; hand?: HandFingerprint; build: BookBuild };
+  | { op: 'handmade_built'; figures?: Record<string, string | null>; picks?: Record<string, string | null>; hand?: HandFingerprint; build: BookBuild }
+  /** "Hide the artist's name on the cover" and the family's box over the name. */
+  | { op: 'handmade_share'; patch: SharePatch }
+  /** The cover with the by-line hidden, made for `key` (publicCover.ts maskKeyOf); null takes it away. */
+  | { op: 'handmade_public_flat'; photoId: string; key: string; publicFlat: AssetRef | null }
+  /** "Remove the photos of the book": every original and every page flat leave the book (the cover's flat stays). */
+  | { op: 'handmade_forget'; at: number };
 
 export interface FigurePatch {
   box?: Box1000;
   characterId?: string | null;
 }
 
-export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick'] as const;
-export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story', 'handmade_built'] as const;
+/** The family's sharing choices: hide the artist's name on shared copies, and their own box over it (null: the found one). */
+export interface SharePatch {
+  hideByline?: boolean;
+  box?: Box1000 | null;
+}
+export const SHARE_PATCH_KEYS: readonly string[] = ['hideByline', 'box'];
+
+export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick', 'handmade_share'] as const;
+export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story', 'handmade_built', 'handmade_public_flat', 'handmade_forget'] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -190,22 +208,29 @@ const withRole = (book: HandmadeBook, id: string, role: HandmadeRole): HandmadeB
 export const setHandmadeRefs = (doc: ComicDoc, refs: RefAsset[]): ComicDoc => {
   const book = doc.handmade;
   if (!book) return doc;
-  const byPath = new Map(book.photos.map((p) => [p.ref.path, p]));
-  const ids = new Set<string>();
-  const photos: HandmadePhoto[] = refs.map((r) => {
+  const byPath = new Map(book.photos.flatMap((p) => (p.ref ? [[p.ref.path, p] as const] : [])));
+  // Photos whose original was removed are no ref any more: they stay in the book (their words, the cover's flat).
+  const kept = book.photos.filter((p) => !p.ref);
+  const ids = new Set<string>(kept.map((p) => p.id));
+  const fromRefs: HandmadePhoto[] = refs.map((r) => {
     const had = byPath.get(r.path);
     if (had) {
       ids.add(had.id);
       return had.ref === r ? had : { ...had, ref: r };
     }
     let id = photoIdOf(r.path);
-    for (let k = 2; ids.has(id) || book.photos.some((p) => p.id === id && p.ref.path !== r.path); k += 1) id = `${photoIdOf(r.path).slice(0, 60)}_${k}`;
+    for (let k = 2; ids.has(id) || book.photos.some((p) => p.id === id && p.ref?.path !== r.path); k += 1) id = `${photoIdOf(r.path).slice(0, 60)}_${k}`;
     ids.add(id);
     return newPhotoFor(r, id);
   });
+  // The photos in the refs' order; a removed photo keeps its slot among them (the refs fill the other slots in turn).
+  let next = 0;
+  const photos: HandmadePhoto[] = kept.length
+    ? [...book.photos.flatMap((p) => (p.ref ? (next < fromRefs.length ? [fromRefs[next++]] : []) : [p])), ...fromRefs.slice(next)]
+    : fromRefs;
   let order: HandmadeOrderItem[] = book.order.filter((it) => !('photoId' in it) || ids.has(it.photoId));
   photos.forEach((p, i) => {
-    if (byPath.has(p.ref.path)) return;
+    if (!p.ref || byPath.has(p.ref.path)) return;
     const prev = i > 0 ? photos[i - 1].id : null;
     const at = prev ? order.findIndex((it) => 'photoId' in it && it.photoId === prev) : -1;
     order = [...order.slice(0, at + 1), { photoId: p.id }, ...order.slice(at + 1)];
@@ -424,8 +449,9 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       const book = doc.handmade;
       if (!book || typeof op.photoId !== 'string') return doc;
       const photo = book.photos.find((p) => p.id === op.photoId);
-      // A flat from a recipe the family has since changed is not this photo's flat (R6: unchanged).
-      if (!photo || photo.recipeHash !== op.recipeHash) return doc;
+      // A flat from a recipe the family has since changed is not this photo's flat (R6: unchanged), and a photo whose
+      // original was removed never gets a flat again (one straightened while the photos were removed is nobody's).
+      if (!photo || !photo.ref || photo.recipeHash !== op.recipeHash) return doc;
       let next = mapPhoto(book, op.photoId, (p) => {
         const out: HandmadePhoto = { ...p };
         if (op.flat && typeof op.flat.path === 'string' && op.flat.path) {
@@ -456,6 +482,8 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
     case 'handmade_role': {
       const book = doc.handmade;
       if (!book || typeof op.photoId !== 'string' || !(HANDMADE_ROLES as readonly unknown[]).includes(op.role)) return doc;
+      // A removed photo's role is what it was (the cover stays the cover, a page stays a page).
+      if (!book.photos.find((p) => p.id === op.photoId)?.ref) return doc;
       const next = withRole(book, op.photoId, op.role);
       return next && next !== book ? withBook(doc, next) : doc;
     }
@@ -463,7 +491,8 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       const book = doc.handmade;
       if (!book || typeof op.photoId !== 'string' || !isObject(op.patch)) return doc;
       const photo = book.photos.find((p) => p.id === op.photoId);
-      if (!photo) return doc;
+      // Without its original a photo cannot be cleaned again: its corners stay as they were.
+      if (!photo?.ref) return doc;
       const recipe = patchRecipe(photo.recipe, op.patch);
       if (!recipe) return doc;
       const next = mapPhoto(book, op.photoId, (p) => withRecipe(p, canonicalRecipe(recipe)));
@@ -632,7 +661,9 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
         return withBook(doc, out);
       }
       const pick = normalizePick({ ...op.pick, id: op.id });
-      if (!pick || !book.photos.some((p) => p.id === pick.photoId)) return doc;
+      const on = pick ? book.photos.find((p) => p.id === pick.photoId) : undefined;
+      // A drawing is cut from its page: a page whose photo was removed has none left (the cover's flat stays).
+      if (!pick || !on || (!on.ref && !currentFlat(on))) return doc;
       // The crop belongs to the build: a client's pick never carries one (a changed box is cropped again).
       const prev = at >= 0 ? picks[at] : undefined;
       if (prev?.cropPath && prev.photoId === pick.photoId && sameJson(prev.box, pick.box)) pick.cropPath = prev.cropPath;
@@ -692,6 +723,68 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
         }
         next.hand = hand;
       }
+      return withBook(doc, next);
+    }
+    case 'handmade_share': {
+      const book = doc.handmade;
+      const p = op.patch;
+      if (!book || !isObject(p)) return doc;
+      const share = { ...book.share };
+      if (p.hideByline !== undefined) {
+        if (typeof p.hideByline !== 'boolean') return doc;
+        share.hideByline = p.hideByline;
+      }
+      if (p.box !== undefined) {
+        if (p.box === null) {
+          delete share.box;
+          delete share.boxFor;
+        } else {
+          const box = normalizeBox(p.box);
+          // A box is drawn on the cover photo there is now.
+          if (!box || !book.coverPhotoId) return doc;
+          share.box = box;
+          share.boxFor = book.coverPhotoId;
+        }
+      }
+      return sameJson(share, book.share) ? doc : withBook(doc, { ...book, share });
+    }
+    case 'handmade_public_flat': {
+      const book = doc.handmade;
+      if (!book || typeof op.photoId !== 'string' || typeof op.key !== 'string') return doc;
+      const photo = book.photos.find((p) => p.id === op.photoId);
+      if (!photo) return doc;
+      if (op.publicFlat === null) {
+        if (!photo.publicFlat) return doc;
+        return withBook(doc, mapPhoto(book, op.photoId, (p) => {
+          const out = { ...p };
+          delete out.publicFlat;
+          delete out.publicFlatKey;
+          return out;
+        })!);
+      }
+      // Made for the cover image, box and paper as they are now, else it is nobody's (R6: unchanged).
+      const cover = doc.cover?.render?.asset;
+      const box = bylineBoxOf(book);
+      if (!op.publicFlat?.path || !cover || !box || book.coverPhotoId !== op.photoId || op.key !== maskKeyOf(cover, box, book.paper)) return doc;
+      return withBook(doc, mapPhoto(book, op.photoId, (p) => ({ ...p, publicFlat: op.publicFlat!, publicFlatKey: op.key }))!);
+    }
+    case 'handmade_forget': {
+      const book = doc.handmade;
+      if (!book || !finite(op.at)) return doc;
+      const photos = book.photos.map((p) => {
+        const out: HandmadePhoto = { ...p };
+        delete out.ref;
+        // The cover's straight page is the comic's cover, and its masked copy the shared one: both stay.
+        if (p.id !== book.coverPhotoId) {
+          delete out.flat;
+          delete out.flatHash;
+          delete out.publicFlat;
+          delete out.publicFlatKey;
+        }
+        return out;
+      });
+      const next: HandmadeBook = { ...book, photos, photosRemovedAt: book.photosRemovedAt ?? Math.floor(op.at) };
+      delete next.read;
       return withBook(doc, next);
     }
     default:
@@ -765,6 +858,8 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
       const fig = book.cover?.figures.find((f) => f.id === op.figureId);
       return fig ? [{ op: 'handmade_figure', figureId: op.figureId, patch: { box: fig.box, characterId: fig.characterId ?? null } }] : [];
     }
+    case 'handmade_share':
+      return [{ op: 'handmade_share', patch: { hideByline: book.share.hideByline, box: book.share.box && book.share.boxFor === book.coverPhotoId ? book.share.box : null } }];
     case 'handmade_pick': {
       const prev = (book.picks ?? []).find((p) => p.id === op.id);
       if (!prev) return [{ op: 'handmade_pick', id: op.id, pick: null }];
