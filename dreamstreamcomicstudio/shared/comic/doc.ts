@@ -187,12 +187,20 @@ export interface VersionMeta {
   parts?: VersionParts;
   /** The consistency anchors attached to the call that drew it (≤ CONSISTENCY_LIMITS.anchorKeys). */
   anchorKeys?: string[];
+  /**
+   * Handmade Books: the drawing without the notebook paper (an img lane path). The page is this art laid on the child's
+   * measured paper (server/src/comic/handmade/paper.ts); edits and panel fixes start from it, so the lines never double.
+   * GC-protected with its version.
+   */
+  paperless?: string;
 }
 /** Every VersionMeta key (asset replacement clears exactly these). */
 export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [
   'specHash', 'qc', 'costUsd', 'resolution', 'aspect', 'jobHash', 'origin', 'note', 'parentPath', 'continuityPath', 'refPaths',
   // --- Ship 2 (K2a) ---
-  'cuts', 'parts', 'anchorKeys'
+  'cuts', 'parts', 'anchorKeys',
+  // --- Handmade Books ---
+  'paperless'
 ];
 
 export type RenderStatus = 'none' | 'queued' | 'rendering' | 'ready' | 'failed' | 'stale';
@@ -246,6 +254,20 @@ export interface QcReport {
   checkV?: 2;
   /** What the check found, with free/paid fix offers (≤ CONSISTENCY_LIMITS.findings). */
   findings?: ConsistencyFinding[];
+  /**
+   * Handmade Books: the drawing beside the child's own. `fit` is the free style meter on the paper-free art
+   * (fingerprint.ts styleMeter); the rest is the page check reading the board as "the artist's own drawing": how sure
+   * it is the same hand (0..1), at most 3 concrete drifts, and whether each named figure matches its drawing.
+   */
+  handmade?: QcHandmade;
+}
+
+/** QcReport.handmade (shared/comic/handmade/draw.ts reads it in words). */
+export interface QcHandmade {
+  fit: import('./handmade/types.js').HandmadeFit;
+  sameHand?: number;
+  drift?: string[];
+  cast?: { characterId: string; matches: boolean; note?: string }[];
 }
 
 /** A speaker the page check reads as not drawn in a panel (QcReport.missingSpeakers). */
@@ -326,6 +348,8 @@ export interface ArchivedVersion extends AssetRef {
   starred?: boolean;
   /** Edits: the version it was made from (kept from VersionMeta so fit_render's once-per-original check survives archiving). */
   parentPath?: string;
+  /** Handmade Books: its drawing without the paper (kept so a restored version still edits from it). */
+  paperless?: string;
 }
 
 /** A deleted page, restorable (Undo / Media → Deleted). */
@@ -1086,7 +1110,8 @@ export type StudioTab = 'story' | 'cast' | 'style' | 'pages' | 'media' | 'langua
 
 /** Client-only actions (never sent to the server). */
 export type ClientAction =
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean }
+  /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). */
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -1247,8 +1272,8 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'render_style_options', 'render_sheets', 'render_pages', 'edit_page', 'render_cover', 'translate', 'recheck_page',
   // --- Ship 2 (pro plan §5.3): a one-panel fix and a page detail pass ---
   'fix_panel', 'enrich_pages',
-  // --- Handmade Books: reading the book's words, and its storyboard (small text steps) ---
-  'handmade_read', 'handmade_plan'
+  // --- Handmade Books: reading the book's words, and its storyboard (small text steps); one page drawn again ---
+  'handmade_read', 'handmade_plan', 'handmade_redraw'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1270,7 +1295,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Handmade Books: the family's words become the source (the platform pays the text check) ---
   'handmade_confirm',
   // --- Handmade Books: the cast, the board and the look from the child's own drawings (software only) ---
-  'handmade_build'
+  'handmade_build',
+  // --- Handmade Books: offering the drawing (a quote that always waits for Approve; it spends nothing itself) ---
+  'handmade_draw'
 ]);
 
 export type RenderTarget =
@@ -2196,7 +2223,8 @@ export const normalizeBalloonShip2 = (b: Balloon): Balloon => {
 };
 
 const hasShip2Meta = (v: unknown): boolean =>
-  isObject(v) && ('cuts' in v || 'parts' in v || 'anchorKeys' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc)));
+  isObject(v) &&
+  ('cuts' in v || 'parts' in v || 'anchorKeys' in v || 'paperless' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc || 'handmade' in v.qc)));
 
 /** Normalize the Ship 2 VersionMeta keys of a render or version IN PLACE (the caller passes a fresh copy). */
 const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
@@ -2215,8 +2243,14 @@ const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
     if (keys) m.anchorKeys = keys;
     else delete m.anchorKeys;
   }
-  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc)) {
+  if (m.paperless !== undefined && !(typeof m.paperless === 'string' && m.paperless && m.paperless.length <= 512)) delete m.paperless;
+  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc || 'handmade' in m.qc)) {
     const qc: QcReport = { ...m.qc };
+    if ('handmade' in qc) {
+      const handmade = normalizeQcHandmade(qc.handmade);
+      if (handmade) qc.handmade = handmade;
+      else delete qc.handmade;
+    }
     if ('findings' in qc) {
       const findings = normalizeConsistencyFindings(qc.findings);
       if (findings) qc.findings = findings;
@@ -2234,6 +2268,28 @@ const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
     m.qc = qc;
   }
   return m;
+};
+
+/** QcReport.handmade made valid (a fit is required; the check's readings are optional and bounded). */
+export const normalizeQcHandmade = (raw: unknown): QcHandmade | undefined => {
+  if (!isObject(raw) || !isObject(raw.fit) || !finite(raw.fit.score)) return undefined;
+  const unit = (v: unknown) => Math.round(Math.max(0, Math.min(1, v as number)) * 1000) / 1000;
+  const FLAGS = ['too_polished', 'thin_lines', 'shading', 'off_palette', 'too_detailed'];
+  const flags = Array.isArray(raw.fit.flags) ? [...new Set(raw.fit.flags.filter((f): f is import('./handmade/types.js').HandmadeFitFlag => typeof f === 'string' && FLAGS.includes(f)))] : [];
+  const out: QcHandmade = { fit: { score: unit(raw.fit.score), flags } };
+  if (finite(raw.sameHand)) out.sameHand = unit(raw.sameHand);
+  if (Array.isArray(raw.drift)) {
+    const drift = raw.drift.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, 160)).slice(0, 3);
+    if (drift.length) out.drift = drift;
+  }
+  if (Array.isArray(raw.cast)) {
+    const cast = raw.cast
+      .filter((c): c is Record<string, unknown> => isObject(c) && typeof c.characterId === 'string' && !!c.characterId && c.characterId.length <= 64 && typeof c.matches === 'boolean')
+      .slice(0, 12)
+      .map((c) => ({ characterId: c.characterId as string, matches: c.matches as boolean, ...(typeof c.note === 'string' && c.note.trim() ? { note: c.note.trim().slice(0, 160) } : {}) }));
+    if (cast.length) out.cast = cast;
+  }
+  return out;
 };
 
 /** A render's Ship 2 meta (current and history versions) made valid. Same history array when no version has any. */
@@ -3072,6 +3128,9 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
     if (!r) return;
     add(r.asset);
     r.history.forEach(add);
+    // Handmade Books: each version's drawing without the paper (edits start from it).
+    if (r.asset && r.paperless) out.add(r.paperless);
+    r.history.forEach((v) => v.paperless && out.add(v.paperless));
   };
   doc.style.refs.forEach(add);
   add(doc.style.board);
@@ -3087,7 +3146,10 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
   doc.pages.forEach((p) => addRender(p.render));
   addRender(doc.cover.render);
   doc.conversation.forEach((m) => m.attachments?.forEach(add));
-  archiveOf(doc).forEach(add);
+  archiveOf(doc).forEach((a) => {
+    add(a);
+    if (a.paperless) out.add(a.paperless);
+  });
   trashOf(doc).forEach((t) => addRender(t.page.render));
   refInboxOf(doc).forEach(add);
   // Handmade Books: the originals, their flats and the cover's public flat.

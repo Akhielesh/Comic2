@@ -263,6 +263,24 @@ export interface BookBuild {
 
 export type HandmadeOrderItem = { photoId: string } | { gapId: string; state: 'suspected' | 'dismissed' | 'continue' };
 
+/** What the style meter found on a drawn page (fingerprint.ts styleMeter): 0..1, and what drifted from the cover. */
+export type HandmadeFitFlag = 'too_polished' | 'thin_lines' | 'shading' | 'off_palette' | 'too_detailed';
+export const HANDMADE_FIT_FLAGS: readonly HandmadeFitFlag[] = ['too_polished', 'thin_lines', 'shading', 'off_palette', 'too_detailed'];
+export interface HandmadeFit {
+  score: number;
+  flags: HandmadeFitFlag[];
+}
+
+/** The family's verdict on page 1 beside the cover (the Style check). */
+export type PilotVerdict = 'looks_right' | 'not_quite';
+export const PILOT_VERDICTS: readonly PilotVerdict[] = ['looks_right', 'not_quite'];
+
+/** Page 1 first: the page drawn before the rest (the server's), and what the family said of it. */
+export interface HandmadePilot {
+  pageId: string;
+  verdict?: PilotVerdict;
+}
+
 export interface HandmadeBook {
   v: 1;
   status: HandmadeStatus;
@@ -302,4 +320,6 @@ export interface HandmadeBook {
    * the appliers on both sides, never by a patch.
    */
   refill?: Record<string, string>;
+  /** Page 1 first (the server sets the page when it offers it; the family's verdict on the Style check). */
+  pilot?: HandmadePilot;
 }

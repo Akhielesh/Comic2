@@ -539,6 +539,11 @@ export const nearestAspect = (spec: ImageModelSpec, want: AspectRatio): AspectRa
 export const PLATFORM_MARKUP = 1.3;
 /** Vision QC pass per page (Flash-class model, one image in, small JSON out). */
 export const QC_USD_PER_PAGE = 0.003;
+/**
+ * Handmade Books: the page check also reads the child's cover (the style board as "the artist's own drawing") — one
+ * more image in the same vision call, about 1,100 input tokens on the reading model: about $0.0005 a checked page.
+ */
+export const HANDMADE_QC_EXTRA_USD = 0.0005;
 /** Writer/director text spend for planning a page (strong model). */
 export const PLAN_USD_PER_PAGE = 0.012;
 /** Writer call that proposes style directions when render_style_options has none (provider cost; P2-AMEND —
@@ -589,7 +594,8 @@ export const jobQcUsd = (prices?: Pick<PriceBook, 'qcUsd'>): number => (prices &
 export const estimateJobs = (
   jobs: { kind: AnyImageJobKind; count: number; label?: string }[],
   tier: QualityTier,
-  opts: { override?: string; byok?: boolean; lock?: ImageModelLock; prices?: PriceBook } = {}
+  /** `qcExtraUsd`: added to each checked image's QC (a handmade book's check reads its cover too: handmadeQcExtraUsd). */
+  opts: { override?: string; byok?: boolean; lock?: ImageModelLock; prices?: PriceBook; qcExtraUsd?: number } = {}
 ): SpendEstimate => {
   const markup = opts.byok ? 1 : PLATFORM_MARKUP;
   const lines = jobs
@@ -597,7 +603,8 @@ export const estimateJobs = (
     .map((j) => {
       const { spec, resolution } = resolveImageJob(j.kind, tier, opts.override, opts.lock);
       // Page, edit and (Ship 2) panel jobs carry one QC run each.
-      const per = jobUnitUsd(spec, resolution, j.kind, opts.prices) + (j.kind === 'page' || j.kind === 'edit' || j.kind === 'panel' ? jobQcUsd(opts.prices) : 0);
+      const extra = typeof opts.qcExtraUsd === 'number' && Number.isFinite(opts.qcExtraUsd) && opts.qcExtraUsd > 0 ? opts.qcExtraUsd : 0;
+      const per = jobUnitUsd(spec, resolution, j.kind, opts.prices) + (j.kind === 'page' || j.kind === 'edit' || j.kind === 'panel' ? jobQcUsd(opts.prices) + extra : 0);
       return {
         label: j.label || j.kind,
         count: j.count,

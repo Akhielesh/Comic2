@@ -433,8 +433,10 @@ describe('inverseOps (contract §6)', () => {
         const ops: DocOp[] = [];
         let cur = before;
         const n = 1 + Math.floor(r() * 10);
-        for (let i = 0; i < n; i += 1) {
-          const op = randomOp(cur, r, i);
+        // Handmade Books (NB-4): page 1 named and the family's verdict on it, at the end of every fifth sequence, without
+        // drawing from the generator (every other op of every sequence stays exactly as it was).
+        const pilotOps = (d: ComicDoc): DocOp[] => (seed % 5 === 0 && d.pages.length ? [{ op: 'handmade_pilot', pageId: d.pages[seed % d.pages.length].id }, { op: 'handmade_pilot', verdict: (['looks_right', 'not_quite'] as const)[seed % 2] }] : []);
+        const step = (op: DocOp) => {
           expect(CLIENT_PATCHABLE_OPS.has(op.op)).toBe(true);
           ops.push(op);
           const next = applyOps(cur, [op], 2);
@@ -443,7 +445,9 @@ describe('inverseOps (contract §6)', () => {
             kinds.add(op.op);
           }
           cur = next;
-        }
+        };
+        for (let i = 0; i < n; i += 1) step(randomOp(cur, r, i));
+        for (const op of pilotOps(cur)) step(op);
         const inv = inverseOps(before, ops);
         const undone = applyOps(cur, inv, 3);
         const want = comparable(before);

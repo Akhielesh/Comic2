@@ -405,6 +405,9 @@ export type SpendAction =
   /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
    *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
   | ({ type: 'handmade_plan'; pages?: number } & Quoted)
+  /** Handmade Books: one drawn page drawn again closer to the cover's style (the page drifted, or page 1 was "not
+   *  quite"). A small direct ask that states its cost; never automatic. */
+  | ({ type: 'handmade_redraw'; pageId: string } & Quoted)
   // --- Ship 2 (pro plan §5.3): a one-panel fix (image) and a detail pass (text) ---
   | FixPanelAction
   | EnrichPagesAction;
@@ -445,6 +448,12 @@ export type StudioAction =
   | { type: 'handmade_confirm'; secondLook?: boolean; noTitle?: boolean }
   /** Free: the cast, the style board and the look from the child's own drawings (crops adopted as sheets, never drawn). */
   | { type: 'handmade_build' }
+  /**
+   * Free: offers the drawing on an approval card (it spends nothing itself; the card's Approve does). `first`: page 1
+   * first (the default while nothing is drawn); `rest`: every page still to draw. `verdict`: the family said page 1
+   * looks like the cover.
+   */
+  | { type: 'handmade_draw'; scope?: 'first' | 'rest'; verdict?: 'looks_right' }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }
@@ -641,6 +650,7 @@ const toArchived = (v: RenderVersion | AssetRef, targetKey: string, label: strin
   if (rv.origin !== undefined) out.origin = rv.origin;
   if (rv.aspect !== undefined) out.aspect = rv.aspect;
   if (rv.parentPath !== undefined) out.parentPath = rv.parentPath;
+  if (rv.paperless !== undefined) out.paperless = rv.paperless;
   if (rv.starred) out.starred = true;
   return out;
 };
@@ -2431,6 +2441,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'handmade_figure':
     case 'handmade_pick':
     case 'handmade_built':
+    case 'handmade_pilot':
       return applyHandmadeOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {

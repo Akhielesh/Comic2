@@ -31,6 +31,7 @@ import {
 import { needMeter, type FitState, type NeedMeter } from './density.js';
 import { letteringAspect } from './lettering/layout.js';
 import {
+  HANDMADE_QC_EXTRA_USD,
   PLATFORM_MARKUP,
   aspectMatches,
   estimateJobs,
@@ -123,17 +124,26 @@ const lockFor = (doc: ComicDoc, lock: ImageModelLock | null | undefined): ImageM
  * resolveJobFor). Tier and override default to the doc's settings. The one lock-aware entry point for quotes that
  * are not a render_pages action (cover, sheet, style-option and retry chips).
  */
+/**
+ * A handmade book on its notebook paper: each page check also reads the child's cover (HANDMADE_QC_EXTRA_USD), so
+ * every quote of a checked image says so. 0 for every other comic (their quotes are byte for byte unchanged).
+ */
+export const handmadeQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number =>
+  doc.handmade && doc.style?.paperGround === 'ruled' ? HANDMADE_QC_EXTRA_USD : 0;
+
 export function estimateDocJobs(
   doc: ComicDoc,
   jobs: { kind: ImageJobKind; count: number; label?: string }[],
   opts: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; prices?: PriceBook }
 ): SpendEstimate {
   const lock = lockFor(doc, opts.lock);
+  const qcExtraUsd = handmadeQcExtraUsd(doc);
   return estimateJobs(jobs, opts.tier ?? doc.settings.quality, {
     override: opts.modelOverride ?? doc.settings.imageModelOverride,
     byok: opts.byok,
     ...(lock ? { lock } : {}),
-    ...(opts.prices ? { prices: opts.prices } : {})
+    ...(opts.prices ? { prices: opts.prices } : {}),
+    ...(qcExtraUsd ? { qcExtraUsd } : {})
   });
 }
 
@@ -227,7 +237,7 @@ export function quoteRenderPages(
       { kind: 'cover', count: cover ? 1 : 0, label: 'cover' }
     ],
     opts.tier,
-    { override: opts.modelOverride, byok: opts.byok, ...(lock ? { lock } : {}), ...(opts.prices ? { prices: opts.prices } : {}) }
+    { override: opts.modelOverride, byok: opts.byok, ...(lock ? { lock } : {}), ...(opts.prices ? { prices: opts.prices } : {}), ...(handmadeQcExtraUsd(doc) ? { qcExtraUsd: handmadeQcExtraUsd(doc) } : {}) }
   );
   const base: RenderQuote = {
     ...est,

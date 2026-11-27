@@ -1,0 +1,125 @@
+// The drawing's own checks on synthetic art (never a real child's drawing): the style meter tells the hand from a
+// polished twin, and the paper composite lays the measured notebook under the art without ever doubling a rule.
+import { describe, expect, it } from 'vitest';
+import { measureHand, styleMeter } from './fingerprint';
+import { findRules } from './paper';
+import { multiplyOnPaper, paleBlueRows, paperFor, paperlessArt, paperSeedOf, removeDrawnRules, ruleRowsOf, whitePoint } from './paperComposite';
+import { synthArt } from './__fixtures__/synthArt';
+import { handmadePasses } from './draw';
+import type { PaperSpec } from './types';
+import type { Rgba } from './image';
+
+const SPEC: PaperSpec = { base: '#f7f5ee', rule: { color: '#96bae2', pitch: 0.035, first: 0.1, width: 0.0025 }, margin: { color: '#e27a7e', x: 0.12 }, aspect: 0.75 };
+
+/** The mean blue-ness of the rows a sheet of SPEC rules (the "rule-row intensity"). */
+const ruleIntensity = (img: Rgba, spec: PaperSpec): number => {
+  const rows = ruleRowsOf(spec, img.h).map((y) => Math.round(y));
+  let s = 0;
+  let n = 0;
+  for (const y of rows) {
+    for (let x = Math.floor(img.w * 0.2); x < img.w; x += 1) {
+      const p = (y * img.w + x) * 4;
+      const r = img.data[p];
+      const g = img.data[p + 1];
+      const b = img.data[p + 2];
+      if (r + g + b < 600) continue; // on the white only (not under the drawing)
+      s += b - (r + g) / 2;
+      n += 1;
+    }
+  }
+  return n ? s / n : 0;
+};
+
+const compose = (art: Rgba, id = 'pg_1') => {
+  const clean = paperlessArt(art).img;
+  return { page: multiplyOnPaper(clean, paperFor(SPEC, art.w, art.h, paperSeedOf(id))), paperless: clean };
+};
+
+describe('styleMeter', () => {
+  it('separates the hand from polished twins at least 95% of the time', async () => {
+    const cover = synthArt({ seed: 999, style: 'hand' });
+    const baseline = await measureHand(cover);
+    let right = 0;
+    const N = 24;
+    for (let seed = 1; seed <= N; seed += 1) {
+      const hand = await styleMeter(synthArt({ seed, style: 'hand' }), baseline);
+      const polished = await styleMeter(synthArt({ seed, style: 'polished' }), baseline);
+      if (handmadePasses({ fit: hand.fit }) && !handmadePasses({ fit: polished.fit })) right += 1;
+    }
+    expect(right / N).toBeGreaterThanOrEqual(0.95);
+  }, 60_000);
+
+  it('names what drifted: smooth shading on a polished twin, thin lines on a fine pen', async () => {
+    const baseline = await measureHand(synthArt({ seed: 999, style: 'hand' }));
+    const polished = await styleMeter(synthArt({ seed: 3, style: 'polished' }), baseline);
+    expect(polished.fit.flags.some((f) => f === 'too_polished' || f === 'shading')).toBe(true);
+    expect(polished.fit.score).toBeLessThan(0.7);
+    const fine = await styleMeter(synthArt({ seed: 3, style: 'hand', line: 1 }), baseline);
+    expect(fine.fit.flags).toContain('thin_lines');
+    expect(fine.fit.score).toBeLessThan(0.7);
+    const hand = await styleMeter(synthArt({ seed: 3, style: 'hand' }), baseline);
+    expect(hand.fit.flags).toEqual([]);
+    expect(hand.fit.score).toBeGreaterThanOrEqual(0.7);
+  });
+});
+
+describe('the paper composite', () => {
+  it('lays the measured paper under white art: the rule count and pitch match the PaperSpec', () => {
+    const art = synthArt({ seed: 5, w: 480, h: 640 });
+    const { page } = compose(art);
+    const found = findRules(paleBlueRows(page), page.h);
+    expect(found).not.toBeNull();
+    const want = ruleRowsOf(SPEC, page.h);
+    // The rules under the drawing are hidden by it; the comb itself has the paper's pitch and first rule.
+    expect(Math.abs(found!.pitch - SPEC.rule!.pitch * page.h)).toBeLessThan(0.6);
+    expect(found!.peaks.length).toBeGreaterThanOrEqual(want.length - 1);
+    expect(found!.peaks.length).toBeLessThanOrEqual(want.length);
+  });
+
+  it('an edit that starts from the paper-free art never doubles the lines', () => {
+    const art = synthArt({ seed: 6 });
+    const first = compose(art);
+    const again = compose(first.paperless);
+    const one = ruleIntensity(first.page, SPEC);
+    expect(one).toBeGreaterThan(8);
+    expect(Math.abs(ruleIntensity(again.page, SPEC) - one)).toBeLessThan(1);
+    // Even an edit that came back with the old page's printed lines in it: they are removed, then laid once.
+    const fromPage = compose(first.page);
+    expect(ruleIntensity(fromPage.page, SPEC)).toBeLessThan(one * 1.15);
+  });
+
+  it('removes notebook rules the model drew anyway, never the ink', () => {
+    const art = synthArt({ seed: 7, rules: { pitch: 22, first: 30 } });
+    expect(findRules(paleBlueRows(art), art.h)).not.toBeNull();
+    const { img, rows } = removeDrawnRules(art);
+    expect(rows).toBeGreaterThan(10);
+    expect(findRules(paleBlueRows(img), img.h)).toBeNull();
+    // The marker is untouched.
+    let ink = 0;
+    let kept = 0;
+    for (let i = 0; i < art.w * art.h; i += 1) {
+      if (art.data[i * 4] < 60 && art.data[i * 4 + 1] < 60 && art.data[i * 4 + 2] < 60) {
+        ink += 1;
+        if (img.data[i * 4] === art.data[i * 4]) kept += 1;
+      }
+    }
+    expect(kept).toBe(ink);
+  });
+
+  it('maps a greyed white back to white (the paper shows its own tone)', () => {
+    const art = synthArt({ seed: 8 });
+    const grey = { ...art, data: art.data.map((v, i) => (i % 4 === 3 ? v : Math.round(v * 0.9))) };
+    const fixed = whitePoint(grey);
+    let white = 0;
+    for (let i = 0; i < fixed.w * fixed.h; i += 1) if (fixed.data[i * 4] >= 250) white += 1;
+    expect(white / (fixed.w * fixed.h)).toBeGreaterThan(0.5);
+  });
+
+  it('grains each page the same way every time (seeded by the page)', () => {
+    expect(paperSeedOf('pg_1')).toBe(paperSeedOf('pg_1'));
+    expect(paperSeedOf('pg_1')).not.toBe(paperSeedOf('pg_2'));
+    const a = paperFor(SPEC, 60, 80, paperSeedOf('pg_1'));
+    const b = paperFor(SPEC, 60, 80, paperSeedOf('pg_1'));
+    expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+  });
+});

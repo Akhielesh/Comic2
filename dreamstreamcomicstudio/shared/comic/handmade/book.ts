@@ -10,8 +10,11 @@ import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
   HANDMADE_STATUSES,
+  PILOT_VERDICTS,
   type CleanupFlag,
   type HandmadeBook,
+  type HandmadePilot,
+  type PilotVerdict,
   type HandmadeOrderItem,
   type HandmadePhoto,
   type HandmadeRole,
@@ -163,7 +166,19 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
     if (refill) out.refill = refill;
     else delete out.refill;
   }
+  // --- Draw (absent until page 1 is offered) ---
+  if (input.pilot !== undefined) {
+    const pilot = normalizePilot(input.pilot);
+    if (pilot) out.pilot = pilot;
+    else delete out.pilot;
+  }
   return out;
+};
+
+/** Page 1 first, made valid (a page id, and the family's verdict when they gave one). */
+export const normalizePilot = (raw: unknown): HandmadePilot | undefined => {
+  if (!isObject(raw) || typeof raw.pageId !== 'string' || !SAFE_ID.test(raw.pageId)) return undefined;
+  return { pageId: raw.pageId, ...((PILOT_VERDICTS as readonly unknown[]).includes(raw.verdict) ? { verdict: raw.verdict as PilotVerdict } : {}) };
 };
 
 export const handmadeOf = (doc: Pick<ComicDoc, 'handmade'>): HandmadeBook | undefined => doc.handmade;

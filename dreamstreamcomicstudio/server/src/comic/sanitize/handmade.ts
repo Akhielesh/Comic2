@@ -11,6 +11,7 @@
 //   handmade_figure   "Who's this?" on a cover figure (a cast member of this comic, or nobody) and its box fixed by hand
 //   handmade_pick     a figure or a thing boxed on another photo of the book, or a drawing snapped for a cast member
 //                     (never its crop: the build makes that)
+//   handmade_pilot    the family's verdict on page 1 beside the cover (never which page is page 1: the server's)
 //
 // Each op is rebuilt from known keys only: a client can never write a photo's flat, public flat, a page's reading as
 // such (its boxes, confidence, tidy text or key), the cover's reading, the names, the order's reasons, the read's lease,
@@ -279,4 +280,16 @@ const pick: OpSanitizer<Op<'handmade_pick'>> = {
   }
 };
 
-export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap, figure, pick] as unknown as OpSanitizer[];
+/** The family's verdict on page 1 (the Style check): only the verdict, only while there is a page 1. */
+const pilot: OpSanitizer<Op<'handmade_pilot'>> = {
+  op: 'handmade_pilot',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'verdict'], 'what you think of page 1');
+    if (!bookOf(doc).pilot) throw bad('Page 1 hasn’t been drawn first for this book.');
+    if (op.verdict === null) return { op: 'handmade_pilot', verdict: null };
+    if (op.verdict !== 'looks_right' && op.verdict !== 'not_quite') throw bad('Does page 1 look like the cover?');
+    return { op: 'handmade_pilot', verdict: op.verdict };
+  }
+};
+
+export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap, figure, pick, pilot] as unknown as OpSanitizer[];

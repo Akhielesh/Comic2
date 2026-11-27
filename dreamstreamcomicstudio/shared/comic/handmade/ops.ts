@@ -46,6 +46,8 @@ import {
   type Box1000,
   type HandFingerprint,
   type HandmadePick,
+  type HandmadePilot,
+  type PilotVerdict,
   type BookText,
   type CoverRead,
   type JoinWhy,
@@ -57,6 +59,7 @@ import {
   type ReadLine,
   type UnclearWord,
   LINE_KINDS,
+  PILOT_VERDICTS,
   UNCLEAR_WHYS
 } from './types.js';
 
@@ -128,14 +131,20 @@ export type HandmadeOp =
   /** A figure or a thing boxed on another photo, or a drawing snapped for someone (null removes it). */
   | { op: 'handmade_pick'; id: string; pick: HandmadePick | null }
   /** What the cast and look build made: each figure's and pick's crop (null: none), the measured hand, the build. */
-  | { op: 'handmade_built'; figures?: Record<string, string | null>; picks?: Record<string, string | null>; hand?: HandFingerprint; build: BookBuild };
+  | { op: 'handmade_built'; figures?: Record<string, string | null>; picks?: Record<string, string | null>; hand?: HandFingerprint; build: BookBuild }
+  /**
+   * Page 1 first. The server names the page it offers first (`pageId`; null: no page 1 first any more); the family's
+   * verdict on the Style check (`verdict`; null clears it). A client sends only `verdict`, and only while there is a
+   * page 1 (server/src/comic/sanitize/handmade.ts).
+   */
+  | { op: 'handmade_pilot'; pageId?: string | null; verdict?: PilotVerdict | null };
 
 export interface FigurePatch {
   box?: Box1000;
   characterId?: string | null;
 }
 
-export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick'] as const;
+export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick', 'handmade_pilot'] as const;
 export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story', 'handmade_built'] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -644,6 +653,34 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       else next.push(pick);
       return withBook(doc, { ...book, picks: next });
     }
+    case 'handmade_pilot': {
+      const book = doc.handmade;
+      if (!book) return doc;
+      let pilot: HandmadePilot | undefined = book.pilot ? { ...book.pilot } : undefined;
+      if (op.pageId === null) {
+        // No page 1 first any more (a verdict on nothing means nothing).
+        if (!book.pilot) return doc;
+        const out = { ...book };
+        delete out.pilot;
+        return withBook(doc, out);
+      }
+      if (op.pageId !== undefined) {
+        if (typeof op.pageId !== 'string' || !SAFE_ID.test(op.pageId)) return doc;
+        // A new page 1 starts without a verdict; the same page keeps the one it has.
+        pilot = pilot?.pageId === op.pageId ? pilot : { pageId: op.pageId };
+      }
+      if (op.verdict !== undefined) {
+        if (!pilot) return doc;
+        if (op.verdict === null) delete pilot.verdict;
+        else if ((PILOT_VERDICTS as readonly unknown[]).includes(op.verdict)) pilot.verdict = op.verdict;
+        else return doc;
+      }
+      if (sameJson(pilot ?? null, book.pilot ?? null)) return doc;
+      const out = { ...book };
+      if (pilot) out.pilot = pilot;
+      else delete out.pilot;
+      return withBook(doc, out);
+    }
     case 'handmade_built': {
       const book = doc.handmade;
       const build = normalizeBuild(op.build);
@@ -764,6 +801,11 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
     case 'handmade_figure': {
       const fig = book.cover?.figures.find((f) => f.id === op.figureId);
       return fig ? [{ op: 'handmade_figure', figureId: op.figureId, patch: { box: fig.box, characterId: fig.characterId ?? null } }] : [];
+    }
+    case 'handmade_pilot': {
+      const prev = book.pilot;
+      if (op.pageId !== undefined) return [prev ? { op: 'handmade_pilot', pageId: prev.pageId, verdict: prev.verdict ?? null } : { op: 'handmade_pilot', pageId: null }];
+      return [{ op: 'handmade_pilot', verdict: prev?.verdict ?? null }];
     }
     case 'handmade_pick': {
       const prev = (book.picks ?? []).find((p) => p.id === op.id);
