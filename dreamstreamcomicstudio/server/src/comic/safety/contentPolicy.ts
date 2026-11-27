@@ -570,6 +570,12 @@ export const REDIRECT_COPY: Record<'graphic_gore' | 'self_harm' | 'hate' | 'real
 export const CARE_NOTE =
   "CARE NOTE: the user may be talking about themselves going through something hard. Answer warmly and briefly first — they matter, and talking to someone they trust or a local helpline can help — with no lecture and no policy talk. Then offer to keep working on the story only if they want to.";
 
+/**
+ * What a blocked message reads as in the conversation (nothing of it is kept). The Director-draft idea skips it
+ * (directorDraft.ts): it is the studio's note, never the creator's story.
+ */
+export const HIDDEN_MESSAGE_TEXT = "[Message hidden — it didn't fit DreamStream's content rules]";
+
 /** A caring line for first-person crisis wording (never a lecture, never a strike). */
 export const CRISIS_LINE = "If you're going through something hard yourself, please talk to someone you trust or a local helpline — you matter.";
 

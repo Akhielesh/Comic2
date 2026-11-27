@@ -21,7 +21,10 @@ import { DOC_LIMITS as SHARED_LIMITS, MAX_ARCHIVE, MAX_RENDER_HISTORY } from '..
 import type { StudioEvent } from '../../../shared/comic/events.js';
 import { fakeAssetStore, fakeDocStore, plannedDoc } from './orchestrator.fakes.js';
 import {
+  DIRECTOR_DRAFT_LEASE_MS,
+  PROCESS_BOOT_ID,
   REF_INBOX_TTL_MS,
+  draftAbandoned,
   archiveEvictionNotice,
   evictedArchivePaths,
   pruneRefInboxOps,
@@ -800,3 +803,91 @@ describe('size-variant backfill on session load (contract §12.4)', () => {
   });
 });
 
+// code-server-draft-restart-lockout: a draft a restart or a deploy left 'planning' no longer locks the comic.
+describe('a director draft that was planning when its process went away', () => {
+  afterEach(() => {
+    __resetSessionsForTests();
+    vi.useRealTimers();
+  });
+  const planning = (startedAt: number, ownerBoot?: string): ComicDoc => {
+    const doc = createEmptyDoc('p-draft');
+    doc.directorDraft = { status: 'planning', idea: 'A fox carries letters.', startedAt, ...(ownerBoot ? { ownerBoot } : {}) };
+    return doc;
+  };
+
+  it('is interrupted on load at once when another process owned it, the idea kept and the owner dropped', () => {
+    const now = Date.now();
+    const doc = planning(now - 60_000, 'boot-of-the-previous-process');
+    expect(recoveryOps(doc, { now, allInFlight: true })).toEqual([
+      { op: 'director_draft', draft: { status: 'interrupted', idea: 'A fox carries letters.', startedAt: now - 60_000 } }
+    ]);
+  });
+
+  it('a draft claimed before owners existed keeps the 15-minute lease (the cross-rollout backstop)', () => {
+    const now = Date.now();
+    expect(recoveryOps(planning(now - 60_000), { now, allInFlight: true })).toEqual([]);
+    expect(recoveryOps(planning(now - DIRECTOR_DRAFT_LEASE_MS), { now, allInFlight: true })).toHaveLength(1);
+  });
+
+  it('this process: a draft its session is running stays, one nothing here runs is interrupted at once', () => {
+    const now = 1_000_000;
+    const mine = planning(now, PROCESS_BOOT_ID).directorDraft;
+    expect(draftAbandoned(mine, now + 1, true)).toBe(false);
+    expect(draftAbandoned(mine, now + 1)).toBe(true);
+    // A fresh load runs nothing: a draft this process left 'planning' (a reload after a failed save) is interrupted.
+    expect(recoveryOps(planning(now, PROCESS_BOOT_ID), { now: now + 1, allInFlight: true })).toHaveLength(1);
+    expect(draftAbandoned({ ...mine!, status: 'review' }, now + DIRECTOR_DRAFT_LEASE_MS)).toBe(false);
+  });
+
+  it('the claim stamps this process; holding the draft is in memory only (no save, no timer, no request)', async () => {
+    const store = fakeDocStore();
+    const doc = createEmptyDoc('p-hold');
+    store.docs.set('p-hold', { userId: 'u1', doc });
+    const session = new StudioSession({ projectId: 'p-hold', userId: 'u1', doc, store, now: () => 5_000_000 });
+    await session.claimDirectorDraft(0, 'A fox carries letters.', { fromChat: true });
+    expect(session.doc.directorDraft).toMatchObject({ status: 'planning', ownerBoot: PROCESS_BOOT_ID, startedAt: 5_000_000, fromChat: true });
+    const saves = store.saves.length;
+    const rev = session.doc.rev;
+    expect(session.directorDraftRunning).toBe(false);
+    const release = session.holdDirectorDraft();
+    expect(session.directorDraftRunning).toBe(true);
+    expect(store.saves.length).toBe(saves);
+    expect(session.doc.rev).toBe(rev);
+    release();
+    release();
+    expect(session.directorDraftRunning).toBe(false);
+    session.dispose();
+  });
+
+  it('the sweeper interrupts a draft of this process nothing runs, and never one a turn or this session is running', async () => {
+    const store = fakeDocStore();
+    const now = Date.now();
+    store.docs.set('p-sweep', { userId: 'u1', doc: createEmptyDoc('p-sweep') });
+    const session = await getStudioSession('p-sweep', 'u1', store);
+    // Claimed by this process after the load (a fresh load of a 'planning' draft of this process interrupts it at once).
+    session.commit([{ op: 'director_draft', draft: planning(now, PROCESS_BOOT_ID).directorDraft! }], { origin: 'job' });
+    let release!: () => void;
+    const held = session.runExclusive(() => new Promise<void>((r) => (release = r)));
+    await sweepIdleSessions(now + 1);
+    expect(session.doc.directorDraft?.status).toBe('planning');
+    release();
+    await held;
+    const running = session.holdDirectorDraft();
+    await sweepIdleSessions(now + 1);
+    expect(session.doc.directorDraft?.status).toBe('planning');
+    running();
+    await sweepIdleSessions(now + 1);
+    expect(session.doc.directorDraft).toMatchObject({ status: 'interrupted', idea: 'A fox carries letters.' });
+    expect(session.doc.directorDraft?.ownerBoot).toBeUndefined();
+  });
+
+  it('a stored owner survives a reload (normalizeDoc) and a malformed one is dropped', () => {
+    const kept = normalizeDoc({ ...planning(1, 'boot-a') });
+    expect(kept.directorDraft?.ownerBoot).toBe('boot-a');
+    const bad = normalizeDoc({ ...planning(1), directorDraft: { status: 'planning', idea: 'x', ownerBoot: 'y'.repeat(65) } });
+    expect(bad.directorDraft?.ownerBoot).toBeUndefined();
+    // A chat-born draft stays chat-born across a reload (its resume never saves the chat as the source script).
+    expect(normalizeDoc({ ...planning(1), directorDraft: { status: 'interrupted', idea: 'x', fromChat: true } }).directorDraft?.fromChat).toBe(true);
+    expect(normalizeDoc({ ...planning(1), directorDraft: { status: 'interrupted', idea: 'x', fromChat: 'yes' as never } }).directorDraft?.fromChat).toBeUndefined();
+  });
+});

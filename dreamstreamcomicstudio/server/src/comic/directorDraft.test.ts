@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc } from '../../../shared/comic/doc.js';
-import { delegatesComic, runDirectorDraft } from './directorDraft.js';
+import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
+import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { pendingUsdOf, runAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { writePagePlan } from './writer.js';
@@ -15,7 +16,7 @@ function setup() {
   const session = newSession(doc);
   return { session, ctx: testContext(session) };
 }
-const plan = () => ({ pages: plannedDoc().pages, newCast: [], model: 'test-writer' });
+const plan = () => ({ pages: plannedDoc().pages, newCast: [], model: 'test-writer', title: 'The Last Letter' });
 beforeEach(() => { vi.mocked(writePagePlan).mockReset().mockResolvedValue(plan()); });
 
 describe('the explicitly requested director draft', () => {
@@ -107,7 +108,8 @@ describe('the explicitly requested director draft', () => {
     const doc = vi.mocked(writePagePlan).mock.calls[0][0].doc;
     expect(doc.format).toMatchObject({ pageCount, kind, pageAspect, readingDirection, colorMode });
     expect(doc.style.spec).toBe(art);
-    expect(doc.brief.title).toBe('A letter arrives by train.');
+    // The title is the writer's (its plan names the comic), never the idea's first words.
+    expect(session.doc.brief.title).toBe('The Last Letter');
     expect(session.doc.gate?.status).toBe('open');
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
@@ -161,4 +163,160 @@ describe('the explicitly requested director draft', () => {
       expect(ctx.callsFake.rows).toHaveLength(0);
     }
   });
+});
+
+// code-server-delegated-brief / code-recent-you-decide-draft: a chat "you decide" drafts from the story, not the transcript.
+describe('the idea a "you decide" in chat drafts from', () => {
+  const chat = (...texts: string[]) => texts.map((text, i) => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', text, at: i + 1 }) as const);
+
+  it('keeps the story, drops chit-chat and the delegating words, and never saves the chat as the script or title', async () => {
+    const { ctx, session } = setup();
+    session.commit([{ op: 'director_draft', draft: { status: 'planning', idea: 'x' } }]);
+    const doc = session.doc;
+    const conversation = chat('hey there', 'Hi! What should we make?', 'A fox who carries letters across a river', 'Lovely. How long?', 'Her last letter took up two pages');
+    const draftDoc = { ...doc, conversation: [...conversation] } as typeof doc;
+    const text = 'You decide the rest.';
+    expect(delegatesComic(text)).toBe(true);
+    const fromChat = delegatedIdea(draftDoc, text);
+    expect(fromChat).toBe('A fox who carries letters across a river\n\nHer last letter took up two pages');
+    vi.mocked(writePagePlan).mockResolvedValueOnce({ pages: plannedDoc().pages, newCast: [], model: 'w' } as never);
+    await runDirectorDraft(ctx, fromChat, undefined, { fromChat: true });
+    // The writer named nothing: the comic keeps its own title (never "hey there A fox who carries letters across a").
+    expect(session.doc.brief.title).toBe('Untitled comic');
+    expect(session.doc.source.script ?? '').toBe('');
+    expect(session.doc.brief.premise).toBe('A fox who carries letters across a river Her last letter took up two pages');
+    expect(session.doc.brief.premise).not.toMatch(/decide|hey/i);
+    // The writer still reads the story (as its input, not as the saved script).
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.source.script).toBe(fromChat);
+  });
+
+  it('takes the writer\'s title for an untitled comic and keeps the creator\'s own title', async () => {
+    const first = setup();
+    await runDirectorDraft(first.ctx, idea);
+    expect(first.session.doc.brief.title).toBe('The Last Letter');
+    const second = setup();
+    second.session.commit([{ op: 'brief', patch: { title: 'River Mail' } }]);
+    await runDirectorDraft(second.ctx, idea);
+    expect(second.session.doc.brief.title).toBe('River Mail');
+  });
+
+  it('strips the studio\'s pasted-script and photo notes and questions to the studio', () => {
+    const doc = createEmptyDoc('p');
+    doc.conversation = chat(
+      'Hey! Can you help me make a comic?', 'Of course.',
+      'A lighthouse keeper…\n\n[Pasted 4,210 words — saved as the source script. Call save_source (no text) to read it.]', 'Got it.',
+      'The keeper befriends a storm.\n\n[Photos assigned: Maya]'
+    ) as never;
+    expect(delegatedIdea(doc, 'ok you pick')).toBe('The keeper befriends a storm.');
+    expect(delegatedIdea(doc, 'A space cat comic, you decide the rest.')).toBe('The keeper befriends a storm.\n\nA space cat comic.');
+  });
+
+  it('keeps a story asked of the studio ("Can you make a comic about …?") and drops only questions about the studio', () => {
+    const ideaAfter = (first: string) => {
+      const doc = createEmptyDoc('p');
+      doc.conversation = chat(first, 'Funny or sad?') as never;
+      return delegatedIdea(doc, 'you decide');
+    };
+    expect(ideaAfter('Can you make a comic about a dragon who is afraid of fire?')).toBe('A comic about a dragon who is afraid of fire.');
+    expect(ideaAfter('Can you make a comic about a lighthouse keeper who befriends a whale?')).toBe('A comic about a lighthouse keeper who befriends a whale.');
+    expect(ideaAfter('Could you write a heist story set in Mumbai with three sisters?')).toBe('A heist story set in Mumbai with three sisters.');
+    expect(ideaAfter('What would you do with a story about a robot chef?')).toBe('What would you do with a story about a robot chef?');
+    expect(ideaAfter('What if you made the hero a girl?')).toBe('What if you made the hero a girl?');
+    expect(ideaAfter('How about you set it in Tokyo?')).toBe('How about you set it in Tokyo?');
+    for (const meta of ['Can you help me?', 'Can you make a comic?', 'What can you do?', 'How does this work?', 'Are you there?']) {
+      expect(ideaAfter(meta), meta).toBe('');
+    }
+  });
+
+  it('keeps the creator\'s own words before an attached file\'s note, and skips a hidden message', () => {
+    const doc = createEmptyDoc('p');
+    doc.conversation = chat(
+      HIDDEN_MESSAGE_TEXT, 'Let’s try something else.',
+      'Make it an 8 page noir set in Lagos.\n\n[Attached “story.txt” — 3,120 words, saved as the source script. Call save_source (no text) to read it.]', 'Got it.',
+      'A fox carries letters.'
+    ) as never;
+    expect(delegatedIdea(doc, 'you decide')).toBe('Make it an 8 page noir set in Lagos.\n\nA fox carries letters.');
+  });
+
+  it('the newest stated length wins, in the offer and in the draft', () => {
+    const doc = createEmptyDoc('p');
+    doc.conversation = chat('A 4 page comic about a fox', 'Sounds fun!', 'Actually make it 8 pages') as never;
+    expect(draftPageCount(doc, delegatedIdea(doc, 'you decide'), 40)).toBe(8);
+  });
+
+  it('a short typed yes answers the offer; anything with more in it does not', () => {
+    for (const yes of ['yes please', 'Go ahead!', 'sure, draft it', 'ok', 'Yes. Do it', 'let’s go']) expect(acceptsDraftOffer(yes), yes).toBe(true);
+    for (const no of ['yes but make it funny', 'no', 'not now', 'A fox carries letters.', '']) expect(acceptsDraftOffer(no), no).toBe(false);
+  });
+
+  it('the studio\'s own direction is never saved as the source script, on any path', async () => {
+    const { ctx, session } = setup();
+    await runDirectorDraft(ctx, FROM_SCRATCH_IDEA);
+    expect(session.doc.source.script ?? '').toBe('');
+    expect(session.doc.brief.premise ?? '').toBe('');
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.source.script).toBe(FROM_SCRATCH_IDEA);
+  });
+
+  it('starts with the brief, keeps nothing past the cap, and returns nothing when there is no story', () => {
+    const doc = createEmptyDoc('p');
+    doc.brief.premise = 'A courier crosses a frozen sea.';
+    doc.conversation = chat('x'.repeat(DRAFT_OFFER_IDEA_LIMIT + 50)) as never;
+    expect(delegatedIdea(doc, 'U decide').length).toBeLessThanOrEqual(DRAFT_OFFER_IDEA_LIMIT);
+    doc.conversation = chat('hi', 'Hello!', 'thanks') as never;
+    expect(delegatedIdea(doc, 'U decide')).toBe('A courier crosses a frozen sea.');
+    expect(delegatedIdea(createEmptyDoc('q'), 'U decide')).toBe('');
+  });
+
+  it('a draft offered on a saved script adapts it and never makes the direction the premise', async () => {
+    const { ctx, session } = setup();
+    session.commit([{ op: 'source', patch: { script: 'PAGE 1. The keeper lights the lamp.' } }]);
+    await runDirectorDraft(ctx, ADAPT_SOURCE_IDEA, undefined, { fromChat: true });
+    expect(session.doc.source.script).toBe('PAGE 1. The keeper lights the lamp.');
+    expect(session.doc.brief.premise ?? '').toBe('');
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.source.script).toBe('PAGE 1. The keeper lights the lamp.\n\n' + ADAPT_SOURCE_IDEA);
+  });
+});
+
+// codex-asks-02: picking a second Original's look drafts that look (the last look line wins).
+describe('the look a draft uses', () => {
+  it('drafts the last Original picked, not the first', async () => {
+    const { ctx, session } = setup();
+    const brief = [
+      'A letter arrives by train.',
+      'Format: 30-page manga, portrait, right to left.',
+      'Art direction: Black-and-white manga. Dense ink and screen tones.',
+      'Format: 20-page comic, landscape, left to right.',
+      'Art direction: Western travel poster. Use ochre and indigo.'
+    ].join('\n');
+    expect(draftPageCount(session.doc, brief, 40)).toBe(20);
+    await runDirectorDraft(ctx, brief);
+    const doc = vi.mocked(writePagePlan).mock.calls[0][0].doc;
+    expect(doc.format).toMatchObject({ pageCount: 20, kind: 'comic', pageAspect: '3:2', readingDirection: 'ltr', colorMode: 'color' });
+    expect(doc.style.spec).toBe('Western travel poster. Use ochre and indigo.');
+  });
+});
+
+// code-server-draft-deadline: the writer stops on the draft's deadline (the turn) as well as on Stop (the session).
+describe('the writer signal of a draft', () => {
+  for (const which of ['turn', 'session'] as const) {
+    it(`aborts when the ${which} stops, so a queued writer call leaves the queue at once`, async () => {
+      const doc = createEmptyDoc('p');
+      doc.directorDraft = { status: 'planning', idea };
+      doc.settings.confirm = 'never';
+      const session = newSession(doc);
+      const turn = new AbortController();
+      const ctx = testContext(session, { signal: turn.signal });
+      let seen: AbortSignal | undefined;
+      vi.mocked(writePagePlan).mockImplementationOnce(async (args) => {
+        seen = args.signal;
+        expect(seen?.aborted).toBe(false);
+        if (which === 'turn') turn.abort();
+        else session.abort.abort();
+        expect(seen?.aborted).toBe(true);
+        throw new Error('stopped');
+      });
+      await expect(runDirectorDraft(ctx, idea)).rejects.toBeTruthy();
+      expect(seen?.aborted).toBe(true);
+    });
+  }
 });

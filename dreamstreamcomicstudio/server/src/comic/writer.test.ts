@@ -6,6 +6,8 @@ import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import {
   PAGE_PLAN_SCHEMA,
+  PLAN_TITLE_TASK,
+  TITLED_PLAN_SCHEMA,
   WRITER_SOURCE_LIMIT,
   analyzeSource,
   completeStructured,
@@ -405,6 +407,31 @@ describe('writePagePlan', () => {
   });
 });
 
+// fx-draft (code-server-delegated-brief): a whole new plan names the comic; a rewrite of some pages never does.
+describe('writePagePlan — the comic\'s title', () => {
+  it('asks a full plan for a title in its schema and task, and returns it', async () => {
+    const doc = baseDoc((d) => (d.brief.title = 'Untitled comic'));
+    const { llm, calls } = fakeLlm([json({ title: '  The Ledger Run  ', ...plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]) })]);
+    const out = await writePagePlan({ doc, llm });
+    expect(out.title).toBe('The Ledger Run');
+    expect(calls[0].jsonSchema?.schema).toBe(TITLED_PLAN_SCHEMA);
+    expect((TITLED_PLAN_SCHEMA.required as string[])).toContain('title');
+    expect(String(calls[0].messages[1].content)).toContain(PLAN_TITLE_TASK);
+  });
+
+  it('a reply without a title gives none, and a page rewrite neither asks nor returns one', async () => {
+    const doc = baseDoc();
+    const none = fakeLlm([json(plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]))]);
+    expect((await writePagePlan({ doc, llm: none.llm })).title).toBeUndefined();
+    const planned = baseDoc();
+    planned.pages = (await writePagePlan({ doc: planned, llm: fakeLlm([json(plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]))]).llm })).pages;
+    const revise = fakeLlm([json({ title: 'Ignored', ...plan([rawPage(1, [rawPanel()])]) })]);
+    const out = await writePagePlan({ doc: planned, llm: revise.llm, pageIds: [planned.pages[0].id] });
+    expect(out.title).toBeUndefined();
+    expect(revise.calls[0].jsonSchema?.schema).toBe(PAGE_PLAN_SCHEMA);
+  });
+});
+
 describe('writePagePlan — long plans', () => {
   /** An LLM that answers from the request (outline vs chunk) instead of a fixed queue. */
   const scriptedLlm = (respond: (req: LlmRequest, user: string) => unknown) => {
@@ -425,6 +452,7 @@ describe('writePagePlan — long plans', () => {
     const { llm, calls } = scriptedLlm((req, user) => {
       if (req.jsonSchema?.name === 'comic_page_outline') {
         return {
+          title: 'Ledger of Monsoons',
           pages: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: `Hook ${i + 1}`, characters: ['Maya Rao', 'Inspector Kale'], place: 'Spice Market' })),
           newCast: [kale]
         };
@@ -444,6 +472,9 @@ describe('writePagePlan — long plans', () => {
     });
     const out = await writePagePlan({ doc, llm });
     expect(calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_plan', 'comic_page_plan', 'comic_page_plan']);
+    // The outline names the comic (fx-draft): the title the draft gives an untitled comic.
+    expect(out.title).toBe('Ledger of Monsoons');
+    expect(String(calls[0].messages[1].content)).toContain(PLAN_TITLE_TASK);
     const chunkUser = String(calls[1].messages[1].content);
     expect(chunkUser).toContain('STORY OUTLINE (binding');
     expect(chunkUser).toContain('Page 12: Beat 12 Hook: Hook 12');

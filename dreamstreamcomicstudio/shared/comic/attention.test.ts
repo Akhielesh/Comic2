@@ -4,6 +4,7 @@
 // picked. It reads no price and returns no text.
 import { describe, expect, it } from 'vitest';
 import { anyRenderBusy, needsYouOf } from './attention';
+import { stageFacts } from './stage';
 import { createEmptyDoc, emptyRender, type Card, type ComicDoc, type Gate, type Msg, type Page, type RenderState } from './doc';
 
 const NOW = 1_760_000_000_000;
@@ -93,6 +94,15 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [done])] }))).toBeNull();
     const outage: Card = { type: 'model_outage', id: 'mo', modelId: 'm', options: [] };
     expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [outage])] }))).toEqual({ why: 'question', key: 'card:a1:mo' });
+  });
+
+  it('an unanswered draft offer waits on the person (the stage strip says "answer the Director"); an answered one does not', () => {
+    const offer = (answer?: 'draft' | 'not_now'): Card => ({ type: 'draft_offer', id: 'do', idea: 'A fox carries letters.', ...(answer ? { answer } : {}) });
+    const open = doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [offer()])] });
+    expect(needsYouOf(open)).toEqual({ why: 'question', key: 'card:a1:do' });
+    expect(stageFacts(open).next).toBe('answer_director');
+    expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [offer('not_now')])] }))).toBeNull();
+    expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [offer()]), msg('u2', 'user')] }))).toBeNull();
   });
 
   it('a credit card (a run stopped on an empty key, a step that did not fit) waits on the person until they move past it', () => {

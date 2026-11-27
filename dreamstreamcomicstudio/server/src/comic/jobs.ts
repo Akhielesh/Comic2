@@ -5176,10 +5176,10 @@ export async function planPages(
   ctx: StudioContext,
   args: { instructions?: string; pageIds?: string[] },
   opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin'> & {
-    draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string };
+    draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
   } = {}
 ): Promise<ActionOutcome> {
-  const signal = ctx.session.abort.signal;
+  const signal = opts.draft?.signal ?? ctx.session.abort.signal;
   const before = ctx.session.doc;
   const instructions = clean(args.instructions, 8000);
   let pageIds = Array.isArray(args.pageIds) && args.pageIds.length ? args.pageIds : undefined;
@@ -5291,6 +5291,7 @@ export async function planPages(
   }
 
   opts.draft?.assertPlanUnchanged();
+  opts.draft?.written?.(result);
   const doc = ctx.session.doc;
   const ops: DocOp[] = [];
   for (const c of result.newCast) {

@@ -22,6 +22,23 @@ describe('project Director drafting control', () => {
     expect(studio.patch).not.toHaveBeenCalled();
   });
 
+  it('on a hands-on comic, Draft page plan is the creator handing it back: it confirms the switch', async () => {
+    const doc = { ...empty(), rev: 3, directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } };
+    const studio = makeFakeStudio({ doc });
+    render(<DirectorDraftControl studio={studio} readComposerDraft={() => ''} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft page plan' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'start_director_draft', idea: 'Quiet harbor.', expectedRev: 3, confirmSwitch: true }));
+  });
+
+  it('never offers Draft page plan over a plan whose pages were all deleted (the server would refuse it)', () => {
+    const doc = { ...empty(), planStatus: 'draft' as const, directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } };
+    render(<DirectorDraftControl studio={makeFakeStudio({ doc })} readComposerDraft={() => ''} />);
+    open();
+    expect(screen.queryByRole('button', { name: 'Draft page plan' })).toBeNull();
+    expect(screen.getByText(/page plan has no pages left/)).toBeTruthy();
+  });
+
   it('opening and reopening an already requested draft never starts it; hands-on is a distinct action', async () => {
     const doc = { ...empty(), directorDraft: { status: 'ready' as const, idea: 'Quiet harbor.' } };
     const studio = makeFakeStudio({ doc });

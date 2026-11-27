@@ -67,11 +67,12 @@ import { createSupabaseAssetStore, isOwnedAssetPath } from '../comic/assets.js';
 import { createStudioContext, signAssetPaths, type OrchestratorContext, type StudioContextDeps } from '../comic/context.js';
 import { notAvailableError } from '../comic/extensions.js';
 import { costFormatterFor, governCard, governDollars, standardPageProviderUsd } from '../comic/costText.js';
-import { delegatedIdea, delegatesComic, runDirectorDraft } from '../comic/directorDraft.js';
+import { ADAPT_SOURCE_IDEA, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from '../comic/directorDraft.js';
+import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, offerDirectorDraftBook, runAction, spendIsByok, suggestNextSteps } from '../comic/jobs.js';
+import { ASPECT_RATIOS, offerDirectorDraftBook, planPagesQuoteText, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
 import { loadPublicByProjectId } from '../comic/publication/index.js';
 import { applyAttachmentTargets, takeInbox } from '../comic/refs/index.js';
@@ -82,7 +83,7 @@ import {
   screenTurnInput,
   type ScreenResult
 } from '../comic/safety/index.js';
-import { CRISIS_LINE } from '../comic/safety/contentPolicy.js';
+import { CRISIS_LINE, HIDDEN_MESSAGE_TEXT } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
 import {
   LONG_MESSAGE_CHARS,
@@ -106,7 +107,6 @@ import { legacyVersionImport, notifyImported, parseFromVersionId } from './comic
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
-const activeDirectorDrafts = new WeakSet<StudioSession>();
 export const MAX_MESSAGE_CHARS = 60_000;
 /** Legacy data-URL items per message (old tabs; images + text files). */
 export const MAX_ATTACHMENTS = 6;
@@ -150,7 +150,7 @@ export const STEER_BLOCKED_MESSAGE = "That note doesn't fit DreamStream's conten
  * so a note sent again as a message is never taken for a pasted script. Longer text goes as a message (saved as the source).
  */
 export const MAX_STEER_CHARS = LONG_MESSAGE_CHARS;
-export const HIDDEN_MESSAGE_TEXT = "[Message hidden — it didn't fit DreamStream's content rules]";
+export { HIDDEN_MESSAGE_TEXT };
 export const RESTRICTED_SPEND_MESSAGE =
   'Your account is limited right now, so new drawing and translation are paused. You can still read and edit your comic for free.';
 const RESTRICTED_UPLOAD_MESSAGE = 'Your account is limited right now, so image uploads are paused. You can still read and edit your comic for free.';
@@ -516,13 +516,33 @@ function draftIdea(value: unknown): string {
   return idea;
 }
 
-function ensureDraftCanStart(doc: ComicDoc, expectedRev: number): void {
-  if (doc.rev !== expectedRev) throw new StudioError('CONFLICT', 'This comic changed. Reopen it before starting a draft.', { status: 409 });
-  if (doc.directorDraft?.status === 'planning' || doc.directorDraft?.status === 'review' ||
-      doc.pages.length || doc.planStatus !== 'none' || doc.gate?.status === 'open' ||
-      listRenderTargets(doc).some(({ render }) => render.status === 'queued' || render.status === 'rendering')) {
-    throw new StudioError('CONFLICT', 'Finish or review the existing work before starting a director draft.', { status: 409 });
+/** A hands-on comic (the creator chose Switch to hands-on) takes a draft only when the creator confirms the switch. */
+export const HANDS_ON_DRAFT_MESSAGE = 'This comic is hands-on. Open Drafting mode and choose Draft page plan to hand it back to the Director.';
+
+/**
+ * Why a Director draft cannot start on this comic now, in plain words, or null when it can. One rule for the claim
+ * (ensureDraftCanStart) and the chat's offer (offerDirectorDraft, which answers with these words and no offer); the
+ * draft_offer card reads the same states on the client (DraftOfferCard draftOfferBlock).
+ */
+export function draftStartBlock(doc: ComicDoc): string | null {
+  const status = doc.directorDraft?.status;
+  if (status === 'planning') return 'The Director is already drafting this comic. The plan appears here when it’s ready.';
+  if (doc.gate?.status === 'open') return 'Your drawing estimate is open. Approve or decline it before starting a new draft.';
+  if (doc.pages.length) return 'This comic has a page plan. Review it on the board, or ask me for a specific change.';
+  // Every page deleted after a plan: a whole new draft would overwrite that plan's choices, so it is not offered.
+  if (status === 'review') return 'The saved draft no longer has pages. Open Drafting mode and choose Switch to hands-on to start again.';
+  if (doc.planStatus !== 'none') return 'This comic’s page plan has no pages left. Add a page on the board, or ask me to plan the pages again.';
+  if (listRenderTargets(doc).some(({ render }) => render.status === 'queued' || render.status === 'rendering')) {
+    return 'Something is still drawing. Ask again once it finishes.';
   }
+  return null;
+}
+
+function ensureDraftCanStart(doc: ComicDoc, expectedRev: number, confirmSwitch = false): void {
+  if (doc.rev !== expectedRev) throw new StudioError('CONFLICT', 'This comic changed. Reopen it before starting a draft.', { status: 409 });
+  if (doc.directorDraft?.status === 'hands_on' && !confirmSwitch) throw new StudioError('CONFLICT', HANDS_ON_DRAFT_MESSAGE, { status: 409 });
+  const blocked = draftStartBlock(doc);
+  if (blocked) throw new StudioError('CONFLICT', blocked, { status: 409 });
 }
 
 /** Validate the body of POST /stream. Throws BAD_REQUEST with a user-safe message. */
@@ -589,7 +609,9 @@ export function parseStreamRequest(body: unknown): StreamRequest {
       if (typeof action.expectedRev !== 'number' || !Number.isSafeInteger(action.expectedRev) || action.expectedRev < 0) {
         throw bad('Reopen this comic before starting a director draft.');
       }
-      return { kind: 'action', action: { type: action.type, idea: draftIdea(action.idea), expectedRev: action.expectedRev } };
+      const offerId = typeof action.offerId === 'string' && DOC_ID.test(action.offerId) ? action.offerId : undefined;
+      return { kind: 'action', action: { type: action.type, idea: draftIdea(action.idea), expectedRev: action.expectedRev,
+        ...(offerId ? { offerId } : {}), ...(action.confirmSwitch === true ? { confirmSwitch: true as const } : {}) } };
     }
     const tz = normalizeTimeZone(body.tz);
     // A re-sent action's confirm moment: a hint, kept when valid, else dropped (never a 400).
@@ -1436,7 +1458,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // turn lock. The reservation is released once this message's turn is over, or on any refusal or failure before.
     const startsDraft = request.kind === 'action' && request.action.type === 'start_director_draft';
     if (request.kind === 'action' && request.action.type === 'start_director_draft') {
-      ensureDraftCanStart(session.doc, request.action.expectedRev);
+      ensureDraftCanStart(session.doc, request.action.expectedRev, request.action.confirmSwitch === true);
     }
     if (request.kind === 'message' || startsDraft) {
       const reservation = session.reserveTurn();
@@ -1548,7 +1570,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       try {
         if (request.kind === 'message') {
           try {
-            await session.runExclusive(() => runMessage(req, turnCtx, prepared!, shape, session, () => turnAbort.abort()));
+            await session.runExclusive(() => runMessage(req, turnCtx, prepared!, shape, session));
           } finally {
             // The turn is over (its reply is in): from now on Stop is "Stop drawing" for its renders, and the
             // next message may run (the turn lock is free; the reservation goes with it).
@@ -1586,16 +1608,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             if (screened.decision === 'adapt' && action.type === 'edit_page') action = { ...action, safe: true };
           }
           if (action.type === 'start_director_draft') {
-            const { idea, expectedRev } = action;
-            await session.runExclusive(() => startDelegatedDraft(turnCtx, session, idea, expectedRev, screenNote, () => turnAbort.abort()));
+            const { idea, expectedRev, offerId, confirmSwitch } = action;
+            await session.runExclusive(() => startDelegatedDraft(turnCtx, session, idea, expectedRev, screenNote, () => turnAbort.abort(), { offerId, confirmSwitch: confirmSwitch === true }));
           } else if (action.type === 'take_over_director_draft') {
             const draft = session.doc.directorDraft;
             if (draft && draft.status !== 'hands_on') {
-              if (draft.status === 'planning') {
-                if (!activeDirectorDrafts.has(session)) throw new StudioError('BUSY', 'This draft is still running. Reopen the comic in a moment.', { status: 409 });
-                stopSessionWork(session);
-              }
-              session.commit([{ op: 'director_draft', draft: { ...draft, status: 'hands_on' } }], { origin: 'user' });
+              // Planning here: stop it. Planning nowhere here (a restart or a deploy ended its process): taking over spends
+              // nothing, and a stale writer elsewhere is fenced by the claim's revision guard, so it goes ahead at once.
+              if (draft.status === 'planning' && session.directorDraftRunning) stopSessionWork(session);
+              const { ownerBoot: _owner, ...kept } = draft;
+              session.commit([{ op: 'director_draft', draft: { ...kept, status: 'hands_on' } }], { origin: 'user' });
             }
           } else {
             const runnable = action;
@@ -1648,32 +1670,88 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
    * One user message, under the session lock: safety screen → (blocked: deterministic reply,
    * no model call) → quick-assign → free intent router (no model call) → director.
    */
-  async function startDelegatedDraft(turnCtx: OrchestratorContext, session: StudioSession, idea: string, expectedRev: number, screenNote: string | undefined, abort: () => void) {
-    ensureDraftCanStart(session.doc, expectedRev);
+  async function startDelegatedDraft(
+    turnCtx: OrchestratorContext, session: StudioSession, idea: string, expectedRev: number, screenNote: string | undefined, abort: () => void,
+    opts: { offerId?: string; confirmSwitch?: boolean } = {}
+  ) {
+    ensureDraftCanStart(session.doc, expectedRev, opts.confirmSwitch === true);
     if (turnCtx.signal.aborted) return;
-    await session.claimDirectorDraft(expectedRev, idea);
-    activeDirectorDrafts.add(session);
+    // The idea came from the chat when it accepts the chat's offer (a card still in the conversation, answered on another
+    // device or not), or resumes a chat-born draft unchanged (the Drafting mode sheet after Stop, the deadline or a
+    // restart). A chat idea is the writer's input, never the source script.
+    const offer = opts.offerId ? findDraftOffer(session, opts.offerId) : undefined;
+    const stored = session.doc.directorDraft;
+    const fromChat = !!offer || (stored?.fromChat === true && stored.idea.trim() === idea.trim());
+    const origin = fromChat ? { fromChat: true as const } : {};
+    await session.claimDirectorDraft(expectedRev, idea, { fromChat });
+    // Running here, in memory: the sweeper and Take over tell this live draft from one a restart left behind.
+    const release = session.holdDirectorDraft();
+    // The deadline aborts the turn, and with it the writer's signal (runDirectorDraft): queued writer calls leave at once.
     const deadline = setTimeout(abort, DIRECTOR_DRAFT_LEASE_MS - 60_000);
     deadline.unref?.();
     try {
+      if (offer) stampDraftOffer(session, offer.card.id, 'draft');
       if (turnCtx.signal.aborted) throw new StudioError('CANCELLED', 'Draft stopped.');
-      const result = await (deps.draftExecutor ?? runDirectorDraft)(turnCtx, idea, screenNote);
+      const result = await (deps.draftExecutor ?? runDirectorDraft)(turnCtx, idea, screenNote, fromChat ? { fromChat: true } : {});
       if (session.doc.directorDraft?.status === 'planning') {
         session.commit([{ op: 'director_draft', draft: { idea, status: turnCtx.signal.aborted ? 'interrupted' : 'review',
-          ...(result.pageId ? { pageId: result.pageId } : {}) } }], { origin: 'job' });
+          ...(result.pageId ? { pageId: result.pageId } : {}), ...origin } }], { origin: 'job' });
       }
     } catch (err) {
       if (session.doc.directorDraft?.status === 'planning') {
-        session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted' } }], { origin: 'job' });
+        session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted', ...origin } }], { origin: 'job' });
       }
       throw err;
     } finally {
       clearTimeout(deadline);
-      activeDirectorDrafts.delete(session);
+      release();
     }
   }
 
-  async function runMessage(req: Request, ctx: OrchestratorContext, prepared: PreparedMessage, shape: Pick<RefusalLog, 'kind' | 'action'>, session: StudioSession, abort: () => void) {
+  /**
+   * A "you decide" with no pages yet: one free, deterministic exchange (no model call) that OFFERS the whole draft. The
+   * reply states the planning price in this person's terms (a share of their usage when governed, never $) and carries a
+   * draft_offer card; only the creator's tap on it starts the writer (start_director_draft through the normal path).
+   * When a draft cannot start (draftStartBlock), the reply says why in plain words and offers nothing. `again`: the
+   * creator typed a yes to the offer above; the reply points at the button and carries a fresh card (the old one is
+   * passed), still free.
+   */
+  async function offerDirectorDraft(ctx: OrchestratorContext, session: StudioSession, text: string, idea: string, opts: { again?: boolean } = {}) {
+    const at = Date.now();
+    const said = { op: 'message' as const, msg: { id: newId('msg'), role: 'user' as const, text, at } };
+    const blocked = draftStartBlock(session.doc);
+    if (blocked) {
+      session.commit([said, { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: blocked, at: at + 1 } }]);
+      logger.info('comic_draft_offer_blocked', { projectId: ctx.projectId });
+      return;
+    }
+    const cost = costFormatterFor(ctx);
+    const hasScript = !!session.doc.source.script?.trim();
+    const offerIdea = idea.trim() || (hasScript ? ADAPT_SOURCE_IDEA : FROM_SCRATCH_IDEA);
+    const fromScratch = offerIdea === FROM_SCRATCH_IDEA;
+    // Quoted for the book the draft will plan (a stated length or a look line can change the page count).
+    const planned = draftPageCount(session.doc, offerIdea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
+    const quoteDoc = { ...session.doc, format: { ...session.doc.format, pageCount: planned } };
+    const rates = await textRatesWithin(ctx).catch(() => undefined);
+    const price = planPagesQuoteText(quoteDoc, cost, spendIsByok(ctx.keys), rates ? { text: rates } : undefined);
+    const handsOn = session.doc.directorDraft?.status === 'hands_on';
+    const button = handsOn ? 'Switch and draft' : 'Draft the whole comic';
+    const ask = handsOn
+      ? 'You’re drafting this comic hands-on. Want to hand it to the Director and have the whole comic drafted for you?'
+      : fromScratch
+        ? 'Draft a whole comic for you from scratch?'
+        : 'Draft the whole comic for you?';
+    const reply = opts.again
+      ? `Tap ${button} below to start. Nothing is planned until you do. Planning uses ${price}.`
+      : `${ask} I’ll choose the cast, the look and every page, then show you the plan and the drawing estimate before anything is drawn. Planning uses ${price}. Tap ${button} to start.`;
+    session.commit([
+      said,
+      { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: governDollars(reply, cost.view), at: at + 1, cards: [{ type: 'draft_offer', id: newId('card'), idea: offerIdea }] } }
+    ]);
+    logger.info('comic_draft_offered', { projectId: ctx.projectId, handsOn, fromScratch, again: opts.again === true, pages: planned });
+  }
+
+  async function runMessage(req: Request, ctx: OrchestratorContext, prepared: PreparedMessage, shape: Pick<RefusalLog, 'kind' | 'action'>, session: StudioSession) {
     const rating = ctx.rating ?? effectiveRating(session.doc, ctx.caps?.ratingCeiling).rating;
     let screened: ScreenResult;
     try {
@@ -1725,22 +1803,36 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (blockedPaths.size) text = [text, `[${blockedPaths.size === 1 ? 'One image was' : `${blockedPaths.size} images were`} removed — it didn't fit the content rules.]`].filter(Boolean).join('\n\n');
     if (ops.length) session.commit(ops);
 
-    // A delegated creative choice still needs the creator's approval of the drawing quote.
+    // A delegated creative choice never spends from free text: with no pages the studio offers the whole draft (a card the
+    // creator presses), and with pages it offers the drawing estimate (an approval).
     if (!prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text)) {
       if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
       const idea = delegatedIdea(session.doc, text);
-      session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
       if (session.doc.gate?.status === 'open') {
+        session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: 'Your drawing estimate is ready. Approve it when you’re ready to use your allowance.', at: Date.now(), cards: [{ type: 'gate', id: newId('card'), gateId: session.doc.gate.id }] } }]);
       } else if (!session.doc.pages.length) {
-        await startDelegatedDraft(ctx, session, idea, session.doc.rev, screened.note, abort);
+        await offerDirectorDraft(ctx, session, text, idea);
       } else {
-        session.commit([{ op: 'director_draft', draft: { status: 'review', idea } }], { origin: 'director' });
+        session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
+        // A hands-on comic stays hands-on: the estimate is an approval of its own.
+        if (session.doc.directorDraft?.status !== 'hands_on') session.commit([{ op: 'director_draft', draft: { status: 'review', idea: idea || text } }], { origin: 'director' });
         await offerDirectorDraftBook(ctx, () => {
           if (ctx.signal.aborted || session.doc.gate?.status === 'open') throw new StudioError('CONFLICT', 'Open the current plan to continue.');
         });
       }
       return;
+    }
+
+    // A typed yes to the offer just above ("yes please", "go ahead"): only the offer's button starts the writer, so instead
+    // of a paid Director reply (which cannot start a draft) the studio points at the button again, free, with a fresh card.
+    if (!prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
+      const offered = pendingDraftOffer(session);
+      if (offered) {
+        if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
+        await offerDirectorDraft(ctx, session, text, offered.card.idea, { again: true });
+        return;
+      }
     }
 
     // Free, read-only answers ("show me the pages", "what's left?") — no model call, $0.

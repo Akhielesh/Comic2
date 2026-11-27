@@ -8,7 +8,8 @@
 //  1. approval: an open spend gate (doc.gate.status === 'open');
 //  2. question: in any assistant message since the person's last message, newest first, while the card is still live
 //     by the settle rule (a later agent turn settles it; a message from work already running does not), an open options card with
-//     choices, an unresolved conflict card, a pending publish confirm, or a live model-outage choice; in the same place,
+//     choices, an unresolved conflict card, an unanswered draft offer, a pending publish confirm, or a live model-outage
+//     choice; in the same place,
 //     credit: a live `credit` card (a run that stopped on an empty key, a step that did not fit), which waits on a
 //     top-up or a key switch, not on an answer;
 //  3. plan: the page plan waits for its OK (planStatus 'draft', at least one page, a live plan card or a breakdown card
@@ -74,6 +75,8 @@ const isQuestion = (index: SettleIndex, m: Msg, c: Card & { id: string }): boole
     case 'options':
       return state === 'open' && Array.isArray(c.choices) && c.choices.length > 0;
     case 'conflict':
+    case 'draft_offer':
+      // The chat's "Draft the whole comic for you?" waits on Draft or Not now (an answered offer is settled).
       return state === 'open';
     case 'publish':
       return c.status === 'pending' && state === 'live';

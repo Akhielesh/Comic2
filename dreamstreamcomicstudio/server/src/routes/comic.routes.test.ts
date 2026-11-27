@@ -46,6 +46,7 @@ import { setImageCallRecorder, type ImageCallRecorder } from '../comic/billing.j
 import { StudioError } from '../comic/types.js';
 import { encodeUploadBuffer as realEncodeUploadBuffer } from '../comic/assets.js';
 import {
+  HANDS_ON_DRAFT_MESSAGE,
   HIDDEN_MESSAGE_TEXT,
   RESTRICTED_SPEND_MESSAGE,
   STREAM_ACTION_TYPES,
@@ -273,14 +274,178 @@ describe('owner-selected private director drafts', () => {
     expect(() => parse('story', -1)).toThrow();
   });
 
-  it('accepts delegation in the ordinary composer and carries forward the creator’s previous idea', async () => {
+  // code-recent-you-decide-draft: a typed delegation asks first; only the creator's tap on the offer starts the writer.
+  const offerOf = (id: string) => {
+    const conversation = store.docs.get(id)?.doc.conversation ?? peekStudioSession(id)?.doc.conversation ?? [];
+    const msg = [...conversation].reverse().find(m => m.cards?.some(c => c.type === 'draft_offer'));
+    const card = msg?.cards?.find(c => c.type === 'draft_offer') as Extract<Card, { type: 'draft_offer' }> | undefined;
+    return { msg, card };
+  };
+
+  it('a typed “U decide” answers with a priced offer card and runs no writer and no draft', async () => {
     const doc = seed(createEmptyDoc('delegated-message'));
-    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 }, { id: 'm2', role: 'assistant', text: 'Should the astronaut be a cat or a dog?', at: 11 });
     const response = await stream(doc.id, { kind: 'message', text: 'U decide the rest.' });
     expect(response.events.filter(e => e.type === 'error')).toEqual([]);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+    const saved = peekStudioSession(doc.id)!.doc;
+    expect(saved.directorDraft).toBeUndefined();
+    expect(saved.source.script ?? '').toBe('');
+    expect(saved.spend.totalUsd).toBe(0);
+    const { msg, card } = offerOf(doc.id);
+    expect(msg?.role).toBe('assistant');
+    expect(msg?.text).toMatch(/^Draft the whole comic for you\?/);
+    expect(msg?.text).toMatch(/Planning uses .+ for 6 pages/);
+    expect(card).toMatchObject({ type: 'draft_offer', idea });
+    expect(card?.answer).toBeUndefined();
+    expect(saved.conversation.at(-2)).toMatchObject({ role: 'user', text: 'U decide the rest.' });
+  });
+
+  it('a governed creator reads the planning price as a share of their usage, never dollars', async () => {
+    usage = { governed: true, pctPerStandardPage: 2 } as StudioUsage;
+    const doc = seed(createEmptyDoc('delegated-governed'));
+    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(doc.id, { kind: 'message', text: 'you decide' });
+    const text = offerOf(doc.id).msg?.text ?? '';
+    expect(text).toMatch(/of your usage/);
+    expect(text).not.toMatch(/\$/);
+  });
+
+  it('accepting the offer runs the draft once through the normal path and stamps the card; Not now spends nothing', async () => {
+    const doc = seed(createEmptyDoc('delegated-accept'));
+    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(doc.id, { kind: 'message', text: 'U decide' });
+    const { card } = offerOf(doc.id);
+    const rev = peekStudioSession(doc.id)!.doc.rev;
+    draftExecutor.mockImplementationOnce(async (ctx, source, _note, opts) => {
+      expect(source).toBe(idea);
+      expect(opts).toEqual({ fromChat: true });
+      expect(ctx.session.doc.directorDraft?.status).toBe('planning');
+      return {};
+    });
+    const accepted = await stream(doc.id, { kind: 'action', action: { type: 'start_director_draft', idea: card!.idea, expectedRev: rev, offerId: card!.id } });
+    expect(accepted.events.some(e => e.type === 'error')).toBe(false);
     expect(draftExecutor).toHaveBeenCalledTimes(1);
-    expect(draftExecutor.mock.calls[0][1]).toContain(idea);
-    expect(store.docs.get(doc.id)?.doc.directorDraft?.status).toBe('review');
+    expect(screenCalls.at(-1)?.text).toBe(idea);
+    expect(offerOf(doc.id).card?.answer).toBe('draft');
+
+    const other = seed(createEmptyDoc('delegated-decline'));
+    other.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(other.id, { kind: 'message', text: 'you decide' });
+    const offered = offerOf(other.id).card!;
+    const declined = await stream(other.id, { kind: 'action', action: { type: 'decline_draft_offer', cardId: offered.id } });
+    expect(declined.events.some(e => e.type === 'error')).toBe(false);
+    expect(offerOf(other.id).card?.answer).toBe('not_now');
+    expect(peekStudioSession(other.id)!.doc.directorDraft).toBeUndefined();
+    expect(peekStudioSession(other.id)!.doc.spend.totalUsd).toBe(0);
+    expect(draftExecutor).toHaveBeenCalledTimes(1);
+    expect(llm.calls).toHaveLength(0);
+  });
+
+  it('a hands-on comic is never handed back without the creator confirming the switch', async () => {
+    const doc = seed(createEmptyDoc('hands-on'));
+    doc.directorDraft = { status: 'hands_on', idea };
+    await stream(doc.id, { kind: 'message', text: 'You decide.' });
+    expect(offerOf(doc.id).msg?.text).toMatch(/hands-on/);
+    expect(peekStudioSession(doc.id)!.doc.directorDraft?.status).toBe('hands_on');
+    const rev = peekStudioSession(doc.id)!.doc.rev;
+    const refused = await stream(doc.id, { kind: 'action', action: { type: 'start_director_draft', idea, expectedRev: rev } });
+    expect(refused.res.status).toBe(409);
+    // In the studio's own words: the Drafting mode sheet's Draft page plan is the way back.
+    expect((await refused.res.json()).error.message).toBe(HANDS_ON_DRAFT_MESSAGE);
+    expect(HANDS_ON_DRAFT_MESSAGE).toMatch(/Drafting mode.*Draft page plan/);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    const confirmed = await stream(doc.id, { kind: 'action', action: { type: 'start_director_draft', idea, expectedRev: rev, confirmSwitch: true } });
+    expect(confirmed.events.some(e => e.type === 'error')).toBe(false);
+    expect(draftExecutor).toHaveBeenCalledTimes(1);
+  });
+
+  it('a chat-born draft resumed after a restart stays chat-born: its idea is never saved as the source script', async () => {
+    // The offer was accepted, then a deploy ended the process mid-plan: the load interrupts it (another boot owned it).
+    const doc = seed(createEmptyDoc('delegated-resume'));
+    doc.directorDraft = { status: 'planning', idea, startedAt: Date.now() - 60_000, ownerBoot: 'a-previous-process', fromChat: true };
+    const loaded = (await (await api(`/api/comic/projects/${doc.id}`, { user: 'user-1' })).json()).doc;
+    expect(loaded.directorDraft).toMatchObject({ status: 'interrupted', idea, fromChat: true });
+    // The Drafting mode sheet resumes it with the saved idea and no offer id.
+    draftExecutor.mockImplementationOnce(async (ctx, source, _note, opts) => {
+      expect(source).toBe(idea);
+      expect(opts).toEqual({ fromChat: true });
+      expect(ctx.session.doc.directorDraft).toMatchObject({ status: 'planning', fromChat: true });
+      return {};
+    });
+    const resumed = await start(doc.id, idea, loaded.rev);
+    expect(resumed.events.some(e => e.type === 'error')).toBe(false);
+    expect(draftExecutor).toHaveBeenCalledTimes(1);
+    expect(peekStudioSession(doc.id)!.doc.directorDraft).toMatchObject({ status: 'review', fromChat: true });
+    expect(peekStudioSession(doc.id)!.doc.source.script ?? '').toBe('');
+
+    // An idea the creator edited in the sheet is their own typing: an ordinary draft.
+    const edited = seed(createEmptyDoc('delegated-resume-edited'));
+    edited.directorDraft = { status: 'interrupted', idea, fromChat: true };
+    draftExecutor.mockImplementationOnce(async (_ctx, _source, _note, opts) => {
+      expect(opts).toEqual({});
+      return {};
+    });
+    await start(edited.id, 'A lighthouse keeper befriends a storm.', 0);
+    expect(draftExecutor).toHaveBeenCalledTimes(2);
+  });
+
+  it('a typed yes to the offer points at its button again, free, and starts nothing', async () => {
+    const doc = seed(createEmptyDoc('delegated-yes'));
+    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(doc.id, { kind: 'message', text: 'you decide' });
+    const first = offerOf(doc.id).card!;
+    const response = await stream(doc.id, { kind: 'message', text: 'yes please' });
+    expect(response.events.filter(e => e.type === 'error')).toEqual([]);
+    expect(llm.calls).toHaveLength(0);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    const saved = peekStudioSession(doc.id)!.doc;
+    const { msg, card } = offerOf(doc.id);
+    expect(card?.id).not.toBe(first.id);
+    expect(card).toMatchObject({ type: 'draft_offer', idea: first.idea });
+    expect(msg?.text).toMatch(/^Tap Draft the whole comic below to start\. Nothing is planned until you do\. Planning uses /);
+    expect(saved.conversation.at(-2)).toMatchObject({ role: 'user', text: 'yes please' });
+    expect(saved.directorDraft).toBeUndefined();
+    expect(saved.spend.totalUsd).toBe(0);
+    // The stage strip and My comics read the open offer as waiting on the creator.
+    expect(needsYouOf(saved)).toEqual({ why: 'question', key: `card:${msg!.id}:${card!.id}` });
+  });
+
+  it('offers no draft where the claim would refuse one, and says why, free', async () => {
+    // Every page of a Director draft deleted: the card would only ever answer 409.
+    const reviewed = seed(createEmptyDoc('delegated-emptied'));
+    reviewed.planStatus = 'draft';
+    reviewed.directorDraft = { status: 'review', idea };
+    await stream(reviewed.id, { kind: 'message', text: 'you decide' });
+    expect(offerOf(reviewed.id).card).toBeUndefined();
+    expect(peekStudioSession(reviewed.id)!.doc.conversation.at(-1)).toMatchObject({ role: 'assistant', text: expect.stringMatching(/no longer has pages/) });
+    // A planned comic whose pages were all deleted.
+    const planned = seed(createEmptyDoc('delegated-empty-plan'));
+    planned.planStatus = 'draft';
+    await stream(planned.id, { kind: 'message', text: 'you decide' });
+    expect(offerOf(planned.id).card).toBeUndefined();
+    expect(peekStudioSession(planned.id)!.doc.conversation.at(-1)?.text).toMatch(/page plan has no pages left/);
+    const rev = peekStudioSession(planned.id)!.doc.rev;
+    const refused = await start(planned.id, idea, rev);
+    expect(refused.res.status).toBe(409);
+    expect((await refused.res.json()).error.message).toMatch(/page plan has no pages left/);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+  });
+
+  it('taking over a draft a restart left planning succeeds at once and spends nothing', async () => {
+    const doc = seed(createEmptyDoc('p-restarted'));
+    // Claimed before owners existed and within the lease: the load keeps it 'planning', nothing runs it here.
+    doc.directorDraft = { status: 'planning', idea, startedAt: Date.now() - 60_000 };
+    const response = await takeover(doc.id);
+    expect(response.events.some(e => e.type === 'error')).toBe(false);
+    expect(peekStudioSession(doc.id)!.doc.directorDraft?.status).toBe('hands_on');
+    expect(llm.calls).toHaveLength(0);
+    // A draft another process owned is interrupted on load: the comic opens ready to resume or take over.
+    const owned = seed(createEmptyDoc('p-owned'));
+    owned.directorDraft = { status: 'planning', idea, startedAt: Date.now() - 60_000, ownerBoot: 'a-previous-process' };
+    expect((await (await api(`/api/comic/projects/${owned.id}`, { user: 'user-1' })).json()).doc.directorDraft).toMatchObject({ status: 'interrupted', idea });
   });
 
   it('claims before planning, screens once, rejects a replay, and allows hands-on return', async () => {
