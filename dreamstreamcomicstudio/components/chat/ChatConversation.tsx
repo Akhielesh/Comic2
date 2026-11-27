@@ -9,7 +9,7 @@ import type { CatalogModel } from '../../services/modelCatalog';
 import type { McpServerConfig } from '../../apiTypes';
 import { estimateTokens } from '../../services/chatUtils';
 import { ChatMessageView } from './ChatMessageView';
-import { ChatComposer } from './ChatComposer';
+import { ChatComposer, type IncomingAttachment } from './ChatComposer';
 import { ChatContextMeter } from './ChatContextMeter';
 import { ChatModelSuggester } from './ChatModelSuggester';
 import { ChatModelChip } from './ChatModelChip';
@@ -32,10 +32,20 @@ interface ChatConversationProps {
   /** Show the model picker button (Settings can hide it; default true). */
   showModelSelector?: boolean;
   onOpenModelPicker: () => void;
+  /** The model locked in Settings when it answers this chat (the chip and the empty state name it, never "Auto"). */
+  lockedModel?: { id: string; name: string; source: string } | null;
   onSend: (text: string, attachments: ChatAttachment[]) => void;
   seedText?: string;
   onSeedConsumed?: () => void;
+  /** A file for the composer to attach once (the Library's "Use in chat"). */
+  seedAttachment?: IncomingAttachment | null;
+  onSeedAttachmentConsumed?: () => void;
   onStop: () => void;
+  /** This chat was opened by "Talk by voice": the composer opens on its "Tap to talk" sheet. */
+  voiceEntry?: boolean;
+  onVoiceEntryDone?: () => void;
+  /** Turn reading answers aloud on or off for this chat (its switch shows once the chat has the setting). */
+  onSpokenRepliesChange?: (on: boolean) => void;
   onBranch: (turnId: string, chooseNewModel: boolean) => void;
   onRegenerate: (turnId: string) => void;
   onEditUserMessage: (turnId: string, newText: string) => void;
@@ -173,10 +183,16 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onToggleSidebar,
   showModelSelector,
   onOpenModelPicker,
+  lockedModel,
   onSend,
   seedText,
   onSeedConsumed,
+  seedAttachment,
+  onSeedAttachmentConsumed,
   onStop,
+  voiceEntry,
+  onVoiceEntryDone,
+  onSpokenRepliesChange,
   onBranch,
   onRegenerate,
   onEditUserMessage,
@@ -284,7 +300,20 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     return () => vv.removeEventListener('resize', onResize);
   }, []);
 
-  const modelLabel = session.modelName || session.modelId || 'Auto (free)';
+  const modelLabel = lockedModel?.name || session.modelName || session.modelId || 'Auto (free)';
+
+  // A chat with spoken replies reads its new answer once, the moment it lands: when this chat's generation ends (busy
+  // goes true -> false for the SAME chat; a switch to an idle chat is not an answer landing).
+  const [speakTurnId, setSpeakTurnId] = useState<string | null>(null);
+  const lastBusy = useRef({ id: session.id, busy });
+  useEffect(() => {
+    const before = lastBusy.current;
+    lastBusy.current = { id: session.id, busy };
+    if (before.id !== session.id || !before.busy || busy || !session.spokenReplies) return;
+    const last = session.turns[session.turns.length - 1];
+    if (last && last.role === 'assistant' && !last.error && !last.notice && last.content.trim()) setSpeakTurnId(last.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, session.id]);
 
   const usedTokens = useMemo(
     () => session.turns.reduce((sum, t) => sum + estimateTokens(t.content) + (t.attachments?.length || 0) * 800, 0),
@@ -325,6 +354,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               source={session.source}
               autoMode={session.autoMode}
               lockedSource={session.lockedSource}
+              locked={lockedModel}
               onClick={onOpenModelPicker}
             />
           </div>
@@ -425,6 +455,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               onSelectVariant={(index) => onSelectVariant(turn.id, index)}
               onNoticeAction={turn.notice && onNoticeAction ? (action) => onNoticeAction(turn.id, action) : undefined}
               isLast={i === session.turns.length - 1}
+              autoSpeak={turn.id === speakTurnId}
             />
           ))
         )}
@@ -468,7 +499,13 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         onSend={onSend}
         seedText={seedText}
         onSeedConsumed={onSeedConsumed}
+        seedAttachment={seedAttachment}
+        onSeedAttachmentConsumed={onSeedAttachmentConsumed}
         onStop={onStop}
+        voiceEntry={voiceEntry}
+        onVoiceEntryDone={onVoiceEntryDone}
+        spokenReplies={session.spokenReplies}
+        onSpokenRepliesChange={onSpokenRepliesChange}
       />
     </div>
   );
