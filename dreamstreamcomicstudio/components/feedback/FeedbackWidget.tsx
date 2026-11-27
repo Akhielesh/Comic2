@@ -54,13 +54,25 @@ export const REPORT_KINDS: readonly { value: ReportKind; label: string }[] = [
   { value: 'feedback', label: 'Feedback' },
   { value: 'bug', label: 'Report a bug' }
 ];
-/** A screenshot's thumbnail: the image on the well, inside a hairline tile. */
-export const SCREENSHOT_TILE = `min-w-0 overflow-hidden ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-well)]`;
-/** A screenshot's remove control: 44 × 44 at every pointer (a thumbnail is a small target to aim beside). */
-export const SCREENSHOT_REMOVE = `${DENSITY.touch} min-w-[var(--ds-density-touch)]`;
-/** The image files among a paste (a screenshot copied to the clipboard); text pastes have none. */
+/** A screenshot's thumbnail: the image on the well, inside a hairline tile (the remove control sits on its corner). */
+export const SCREENSHOT_TILE = `relative min-w-0 overflow-hidden ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-well)]`;
+/**
+ * The visible "Screenshot n" under the image, on its own row across the whole tile: at 320 px a tile is about 121 px
+ * wide, and a caption sharing its row with the 44 px remove control was cut to "Screensh…".
+ */
+export const SCREENSHOT_CAPTION = `m-0 truncate border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-2 py-1 text-xs text-[var(--ds-muted)]`;
+/**
+ * A screenshot's remove control: a 44 × 44 target at every pointer (a thumbnail is a small target to aim at) on the
+ * image's top-end corner, drawn as a small raised mark (SCREENSHOT_REMOVE_MARK) so the X reads over any picture.
+ */
+export const SCREENSHOT_REMOVE = `group/remove absolute end-0 top-0 ${DENSITY.touch} min-w-[var(--ds-density-touch)] hover:bg-transparent`;
+export const SCREENSHOT_REMOVE_MARK = `flex size-7 items-center justify-center rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)] ${SHADOW_SOFT} transition-colors duration-[var(--ds-motion-fast,120ms)] group-hover/remove:border-[var(--ds-control-border-hover)] motion-reduce:transition-none`;
+/**
+ * The screenshots among a paste: image files only, and only when the clipboard carries no text. Copying from Word,
+ * Excel or OneNote puts a rendered picture of the copied cells beside their text; that paste stays a text paste.
+ */
 export const pastedImages = (data: DataTransfer | null): File[] =>
-  data ? Array.from(data.files ?? []).filter((file) => /^image\/(?:png|jpeg|webp)$/.test(file.type)) : [];
+  data && !data.getData('text/plain') ? Array.from(data.files ?? []).filter((file) => /^image\/(?:png|jpeg|webp)$/.test(file.type)) : [];
 
 /**
  * The global "Send feedback" pill and its panel (Atlas: the overlay surface over the scrim, a plain title,
@@ -211,6 +223,7 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
 
   const canSubmit =
     kind === 'bug' ? Boolean(comment.trim()) : Boolean(sentiment || category || comment.trim() || images.length);
+  const full = images.length >= REPORT_LIMITS.images;
 
   const addFiles = async (list: File[]) => {
     if (preparingRef.current || request.current || !list.length) return;
@@ -308,11 +321,12 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
             )}
             onClick={(e) => e.stopPropagation()}
             onPaste={(e) => {
-              // A screenshot on the clipboard joins the report; a text paste stays a text paste.
+              // A screenshot on the clipboard joins the report; a text paste (even one carrying a picture of itself)
+              // stays a text paste.
               if (status !== 'idle') return;
               const pasted = pastedImages(e.clipboardData);
               if (!pasted.length) return;
-              if (!e.clipboardData.getData('text/plain')) e.preventDefault();
+              e.preventDefault();
               void addFiles(pasted);
             }}
           >
@@ -411,13 +425,19 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                 )}
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {/* Busy and full never disable it: a disabled button drops the keyboard user's focus to the page.
+                        While screenshots prepare it is `loading` (aria-disabled, presses ignored); at the limit it is
+                        aria-disabled and the "10 of 10" beside it says why. */}
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={preparing || images.length >= REPORT_LIMITS.images}
-                      onClick={() => fileRef.current?.click()}
+                      loading={preparing}
+                      aria-disabled={full || undefined}
+                      onClick={() => {
+                        if (!full) fileRef.current?.click();
+                      }}
                     >
-                      <ImagePlus aria-hidden />
+                      {preparing ? null : <ImagePlus aria-hidden />}
                       Add screenshots
                     </Button>
                     <span className="text-xs tabular-nums text-[var(--ds-muted)]">
@@ -432,7 +452,7 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                     tabIndex={-1}
                     data-slot="screenshot-input"
                     accept="image/png,image/jpeg,image/webp"
-                    disabled={preparing || images.length >= REPORT_LIMITS.images}
+                    disabled={preparing || full}
                     onChange={(event) => {
                       const files = Array.from(event.currentTarget.files ?? []);
                       event.currentTarget.value = '';
@@ -447,25 +467,26 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                 {images.length > 0 && (
                   <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3" aria-label="Screenshots">
                     {images.map((img, index) => (
-                      <li key={index} className={SCREENSHOT_TILE} title={img.name}>
+                      <li key={index} className={SCREENSHOT_TILE}>
+                        {/* The file name is the picture's tooltip, never the remove control's. */}
                         <img
                           className="block h-20 w-full object-contain"
                           src={'data:' + img.mime + ';base64,' + img.image}
                           alt={'Screenshot ' + (index + 1)}
+                          title={img.name}
                         />
-                        <div className="flex min-w-0 items-center justify-between gap-1 border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)] pl-2">
-                          <span aria-hidden="true" className="min-w-0 truncate text-xs text-[var(--ds-muted)]">
-                            Screenshot {index + 1}
+                        <p aria-hidden="true" className={SCREENSHOT_CAPTION}>
+                          Screenshot {index + 1}
+                        </p>
+                        <IconButton
+                          label={'Remove screenshot ' + (index + 1)}
+                          className={SCREENSHOT_REMOVE}
+                          onClick={() => setImages((v) => v.filter((_, i) => i !== index))}
+                        >
+                          <span className={SCREENSHOT_REMOVE_MARK}>
+                            <X className="size-3.5" />
                           </span>
-                          <IconButton
-                            label={'Remove screenshot ' + (index + 1)}
-                            title={null}
-                            className={SCREENSHOT_REMOVE}
-                            onClick={() => setImages((v) => v.filter((_, i) => i !== index))}
-                          >
-                            <X />
-                          </IconButton>
-                        </div>
+                        </IconButton>
                       </li>
                     ))}
                   </ul>

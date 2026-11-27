@@ -17,11 +17,11 @@ vi.mock('../../services/feedbackReports', async (load) => ({
     mime: 'image/webp'
   }))
 }));
-import { sendFeedbackReport } from '../../services/feedbackReports';
+import { prepareReportScreenshot, sendFeedbackReport } from '../../services/feedbackReports';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { OVERLAY, SCRIM, Z } from '../chat/studioDesign';
 import { expectClasses } from '../ds/ds.testkit';
-import { FEEDBACK_LAUNCHER, FeedbackWidget, SCREENSHOT_REMOVE, pastedImages } from './FeedbackWidget';
+import { FEEDBACK_LAUNCHER, FeedbackWidget, SCREENSHOT_CAPTION, SCREENSHOT_REMOVE, SCREENSHOT_TILE, pastedImages } from './FeedbackWidget';
 
 const classesIn = (root: Element): string[] =>
   [root, ...root.querySelectorAll('*')]
@@ -152,7 +152,11 @@ describe('FeedbackWidget', () => {
     await act(async () => fireEvent.change(choose, { target: { files: files.slice(0, 10) } }));
     expect(screen.getAllByRole('img')).toHaveLength(10);
     expect(screen.getByText('10 of 10')).toBeInTheDocument();
-    expect(add).toBeDisabled();
+    // Full: unavailable but still focusable (a disabled button would drop a keyboard user's focus to the page).
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    expect(add).not.toBeDisabled();
+    fireEvent.click(add);
+    expect(pick).toHaveBeenCalledTimes(1);
     expect(choose).toBeDisabled();
     // Each thumbnail shows "Screenshot n" and its remove control says the same: a 44 px IconButton, at any pointer.
     const remove = screen.getByRole('button', { name: 'Remove screenshot 1' });
@@ -160,12 +164,27 @@ describe('FeedbackWidget', () => {
     expectClasses(remove, SCREENSHOT_REMOVE);
     expect(SCREENSHOT_REMOVE).toContain('min-h-[var(--ds-density-touch)]');
     expect(SCREENSHOT_REMOVE).toContain('min-w-[var(--ds-density-touch)]');
-    expect(remove.closest('li')).toHaveTextContent('Screenshot 1');
-    expect(remove.closest('li')).not.toHaveTextContent('shot-0.png');
+    const tile = remove.closest('li')!;
+    expectClasses(tile, SCREENSHOT_TILE);
+    expect(tile).toHaveTextContent('Screenshot 1');
+    expect(tile).not.toHaveTextContent('shot-0.png');
+    // The caption has the tile's whole width (at 320 px, sharing a row with the 44 px control cut it to "Screensh…"):
+    // it is its own row, and the control sits on the picture's corner.
+    const caption = within(tile).getByText('Screenshot 1');
+    expectClasses(caption, SCREENSHOT_CAPTION);
+    expect(caption.parentElement).toBe(tile);
+    expect(caption.contains(remove)).toBe(false);
+    expect(remove.parentElement).toBe(tile);
+    expect(SCREENSHOT_REMOVE).toMatch(/(?:^|\s)absolute(?:\s|$)/);
+    expect(SCREENSHOT_TILE).toMatch(/(?:^|\s)relative(?:\s|$)/);
+    // Hover names what the control does; the file name belongs to the picture.
+    expect(remove).toHaveAttribute('title', 'Remove screenshot 1');
+    expect(tile).not.toHaveAttribute('title');
+    expect(within(tile).getByRole('img', { name: 'Screenshot 1' })).toHaveAttribute('title', 'shot-0.png');
     fireEvent.click(remove);
     expect(screen.getAllByRole('img')).toHaveLength(9);
     expect(screen.getAllByRole('button', { name: /^Remove screenshot \d+$/ })).toHaveLength(9);
-    expect(add).toBeEnabled();
+    expect(add).not.toHaveAttribute('aria-disabled');
     expect(choose).toBeEnabled();
     expect(sendFeedbackReport).not.toHaveBeenCalled();
     // The box speaks of the page, never App's internal view id.
@@ -200,6 +219,31 @@ describe('FeedbackWidget', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
+  it('Add screenshots keeps keyboard focus while they prepare (busy, never disabled)', async () => {
+    let finish: (value: { name: string; image: string; mime: string }) => void = () => undefined;
+    vi.mocked(prepareReportScreenshot).mockImplementationOnce(
+      () => new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { container } = render(<FeedbackWidget />);
+    act(() => openFeedbackReport('bug'));
+    const add = screen.getByRole('button', { name: 'Add screenshots' });
+    const choose = container.ownerDocument.querySelector<HTMLInputElement>('[data-slot="screenshot-input"]')!;
+    add.focus();
+    await act(async () => {
+      fireEvent.change(choose, { target: { files: [new File(['synthetic'], 'shot.png', { type: 'image/png' })] } });
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing screenshots…');
+    expect(add).not.toBeDisabled();
+    expect(add).toHaveAttribute('aria-busy', 'true');
+    expect(add).toHaveFocus();
+    await act(async () => finish({ name: 'shot.png', image: 'dGVzdA==', mime: 'image/webp' }));
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(add).not.toHaveAttribute('aria-busy');
+    expect(add).toHaveFocus();
+  });
+
   it('a pasted screenshot joins the report; a text paste stays text', async () => {
     render(<FeedbackWidget />);
     act(() => openFeedbackReport('bug'));
@@ -208,11 +252,20 @@ describe('FeedbackWidget', () => {
     const clipboard = (files: File[], text = '') => ({ files, getData: (type: string) => (type === 'text/plain' ? text : '') });
     await act(async () => fireEvent.paste(box, { clipboardData: clipboard([]) }));
     expect(screen.queryAllByRole('img')).toHaveLength(0);
+    // Text copied from Word, Excel or OneNote carries a picture of itself: the text lands, nothing is attached.
+    let landed = false;
+    await act(async () => {
+      landed = fireEvent.paste(box, { clipboardData: clipboard([shot], 'Row 1\tRow 2') });
+    });
+    expect(landed).toBe(true); // the browser's own paste goes ahead
+    expect(screen.queryAllByRole('img')).toHaveLength(0);
+    expect(screen.getByText('0 of 10')).toBeInTheDocument();
     await act(async () => fireEvent.paste(box, { clipboardData: clipboard([shot, new File(['x'], 'notes.txt', { type: 'text/plain' })]) }));
     expect(screen.getAllByRole('img')).toHaveLength(1);
     expect(screen.getByText('1 of 10')).toBeInTheDocument();
     expect(pastedImages(null)).toEqual([]);
-    expect(pastedImages({ files: [shot, new File(['g'], 'a.gif', { type: 'image/gif' })] } as unknown as DataTransfer)).toEqual([shot]);
+    expect(pastedImages(clipboard([shot, new File(['g'], 'a.gif', { type: 'image/gif' })]) as unknown as DataTransfer)).toEqual([shot]);
+    expect(pastedImages(clipboard([shot], 'copied cells') as unknown as DataTransfer)).toEqual([]);
   });
 
   it('leaving the page cancels its delayed steps: no timer is left behind after unmount', () => {
