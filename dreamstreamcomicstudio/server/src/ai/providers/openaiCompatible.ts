@@ -356,7 +356,8 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       return buildResult();
     } catch (err) {
       if (req.signal?.aborted) {
-        if (text.trim() || toolAcc.size > 0) return buildResult();
+        // Streamed thinking counts too: the vendor billed it, so the engine meters it like answer text.
+        if (text.trim() || reasoning.trim() || toolAcc.size > 0) return buildResult();
         throw new TurnStoppedError();
       }
       if (idleTimedOut || controller.signal.aborted) {

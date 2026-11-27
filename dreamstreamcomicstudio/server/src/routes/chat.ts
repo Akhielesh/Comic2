@@ -14,7 +14,7 @@ import {
   type TurnBudget
 } from '../ai/chat.js';
 import { spentUsageOf, type MeteredUsage } from '../ai/usage.js';
-import { isTurnStopped } from '../ai/abort.js';
+import { isTurnStopped, throwIfStopped } from '../ai/abort.js';
 import { CHAT_TOOL_OUTPUT_MAX } from '../ai/tools/capToolOutput.js';
 import { buildSettleEstimateFromUsage } from '../services/costEstimator.js';
 import { runSwarm } from '../ai/agents/orchestrator.js';
@@ -2475,6 +2475,9 @@ chatPublicRouter.get('/read-url', async (req, res) => {
 });
 
 chatRouter.post('/', async (req, res, next) => {
+  // The turn's stop, before any await: a Stop, delete or reload while the turn is prepared and
+  // reserved is seen too (stopOnClose); the engine then starts nothing and the hold is released.
+  const stop = stopOnClose(res);
   try {
     const prep = await prepareChat(req);
     if ('error' in prep) return res.status(prep.error.status).json(prep.error.body);
@@ -2488,9 +2491,9 @@ chatRouter.post('/', async (req, res, next) => {
     // no guard, so a throw after a successful settle (building/sending the payload) would erase a
     // real turn's spend. A failed settle leaves the hold counting for its window (and is logged).
     let settleStarted = false;
-    // The person stopped (their connection closed): the engine starts nothing more (stopOnClose).
-    const stop = stopOnClose(res);
     try {
+      // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
+      throwIfStopped(stop);
       // Connected-account turns run every model call in the privacy scope (ai/privacy/scope.ts); the
       // probe learns whether connector content was actually sent (it decides the reply's mark).
       const probe = connectorEgressProbe();
@@ -2551,9 +2554,13 @@ chatRouter.post('/', async (req, res, next) => {
  */
 export const stopOnClose = (res: any): AbortSignal => {
   const controller = new AbortController();
-  res.on('close', () => {
+  const closed = () => {
     if (!res.writableEnded) controller.abort();
-  });
+  };
+  res.on('close', closed);
+  // 'close' fires once and is never replayed: a connection that closed before this listener was
+  // attached (while the handler awaited something) has already gone, so stop at once.
+  if (res.destroyed || res.socket?.destroyed) closed();
   return controller.signal;
 };
 
@@ -2606,11 +2613,12 @@ const streamChatTurn = async (
   req: any,
   res: any,
   gate: Extract<ChatGate, { ok: true }>,
+  /** The turn's stop, made by the handler before it prepared and reserved the turn (stopOnClose). */
+  stop: AbortSignal,
   opts: { swarm?: boolean } = {}
 ): Promise<void> => {
   const { p, reserve } = gate;
-  // Stop, delete, reload or a closed tab ends the turn's work here (stopOnClose).
-  const stop = stopOnClose(res);
+  // Stop, delete, reload or a closed tab ends the turn's work here.
   const send = openEventStream(res, stop);
   // `connectorPrivacy`: this turn may carry connected content (deny). The client keeps it for a reply
   // the user stops before `final`, so a stopped connector reply still goes back marked.
@@ -2622,6 +2630,8 @@ const streamChatTurn = async (
   let settleStarted = false;
   const probe = connectorEgressProbe();
   try {
+    // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
+    throwIfStopped(stop);
     const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat({
       ...runChatParams(p, reserve, stop),
       onDelta: (d) => {
@@ -2691,6 +2701,8 @@ const streamChatTurn = async (
 // Streaming variant — Server-Sent Events. Emits `meta`, `delta`/`reasoning`,
 // then a `final` event carrying the full ChatResponse (with billing), or `error`.
 chatRouter.post('/stream', async (req, res, next) => {
+  // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
+  const stop = stopOnClose(res);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);
@@ -2705,13 +2717,15 @@ chatRouter.post('/stream', async (req, res, next) => {
     return next(err);
   }
 
-  await streamChatTurn(req, res, gate);
+  await streamChatTurn(req, res, gate, stop);
 });
 
 // Agent swarm (SSE). Plans → runs specialized agents in parallel → synthesizes.
 // Mirrors /stream for billing + transport, but emits `trace` events so the client
 // can render the plan executing live. OpenRouter-only (agents need tool calling).
 chatRouter.post('/swarm', async (req, res, next) => {
+  // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
+  const stop = stopOnClose(res);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);
@@ -2738,12 +2752,11 @@ chatRouter.post('/swarm', async (req, res, next) => {
   // events; the client renders a final without traces, and the reply carries a note saying why).
   // A free-only turn (X-Free-Only) runs the agent team with no paid model anywhere (noPaidRetry).
   if (gate.p.freeModelsOnly) {
-    return streamChatTurn(req, res, gate, { swarm: true });
+    return streamChatTurn(req, res, gate, stop, { swarm: true });
   }
 
   const { p, reserve } = gate;
-  // Stop, delete, reload or a closed tab ends the planner, every agent and the synthesis (stopOnClose).
-  const stop = stopOnClose(res);
+  // Stop, delete, reload or a closed tab ends the planner, every agent and the synthesis.
   const send = openEventStream(res, stop);
   send('meta', { model: p.model, requestedModel: p.requestedModel || p.model, source: p.resolved.provider, connectorPrivacy: connectorTurn(p) });
   const heartbeat = startHeartbeat(res);
@@ -2752,6 +2765,8 @@ chatRouter.post('/swarm', async (req, res, next) => {
   // Once the settle has started, never release (see POST /).
   let settleStarted = false;
   try {
+    // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
+    throwIfStopped(stop);
     // The swarm entry: a connected-account turn runs planner, agents and synthesis in the privacy scope.
     const probe = connectorEgressProbe();
     const result = await runWithConnectorPrivacy(connectorTurn(p), () => runSwarm({

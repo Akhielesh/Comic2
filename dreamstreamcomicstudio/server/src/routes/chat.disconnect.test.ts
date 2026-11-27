@@ -200,7 +200,7 @@ vi.mock('../middleware/accountKeys.js', () => ({ hasAccountKeyFor: vi.fn(async (
 vi.mock('../services/rbac.js', () => ({ isBootstrapAdminEmail: () => false, getUserRoles: vi.fn(async () => []) }));
 
 const allowance = await import('../services/platformAllowance.js');
-const { chatRouter } = await import('./chat.js');
+const { chatRouter, stopOnClose } = await import('./chat.js');
 const { errorHandler } = await import('../middleware/errors.js');
 const { TurnStoppedError } = await import('../ai/abort.js');
 const { withSpentUsage } = await import('../ai/usage.js');
@@ -388,6 +388,50 @@ describe('a closed connection ends the chat turn on the server', () => {
     expect(ev.status).toBe('SETTLED');
     expect(ev.costUsd).toBeCloseTo(0.006, 9);
     expect(stats.recorded).toBe(0);
+  });
+
+  // The reserve (and prepareChat before it) is an await of its own: a Stop, delete or reload in that
+  // first moment closes the socket before the engine starts. 'close' fires once and is never
+  // replayed, so a stop made after the reserve would never see it and the whole turn would run.
+  for (const [route, path] of [['/stream', '/api/chat/stream'], ['buffered POST /', '/api/chat']] as const) {
+    it(`${route}, closed while the turn is still being reserved: no model call or tool, the hold is released`, async () => {
+      const user = freshUser();
+      const reserving = deferred();
+      const proceed = deferred();
+      allowance.setUsageBudgetRpc({
+        tryReserve: async ({ userId, reservationId, estimateUsd, event }) => {
+          db.events.push({ userId, reservationId, costUsd: estimateUsd, status: 'RESERVED', operation: String(event.operation) });
+          reserving.resolve();
+          await proceed.promise; // the reserve round trip is still out when the person presses Stop
+          return { governed: true, allowed: true, pct_used: 1, pct_left: 99 };
+        },
+        status: async () => ({ governed: true, budget_usd: 10, spent_usd: 0, inflight_usd: 0 }),
+        adminList: async () => []
+      });
+      engine.script = [{ toolCall: true, costUsd: 0.004 }, { costUsd: 0.5 }];
+      probe.waitMs = 10;
+      await openThenCut(path, ask('Look up the tides for me'), user, reserving.promise);
+      await new Promise((r) => setTimeout(r, 60)); // the server has seen the close
+      proceed.resolve();
+      const ev = await settledTurn(user);
+
+      expect(engine.calls).toHaveLength(0);
+      expect(probe.runs).toBe(0);
+      expect(ev.status).toBe('RELEASED');
+      expect(stats.recorded).toBe(0);
+      expect(memory.remembered).toBe(0);
+    });
+  }
+
+  it('stopOnClose sees a connection that had already closed before it was called', () => {
+    const gone = { on: vi.fn(), writableEnded: false, destroyed: true, socket: { destroyed: true } };
+    expect(stopOnClose(gone).aborted).toBe(true);
+    // A live response whose request body was fully read (req.destroyed is true then) is not a stop.
+    const live = { on: vi.fn(), writableEnded: false, destroyed: false, socket: { destroyed: false }, req: { destroyed: true } };
+    expect(stopOnClose(live).aborted).toBe(false);
+    // A response that already ended normally is never a stop.
+    const ended = { on: vi.fn(), writableEnded: true, destroyed: true, socket: null };
+    expect(stopOnClose(ended).aborted).toBe(false);
   });
 
   it('a turn nobody stops still answers in full (a normal end is not a stop)', async () => {

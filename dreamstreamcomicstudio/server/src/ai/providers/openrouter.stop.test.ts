@@ -49,6 +49,17 @@ describe('OpenRouter follows the chat turn’s stop', () => {
     expect(deltas).toEqual(['Partly ']);
   });
 
+  it('a stream stopped while it was only thinking returns the streamed reasoning, so it is metered', async () => {
+    const stop = new AbortController();
+    vi.stubGlobal('fetch', streamingFetch('data: {"choices":[{"delta":{"reasoning":"Weighing the tide tables first. "}}]}\n'));
+    const out = openRouterProvider.generateTextStream!(req(stop.signal), ctx, (d) => {
+      if (d.reasoning) stop.abort(); // Stop pressed while the thinking trace streams, before any answer
+    });
+    const r = await out;
+    expect(r.text).toBe('');
+    expect(r.reasoning).toBe('Weighing the tide tables first. ');
+  });
+
   it('a stream stopped before any output throws TurnStoppedError, not a timeout', async () => {
     const stop = new AbortController();
     vi.stubGlobal('fetch', streamingFetch());

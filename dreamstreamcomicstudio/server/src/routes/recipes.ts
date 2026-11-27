@@ -18,6 +18,7 @@ import {
   stopOnClose
 } from './chat.js';
 import { safeClientMessage } from '../ai/providers/errors.js';
+import { isTurnStopped, throwIfStopped } from '../ai/abort.js';
 import { logger } from '../lib/logger.js';
 import { TEXT_FALLBACK } from '../ai/autoRouter.js';
 import { TEXT_REQUEST_TIMEOUT_MS } from '../config.js';
@@ -133,6 +134,10 @@ const RECIPE_HOLD_OUTPUT_TOKENS = 3_072;
 // POST /api/recipes/run — run a recipe and stream the answer (SSE), exactly like the
 // swarm route. Body: { recipeId | recipe, values, model?, source?, messages?, ... }.
 recipesRouter.post('/run', async (req, res, next) => {
+  // Stop, delete, reload or a closed tab ends the run (routes/chat.ts stopOnClose). Made before any
+  // await, so a stop while the run is prepared and reserved is seen too: the run then starts
+  // nothing and its hold is released.
+  const stop = stopOnClose(res);
   let recipe: NonNullable<Awaited<ReturnType<typeof resolveTargetRecipe>>>;
   let values: Record<string, unknown>;
   let p: Extract<Awaited<ReturnType<typeof prepareChat>>, { prepared: unknown }>['prepared'];
@@ -208,9 +213,8 @@ recipesRouter.post('/run', async (req, res, next) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no'
   });
-  // Stop, delete, reload or a closed tab ends the run (routes/chat.ts stopOnClose): it starts no
-  // further model call or tool, settles what it spent, and nothing more is written to the socket.
-  const stop = stopOnClose(res);
+  // A stopped run starts no further model call or tool, settles what it spent, and nothing more is
+  // written to the socket.
   const send = (event: string, data: unknown) => {
     if (stop.aborted || res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -228,6 +232,8 @@ recipesRouter.post('/run', async (req, res, next) => {
   // would erase the run's real spend — see routes/chat.ts POST /).
   let settleStarted = false;
   try {
+    // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
+    throwIfStopped(stop);
     // Connected-account privacy (ai/privacy): prepareChat's decision covers the whole run (every
     // model call denies data collection; no free model takes it), even when the request carried no
     // clientContext for runRecipe to read it from. The probe learns whether connector content was
@@ -300,7 +306,9 @@ recipesRouter.post('/run', async (req, res, next) => {
     send('final', finalPayload);
     res.end();
   } catch (error) {
+    const stopped = stop.aborted || isTurnStopped(error);
     if (reserve && reserve.allowed && !settleStarted) {
+      // A stopped run settles what it had spent (the error carries it) and releases the rest.
       await settleSpentOrRelease({
         req,
         error,
@@ -308,13 +316,14 @@ recipesRouter.post('/run', async (req, res, next) => {
         provider: p.resolved.provider,
         model: p.model,
         byok: reserve.reservation.byokBypass,
-        reason: stop.aborted ? 'recipe_stopped' : 'recipe_run_failed',
-        metadata: { route: req.path, recipe: recipe.id, ...(stop.aborted ? { stopped: true } : {}) }
+        reason: stopped ? 'recipe_stopped' : 'recipe_run_failed',
+        metadata: { route: req.path, recipe: recipe.id, ...(stopped ? { stopped: true } : {}) }
       }).catch(() => undefined);
     } else if (reserve && reserve.allowed) {
       logger.error('recipe_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }
-    send('error', { message: safeClientMessage(error, 'The recipe failed. Please try again.') });
+    if (stopped) logger.info('chat_turn_stopped', { route: req.path, recipe: recipe.id });
+    else send('error', { message: safeClientMessage(error, 'The recipe failed. Please try again.') });
     if (!res.writableEnded) res.end();
   }
 });

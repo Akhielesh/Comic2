@@ -143,6 +143,22 @@ describe('a stopped chat turn starts nothing more and keeps only what it spent',
     expect(spent?.totalTokens).toBeGreaterThan(0);
   });
 
+  it('a stream stopped while it was only thinking is metered from its reasoning, not released at $0', async () => {
+    const stop = new AbortController();
+    fake.steps = [
+      () => {
+        stop.abort();
+        // The provider returns the streamed thinking (ai/providers/openrouter.ts): no answer text yet.
+        return { text: '', reasoning: 'Weighing the tide tables against the moon phase first. '.repeat(40), usage: {} };
+      }
+    ];
+    const err = await stoppedError(runChat({ ...base, signal: stop.signal, onDelta: () => undefined }));
+    expect(isTurnStopped(err)).toBe(true);
+    const spent = spentUsageOf(err);
+    expect(spent?.totalTokens).toBeGreaterThan(0);
+    expect(spent?.candidatesTokens).toBeGreaterThan(100);
+  });
+
   it('a turn stopped before it started makes no call and spends nothing', async () => {
     const stop = new AbortController();
     stop.abort();
