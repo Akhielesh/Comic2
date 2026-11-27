@@ -311,8 +311,9 @@ export const ReaderMenu: React.FC<{ label: string; items: ReaderMenuItem[]; icon
             >
               {it.icon}
               {/* Long labels wrap instead of hiding their end: at 320 px "Download page images (.zip) (Telugu)"
-                  still names the edition it downloads. */}
-              <span data-menu-label="" className="min-w-0 flex-1 whitespace-normal leading-snug [overflow-wrap:anywhere]">
+                  still names the edition it downloads. A label in the reader's language orders itself (dir="auto": an
+                  Arabic "تنزيل ملف PDF" reads right to left beside its icon). */}
+              <span data-menu-label="" dir="auto" className="min-w-0 flex-1 whitespace-normal leading-snug [overflow-wrap:anywhere]">
                 {it.label}
               </span>
             </button>

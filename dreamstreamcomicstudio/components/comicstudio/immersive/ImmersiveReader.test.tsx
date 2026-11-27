@@ -10,7 +10,7 @@ import type { ComicDoc } from '../../../shared/comic/doc';
 import { ImmersiveReader, pdfDownloadFailedNote, pdfDownloadNote, readerExportOptions } from './ImmersiveReader';
 import { ExportError } from '../export/errors';
 import { pageImageCache } from './pageImageCache';
-import { LANG_KEY } from './readerPrefs';
+import { LANG_KEY, writePosition } from './readerPrefs';
 import { IOS_FULLSCREEN_NOTE, resetIosFullscreenNoteForTests } from '../../../services/fullscreen';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 
@@ -536,6 +536,9 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     render(<ImmersiveReader doc={makeSampleDoc()} urlFor={fakeUrlFor} intro={false} initialPage={5} onExit={() => undefined} />);
     expect(counter()).toBe('Page 5 of 6');
     await waitFor(() => expect(live()).toBe('Page 5 of 6.'));
+    // The page itself (the group a screen reader moves onto) has the same name: never "Page 5 of 2".
+    expect(screen.getByRole('group', { name: 'Page 5 of 6' })).toHaveAttribute('aria-roledescription', 'page');
+    expect(screen.queryByRole('group', { name: /of 2$/ })).toBeNull();
     press('ArrowLeft');
     expect(counter()).toBe('Page 1 of 6');
     // The scrubber names the same page and total.
@@ -549,6 +552,9 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={1} language={slot('hi')} endCard={{ shareUrl: 'https://comics.example.test/c/AbCdEfGhIjKlMnOpQ' }} onExit={() => undefined} />);
     expect(counter()).toBe('पेज 1 / 6');
     await waitFor(() => expect(live()).toBe('पेज 1 / 6।'));
+    // The page a screen reader moves onto is named in Hindi too, with the same total.
+    expect(screen.getByRole('group', { name: 'पेज 1 / 6' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /^Page / })).toBeNull();
     expect(root()).toHaveAttribute('lang', 'hi');
     expect(root()).toHaveAttribute('dir', 'ltr');
     expect(root()).toHaveAttribute('aria-label', 'केसर चोर पढ़ रहे हैं');
@@ -604,5 +610,34 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro language={slot('hi')} onExit={() => undefined} />);
     expect(screen.getByTestId('cover-intro')).toHaveAccessibleName('केसर चोर खोलें');
     expect(screen.getByRole('heading', { level: 1, name: 'केसर चोर' })).toHaveAttribute('lang', 'hi');
+    // The logline was not translated: it says it is English (never read in the Hindi voice).
+    const intro = screen.getByRole('heading', { level: 1, name: 'केसर चोर' }).parentElement as HTMLElement;
+    expect(within(intro).getByText('A pickpocket steals saffron to pay for her brother’s surgery.')).toHaveAttribute('lang', 'en');
+  });
+
+  it('an edition that kept the English title: the HUD chip, the cover and the End card say en; the cover is named in Hindi', async () => {
+    reduce = true;
+    const doc = drawnDoc();
+    doc.i18n = {
+      glossary: [],
+      editions: { hi: { lang: 'hi', register: 'everyday', lines: { pg_1_l1: text('पुरानी दिल्ली।') }, balloons: {} } }
+    } as unknown as ComicDoc['i18n'];
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} language={slot('hi')} onExit={() => undefined} />);
+    expect(counter()).toBe('कवर');
+    expect(within(screen.getByTestId('reader-hud')).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
+    expect(screen.getByRole('group', { name: 'कवर' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /^(The Saffron Thief का कवर|कवर लोड हो रहा है)$/ })).toBeInTheDocument();
+    press('End');
+    expect(within(screen.getByTestId('end-card')).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
+  });
+
+  it('Arabic: the resume chip speaks Arabic and pads its leading edge (logical padding mirrors with dir="rtl")', () => {
+    const doc = editionDoc('ar', 'لص الزعفران', 'دلهي القديمة.');
+    writePosition(doc.id, { key: doc.pages[2].id, at: Date.now() });
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} language={slot('ar')} onExit={() => undefined} />);
+    const chip = screen.getByRole('button', { name: 'تابع من الصفحة 3' }).parentElement!;
+    expect(chip.className.split(/\s+/)).toContain('ps-4');
+    expect(chip.className.split(/\s+/)).not.toContain('pl-4');
+    expect(within(chip).getByRole('button', { name: 'ابدأ من البداية' })).toBeInTheDocument();
   });
 });

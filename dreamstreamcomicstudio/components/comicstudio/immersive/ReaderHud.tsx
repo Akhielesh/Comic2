@@ -6,6 +6,7 @@
 import React from 'react';
 import { Columns2, Download, Maximize2, Minimize2, Settings2, Share2, Square, X } from 'lucide-react';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
+import { dirOf } from '../../../shared/comic/languages';
 import { englishT, type ReaderT } from '../i18n/readerStrings';
 import type { LayoutPref } from './readerLayout';
 
@@ -34,6 +35,8 @@ export const HudButton: React.FC<
 export interface ReaderHudProps {
   visible: boolean;
   title: string;
+  /** The language the title is written in (the edition's when it is translated, else the source's). */
+  titleLang?: string;
   counter: string;
   chapter?: string;
   compact: boolean;
@@ -94,7 +97,9 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
             <X className="h-5 w-5" aria-hidden />
           </HudButton>
           <div className="min-w-0 leading-tight">
-            <p className="truncate text-[13px] font-semibold">{p.title}</p>
+            <p className="truncate text-[13px] font-semibold" lang={p.titleLang} dir={p.titleLang ? dirOf(p.titleLang) : undefined}>
+              {p.title}
+            </p>
             <p className="truncate text-[11px] tabular-nums text-[var(--ds-reader-hud-muted)]" data-testid="reader-hud-counter">
               {p.counter}
               {p.chapter ? ` · ${p.chapter}` : ''}

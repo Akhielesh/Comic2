@@ -862,13 +862,16 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
   });
 
-  it('a renewal that fails (not lost access) waits for the owner to come back: no request per press or per failing image', async () => {
+  it('a renewal that fails (not lost access) keeps the pages, asks again on the owner’s next press after its back-off, never per press or per failing image', async () => {
     window.history.replaceState(null, '', '/?view=read&id=proj_1');
     const path = 'u/member/p/proj_1/img/draft-v1-12345678-1234-4000-8000-123456789abc.webp';
     const doc = makeSampleDoc();
     doc.pages[0].render.asset = { ...doc.pages[0].render.asset!, path };
     let now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const settle = () => act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
     try {
       api.loadPublicComic
         .mockResolvedValueOnce({ doc, urls: { [path]: 'https://signed.test/first' }, preview: true })
@@ -879,25 +882,31 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
       now += 200_000; // under 2.5 minutes left
       act(() => document.dispatchEvent(new Event('visibilitychange')));
       await waitFor(() => expect(api.loadPublicComic).toHaveBeenCalledTimes(2));
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 0));
-      });
-      // Still reading (no error screen), and the owner's presses and a failing image ask nothing.
+      await settle();
+      // The cold start failed: still reading (no error screen). A press inside the back-off and a failing image ask nothing.
       expect(screen.getByRole('img', { name: /Page 1/ })).toBeInTheDocument();
-      for (const step of [20_000, 20_000, 40_000]) {
-        now += step;
-        act(() => {
-          window.dispatchEvent(new Event('pointerdown'));
-        });
-      }
-      fireEvent.error(screen.getByRole('img', { name: /Page 1/ }));
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('alert')).toBeNull();
+      now += 5_000;
+      act(() => {
+        window.dispatchEvent(new Event('pointerdown'));
       });
+      fireEvent.error(screen.getByRole('img', { name: /Page 1/ }));
+      await settle();
       expect(api.loadPublicComic).toHaveBeenCalledTimes(2);
-      // Coming back asks once.
-      act(() => window.dispatchEvent(new Event('focus')));
+      // The backend is up a moment later: the owner's next press (15 s on) asks once, and the page renews in place
+      // (the owner never has to leave the tab).
+      now += 16_000;
+      act(() => {
+        window.dispatchEvent(new Event('pointerdown'));
+      });
       await waitFor(() => expect(api.loadPublicComic).toHaveBeenCalledTimes(3));
+      await settle();
+      expect(screen.getByRole('img', { name: /Page 1/ })).toBeInTheDocument();
+      act(() => {
+        window.dispatchEvent(new Event('pointerdown'));
+      });
+      await settle();
+      expect(api.loadPublicComic).toHaveBeenCalledTimes(3);
     } finally {
       clock.mockRestore();
     }
@@ -938,5 +947,56 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
     expect(screen.getByRole('img', { name: 'केसर चोर का कवर' })).toBeInTheDocument();
     fireEvent.click(within(screen.getByTestId('public-reader-header')).getByRole('button', { name: 'और' }));
     expect(screen.getByRole('menuitem', { name: 'इस कॉमिक की शिकायत करें' })).toBeInTheDocument();
+    // The report sheet is titled in Hindi (the item's own words); its form is English and says so.
+    fireEvent.click(screen.getByRole('menuitem', { name: 'इस कॉमिक की शिकायत करें' }));
+    const sheet = await screen.findByRole('dialog', { name: 'इस कॉमिक की शिकायत करें' });
+    expect(within(sheet).getByText('Something else').closest('[lang]')).toHaveAttribute('lang', 'en');
+  });
+
+  it('Hindi: the Download menu and its notices speak Hindi; the export’s own result line says it is English', async () => {
+    const text = (t: string) => ({ text: t, status: 'reviewed', sourceHash: 'h', at: 1 });
+    const doc = snapshotDoc((d) => {
+      d.i18n = { editions: { hi: { lang: 'hi', lines: {}, balloons: {}, brief: { title: text('केसर चोर') }, register: 'neutral' } as never }, glossary: [] };
+    });
+    const pdf = deferred<{ fileName: string; pages: number; failed: unknown[]; skipped: string[] }>();
+    pdfMock.exportComicPdf.mockReturnValue(pdf.promise);
+    api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'hi'], defaultLang: 'hi', allowDownload: true }, doc));
+    render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'डाउनलोड' }));
+    // Two published languages: each single-language item names the edition it makes, in its own name.
+    expect(screen.getByRole('menuitem', { name: 'PDF डाउनलोड करें (हिन्दी)' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'पेज की तस्वीरें डाउनलोड करें (.zip) (हिन्दी)' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'सभी 2 भाषाएँ डाउनलोड करें (.zip)' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /^Download/ })).toBeNull();
+    // A label in another script orders itself (an Arabic one reads right to left beside its icon).
+    expect(screen.getByRole('menuitem', { name: 'PDF डाउनलोड करें (हिन्दी)' }).querySelector('[data-menu-label]')).toHaveAttribute('dir', 'auto');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PDF डाउनलोड करें (हिन्दी)' }));
+    const preparing = await screen.findByText('PDF तैयार हो रही है…');
+    expect(preparing.closest('[lang]')).toHaveAttribute('lang', 'hi');
+    expect(preparing).toHaveAttribute('dir', 'ltr');
+    expect(within(preparing.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'हटाएँ' })).toBeInTheDocument();
+    await act(async () => {
+      pdf.resolve({ fileName: 'x-hi.pdf', pages: 6, failed: [], skipped: [] });
+    });
+    const done = await screen.findByText('Downloaded the PDF (Hindi).');
+    expect(done).toHaveAttribute('lang', 'en');
+    expect(done).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('Arabic: the cover card reads right to left, so a line that mixes scripts keeps its order', async () => {
+    const doc = snapshotDoc((d) => {
+      d.i18n = { editions: { ar: { lang: 'ar', lines: {}, balloons: {}, register: 'neutral' } as never }, glossary: [] };
+    });
+    api.loadPublicComicBySlug.mockResolvedValue(payload({ languages: ['en', 'ar'], defaultLang: 'ar' }, doc));
+    render(<PublicComicReader source={{ kind: 'slug', slug: SLUG }} />);
+    const cta = await screen.findByRole('link', { name: 'صُنعت باستخدام Comic Studio' });
+    const card = screen.getByTestId('reader-cover-card');
+    expect(card).toHaveAttribute('lang', 'ar');
+    expect(card).toHaveAttribute('dir', 'rtl');
+    expect(card.contains(cta)).toBe(true);
+    expect(cta.closest('[dir]')).toHaveAttribute('dir', 'rtl');
+    expect(within(card).getByText('عدد الصفحات: 6').closest('[dir]')).toHaveAttribute('dir', 'rtl');
+    // The untranslated title keeps its own language and direction.
+    expect(within(card).getByRole('heading', { level: 1, name: 'The Saffron Thief' })).toHaveAttribute('dir', 'ltr');
   });
 });

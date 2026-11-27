@@ -30,7 +30,7 @@ describe('readerStrings quality', () => {
 
 // fx-readerchrome: the immersive and public reader chrome in every reader language.
 describe('reader chrome strings (fx-readerchrome)', () => {
-  const CHROME: ReaderStringKey[] = ['pagesOf', 'insideCover', 'shareComic', 'preparingDownload', 'startFromBeginning', 'linkCopied', 'readHere', 'opening', 'more', 'report', 'madeWith', 'closeReader', 'readerSettings'];
+  const CHROME: ReaderStringKey[] = ['pagesOf', 'insideCover', 'shareComic', 'preparingDownload', 'startFromBeginning', 'linkCopied', 'readHere', 'opening', 'more', 'report', 'madeWith', 'closeReader', 'readerSettings', 'downloadPdf', 'downloadImages', 'downloadAll', 'preparingImages', 'preparingAll', 'dismiss'];
 
   it('every reader language has its own words for the chrome (none left in English)', () => {
     for (const l of LANGUAGES.filter((x) => x.code !== 'en')) {
@@ -48,6 +48,18 @@ describe('reader chrome strings (fx-readerchrome)', () => {
     expect(t('readHere')).toBe('Read on this page');
     expect(t('report')).toBe('Report this comic');
     expect(t('theEnd')).toBe('The End.');
+    // The public reader's Download menu and its notices.
+    expect(t('downloadPdf')).toBe('Download PDF');
+    expect(t('downloadImages')).toBe('Download page images (.zip)');
+    expect(t('downloadAll', { n: 3 })).toBe('Download all 3 languages (.zip)');
+    expect(t('preparingImages')).toBe('Preparing the page images…');
+    expect(t('preparingAll')).toBe('Preparing every language…');
+    expect(t('dismiss')).toBe('Dismiss');
+  });
+
+  it('the page slider is named "page", never a layout: Chinese reads 页码, not 单页 (single page)', () => {
+    expect(readerString('zh-Hans', 'page')).toBe('页码');
+    expect(readerString('zh-Hans', 'page')).not.toBe(readerString('zh-Hans', 'singlePage'));
   });
 
   it('Hindi, Japanese, Korean and Arabic read the counter their own way', () => {

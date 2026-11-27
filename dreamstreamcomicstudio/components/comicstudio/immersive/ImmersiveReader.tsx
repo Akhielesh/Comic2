@@ -555,6 +555,15 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     [views, items, t, totalPages]
   );
   const counter = isEnd && !current?.items.length ? withoutFullStop(t('theEnd')) : labelOf(view);
+  // One page's name for screen readers (the stages' page groups): the same words and total as the counter.
+  const itemLabel = useCallback(
+    (i: number) => {
+      const it = items[i];
+      if (!it) return '';
+      return it.page ? t('pageOf', { n: it.page.n, total: totalPages }) : t('cover');
+    },
+    [items, t, totalPages]
+  );
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
 
   const [announce, setAnnounce] = useState('');
@@ -775,9 +784,14 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       <React.Fragment key={i}>{r.text}</React.Fragment>
     );
   const titleLang = readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title));
+  const logline = localized.cover.tagline || localized.brief.logline;
+  const loglineLang = readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.tagline || d.brief.logline));
+  const coverAlt = t('coverOf', { title: localized.brief.title || title });
+  const loadingCoverLabel = t('loadingCover');
   const endCardNode = (
     <EndCard
       doc={localized}
+      titleLang={titleLang}
       endCard={endCard}
       active={isEnd && state.motion.kind === 'idle' && state.phase !== 'intro'}
       chapters={chapterStarts(items).map((c) => ({ n: c.n, title: c.title }))}
@@ -868,6 +882,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
             onTapCenter={() => onCommand({ type: 'hud' })}
             onImageError={props.onImageError}
             onExpired={props.onImageError}
+            itemLabel={itemLabel}
+            coverAlt={coverAlt}
+            loadingCoverLabel={loadingCoverLabel}
           />
         ) : (
           <div ref={setBookEl} className="absolute inset-0">
@@ -898,6 +915,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
               onExpired={props.onImageError}
               warmViews={resume ? [resume.view] : undefined}
               paperTone={standInPaper}
+              itemLabel={itemLabel}
+              coverAlt={coverAlt}
+              loadingCoverLabel={loadingCoverLabel}
             />
           </div>
         )}
@@ -906,7 +926,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
             title={title}
             titleLang={titleLang}
             lang={langTag}
-            logline={localized.cover.tagline || localized.brief.logline}
+            logline={logline}
+            loglineLang={loglineLang}
             author={endCard?.authorName}
             reduced={reduced}
             rtl={rtl}
@@ -937,6 +958,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         <ReaderHud
           visible={state.hud || settingsOpen}
           title={title}
+          titleLang={titleLang}
           counter={counter}
           chapter={chapter?.title}
           compact={ff.widthClass === 'compact'}
@@ -963,7 +985,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
 
       {resume && state.phase !== 'intro' && (
         <div className="absolute inset-x-0 top-[calc(var(--sa-top)+68px)] z-[45] flex justify-center px-4" data-no-turn>
-          <div className="flex items-center gap-1 rounded-full bg-[var(--ds-reader-panel)] p-1 pl-4 text-[13px] shadow-lg backdrop-blur-md">
+          <div className="flex items-center gap-1 rounded-full bg-[var(--ds-reader-panel)] p-1 ps-4 text-[13px] shadow-lg backdrop-blur-md">
             <button type="button" className="press min-h-11 rounded-full px-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]" onClick={() => { dispatch({ type: 'GOTO', view: resume.view }); setResume(null); }}>
               {t('continueFromPage', { n: resume.n })}
             </button>

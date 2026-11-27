@@ -297,4 +297,20 @@ describe('EndCard in the reading language', () => {
     expect(card()).toHaveAttribute('dir', 'rtl');
     expect(within(card()).getByRole('heading', { name: 'ختم' })).toBeInTheDocument();
   });
+
+  it('the title says the language it is written in; "Read next" points the way the card reads', () => {
+    // An Arabic edition that kept the English title: the title says en; the arrow after "اقرأ التالي" points left.
+    const ar = makeSampleDoc((d) => {
+      d.format = { ...d.format, language: 'ar' };
+    });
+    renderCard({ upNext: UP_NEXT }, { titleLang: 'en' }, ar);
+    expect(within(card()).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
+    expect(within(card()).getByText('The Saffron Thief')).toHaveAttribute('dir', 'ltr');
+    const readNext = within(card()).getByRole('link', { name: 'اقرأ التالي' });
+    expect(readNext.querySelector('svg.lucide-arrow-left')).not.toBeNull();
+    expect(readNext.querySelector('svg.lucide-arrow-right')).toBeNull();
+    cleanup();
+    renderCard({ upNext: UP_NEXT });
+    expect(within(card()).getByRole('link', { name: 'Read next' }).querySelector('svg.lucide-arrow-right')).not.toBeNull();
+  });
 });

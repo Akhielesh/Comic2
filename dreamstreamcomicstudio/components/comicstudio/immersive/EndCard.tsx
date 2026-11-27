@@ -16,7 +16,7 @@
 // also what keeps a tap on the cover from turning the page: the stages let a tap on a link through.
 
 import React from 'react';
-import { ArrowRight, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf } from '../../../shared/comic/doc';
 import { dirOf } from '../../../shared/comic/languages';
@@ -45,6 +45,8 @@ export interface EndCardActions {
 
 export interface EndCardProps {
   doc: ComicDoc;
+  /** The language the title is written in (the edition's when it translated it, else the source's: fieldLanguage). */
+  titleLang?: string;
   endCard?: EndCardActions;
   active: boolean;
   chapters: { n: number; title: string }[];
@@ -126,10 +128,12 @@ const OUTLINED = `${BTN} px-5 text-[14px] border border-[var(--ds-reader-ink)] b
 /** The ghost row: words and an icon, a wash only on hover. */
 const GHOST = `${BTN} px-4 text-[13px] bg-transparent text-[var(--ds-reader-ink)] hover:bg-[var(--ds-reader-wash)]`;
 
-export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters, language, onReadAgain, onShare, onDownload, downloadBusy, dense }) => {
+export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, language, onReadAgain, onShare, onDownload, downloadBusy, dense }) => {
   // The doc on screen is the edition being read: the card speaks its language and declares it (lang, dir).
   const lang = doc.format.language || 'en';
   const copy = React.useMemo(() => copyFor(readerT(lang)), [lang]);
+  // "Read next" points the way the card reads (to the left in Arabic and Urdu).
+  const Forward = dirOf(lang) === 'rtl' ? ArrowLeft : ArrowRight;
   const heading = React.useRef<HTMLHeadingElement>(null);
   const nextTitleId = React.useId();
   const nextLoglineId = React.useId();
@@ -168,7 +172,11 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
         >
           {copy.theEnd}
         </h2>
-        {title && <p className="max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]">{title}</p>}
+        {title && (
+          <p className="max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]" lang={titleLang} dir={titleLang ? dirOf(titleLang) : undefined}>
+            {title}
+          </p>
+        )}
         {credits && <p className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{credits}</p>}
         {stars.length > 0 && <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{copy.starring(stars.slice(0, 6).join(', '))}</p>}
         {chapters.length > 1 && !dense && (
@@ -218,7 +226,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
             <a href={primary.href} className={FILLED} data-primary="" aria-describedby={next ? (nextLogline ? `${nextTitleId} ${nextLoglineId}` : nextTitleId) : undefined}>
               {primary.kind === 'library' ? <LibraryBig className="h-4 w-4" aria-hidden /> : null}
               {primary.label}
-              {next ? <ArrowRight className="h-4 w-4" aria-hidden /> : null}
+              {next ? <Forward className="h-4 w-4" aria-hidden /> : null}
             </a>
           )}
           {makeHref && (

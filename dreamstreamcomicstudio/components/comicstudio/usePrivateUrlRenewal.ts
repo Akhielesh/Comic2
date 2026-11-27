@@ -16,9 +16,8 @@
 // link whenever they render). The views add the rest: an <img> that fails asks again (onImageError), and useStudio's
 // urlFor asks at render time with < 30 s left.
 // Callers: useStudio (the board, its readers), useHistory (the moment list and one moment's book) and the owner preview
-// (PublicComicReader ProjectReader). `renew` gets the due paths and what made the hook look, and may return the ones it
-// asked for (the others stay due for the next look); what it calls is the caller's. The owner preview reloads the whole
-// comic to renew, so after a reload that failed it asks again only on a return (`look === 'return'`).
+// (PublicComicReader ProjectReader). `renew` gets the due paths and may return the ones it asked for (the others stay due
+// for the next look); what it calls is the caller's.
 
 import { useCallback, useEffect, useRef } from 'react';
 import {
@@ -34,8 +33,7 @@ import {
 const hidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 /** What made the hook look: the links changed, the person's input, or the person came back. */
-export type PrivateRenewalLook = 'change' | 'input' | 'return';
-type Look = PrivateRenewalLook;
+type Look = 'change' | 'input' | 'return';
 
 /** One path asked for: when, for which link (its expiry), and how many asks in a row have not landed. */
 interface Ask {
@@ -53,7 +51,7 @@ const mayAskAgain = (prior: Ask, now: number, look: Look): boolean => {
 
 export function usePrivateUrlRenewal(
   entries: Record<string, UrlEntry>,
-  renew: (paths: string[], look: PrivateRenewalLook) => readonly string[] | void,
+  renew: (paths: string[]) => readonly string[] | void,
   expired: () => void
 ) {
   const callbacks = useRef({ renew, expired });
@@ -88,7 +86,7 @@ export function usePrivateUrlRenewal(
     if (ranOut) callbacks.current.expired();
     if (!due.size) return;
     // `void` from a caller that asks for every due path (the owner preview reloads them all).
-    const taken = callbacks.current.renew([...due.keys()], kind) as readonly string[] | undefined;
+    const taken = callbacks.current.renew([...due.keys()]) as readonly string[] | undefined;
     for (const path of taken ?? [...due.keys()]) {
       const ask = due.get(path);
       if (ask) asks.current.set(path, ask);

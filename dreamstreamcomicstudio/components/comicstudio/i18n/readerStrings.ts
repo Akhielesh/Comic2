@@ -2,7 +2,8 @@
 //
 // The ONLY app-chrome localization in scope: what a reader of a translated edition sees around the
 // pages (layout names, page turns, full screen, the language picker, the end card, and — fx-readerchrome — the
-// immersive reader's counter, HUD, toasts and cover intro, the cover card and the public reader's header). A static
+// immersive reader's counter, HUD, toasts and cover intro, the cover card and the public reader's header, its Download
+// menu and the notices it shows while a download is being made). A static
 // table, committed for native-speaker review; anything missing falls back to English. `{n}` / `{total}` (and the
 // other `{name}`s) are interpolated; numbers stay in Western digits (the comic's own page numbers).
 
@@ -83,7 +84,14 @@ export type ReaderStringKey =
   | 'nextIssue'
   | 'browseLibrary'
   | 'makeComicsLikeThis'
-  | 'readIn';
+  | 'readIn'
+  // The public reader's Download menu, its notices and their dismiss button (fx-readerchrome fixes).
+  | 'downloadPdf'
+  | 'downloadImages'
+  | 'downloadAll'
+  | 'preparingImages'
+  | 'preparingAll'
+  | 'dismiss';
 
 export type ReaderStrings = Record<ReaderStringKey, string>;
 
@@ -157,7 +165,9 @@ const EN: ReaderStrings = {
   nextIssue: 'Next: {label}',
   browseLibrary: 'Browse the Library',
   makeComicsLikeThis: 'Make comics like this',
-  readIn: 'Read in {name}'
+  readIn: 'Read in {name}',
+  downloadPdf: 'Download PDF', downloadImages: 'Download page images (.zip)', downloadAll: 'Download all {n} languages (.zip)',
+  preparingImages: 'Preparing the page images…', preparingAll: 'Preparing every language…', dismiss: 'Dismiss'
 };
 
 const NNBSP = ' ';
@@ -186,7 +196,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'कवर उपलब्ध नहीं', byCreator: 'रचनाकार: {name}', pageCount: '{n} पेज',
     onePage: '1 पेज', createdBy: 'रचनाकार: {name}', starring: 'किरदार: {names}',
     upNext: 'आगे', readNext: 'अगला पढ़ें', nextIssue: 'अगला: {label}',
-    browseLibrary: 'लाइब्रेरी देखें', makeComicsLikeThis: 'ऐसी कॉमिक बनाएँ', readIn: '{name} में पढ़ें'
+    browseLibrary: 'लाइब्रेरी देखें', makeComicsLikeThis: 'ऐसी कॉमिक बनाएँ', readIn: '{name} में पढ़ें',
+    downloadPdf: 'PDF डाउनलोड करें', downloadImages: 'पेज की तस्वीरें डाउनलोड करें (.zip)', downloadAll: 'सभी {n} भाषाएँ डाउनलोड करें (.zip)',
+    preparingImages: 'पेज की तस्वीरें तैयार हो रही हैं…', preparingAll: 'सभी भाषाएँ तैयार हो रही हैं…', dismiss: 'हटाएँ'
   },
   te: {
     pageTurnHelp: 'పేజీ అంచును లాగండి లేదా బాణాలతో పేజీలు తిప్పండి.', scrollHelp: 'కామిక్‌ను నిలువుగా స్క్రోల్ చేయండి.',
@@ -210,7 +222,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'ముఖచిత్రం అందుబాటులో లేదు', byCreator: 'రచన: {name}', pageCount: '{n} పేజీలు',
     onePage: '1 పేజీ', createdBy: 'రచన: {name}', starring: 'పాత్రలు: {names}',
     upNext: 'తదుపరి', readNext: 'తదుపరిది చదవండి', nextIssue: 'తదుపరి: {label}',
-    browseLibrary: 'లైబ్రరీ చూడండి', makeComicsLikeThis: 'ఇలాంటి కామిక్స్ తయారు చేయండి', readIn: '{name}లో చదవండి'
+    browseLibrary: 'లైబ్రరీ చూడండి', makeComicsLikeThis: 'ఇలాంటి కామిక్స్ తయారు చేయండి', readIn: '{name}లో చదవండి',
+    downloadPdf: 'PDF డౌన్‌లోడ్ చేయండి', downloadImages: 'పేజీ చిత్రాలను డౌన్‌లోడ్ చేయండి (.zip)', downloadAll: 'మొత్తం {n} భాషలను డౌన్‌లోడ్ చేయండి (.zip)',
+    preparingImages: 'పేజీ చిత్రాలు సిద్ధమవుతున్నాయి…', preparingAll: 'అన్ని భాషలు సిద్ధమవుతున్నాయి…', dismiss: 'తీసివేయి'
   },
   ta: {
     pageTurnHelp: 'பக்க ஓரத்தை இழுக்கவும் அல்லது அம்புகளைப் பயன்படுத்தவும்.', scrollHelp: 'காமிக்ஸை மேல்கீழாக உருட்டவும்.',
@@ -234,7 +248,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'அட்டைப்படம் கிடைக்கவில்லை', byCreator: 'உருவாக்கியவர்: {name}', pageCount: '{n} பக்கங்கள்',
     onePage: '1 பக்கம்', createdBy: 'உருவாக்கியவர்: {name}', starring: 'கதாபாத்திரங்கள்: {names}',
     upNext: 'அடுத்தது', readNext: 'அடுத்ததைப் படி', nextIssue: 'அடுத்தது: {label}',
-    browseLibrary: 'நூலகத்தைப் பார்', makeComicsLikeThis: 'இது போன்ற காமிக்ஸ் உருவாக்கு', readIn: '{name} மொழியில் படி'
+    browseLibrary: 'நூலகத்தைப் பார்', makeComicsLikeThis: 'இது போன்ற காமிக்ஸ் உருவாக்கு', readIn: '{name} மொழியில் படி',
+    downloadPdf: 'PDF-ஐப் பதிவிறக்கு', downloadImages: 'பக்கப் படங்களைப் பதிவிறக்கு (.zip)', downloadAll: 'அனைத்து {n} மொழிகளையும் பதிவிறக்கு (.zip)',
+    preparingImages: 'பக்கப் படங்கள் தயாராகின்றன…', preparingAll: 'எல்லா மொழிகளும் தயாராகின்றன…', dismiss: 'நீக்கு'
   },
   kn: {
     pageTurnHelp: 'ಪುಟದ ಅಂಚನ್ನು ಎಳೆಯಿರಿ ಅಥವಾ ಬಾಣಗಳಿಂದ ಪುಟ ತಿರುಗಿಸಿ.', scrollHelp: 'ಕಾಮಿಕ್ ಅನ್ನು ಲಂಬವಾಗಿ ಸ್ಕ್ರಾಲ್ ಮಾಡಿ.',
@@ -258,7 +274,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'ಮುಖಪುಟ ಲಭ್ಯವಿಲ್ಲ', byCreator: 'ರಚನೆ: {name}', pageCount: '{n} ಪುಟಗಳು',
     onePage: '1 ಪುಟ', createdBy: 'ರಚನೆ: {name}', starring: 'ಪಾತ್ರಗಳು: {names}',
     upNext: 'ಮುಂದಿನದು', readNext: 'ಮುಂದಿನದನ್ನು ಓದಿ', nextIssue: 'ಮುಂದಿನದು: {label}',
-    browseLibrary: 'ಲೈಬ್ರರಿ ನೋಡಿ', makeComicsLikeThis: 'ಇಂತಹ ಕಾಮಿಕ್ಸ್ ಮಾಡಿ', readIn: '{name} ನಲ್ಲಿ ಓದಿ'
+    browseLibrary: 'ಲೈಬ್ರರಿ ನೋಡಿ', makeComicsLikeThis: 'ಇಂತಹ ಕಾಮಿಕ್ಸ್ ಮಾಡಿ', readIn: '{name} ನಲ್ಲಿ ಓದಿ',
+    downloadPdf: 'PDF ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ', downloadImages: 'ಪುಟದ ಚಿತ್ರಗಳನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ (.zip)', downloadAll: 'ಎಲ್ಲಾ {n} ಭಾಷೆಗಳನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ (.zip)',
+    preparingImages: 'ಪುಟದ ಚಿತ್ರಗಳು ಸಿದ್ಧವಾಗುತ್ತಿವೆ…', preparingAll: 'ಎಲ್ಲಾ ಭಾಷೆಗಳು ಸಿದ್ಧವಾಗುತ್ತಿವೆ…', dismiss: 'ತೆಗೆದುಹಾಕಿ'
   },
   ml: {
     pageTurnHelp: 'താളിന്റെ അരിക് വലിക്കുകയോ അമ്പുകൾ ഉപയോഗിക്കുകയോ ചെയ്യുക.', scrollHelp: 'കോമിക് വായിക്കാൻ മുകളിലേക്കും താഴേക്കും സ്ക്രോൾ ചെയ്യുക.',
@@ -282,7 +300,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'കവർ ലഭ്യമല്ല', byCreator: 'സൃഷ്ടി: {name}', pageCount: '{n} പേജുകൾ',
     onePage: '1 പേജ്', createdBy: 'സൃഷ്ടി: {name}', starring: 'കഥാപാത്രങ്ങൾ: {names}',
     upNext: 'അടുത്തത്', readNext: 'അടുത്തത് വായിക്കുക', nextIssue: 'അടുത്തത്: {label}',
-    browseLibrary: 'ലൈബ്രറി കാണുക', makeComicsLikeThis: 'ഇതുപോലുള്ള കോമിക്കുകൾ നിർമ്മിക്കുക', readIn: '{name} ഭാഷയിൽ വായിക്കുക'
+    browseLibrary: 'ലൈബ്രറി കാണുക', makeComicsLikeThis: 'ഇതുപോലുള്ള കോമിക്കുകൾ നിർമ്മിക്കുക', readIn: '{name} ഭാഷയിൽ വായിക്കുക',
+    downloadPdf: 'PDF ഡൗൺലോഡ് ചെയ്യുക', downloadImages: 'പേജ് ചിത്രങ്ങൾ ഡൗൺലോഡ് ചെയ്യുക (.zip)', downloadAll: 'എല്ലാ {n} ഭാഷകളും ഡൗൺലോഡ് ചെയ്യുക (.zip)',
+    preparingImages: 'പേജ് ചിത്രങ്ങൾ തയ്യാറാകുന്നു…', preparingAll: 'എല്ലാ ഭാഷകളും തയ്യാറാകുന്നു…', dismiss: 'നീക്കുക'
   },
   mr: {
     pageTurnHelp: 'पानाची कड ओढा किंवा बाणांनी पान उलटा.', scrollHelp: 'कॉमिक वर-खाली स्क्रोल करा.',
@@ -306,7 +326,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'मुखपृष्ठ उपलब्ध नाही', byCreator: 'निर्मिती: {name}', pageCount: '{n} पाने',
     onePage: '1 पान', createdBy: 'निर्मिती: {name}', starring: 'पात्रे: {names}',
     upNext: 'पुढे', readNext: 'पुढचे वाचा', nextIssue: 'पुढे: {label}',
-    browseLibrary: 'लायब्ररी पाहा', makeComicsLikeThis: 'असे कॉमिक बनवा', readIn: '{name} मध्ये वाचा'
+    browseLibrary: 'लायब्ररी पाहा', makeComicsLikeThis: 'असे कॉमिक बनवा', readIn: '{name} मध्ये वाचा',
+    downloadPdf: 'PDF डाउनलोड करा', downloadImages: 'पानांची चित्रे डाउनलोड करा (.zip)', downloadAll: 'सर्व {n} भाषा डाउनलोड करा (.zip)',
+    preparingImages: 'पानांची चित्रे तयार होत आहेत…', preparingAll: 'सर्व भाषा तयार होत आहेत…', dismiss: 'काढा'
   },
   bn: {
     pageTurnHelp: 'পাতার কিনারা টানুন বা তির দিয়ে পাতা উল্টান।', scrollHelp: 'কমিকটি ওপর-নিচে স্ক্রল করুন।',
@@ -330,7 +352,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'প্রচ্ছদ পাওয়া যাচ্ছে না', byCreator: 'নির্মাতা: {name}', pageCount: '{n} পাতা',
     onePage: '1টি পাতা', createdBy: 'নির্মাতা: {name}', starring: 'চরিত্র: {names}',
     upNext: 'এরপর', readNext: 'পরেরটি পড়ুন', nextIssue: 'পরের: {label}',
-    browseLibrary: 'লাইব্রেরি দেখুন', makeComicsLikeThis: 'এমন কমিক বানান', readIn: '{name}-এ পড়ুন'
+    browseLibrary: 'লাইব্রেরি দেখুন', makeComicsLikeThis: 'এমন কমিক বানান', readIn: '{name}-এ পড়ুন',
+    downloadPdf: 'PDF ডাউনলোড করুন', downloadImages: 'পাতার ছবি ডাউনলোড করুন (.zip)', downloadAll: 'সব {n}টি ভাষা ডাউনলোড করুন (.zip)',
+    preparingImages: 'পাতার ছবি তৈরি হচ্ছে…', preparingAll: 'সব ভাষা তৈরি হচ্ছে…', dismiss: 'সরান'
   },
   gu: {
     pageTurnHelp: 'પાનાની ધાર ખેંચો અથવા તીરથી પાનાં ફેરવો.', scrollHelp: 'કોમિક ઉપર-નીચે સ્ક્રોલ કરો.',
@@ -354,7 +378,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'મુખપૃષ્ઠ ઉપલબ્ધ નથી', byCreator: 'સર્જક: {name}', pageCount: '{n} પાનાં',
     onePage: '1 પાનું', createdBy: 'સર્જક: {name}', starring: 'પાત્રો: {names}',
     upNext: 'હવે પછી', readNext: 'આગળનું વાંચો', nextIssue: 'આગળ: {label}',
-    browseLibrary: 'લાઇબ્રેરી જુઓ', makeComicsLikeThis: 'આવાં કોમિક બનાવો', readIn: '{name}માં વાંચો'
+    browseLibrary: 'લાઇબ્રેરી જુઓ', makeComicsLikeThis: 'આવાં કોમિક બનાવો', readIn: '{name}માં વાંચો',
+    downloadPdf: 'PDF ડાઉનલોડ કરો', downloadImages: 'પાનાંની છબીઓ ડાઉનલોડ કરો (.zip)', downloadAll: 'બધી {n} ભાષાઓ ડાઉનલોડ કરો (.zip)',
+    preparingImages: 'પાનાંની છબીઓ તૈયાર થઈ રહી છે…', preparingAll: 'બધી ભાષાઓ તૈયાર થઈ રહી છે…', dismiss: 'દૂર કરો'
   },
   pa: {
     pageTurnHelp: 'ਸਫ਼ੇ ਦਾ ਕਿਨਾਰਾ ਖਿੱਚੋ ਜਾਂ ਤੀਰਾਂ ਨਾਲ ਸਫ਼ੇ ਪਲਟੋ।', scrollHelp: 'ਕਾਮਿਕ ਨੂੰ ਉੱਪਰ-ਹੇਠਾਂ ਸਕ੍ਰੋਲ ਕਰੋ।',
@@ -378,7 +404,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'ਕਵਰ ਉਪਲਬਧ ਨਹੀਂ', byCreator: 'ਰਚਨਾਕਾਰ: {name}', pageCount: '{n} ਪੰਨੇ',
     onePage: '1 ਪੰਨਾ', createdBy: 'ਰਚਨਾਕਾਰ: {name}', starring: 'ਕਿਰਦਾਰ: {names}',
     upNext: 'ਅੱਗੇ', readNext: 'ਅਗਲਾ ਪੜ੍ਹੋ', nextIssue: 'ਅਗਲਾ: {label}',
-    browseLibrary: 'ਲਾਇਬ੍ਰੇਰੀ ਦੇਖੋ', makeComicsLikeThis: 'ਇਹੋ ਜਿਹੇ ਕਾਮਿਕ ਬਣਾਓ', readIn: '{name} ਵਿੱਚ ਪੜ੍ਹੋ'
+    browseLibrary: 'ਲਾਇਬ੍ਰੇਰੀ ਦੇਖੋ', makeComicsLikeThis: 'ਇਹੋ ਜਿਹੇ ਕਾਮਿਕ ਬਣਾਓ', readIn: '{name} ਵਿੱਚ ਪੜ੍ਹੋ',
+    downloadPdf: 'PDF ਡਾਊਨਲੋਡ ਕਰੋ', downloadImages: 'ਪੰਨਿਆਂ ਦੀਆਂ ਤਸਵੀਰਾਂ ਡਾਊਨਲੋਡ ਕਰੋ (.zip)', downloadAll: 'ਸਾਰੀਆਂ {n} ਭਾਸ਼ਾਵਾਂ ਡਾਊਨਲੋਡ ਕਰੋ (.zip)',
+    preparingImages: 'ਪੰਨਿਆਂ ਦੀਆਂ ਤਸਵੀਰਾਂ ਤਿਆਰ ਹੋ ਰਹੀਆਂ ਹਨ…', preparingAll: 'ਸਾਰੀਆਂ ਭਾਸ਼ਾਵਾਂ ਤਿਆਰ ਹੋ ਰਹੀਆਂ ਹਨ…', dismiss: 'ਹਟਾਓ'
   },
   ur: {
     pageTurnHelp: 'صفحے کا کنارہ کھینچیں یا تیروں سے صفحے پلٹیں۔', scrollHelp: 'کامک کو اوپر نیچے اسکرول کریں۔',
@@ -402,7 +430,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'سرورق دستیاب نہیں', byCreator: 'تخلیق: {name}', pageCount: '{n} صفحات',
     onePage: 'ایک صفحہ', createdBy: 'تخلیق: {name}', starring: 'کردار: {names}',
     upNext: 'اگلا', readNext: 'اگلا پڑھیں', nextIssue: 'اگلا: {label}',
-    browseLibrary: 'لائبریری دیکھیں', makeComicsLikeThis: 'ایسے کامکس بنائیں', readIn: '{name} میں پڑھیں'
+    browseLibrary: 'لائبریری دیکھیں', makeComicsLikeThis: 'ایسے کامکس بنائیں', readIn: '{name} میں پڑھیں',
+    downloadPdf: 'PDF ڈاؤن لوڈ کریں', downloadImages: 'صفحات کی تصاویر ڈاؤن لوڈ کریں (.zip)', downloadAll: 'تمام {n} زبانیں ڈاؤن لوڈ کریں (.zip)',
+    preparingImages: 'صفحات کی تصاویر تیار ہو رہی ہیں…', preparingAll: 'تمام زبانیں تیار ہو رہی ہیں…', dismiss: 'ہٹائیں'
   },
   es: {
     pageTurnHelp: 'Arrastra el borde de la página o usa las flechas para pasar de página.', scrollHelp: 'Desplázate verticalmente por el cómic.',
@@ -426,7 +456,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'Portada no disponible', byCreator: 'de {name}', pageCount: '{n} páginas',
     onePage: '1 página', createdBy: 'Creado por {name}', starring: 'Con {names}',
     upNext: 'A continuación', readNext: 'Leer el siguiente', nextIssue: 'Siguiente: {label}',
-    browseLibrary: 'Explorar la Biblioteca', makeComicsLikeThis: 'Crea cómics como este', readIn: 'Leer en {name}'
+    browseLibrary: 'Explorar la Biblioteca', makeComicsLikeThis: 'Crea cómics como este', readIn: 'Leer en {name}',
+    downloadPdf: 'Descargar PDF', downloadImages: 'Descargar las imágenes de las páginas (.zip)', downloadAll: 'Descargar los {n} idiomas (.zip)',
+    preparingImages: 'Preparando las imágenes de las páginas…', preparingAll: 'Preparando todos los idiomas…', dismiss: 'Descartar'
   },
   fr: {
     pageTurnHelp: 'Faites glisser le bord d’une page ou utilisez les flèches pour la tourner.', scrollHelp: 'Faites défiler la bande dessinée verticalement.',
@@ -450,7 +482,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'Couverture indisponible', byCreator: 'par {name}', pageCount: '{n} pages',
     onePage: '1 page', createdBy: 'Créé par {name}', starring: 'Avec {names}',
     upNext: 'À suivre', readNext: 'Lire la suite', nextIssue: `Suivant${NNBSP}: {label}`,
-    browseLibrary: 'Parcourir la Bibliothèque', makeComicsLikeThis: 'Créez des BD comme celle-ci', readIn: 'Lire en {name}'
+    browseLibrary: 'Parcourir la Bibliothèque', makeComicsLikeThis: 'Créez des BD comme celle-ci', readIn: 'Lire en {name}',
+    downloadPdf: 'Télécharger le PDF', downloadImages: 'Télécharger les images des pages (.zip)', downloadAll: 'Télécharger les {n} langues (.zip)',
+    preparingImages: 'Préparation des images des pages…', preparingAll: 'Préparation de toutes les langues…', dismiss: 'Masquer'
   },
   pt: {
     pageTurnHelp: 'Arraste a borda da página ou use as setas para virar.', scrollHelp: 'Role a história na vertical.',
@@ -474,7 +508,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'Capa indisponível', byCreator: 'por {name}', pageCount: '{n} páginas',
     onePage: '1 página', createdBy: 'Criado por {name}', starring: 'Com {names}',
     upNext: 'A seguir', readNext: 'Ler a próxima', nextIssue: 'Próxima: {label}',
-    browseLibrary: 'Explorar a Biblioteca', makeComicsLikeThis: 'Crie HQs como esta', readIn: 'Ler em {name}'
+    browseLibrary: 'Explorar a Biblioteca', makeComicsLikeThis: 'Crie HQs como esta', readIn: 'Ler em {name}',
+    downloadPdf: 'Baixar PDF', downloadImages: 'Baixar as imagens das páginas (.zip)', downloadAll: 'Baixar os {n} idiomas (.zip)',
+    preparingImages: 'Preparando as imagens das páginas…', preparingAll: 'Preparando todos os idiomas…', dismiss: 'Dispensar'
   },
   de: {
     pageTurnHelp: 'Ziehe am Seitenrand oder blättere mit den Pfeilen.', scrollHelp: 'Scrolle senkrecht durch den Comic.',
@@ -498,7 +534,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'Cover nicht verfügbar', byCreator: 'von {name}', pageCount: '{n} Seiten',
     onePage: '1 Seite', createdBy: 'Erstellt von {name}', starring: 'Mit {names}',
     upNext: 'Als Nächstes', readNext: 'Weiterlesen', nextIssue: 'Weiter: {label}',
-    browseLibrary: 'Bibliothek durchsuchen', makeComicsLikeThis: 'Erstelle Comics wie diesen', readIn: 'Auf {name} lesen'
+    browseLibrary: 'Bibliothek durchsuchen', makeComicsLikeThis: 'Erstelle Comics wie diesen', readIn: 'Auf {name} lesen',
+    downloadPdf: 'PDF herunterladen', downloadImages: 'Seitenbilder herunterladen (.zip)', downloadAll: 'Alle {n} Sprachen herunterladen (.zip)',
+    preparingImages: 'Seitenbilder werden vorbereitet…', preparingAll: 'Alle Sprachen werden vorbereitet…', dismiss: 'Ausblenden'
   },
   id: {
     pageTurnHelp: 'Tarik tepi halaman atau gunakan panah untuk membalik halaman.', scrollHelp: 'Gulir komik secara vertikal.',
@@ -522,7 +560,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'Sampul tidak tersedia', byCreator: 'oleh {name}', pageCount: '{n} halaman',
     onePage: '1 halaman', createdBy: 'Dibuat oleh {name}', starring: 'Dibintangi {names}',
     upNext: 'Berikutnya', readNext: 'Baca berikutnya', nextIssue: 'Berikutnya: {label}',
-    browseLibrary: 'Jelajahi Perpustakaan', makeComicsLikeThis: 'Buat komik seperti ini', readIn: 'Baca dalam {name}'
+    browseLibrary: 'Jelajahi Perpustakaan', makeComicsLikeThis: 'Buat komik seperti ini', readIn: 'Baca dalam {name}',
+    downloadPdf: 'Unduh PDF', downloadImages: 'Unduh gambar halaman (.zip)', downloadAll: 'Unduh semua {n} bahasa (.zip)',
+    preparingImages: 'Menyiapkan gambar halaman…', preparingAll: 'Menyiapkan semua bahasa…', dismiss: 'Abaikan'
   },
   ja: {
     pageTurnHelp: 'ページの端をドラッグするか、矢印でページをめくります。', scrollHelp: '縦にスクロールして読みます。',
@@ -546,7 +586,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: '表紙を表示できません', byCreator: '作：{name}', pageCount: '{n}ページ',
     onePage: '1ページ', createdBy: '作：{name}', starring: '登場人物：{names}',
     upNext: '次の作品', readNext: '次を読む', nextIssue: '次：{label}',
-    browseLibrary: 'ライブラリを見る', makeComicsLikeThis: 'こんなマンガを作ろう', readIn: '{name}で読む'
+    browseLibrary: 'ライブラリを見る', makeComicsLikeThis: 'こんなマンガを作ろう', readIn: '{name}で読む',
+    downloadPdf: 'PDFをダウンロード', downloadImages: 'ページ画像をダウンロード（.zip）', downloadAll: '全{n}言語をダウンロード（.zip）',
+    preparingImages: 'ページ画像を準備中…', preparingAll: 'すべての言語を準備中…', dismiss: '閉じる'
   },
   ko: {
     pageTurnHelp: '페이지 가장자리를 끌거나 화살표로 페이지를 넘깁니다.', scrollHelp: '세로로 스크롤하여 만화를 읽습니다.',
@@ -570,12 +612,14 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: '표지를 볼 수 없어요', byCreator: '지은이: {name}', pageCount: '{n}쪽',
     onePage: '1쪽', createdBy: '만든 사람: {name}', starring: '등장인물: {names}',
     upNext: '다음 작품', readNext: '다음 읽기', nextIssue: '다음: {label}',
-    browseLibrary: '라이브러리 둘러보기', makeComicsLikeThis: '이런 만화 만들기', readIn: '{name}(으)로 읽기'
+    browseLibrary: '라이브러리 둘러보기', makeComicsLikeThis: '이런 만화 만들기', readIn: '{name}(으)로 읽기',
+    downloadPdf: 'PDF 다운로드', downloadImages: '페이지 이미지 다운로드(.zip)', downloadAll: '{n}개 언어 모두 다운로드(.zip)',
+    preparingImages: '페이지 이미지 준비 중…', preparingAll: '모든 언어 준비 중…', dismiss: '닫기'
   },
   'zh-Hans': {
     pageTurnHelp: '拖动页边或使用箭头翻页。', scrollHelp: '上下滚动阅读漫画。',
     pageTurn: '翻页', singlePage: '单页', facingPages: '跨页',
-    scroll: '滚动', page: '单页', spread: '双页', theEnd: '完。', previousPage: '上一页', nextPage: '下一页',
+    scroll: '滚动', page: '页码', spread: '双页', theEnd: '完。', previousPage: '上一页', nextPage: '下一页',
     fullScreen: '全屏', exitFullScreen: '退出全屏', language: '语言', original: '原文',
     readsRightToLeft: '从右向左阅读', untranslatedLines: '尚未翻译：{n}', translatedPercent: '已翻译 {n}%',
     close: '关闭', chooseLanguage: '选择语言', cover: '封面', pageOf: '第 {n} 页，共 {total} 页', download: '下载',
@@ -594,7 +638,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: '封面无法显示', byCreator: '作者：{name}', pageCount: '{n} 页',
     onePage: '1 页', createdBy: '作者：{name}', starring: '角色：{names}',
     upNext: '接下来', readNext: '继续阅读', nextIssue: '下一期：{label}',
-    browseLibrary: '浏览书库', makeComicsLikeThis: '创作这样的漫画', readIn: '用{name}阅读'
+    browseLibrary: '浏览书库', makeComicsLikeThis: '创作这样的漫画', readIn: '用{name}阅读',
+    downloadPdf: '下载 PDF', downloadImages: '下载页面图片（.zip）', downloadAll: '下载全部 {n} 种语言（.zip）',
+    preparingImages: '正在准备页面图片…', preparingAll: '正在准备所有语言…', dismiss: '关闭'
   },
   ar: {
     pageTurnHelp: 'اسحب حافة الصفحة أو استخدم الأسهم لتقليب الصفحات.', scrollHelp: 'مرّر عموديًا لقراءة القصّة المصوّرة.',
@@ -618,7 +664,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     coverUnavailable: 'الغلاف غير متاح', byCreator: 'تأليف {name}', pageCount: 'عدد الصفحات: {n}',
     onePage: 'صفحة واحدة', createdBy: 'من تأليف {name}', starring: 'الشخصيات: {names}',
     upNext: 'التالي', readNext: 'اقرأ التالي', nextIssue: 'التالي: {label}',
-    browseLibrary: 'تصفّح المكتبة', makeComicsLikeThis: 'اصنع قصصًا مصوّرة مثل هذه', readIn: 'اقرأ بلغة {name}'
+    browseLibrary: 'تصفّح المكتبة', makeComicsLikeThis: 'اصنع قصصًا مصوّرة مثل هذه', readIn: 'اقرأ بلغة {name}',
+    downloadPdf: 'تنزيل ملف PDF', downloadImages: 'تنزيل صور الصفحات (.zip)', downloadAll: 'تنزيل جميع اللغات الـ{n} (.zip)',
+    preparingImages: 'جارٍ تجهيز صور الصفحات…', preparingAll: 'جارٍ تجهيز كل اللغات…', dismiss: 'إخفاء'
   }
 };
 

@@ -15,6 +15,8 @@ export interface CoverIntroProps {
   /** The reading language (the logline, the hint and the button speak it). */
   lang?: string;
   logline?: string;
+  /** The language the logline is written in (the edition's when it is translated, else the source's). */
+  loglineLang?: string;
   author?: string;
   reduced: boolean;
   rtl: boolean;
@@ -44,7 +46,7 @@ export const titleUnits = (title: string): { word: string; letters: string[] | n
     .map((word) => ({ word, letters: complex ? null : Array.from(word) }));
 };
 
-export const CoverIntro: React.FC<CoverIntroProps> = ({ title, titleLang, lang, logline, author, reduced, rtl, bookEl, onOpen, labels }) => {
+export const CoverIntro: React.FC<CoverIntroProps> = ({ title, titleLang, lang, logline, loglineLang, author, reduced, rtl, bookEl, onOpen, labels }) => {
   const [hint, setHint] = useState(false);
   // Opens once: a swipe (pointer up after travel) and the click that may follow must not turn twice.
   const opened = useRef(false);
@@ -176,7 +178,11 @@ export const CoverIntro: React.FC<CoverIntroProps> = ({ title, titleLang, lang, 
             animate={{ opacity: 1 }}
             transition={{ delay: reduced ? 0 : 0.6 + revealMs / 1000 + 0.1, duration: reduced ? 0.2 : 0.24 }}
           >
-            {logline && <p className="text-[14px] leading-snug text-white/85 [overflow-wrap:anywhere]">{logline}</p>}
+            {logline && (
+              <p className="text-[14px] leading-snug text-white/85 [overflow-wrap:anywhere]" lang={loglineLang} dir={loglineLang ? dirOf(loglineLang) : undefined}>
+                {logline}
+              </p>
+            )}
             {author && <p className="text-[12px] text-white/70">{labels?.by || `by ${author}`}</p>}
           </motion.div>
         )}

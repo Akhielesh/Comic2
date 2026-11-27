@@ -22,7 +22,7 @@
 import { isOriginalSlug } from '../../shared/comic/originals';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { isProtectedStudioPath, directDisplayUrl, mergeUrls, type UrlEntry } from './signedAssets';
-import { usePrivateUrlRenewal, type PrivateRenewalLook } from './usePrivateUrlRenewal';
+import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
 import { createReadingRecorder } from '../../services/libraryReadingSync';
 import { rememberLibraryPage } from '../../services/libraryDiscovery';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -228,7 +228,10 @@ const ReaderShell: React.FC<ShellProps> = ({
   const [immersive, setImmersive] = useState<{ page?: number | 'cover'; intro: boolean } | null>(null);
   const [page, setPage] = useState(0);
   const [reportOpen, setReportOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A notice is in the reading language (t()), except a download's result: the export writes it (and its own notice) in
+  // English, and the line says so (lang="en") so a screen reader reads it in an English voice.
+  const [notice, setNoticeState] = useState<{ text: string; english?: boolean } | null>(null);
+  const setNotice = useCallback((text: string | null, english = false) => setNoticeState(text === null ? null : { text, english }), []);
   const warmedPage = useRef<string | undefined>(undefined);
 
   // Warm one small image before the reader opens. The page's slot reuses this decoded entry.
@@ -341,7 +344,7 @@ const ReaderShell: React.FC<ShellProps> = ({
     async (kind: DownloadKind): Promise<string | undefined> => {
       if (!doc || downloading || !allowDownload) return undefined;
       setDownloading(kind);
-      setNotice(kind === 'pdf' ? 'Preparing the PDF…' : kind === 'zip' ? 'Preparing the page images…' : 'Preparing every language…');
+      setNotice(kind === 'pdf' ? t('preparingPdf') : kind === 'zip' ? t('preparingImages') : t('preparingAll'));
       try {
         let res: Parameters<typeof downloadDoneText>[1];
         if (mode === 'slug') {
@@ -357,29 +360,31 @@ const ReaderShell: React.FC<ShellProps> = ({
           res = await exportPngZip(doc, safeUrlFor, { lang });
         }
         const text = downloadDoneText(kind, res, kind !== 'zip_all' && nameDownloadLang && downloadLang ? englishName(downloadLang) : undefined);
-        setNotice(text);
+        setNotice(text, true);
         return text;
       } catch (err) {
         const text = downloadFailedText(err);
-        setNotice(text);
+        setNotice(text, true);
         return text;
       } finally {
         setDownloading(null);
       }
     },
-    [doc, downloading, allowDownload, mode, publication, urls, lang, safeUrlFor, nameDownloadLang, downloadLang]
+    [doc, downloading, allowDownload, mode, publication, urls, lang, safeUrlFor, nameDownloadLang, downloadLang, setNotice, t]
   );
-  const edition = nameDownloadLang && downloadLang ? ` (${englishName(downloadLang)})` : '';
+  // The menu names the edition a download makes: in English chrome by its English name, otherwise by its own.
+  const editionName = (code: string) => (sameLanguage(lang, 'en') ? englishName(code) : languageSpec(code)?.endonym || englishName(code));
+  const edition = nameDownloadLang && downloadLang ? ` (${editionName(downloadLang)})` : '';
   const downloadItems: ReaderMenuItem[] =
     allowDownload && localized && exportable.length > 0
       ? [
-          { id: 'pdf', label: downloading === 'pdf' ? 'Preparing…' : `Download PDF${edition}`, icon: <FileText className="h-4 w-4" aria-hidden />, onSelect: () => void download('pdf'), disabled: !!downloading },
-          { id: 'zip', label: downloading === 'zip' ? 'Preparing…' : `Download page images (.zip)${edition}`, icon: <FileArchive className="h-4 w-4" aria-hidden />, onSelect: () => void download('zip'), disabled: !!downloading },
+          { id: 'pdf', label: downloading === 'pdf' ? t('preparing') : `${t('downloadPdf')}${edition}`, icon: <FileText className="h-4 w-4" aria-hidden />, onSelect: () => void download('pdf'), disabled: !!downloading },
+          { id: 'zip', label: downloading === 'zip' ? t('preparing') : `${t('downloadImages')}${edition}`, icon: <FileArchive className="h-4 w-4" aria-hidden />, onSelect: () => void download('zip'), disabled: !!downloading },
           ...(mode === 'slug' && exportable.length > 1
             ? [
                 {
                   id: 'zip_all',
-                  label: downloading === 'zip_all' ? 'Preparing…' : `Download all ${exportable.length} languages (.zip)`,
+                  label: downloading === 'zip_all' ? t('preparing') : t('downloadAll', { n: exportable.length }),
                   icon: <Languages className="h-4 w-4" aria-hidden />,
                   onSelect: () => void download('zip_all'),
                   disabled: !!downloading
@@ -474,7 +479,7 @@ const ReaderShell: React.FC<ShellProps> = ({
       if ((err as { name?: string })?.name === 'AbortError') return;
       setNotice(t('shareFailed'));
     }
-  }, [shareUrl, onShared, sharedTitle, t]);
+  }, [shareUrl, onShared, sharedTitle, t, setNotice]);
 
   // Keep the publication's preloaded cover variant after the snapshot arrives. Only try the
   // original when the variant fails, so an ordinary share never downloads the cover twice.
@@ -631,6 +636,7 @@ const ReaderShell: React.FC<ShellProps> = ({
             setView('inline');
           }}
           cta={isOwner ? undefined : { label: t('madeWith', { name: 'Comic Studio' }), href: MAKE_YOUR_OWN_HREF }}
+          chromeLang={readerLangTag(lang)}
           lang={titleLang ? readerLangTag(titleLang) : undefined}
           loglineLang={loglineLang ? readerLangTag(loglineLang) : undefined}
           labels={{
@@ -737,8 +743,10 @@ const ReaderShell: React.FC<ShellProps> = ({
         {main}
         {notice && (
           <p role="status" className="absolute inset-x-3 bottom-3 z-30 mx-auto flex w-fit max-w-[calc(100%-24px)] items-center gap-1.5 rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1 pl-3 pr-1 text-[12px] text-[var(--ds-ink)] shadow-sm backdrop-blur-md">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{notice}</span>
-            <IconButton size="sm" label="Dismiss" onClick={() => setNotice(null)}>
+            <span className="min-w-0 [overflow-wrap:anywhere]" {...(notice.english ? { lang: 'en', dir: 'ltr' } : { dir: dirOf(lang) })}>
+              {notice.text}
+            </span>
+            <IconButton size="sm" label={t('dismiss')} onClick={() => setNotice(null)}>
               <X className="h-3.5 w-3.5" />
             </IconButton>
           </p>
@@ -765,7 +773,7 @@ const ReaderShell: React.FC<ShellProps> = ({
           onExit={() => setImmersive(null)}
         />
       )}
-      {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} />}
+      {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} title={t('report')} />}
     </div>
   );
 };
@@ -818,8 +826,11 @@ const replaceLocation = (href: string) => {
  * Anyone but the owner gets the live public publication with it (the server sends `publication` only to them): the
  * link moves to `/c/<slug>` (keeping ?p and ?lang), the full share-link reader with Download, Share, Report, the
  * rating and its view count. The owner stays on their preview. The preview's five-minute private links renew while
- * the owner is here (usePrivateUrlRenewal); a renewal that fails for any reason but lost access waits for the owner to
- * come back before it asks again — never a request per press or per failing image.
+ * the owner is here (usePrivateUrlRenewal, never on a clock). A renewal that fails for any reason but lost access keeps
+ * the pages on screen and is asked again the way the hook backs off: by the owner's input after 15 s, then 30 s, then
+ * only when they come back (focus, the tab turning visible, the network returning) — so a cold start that answers a
+ * moment later recovers at the next press, and a failing backend is never asked per press. Failing images ask nothing
+ * meanwhile (each would be one more reload of the whole comic).
  */
 const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: PublicReaderStart; onClose?: () => void; navigate: (href: string) => void }> = ({
   projectId,
@@ -836,7 +847,7 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const abortRef = useRef<AbortController | null>(null);
   const lastRelink = useRef(0);
-  /** A quiet reload failed (not lost access): renewals wait for the person's next return (fx-readerchrome). */
+  /** A quiet reload failed (not lost access): failing images ask nothing until a reload lands (the hook retries). */
   const renewHeld = useRef(false);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -875,7 +886,8 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
         const e = (err && typeof err === 'object' ? err : {}) as { kind?: string; status?: number; message?: string };
         const notFound = e.kind === 'not_found' || e.status === 404 || e.kind === 'forbidden' || e.status === 403 || e.status === 401;
         if (quiet && !notFound) {
-          // The backend is waking up or failing: keep what is on screen and ask again only when the person returns.
+          // The backend is waking up or failing: keep what is on screen. The renewal hook asks again (input after its
+          // back-off, or the person's return); image errors wait for that.
           renewHeld.current = true;
           return;
         }
@@ -906,9 +918,8 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
 
   const [expiryRevision, setExpiryRevision] = useState(0);
   const links = useMemo(() => state.kind === 'ready' ? state.urls : {}, [state]);
-  // The reload re-signs every link (`void`: every due path is asked for). After a failed one, only a return asks.
-  const renew = useCallback((_paths: string[], look: PrivateRenewalLook): readonly string[] | void => {
-    if (renewHeld.current && look !== 'return') return [];
+  // The reload re-signs every link (`void`: every due path is asked for; the hook spaces the asks that do not land).
+  const renew = useCallback(() => {
     void load(true);
   }, [load]);
   usePrivateUrlRenewal(links, renew, () => setExpiryRevision((n) => n + 1));

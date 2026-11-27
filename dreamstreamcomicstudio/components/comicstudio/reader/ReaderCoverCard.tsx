@@ -2,8 +2,10 @@
 // colour, the title, logline, "by …", page count and reading direction, then **Read** (the immersive
 // reader with its cover intro). It paints instantly from the server-injected boot card, before the comic itself arrives.
 // The room is the same in both themes (like the immersive reader), so its ink is fixed white.
-// Its words come in the reader's language (`labels`, from readerStrings; English when absent), and the title and
-// logline declare the language they are written in (`lang`), so a screen reader reads them in the right voice.
+// Its words come in the reader's language (`labels`, from readerStrings; English when absent) and the card declares that
+// language and its direction (`chromeLang`: an Arabic or Urdu card reads right to left, so "صُنعت باستخدام Comic Studio"
+// keeps its order); the title and logline declare the language they are written in (`lang`), so a screen reader reads
+// each in the right voice.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Rows3, Sparkles } from 'lucide-react';
@@ -50,6 +52,8 @@ export interface ReaderCoverCardProps {
     loadingCover?: string;
     coverUnavailable?: string;
   };
+  /** The reading language the card's own words are in (its lang and direction). */
+  chromeLang?: string;
   /** The language the title is written in (the edition's, or the source's when the edition kept it). */
   lang?: string;
   /** The logline's language, when it differs from the title's. */
@@ -96,6 +100,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
   onCoverReady,
   onReadingIntent,
   onCoverError,
+  chromeLang,
   lang,
   loglineLang
 }) => {
@@ -118,6 +123,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
     <section
       data-testid="reader-cover-card"
       aria-label={title}
+      {...langOf(chromeLang)}
       className="reader-cover-card relative flex min-h-full w-full flex-col items-center justify-center overflow-hidden px-4 py-6 text-white"
       style={{ background: roomBackground(themeColor) }}
     >
@@ -170,7 +176,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
             )}
           </div>
           {languageChoice && (
-            <label className="flex w-full max-w-64 flex-col gap-1.5 text-left text-[13px] font-medium text-white/90">
+            <label className="flex w-full max-w-64 flex-col gap-1.5 text-start text-[13px] font-medium text-white/90">
               {labels?.chooseLanguage || 'Choose a language'}
               <select
                 value={languageChoice.current}
