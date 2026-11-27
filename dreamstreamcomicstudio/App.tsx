@@ -59,6 +59,8 @@ import {
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts } from './components/comicstudio/comicIdeaDraft';
+import { assistantThreadKey, forgetOtherAssistantThreads } from './services/assistantThread';
+import { forgetOtherDirectorNotes, saveReplyToStory, useConsumeDirectorSeed, useDirectorSeed } from './services/assistantStory';
 import type { NewComicMode } from './components/ProjectDashboard';
 import { StudioErrorBoundary } from './components/studio/kit/ErrorBoundary';
 import { Project } from './types';
@@ -276,6 +278,9 @@ const App: React.FC = () => {
   useEffect(() => {
     if (authLoading) return;
     clearOtherComicIdeaDrafts(user?.id ?? null);
+    // The assistant's thread and its notes for a Director belong to this identity only (a sign-out drops them).
+    forgetOtherAssistantThreads(assistantThreadKey(user?.id));
+    forgetOtherDirectorNotes(user?.id ?? null);
     setFirstIdea((idea) => idea?.accountId === user?.id ? idea : null);
   }, [user?.id, authLoading]);
   const consumeFirstIdea = useCallback((id: string) => setFirstIdea((idea) => idea?.id === id ? null : idea), []);
@@ -422,6 +427,14 @@ const App: React.FC = () => {
   // Route uncaught errors / rejections / failed loads into the in-app status bar.
   useEffect(() => installAppStatusCapture(), []);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  // What the studio's message box starts with when a comic opens: a new comic's first idea, else the notes the
+  // assistant saved for this comic's Director (services/assistantStory.ts). It prefills only; Send stays explicit.
+  const directorSeed = useDirectorSeed(user?.id, activeProjectId);
+  const consumeDirectorSeed = useConsumeDirectorSeed(user?.id, activeProjectId);
+  const consumeStudioSeed = useCallback((id: string) => {
+    consumeFirstIdea(id);
+    consumeDirectorSeed(id);
+  }, [consumeFirstIdea, consumeDirectorSeed]);
   const [publicProject, setPublicProject] = useState<Project | null>(null);
   const [viewedProfile, setViewedProfile] = useState<string | null>(null); // username
   const [systemError, setSystemError] = useState<string | null>(null);
@@ -1414,8 +1427,8 @@ const App: React.FC = () => {
             <div className="h-screen w-full overflow-hidden" style={{ height: 'var(--app-h, 100dvh)' }}>
               <StudioErrorBoundary onBack={leaveComicStudio}>
                 <ComicStudio key={`${user?.id}:${activeProjectId}`} projectId={activeProjectId} onBack={leaveComicStudio}
-                  initialIdea={firstIdea && firstIdea.accountId === user?.id && firstIdea.projectId === activeProjectId ? firstIdea : undefined}
-                  onInitialIdeaConsumed={consumeFirstIdea}
+                  initialIdea={(firstIdea && firstIdea.accountId === user?.id && firstIdea.projectId === activeProjectId ? firstIdea : undefined) ?? directorSeed}
+                  onInitialIdeaConsumed={consumeStudioSeed}
                   panel={{ ...comicPanelLinks, onAllComics: leaveComicStudio }} />
               </StudioErrorBoundary>
             </div>
@@ -1516,9 +1529,7 @@ const App: React.FC = () => {
               hideLauncher={assistant.hideLauncher}
               activeProject={activeProject}
               projects={projects}
-              onSaveCreativeDirection={activeProject ? (text) => updateProject(activeProject.id, (prev) => ({
-                state: { ...prev.state, creativeDirection: [prev.state.creativeDirection, text].filter(Boolean).join('\n\n') }
-              })) : undefined}
+              onSaveToStory={(projectId, text) => saveReplyToStory({ project: getProject(projectId), accountId: user?.id, updateProject }, text)}
             />
           </Suspense>
         )}
