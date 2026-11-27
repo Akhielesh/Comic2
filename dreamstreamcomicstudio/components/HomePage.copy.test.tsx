@@ -6,12 +6,15 @@ import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../services/supabase', () => ({ supabase: { from: vi.fn() } }));
+vi.mock('../services/supabase', () => ({
+  supabase: { from: vi.fn(), auth: { onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })) } }
+}));
 vi.mock('./Turnstile', () => ({ Turnstile: () => null, resetTurnstile: vi.fn() }));
 vi.mock('../services/clientConfig', () => ({ turnstileEnabled: () => false, buildApiUrl: (p: string) => p }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 
 import { HOME_ANCHORS, HomePage } from './HomePage';
+import { ChatModelChip } from './chat/ChatModelChip';
 import { NEW_CHAT_MODEL_NAME, createEmptySession } from '../services/chatStorage';
 import { JOIN_AGAIN_HREF } from './NewsletterLinkResult';
 
@@ -44,13 +47,20 @@ describe('HomePage copy', () => {
     const { container } = renderHome();
     const chip = container.querySelector('[data-slot="home-chat-model"]');
     expect(chip).toHaveTextContent(NEW_CHAT_MODEL_NAME);
-    // The same name the chat itself starts on.
-    expect(createEmptySession().modelName).toBe(NEW_CHAT_MODEL_NAME);
+    // The same name the chat itself starts on, and the name its header chip draws for that session (the chip spells
+    // Auto's name itself; a rename there must reach this preview too).
+    const session = createEmptySession();
+    expect(session.modelName).toBe(NEW_CHAT_MODEL_NAME);
+    cleanup();
+    const { container: header } = render(
+      <ChatModelChip modelId={session.modelId} modelName={session.modelName} source={session.source} autoMode={session.autoMode} onClick={vi.fn()} />
+    );
+    expect(header.querySelector('.font-semibold')).toHaveTextContent(new RegExp(`^${NEW_CHAT_MODEL_NAME}$`));
   });
 
   it('a #stay-updated or #home-faq link opens the page on that section', () => {
     expect(HOME_ANCHORS).toEqual(['home-faq', 'stay-updated']);
-    expect(JOIN_AGAIN_HREF).toBe('/#stay-updated');
+    expect(new URL(JOIN_AGAIN_HREF, 'https://dreamstreamstudio.ai').hash).toBe('#stay-updated');
     const scrolled: string[] = [];
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element) {

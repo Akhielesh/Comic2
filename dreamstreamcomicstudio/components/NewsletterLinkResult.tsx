@@ -1,5 +1,6 @@
 import React from 'react';
 import { SUPPORT_EMAIL } from './legal/contacts';
+import { FRONT_PAGE_STAY_PARAM } from '../services/productHost';
 
 const results = {
   confirmed: {
@@ -27,8 +28,11 @@ type ResultStatus = keyof typeof results;
  * Where a person whose confirmation link is spent can ask again: the home page's list card (HomePage `#stay-updated`,
  * the same POST /api/newsletter/subscribe). The page sends them there rather than offering a resend button, because the
  * list only mails a new confirmation while interest emails are on, and its reply never says (by design).
+ * It goes through the front page's escape hatch (?home=1): the bare '/' sends a browser without the member hint, which
+ * is most newsletter readers, to Comic Studio (services/productHost.ts frontPageToComicsUrl), whose landing has no list
+ * card. Relative, so it also works on previews and localhost.
  */
-export const JOIN_AGAIN_HREF = '/#stay-updated';
+export const JOIN_AGAIN_HREF = `/?${FRONT_PAGE_STAY_PARAM}=1#stay-updated`;
 
 /** The API redirects to this exact form. Leave invitations, shared projects and auth callbacks to their own handlers. */
 export function newsletterLinkStatus(url: URL): ResultStatus | null {
