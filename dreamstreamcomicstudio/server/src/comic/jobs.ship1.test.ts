@@ -606,9 +606,9 @@ describe('prepare() attaches the PAGE LAYOUT GUIDE only while COMIC_LAYOUT_GUIDE
   });
 });
 
-// ── The plan flow: plan-fit notes and the "up to one repair" estimate ─────────
+// ── The plan flow: plan-fit notes and the "up to the writer's repairs" estimate ─────────
 
-describe('plan_pages surfaces the plan-fit notes; the estimate says "up to one writer repair"', () => {
+describe('plan_pages surfaces the plan-fit notes; the estimate bounds the writer\'s repairs', () => {
   it("writePagePlan's notes reach the chat and the director's tool result", async () => {
     const doc = plannedDoc();
     const pages: Page[] = doc.pages;
@@ -624,7 +624,7 @@ describe('plan_pages surfaces the plan-fit notes; the estimate says "up to one w
     expect(session.doc.conversation.at(-1)!.text).toContain(note);
   });
 
-  it('the "Plan the pages" price is per page, and the words bound it honestly (the repair is a second pass, not included)', () => {
+  it('the "Plan the pages" price is per page, and the words bound it honestly (the repairs are more passes, not included)', () => {
     const doc = plannedDoc();
     doc.format.pageCount = 6;
     expect(planPagesUsd(doc, true)).toBeCloseTo(0.072, 4);
@@ -632,11 +632,11 @@ describe('plan_pages surfaces the plan-fit notes; the estimate says "up to one w
     const ctx = testContext(session, { keys: KEYS });
     const cost = costFormatterFor(ctx);
     const usd = planPagesUsd(doc, false);
-    expect(planPagesQuoteText(doc, cost, false)).toBe(`${cost.approx(usd)} for 6 pages (up to ${cost.approx(Math.round(2 * usd * 10000) / 10000)} if the plan needs its one writer repair)`);
-    expect(planPagesQuoteText(doc, cost, false)).not.toMatch(/pages, up to one writer repair/);
+    expect(planPagesQuoteText(doc, cost, false)).toBe(`${cost.approx(usd)} for 6 pages (up to ${cost.approx(Math.round(3 * usd * 10000) / 10000)} if the writer has to repair the plan)`);
+    expect(planPagesQuoteText(doc, cost, false)).not.toMatch(/pages, up to/);
     // The figure the docs and the jobs.ts doc comment cite: 0.012 × 6 × 1.3 = $0.0936 in dollars (never "$0.10").
     expect(usd).toBeCloseTo(0.0936, 4);
-    expect(planPagesQuoteText(doc, costFormatter(), false)).toBe('≈ $0.09 for 6 pages (up to ≈ $0.19 if the plan needs its one writer repair)');
+    expect(planPagesQuoteText(doc, costFormatter(), false)).toBe('≈ $0.09 for 6 pages (up to ≈ $0.28 if the writer has to repair the plan)');
   });
 
   it('a whole plan refused at the budget cap says what planning costs, with the repair bound', async () => {

@@ -575,6 +575,91 @@ describe('v5: size variants (480/1080, inline, best-effort)', () => {
     expect(fake.calls.download).toEqual([]);
   });
 
+  it('older artwork already in memory answers under either bucket with no location lookup', async () => {
+    const { fake, store } = v5Store();
+    const path = `u/${USER}/p/${PROJECT}/img/older.webp`;
+    const bytes = await sharp(await solidPng(64, 64)).webp().toBuffer();
+    fake.bucket(PUB).set(path, { data: bytes, type: 'image/webp' });
+    const first = await store.loadDataUrl(path);
+    expect(fake.queries).toEqual([[PROJECT]]);
+    // The project is cut over (both copies verified identical): the bytes in memory still answer, with no RPC.
+    fake.bucket(PRIV).set(path, { data: bytes, type: 'image/webp' });
+    fake.active.set(PROJECT, USER);
+    expect(await store.loadDataUrl(path)).toBe(first);
+    expect(await store.previewDataUrl(path, 256)).toMatch(/^data:image\/webp/);
+    expect(await store.previewDataUrl(path, 256)).toMatch(/^data:image\/webp/);
+    expect(fake.queries).toEqual([[PROJECT]]);
+    expect(fake.calls.download).toHaveLength(1);
+    // A path read from the private bucket is found in memory there too.
+    const moved = `u/${USER}/p/${PROJECT}/img/moved.webp`;
+    fake.bucket(PRIV).set(moved, { data: bytes, type: 'image/webp' });
+    await store.loadDataUrl(moved);
+    expect(fake.calls.download.at(-1)).toEqual({ bucket: PRIV, path: moved });
+    const queries = fake.queries.length;
+    await store.loadDataUrl(moved);
+    await store.previewDataUrl(moved, 128); // reads the bytes (readBytes) from memory
+    expect(fake.queries).toHaveLength(queries);
+  });
+
+  it("a page's references resolve in one lookup, and sequential reads of an unmigrated project make no more", async () => {
+    const { fake, store } = v5Store();
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    const refs = [
+      ...Array.from({ length: 4 }, (_, i) => `u/${USER}/p/${PROJECT}/img/sheet-${i}.webp`),
+      `u/${USER}/p/${OTHER}/img/imported.webp`,
+      `u/${USER}/p/${PROJECT}/ref/photo.webp`,
+      'library/v1/cover/1.webp'
+    ];
+    for (const path of refs) (path.includes('/ref/') ? fake.bucket(PRIV) : fake.bucket(PUB)).set(path, { data: Buffer.from(path), type: 'image/webp' });
+    await store.locate!(refs);
+    expect(fake.queries).toEqual([[PROJECT, OTHER]]);
+    for (const path of refs) await store.loadDataUrl(path);
+    expect(fake.queries).toHaveLength(1);
+    // Everything is in memory now: the next page's lookup needs no database call at all.
+    await store.locate!(refs);
+    expect(fake.queries).toHaveLength(1);
+  });
+
+  it('a public 404 on older artwork asks again and reads through the private bucket after a cutover', async () => {
+    const { fake, store } = v5Store();
+    const seen = `u/${USER}/p/${PROJECT}/img/seen.webp`;
+    const retired = `u/${USER}/p/${PROJECT}/img/retired.webp`;
+    fake.bucket(PUB).set(seen, { data: Buffer.from('seen'), type: 'image/webp' });
+    await store.loadDataUrl(seen); // the project is "not migrated" for reads now
+    // Cut over and its public names retired, within that minute.
+    fake.bucket(PRIV).set(retired, { data: Buffer.from('retired'), type: 'image/webp' });
+    fake.active.set(PROJECT, USER);
+    expect(await store.loadDataUrl(retired)).toBe(`data:image/webp;base64,${Buffer.from('retired').toString('base64')}`);
+    expect(fake.calls.download.slice(-2)).toEqual([{ bucket: PUB, path: retired }, { bucket: PRIV, path: retired }]);
+    expect(fake.queries).toEqual([[PROJECT], [PROJECT]]);
+    // Genuinely missing (not cut over) stays NOT_FOUND, as before.
+    fake.active.delete(PROJECT);
+    await expect(store.loadDataUrl(`u/${USER}/p/${PROJECT}/img/gone.webp`)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('quarantine forgets older artwork under both bucket keys', async () => {
+    const { fake, store } = v5Store();
+    const path = `u/${USER}/p/${PROJECT}/img/flagged.webp`;
+    const bytes = await sharp(await solidPng(64, 64)).webp().toBuffer();
+    fake.bucket(PUB).set(path, { data: bytes, type: 'image/webp' });
+    await store.loadDataUrl(path); // in memory under the public key
+    fake.bucket(PRIV).set(path, { data: bytes, type: 'image/webp' });
+    fake.active.set(PROJECT, USER);
+    await store.quarantine(path, 'review'); // removes the private copy
+    fake.bucket(PUB).delete(path);
+    await expect(store.loadDataUrl(path)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('a lookup that fails is a NOT_AVAILABLE location failure, never a missing image', async () => {
+    const { fake, store } = v5Store();
+    const path = `u/${USER}/p/${PROJECT}/img/previous.webp`;
+    fake.bucket(PUB).set(path, { data: Buffer.from('legacy'), type: 'image/webp' });
+    vi.spyOn(fake.client, 'rpc').mockImplementation(() => ({ abortSignal: async () => ({ error: { code: '55000' }, data: null }) }) as never);
+    await expect(store.locate!([path])).rejects.toMatchObject({ code: 'NOT_AVAILABLE', status: 503 });
+    await expect(store.loadDataUrl(path)).rejects.toMatchObject({ code: 'NOT_AVAILABLE', status: 503 });
+    expect(fake.calls.download).toEqual([]);
+  });
+
   it('never enlarges: an 800 px wide image gets only the 480 variant, a 300 px one none', async () => {
     const { store } = v5Store();
     const mid = await store.saveGenerated({ userId: USER, projectId: PROJECT, dataUrl: `data:image/png;base64,${(await solidPng(800, 1000)).toString('base64')}` });

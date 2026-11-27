@@ -441,6 +441,17 @@ Image 4 — STYLE BOARD. Match its rendering style, line quality and color treat
 Image 5 — PREVIOUS PAGE. Keep lighting, outfits and props continuous with it (not its layout).
 ```
 
+**Loading the references (fx-writer).** Before a job reads its references, the runner asks for all their storage
+locations in one lookup (`AssetStore.locate`: one `comic_private_art_scopes` call for every older-art key not already
+in memory). A location that can't be verified (a database error, the 5 s timeout, the "inconsistent scope" 55000), or
+a download that fails or times out (a storage 5xx, the 30 s download limit), is never a missing reference: the job
+stops before anything is reserved with "Couldn't load the references for this page. Nothing was spent — try again."
+(the cover and other drawings say so in their own words). A panel fix's own page image is held to the same rule. A
+reference that is really gone (404) is still left out and the job recompiled so the labels stay aligned. Bytes already in memory answer first
+under either bucket key (a cutover copies a legacy key byte for byte), and a "not migrated" answer is reused by reads
+for a minute (`legacyArtLocation.ts`; writes, signing and routes always ask). A public 404 on older art drops that
+answer and asks again, so art cut over within the minute is read from the private bucket.
+
 ### 6.2 Page
 ```
 Create one finished comic book page as a single image: a {kind} page, {aspect} portrait,
@@ -541,7 +552,33 @@ beats when a script is provided; adapt, compress, never contradict).
 Output: strict JSON schema `{pages:[{n, summary, layout, turnHook, panels:[{n,size,shot,
 angle, action, castIds, placeId, mood, lines:[{kind, speakerId, text}]}]}], newCast?:
 [{name, role, tier, look:{summary,…}}]}`. Validated server-side: unknown castIds dropped
-(or mapped by name), speakers forced into cast, counts clamped, ids assigned.
+(or mapped by name), speakers forced into cast, counts clamped, ids assigned. Pages and panels follow their
+declared `n` when every entry has its own (the listed order otherwise). The user message carries the whole style
+(`STYLE (keep it consistent on every page): name — spec`): the name up to 80 characters and the spec whole, up to its
+stored 2,000. The source keeps its own 60,000-character limit (`WRITER_SOURCE_LIMIT`); nothing else in the message
+is cut to make room.
+
+**Exact page counts (fx-writer).** A whole plan has exactly `format.pageCount` pages, and nothing is padded or lost
+to get there:
+- `completeStructured` takes a `mustFix` check (the page count). The count leads the repair round's problem list.
+  When the repaired reply is still wrong, one targeted call (marked as a repair) sends the brief, the latest reply
+  and only the count back ("re-pace every beat; never repeat one to fill a page, never leave one out"). The latest
+  reply with the right count wins.
+- Long plans (outline first): the outline gets the same check. `fitOutline` no longer pads with
+  "(continued — let this beat breathe)" copies or folds extra beats into the last page; a wrong count is a
+  `needsRepair` result and nothing is written against it. The outline is binding (each page's continuity is read by
+  its number), so the written pages are never re-paced: a chunk page with no usable panels makes that chunk's reply
+  unusable (its repair round asks for it again, else the chunk fails), and a book that still comes back short fails
+  with the message below.
+- A short plan (≤ 6 pages) still off after the targeted call: `enforcePageCount` splits the fullest pages or joins the
+  lightest neighbours that fit in 9 panels (real panels only, with a plan note: "The writer wrote 2 pages, so the
+  fullest page was split to make exactly 3."; "two neighbouring pages were joined" for one extra page). It never drops
+  a page.
+- If the count still can't be reached, the plan step fails and changes nothing: "The writer couldn't pace the story
+  into exactly 12 pages this time, so no pages were changed. Try again, or choose a different page count." A repair
+  call that was refused (no credit, the budget cap, a draft that changed or stopped) reports that refusal instead: the
+  count was not the problem.
+- Rewrites of chosen pages keep their pages by id and never need the count repair.
 
 ### 6.8 Director — system prompt essentials
 Persona: a warm, decisive comics editor + art director. Rules:
@@ -673,8 +710,11 @@ acting entry is about 30–40 tokens):
   posted, and "(with the rest)" is dropped once nothing else is left to draw with it. Every chip badge (here and in
   the breakdown) is `ui.tsx ChipBadge`: a one-word badge or amount never wraps, a longer one only between words.
 - **Planning quote.** "Plan the pages" is one writer pass per page; the plan check can send it back for one repair
-  round, so the chip and the director's DOC SUMMARY (when `planStatus` is `none`) say the honest bound:
-  "≈ $0.09 for 6 pages (up to ≈ $0.19 if the plan needs its one writer repair)" — in usage words for governed users.
+  round, and a page count still wrong after it gets one targeted repair (§6.7), so a whole plan is at most
+  `PLAN_WRITER_PASSES` (3) passes. The chip and the director's DOC SUMMARY (when `planStatus` is `none`) say that
+  honest bound: "≈ $0.09 for 6 pages (up to ≈ $0.28 if the writer has to repair the plan)" — in usage words for
+  governed users. The balance check before planning and the Director draft's budget check use the same bound; a
+  rewrite of chosen pages is bounded at `REVISION_WRITER_PASSES` (2). Each call is still reserved and checked.
 - **The honest page-check notice** (`server/src/comic/qcNotice.ts qcNoticeFor`, called from `jobs.ts letterPage`):
   after a page is checked, the chat speaks only for a major structured problem (the drawn panel count differs from
   the plan, the planned moments look reordered or missing, a speaker who should be visible may not be drawn) or a

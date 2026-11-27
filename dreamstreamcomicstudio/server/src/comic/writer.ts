@@ -47,7 +47,7 @@ import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { extractBalancedJson } from '../ai/jsonCoerce.js';
 import { effectiveLayout, harmonizePanelSizes, layoutPanelCount, parseLayout, synthesizeLayout } from './prompts.js';
 import { prefilterText } from './safety/index.js';
-import { StudioError, type LlmClient, type LlmResult, type TextRole } from './types.js';
+import { StudioError, type LlmClient, type LlmResult, type StudioErrorCode, type TextRole } from './types.js';
 import { OUTLINE_CHANGE_FIELDS, outlinePageContinuity, readOutlineChanges, writerHandoff, type OutlineChange } from './outlineContinuity.js';
 import { longStorySource } from './storySource.js';
 
@@ -60,6 +60,15 @@ export const MAX_PAGES = 40;
 export const WRITER_SOURCE_LIMIT = 60_000;
 /** Source text sent to analyzeSource. */
 export const ANALYSIS_SOURCE_LIMIT = 120_000;
+/** Style spec sent to the writer: the stored limit (a saved spec is at most 2,000 characters), so it reads all of it. */
+export const WRITER_STYLE_LIMIT = 2_000;
+/**
+ * Writer calls a whole plan can take at most: the pass, its one repair round and one targeted page-count repair
+ * (completeStructured mustFix). A rewrite of chosen pages keeps its pages by id, so it never needs the count repair.
+ * The planning quote and the balance check use these, so the bound they state is the real one.
+ */
+export const PLAN_WRITER_PASSES = 3;
+export const REVISION_WRITER_PASSES = 2;
 const MIN_STYLE_SPEC_WORDS = 35;
 
 const PANEL_SIZES: PanelSize[] = ['small', 'medium', 'large', 'wide', 'tall', 'splash'];
@@ -150,12 +159,22 @@ const toStudioError = (err: unknown, signal: AbortSignal | undefined, failure: s
   return new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true, cause: err });
 };
 
+/** A call that was refused rather than failed: no credit, the budget cap, a changed or stopped draft. */
+const REFUSALS: ReadonlySet<StudioErrorCode> = new Set<StudioErrorCode>(['BILLING_DENIED', 'BUDGET_EXCEEDED', 'CONFLICT', 'CANCELLED']);
+const isRefusal = (err: unknown): boolean => err instanceof StudioError && REFUSALS.has(err.code);
+
 /**
  * One strict-schema completion, validated by `validate`. When the first reply has
  * problems the model gets them back once ("repair"); the repaired reply is used if it is
  * usable, else the first usable one. Nothing usable after two replies → `fallback()` when
  * given (flagged `fellBack`), else PROVIDER_ERROR with the friendly `failure` message.
  * Transport errors keep their StudioError codes.
+ *
+ * `mustFix` names what a usable reply may not keep (a whole plan's page count). The latest usable reply
+ * without it wins; when every reply after the repair round still has it, ONE targeted call (also a repair)
+ * sends back only that, on a compact conversation. A reply still wrong after it comes back as it is, and the
+ * caller checks it again: a lossless fix or an honest failure, never a silent pad or drop. A repair call that was
+ * refused (credit, budget, a changed or stopped draft) while the reply still has it is rethrown instead.
  */
 export async function completeStructured<T>(args: {
   llm: LlmClient;
@@ -171,6 +190,8 @@ export async function completeStructured<T>(args: {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** Problems a usable reply must not keep (the page count of a whole plan); see above. */
+  mustFix?: (value: T) => string[];
 }): Promise<{ value: T; costUsd?: number; model: string; attempts: number; fellBack?: boolean }> {
   const messages: ChatMessage[] = [
     { role: 'system', content: args.system },
@@ -178,7 +199,23 @@ export async function completeStructured<T>(args: {
   ];
   let costUsd: number | undefined;
   let model = '';
-  let usable: T | undefined;
+  /** usable: the latest usable reply (and its text, for the targeted repair); settled: the latest one without a
+   *  must-fix problem (with no `mustFix`, simply the latest usable one). */
+  const got: { usable?: T; settled?: T; text: string } = { text: '' };
+  const mustFix = (value: T): string[] => args.mustFix?.(value) ?? [];
+  const readReply = (result: LlmResult) => {
+    const json = result.json !== undefined && result.json !== null && typeof result.json === 'object' ? result.json : parseJsonText(result.text);
+    const check: StructuredCheck<T> =
+      json === undefined ? { problems: ['The reply was not valid JSON. Reply with one JSON object that matches the schema.'] } : args.validate(json);
+    const text = clean(result.text) ? result.text : JSON.stringify(json ?? null);
+    if (check.value !== undefined) {
+      got.usable = check.value;
+      got.text = text;
+      if (!mustFix(check.value).length) got.settled = check.value;
+    }
+    return { check, text };
+  };
+  const best = (value: T, attempts: number) => ({ value, costUsd, model, attempts });
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     throwIfAborted(args.signal);
     let result: LlmResult;
@@ -193,28 +230,65 @@ export async function completeStructured<T>(args: {
         ...(attempt > 1 ? { repair: true } : {})
       });
     } catch (err) {
-      // A failed repair call still leaves the first (usable) answer.
-      if (usable !== undefined && !args.signal?.aborted) return { value: usable, costUsd, model, attempts: attempt - 1 };
+      // A failed repair call still leaves the first (usable) answer. When that answer still has a must-fix problem
+      // and the call was refused (credit, budget, a changed or stopped draft), the refusal is the honest reason.
+      const kept = got.settled ?? got.usable;
+      if (kept !== undefined && !args.signal?.aborted && !(got.settled === undefined && isRefusal(err))) return best(kept, attempt - 1);
       throw toStudioError(err, args.signal, args.failure);
     }
     costUsd = addCost(costUsd, result.costUsd);
     model = result.model || model;
-    const json = result.json !== undefined && result.json !== null && typeof result.json === 'object' ? result.json : parseJsonText(result.text);
-    const check: StructuredCheck<T> =
-      json === undefined ? { problems: ['The reply was not valid JSON. Reply with one JSON object that matches the schema.'] } : args.validate(json);
-    if (check.value !== undefined) usable = check.value;
-    if (check.value !== undefined && !check.problems.length) return { value: check.value, costUsd, model, attempts: attempt };
+    const { check, text } = readReply(result);
+    if (check.value !== undefined && !check.problems.length && got.settled === check.value) return { value: check.value, costUsd, model, attempts: attempt };
     if (attempt === 2) break;
-    const previous = clean(result.text) ? result.text : JSON.stringify(json ?? null);
-    messages.push({ role: 'assistant', content: clip(previous, 40_000) });
+    // What must be fixed leads the list (only 20 go back), and is never left out.
+    const fix = check.value !== undefined ? mustFix(check.value) : [];
+    const problems = [...fix, ...check.problems.filter((p) => !fix.includes(p))];
+    messages.push({ role: 'assistant', content: clip(text, 40_000) });
     messages.push({
       role: 'user',
       content:
-        `Your reply can't be used as-is:\n${check.problems.slice(0, 20).map((p) => `- ${p}`).join('\n')}\n` +
+        `Your reply can't be used as-is:\n${problems.slice(0, 20).map((p) => `- ${p}`).join('\n')}\n` +
         'Fix these and reply with the complete corrected JSON object only (same schema, every key present).'
     });
   }
-  if (usable !== undefined) return { value: usable, costUsd, model, attempts: 2 };
+  const stillWrong = got.settled === undefined ? got.usable : undefined;
+  if (stillWrong !== undefined && args.mustFix) {
+    // Still wrong after the repair round: one targeted call that names only what must be fixed, on the brief and the
+    // latest usable reply (not the whole exchange). It is a repair too, so billing marks it and the planning rate skips it.
+    throwIfAborted(args.signal);
+    try {
+      const result = await args.llm.complete({
+        role: args.role,
+        messages: [
+          messages[0],
+          messages[1],
+          { role: 'assistant', content: clip(got.text, 40_000) },
+          {
+            role: 'user',
+            content:
+              `Almost there, but this is still wrong:\n${mustFix(stillWrong).slice(0, 5).map((p) => `- ${p}`).join('\n')}\n` +
+              'Fix only this and keep everything else that works. Reply with the complete corrected JSON object only (same schema, every key present).'
+          }
+        ],
+        jsonSchema: { name: args.schemaName, schema: args.schema, strict: true },
+        temperature: args.temperature,
+        maxTokens: args.maxTokens,
+        signal: args.signal,
+        repair: true
+      });
+      costUsd = addCost(costUsd, result.costUsd);
+      model = result.model || model;
+      readReply(result);
+    } catch (err) {
+      // A refused targeted call (credit, budget, a changed or stopped draft) is why the count stays wrong: say that.
+      // Any other failure still leaves the best usable answer (the caller checks it again).
+      if (args.signal?.aborted || isRefusal(err)) throw toStudioError(err, args.signal, args.failure);
+    }
+    return best((got.settled ?? got.usable) as T, 3);
+  }
+  const kept = got.settled ?? got.usable;
+  if (kept !== undefined) return best(kept, 2);
   if (args.fallback) return { value: args.fallback(), costUsd, model, attempts: 2, fellBack: true };
   throw new StudioError('PROVIDER_ERROR', args.failure, { status: 502, retryable: true });
 }
@@ -580,7 +654,9 @@ export const writerUserMessage = (
   if (doc.places.length) {
     parts.push(`PLACES (ids for placeId)\n${doc.places.map((p) => compactJson({ id: p.id, name: clean(p.name), look: clip(clean(p.look), 200) })).join('\n')}`);
   }
-  if (clean(doc.style.name) || clean(doc.style.spec)) parts.push(`STYLE: ${clean(doc.style.name) || clip(clean(doc.style.spec), 160)}`);
+  // The whole art direction (name and spec), so staging, shots and captions suit the look the pages are drawn in.
+  const style = [clip(clean(doc.style.name), 80), clip(clean(doc.style.spec), WRITER_STYLE_LIMIT)].filter(Boolean).join(' — ');
+  if (style) parts.push(`STYLE (keep it consistent on every page): ${style}`);
 
   const script = doc.source.script || '';
   if (script.trim().length > WRITER_SOURCE_LIMIT && f.pageCount > 10) {
@@ -1018,6 +1094,32 @@ const reuseIds = (target: Page | undefined, panels: Panel[]): Panel[] => {
   });
 };
 
+/**
+ * Pages or panels in the order the writer numbered them, when every entry has its own integer n; else as listed
+ * (a missing or repeated n says nothing reliable about the order). Providers sometimes list them out of order.
+ */
+const byDeclaredN = (items: Record<string, unknown>[]): Record<string, unknown>[] => {
+  const numbered = items.every((item) => Number.isInteger(item.n)) && new Set(items.map((item) => item.n)).size === items.length;
+  return numbered ? [...items].sort((a, b) => (a.n as number) - (b.n as number)) : items;
+};
+
+/** What the writer hears when a whole plan (or its outline) has the wrong number of pages: re-pace, never pad or cut. */
+const pageCountProblem = (wanted: number, got: number, outline = false): string =>
+  `${outline ? 'The outline must have' : 'Return'} exactly ${wanted} page${wanted > 1 ? 's' : ''} (you returned ${got}). ` +
+  'Keep every story beat and re-pace them across the pages: never repeat a beat to fill a page, never leave one out.';
+
+/** The must-fix check of a whole plan or outline: its page count. */
+const exactPages = (wanted: number, outline = false) => (value: { pages: unknown[] }): string[] =>
+  value.pages.length === wanted ? [] : [pageCountProblem(wanted, value.pages.length, outline)];
+
+/** A whole plan that still has the wrong page count after the targeted repair: said plainly, nothing changes. */
+const pageCountFailure = (wanted: number): StudioError =>
+  new StudioError(
+    'PROVIDER_ERROR',
+    `The writer couldn't pace the story into exactly ${wanted} page${wanted > 1 ? 's' : ''} this time, so no pages were changed. Try again, or choose a different page count.`,
+    { status: 502, retryable: true }
+  );
+
 /** Validate + normalize the writer's JSON into Pages (ids assigned, cast mapped, counts clamped). */
 export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): StructuredCheck<NormalizedPlan> => {
   const problems: string[] = [];
@@ -1036,9 +1138,7 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
   /** Every group card the plan can use: the book's and the ones this reply drafts. */
   const crowdCards = (): CrowdCard[] => [...doc.cast, ...resolver.drafts.values()].filter(isGroupCard);
 
-  const rawPages = json.pages.filter(isObject);
-  const numbered = rawPages.every((p) => Number.isInteger(p.n)) && new Set(rawPages.map((p) => p.n)).size === rawPages.length;
-  const ordered = numbered ? [...rawPages].sort((a, b) => (a.n as number) - (b.n as number)) : rawPages;
+  const ordered = byDeclaredN(json.pages.filter(isObject));
 
   // Revision: map each returned page to a target page (by n, else by order when counts match).
   const assignments = new Map<Record<string, unknown>, Page>();
@@ -1065,7 +1165,7 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
     const target = targets ? assignments.get(raw) : undefined;
     if (targets && !target) continue;
     const label = `Page ${target?.n ?? (Number.isInteger(raw.n) ? raw.n : pages.length + 1)}`;
-    const rawPanels = asArray(raw.panels).filter(isObject);
+    const rawPanels = byDeclaredN(asArray(raw.panels).filter(isObject));
     if (rawPanels.length > MAX_PANELS_PER_PAGE) problems.push(`${label} has ${rawPanels.length} panels; use at most ${MAX_PANELS_PER_PAGE}.`);
     const panels: Panel[] = [];
     for (const rp of rawPanels.slice(0, MAX_PANELS_PER_PAGE)) {
@@ -1170,9 +1270,8 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
   const book = targets ? [...doc.pages.filter((p) => !returned.has(p.id)), ...pages] : pages;
   problems.push(...splashIssues(doc, book).filter((s) => returned.has(s.pageId)).map((s) => s.issue.text));
   problems.push(...ratingProblems(pages, ctx.rating ?? effectiveRating(doc).rating));
-  if (!targets && pages.length !== ctx.pageCount) {
-    problems.push(`Return exactly ${ctx.pageCount} page${ctx.pageCount > 1 ? 's' : ''} (you returned ${pages.length}).`);
-  }
+  // The page count leads the problems (the repair prompt carries only the first 20).
+  if (!targets && pages.length !== ctx.pageCount) problems.unshift(pageCountProblem(ctx.pageCount, pages.length));
 
   // New characters: keep only the ones actually used; promote frequent speakers and recurring extras
   // (on ≥ 2 pages and in ≥ 3 panels: they get a model sheet, so they stay on model from page to page).
@@ -1211,7 +1310,11 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
   return { value: { pages, newCast, layoutFixes, ...(speakerNotes.length ? { speakerNotes } : {}) }, problems };
 };
 
-/** Make a full plan exactly `target` pages long: split the densest pages, merge the sparsest neighbors. */
+/**
+ * Bring a full plan toward exactly `target` pages without losing or inventing anything: split the densest pages,
+ * merge the sparsest neighbours that fit on one page. It can stop short (single-panel pages, no merge within the
+ * panel limit); the caller checks the count.
+ */
 export const enforcePageCount = (pages: Page[], target: number, doc: ComicDoc): Page[] => {
   const out = pages.map((p) => ({ ...p, panels: [...p.panels] }));
   const relayout = (page: Page): Page => {
@@ -1248,11 +1351,8 @@ export const enforcePageCount = (pages: Page[], target: number, doc: ComicDoc): 
       out.splice(best, 2, merged);
       continue;
     }
-    // Nothing mergeable: drop the lightest middle page (keep the opening and the ending).
-    const weight = (p: Page) => p.panels.length + p.panels.reduce((n, panel) => n + panel.lines.length, 0);
-    let drop = out.length > 2 ? 1 : out.length - 1;
-    for (let i = 1; i < out.length - 1; i += 1) if (weight(out[i]) < weight(out[drop])) drop = i;
-    out.splice(drop, 1);
+    // No neighbours fit on one page: every page stays (a written page is story, never dropped to make the count).
+    break;
   }
   return out.map((p, i) => ({ ...p, n: i + 1 }));
 };
@@ -1307,30 +1407,17 @@ const normalizeOutline = (json: unknown, pageCount: number, source: string): Str
     .filter((p) => p.summary)
     .map((p, i) => ({ ...p, n: i + 1 }));
   if (!pages.length) return { problems: ['The outline has no pages with a summary.'] };
-  const problems = pages.length === pageCount ? [] : [`The outline must have exactly ${pageCount} pages (you returned ${pages.length}).`];
+  const problems = pages.length === pageCount ? [] : [pageCountProblem(pageCount, pages.length, true)];
   return { value: { pages, newCast: asArray(json.newCast).filter(isObject) }, problems };
 };
 
-/** Pad/trim an outline to exactly `count` entries (merging the tail, or noting continuation). */
-const fitOutline = (outline: OutlinePage[], count: number): OutlinePage[] => {
-  const out = outline.map((o) => ({ ...o, characters: [...o.characters] }));
-  while (out.length > count) {
-    const last = out.pop()!;
-    const prev = out[out.length - 1];
-    prev.summary = `${prev.summary} ${last.summary}`.trim();
-    prev.turnHook = last.turnHook || prev.turnHook;
-    prev.characters = [...new Set([...prev.characters, ...last.characters])];
-    prev.changes = [...(prev.changes || []), ...(last.changes || [])];
-  }
-  // Stretch the densest beats rather than invent new ones.
-  let i = 0;
-  while (out.length < count && out.length) {
-    const src = out[i % out.length];
-    out.splice((i % out.length) + 1, 0, { ...src, summary: `${src.summary} (continued — let this beat breathe)`, characters: [...src.characters], changes: [] });
-    i += 2;
-  }
-  return out.map((o, k) => ({ ...o, n: k + 1 }));
-};
+/**
+ * The binding outline the pages are written against: exactly `count` beats, as the writer paced them. Never padded
+ * with repeated beats, never squeezed by folding extras into the last page: a wrong count is a repair the plan step
+ * reports (the writer already had its repair round and one targeted call).
+ */
+export const fitOutline = (outline: OutlinePage[], count: number): { outline: OutlinePage[] } | { needsRepair: StudioError } =>
+  outline.length === count ? { outline: outline.map((o, k) => ({ ...o, n: k + 1 })) } : { needsRepair: pageCountFailure(count) };
 
 const chunk = <T,>(items: T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -1360,11 +1447,7 @@ const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T, index: nu
 };
 
 /** Raw pages of a reply in reading order (by n when the numbering is clean). */
-const orderedRawPages = (json: Record<string, unknown>): Record<string, unknown>[] => {
-  const raw = asArray(json.pages).filter(isObject);
-  const numbered = raw.every((p) => Number.isInteger(p.n)) && new Set(raw.map((p) => p.n)).size === raw.length;
-  return numbered ? [...raw].sort((a, b) => (a.n as number) - (b.n as number)) : raw;
-};
+const orderedRawPages = (json: Record<string, unknown>): Record<string, unknown>[] => byDeclaredN(asArray(json.pages).filter(isObject));
 
 /** For a revision chunk: give each returned page the n of the target it answers. */
 const alignToTargets = (pages: Record<string, unknown>[], targets: Page[]): Record<string, unknown>[] => {
@@ -1441,7 +1524,9 @@ export async function writePagePlan(args: {
       failure,
       temperature: 0.7,
       maxTokens: 2_500 + pagesToWrite * 1_400,
-      signal: args.signal
+      signal: args.signal,
+      // A whole plan's page count is fixed by the writer (a targeted repair), never by padding or dropping.
+      ...(targets ? {} : { mustFix: exactPages(pageCount) })
     });
     track(result);
     normalized = result.value;
@@ -1500,10 +1585,13 @@ export async function writePagePlan(args: {
       failure,
       temperature: 0.7,
       maxTokens: 2_000 + pageCount * 220,
-      signal: args.signal
+      signal: args.signal,
+      mustFix: exactPages(pageCount, true)
     });
     track(outlineResult);
-    const outline = fitOutline(outlineResult.value.pages, pageCount);
+    const fitted = fitOutline(outlineResult.value.pages, pageCount);
+    if ('needsRepair' in fitted) throw fitted.needsRepair;
+    const outline = fitted.outline;
     acceptedOutline = outline;
     const outlineCast = outlineResult.value.newCast
       .filter((c) => clean(c.name))
@@ -1537,7 +1625,8 @@ export async function writePagePlan(args: {
           );
           if (!numbered) return { problems: [`Return pages ${from} to ${to}, each exactly once. Keep each page's events on its outline number.`] };
           const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes });
-          if (!check.value) return { problems: check.problems };
+          // A page with no usable panels would vanish from the book and shift every beat after it: not usable.
+          if (!check.value || check.value.pages.length !== group.length) return { problems: check.problems };
           return { value: { pages, newCast: asArray(json.newCast).filter(isObject) }, problems: check.problems };
         },
         failure: `The writer couldn't produce pages ${from}–${to} this time. Please try again.`,
@@ -1554,10 +1643,23 @@ export async function writePagePlan(args: {
     };
     const check = normalizePlan(combined, { doc, targets: null, pageCount, rating, storyFixes });
     if (!check.value) throw new StudioError('PROVIDER_ERROR', failure, { status: 502, retryable: true });
+    // The outline is binding (its continuity is read by page number): never re-paced by splitting or joining pages.
+    if (check.value.pages.length !== pageCount) throw pageCountFailure(pageCount);
     normalized = check.value;
   }
 
-  const softened = softenPlanPages(targets ? normalized.pages : enforcePageCount(normalized.pages, pageCount, doc), rating);
+  // A whole plan that still misses its count after the writer's repairs: split the fullest pages or join the
+  // lightest neighbours (real panels only, said in a note); if even that can't reach it, nothing changes.
+  const enforced = targets ? normalized.pages : enforcePageCount(normalized.pages, pageCount, doc);
+  if (!targets && enforced.length !== pageCount) throw pageCountFailure(pageCount);
+  const written = normalized.pages.length;
+  const one = Math.abs(written - pageCount) === 1;
+  const repaced = written < pageCount
+    ? one ? 'the fullest page was split' : 'the fullest pages were split'
+    : one ? 'two neighbouring pages were joined' : 'the lightest neighbouring pages were joined';
+  const repacedNote =
+    !targets && written !== pageCount ? `The writer wrote ${written} page${written === 1 ? '' : 's'}, so ${repaced} to make exactly ${pageCount}.` : undefined;
+  const softened = softenPlanPages(enforced, rating);
   // Pages that page-count enforcement re-made get the same free fit pass (never another writer call).
   const meter = planMeter(doc);
   const fixes = new Map(normalized.layoutFixes);
@@ -1580,6 +1682,7 @@ export async function writePagePlan(args: {
   const countNote = revising ? undefined : panelCountNote(doc.format);
   const notes = [
     ...(countNote ? [countNote] : []),
+    ...(repacedNote ? [repacedNote] : []),
     ...pages.filter((p) => fixes.has(p.id)).map((p) => layoutFixNote(p, fixes.get(p.id)!)),
     ...(normalized.speakerNotes ?? [])
   ];
