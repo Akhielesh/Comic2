@@ -38,6 +38,8 @@ import {
   type ShareCard
 } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isContentRating, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../../shared/comic/safety.js';
+import { publicCoverOf, publicCoverState, withPublicCover } from '../../../../shared/comic/handmade/publicCover.js';
+import { ensurePublicCover } from '../handmade/flatten.js';
 import { comicShareUrl } from '../../../../services/productHost.js';
 import { logger } from '../../lib/logger.js';
 import { runPublishGate, type PublishGateResult } from '../safety/index.js';
@@ -359,6 +361,10 @@ const STATUS_WORD: Record<string, string> = { none: 'not drawn yet', queued: 'wa
 
 /** Readiness word for drawn art that isn't server-made (isServerArt): it can't be published as it is. */
 export const OUTSIDE_IMAGE_STATUS = 'uses an image from outside the studio — redraw it or upload the image again';
+/** Readiness word for a handmade book's cover with no box over the artist's name: it is left out until there is one. */
+export const BYLINE_BOX_STATUS = 'needs a box over the artist’s name — draw one, or choose to show the name';
+/** The refusal when the cover's shared copy (the artist's name hidden) could not be made: nothing goes out unmasked. */
+const MASK_FAILED_MESSAGE = 'Couldn’t hide the artist’s name on the cover just now, so nothing was published. Try again in a moment.';
 
 /** The honest refusal when drawn pages or the cover use an image the server didn't make (S6). */
 function outsideImageError(pages: number[], cover: boolean): PublishError {
@@ -413,8 +419,12 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
   const exclude = new Set(req?.excludePageIds || []);
   const pages = (doc.pages || []).filter((p) => !exclude.has(p.id));
   const missing: PublishReadiness['missing'] = [];
+  // The cover readers get: a handmade book's with the artist's name hidden (made at publish when the box is new).
+  const coverState = publicCoverState(doc);
+  const coverOut = hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc) ?? doc.cover.render.asset : undefined;
   if (!hasPublishableArt(doc.cover?.render)) missing.push({ kind: 'cover', status: STATUS_WORD[doc.cover?.render?.status || 'none'] || 'not drawn yet' });
-  else if (!isServerArt(doc.cover.render.asset)) missing.push({ kind: 'cover', status: OUTSIDE_IMAGE_STATUS });
+  else if (coverState === 'no_box') missing.push({ kind: 'cover', status: BYLINE_BOX_STATUS });
+  else if (!isServerArt(coverOut)) missing.push({ kind: 'cover', status: OUTSIDE_IMAGE_STATUS });
   for (const p of pages) if (!hasPublishableArt(p.render) || p.render.status !== 'ready') {
     if (p.render.status === 'stale' && hasPublishableArt(p.render)) continue;
     missing.push({ kind: 'page', n: p.n, status: STATUS_WORD[p.render.status] || p.render.status });
@@ -435,7 +445,7 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
     } else if (status !== 'pass') unchecked = true;
   };
   for (const p of drawn) look(safetyStatusOf(p.render.asset?.safety, rating), p.render.asset?.safety?.categories, p.n);
-  if (hasPublishableArt(doc.cover?.render)) look(safetyStatusOf(doc.cover.render.asset?.safety, rating), doc.cover.render.asset?.safety?.categories);
+  if (coverOut && coverState !== 'no_box') look(safetyStatusOf(coverOut.safety, rating), coverOut.safety?.categories);
 
   const source = doc.format?.language || 'en';
   const wanted = withSource(source, req?.languages?.length ? req.languages : doc.publication?.languages?.length ? doc.publication.languages : [source]);
@@ -688,7 +698,8 @@ async function buildOg(
   const og: ShareCard['og'] = {};
   const written: string[] = [];
   const pageCount = snapshot.pages.length;
-  const coverAsset = plan.includeCover ? doc.cover.render.asset : undefined;
+  // The card is drawn from the cover readers get (a handmade book's with the artist's name hidden), never the live one.
+  const coverAsset = plan.includeCover ? publicCoverOf(doc) : undefined;
   const firstPage = doc.pages.find((p) => p.id === plan.pageIds[0])?.render.asset;
   const coverPath = previewPathOf(coverAsset) || previewPathOf(firstPage);
   const kind = kindLabelOf(doc.format.kind);
@@ -773,7 +784,15 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
   takePublishBudget(ctx.userId, deps().now());
   return withLock(ctx, async () => {
     const d = deps();
-    const doc = ctx.session.doc;
+    // A handmade book's shared cover hides the artist's name: made now when the cover or the box changed since. Every
+    // step below reads the doc as readers get it (withPublicCover): the masked cover, or no cover while there is none.
+    try {
+      await ensurePublicCover(ctx);
+    } catch (err) {
+      logger.warn('comic_publish_mask_failed', { projectId: ctx.projectId, code: (err as StudioError)?.code });
+      throw new PublishError('NOT_AVAILABLE', MASK_FAILED_MESSAGE, { status: 503, code: 'NOT_AVAILABLE' });
+    }
+    const doc = withPublicCover(ctx.session.doc);
     const flags = await d.store.projectFlags(ctx.projectId, ctx.userId);
     if (!flags.exists) throw new PublishError('NOT_FOUND', "That comic doesn't exist or you don't have access to it.", { status: 404, code: 'NOT_FOUND' });
     if (flags.forcedPrivate) throw new PublishError('FORBIDDEN', HELD_MESSAGE, { status: 403, code: 'FORBIDDEN' });
@@ -977,7 +996,10 @@ function publishedArtDoc(doc: ComicDoc, row: PublicationRow & { assetKey: string
     const render = swap(p.render, sourceOf(p.render, 'page', `page:${p.id}`, copies.get(p.id)));
     return render === p.render ? p : { ...p, render };
   });
-  const coverRender = swap(doc.cover.render, sourceOf(doc.cover?.render, 'cover', 'cover', snapshot.cover?.render?.asset));
+  // A handmade book's published cover is its masked copy (the cover photo's public flat), found the same way.
+  const coverCopy = snapshot.cover?.render?.asset;
+  const masked = coverCopy?.path ? (doc.handmade?.photos ?? []).map((p) => p.publicFlat).find((a) => !!a && copiesFor(row.assetKey, 'cover', a)[a.path] === coverCopy.path) : undefined;
+  const coverRender = swap(doc.cover.render, masked ?? sourceOf(doc.cover?.render, 'cover', 'cover', coverCopy));
   const cover = coverRender === doc.cover.render ? doc.cover : { ...doc.cover, render: coverRender };
   return pages.some((p, i) => p !== doc.pages[i]) || cover !== doc.cover ? { ...doc, pages, cover } : doc;
 }

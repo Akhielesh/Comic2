@@ -150,8 +150,10 @@ export interface FigurePatch {
 export interface SharePatch {
   hideByline?: boolean;
   box?: Box1000 | null;
+  /** The photo the box was drawn on (default: the cover photo there is now); an Undo sends it to restore a box exactly. */
+  boxFor?: string;
 }
-export const SHARE_PATCH_KEYS: readonly string[] = ['hideByline', 'box'];
+export const SHARE_PATCH_KEYS: readonly string[] = ['hideByline', 'box', 'boxFor'];
 
 export const HANDMADE_CLIENT_OPS = ['handmade_order', 'handmade_role', 'handmade_recipe', 'handmade_line', 'handmade_choices', 'handmade_gap', 'handmade_figure', 'handmade_pick', 'handmade_share'] as const;
 export const HANDMADE_SERVER_OPS = ['handmade_status', 'handmade_photo', 'handmade_flat', 'handmade_page_read', 'handmade_cover_read', 'handmade_story', 'handmade_built', 'handmade_public_flat', 'handmade_forget'] as const;
@@ -740,10 +742,11 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
           delete share.boxFor;
         } else {
           const box = normalizeBox(p.box);
-          // A box is drawn on the cover photo there is now.
-          if (!box || !book.coverPhotoId) return doc;
+          // A box is drawn on the cover photo there is now (an Undo names the photo it was drawn on).
+          const on = p.boxFor ?? book.coverPhotoId;
+          if (!box || typeof on !== 'string' || !book.photos.some((ph) => ph.id === on)) return doc;
           share.box = box;
-          share.boxFor = book.coverPhotoId;
+          share.boxFor = on;
         }
       }
       return sameJson(share, book.share) ? doc : withBook(doc, { ...book, share });
@@ -858,8 +861,12 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
       const fig = book.cover?.figures.find((f) => f.id === op.figureId);
       return fig ? [{ op: 'handmade_figure', figureId: op.figureId, patch: { box: fig.box, characterId: fig.characterId ?? null } }] : [];
     }
-    case 'handmade_share':
-      return [{ op: 'handmade_share', patch: { hideByline: book.share.hideByline, box: book.share.box && book.share.boxFor === book.coverPhotoId ? book.share.box : null } }];
+    case 'handmade_share': {
+      const s = book.share;
+      const patch: SharePatch = { hideByline: s.hideByline };
+      if (op.patch?.box !== undefined) Object.assign(patch, s.box && s.boxFor ? { box: s.box, boxFor: s.boxFor } : { box: null });
+      return [{ op: 'handmade_share', patch }];
+    }
     case 'handmade_pick': {
       const prev = (book.picks ?? []).find((p) => p.id === op.id);
       if (!prev) return [{ op: 'handmade_pick', id: op.id, pick: null }];

@@ -32,6 +32,7 @@ import {
   type SafetyBlocker
 } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
+import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
 import {
   publishableText,
   effectiveRating,
@@ -298,9 +299,10 @@ export async function runPublishGateImpl(
     };
   };
 
-  // Pages (deduplicated, in the requested order), then the cover (only when it is drawn and included).
+  // Pages (deduplicated, in the requested order), then the cover (only when it is drawn and included): the cover readers
+  // get, so a handmade book's masked copy (the artist's name hidden) is the picture that is rated, never the live one.
   const pageIds = [...new Set((opts.pageIds || []).filter((id) => typeof id === 'string' && id))];
-  const coverAsset = doc.cover.render.asset;
+  const coverAsset = publicCoverOf(doc);
   const pictures: { target: RenderTarget; asset: AssetRef | undefined }[] = [
     ...pageIds.map((id) => ({ target: { kind: 'page' as const, id }, asset: findPage(doc, id)?.render.asset })),
     ...(opts.includeCover && coverAsset ? [{ target: { kind: 'cover' as const }, asset: coverAsset }] : [])

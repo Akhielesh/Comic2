@@ -27,6 +27,7 @@ import { newId, type AssetRef, type Character, type CharacterLook, type ComicDoc
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
 import { currentFlat, photoById } from '../../../../shared/comic/handmade/book.js';
 import { boardOf, cropFigure, drawingBounds } from '../../../../shared/comic/handmade/board.js';
+import { bylineBoxOf } from '../../../../shared/comic/handmade/publicCover.js';
 import { castPlanOf, type CastEntry } from '../../../../shared/comic/handmade/cast.js';
 import { measureHand } from '../../../../shared/comic/handmade/fingerprint.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
@@ -93,11 +94,15 @@ const lookSourceOf = (book: HandmadeBook): { flat: AssetRef; cover: boolean; pho
   const pick = lookPickOf(book);
   const flat = pick ? currentFlat(photoById(book, pick.photoId)) : undefined;
   if (pick && flat) return { flat, cover: false, photoId: pick.photoId };
+  // The photos of the book were removed: a look taken from a snapped drawing stays as it was made (its photo is gone).
+  if (book.photosRemovedAt && book.build?.board) return null;
   // A cover with nothing read on it still gives the hand (its marker and crayons), never a board.
   return coverFlat && book.coverPhotoId ? { flat: coverFlat, cover: true, photoId: book.coverPhotoId } : null;
 };
 
-const writingOf = (book: HandmadeBook): Box1000[] => [book.cover?.title?.box, book.cover?.byline?.box].filter((b): b is Box1000 => !!b);
+/** The cover's writing, whitened out of the board and every crop: the title and the box over the artist's name (the
+ *  family's own box when they drew or moved one, so a name the reading missed never reaches an image model). */
+const writingOf = (book: HandmadeBook): Box1000[] => [book.cover?.title?.box, bylineBoxOf(book), book.cover?.byline?.box].filter((b, i, all): b is Box1000 => !!b && all.findIndex((o) => JSON.stringify(o) === JSON.stringify(b)) === i);
 
 /** What the board, the style references and the measured hand are made from: unchanged, the build keeps them. */
 export const boardKeyOf = (book: HandmadeBook): string => {
@@ -354,11 +359,11 @@ async function buildOnce(
     if (d.from === 'words') return null;
     const onCover = d.from === 'cover' || d.pick.photoId === book!.coverPhotoId;
     const flat = d.from === 'cover' ? coverFlat : currentFlat(photoById(book, d.pick.photoId));
-    if (!flat) return null;
     const c = castNow.get(entry.characterId);
     const prev = d.from === 'cover' ? d.figure.cropPath : d.pick.cropPath;
-    // The same crop is still theirs: nothing to cut again.
+    // The same crop is still theirs: nothing to cut again (even when its page's photo was removed since).
     if (prev && c?.refs.some((r) => r.path === prev) && c.sheet.asset?.path === prev && c.artSource === 'artwork') return prev;
+    if (!flat) return null;
     const img = await pageImage(flat);
     const box = d.from === 'cover' ? d.figure.box : d.pick.box;
     // The notebook's rules come out of every crop: the cover's paper on the cover, each inside page's own elsewhere.

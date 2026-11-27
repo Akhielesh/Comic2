@@ -173,12 +173,12 @@ const handmadeFromQuery = (query: Request['query']): HandmadeUpload => {
 const asBook = (doc: ComicDoc, owner: RefOwner): ComicDoc => (owner.kind === 'handmade' && !doc.handmade ? applyOps(doc, handmadeStartOps(doc)) : doc);
 
 const PHOTO_ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** A retake (`replaces=<photoId>`): the photo it takes the place of, while that photo is still in the book. */
+/** A retake (`replaces=<photoId>`): the photo it takes the place of, while that photo (and its original) is in the book. */
 const replacedIn = (doc: ComicDoc, id: string | undefined): HandmadePhoto | undefined =>
-  id && PHOTO_ID.test(id) ? doc.handmade?.photos.find((p) => p.id === id) : undefined;
+  id && PHOTO_ID.test(id) ? doc.handmade?.photos.find((p) => p.id === id && !!p.ref) : undefined;
 /** The doc as the book's capacity sees a retake: the new photo takes the old one's place, so it never needs room. */
 const withoutReplaced = (doc: ComicDoc, old: HandmadePhoto | undefined): ComicDoc =>
-  old ? applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: old.ref.path }]) : doc;
+  old?.ref ? applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: old.ref.path }]) : doc;
 
 const withTimeout = <T>(work: Promise<T>, ms: number, fallback: T): Promise<T> =>
   new Promise<T>((resolve) => {
@@ -363,11 +363,11 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
         }
         // A near-duplicate is another photo of the same page. Not the photo a retake replaces, and not the other page of
         // this very picture: a two-page photo is sent twice (left page, right page), with the same pixels and dHash.
-        const halfOf = new Map((session.doc.handmade?.photos ?? []).map((p) => [p.ref.path, p.recipe.half]));
+        const halfOf = new Map((session.doc.handmade?.photos ?? []).flatMap((p) => (p.ref ? [[p.ref.path, p.recipe.half] as const] : [])));
         const half = handmade?.recipe.half;
         const otherPageOfThis = (r: RefAsset) => !!half && r.dhash === measured.dhash && !!halfOf.get(r.path) && halfOf.get(r.path) !== half;
         const nearOf = measured.dhash
-          ? current.find((r) => r.dhash && r.path !== replaced?.ref.path && !otherPageOfThis(r) && dhashDistance(measured.dhash, r.dhash) <= NEAR_DUP_BITS)
+          ? current.find((r) => r.dhash && r.path !== replaced?.ref?.path && !otherPageOfThis(r) && dhashDistance(measured.dhash, r.dhash) <= NEAR_DUP_BITS)
           : undefined;
         if (hash) slot?.storing.add(hash);
         let ref: RefAsset;
@@ -404,10 +404,10 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
             const start = handmadeStartOps(session.doc);
             const before = applyOps(session.doc, start);
             const old = replaced ? photoById(before.handmade, replaced.id) : undefined;
-            const swap: DocOp[] = old ? [{ op: 'ref_remove', owner, path: old.ref.path }] : [];
+            const swap: DocOp[] = old?.ref ? [{ op: 'ref_remove', owner, path: old.ref.path }] : [];
             if (old) op = { op: 'ref_add', owner, ref, index: before.handmade!.photos.findIndex((p) => p.id === old.id) };
             const after = applyOps(before, [...swap, op]);
-            photoId = after.handmade?.photos.find((p) => p.ref.path === ref.path)?.id;
+            photoId = after.handmade?.photos.find((p) => p.ref?.path === ref.path)?.id;
             const keyOf = (it: HandmadeOrderItem) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`);
             const order = old && photoId ? before.handmade!.order.map((it) => (keyOf(it) === old.id ? photoId! : keyOf(it))) : null;
             ops = [

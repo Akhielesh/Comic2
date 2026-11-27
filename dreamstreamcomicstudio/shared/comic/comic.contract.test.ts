@@ -1078,8 +1078,8 @@ describe('v5 §16.5 sets', () => {
       expect(CLIENT_PATCHABLE_OPS.has(op), op).toBe(false);
       expect(SERVER_ONLY_OPS).toContain(op);
     }
-    // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick; K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 8 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick / _share; K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 9 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
   });
 
   it('spend and non-spend action types are disjoint and cover every StudioAction type', () => {
@@ -1101,7 +1101,9 @@ describe('v5 §16.5 sets', () => {
       // Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos in are free
       handmade_flatten: true, handmade_cover: true, handmade_take_inbox: true,
       // Handmade Books NB-2: reading the book is a small text spend; confirming the words is free
-      handmade_read: true, handmade_confirm: true, handmade_build: true, handmade_plan: true
+      handmade_read: true, handmade_confirm: true, handmade_build: true, handmade_plan: true,
+      // Handmade Books NB-5: the cover with the artist's name hidden, and removing the photos of the book, are free
+      handmade_mask: true, handmade_forget_photos: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);

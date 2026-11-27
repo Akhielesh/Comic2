@@ -6,17 +6,26 @@
 // Memory and the event loop: one flatten per container at a time (a FIFO chain, like generationCapacity), the decode
 // and encode inside withSharpSlot, a 2048 px work size, and the pixel loops yield every 64 rows. The pixel buffers
 // are ArrayBuffers outside the Node heap and are dropped when the flatten returns.
+//
+// The cover's public flat (NB-5, product spec §4.12): the cover as it is with the by-line box filled with the
+// notebook's own paper (shared/comic/handmade/mask.ts), stored next to the flat in the private ref lane. Every shared
+// copy takes it (publicCover.ts publicCoverOf). It is made through the same one-at-a-time chain, once per key (the
+// cover image, the box, the paper), and made again when the box moves (handmade_share) or the cover changes.
 
 import sharp from 'sharp';
-import type { AssetRef } from '../../../../shared/comic/doc.js';
+import { collectAssetPaths, type AssetRef } from '../../../../shared/comic/doc.js';
+import { photoById } from '../../../../shared/comic/handmade/book.js';
+import { maskByline } from '../../../../shared/comic/handmade/mask.js';
+import { maskPlanOf, publicCoverState, type PublicCoverState } from '../../../../shared/comic/handmade/publicCover.js';
 import { cleanupPage, type CleanupResult } from '../../../../shared/comic/handmade/cleanup.js';
 import { detectPage } from '../../../../shared/comic/handmade/detect.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
 import { paletteOf } from '../../../../shared/comic/handmade/palette.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from '../../../../shared/comic/handmade/recipe.js';
-import type { CleanupFlag, CleanupRecipe, HandmadePhoto, PaperSpec } from '../../../../shared/comic/handmade/types.js';
+import type { Box1000, CleanupFlag, CleanupRecipe, HandmadePhoto, PaperSpec } from '../../../../shared/comic/handmade/types.js';
+import { logger } from '../../lib/logger.js';
 import { SHARP_INPUT, withSharpSlot } from '../imageMeasure.js';
-import { StudioError, type AssetStore } from '../types.js';
+import { StudioError, type AssetStore, type StudioContext } from '../types.js';
 
 /** The flat's long edge (and the decode's). */
 export const FLAT_EDGE = 2048;
@@ -61,6 +70,9 @@ let running = 0;
 
 /** Queue state (tests, diagnostics). */
 export const flattenQueueStats = (): { running: number; keys: number } => ({ running, keys: inFlight.size });
+
+/** A photo of this comic is being straightened right now. */
+export const flatteningIn = (projectId: string): boolean => [...inFlight.keys()].some((k) => k.startsWith(`${projectId}\u0000`));
 
 const serial = <T>(work: () => Promise<T>): Promise<T> => {
   const run = chain.then(async () => {
@@ -112,14 +124,15 @@ export const cleanStored = async (original: Buffer, recipe: CleanupRecipe): Prom
  * same result. The caller commits it (handmade_flat), which lands only if the recipe is still the photo's.
  */
 export function flattenPhoto(args: FlattenArgs): Promise<FlattenResult> {
+  const original = args.photo.ref;
+  if (!original) throw new StudioError('CONFLICT', 'The photos of the book were removed, so this page can’t be straightened again.', { status: 409 });
   const recipe = validRecipe(args.photo.recipe);
   const recipeHash = recipeHashOf(recipe);
   const key = `${args.projectId}\u0000${args.photo.id}\u0000${recipeHash}`;
   const hit = inFlight.get(key);
   if (hit) return hit;
   const run = serial(async () => {
-    const original = bytesOf(await args.assets.loadDataUrl(args.photo.ref.path));
-    const res = await cleanStored(original, recipe);
+    const res = await cleanStored(bytesOf(await args.assets.loadDataUrl(original.path)), recipe);
     const buffer = await encodeFlat(res.image);
     const saved = await args.assets.saveRef({
       userId: args.userId,
@@ -132,10 +145,10 @@ export function flattenPhoto(args: FlattenArgs): Promise<FlattenResult> {
       h: res.image.h,
       source: 'derived',
       at: args.now?.() ?? Date.now(),
-      derivedFrom: args.photo.ref.path,
+      derivedFrom: original.path,
       ...(saved.variants?.length ? { variants: saved.variants } : {}),
       // The same picture straightened and evened out: the original's content verdict travels with it.
-      ...(args.photo.ref.safety ? { safety: args.photo.ref.safety } : {})
+      ...(original.safety ? { safety: original.safety } : {})
     };
     // The paper and the crayons are measured on every flat (cheap): the caller keeps the cover's, or the first page's
     // until there is a cover.
@@ -166,9 +179,101 @@ export async function detectStored(
   return { recipe, confidence: found.confidence, flags: found.flags, preview: small.image };
 }
 
+// ── The cover with the artist's name hidden ─────────────────────────────────
+
+export interface PublicFlatArgs {
+  assets: AssetStore;
+  userId: string;
+  projectId: string;
+  /** The cover image as it is (the cover photo's flat, adopted as the comic's cover). */
+  cover: AssetRef;
+  box: Box1000;
+  paper?: PaperSpec;
+  /** maskKeyOf(cover, box, paper): one copy per key while it is being made. */
+  key: string;
+  now?: () => number;
+}
+
+const maskInFlight = new Map<string, Promise<AssetRef>>();
+
+/**
+ * Makes the masked copy of the cover: the cover's bytes, the by-line box filled with paper, a metadata-free WebP in the
+ * private ref lane with its 480/1080 variants, carrying the cover's content verdict (the same picture with less on it;
+ * the publish gate rates it again when it was never checked). $0, no model: software only.
+ */
+export function makePublicFlat(args: PublicFlatArgs): Promise<AssetRef> {
+  const id = `${args.projectId}\u0000${args.key}`;
+  const hit = maskInFlight.get(id);
+  if (hit) return hit;
+  const run = serial(async () => {
+    const img = await decodeRgba(bytesOf(await args.assets.loadDataUrl(args.cover.path)), FLAT_EDGE);
+    await yieldTick();
+    const out = maskByline(img, args.box, args.paper);
+    const buffer = await encodeFlat(out);
+    const saved = await args.assets.saveRef({
+      userId: args.userId,
+      projectId: args.projectId,
+      encoded: { buffer, mime: 'image/webp', w: out.w, h: out.h, bytes: buffer.byteLength }
+    });
+    const asset: AssetRef = {
+      path: saved.path,
+      w: out.w,
+      h: out.h,
+      source: 'derived',
+      at: args.now?.() ?? Date.now(),
+      derivedFrom: args.cover.path,
+      ...(saved.variants?.length ? { variants: saved.variants } : {}),
+      ...(args.cover.safety ? { safety: args.cover.safety } : {})
+    };
+    return asset;
+  });
+  maskInFlight.set(id, run);
+  const done = () => {
+    if (maskInFlight.get(id) === run) maskInFlight.delete(id);
+  };
+  run.then(done, done);
+  return run;
+}
+
+const pathsOf = (a: AssetRef | undefined): string[] => (a ? [a.path, ...(a.variants || []).map((v) => v.path)] : []);
+
+/**
+ * Makes the masked cover the doc needs now, when it is not made yet (idempotent: nothing to do is free). Returns how
+ * shared copies show the cover afterwards. A copy that is nobody's when it lands (the box moved meanwhile, the family
+ * showed the name) leaves storage; so does the copy it replaces, unless something else in the doc still uses it.
+ * Throws only when the copy could not be made (storage), so a publish can refuse instead of going out unmasked.
+ */
+export async function ensurePublicCover(ctx: StudioContext): Promise<PublicCoverState> {
+  const plan = maskPlanOf(ctx.session.doc);
+  if (!plan || (plan.photo.publicFlat && plan.photo.publicFlatKey === plan.key)) return publicCoverState(ctx.session.doc);
+  const started = Date.now();
+  const made = await makePublicFlat({ assets: ctx.assets, userId: ctx.userId, projectId: ctx.projectId, cover: plan.cover, box: plan.box, paper: ctx.session.doc.handmade?.paper, key: plan.key });
+  const before = photoById(ctx.session.doc.handmade, plan.photo.id)?.publicFlat;
+  // A copy for an older key (made twice in a row) is already in place: keep it.
+  if (before?.path === made.path) return publicCoverState(ctx.session.doc);
+  ctx.session.commit([{ op: 'handmade_public_flat', photoId: plan.photo.id, key: plan.key, publicFlat: made }], { origin: 'job', label: 'Hide the artist’s name on shared copies' });
+  const now = photoById(ctx.session.doc.handmade, plan.photo.id)?.publicFlat;
+  const used = new Set(collectAssetPaths(ctx.session.doc));
+  const unused = [...(now?.path === made.path ? pathsOf(before) : pathsOf(made))].filter((p) => !used.has(p));
+  if (unused.length) void ctx.assets.remove(unused).catch(() => undefined);
+  if (now?.path === made.path) void ctx.publishUrls(pathsOf(made)).catch(() => undefined);
+  logger.info('comic_handmade_masked', { projectId: ctx.projectId, ms: Date.now() - started, kept: now?.path === made.path });
+  return publicCoverState(ctx.session.doc);
+}
+
+/** The masked cover as background work of another step (the cover landed or was read): a failure is only logged. */
+export async function maskInBackground(ctx: StudioContext, why: string): Promise<void> {
+  try {
+    await ensurePublicCover(ctx);
+  } catch (err) {
+    logger.warn('comic_handmade_mask_failed', { projectId: ctx.projectId, why, code: (err as StudioError)?.code });
+  }
+}
+
 /** Test hook. */
 export const __resetFlattenQueueForTests = (): void => {
   chain = Promise.resolve();
   inFlight.clear();
+  maskInFlight.clear();
   running = 0;
 };
