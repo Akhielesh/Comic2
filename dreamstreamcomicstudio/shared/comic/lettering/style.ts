@@ -152,9 +152,18 @@ export const proLetterOf = (style: Partial<ProLetterStyle> | null | undefined): 
 });
 
 export type LetteringPresetId = 'classic' | 'manga' | 'storybook' | 'noir' | 'webtoon' | 'retro_pulp' | 'minimal' | 'handwritten' | 'notebook';
+/** The base looks the lettering picker offers (and the director's tool names). */
 export const LETTERING_PRESET_IDS: readonly LetteringPresetId[] = [
-  'classic', 'manga', 'storybook', 'noir', 'webtoon', 'retro_pulp', 'minimal', 'handwritten', 'notebook'
+  'classic', 'manga', 'storybook', 'noir', 'webtoon', 'retro_pulp', 'minimal', 'handwritten'
 ];
+/**
+ * Free base looks a comic gets from what it is, never from the picker: Handmade Books' `notebook` (a handmade book's
+ * build sets it, measured to the artist's marker). Base faces only, so no Pro lock; a comic that has one keeps it on
+ * load, its undo may send it back, and the picker shows it first and chosen (PresetGallery, the doc's own look).
+ */
+export const HANDMADE_LETTERING_PRESET_IDS: readonly LetteringPresetId[] = ['notebook'];
+/** Every free base look a doc may carry (the picker's and the handmade ones). */
+export const BASE_LETTERING_PRESET_IDS: readonly LetteringPresetId[] = [...LETTERING_PRESET_IDS, ...HANDMADE_LETTERING_PRESET_IDS];
 
 /**
  * The 16 Pro looks (master plan §2.4: 8 → 24). A separate list on purpose (collisions B-5, C-8): the exhaustive records
@@ -1174,7 +1183,7 @@ export function sanitizeLetteringStyleOpPatch(raw: unknown, castIds: ReadonlySet
   const patchOpts: LetterSanitizeOptions | undefined = pro ? { allowPro: true } : undefined;
   const out: LetteringStyleOpPatch = {};
   if (raw.presetId !== undefined) {
-    const presetId = oneOf(raw.presetId, LETTERING_PRESET_IDS) ?? (pro && isProLetteringPresetId(raw.presetId) ? (raw.presetId as unknown as LetteringPresetId) : undefined);
+    const presetId = oneOf(raw.presetId, BASE_LETTERING_PRESET_IDS) ?? (pro && isProLetteringPresetId(raw.presetId) ? (raw.presetId as unknown as LetteringPresetId) : undefined);
     if (!presetId) return null;
     out.presetId = presetId;
   }

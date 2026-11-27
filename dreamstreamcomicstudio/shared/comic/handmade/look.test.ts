@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, type ComicDoc } from '../doc';
+import { createEmptyDoc, normalizeDoc, type ComicDoc } from '../doc';
 import { applyOps, type DocOp } from '../ops';
 import { inverseOps } from '../undo';
 import { bubbleGeometry } from '../lettering/shapes';
-import { LETTERING_PRESETS, resolveLetterStyle } from '../lettering/style';
+import { LETTERING_PRESET_IDS, LETTERING_PRESETS, resolveLetterStyle } from '../lettering/style';
 import { isProFontId } from '../lettering/proFonts';
 import { getStylePreset, HANDMADE_PRESET_ID, STYLE_PRESETS } from '../stylePresets';
 import { boardOf, cropFigure, hueOf, removeRules, whitenBoxes } from './board';
@@ -141,6 +141,12 @@ describe('notebook lettering', () => {
     const doc = { ...createEmptyDoc('c1'), letterStyle: notebookLettering(0.006) } as ComicDoc;
     const speech = resolveLetterStyle(doc, { id: 'l', kind: 'speech', text: 'Hi' });
     expect(speech).toMatchObject({ font: 'shantell-sans', shape: 'wavy', borderWidth: notebookBorderWidth(0.006), textCase: 'as_typed' });
+  });
+
+  it('is a handmade book\'s own look: kept on load, never offered in the picker', () => {
+    expect(LETTERING_PRESET_IDS).not.toContain('notebook');
+    const doc = normalizeDoc({ ...createEmptyDoc('c1'), letterStyle: notebookLettering(0.006) } as ComicDoc);
+    expect(doc.letterStyle).toMatchObject({ presetId: 'notebook', kinds: { speech: { borderWidth: notebookBorderWidth(0.006) } } });
   });
 
   it('draws the note caption: a strip with rules and a margin line', () => {

@@ -59,7 +59,7 @@ describe('set_lettering_style and the Pro looks (PE-LETTER #4, #21)', () => {
   it('switch off: the enum, the description and the parser stay on the 8 base looks; a Pro look is refused', async () => {
     const { tool, call, ctx } = setup();
     expect(presetEnum(tool)).toEqual([...LETTERING_PRESET_IDS]);
-    expect(tool.spec.function.description).toContain('(classic, manga, storybook, noir, webtoon, retro_pulp, minimal, handwritten, notebook)');
+    expect(tool.spec.function.description).toContain('(classic, manga, storybook, noir, webtoon, retro_pulp, minimal, handwritten)');
     expect(tool.spec.function.description).not.toContain('shonen');
     // A tool argument error comes back as the tool's reply ("Error: …"), never a thrown call.
     const refused = String(await call({ preset: 'horror' }));
@@ -72,7 +72,7 @@ describe('set_lettering_style and the Pro looks (PE-LETTER #4, #21)', () => {
     sw.on = true;
     const { tool, call, ctx } = setup();
     expect(presetEnum(tool)).toEqual([...LETTERING_PRESET_IDS, ...PRO_LETTERING_PRESET_IDS]);
-    expect(tool.spec.function.description).toContain('handwritten, notebook, shonen, horror');
+    expect(tool.spec.function.description).toContain('handwritten, shonen, horror');
     const res = await call({ preset: 'horror' });
     expect(ctx.session.doc.letterStyle?.presetId).toBe('horror');
     expect(String(res)).toMatch(/Lettering is now \*/);

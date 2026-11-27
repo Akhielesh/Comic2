@@ -158,7 +158,8 @@ the preview, on the server for good). The child's cover becomes the comic's cove
 - **Notebook lettering.** A free `notebook` lettering look (base faces only, so no Pro lock): wobbly `shantell-sans`
   balloons whose outline matches the artist's measured marker (1.2-3.2), cloud thoughts, dashed whispers, jagged
   `permanent-marker` shouts, and `kalam` captions in pencil on the new `note` shape (a lined strip with a margin rule,
-  drawn by the vector renderer like every shape). Handmade books get it from the build; any comic can pick it.
+  drawn by the vector renderer like every shape). Handmade books get it from the build (`HANDMADE_LETTERING_PRESET_IDS`);
+  the picker does not list it, and shows it first and chosen on a comic that carries it.
 - The slot keeps the bench mounted after Done, and mounts it hidden while a page waits for its flat: photos on their
   way are sent and pages straightened (the cover first, one at a time, on events only), and the comic's cover follows
   the Cover tile. Narrow compact headers (under 524 px) move "Handmade book" into the ⋯ menu.

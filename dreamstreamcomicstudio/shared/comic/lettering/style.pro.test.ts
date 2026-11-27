@@ -55,11 +55,11 @@ const PRO_PATCH = {
   sfxEffect: 'shatter'
 };
 
-describe('25 looks (9 base, the free notebook look among them, + 16 Pro), each a complete style drawn with shipped faces', () => {
+describe('24 looks (8 base + 16 Pro), each a complete style drawn with shipped faces', () => {
   it('the Pro looks are a separate list that names the §2.4 looks, with no id shared with the base ones', () => {
-    expect(LETTERING_PRESET_IDS).toHaveLength(9);
+    expect(LETTERING_PRESET_IDS).toHaveLength(8);
     expect(PRO_LETTERING_PRESET_IDS).toHaveLength(16);
-    expect(new Set([...LETTERING_PRESET_IDS, ...PRO_LETTERING_PRESET_IDS]).size).toBe(25);
+    expect(new Set([...LETTERING_PRESET_IDS, ...PRO_LETTERING_PRESET_IDS]).size).toBe(24);
     for (const id of ['shonen', 'horror', 'romance', 'kids', 'sci_fi', 'western', 'villain', 'robot', 'narrator_box', 'newspaper', 'retro_caption', 'flashback'])
       expect(PRO_LETTERING_PRESET_IDS).toContain(id);
     expect(Object.keys(PRO_LETTERING_PRESETS).sort()).toEqual([...PRO_LETTERING_PRESET_IDS].sort());
