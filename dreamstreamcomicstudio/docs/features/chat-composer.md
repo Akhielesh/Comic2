@@ -111,6 +111,14 @@ IconButtons, so all three are 44 px on touch; the "⌘/Ctrl + Enter" hint hides 
 the code changes, and then puts the starter back with an Undo toast (the app's one toast slot) that restores the
 person's edit. The copied check reads `TONE_TEXT.success` and the Task label is ink.
 
+## Drafts (never lose a draft)
+
+Each chat keeps its own draft and files (`docs/features/composer-drafts.md`): `AIChatPlatform` keys `ChatConversation`
+by chat, so a switch never carries a draft, its files or an open title editor into another chat, and the store brings
+each chat's own draft back. A send takes its words and files out of the draft at once and gives the user turn the
+composer's id; a refusal puts them back unless the chat already holds that turn, so a pasted file is never sent twice.
+A file's bytes stay on the page: after a reload it is named, not restored.
+
 ## Tests
 
 - `components/ds/enterKey.test.ts`: every branch of the rule, keyCode 229 and `nativeEvent`.
@@ -123,6 +131,8 @@ person's edit. The copied check reads `TONE_TEXT.success` and the Task label is 
   only their own words.
 - `components/chat/CodeBlock.touch.test.tsx`: Show more, Copy and Save at 44 px on touch; the focusable, named scroller.
 - `components/chat/ChatModelSuggester.touch.test.tsx`: the open suggester's controls at 44 px and its 16 px field.
+- `components/chat/ChatComposer.drafts.test.tsx` and `AIChatPlatform.drafts.test.tsx`: drafts per chat, the switch, and a
+  pasted file never sent twice.
 - `components/chat/ChatSidebar.touch.test.tsx`: sidebar and Chat home touch sizes, the rename's IME Enter, `scroll-px-4`.
 - `components/chat/artifacts/CodePlayground.test.tsx`: Reset and Undo, the touch sizes, the hint, the success ink.
 - `tests/e2e/chat.responsive.spec.ts` (the `shared-responsive` project, in `npm run test:layout`'s default projects): at

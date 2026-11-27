@@ -47,6 +47,8 @@ on first paint: App's eager code holds only `services/sessionIdentity.ts` (the r
 - **New conversation** (and **Start fresh**, below) clear the thread. App forgets every other identity's thread and notes
   once auth has settled (`forgetOtherIdentities`, beside the new-comic idea drafts): the stores already loaded drop them
   from memory and the sweep removes their records from this tab, so a sign-out or another account never sees them.
+- **The question being written** is a draft for the identity too (`services/composerDrafts.ts`, surface `assistant`;
+  `docs/features/composer-drafts.md`): a visit elsewhere and a reload keep it, sending clears it, a sign-out drops it.
 - **History** (`assistantHistoryOf`): the model hears answered pairs only. The app's own bubbles (below) and a question that
   got no answer (stopped, failed, refused) never go back as history. The server still keeps the last 24.
 
