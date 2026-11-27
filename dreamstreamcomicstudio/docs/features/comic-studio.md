@@ -134,20 +134,25 @@ worker, always re-encoded on the phone, sent three at a time, each cleaned by so
 the preview, on the server for good). The child's cover becomes the comic's cover as it is and is never redrawn.
 
 - Ops: `handmade_order`, `handmade_role`, `handmade_recipe`, `handmade_line`, `handmade_choices`, `handmade_gap`,
-  `handmade_figure`, `handmade_pick` (client, free, all undoable); `handmade_status`, `handmade_photo`, `handmade_flat`,
+  `handmade_figure`, `handmade_pick`, `handmade_pilot` (its verdict only) (client, free, all undoable); `handmade_status`, `handmade_photo`, `handmade_flat`,
   `handmade_page_read`, `handmade_cover_read`, `handmade_story`, `handmade_built` (server). Photos are the `handmade` ref owner (24 per book). A retake is one
   upload with `replaces=<photoId>` (the server swaps it in, in its story place and role).
 - Actions: `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`, `handmade_confirm` (free; a refusal is a stream
   error in words; `secondLook` asks another model about stopped words, `noTitle` leaves a stopped cover title out) and
   `handmade_read` (SpendKind `read`: a small text step asked for directly, `ActionHandler.directAsk`;
-  it shows the approval card past the big-spend line, a budget or confirm 'always').
-- The rail is Photos · Read · Check · Cast & look · Storyboard: Read states its price and reads every page and the
+  it shows the approval card past the big-spend line, a budget or confirm 'always'); `handmade_draw` (free: the drawing's
+  approval card, `jobs.ts offerHandmadeBook`, always waiting for Approve) and `handmade_redraw` (one page again closer to
+  the cover, a direct ask on the core `render_pages`).
+- The rail is Photos · Read · Check · Cast & look · Storyboard · Draw: Read states its price and reads every page and the
   cover (words type in as each page lands, the order comes from the writing, a missing page is flagged); Check puts
   every line beside its handwriting and confirms the words (free) as the comic's source after the platform text check;
   Cast & look (free, `handmade_build`) adopts the child's figures as their sheets (`Character.artSource: 'artwork'`, no
   sheet is ever drawn or quoted for them), sets the drawing-only style board and the measured, locked `handmade` look
   (`StyleBible.paperGround: 'ruled'`); Storyboard (`handmade_plan`, SpendKind `plan`, a direct ask like Read) makes the
-  verbatim plan.
+  verbatim plan; Draw draws page 1 first on one approval card, shows it beside the cover (the Style check), draws the
+  rest after a second Approve on the child's measured notebook paper (`handmade/paper.ts`, the paper-free art kept as
+  `VersionMeta.paperless`), checks every page against the cover's hand (style meter + page check, `QcReport.handmade`;
+  a drift offers a priced redraw, never an automatic one) and plays the Comes Alive reveal from the run's own stream.
 - **Verbatim mode.** `planPages(ctx, {mode: 'verbatim'})` (and any whole plan of a book whose words are confirmed) is
   the storyboard of `server/src/comic/handmade/planRun.ts`: the writer's VERBATIM section replaces FAITHFULNESS, the
   planner returns spans and code fills the exact words (`shared/comic/handmade/verbatim.ts`), every scene starts a page

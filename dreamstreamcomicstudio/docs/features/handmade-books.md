@@ -1,14 +1,16 @@
-# Handmade Books: pages from photos, the words, the cast and the storyboard
+# Handmade Books: pages from photos, the words, the cast, the storyboard and the drawing
 
 A family photographs a child's handmade book: the cover and its pages. Comic Studio turns the photos into a straight,
 clean shelf of pages at no cost, and the child's real cover becomes the comic's cover as it is: cleaned, cropped and
 straightened by software, never redrawn. Then one tap reads every page and the cover (a small paid step that states
 its price), and the family checks every word, the order and who is speaking before anything else is spent; the words
 they confirm become the comic's source. Then the child's own figures become the cast at no cost, the comic's look comes
-from the cover, and the storyboard keeps every one of the child's words, each scene starting a new page. This doc
-covers the photos, the cleanup, Read, Check, Cast & look, the Storyboard, where everything is stored and the privacy of
-the originals. (Drawing the pages is a later step; the bench's rail is Photos · Read · Check · Cast & look · Storyboard,
-and a step opens once the one before it is done.)
+from the cover, and the storyboard keeps every one of the child's words, each scene starting a new page. Then page 1
+is drawn first in the child's own hand and shown beside the cover, the rest follows after a second Approve on the
+child's own notebook paper, and the book comes alive page by page. This doc covers the photos, the cleanup, Read,
+Check, Cast & look, the Storyboard, Draw, the paper, the checks, the eval, where everything is stored and the privacy of
+the originals. The bench's rail is Photos · Read · Check · Cast & look · Storyboard · Draw, and a step opens once the
+one before it is done.
 
 Module name in code: `handmade` (never "originals", which is DreamStream Originals).
 
@@ -284,6 +286,120 @@ changing any.
 - **In the conversation**, the storyboard's card (`handmade_plan`) says *Storyboard · 15 pages · every one of 1,812
   words*, the first lines, and **Open the storyboard**. The result shows in the studio's Cast, Style and Pages views.
 
+## Draw (`handmade_draw`, then the core `render_pages`; always behind an Approve)
+
+**The approval card.** *Next: draw it* on the Storyboard (free) asks for the quote; `jobs.ts offerHandmadeBook` builds
+ONE `render_pages` through `decideSpend` with `includeCover: false` (the cover is the child's own drawing and is never
+queued) and sheets only for people who appear only in the words (the child's figures are their own sheets:
+`sheetWanted` skips `artSource: 'artwork'`). It always waits for Approve, whatever the confirm setting: `first_render`
+while nothing is drawn, else `plan_review` (a budget stop stays a budget stop). On the bench it is the existing
+GateCard, ink, worded for the bench (`GateCardHost`):
+
+- **Draw your comic: 15 pages and 2 character cards · ≈8% of your usage** (the whole book, `drawModel.drawCardOf`);
+- **[Draw page 1 first · ≈0.5%]**: the gate's own Approve, the default focus (the gate holds page 1 alone; in the chat
+  the same card reads *Draw page 1 first?*);
+- **[Draw all 15 pages · ≈8%]**: a priced click on the same card (`render_pages` of every page with its `quotedUsd`), its
+  own confirmation; it supersedes the page-1 card;
+- **[Not now]**.
+
+Every number is the one render quote (`draw.ts quoteHandmadeDraw` → `plan.ts quoteRenderPages`) at the person's
+PriceBook; the server prices the same action. A governed person reads shares of their usage, never a dollar.
+`handmade.pilot = {pageId, verdict?}` remembers page 1 first.
+
+**Page 1 first, then the Style check.** When the run that drew page 1 ends (`offerRestAfterPilot`), the server offers
+the rest on its own card (a quote). The bench shows **"Your cover"** next to **"Page 1"** (side by side on a tablet or
+a desktop; a swipe row on a phone), the automatic check in words (*Thick marker lines and flat crayon fill match the
+cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
+
+- **[Looks like the cover: draw the other 14 · ≈7%]**: the family's verdict (`handmade_pilot`, a client op) and the
+  rest card's Approve, in that order;
+- **[Not quite]**: free look chips (Thicker outlines, Flatter colour, Simpler faces, More like the cover: each adds a
+  sentence to the locked handmade spec, a free `style` edit, and a second tap takes it back), then **[Redraw page 1 ·
+  ≈0.5%]** (`handmade_redraw`, a direct ask). When page 1 lands again the verdict clears and the check asks afresh.
+
+**While drawing.** Pages fill the storyboard as they finish. A page that drifts says so (a note in the chat with a
+**Redraw closer to the cover** chip, and the same words under the page on the bench); there is never an automatic paid
+retry. `handmade_redraw {pageId}` is the core `render_pages {pageIds:[pageId], force: true, includeCover: false}`
+underneath: the tap that states its price runs at once within the big-spend line; past it, under confirm 'always', or
+on a stale price, the standard approval card (holding the render itself).
+
+**Comes Alive** (`ComesAlive.tsx`). Each handwritten page sits on its paper; when its comic page lands (a stream `ops`
+event) the handwriting cross-fades into the drawing (`--ds-motion-slow`; reduced motion: an instant swap). `MAKING_SWEEP`
+runs on the one page being drawn, nowhere else. *5 of 15 drawn*. Phone: one page at a time, a swipe row that keeps the
+page being drawn in view. Tablet: **Then and now**, handwritten left, comic right. Desktop: a grid beside the
+conversation (the bench is a side sheet there). Nothing polls and nothing sets a timer: the doc the run's own stream
+updates is the only clock. When the whole book is drawn, **[Read your book]** opens the immersive reader on its cover
+intro (`open_reader {immersive, intro}`): the child's real cover, then page 1. It does not open on its own: a
+full-screen takeover with no tap would cover the bench and the chat.
+
+**Their page** (the owner's reader only). The inline reader's toolbar and the immersive HUD gain an ink **Their page**
+on a page whose words came from handwriting (`drawModel.theirPagesMap`: each lettered line's `src` → its source segment
+→ the photos it was read from → their cleaned flats). It flips to the handwritten page(s) and back. The Read tab passes
+the map; the shared and public readers never do (a test pins `PublicComicReader`), and a book whose photos were removed
+has no flats, so no button.
+
+## The prompts of the child's medium (`server/src/comic/prompts.ts`)
+
+- `StyleMedium` gains `'handmade'`; `mediumOf` returns it for `presetId 'handmade'`. The page header's craft sentence is
+  *"It must look like a page from the same hand as the STYLE BOARD: a naive marker-and-crayon drawing, never a
+  professional illustration."*, with or without COMIC_STORY_FIXES (never *professionally drawn*).
+- Every page adds a HANDMADE PAGE block: hand-drawn wobbly marker panel borders, a plain white background (*"the paper
+  is added afterwards"*), and the top fifth of every panel kept empty for the lettering.
+- A character whose sheet is the artist's own drawing (`artSource 'artwork'`) is legended *"This is the artist's own
+  drawing of NAME: copy the exact design… Never refine, shade or beautify."*
+- A sheet drawn for someone only in the words is one front figure and three heads (neutral, smiling, surprised) on
+  plain white, no turnaround, with the board and up to two of the artist's figures attached as *"how the artist draws
+  people (not who)"*. The board keeps its style-not-content rule.
+- Edits, panel fixes and the previous-page anchor read the drawing without the paper (`VersionMeta.paperless`).
+- The wording describes the medium, never the artist's age (a test reads every handmade prompt for age words).
+
+## The paper (`server/src/comic/handmade/paper.ts`, $0)
+
+The model draws on white; software lays the child's measured notebook paper under it. For a book on ruled paper
+(`style.paperGround === 'ruled'`, the handmade look, a measured `handmade.paper`), a finish step runs before `saveImage`
+for page, edit and panel jobs (`shared/comic/handmade/paperComposite.ts`):
+
+1. the art's white point is normalized (the brightest near-neutral tone becomes white; gain capped at 1.3; a dark page
+   is left as drawn);
+2. rules the model drew anyway are removed (pale blue rows at a regular pitch, `findRules`; never ink or crayon);
+3. the paper is synthesized at the render's size from the `PaperSpec` (the cover's rule pitch and first rule as a share
+   of the page, its margin, a faint grain seeded by the page id: a redraw never shimmers);
+4. sharp multiplies the art onto it: that is the page;
+5. the paper-free art is saved beside it as `VersionMeta.paperless` (img lane), kept by GC with its version and its
+   archive entry. Edits, panel fixes (their paste base too) and the previous-page anchor start from it, and the result
+   is laid on the paper again, so the lines never double. A finish that fails stores the drawing as it came (paid
+   already, never lost).
+
+The page check and the lettering read the page on its paper; the style meter reads the paper-free art.
+
+## The checks: style meter, page check, pass rule
+
+1. **The style meter** (`fingerprint.ts styleMeter`, $0, every drawn page, on the paper-free art at the cover's 2048 px)
+   against the cover's measured hand: the marker 0.6–1.8× the cover's width (*thin_lines* under it), the crayon's
+   texture at least 0.4× (*too_polished*), slow shading at most 2× (*shading*), edge density at most 2×
+   (*too_detailed*), and crayon more than ΔE2000 25 from both the cover's palette and a standard 24-crayon set on at
+   most 15 % of the fill (*off_palette*). A page with too little crayon is judged on its lines only. `HandmadeFit
+   {score, flags}`; any flag keeps the score under the pass line. On generated twins it tells the hand from a polished
+   twin at least 95 % of the time (a test).
+2. **The page check** (`vision.ts analyzePageRender`) gets the board as a second image, *THE ARTIST'S OWN DRAWING*, and
+   one more answer: `sameHand` (0–1), at most 3 concrete `drift` notes, and `cast[]` (does each named figure match its
+   drawing). The identity, stray-text and other checks apply as before. One more image in the same call:
+   `HANDMADE_QC_EXTRA_USD` (≈ $0.0005) joins every quote of a checked image of a handmade book.
+3. **`QcReport.handmade`** `{fit, sameHand?, drift?, cast?}` holds both halves.
+4. **Pass rule** (`draw.ts handmadePasses`): fit ≥ 0.7 and sameHand ≥ 0.6 (a check that could not run judges on the fit
+   alone). A fail raises a note in words and a priced redraw the family may ask for; nothing is ever drawn again on its
+   own, and a drift spends nothing.
+
+## The eval (dev only, never in CI)
+
+`server/scripts/handmadeEval.ts --spend` runs synthetic books (generated shapes and invented words) through candidate
+image models on the developer's OWN key (`HANDMADE_EVAL_OPENROUTER_KEY` or `HANDMADE_EVAL_GEMINI_KEY`; it refuses
+without `--spend`, without one, or when `CI` is set): the real handmade page prompt with the synthetic cover as its
+board, the real paper finish and style meter, and the real page check. It reports per model the pass rate of the rule
+above, the mean fit and sameHand, the refusal rate and the cost per page; those numbers freeze `STYLE_METER` and
+`HANDMADE_PASS` before a release. The model stays the comic's normal lock (`modelLock.ts`). Nothing in this release ran
+it.
+
 ## The cleanup (`shared/comic/handmade/`)
 
 The same pure TypeScript runs in the phone's worker (the preview) and on the server (the stored flat), on plain RGBA.
@@ -343,7 +459,8 @@ no EXIF in the stored flat, and no image-model call.
 ## Data (JSON in the doc; no SQL)
 
 `doc.handmade` (`HandmadeBook`): `{ v, status, photos, order, coverPhotoId?, paper?, hand?, share: { hideByline },
-read?, cover?, text?, names?, joins?, check?, picks?, build?, refill? }` (`picks` the figures boxed on photos and the
+read?, cover?, text?, names?, joins?, check?, picks?, build?, refill?, pilot? }` (`pilot` page 1 first and the
+family's verdict on it) (`picks` the figures boxed on photos and the
 drawing snapped for the look, `build` the last cast build's hash, board and board key, `refill` the storyboard lines
 waiting for the next confirm) (`read` the lease, `cover` the cover's reading, `text` the family's
 choices and what they confirmed, `names` found in the words, `joins` why each page follows the one before, `check` the
@@ -365,6 +482,7 @@ project's 150, no expiry).
 | `handmade_figure` | client | who a cover figure is (a cast member, or nobody) and its box (a new box is cropped again) |
 | `handmade_pick` | client | a figure or a thing boxed on a photo, a drawing snapped for someone, or one snapped for the look (kind `look`; never its crop, and its Undo never carries one) |
 | `handmade_built` | server | what the build made: each figure's and pick's crop, the measured hand, the build's hash and board |
+| `handmade_pilot` | both | page 1 first: the server names the page (`pageId`); the family gives the Style check's verdict (`verdict`, the only key a client may send, and only while there is a page 1; undoable) |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
 | `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start (and the read's lease, the confirmed words, the text check), what an upload's cleanup found, a stored flat (accepted only for its recipe) |
 | `handmade_page_read`, `handmade_cover_read` | server | a reading, accepted only for the photo, recipe and model it read |
@@ -379,6 +497,8 @@ project's 150, no expiry).
 | `handmade_confirm {secondLook?}` | free (the platform pays the text check); the cast is built right after |
 | `handmade_build` | free (software only) |
 | `handmade_plan {pages?}` | text, a direct ask that states its price (gated like Read) |
+| `handmade_draw {scope?, verdict?}` | free: the approval card for page 1 first (`first`) or the rest (`rest`); its Approve spends |
+| `handmade_redraw {pageId}` | image, a direct ask that states its price (the core `render_pages` force; gated past the big-spend line, a budget or confirm 'always') |
 
 A client can never write a flat, a public flat, a reading as such (its boxes, confidence, tidy text or key), the cover's
 reading, the names, the order's reasons, the read's lease, the confirmed words, the paper or the artist's hand
@@ -398,6 +518,7 @@ nothing ever plans to redraw it.
 | The transcript, choices, boxes, by-line token hashes | `doc.handmade` (never in a snapshot) | The owner only |
 | The confirmed words | `doc.source.script` | The owner (the storyboard plans from it) |
 | The cover | The cover's render (the adopted flat) | The owner; a public copy only after a publish |
+| Drawn pages and their paper-free art (`paperless`) | img lane, as every drawn page | The owner; `pub/` copies of the pages only after a publish |
 
 - The comic is private from the first second (`is_public` stays false).
 - The originals and the page flats are never published; a public snapshot is an allow-list and never carries
@@ -429,3 +550,10 @@ nothing ever plans to redraw it.
   BoxEditor, HandmadeCastCard, LookCard, StoryboardStep (+ LengthControl, StoryboardBar), HandmadePlanCard,
   HandmadeGallery)
 - `components/comicstudio/home/MyComicCard.tsx` (the contained cover)
+- Draw: `shared/comic/handmade/draw.ts` (pass rule, words, look chips, quote, phases, "Their page", reveal),
+  `paperComposite.ts`, `fingerprint.ts styleMeter`, `__fixtures__/synthArt.ts`; `server/src/comic/handmade/paper.ts`,
+  `jobs.ts offerHandmadeBook` / `offerRestAfterPilot` / `handmadeDriftNotice` / `paperlessOf`, `vision.ts`
+  (`HANDMADE_VISION_ITEM`), `prompts.ts` (`HANDMADE_CRAFT`, `HANDMADE_PAGE_LINES`, `artworkSheetInstruction`),
+  `server/scripts/handmadeEval.ts` (dev only); `components/comicstudio/handmade/DrawStep.tsx` (+ DrawBar),
+  `StyleCheckCard.tsx`, `LookChips.tsx`, `ComesAlive.tsx`, `drawModel.ts`; the reader's "Their page"
+  (`reader/ComicReaderView.tsx`, `immersive/ImmersiveReader.tsx`, `immersive/ReaderHud.tsx`, `board/ReaderTab.tsx`)

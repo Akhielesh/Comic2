@@ -66,6 +66,20 @@ function on the button and the server (`quoteHandmadeRead` → `estimateHandmade
   quote (room for one repair a part), on the tap and on the director's and "Draft it for me" paths alike. A long scene
   is cut into parts of about four pages, so no reply outgrows its cap (a truncated reply would pay for a repair).
 
+## Drawing a handmade book
+
+- **Never a cover, never a sheet for the child's figures.** The drawing is one `render_pages` with `includeCover: false`;
+  only people who appear only in the words get a drawn character card. The paper, the style meter and the reveal are
+  software only ($0).
+- **Page 1 first.** One Approve draws page 1 alone (≈ $0.054 provider, ≈ $0.07 charged on the default 2K model); the
+  other 14 wait for a second Approve after the Style check (≈ $0.75 provider, ≈ $0.97 charged). Two text-only
+  character cards add ≈ $0.14 charged. A whole book of about 15 pages is ≈ $1.15 provider, ≈ $1.50 charged with the read
+  and the storyboard. The quotes are `quoteHandmadeDraw` → `quoteRenderPages` on the bench and the server's gate.
+- **The page check reads the cover too**: one more image in the same vision call, `HANDMADE_QC_EXTRA_USD` ≈ $0.0005 a
+  checked page, added to every quote of a handmade book's checked images (`plan.ts handmadeQcExtraUsd`).
+- **No automatic paid retry.** A page that drifts from the cover's style says so and offers *Redraw closer to the
+  cover* (≈ $0.07 charged), a direct ask; it is never redrawn on its own.
+
 ## Status
 
 - ✅ Telemetry capture (per stage/model/provider, real OpenRouter cost).

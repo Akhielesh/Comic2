@@ -38,6 +38,19 @@ Proof: `components/comicstudio/immersive/*.test.*` (the combined suite), `tests/
 reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays every fixture image through the public
 `QaHarness.delayImages`. The QA flag `&variants=0` strips page and cover variants, for pages stored before variants.
 
+## The cover intro and "Their page" (Handmade Books)
+
+- **The cover intro.** `open_reader {immersive: true, intro: true}` (a `ReaderRequest` with `intro`) opens the owner's
+  immersive reader on its cover intro (`ImmersiveReader intro`): the Read tab honours it. A handmade book's **Read your
+  book**, once every page is drawn, uses it, so the child's real cover (adopted as it is, lettering `in_art`, no title
+  laid over it) lifts first, then page 1 turns.
+- **Their page** (owner only). `ComicReaderView` and `ImmersiveReader` take `theirPages` (page id → the cleaned
+  handwritten pages its words came from, `handmade/drawModel.theirPagesMap`). A page with any shows an ink **Their
+  page**: in the inline toolbar it opens a sheet over the page with the handwriting; in the immersive HUD it toggles a
+  layer under the HUD (tap anywhere to go back). It closes on a turn. Only the studio's Read tab passes the map; the
+  shared and public readers never do, so the button never exists there, and a book whose photos were removed has no
+  flats to show. No colour, no spark (the reader takes none).
+
 ## Reserved names
 
 The `--ds-reader-*` names are DreamStream reader-scope names on `[data-reader-root]`, not skin tokens: they are not in
