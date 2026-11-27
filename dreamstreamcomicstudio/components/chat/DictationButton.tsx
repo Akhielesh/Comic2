@@ -66,6 +66,17 @@ interface DictationButtonProps {
   stackAboveRef?: React.RefObject<HTMLElement | null>;
   /** The person chose how it listens in the settings (the caller can show what depends on it). */
   onEngineChange?: (engine: DictationEngine) => void;
+  /**
+   * Lets the caller start a take from its own control (Chat's "Tap to talk"), inside that control's tap: the browser
+   * opens the microphone only from a gesture, so `start()` must run in the click that asked for it.
+   */
+  controlRef?: React.MutableRefObject<DictationControl | null>;
+}
+
+/** What `controlRef` gives the caller. */
+export interface DictationControl {
+  /** Start a take, as a tap on the mic does (ignored while one runs). */
+  start: () => void;
 }
 
 const ENGINE_OPTIONS: { id: DictationEngine; label: string; hint: (mb: number) => string; icon: React.ReactNode; available: () => boolean }[] = [
@@ -241,7 +252,8 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   onTypeInstead,
   sendsOnDone = false,
   stackAboveRef,
-  onEngineChange
+  onEngineChange,
+  controlRef
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [heard, setHeard] = useState('');
@@ -316,14 +328,29 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
     if (status !== 'error') setDetailsOpen(false);
   }, [status]);
 
-  if (!voiceInputSupported()) return null;
-
   const startTake = () => {
     setMenuOpen(false);
     setHeard(''); // a new take never shows the last take's words (browser dictation goes straight to Listening)
     onStart?.();
     start();
   };
+  const startTakeRef = useRef(startTake);
+  startTakeRef.current = startTake;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  useEffect(() => {
+    if (!controlRef) return;
+    controlRef.current = {
+      start: () => {
+        if (!busyRef.current) startTakeRef.current();
+      }
+    };
+    return () => {
+      controlRef.current = null;
+    };
+  }, [controlRef]);
+
+  if (!voiceInputSupported()) return null;
 
   const onErrorAction = () => {
     if (!errorInfo) return;

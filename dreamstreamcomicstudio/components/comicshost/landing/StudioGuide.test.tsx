@@ -7,6 +7,9 @@ import { shouldBootToDashboard } from '../hostRouting';
 
 const feedback = vi.hoisted(() => vi.fn());
 vi.mock('../../../services/openFeedbackReport', () => ({ openFeedbackReport: feedback }));
+// Whether this browser can listen (jsdom has no microphone): "Talk by voice" is offered only where it can.
+const voice = vi.hoisted(() => ({ supported: true }));
+vi.mock('../../../services/dictation/support', () => ({ dictationSupported: () => voice.supported }));
 
 function home(tourAccountId?: string) {
   const actions: ComicsLandingProps = { signedIn: Boolean(tourAccountId), tourAccountId, onRequestAccess: vi.fn(), onSignIn: vi.fn(), onOpenComics: vi.fn(), onStartCreating: vi.fn(), onBrowseGallery: vi.fn(), onOpenTerms: vi.fn(), onOpenPrivacy: vi.fn() };
@@ -22,9 +25,21 @@ afterEach(() => {
   feedback.mockClear();
   localStorage.clear();
   history.replaceState(null, '', '/');
+  voice.supported = true;
 });
 
 describe('Studio guide', () => {
+  it('offers "Talk by voice" only where the browser can listen', () => {
+    voice.supported = false;
+    home('reader-v');
+    click('Studio guide');
+    click('Next');
+    click('Next');
+    click('Next');
+    expect(dialog().getByRole('link', { name: 'Open chat' })).toHaveAttribute('href', '/?view=chat');
+    expect(dialog().queryByRole('link', { name: 'Talk by voice' })).toBeNull();
+  });
+
   it('waits for a visitor to start, saves a closed stop across a reload, and returns focus to the opener', async () => {
     const first = home();
     expect(screen.queryByRole('dialog')).toBeNull();

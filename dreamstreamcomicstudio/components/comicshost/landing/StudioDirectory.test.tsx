@@ -4,7 +4,14 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StudioDirectory } from './StudioDirectory';
 
-afterEach(cleanup);
+// Whether this browser can listen (jsdom has no microphone): "Talk by voice" is offered only where it can.
+const voice = vi.hoisted(() => ({ supported: true }));
+vi.mock('../../../services/dictation/support', () => ({ dictationSupported: () => voice.supported }));
+
+afterEach(() => {
+  cleanup();
+  voice.supported = true;
+});
 
 function mount(signedIn: boolean) {
   const actions = { onSignIn: vi.fn(), onStartCreating: vi.fn(), onOpenComics: vi.fn(), onBrowseGallery: vi.fn() };
@@ -31,6 +38,13 @@ describe('workspace directory', () => {
     mount(signedIn);
     expect(screen.getByRole('link', { name: 'Start a chat' })).toHaveAttribute('href', '/?view=chat');
     expect(screen.getByRole('link', { name: 'Talk by voice' })).toHaveAttribute('href', '/?view=chat&voice=1');
+  });
+
+  it('does not promise a voice chat where the browser cannot listen', () => {
+    voice.supported = false;
+    mount(true);
+    expect(screen.getByRole('link', { name: 'Start a chat' })).toHaveAttribute('href', '/?view=chat');
+    expect(screen.queryByRole('link', { name: 'Talk by voice' })).toBeNull();
   });
 
   it('leaves modified library clicks to the browser', () => {
