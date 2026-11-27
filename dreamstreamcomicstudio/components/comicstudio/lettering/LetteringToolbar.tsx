@@ -37,6 +37,13 @@ export interface LetteringToolbarProps {
   showAdd?: boolean;
   /** Undo / redo (default true; the Pro top bar shows them with their label). */
   showUndo?: boolean;
+  /** One line, never wrapping (the page editor's sideways-scrolling tool line on tablets and touch, fx-editor). */
+  nowrap?: boolean;
+  /**
+   * Fix edges (default true). The page editor's scrolling tool line shows it in its fixed status slot instead, beside
+   * the warning chips, so a warning never scrolls out of sight (FixEdgesButton).
+   */
+  showFixEdges?: boolean;
 }
 
 const ADD: { kind: LineKind; label: string; icon: React.ReactNode }[] = [
@@ -53,6 +60,16 @@ const ADD: { kind: LineKind; label: string; icon: React.ReactNode }[] = [
 const BTN_SHAPE =
   'inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-medium transition-colors duration-150 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none coarse:h-11 coarse:min-w-11 coarse:px-2.5 coarse:text-[12.5px]';
 const BTN = `${BTN_SHAPE} text-[var(--ds-muted)]`;
+/** The add-a-balloon group's track: it wraps, or holds one line in the editor's scrolling tool line. */
+const ADD_GROUP = 'flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--ds-segment-track)] p-0.5';
+const ADD_GROUP_LINE = 'flex shrink-0 flex-nowrap items-center gap-0.5 rounded-xl bg-[var(--ds-segment-track)] p-0.5';
+
+/** Fix edges (n): the warning ink, free. Shared by the toolbar and the page editor's status slot. */
+export const FixEdgesButton: React.FC<{ count: number; onFix(): void; disabled?: boolean; className?: string }> = ({ count, onFix, disabled, className }) => (
+  <button type="button" className={cx(BTN_SHAPE, TONE_TEXT.warning, className)} disabled={disabled} onClick={onFix} title="Move balloons that hug the page edge back inside the safe area (free)">
+    <Sparkles className="h-3.5 w-3.5" aria-hidden /> Fix edges ({count})
+  </button>
+);
 
 export const LetteringToolbar: React.FC<LetteringToolbarProps> = ({
   addKind,
@@ -71,11 +88,13 @@ export const LetteringToolbar: React.FC<LetteringToolbarProps> = ({
   disabled,
   showMode = true,
   showAdd = true,
-  showUndo = true
+  showUndo = true,
+  nowrap = false,
+  showFixEdges = true
 }) => (
-  <div role="toolbar" aria-label="Lettering tools" className="flex min-w-0 flex-wrap items-center gap-1" data-testid="lettering-toolbar">
+  <div role="toolbar" aria-label="Lettering tools" className={nowrap ? 'flex shrink-0 flex-nowrap items-center gap-1' : 'flex min-w-0 flex-wrap items-center gap-1'} data-testid="lettering-toolbar">
     {showAdd && (
-    <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--ds-segment-track)] p-0.5" role="group" aria-label="Add a balloon">
+    <div className={nowrap ? ADD_GROUP_LINE : ADD_GROUP} role="group" aria-label="Add a balloon">
       {ADD.map((a) => (
         <button
           key={a.kind}
@@ -109,11 +128,7 @@ export const LetteringToolbar: React.FC<LetteringToolbarProps> = ({
     <button type="button" className={BTN} disabled={disabled || !onTidy} onClick={() => onTidy?.()} title={onTidy ? 'Re-place the balloons you haven’t moved by hand (free)' : 'Nothing to tidy — every balloon is placed by hand'}>
       <Wand2 className="h-3.5 w-3.5" aria-hidden /> Tidy
     </button>
-    {outsideCount > 0 && (
-      <button type="button" className={cx(BTN_SHAPE, TONE_TEXT.warning)} disabled={disabled} onClick={onFixEdges} title="Move balloons that hug the page edge back inside the safe area (free)">
-        <Sparkles className="h-3.5 w-3.5" aria-hidden /> Fix edges ({outsideCount})
-      </button>
-    )}
+    {showFixEdges && outsideCount > 0 && <FixEdgesButton count={outsideCount} onFix={onFixEdges} disabled={disabled} />}
     {canPro && showMode && (
       <Segmented<StudioMode>
         label="Editor view"

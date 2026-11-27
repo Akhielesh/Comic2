@@ -54,6 +54,7 @@ const SMOKE_CHECKS: CheckId[] = [
   'balloon-outside',
   'balloon-collision',
   'editor-aside',
+  'editor-inspector',
   'phone-content',
   'landmarks'
 ];
@@ -208,6 +209,27 @@ test.describe('layout smoke @smoke', () => {
       }
     });
   }
+
+  // fx-editor (ux-studio-editor-inspector-covers-page): the scene above runs at 768, 1024, 1280 and 1440 with the
+  // editor-inspector check (the panel never over the page). 1180 × 820 — a tablet in landscape — is set here, on the
+  // 1280 project: the panel docks in the Page tools aside, the comic's lettering styles give way to it.
+  test('page editor: balloon selected at 1180 × 820 (docked beside the page)', async ({ qa, page, device }) => {
+    test.skip(device.name !== 'smoke-1280x800', 'one project sets the 1180 × 820 viewport');
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 1 });
+    const balloon = page.locator('[data-testid="balloon-hit"]').first();
+    await expect(balloon, 'page 1 has an editable balloon').toBeVisible();
+    await balloon.focus();
+    await qa.settle(350);
+    const inspector = page.locator('[data-testid="lettering-inspector"]').first();
+    await expect(inspector).toHaveAttribute('data-presentation', 'aside');
+    await expect(page.locator('aside[aria-label="Page tools"] [data-testid="lettering-inspector"]')).toHaveCount(1);
+    await expect(page.locator('#pe-lettering'), 'the lettering styles give way to the docked panel').toHaveCount(0);
+    await qa.check('editor', 'selected-1180', opts);
+    await page.keyboard.press('Escape');
+    await qa.settle(250);
+    await expect(page.locator('#pe-lettering'), 'deselecting gives the lettering styles back').toHaveCount(1);
+  });
 
   test('page editor: planned page', async ({ qa, page }) => {
     await qa.open({ surface: 'editor', fixture: 'stress', page: 2 });
@@ -629,4 +651,64 @@ test.describe('colour budget @smoke @colour', () => {
       }
     });
   }
+});
+
+// fx-editor (ux-studio-editor-tablet-page-small): an iPad in portrait, 768 × 1024 with touch. The Page tools start
+// collapsed to their handle and the chrome is one scrolling line, so the page keeps at least 60 % of the height; a
+// selected balloon's inspector is a sheet standing on the handle, never over the balloon, never over open tools.
+test.describe('page editor on a touch tablet in portrait @smoke', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('768 × 1024: the page keeps ≥ 60 % of the height; the inspector sheet never stacks three deep', async ({ qa, page, device }) => {
+    test.skip(device.name !== 'smoke-768x1024', 'the 768 × 1024 project only');
+    await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 1 });
+    await expect(page.locator('[data-tools="sheet"]')).toHaveAttribute('data-detent', 'handle');
+    const vh = page.viewportSize()!.height;
+    const pageBox = (await page.locator('[role="dialog"] [data-testid="comic-page"]').first().boundingBox())!;
+    expect(pageBox.height / vh, `the page is ${Math.round(pageBox.height)} px of ${vh}`).toBeGreaterThanOrEqual(0.6);
+    await qa.check('editor', 'tablet-open', opts);
+    const balloon = page.locator('[data-testid="balloon-hit"]').first();
+    await balloon.focus();
+    await qa.settle(350);
+    await expect(page.locator('[data-testid="lettering-inspector"]').first()).toHaveAttribute('data-presentation', 'sheet');
+    await expect(page.locator('[data-tools="sheet"]')).toHaveAttribute('data-detent', 'handle');
+    await qa.check('editor', 'tablet-selected', opts);
+  });
+
+  // fx-editor review fixes: the one tool line's fixed status slot, the focus trap at the collapsed handle, and the
+  // in-canvas hint (taps pass through it; it stands clear of the zoom controls).
+  test('768 × 1024: undo and the warnings stay in view, Tab wraps at the handle, the hint never takes the zoom controls’ taps', async ({ qa, page, device }) => {
+    test.skip(device.name !== 'smoke-768x1024', 'the 768 × 1024 project only');
+    await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 1 });
+    const vw = page.viewportSize()!.width;
+    const dialog = page.locator('[role="dialog"][aria-modal="true"]').first();
+    // The status slot (undo / redo, any warning chips, the language) ends inside the screen; the tools before it scroll.
+    const status = dialog.locator('[data-testid="editor-tool-status"]');
+    await expect(status.getByRole('group', { name: 'Undo and redo' })).toBeVisible();
+    const sb = (await status.boundingBox())!;
+    expect(sb.x + sb.width, 'the status slot ends inside the screen').toBeLessThanOrEqual(vw);
+    const line = dialog.locator('[data-testid="editor-tool-line"]');
+    const cut = await line.evaluate((el) => el.scrollWidth - el.clientWidth > 2);
+    if (cut) await expect(line, 'a cut tool line fades where there is more').toHaveAttribute('data-clipped', /end|start/);
+    // Tab from the collapsed tools' handle (the last control Tab can reach) wraps inside the modal editor.
+    await dialog.getByRole('button', { name: 'Show page tools' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"][aria-modal="true"]')), 'focus stays in the editor').toBe(true);
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="page-tools"]')), 'never on a hidden tool').toBe(false);
+    // Zoom in from the keyboard, then pick + Speech: the hint says where to tap.
+    await dialog.getByRole('group', { name: /pinch or use \+ and − to zoom/ }).focus();
+    await page.keyboard.press('+');
+    const zoomOut = dialog.getByRole('button', { name: 'Zoom out' });
+    await expect(zoomOut).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add speech balloon' }).click();
+    const pill = dialog.locator('[data-testid="editor-canvas-hint"] [role="status"]');
+    await expect(pill).toBeVisible();
+    await qa.settle(250);
+    const hb = (await pill.boundingBox())!;
+    const cb = (await zoomOut.locator('xpath=..').boundingBox())!;
+    const overlap = Math.min(hb.x + hb.width, cb.x + cb.width) - Math.max(hb.x, cb.x) > 0 && Math.min(hb.y + hb.height, cb.y + cb.height) - Math.max(hb.y, cb.y) > 0;
+    expect(overlap, `hint ${JSON.stringify(hb)} vs zoom controls ${JSON.stringify(cb)}`).toBe(false);
+    // A tap where the hint is drawn reaches the page under it, never the hint.
+    const through = await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest('[data-testid="editor-canvas-hint"]'), [hb.x + hb.width / 2, hb.y + hb.height / 2]);
+    expect(through, 'the hint lets the tap through').toBe(true);
+  });
 });

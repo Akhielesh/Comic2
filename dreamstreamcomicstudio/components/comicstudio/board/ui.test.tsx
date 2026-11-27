@@ -5,7 +5,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, STUCK_FACTOR, Segmented, SwitchRow, isStuck, registerStudioRefresh } from './ui';
+import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, STUCK_FACTOR, Segmented, SwitchRow, isStuck, registerStudioRefresh, tabReachable, useFocusTrap } from './ui';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -255,5 +255,48 @@ describe('touch sizes (device-matrix follow-ups)', () => {
     );
     expect(screen.getByRole('button', { name: 'Check again' }).className).toContain('coarse:min-h-[44px]');
     expect(screen.getByRole('button', { name: /Retry/ }).className).toContain('coarse:min-h-[44px]');
+  });
+});
+
+describe('the focus trap wraps only at controls Tab can reach (fx-editor)', () => {
+  const Dialog: React.FC = () => {
+    const ref = React.useRef<HTMLDivElement>(null);
+    useFocusTrap(ref, true);
+    return (
+      <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1}>
+        <button type="button">First</button>
+        <button type="button">Show page tools</button>
+        {/* A collapsed panel that stays mounted: hidden and inert, its controls must not be the trap's ends. */}
+        <aside hidden inert>
+          <textarea aria-label="Edit with AI" />
+          <button type="button">Apply</button>
+        </aside>
+        <div aria-hidden="true">
+          <button type="button">Decor</button>
+        </div>
+      </div>
+    );
+  };
+
+  it('Tab from the last visible control wraps to the first; Shift+Tab from the first lands on it', () => {
+    render(<Dialog />);
+    const first = screen.getByRole('button', { name: 'First' });
+    const handle = screen.getByRole('button', { name: 'Show page tools' });
+    act(() => handle.focus());
+    fireEvent.keyDown(handle, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(handle);
+  });
+
+  it('tabReachable: a control under a hidden, inert or aria-hidden parent inside the root is out; one in the open is in', () => {
+    render(<Dialog />);
+    const root = screen.getByRole('dialog');
+    expect(tabReachable(screen.getByRole('button', { name: 'First' }), root)).toBe(true);
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('aside textarea, aside button, [aria-hidden] button'))) expect(tabReachable(el, root)).toBe(false);
+    // Where the page is laid out, a control that draws no box (display: none from a class) is out too.
+    const first = screen.getByRole('button', { name: 'First' });
+    vi.spyOn(first, 'getClientRects').mockReturnValue([] as unknown as DOMRectList);
+    expect(tabReachable(first, root, true)).toBe(false);
   });
 });

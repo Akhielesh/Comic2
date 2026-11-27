@@ -33,13 +33,19 @@ export interface EditorLayout {
   toolsWidth: number;
   /** Edge to edge: no backdrop to tap, safe areas padded by the editor itself. */
   fullBleed: boolean;
-  /** The lettering inspector is a bottom sheet (else it floats beside the selection). */
-  compactInspector: boolean;
+  /**
+   * Where the lettering inspector goes (fx-editor): a bottom sheet (phones; tablets in portrait, standing on the
+   * collapsed tools handle), docked in the Page tools aside (tablet landscape and desktop), or floating beside the
+   * page's bounds (landscape phones, foldables), never over the page.
+   */
+  inspector: EditorInspector;
   /** The mini filmstrip sits under the stage, or at the top of the tools. */
   filmstrip: 'stage' | 'tools';
   /** Dual-segment foldables: the first segment's size and the hinge gap (px). */
   split?: { axis: 'columns' | 'rows'; first: number; gap: number };
 }
+
+export type EditorInspector = 'sheet' | 'aside' | 'floating';
 
 type LayoutInput = Pick<FormFactor, 'width' | 'height' | 'widthClass' | 'heightClass' | 'coarse' | 'orientation' | 'segments'>;
 
@@ -60,24 +66,24 @@ export function editorLayoutFor(ff: LayoutInput): EditorLayout {
       // Book posture: the page on the left screen, the tools on the right one.
       const first = hinge ? Math.max(0, Math.round(hinge.start)) : Math.round(w / 2);
       const gap = hinge ? Math.max(0, Math.round(hinge.end - hinge.start)) : 0;
-      return { kind: 'fold-book', tools: 'segment', toolbar: 'top', toolsWidth: Math.max(0, w - first - gap), fullBleed: true, compactInspector: false, filmstrip: 'stage', split: { axis: 'columns', first, gap } };
+      return { kind: 'fold-book', tools: 'segment', toolbar: 'top', toolsWidth: Math.max(0, w - first - gap), fullBleed: true, inspector: 'floating', filmstrip: 'stage', split: { axis: 'columns', first, gap } };
     }
     // Tabletop: the page on the top screen, the tools (and the mode row) on the bottom one.
     const first = hinge ? Math.max(0, Math.round(hinge.start)) : Math.round(h / 2);
     const gap = hinge ? Math.max(0, Math.round(hinge.end - hinge.start)) : 0;
-    return { kind: 'fold-tabletop', tools: 'segment', toolbar: 'top', toolsWidth: 0, fullBleed: true, compactInspector: false, filmstrip: 'tools', split: { axis: 'rows', first, gap } };
+    return { kind: 'fold-tabletop', tools: 'segment', toolbar: 'top', toolsWidth: 0, fullBleed: true, inspector: 'floating', filmstrip: 'tools', split: { axis: 'rows', first, gap } };
   }
   if (ff.heightClass === 'compact') {
-    return { kind: 'phone-landscape', tools: 'side', toolbar: 'rail', toolsWidth: SIDE_SHEET_W, fullBleed: true, compactInspector: false, filmstrip: 'tools' };
+    return { kind: 'phone-landscape', tools: 'side', toolbar: 'rail', toolsWidth: SIDE_SHEET_W, fullBleed: true, inspector: 'floating', filmstrip: 'tools' };
   }
   if (ff.widthClass === 'compact') {
-    return { kind: 'phone', tools: 'sheet', toolbar: 'bottom', toolsWidth: 0, fullBleed: true, compactInspector: true, filmstrip: 'tools' };
+    return { kind: 'phone', tools: 'sheet', toolbar: 'bottom', toolsWidth: 0, fullBleed: true, inspector: 'sheet', filmstrip: 'tools' };
   }
   const portrait = ff.orientation === 'portrait' || h > w;
   if (portrait && (w < EDITOR_INSET_MIN_WIDTH || ff.coarse)) {
-    return { kind: 'tablet-portrait', tools: 'sheet', toolbar: 'top', toolsWidth: 0, fullBleed: w < EDITOR_INSET_MIN_WIDTH || ff.coarse, compactInspector: false, filmstrip: 'tools' };
+    return { kind: 'tablet-portrait', tools: 'sheet', toolbar: 'top', toolsWidth: 0, fullBleed: w < EDITOR_INSET_MIN_WIDTH || ff.coarse, inspector: 'sheet', filmstrip: 'tools' };
   }
-  return { kind: 'desktop', tools: 'aside', toolbar: 'top', toolsWidth: w >= 1200 ? ASIDE_W_LARGE : ASIDE_W, fullBleed: w < EDITOR_INSET_MIN_WIDTH, compactInspector: false, filmstrip: 'stage' };
+  return { kind: 'desktop', tools: 'aside', toolbar: 'top', toolsWidth: w >= 1200 ? ASIDE_W_LARGE : ASIDE_W, fullBleed: w < EDITOR_INSET_MIN_WIDTH, inspector: 'aside', filmstrip: 'stage' };
 }
 
 // ── The Pro workspace (master plan §2.7, PE-SHELL slice 1) ────────────────────
@@ -120,6 +126,13 @@ export type ToolsDetent = 'peek' | 'half' | 'full';
 export const TOOLS_DETENTS: readonly ToolsDetent[] = ['peek', 'half', 'full'];
 /** Peek shows the "Edit with AI" field and its Apply button. */
 export const TOOLS_PEEK_MIN_PX = 208;
+
+/**
+ * Tablets: the tools sheet collapses to its 44 px handle ("Page tools") instead of closing (they have no toolbar to
+ * reopen it). The handle stands on the home-indicator inset, so on screen it is `TOOLS_HANDLE_CSS` tall.
+ */
+export const TOOLS_HANDLE_PX = 44;
+export const TOOLS_HANDLE_CSS = `calc(${TOOLS_HANDLE_PX}px + var(--sa-bottom-eff, 0px))`;
 
 /** Sheet heights (px) for an available body height: peek ≥ 208 px (≈ 30 %), half 50 %, full = all of it. */
 export function toolsSheetHeights(avail: number): Record<ToolsDetent, number> {
@@ -354,8 +367,17 @@ export const selectionOutOfView = (sel: { top: number; bottom: number; left: num
   return cx < view.left || cx > view.right || cy < view.top || cy > view.bottom;
 };
 
-/** localStorage: the one-time touch coach mark was dismissed ('1'). */
+/** localStorage: the one-time editor hint was dismissed ('1') on this device (signed out, and before fx-editor). */
 export const COACH_KEY = 'cs.coach.editor';
+
+/** The hint's dismissal, per account (fx-editor): `cs.coach.editor:<account id>`; signed out, the device key. */
+export const coachKeyFor = (accountId?: string | null): string => {
+  const id = (accountId ?? '').trim().toLowerCase();
+  return id ? `${COACH_KEY}:${id}` : COACH_KEY;
+};
+
+/** Was the editor hint dismissed for this account (or on this device before it was remembered per account)? */
+export const coachDismissed = (accountId?: string | null): boolean => readFlag(coachKeyFor(accountId)) === '1' || readFlag(COACH_KEY) === '1';
 /** localStorage: the phone tools sheet was closed ('closed') or left open. */
 export const TOOLS_SHEET_KEY = 'cs.editor.tools';
 

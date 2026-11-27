@@ -4,7 +4,8 @@
 //            stays live above it) with three detents — peek (Edit with AI + Apply), half (page actions,
 //            versions, quality check), full (the script). Drag the header, or use the grabber button to
 //            step through the detents. The editor shrinks the stage to the resting height, so the sheet
-//            never covers the page; only a live drag overlays it.
+//            never covers the page; only a live drag overlays it. Tablets (`collapsible`) never lose it: put away,
+//            it collapses to its 44 px handle ("Page tools"), and the page takes the height back (fx-editor).
 //   side     landscape phones: a 320 px side sheet beside the stage, collapsible to a 44 px tab.
 //   aside    tablet landscape / desktop: today's 360–400 px aside.
 //   segment  foldables: the tools fill the second screen.
@@ -14,8 +15,8 @@
 // `aside[aria-label="Page tools"]` landmark.
 
 import React, { useRef, useState } from 'react';
-import { ChevronRight, PanelRightOpen, X } from 'lucide-react';
-import { cycleToolsDetent, nextToolsDetent, toolsSheetHeights, type ToolsDetent } from './editorModel';
+import { ChevronDown, ChevronRight, ChevronUp, PanelRightOpen, X } from 'lucide-react';
+import { TOOLS_HANDLE_CSS, TOOLS_HANDLE_PX, cycleToolsDetent, nextToolsDetent, toolsSheetHeights, type ToolsDetent } from './editorModel';
 
 import { FOCUS_RING } from '../../../chat/studioDesign';
 import { cn } from '../../../../lib/utils';
@@ -31,8 +32,13 @@ export interface EditorToolsSheetProps {
   onDetentChange(detent: ToolsDetent): void;
   /** Sheet: the editor body's height (px) the detents are measured against. */
   avail: number;
-  /** Sheet: a drag below peek (or Close) closes it. Tablets keep it (no toolbar to reopen it). */
+  /** Sheet: a drag below peek (or Close) closes it (phones: the toolbar reopens it). */
   dismissible?: boolean;
+  /**
+   * Sheet on tablets (no toolbar to reopen it): put away (`open` false, a drag below peek, or "Collapse page tools"), it
+   * collapses to its 44 px handle instead of closing; the handle (or a drag up from it) opens it again.
+   */
+  collapsible?: boolean;
   /** Side / aside width (px). */
   width?: number;
   /** Stacked foldable segment (tools below the hinge): no left border. */
@@ -47,8 +53,10 @@ export interface EditorToolsSheetProps {
 const DETENT_LABEL: Record<ToolsDetent, string> = { peek: 'Edit with AI', half: 'Actions and versions', full: 'Everything, with the script' };
 const DRAG_SLOP = 6;
 
-const ToolsAside: React.FC<{ className?: string; style?: React.CSSProperties; children: React.ReactNode }> = ({ className, style, children }) => (
-  <aside aria-label="Page tools" className={cn('min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain bg-[var(--ds-surface)]', className)} style={style} data-testid="page-tools">
+// Hidden (collapsed under the tablet handle) it is also `inert`: none of its fields or buttons can take focus, so the
+// editor's focus trap wraps at the handle instead of at a control nobody can see.
+const ToolsAside: React.FC<{ className?: string; style?: React.CSSProperties; hidden?: boolean; children: React.ReactNode }> = ({ className, style, hidden, children }) => (
+  <aside aria-label="Page tools" hidden={hidden} inert={hidden || undefined} className={cn('min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain bg-[var(--ds-surface)]', className)} style={style} data-testid="page-tools">
     {children}
   </aside>
 );
@@ -61,6 +69,7 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
   onDetentChange,
   avail,
   dismissible = false,
+  collapsible = false,
   width,
   stacked,
   header,
@@ -125,10 +134,13 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
   }
 
   // ── Bottom sheet ──
-  if (!open) return null;
+  if (!open && !collapsible) return null;
   const heights = toolsSheetHeights(avail);
-  const resting = heights[detent];
+  const resting = open ? heights[detent] : TOOLS_HANDLE_PX;
   const height = dragH ?? resting;
+  // Collapsed to its handle (tablets). A drag up from the handle grows the same element (its pointer capture holds);
+  // the tools appear once it lands on a detent.
+  const collapsed = !open;
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -167,9 +179,10 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
     const velocity = ((last.y - first.y) / Math.max(1, last.t - first.t)) * 1000;
     const h = Math.max(0, d.h - (e.clientY - d.y));
     setDragH(null);
-    const next = nextToolsDetent(h, velocity, avail, dismissible);
-    if (next === null) onOpenChange(false);
-    else onDetentChange(next);
+    const next = nextToolsDetent(h, velocity, avail, dismissible || collapsible);
+    if (next === null) {
+      if (open) onOpenChange(false);
+    } else onDetentChange(next);
   };
   const onPointerCancel = () => {
     drag.current = null;
@@ -183,17 +196,28 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
   // `hidden` is only the fallback where `clip` is unsupported (Safari < 16); there, onScroll undoes any
   // programmatic scroll that reaches the root. Both overflow classes are joined after cn, which would keep only the
   // last of two conflicting utilities and drop the fallback.
+  const dragZone = { onPointerDown, onPointerMove, onPointerUp, onPointerCancel } as const;
+  const sheetClass = cn(
+    'absolute inset-x-0 bottom-0 z-[6] mx-auto flex w-full max-w-[720px] flex-col rounded-t-[var(--sheet-radius,20px)] border border-b-0 border-[var(--ds-hairline)] bg-[var(--ds-surface)] shadow-[0_-8px_30px_rgba(0,0,0,0.14)]',
+    dragH === null && 'transition-[height] duration-[var(--ds-motion-slow)] ease-out motion-reduce:transition-none'
+  );
+
+  // One tree, open or collapsed (tablets): the tools stay mounted (hidden) under the handle, so collapsing for a selected
+  // balloon and coming back costs no remount and keeps their scroll; a drag up from the handle grows the same element.
   return (
     <div
       role="region"
       aria-label="Page tools sheet"
       data-tools="sheet"
-      data-detent={detent}
-      className={`${cn(
-        'absolute inset-x-0 bottom-0 z-[6] mx-auto flex w-full max-w-[720px] flex-col rounded-t-[var(--sheet-radius,20px)] border border-b-0 border-[var(--ds-hairline)] bg-[var(--ds-surface)] shadow-[0_-8px_30px_rgba(0,0,0,0.14)]',
-        dragH === null && 'transition-[height] duration-[var(--ds-motion-slow)] ease-out motion-reduce:transition-none'
-      )} overflow-hidden overflow-clip`}
-      style={{ height }}
+      data-detent={collapsed ? 'handle' : detent}
+      className={`${sheetClass} overflow-hidden overflow-clip`}
+      style={
+        collapsed
+          ? dragH === null
+            ? { height: TOOLS_HANDLE_CSS, paddingBottom: 'var(--sa-bottom-eff, 0px)' }
+            : { height: Math.max(TOOLS_HANDLE_PX, dragH) }
+          : { height }
+      }
       onScroll={(e) => {
         // Only the root's own scroll (React's onScroll doesn't bubble; the aside scrolls freely).
         const root = e.currentTarget;
@@ -204,46 +228,71 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
         }
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && detent !== 'peek') {
+        if (e.key === 'Escape' && !collapsed && detent !== 'peek') {
           e.stopPropagation();
           onDetentChange('peek');
         }
       }}
     >
-      <div
-        className="relative flex h-11 shrink-0 touch-none select-none items-center gap-2 pl-4 pr-1"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerCancel}
-        data-sheet-header
-      >
-        <button
-          type="button"
-          aria-label={`Resize page tools (now: ${DETENT_LABEL[detent]})`}
-          onClick={() => {
-            if (suppressClick.current) return;
-            onDetentChange(cycleToolsDetent(detent));
-          }}
-          className={cn('absolute left-1/2 top-0 flex h-6 w-20 -translate-x-1/2 cursor-grab items-start justify-center pt-1.5', FOCUS)}
-          data-hit-exempt="grabber: the whole 44 px header is its drag zone"
-        >
-          <span aria-hidden className="block h-1 w-9 rounded-full bg-[var(--ds-hairline)]" />
-        </button>
-        <h3 className="min-w-0 flex-1 truncate pt-1 text-[13px] font-semibold text-[var(--ds-ink)]">Page tools</h3>
-        {dismissible && (
+      {collapsed ? (
+        // The handle: one 44 px row standing on the home-indicator inset. A tap opens the tools at peek; a drag lifts them.
+        <div className="relative flex h-11 shrink-0 touch-none select-none" {...dragZone} data-sheet-header>
           <button
             type="button"
-            aria-label="Close page tools"
-            onClick={() => onOpenChange(false)}
-            className={cn('mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]', FOCUS)}
+            aria-label="Show page tools"
+            aria-expanded={false}
+            onClick={() => {
+              if (suppressClick.current) return;
+              onOpenChange(true);
+            }}
+            className={cn('flex h-11 min-w-0 flex-1 items-center gap-2 pl-4 pr-3 text-left text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', FOCUS)}
           >
-            <X className="h-4 w-4" aria-hidden />
+            <span aria-hidden className="absolute left-1/2 top-1.5 block h-1 w-9 -translate-x-1/2 rounded-full bg-[var(--ds-hairline)]" />
+            <span className="min-w-0 flex-1 truncate pt-1 text-[13px] font-semibold">Page tools</span>
+            <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-[var(--ds-muted)]" aria-hidden />
           </button>
-        )}
-      </div>
-      {header}
-      <ToolsAside className="flex-1 px-4 pb-4 pt-1" style={padBottom ? { paddingBottom: 'calc(var(--sa-bottom-eff, 0px) + 16px)' } : undefined}>
+        </div>
+      ) : (
+        <div className="relative flex h-11 shrink-0 touch-none select-none items-center gap-2 pl-4 pr-1" {...dragZone} data-sheet-header>
+          <button
+            type="button"
+            aria-label={`Resize page tools (now: ${DETENT_LABEL[detent]})`}
+            onClick={() => {
+              if (suppressClick.current) return;
+              onDetentChange(cycleToolsDetent(detent));
+            }}
+            className={cn('absolute left-1/2 top-0 flex h-6 w-20 -translate-x-1/2 cursor-grab items-start justify-center pt-1.5', FOCUS)}
+            data-hit-exempt="grabber: the whole 44 px header is its drag zone"
+          >
+            <span aria-hidden className="block h-1 w-9 rounded-full bg-[var(--ds-hairline)]" />
+          </button>
+          <h3 className="min-w-0 flex-1 truncate pt-1 text-[13px] font-semibold text-[var(--ds-ink)]">Page tools</h3>
+          {collapsible && (
+            <button
+              type="button"
+              aria-label="Collapse page tools"
+              aria-expanded
+              onClick={() => onOpenChange(false)}
+              // Exactly the header's 44 px (no top margin): it never reaches over the tools scrolling under the header.
+              className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]', FOCUS)}
+            >
+              <ChevronDown className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+          {dismissible && (
+            <button
+              type="button"
+              aria-label="Close page tools"
+              onClick={() => onOpenChange(false)}
+              className={cn('mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]', FOCUS)}
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+      {!collapsed && header}
+      <ToolsAside hidden={collapsed} className="flex-1 px-4 pb-4 pt-1" style={padBottom ? { paddingBottom: 'calc(var(--sa-bottom-eff, 0px) + 16px)' } : undefined}>
         {children}
       </ToolsAside>
     </div>

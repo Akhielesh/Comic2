@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, act, screen, within } from '@testing-library/react';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { estimateMeasure, planLettering } from '../../../shared/comic/lettering/layout';
-import { LetteringInspector, clampIntoBounds, placeInspector } from './LetteringInspector';
+import { LetteringInspector, MIN_BESIDE_W, clampIntoBounds, placeBeside, placeInspector, roomBesidePage } from './LetteringInspector';
 import { resolvePlacements } from './useLetterPlans';
 import { computeSnap, snapTargets } from './SnapGuides';
 import { nextSelection, useLetteringSelection } from './useLetteringSelection';
@@ -350,5 +350,109 @@ describe('clampIntoBounds (dual-screen: the floating inspector stays on one segm
     expect(p.left + 320).toBeLessThanOrEqual(segment.right - 8);
     expect(p.top + 400).toBeLessThanOrEqual(segment.bottom - 8);
     expect(clampIntoBounds(placed, { w: 320, h: 400 }, null)).toEqual(placed);
+  });
+});
+
+describe('placeBeside (fx-editor: the floating panel never covers the page)', () => {
+  const size = { w: 320, h: 420 };
+  const area = { left: 0, top: 50, right: 1280, bottom: 800 };
+  const overlaps = (p: { left: number; width: number }, page: { left: number; right: number }) => p.left < page.right && p.left + p.width > page.left;
+
+  it('right of the page, else left of it, lined up with the selection and inside the area', () => {
+    const page = { left: 300, top: 60, right: 760, bottom: 790 };
+    const right = placeBeside(page, 200, size, area)!;
+    expect(right).toEqual({ left: 772, top: 200, width: 320, side: 'right' });
+    const wide = { left: 700, top: 60, right: 1100, bottom: 790 };
+    const left = placeBeside(wide, 700, size, area)!;
+    expect(left.side).toBe('left');
+    expect(left.left + left.width).toBe(688);
+    expect(left.top).toBe(800 - 420 - 8); // clamped into the area
+    expect(overlaps(left, wide)).toBe(false);
+  });
+
+  it('narrows to the room on the roomier side (never under MIN_BESIDE_W), and gives up below it', () => {
+    // A landscape phone with the side sheet collapsed: 255 px on the left, 244 on the right.
+    const phone = { left: 59, top: 50, right: 793, bottom: 393 };
+    const page = { left: 334, top: 60, right: 529, bottom: 380 };
+    const p = placeBeside(page, 100, size, phone, 12, 8, 240)!;
+    expect(p.side).toBe('left');
+    expect(p.width).toBe(255);
+    expect(overlaps(p, page)).toBe(false);
+    expect(placeBeside(page, 100, size, phone)).toBeNull(); // 255 < MIN_BESIDE_W (260)
+    expect(MIN_BESIDE_W).toBe(260);
+  });
+
+  it('roomBesidePage: a landscape phone zoomed in with its side collapsed has no room (the editor opens the side); with the side open it does', () => {
+    // 844 × 390, the page pinched to 2× fills the stage: the rail (56 px) on the left, the 44 px side tab on the right.
+    const editor = { left: 0, top: 48, right: 844, bottom: 390 };
+    const zoomedCollapsed = { left: 56, top: 48, right: 800, bottom: 390 };
+    expect(roomBesidePage(zoomedCollapsed, editor)).toBe(false);
+    // Unzoomed on a 667 × 375 phone, side collapsed: 214 px right of the page, 228 left — both under 260.
+    expect(roomBesidePage({ left: 248, top: 60, right: 433, bottom: 350 }, { left: 0, top: 48, right: 667, bottom: 375 })).toBe(false);
+    // The side opened (320 px): the stage ends at 524, so ≈ 300 px beside even a page that fills it.
+    expect(roomBesidePage({ left: 56, top: 48, right: 524, bottom: 390 }, editor)).toBe(true);
+    // A foldable's page on the other screen is never in the way.
+    expect(roomBesidePage({ left: 40, top: 100, right: 420, bottom: 680 }, { left: 447, top: 60, right: 884, bottom: 1104 })).toBe(true);
+  });
+
+  it('a page outside the area (a foldable: the page on the other screen) puts the panel at the area start', () => {
+    const segment = { left: 447, top: 60, right: 884, bottom: 1104 };
+    const page = { left: 40, top: 100, right: 420, bottom: 680 };
+    expect(placeBeside(page, 300, size, segment)).toEqual({ left: 455, top: 300, width: 320, side: 'outside' });
+  });
+});
+
+describe('LetteringInspector presentations (fx-editor)', () => {
+  it('floating beside the page: placed by placeBeside, narrowed when the room is narrower than the panel', () => {
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 852 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 393 });
+    try {
+      inspector(['pg_1_l4'], { avoid: { left: 334, top: 60, right: 529, bottom: 380 }, anchor: { left: 340, top: 100, right: 400, bottom: 130 }, bounds: { left: 0, top: 40, right: 852, bottom: 393 } });
+      const panel = screen.getByTestId('lettering-inspector');
+      expect(panel).toHaveAttribute('data-presentation', 'floating');
+      // Right of the page there are 852 − 8 − (529 + 12) = 303 px, left of it 334 − 12 − 8 = 314: the roomier left
+      // side, the panel narrowed to 314 px, ending 12 px before the page.
+      expect(panel.style.left).toBe('8px');
+      expect(panel.style.width).toBe('314px');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
+    }
+  });
+
+  it('docked in the Page tools aside: in the flow, its own close button and free footer; Esc closes it', () => {
+    const onClose = vi.fn();
+    inspector(['pg_1_l4'], { docked: 'aside', anchor: null, onClose, panelRef: { current: null } });
+    const panel = screen.getByTestId('lettering-inspector');
+    expect(panel).toHaveAttribute('data-presentation', 'aside');
+    expect(panel.className).not.toMatch(/\bfixed\b/);
+    expect(panel).toHaveAttribute('tabindex', '-1');
+    expect(panel).toHaveAttribute('aria-keyshortcuts', 'F6');
+    expect(within(panel).getByText(/Free — done by the editor/)).toBeInTheDocument();
+    // Flag off (no proEdit): the Easy | Pro switch, as the floating panel had.
+    expect(within(panel).getByRole('radiogroup', { name: 'Editor view' })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close the lettering panel' }));
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('the Pro dock (no panel ref from the page editor) claims no F6', () => {
+    inspector(['pg_1_l4'], { docked: true, anchor: null });
+    expect(screen.getByTestId('lettering-inspector')).not.toHaveAttribute('aria-keyshortcuts');
+  });
+
+  it('a sheet standing on the tablet tools handle leaves the home-indicator inset to the handle', () => {
+    inspector(['pg_1_l4'], { compact: true, sheetBottom: 'calc(44px + var(--sa-bottom-eff, 0px))' });
+    const sheet = screen.getByTestId('lettering-inspector');
+    expect(sheet).toHaveAttribute('data-presentation', 'sheet');
+    expect(sheet.style.bottom).toBe('calc(44px + var(--sa-bottom-eff, 0px))');
+    expect(sheet.style.paddingBottom).toBe('');
+    expect(sheet.className).toContain('max-w-[720px]');
+  });
+
+  it('a phone sheet pads the home indicator itself', () => {
+    inspector(['pg_1_l4'], { compact: true });
+    expect(screen.getByTestId('lettering-inspector').style.paddingBottom).toContain('--sa-bottom-eff');
   });
 });
