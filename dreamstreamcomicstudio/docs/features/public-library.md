@@ -1,8 +1,10 @@
 # Public Library: what a visitor sees listed
 
-Code: `services/publicListing.ts` (the rule), `components/PublicGallery.tsx` (the Library on both hosts),
-`services/db.ts` `getPublicProjectsByUser` (a public profile's comics), `services/stats.ts` (public counts). Tests: `services/publicListing.test.ts`,
-`components/PublicGallery.test.tsx`, `services/db.publicProjects.test.ts`.
+Code: `services/publicListing.ts` (the rule), `components/PublicGallery.tsx` and `components/publicGallery.css` (the
+Library on both hosts), `services/libraryLikes.ts` (one like record per comic), `services/db.ts` `getPublicProjectsByUser`
+(a public profile's comics), `services/stats.ts` (public counts). Tests: `services/publicListing.test.ts`,
+`components/PublicGallery.test.tsx`, `components/publicGallery.layout.test.ts`, `services/libraryLikes.test.ts`,
+`services/db.publicProjects.test.ts`, `services/db.likes.test.ts`.
 
 ## The rule
 
@@ -42,7 +44,13 @@ Back goes where the reader came from. The owner keeps their own preview.
 
 ## Discover and reading progress
 
-Discover is the default Library order. It recommends up to three comics from the first 48 eligible results. Likes and completed or unfinished reads can match another story through words shared by its published title and synopsis. A recommendation explains which comic prompted it. The remaining entries keep their catalog order. Without a match, Discover mixes popular and newer publications, preferring different creators and rating categories when available. The standard Trending and Recent orders, title search and Kids-friendly filter are also available.
+Discover is the default Library order. It recommends up to three comics from the first 48 eligible results. Likes and completed or unfinished reads can match another story through words shared by its published title and synopsis. A recommendation explains which comic prompted it. The remaining entries keep their catalog order. Without a match, Discover mixes popular and newer publications, preferring different rating categories, and at most one Studio Original, when available. The standard Trending and Recent orders, title search and Kids-friendly filter are also available.
+
+A listing row never carries who made a comic: the card select (`GALLERY_CARD_SELECT`) has no `user_id`, so Discover
+ranks member comics without an owner. The Studio Originals share one public byline, so they share one creator key
+(`studio-originals`) and do not fill all three picks. A profile grid asks for one creator's comics and so already knows
+whose they are; a like reads the owner of that one comic when it sends the like notification
+(`toggleProjectLike`, `services/db.likes.test.ts`).
 
 Guests keep up to 24 recent public reading positions in tab session storage. Clearing reading history removes these positions. Guests’ earlier bookmarks stay separate. Neither guest history nor device bookmarks are imported into a member account.
 
@@ -50,13 +58,55 @@ Members can open **Reading progress → Sync my reading progress** in the Librar
 
 The account stores the publication ID, page, database timestamp and revision. The consenting member can retrieve up to 24 positions from the past 30 days. Owner previews, embeds and unlisted links are excluded. Visibility, current publication slug, rating, moderation holds and frozen page bounds are checked in the database. Withdrawals, rotations and moderation holds remove affected saved positions. Discovery also rechecks the public listing before showing a card or using its published title as a recommendation reason.
 
+### The Studio Originals in synced progress
+
+A member's place in a Studio Original is synced like a member publication's. The public reader records an Original
+through the same recorder (`PublicComicReader.tsx`), and `server/sql/comic_reader_library_originals.sql` lets the account
+save and list it. The edition's place lives in `comic_reader_private.original_positions`, keyed by the edition, with no
+slug, URL or title. `comic_reader_private.listed_originals` holds the live, checked editions and their frozen page counts;
+`listed` keeps its shape. `library()` uses one consent epoch, one per-member revision counter, one 24-place cap and the
+30-day boundary across both kinds of book. Clear and Turn off delete both. An edition that leaves or re-enters live, or
+gets a new slug or asset key, loses its saved places. `expire_positions()` expires both tables.
+
+**Status: ask-first, not applied.** Apply it after `comic_reader_library.sql` and `studio_original_editions.sql`, and
+re-apply it whenever `comic_reader_library.sql` is re-applied (that file re-creates `library()` and `expire_positions()`
+without the editions). Test: `server/sql/tests/comic_reader_library_originals.test.sql`. Until it is applied, a save of
+an Original answers "not saved" and the recorder stops. Until then the reader also keeps a member's place in an Original
+in the tab, under that account's own key (`ds.library.reads.v1.originals.<account>`, Originals only, never read by a
+guest or another account). The Library adds those places to the synced ones while sync is on, the newest place per book
+winning (`mergeLibraryReads`). Clear reading history and Turn off sync clear them too. With sync off, a member gets no
+Continue Reading, as before.
+
 Apply `server/sql/comic_reader_library.sql` after `comic_publications.sql` and the project content-rating guard. Its authenticated, owner-bound `comic_reader_library` RPC exposes no direct table grants. The migration installs a ten-minute, bounded expiry cleanup when `pg_cron` is enabled. On installations without `pg_cron`, schedule `select comic_reader_private.expire_positions()` as the migration owner for physical expiry of inactive accounts’ rows. Reads always enforce the 30-day boundary. Auth-user deletions cascade. The rollback path is to revert the client, unschedule `comic-reader-expiry` if installed, and withdraw the authenticated execute grants on both the public wrapper and the private implementation. Preserve private records for recovery unless an intentional data deletion has been approved.
 
 An unfinished comic opens directly at its saved page. Older reads beyond the first page and recent likes are revalidated against the same public catalog before use.
 
 ## Studio Originals
 
-The Library combines the approved editorial editions from `comic_originals_catalog()` with member results. Each editorial card carries the DreamStream Studio Originals byline, published cover and story-page count. Title search, rating filters, local guest reading history and recommendations include these books. Member project pagination, likes, profile grids and account reading history keep their existing scope.
+The Library combines the approved editorial editions from `comic_originals_catalog()` with member results. Title search, rating filters, guest and synced reading history (see above) and recommendations include these books. Member project pagination, likes and profile grids keep their existing scope.
+
+An editorial card has the grid's one 2:3 cover frame; a landscape edition's art sits whole inside it, on the well
+colour, so every title in a row starts at the same height. Under the title comes one line of facts, "Studio Original ·
+15 pages" (two whole parts: a 133 px phone card breaks between them, never inside one). The art technique follows as a
+chip (`CHIP` + `CHIP_VARIANT.filled`, the chip that names a style); a long technique wraps inside its chip. A second,
+outlined chip appears only for a format other than the usual portrait page ("Landscape", "Right to left"). An editorial
+card shows no date. **Start a comic like this** keeps its arrow on the end of its words. It is one line wherever the card
+has the room (every tablet and desktop width, and phones from about 360 px). On a narrower card (a 320 px phone) it
+breaks once between words ("Start a comic / like this →") and never pushes the arrow to the card's edge.
+
+### Downloads on the Studio Originals
+
+The rule for shared and public links is read-only, and readers may download. `comic_originals_share_card` answered
+`allowDownload: false` for every edition, so the public reader hid PDF and page downloads on the Originals only. Nothing
+recorded that as an editorial choice. `server/sql/studio_original_downloads.sql` re-creates the function with
+`'allowDownload', true` and every other field and grant unchanged. The reader, the share page and its link preview read
+it through `comic_originals_public_payload`. Tests: `server/sql/tests/studio_original_downloads.test.sql`, and the edge
+pass-through in `api-proxy/src/publicComic.test.ts`.
+
+**Decision record: ask-first, pending the owner's sign-off, not applied** (fx-library, 2026-11-27). Until it is applied,
+Originals readers see no Download, as before. Once the owner approves, apply it after `studio_original_editions.sql`, and
+re-apply it whenever that file is re-applied (it re-creates the function with downloads off). If the owner decides the
+Originals stay download-free, delete the migration and record that decision here instead.
 
 Readers can search by art style, format, reading direction or page count. **Start a comic like this** opens an editable brief in the same tab, including after sign-up or sign-in. A sign-up verification link opened in another browser can restore the selection through its registered public edition identifier. The brief carries over the public art technique and reading format. The Director plans the new story and shows a quote before any drawing begins.
 
@@ -78,6 +128,42 @@ Apply `server/sql/studio_original_collection.sql` after the Harbor, rating-revie
 Apply `server/sql/studio_original_hat_shop.sql` after the collection migration. *Four Letters and a Hat Shop* has its own source, 15-page portrait reader, and share identifier `DSOriginalHats001`. Its manuscript, cover and 15 separate page illustrations each require an affirmative assessment before publication.
 
 Tide and Pip retain their original identifiers and historical moderation records. The release workflow omits both. Operators can inspect either source offline with `npx tsx scripts/ops/studioOriginal.ts check <key> server/assets/originals`, using `tide` or `bubble` as the key.
+
+## Likes
+
+Each comic has one like record for the signed-in account (`services/libraryLikes.ts`, keyed by the project id). A comic
+can be on the page as a listing card and as an "earlier reading" card (a liked or partly read comic beyond the first
+page). Every copy reads its heart and count from that record. A tap writes it: the optimistic flip, the server's answer,
+or the old state again after a failure (with "Your like for “…” could not be saved."). So the heart and count change on
+every copy, and a second tap undoes the like instead of repeating it. A comic that is both liked and partly read comes
+back as one card, liked. A partly read comic that is not among the recent likes asks for its own like state. Fetched
+pages refresh the record, except for a comic whose like is still in flight. A record belongs to one account: an answer
+that arrives after the account changed is dropped.
+
+## When something does not load
+
+- **The comics and the Studio Originals both fail:** one notice, "The Library could not be loaded.", with one **Try
+  again** that reloads both. No separate Originals notice.
+- **Only the Originals fail:** the comics show, with "Studio Originals could not be loaded." and a **Try Originals
+  again** button (the ds `Button`, outline, small; 44 px under touch).
+- **Only the comics fail, or a later page fails:** "The Library could not be loaded." (the samples stay below) or "The
+  next comics could not be loaded. Your place is saved.", each with **Try again** for that request.
+
+## Layout
+
+- **Search:** one row at every width. The field shrinks, and the submit never wraps under it. Below 360 px the submit is
+  the magnifier alone, a 44 px square named "Search". Under touch the submit is 44 px tall at every width.
+- **Dates:** a card's date sits below its title with a small gap, never pulled up into it.
+- **Side safe areas:** `[data-comics-library] .library-content` gives each side the wider of the page gutter
+  (`clamp(20px, 4vw, 64px)`) and that side's inset (`--sa-left`, `--sa-right`). The column is capped at 1460 px and
+  centred inside the safe region. On a landscape iPhone (852 × 393, 59 px insets) nothing sits under the notch or the
+  rounded corners. With no insets it is the column it always was. The rule is scoped under the Library root, so it wins
+  over `.comics-shell-width` in any stylesheet order.
+
+These were checked on the real Library (fixture rows and Originals) at 320 × 568, 360 × 740, 390 × 844, 852 × 393 with
+59 px insets, 768 × 1024, 1180 × 820, 1440 × 900, 1920 × 1080 and 2560 × 1440. The checks covered no page overflow,
+2:3 covers, titles level in each row, dates below titles, nothing spilling a card, the search on one row and nothing
+inside the inset bands.
 
 ## A small Library
 
