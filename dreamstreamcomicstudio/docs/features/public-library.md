@@ -34,6 +34,12 @@ schema change, not part of this release).
 Nothing about them changes, and a direct link (`/?view=read&id=…`, `getPublicProject`) still opens one. Setting the
 constant to true brings back the old rule (public and not held) for every list at once.
 
+A direct link to a current Comic Studio comic that is published to the Library (`/?view=read&id=<id>`, the address an
+owner's own reader shows) moves every reader but the owner to the comic's share page `/c/<slug>`, keeping the link's
+page and language (`?p=`, `?lang=`). So an old link gets the same reader as a Library card: Download when the author
+allows it, Share, Report, the rating badge, and its read counted. The move replaces the old address in the history, so
+Back goes where the reader came from. The owner keeps their own preview.
+
 ## Discover and reading progress
 
 Discover is the default Library order. It recommends up to three comics from the first 48 eligible results. Likes and completed or unfinished reads can match another story through words shared by its published title and synopsis. A recommendation explains which comic prompted it. The remaining entries keep their catalog order. Without a match, Discover mixes popular and newer publications, preferring different creators and rating categories when available. The standard Trending and Recent orders, title search and Kids-friendly filter are also available.

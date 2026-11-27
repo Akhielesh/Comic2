@@ -30,7 +30,7 @@ agent** can get oriented quickly and avoid re-deriving context.
 
 | Doc | What it covers |
 |-----|----------------|
-| `features/public-library.md` | What the public Library and public profiles list: current Comic Studio publications only (the rule, where it runs, older comics hidden, the small-Library layout, signed-out reading). |
+| `features/public-library.md` | What the public Library and public profiles list: current Comic Studio publications only (the rule, where it runs, older comics hidden, old direct links moving to `/c/<slug>`, the small-Library layout, signed-out reading). |
 | `features/component-library.md` | The chat widget system end to end: artifact pipeline, calm-studio design language, Primitive Kit API, dual density, resize, theming, full artifact-type table, add-a-widget checklist. |
 | `features/live-widgets.md` | Live data in widgets: origin stamping, `REFRESHABLE_TOOLS`, the `/api/chat/tool-refresh` contract, `useLiveData()`, and the NewsDigest topic-chip refresh pattern. |
 | `features/voice-dictation.md` | On-device voice dictation: recorder → 16 kHz PCM → transformers.js Whisper (WebGPU/WASM), engines + fallback, 4 s live partials, model self-hosting, UI states, failure modes. |
@@ -38,7 +38,7 @@ agent** can get oriented quickly and avoid re-deriving context.
 | `features/travel-planner.md` | Travel planner: the `plan_trip` tool (coercion, Nominatim + Open-Meteo enrichment), `ItineraryArtifact`, the day-tabbed itinerary card, `/trip` skill + recipe, related tools and travel MCPs. |
 | `features/mcp-directory.md` | MCP support: per-user registry + SSRF guards, `/api/mcp` routes, tool proxying into the agentic loop, the 13-entry curated catalog, marketplace UI, and the outbound `/api/connect/mcp` endpoint. |
 | `features/comic-studio.md` | The finalized comic creation flow: Story/Cast/Pages stages, Phase 0 auto style anchor + reference sheets, soft gates, models, sharing. (ADR 0004 removed ComicForge + Test Lab.) |
-| `features/comic-reader.md` | Comic Studio's immersive reader contract (RD-A): the reader token set, never-blank turns, stand-ins, the device-sized page cache, preloads, the reserved `--ds-reader-*` names and the S2a decisions. |
+| `features/comic-reader.md` | Comic Studio's immersive reader contract (RD-A): the reader token set, never-blank turns, stand-ins, the device-sized page cache, preloads, the reserved `--ds-reader-*` names and the S2a decisions; true page totals, every reader language with lang/dir for screen readers, legacy links moving to `/c/<slug>` and the owner preview's renewal. |
 | `features/comic-library.md` | The comic library's admin spend (ST-A): the model-test key, the monthly cap and key check, the call ledger, public provenance and LQIPs, with the S2a lead decisions. |
 | `features/live-agent.md` | Comic Studio's live agent: the "Up next" message queue (A1), steering a running turn (A2), conflict cards and contradiction questions (A3; the creator's edit wins), their flags, limits, tests, and the S1 wave summary with its lead decisions. |
 | `features/dialogue.md` | Comic Studio's dialogue understanding: the tool-hint fix, the dialogue vocabulary, the reserved `dialogue_edit` seat, named styles, and the B-RESOLVE engine (grammar, speakers, resolver, placement, compiler, fast-path condition, phrase corpus), dormant until B-TOOL. |

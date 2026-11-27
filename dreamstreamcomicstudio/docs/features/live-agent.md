@@ -584,7 +584,9 @@ while something drew or a draft was planning or "ready"), and five-minute privat
   (the link is unchanged at the next look: the owner preview's quiet reload failing, say) is asked for again by input
   after 15 s, then 30 s, and after `PRIVATE_INPUT_RETRIES` (3) asks only by the person's next return, which starts the
   count over. So a failing backend is asked at most three times per return, never every 15 s. A link that ran out is
-  hidden at the first look after it did.
+  hidden at the first look after it did. The hook tells `renew` what made it look (`'change' | 'input' | 'return'`):
+  the owner preview, which reloads the whole comic to renew, asks nothing after a failed reload until the next return
+  (fx-readerchrome; `docs/features/comic-reader.md`).
 - The studio renews only paths it handed out since their last renewal, and tells the hook which it asked for (the
   others stay due for the next look): a renewal that lands takes a path out of the set, and the new URL re-renders every
   view still showing it, which puts it back. A path whose view is gone is renewed at most once more. One whose renewal
