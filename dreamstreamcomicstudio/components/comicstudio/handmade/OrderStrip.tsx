@@ -17,6 +17,8 @@ export interface OrderStripProps {
   keys: string[];
   thumbOf(photoId: string): string | undefined;
   onMove(key: string, index: number): void;
+  /** The photos of the book were removed: a page without a picture shows its number, never a question mark. */
+  noPhotos?: boolean;
 }
 
 const LONG_PRESS_MS = 350;
@@ -42,7 +44,7 @@ export const dropTarget = (keys: readonly string[], key: string, before: number)
   return to === from ? null : to;
 };
 
-export function OrderStrip({ items, keys, thumbOf, onMove }: OrderStripProps) {
+export function OrderStrip({ items, keys, thumbOf, onMove, noPhotos }: OrderStripProps) {
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<{ key: string; before: number } | null>(null);
   const dragging = useRef(false);
@@ -163,12 +165,16 @@ export function OrderStrip({ items, keys, thumbOf, onMove }: OrderStripProps) {
               >
                 {it.photoId && thumbOf(it.photoId) ? (
                   <img src={thumbOf(it.photoId)} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />
-                ) : (
+                ) : noPhotos && it.photoId ? null : (
                   <span className={cn('text-[18px] font-semibold', MUTED)} aria-hidden>
                     ?
                   </span>
                 )}
-                <span className="absolute bottom-1 left-1 rounded-[var(--ds-radius-sm)] bg-[var(--ds-raised)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">{it.label}</span>
+                {noPhotos && it.photoId && !thumbOf(it.photoId) ? (
+                  <span className="text-[18px] font-semibold tabular-nums text-[var(--ds-ink)]">{it.label}</span>
+                ) : (
+                  <span className="absolute bottom-1 left-1 rounded-[var(--ds-radius-sm)] bg-[var(--ds-raised)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">{it.label}</span>
+                )}
               </div>
               <p className={cn('m-0 line-clamp-2 min-h-8 text-[11px] leading-4', MUTED)}>{it.gapId ? 'a page may be missing' : it.why ?? (it.isCover ? 'always first' : '')}</p>
               {movable && (

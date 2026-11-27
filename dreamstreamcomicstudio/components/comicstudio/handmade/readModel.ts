@@ -6,7 +6,7 @@
 import type { HandmadeBook, HandmadePhoto, JoinWhy, ReadLine } from '../../../shared/comic/handmade/types';
 import { currentFlat, orderedPhotos } from '../../../shared/comic/handmade/book';
 import { quoteHandmadeRead, type HandmadeReadQuote } from '../../../shared/comic/handmade/readQuote';
-import { isPicturePage, NARRATOR_ID, readIsCurrent, readKeyOf, storyPhotos } from '../../../shared/comic/handmade/reading';
+import { isPicturePage, NARRATOR_ID, readIsCurrent, readMatches, storyPhotos } from '../../../shared/comic/handmade/reading';
 import { buildSource, sourceHashOf, tagCount, tidyList, wordsToCheck, type SourceBook, type WordToCheck } from '../../../shared/comic/handmade/source';
 import { blockedCopy, pagesWords, secondLookOffered } from '../../../shared/comic/handmade/copy';
 
@@ -121,7 +121,7 @@ export const readingNow = (book: HandmadeBook, photo: HandmadePhoto, now = Date.
   if (book.status !== 'reading' || (book.read?.leaseUntil ?? 0) <= now) return false;
   const ids = book.read?.photoIds;
   if (ids) return ids.includes(photo.id);
-  return photo.id === book.coverPhotoId ? !book.cover || book.cover.photoId !== photo.id || book.cover.key !== readKeyOf(photo, book.cover.model) || !!book.cover.failed : !readIsCurrent(photo);
+  return photo.id === book.coverPhotoId ? !book.cover || book.cover.photoId !== photo.id || !readMatches(photo, book.cover) || !!book.cover.failed : !readIsCurrent(photo);
 };
 
 export type TileReadState = 'unread' | 'reading' | 'read' | 'picture' | 'failed' | 'changed';
@@ -148,7 +148,7 @@ export const tileReadOf = (photo: HandmadePhoto, book: HandmadeBook, pageNumber:
   if (reading) return { state: 'reading' };
   const r = photo.read;
   if (!r) return { state: 'unread' };
-  if (r.key !== readKeyOf(photo, r.model)) return { state: 'changed', message: 'Corners changed. Read this page again?' };
+  if (!readMatches(photo, r)) return { state: 'changed', message: 'Corners changed. Read this page again?' };
   // An older reading said "no writing" as a failure: it is a picture page.
   if (isPicturePage(r) || (r.status === 'unreadable' && r.why === 'no_text')) return { state: 'picture', message: PICTURE_PAGE };
   if (r.status !== 'ready') {
@@ -268,7 +268,7 @@ export const checkViewOf = (book: HandmadeBook): CheckView => {
   const numberOf = new Map(story.map((p, i) => [p.id, i + 1]));
   const stateOf = (photo: HandmadePhoto): CheckPage['state'] => {
     const r = photo.read;
-    if (!r || r.key !== readKeyOf(photo, r.model)) return 'unread';
+    if (!r || !readMatches(photo, r)) return 'unread';
     if (isPicturePage(r) || (r.status === 'unreadable' && r.why === 'no_text')) return 'picture';
     return r.status === 'ready' ? 'read' : 'failed';
   };

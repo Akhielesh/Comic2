@@ -83,7 +83,7 @@ export const HandmadeSlot: React.FC<{ studio: StudioController; compact: boolean
     if (open && id) setKeptFor(id);
   }, [open, id]);
   // Pages still waiting for their flat: the bench works for them with its sheet closed.
-  const waiting = !!doc?.handmade?.photos.some((p) => !currentFlat(p));
+  const waiting = !!doc?.handmade?.photos.some((p) => !!p.ref && !currentFlat(p));
   const mounted = open || (!!id && keptFor === id) || waiting;
 
   useEffect(() => {

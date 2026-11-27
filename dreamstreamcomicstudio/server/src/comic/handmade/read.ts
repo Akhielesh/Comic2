@@ -27,8 +27,9 @@ import {
   STRIP_READ_MAX_TOKENS
 } from '../../../../shared/comic/models.js';
 import { tightenToInk } from '../../../../shared/comic/handmade/ink.js';
+import { bylineTokenHashes as bylineTokenHashesOf, nameTokenHash } from '../../../../shared/comic/handmade/privacy.js';
 import { type JoinScores } from '../../../../shared/comic/handmade/order.js';
-import { hash16, nameIdOf, nameTokensOf, NARRATOR_ID, normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
+import { nameIdOf, nameTokensOf, NARRATOR_ID, normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import { isBreakText, isTheEnd, readingsAgree, wordsOf } from '../../../../shared/comic/handmade/source.js';
 import {
   LINE_KINDS,
@@ -286,11 +287,8 @@ export async function readPage(call: ReadCall, image: { dataUrl: string; w: numb
 
 // ── The cover ────────────────────────────────────────────────────────────────
 
-const BYLINE_STOP = new Set(['by', 'and', 'the', 'written', 'illustrated', 'drawn', 'made', 'story', 'pictures', 'author', 'illustrator']);
-
-/** The by-line's name tokens, hashed with the comic's id as salt (its words never leave this function). */
-export const bylineTokenHashes = (byline: string, salt: string): string[] =>
-  [...new Set(nameTokensOf(byline).filter((t) => t.length >= 2 && !BYLINE_STOP.has(t)))].map((t) => hash16(`${salt}|${t}`)).slice(0, READ_LIMITS.bylineHashes);
+// The by-line's name tokens, hashed with the comic's id as salt: one function on every side (the reading, the name check).
+export { bylineTokenHashes } from '../../../../shared/comic/handmade/privacy.js';
 
 /**
  * Words of `text` that are a name: the by-line's (by their salted hash, accents and a possessive aside: "Zoë's") or a
@@ -302,7 +300,7 @@ export const withoutByline = (text: string, hashes: readonly string[], salt: str
   const known = new Set(names.flatMap(nameTokensOf));
   return text
     .split(/(\s+)/)
-    .filter((w) => !nameTokensOf(w).some((t) => set.has(hash16(`${salt}|${t}`)) || known.has(t)))
+    .filter((w) => !nameTokensOf(w).some((t) => set.has(nameTokenHash(salt, t)) || known.has(t)))
     .join('')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -374,7 +372,7 @@ export async function readCover(
     signal: call.signal
   });
   const r = res.value;
-  const hashes = r.byline?.text ? bylineTokenHashes(r.byline.text, opts.salt) : [];
+  const hashes = r.byline?.text ? bylineTokenHashesOf(r.byline.text, opts.salt) : [];
   const figures: CoverFigure[] = r.figures.map((f, i) => ({
     id: `fig${i + 1}`,
     box: opts.pixels ? tightenToInk(opts.pixels, f.box) : f.box,

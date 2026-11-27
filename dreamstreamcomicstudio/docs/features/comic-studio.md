@@ -134,15 +134,23 @@ worker, always re-encoded on the phone, sent three at a time, each cleaned by so
 the preview, on the server for good). The child's cover becomes the comic's cover as it is and is never redrawn.
 
 - Ops: `handmade_order`, `handmade_role`, `handmade_recipe`, `handmade_line`, `handmade_choices`, `handmade_gap`,
-  `handmade_figure`, `handmade_pick`, `handmade_pilot` (its verdict only) (client, free, all undoable); `handmade_status`, `handmade_photo`, `handmade_flat`,
-  `handmade_page_read`, `handmade_cover_read`, `handmade_story`, `handmade_built` (server). Photos are the `handmade` ref owner (24 per book). A retake is one
+  `handmade_figure`, `handmade_pick`, `handmade_pilot` (its verdict only), `handmade_share` (client, free, all undoable);
+  `handmade_status`, `handmade_photo`, `handmade_flat`, `handmade_page_read`, `handmade_cover_read`, `handmade_story`,
+  `handmade_built`, `handmade_public_flat`, `handmade_forget` (server). Photos are the `handmade` ref owner (24 per
+  book). A retake is one
   upload with `replaces=<photoId>` (the server swaps it in, in its story place and role).
 - Actions: `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`, `handmade_confirm` (free; a refusal is a stream
   error in words; `secondLook` asks another model about stopped words, `noTitle` leaves a stopped cover title out) and
   `handmade_read` (SpendKind `read`: a small text step asked for directly, `ActionHandler.directAsk`;
   it shows the approval card past the big-spend line, a budget or confirm 'always'); `handmade_draw` (free: the drawing's
   approval card, `jobs.ts offerHandmadeBook`, always waiting for Approve) and `handmade_redraw` (one page again closer to
-  the cover, a direct ask on the core `render_pages`).
+  the cover, a direct ask on the core `render_pages`); `handmade_mask` (the cover with the artist's name hidden) and
+  `handmade_forget_photos` ("Remove the photos of the book", Comic settings) are free.
+- Sharing a handmade book: every shared copy (the snapshot, the link's preview image, the publish gate's cover check)
+  takes `publicCoverOf(doc)`, the child's cover with the by-line box filled with its own paper, unless the family shows
+  the name; the share sheet opens on the **Family link** with "Names in this story", and the chat's publish card runs
+  the same check and holds (docs/features/handmade-books.md § Privacy and sharing). A box over the name counts only for
+  the cover image it was made on: a turned or re-cropped cover is withheld until the box is drawn again.
 - The rail is Photos · Read · Check · Cast & look · Storyboard · Draw: Read states its price and reads every page and the
   cover (words type in as each page lands, the order comes from the writing, a missing page is flagged); Check puts
   every line beside its handwriting and confirms the words (free) as the comic's source after the platform text check;

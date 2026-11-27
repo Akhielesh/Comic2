@@ -3,7 +3,7 @@
 //
 // A read takes the cover (when its reading is not current) and every story page whose reading is not current for its
 // photo, recipe and model; pages already read cost nothing (a page too blurry to read is read again only when asked
-// for by name). A page still on its way (no straight page yet) waits.
+// for by name). A page still on its way (no straight page yet) waits. A photo whose original was removed is never read.
 
 import { estimateHandmadeRead, type HandmadeReadWork, type SpendEstimate } from '../models.js';
 import { currentFlat } from './book.js';
@@ -34,6 +34,8 @@ const sizeOf = (p: HandmadePhoto) => {
  * retake or new corners give it a new key), unless the family asks for that page by name ("Read this page").
  */
 const isDone = (p: HandmadePhoto, model: string | undefined, named: boolean): boolean => {
+  // The original was removed: nothing can read this photo again, and its reading (if any) is kept as it is.
+  if (!p.ref) return true;
   const r = p.read;
   if (!r || r.key !== readKeyOf(p, model ?? r.model)) return false;
   return r.status === 'ready' || (r.status === 'unreadable' && !named);
@@ -56,7 +58,7 @@ export function quoteHandmadeRead(book: HandmadeBook, opts: { byok: boolean; mod
     else pages.push(p);
   }
   let cover = false;
-  if (coverPhoto && (!only || only.has(coverPhoto.id))) {
+  if (coverPhoto?.ref && (!only || only.has(coverPhoto.id))) {
     const current = coverReadIsCurrent(book) && (!opts.model || book.cover?.key === readKeyOf(coverPhoto, opts.model));
     if (!current) {
       if (!currentFlat(coverPhoto)) waiting.push(coverPhoto.id);

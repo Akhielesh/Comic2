@@ -502,6 +502,7 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'handmade_figure':
     case 'handmade_pick':
     case 'handmade_pilot':
+    case 'handmade_share':
       return invertHandmadeOp(doc, op);
     default:
       return null;

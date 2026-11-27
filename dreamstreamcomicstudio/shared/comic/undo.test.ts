@@ -113,7 +113,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Handmade Books (NB-2): fix or check a read line, the book's word choices, a suspected missing page ---
     'handmade_line', 'handmade_choices', 'handmade_gap',
     // --- Handmade Books (NB-3): who a cover figure is and its box, a figure boxed on another page ---
-    'handmade_figure', 'handmade_pick'
+    'handmade_figure', 'handmade_pick',
+    // --- Handmade Books (NB-5): hide the artist's name on shared copies, the box over it ---
+    'handmade_share'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -340,6 +342,11 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
         patch: pick([{ characterId: doc.cast.length && chance(0.7) ? pick(doc.cast).id : null }, { box: [x, 100, 200 + Math.round(r() * 200), 300] }, { box: [x, 50, 150, 250], characterId: doc.cast.length ? pick(doc.cast).id : null }] as const) as never
       };
     }
+    case 'handmade_share':
+      return {
+        op: 'handmade_share',
+        patch: pick([{ hideByline: chance(0.5) }, { box: [Math.round(r() * 500), 850, 300, 100] }, { box: null }, { hideByline: chance(0.5), box: [100, 880, 400, 60] }] as const) as never
+      };
     case 'handmade_pick': {
       const id = pick(['p_1', 'p_2']);
       return chance(0.25)
@@ -367,7 +374,7 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
 }
 
 describe('inverseOps (contract §6)', () => {
-  it('property: 500 random patchable sequences on two fixtures undo exactly (wire equality)', () => {
+  it('property: 800 random patchable sequences on two fixtures undo exactly (wire equality)', () => {
     // Ship 2 (K2b): each fixture carries a check finding on its first drawn page and a scene, so `finding` and `scene`
     // ops have something to change (no client op creates a finding).
     const withShip2Seed = (doc: ComicDoc): ComicDoc => {
@@ -426,7 +433,8 @@ describe('inverseOps (contract §6)', () => {
     let checked = 0;
     let effective = 0;
     const kinds = new Set<string>();
-    for (let seed = 1; seed <= 250; seed += 1) {
+    // 400 seeds × 2 fixtures: enough sequences that a page is deleted and then restored within one, for every op the pool holds.
+    for (let seed = 1; seed <= 400; seed += 1) {
       for (const fixture of fixtures) {
         const r = mulberry32(seed * 7919 + fixtures.indexOf(fixture));
         const before = fixture;
@@ -459,7 +467,7 @@ describe('inverseOps (contract §6)', () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(500);
+    expect(checked).toBe(800);
     // The generator must mostly produce ops that really change the doc, across every patchable op kind
     // except render_use (whose inverse restores the asset but not the exact history order; tested below).
     expect(effective).toBeGreaterThan(1200);

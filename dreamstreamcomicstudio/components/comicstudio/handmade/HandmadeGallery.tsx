@@ -1,7 +1,9 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for a handmade book: a cast card drawn by the artist, one only in
-// the words, the look card, the storyboard's conversation card, the Style check (page 1 beside the cover) and the Comes
-// Alive stage (handwriting becoming the drawing). Synthetic only: the "drawings" are SVG stick figures made here, the
-// "handwriting" is invented squiggles on ruled lines and the words are an invented line; never a real child's book.
+// the words, the look card, the storyboard's conversation card, the Style check (page 1 beside the cover), the Comes
+// Alive stage (handwriting becoming the drawing) and the artist's name hidden on shared copies (the by-line card with
+// its live paper preview, and the state that asks for a box). Synthetic only: the "drawings" are SVG stick figures made
+// here, the "handwriting" is invented squiggles on ruled lines, the by-line a scribble and the words an invented line;
+// never a real child's book or name.
 
 import React from 'react';
 import { createEmptyDoc, type Card, type ComicDoc, type Msg } from '../../../shared/comic/doc';
@@ -16,6 +18,8 @@ import type { RevealView } from '../../../shared/comic/handmade/draw';
 import { ComesAlive } from './ComesAlive';
 import { StyleCheckCard } from './StyleCheckCard';
 import type { StyleCheckView } from './drawModel';
+import { BylineControls } from './BylineCard';
+import type { BylineView } from './bylineModel';
 
 /** A marker-and-crayon stick figure as an SVG data URL (round head, dot eyes, a crayon dress). */
 const figure = (dress: string, hair: string): string =>
@@ -29,6 +33,26 @@ const TAM = castIdOfName('n_tam');
 const drawn: CastCardView = { characterId: PIP, name: 'Pip', thing: false, from: 'cover', cropPath: 'gallery:pip', look: { summary: '', hair: 'brown ponytail', outfit: 'red dress' }, note: ARTWORK_LINE, figureId: 'f1' };
 const words: CastCardView = { characterId: TAM, name: 'Tam', thing: false, from: 'words', look: { summary: 'Drawn the way the cover draws people.' }, note: WORDS_LINE, storyWords: 'Tam was a rabbit with very long ears.' };
 const look: LookView = { kind: 'drawn', name: HANDMADE_LOOK_NAME, words: HANDMADE_LOOK_WORDS, boardPath: 'gallery:board', palette: ['#e94b3c', '#f6c344', '#3b7dd8', '#4caf50'] };
+
+/** A synthetic cover: ruled paper, the stick figure, a title scribble at the top and a by-line scribble at the bottom. */
+const COVER = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#f4f1e6"/>${Array.from({ length: 21 }, (_, k) => `<line x1="0" x2="300" y1="${48 + k * 16}" y2="${48 + k * 16}" stroke="#8fb0d8" stroke-width="1"/>`).join('')}<line x1="36" x2="36" y1="0" y2="400" stroke="#d88f8f" stroke-width="1"/><path d="M70 40 q20 -18 40 0 t40 0 t40 0 t40 0" fill="none" stroke="#1b1b1b" stroke-width="5" stroke-linecap="round"/><g transform="translate(90 90) scale(1)"><path d="M60 62 L38 120 L82 120 Z" fill="#e94b3c" stroke="#1b1b1b" stroke-width="4" stroke-linejoin="round"/><circle cx="60" cy="40" r="20" fill="#fff" stroke="#1b1b1b" stroke-width="4"/><path d="M50 120 L46 148 M70 120 L74 148" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round"/></g><path d="M100 362 q8 -10 16 0 t16 0 t16 0 t16 0 t16 0 t16 0" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round"/></svg>`
+)}`;
+const BYLINE_PAPER = { base: '#f4f1e6', rule: { color: '#8fb0d8', pitch: 0.04, first: 0.12, width: 0.0025 }, margin: { color: '#d88f8f', x: 0.12 }, aspect: 0.75 };
+const hidden: BylineView = {
+  state: 'pending',
+  hide: true,
+  noName: false,
+  box: [310, 870, 380, 70],
+  source: 'found',
+  coverPath: 'gallery:cover',
+  aspect: 0.75,
+  paper: BYLINE_PAPER,
+  sentence: 'The name at the bottom of the cover is the artist’s. Shared copies hide it.',
+  status: 'Hidden on shared copies',
+  tone: 'hidden'
+};
+const noBox: BylineView = { ...hidden, state: 'no_box', box: undefined, source: 'none', sentence: 'We didn’t find a name on the cover. If there is one, draw a box over it.', status: 'Not hidden yet', tone: 'needs' };
 
 /** A ruled notebook page with invented squiggle "handwriting" (no words). */
 const notebook = (lines: number): string =>
@@ -44,7 +68,7 @@ const comicPage = (dress: string): string =>
 const GALLERY_IMAGES: Record<string, string> = {
   'gallery:pip': figure('#e94b3c', '#7a4a21'),
   'gallery:board': BOARD,
-  'gallery:cover': BOARD,
+  'gallery:cover': COVER,
   'gallery:then1': notebook(9),
   'gallery:then2': notebook(11),
   'gallery:then3': notebook(7),
@@ -145,6 +169,14 @@ export function HandmadeGallery() {
         <HandmadePlanCard card={card} message={doc.conversation[0]} studio={studio} />
       </figure>
       <DrawDemos />
+      <figure className="m-0 space-y-1.5">
+        <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">The artist’s name · hidden on shared copies</figcaption>
+        <BylineControls view={hidden} urlFor={urlFor} onHide={() => undefined} onBox={() => undefined} onNoName={() => undefined} onRetry={() => undefined} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">No name found · draw a box over it</figcaption>
+        <BylineControls view={noBox} urlFor={urlFor} onHide={() => undefined} onBox={() => undefined} onNoName={() => undefined} onRetry={() => undefined} />
+      </figure>
     </div>
   );
 }

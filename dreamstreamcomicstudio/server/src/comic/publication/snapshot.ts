@@ -41,6 +41,7 @@ import {
   type TextTranslation
 } from '../../../../shared/comic/doc.js';
 import { normalizeAssetLibRef } from '../../../../shared/comic/assets/index.js';
+import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
 import { i18nOf, lineSourceHash, localizeDoc, publicI18n } from '../../../../shared/comic/i18n.js';
@@ -194,8 +195,10 @@ export function planSnapshot(
     Object.assign(paths, copiesFor(opts.assetKey, 'page', withServerVariants(page.render.asset!)));
     if (pageSourcePaths(page, { printOnly: true }).length) Object.assign(paths, extraSourceCopies(doc, page, opts.assetKey, rating, lazyIndex));
   }
-  const includeCover = opts.includeCover && hasPublishableArt(doc.cover?.render);
-  if (includeCover) Object.assign(paths, copiesFor(opts.assetKey, 'cover', withServerVariants(doc.cover.render.asset!)));
+  // The cover readers get (a handmade book's with the artist's name hidden; none while that copy is not made).
+  const cover = hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc) : undefined;
+  const includeCover = opts.includeCover && !!cover;
+  if (includeCover) Object.assign(paths, copiesFor(opts.assetKey, 'cover', withServerVariants(cover!)));
   return {
     assetKey: opts.assetKey,
     pageIds,
@@ -465,7 +468,7 @@ function publicPage(page: Page, n: number, plan: SnapshotPlan, castIds: Readonly
   return out;
 }
 
-function publicCover(cover: Cover | undefined, plan: SnapshotPlan): Cover {
+function publicCover(cover: Cover | undefined, plan: SnapshotPlan, art: AssetRef | undefined): Cover {
   const out: Cover = { render: { status: 'none', history: [] } };
   const readerAlt = cleanText(cover?.readerAlt, 1600);
   if (readerAlt) out.readerAlt = readerAlt;
@@ -473,7 +476,7 @@ function publicCover(cover: Cover | undefined, plan: SnapshotPlan): Cover {
   if (typeof cover?.tagline === 'string' && cover.tagline) out.tagline = cover.tagline;
   if (cover?.lettering === 'overlay' || cover?.lettering === 'in_art') out.lettering = cover.lettering;
   if (cover?.titleStyle && typeof cover.titleStyle === 'object') out.titleStyle = plain(cover.titleStyle);
-  const asset = plan.includeCover && cover?.render?.asset ? publicAsset(cover.render.asset, plan) : null;
+  const asset = plan.includeCover && art ? publicAsset(art, plan) : null;
   if (asset) out.render = { status: 'ready', asset, history: [] };
   return out;
 }
@@ -533,7 +536,7 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
     })),
     places: [],
     pages,
-    cover: publicCover(doc.cover, plan),
+    cover: publicCover(doc.cover, plan, publicCoverOf(doc)),
     planStatus: 'approved',
     settings: { ...DEFAULT_SETTINGS },
     spend: { totalUsd: 0, byKind: {}, entries: [] },
@@ -603,7 +606,8 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     brief: [doc.brief?.title, doc.brief?.logline],
     ...(doc.cover?.readerAlt ? { coverAlt: doc.cover.readerAlt } : {}),
     format: [doc.format?.kind, doc.format?.pageAspect, doc.format?.readingDirection, doc.format?.lettering],
-    cover: [doc.cover?.title, doc.cover?.tagline, doc.cover?.lettering, doc.cover?.titleStyle, hasPublishableArt(doc.cover?.render) ? doc.cover.render.asset!.path : ''],
+    // The cover readers get: hiding or showing a handmade book's by-line (or moving its box) is a change since publishing.
+    cover: [doc.cover?.title, doc.cover?.tagline, doc.cover?.lettering, doc.cover?.titleStyle, hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc)?.path ?? '' : ''],
     pages: drawnPages(doc).map((p) => {
       const tuple: unknown[] = [
         p.id,

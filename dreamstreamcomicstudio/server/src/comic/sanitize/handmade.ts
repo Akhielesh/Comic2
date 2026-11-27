@@ -12,6 +12,10 @@
 //   handmade_pick     a figure or a thing boxed on another photo of the book, or a drawing snapped for a cast member
 //                     (never its crop: the build makes that)
 //   handmade_pilot    the family's verdict on page 1 beside the cover (never which page is page 1: the server's)
+//   handmade_share    "Hide the artist's name on the cover" and the family's box over the name (or back to the found one)
+//
+// Once the photos of the book were removed, nothing that needs a photo's original can change: its corners, its role, a
+// figure boxed on a page whose straight page is gone (the cover's stays, so its figures and its by-line box still can).
 //
 // Each op is rebuilt from known keys only: a client can never write a photo's flat, public flat, a page's reading as
 // such (its boxes, confidence, tidy text or key), the cover's reading, the names, the order's reasons, the read's lease,
@@ -22,7 +26,8 @@
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { quadProblem, RECIPE_PATCH_KEYS, type RecipePatch } from '../../../../shared/comic/handmade/recipe.js';
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, UNCLEAR_WHYS, type HandmadeRole, type LineKind, type LineQuote, type Quad, type UnclearWord } from '../../../../shared/comic/handmade/types.js';
-import { CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, type ChoicesPatch, type FigurePatch, type GapState, type LinePatch } from '../../../../shared/comic/handmade/ops.js';
+import { BOX_ON_MAX, CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, SHARE_PATCH_KEYS, type ChoicesPatch, type FigurePatch, type GapState, type LinePatch, type SharePatch } from '../../../../shared/comic/handmade/ops.js';
+import { currentFlat } from '../../../../shared/comic/handmade/book.js';
 import { normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import { PICKS_MAX } from '../../../../shared/comic/handmade/cast.js';
 import type { Box1000, HandmadePick } from '../../../../shared/comic/handmade/types.js';
@@ -52,6 +57,12 @@ const photoIdArg = (doc: ComicDoc, v: unknown): string => {
   return v;
 };
 
+/** A photo whose original is still stored (the photos of the book were not removed). */
+const withOriginal = (doc: ComicDoc, photoId: string): string => {
+  if (!bookOf(doc).photos.find((p) => p.id === photoId)?.ref) throw new StudioError('CONFLICT', 'The photos of the book were removed, so this photo can’t change any more.', { status: 409 });
+  return photoId;
+};
+
 const order: OpSanitizer<Op<'handmade_order'>> = {
   op: 'handmade_order',
   sanitize(doc, op) {
@@ -71,7 +82,7 @@ const role: OpSanitizer<Op<'handmade_role'>> = {
   op: 'handmade_role',
   sanitize(doc, op) {
     onlyKeys(op as unknown as Record<string, unknown>, ['op', 'photoId', 'role'], 'what a photo is');
-    const photoId = photoIdArg(doc, op.photoId);
+    const photoId = withOriginal(doc, photoIdArg(doc, op.photoId));
     if (!(HANDMADE_ROLES as readonly unknown[]).includes(op.role)) throw bad('Say whether the photo is the cover, a page or a drawing.');
     return { op: 'handmade_role', photoId, role: op.role as HandmadeRole };
   }
@@ -81,7 +92,7 @@ const recipe: OpSanitizer<Op<'handmade_recipe'>> = {
   op: 'handmade_recipe',
   sanitize(doc, op) {
     onlyKeys(op as unknown as Record<string, unknown>, ['op', 'photoId', 'patch'], 'how a photo is cleaned');
-    const photoId = photoIdArg(doc, op.photoId);
+    const photoId = withOriginal(doc, photoIdArg(doc, op.photoId));
     if (!isObject(op.patch) || !Object.keys(op.patch).length) throw bad('Nothing to change.');
     onlyKeys(op.patch, RECIPE_PATCH_KEYS, 'the corners, the turn and the cleanup of a photo');
     const p = op.patch as Record<string, unknown>;
@@ -268,6 +279,8 @@ const pick: OpSanitizer<Op<'handmade_pick'>> = {
     if (!isObject(op.pick)) throw bad('Box a figure on a page.');
     onlyKeys(op.pick as unknown as Record<string, unknown>, ['id', 'photoId', 'box', 'kind', 'characterId'], 'a figure boxed on a page');
     const photoId = photoIdArg(doc, op.pick.photoId);
+    const on = bookOf(doc).photos.find((p) => p.id === photoId);
+    if (on && !on.ref && !currentFlat(on)) throw new StudioError('CONFLICT', 'The photos of the book were removed, so a drawing can’t be picked from this page any more.', { status: 409 });
     const kind = op.pick.kind === 'prop' ? 'prop' : op.pick.kind === 'look' ? 'look' : op.pick.kind === 'figure' || op.pick.kind === undefined ? 'figure' : null;
     if (!kind) throw bad('Is it a person or a thing?');
     const out: HandmadePick = { id: op.id, photoId, box: boxArg(op.pick.box, kind === 'prop' ? 'the thing' : kind === 'look' ? 'the drawing' : 'the figure'), kind };
@@ -292,4 +305,37 @@ const pilot: OpSanitizer<Op<'handmade_pilot'>> = {
   }
 };
 
-export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap, figure, pick, pilot] as unknown as OpSanitizer[];
+const share: OpSanitizer<Op<'handmade_share'>> = {
+  op: 'handmade_share',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'patch'], 'how shared copies show the cover');
+    const book = bookOf(doc);
+    if (!isObject(op.patch) || !Object.keys(op.patch).length) throw bad('Nothing to change.');
+    onlyKeys(op.patch, SHARE_PATCH_KEYS, 'whether shared copies hide the artist’s name, and the box over it');
+    const patch: SharePatch = {};
+    if (op.patch.hideByline !== undefined) {
+      if (typeof op.patch.hideByline !== 'boolean') throw bad('Say whether shared copies hide the artist’s name.');
+      patch.hideByline = op.patch.hideByline;
+    }
+    if (op.patch.noNameFor === null) patch.noNameFor = null;
+    else if (op.patch.noNameFor !== undefined) patch.noNameFor = photoIdArg(doc, op.patch.noNameFor);
+    if (op.patch.box === null) patch.box = null;
+    else if (op.patch.box !== undefined) {
+      patch.box = boxArg(op.patch.box, 'the name');
+      // The photo the box is on: the cover there is now, or (an Undo) the photo it was drawn on.
+      if (op.patch.boxFor !== undefined) patch.boxFor = photoIdArg(doc, op.patch.boxFor);
+      else if (!book.coverPhotoId) throw bad('Choose the cover photo first.');
+      // The cover image it was drawn on: the comic's cover now, or (an Undo) one the cover has shown.
+      if (op.patch.boxOn !== undefined) {
+        const on = op.patch.boxOn;
+        const known = [doc.cover?.render?.asset?.path, ...(doc.cover?.render?.history ?? []).map((h) => h?.path)];
+        if (typeof on !== 'string' || !on || on.length > BOX_ON_MAX || !known.includes(on)) throw bad('Draw the box over the name on the cover.');
+        patch.boxOn = on;
+      } else if (!doc.cover?.render?.asset?.path) throw bad('The cover isn’t straight yet.');
+    }
+    if ((op.patch.boxFor !== undefined || op.patch.boxOn !== undefined) && patch.box === undefined) throw bad('Draw the box over the name.');
+    return { op: 'handmade_share', patch };
+  }
+};
+
+export const HANDMADE_SANITIZERS: OpSanitizer[] = [order, role, recipe, line, choices, gap, figure, pick, pilot, share] as unknown as OpSanitizer[];

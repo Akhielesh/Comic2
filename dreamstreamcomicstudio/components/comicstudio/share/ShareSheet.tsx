@@ -9,8 +9,14 @@
 //   dual-screen foldables        placed in the right segment, avoiding the hinge
 // role="dialog" aria-modal, focus trap, Esc closes, focus returns to the trigger, body scroll
 // locked; reduced motion disables the slide. No horizontal overflow from 320 px.
+//
+// A handmade book (doc.handmade): the link choice reads "Family link" and is preselected on a comic that was never
+// published (read-only, downloads on: PUBLISH_DEFAULTS, untouched); the publish panel carries the artist's name (hidden
+// on the cover by default, with a preview), an optional dedication and "Names in this story" (HandmadeShare), and
+// Publish waits for a box over the name and for an explicit choice when the name is in the words. "Library + link"
+// stays an explicit choice: "Anyone can find it in the Library."
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Languages, LayoutGrid, Link2Off, QrCode as QrIcon, RefreshCw, X } from 'lucide-react';
 import { ratedDescription, type PublicationOwnerView, type PublishRequest } from '../../../shared/comic/publication';
@@ -30,6 +36,10 @@ import { ReleaseKit } from './ReleaseKit';
 import { withVia } from './shareTargets';
 import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageEndonyms, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
 import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
+import { HandmadeShare, handmadeShareHold } from '../handmade/HandmadeShare';
+import { bylineViewOf } from '../handmade/bylineModel';
+import { namesCheck } from '../../../shared/comic/handmade/privacy';
+import { useFormFactor } from '../mobile/useFormFactor';
 
 export interface ShareSheetProps {
   studio: StudioController;
@@ -99,6 +109,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
   const [check, setCheck] = useState<'loading' | 'ok' | 'error'>('loading');
   // AH-2: the "add a finished language" republish is under way (its own button says so; `busy` covers every action).
   const [adding, setAdding] = useState(false);
+  // A handmade book: the family said "Share with the name in it" (this time the sheet is open).
+  const [nameOk, setNameOk] = useState(false);
+  const preselected = useRef(false);
+  const ff = useFormFactor();
   const checkSeq = useRef(0);
   // Try again unmounts the alert that holds it: keep keyboard and screen-reader focus inside the sheet.
   const refocusAfterCheck = useRef(false);
@@ -144,6 +158,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
     setError(null);
     setConfirm(null);
     setFallbackUrl(null);
+    setNameOk(false);
+    preselected.current = false;
     checkComic();
     return () => {
       // Closed: an answer still on its way no longer counts, and the next open starts from "checking".
@@ -254,9 +270,25 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
     [after, doc]
   );
 
+  // A handmade book never published opens on its family link, once the sheet knows it was never published.
+  const handmade = !!doc?.handmade;
+  // The names check and the by-line, once per doc (never on each render: the sheet re-renders while it is dragged).
+  const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
+  const handmadeByline = useMemo(() => (doc?.handmade ? bylineViewOf(doc) : null), [doc]);
+  useEffect(() => {
+    if (!open || !handmade || preselected.current || check !== 'ok') return;
+    preselected.current = true;
+    if (!studio.publication?.slug && !doc?.publication) setPublishAs((cur) => cur ?? 'unlisted');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, handmade, check]);
+
   if (!open || !doc || typeof document === 'undefined') return null;
 
   const title = comicTitle(doc);
+  // A handmade book: what holds Publish (no box over the artist's name, or the name in the words and not chosen yet).
+  const hold = handmadeCheck ? handmadeShareHold(handmadeByline, handmadeCheck, nameOk) : null;
+  const handmadePart = (live: boolean) =>
+    handmadeCheck ? <HandmadeShare studio={studio} doc={doc} check={handmadeCheck} coarse={ff.coarse} live={live} acknowledged={nameOk} onAcknowledge={() => setNameOk(true)} /> : null;
   const publishedTitle = view?.card?.title || 'Read this comic';
   const publishedDescription = ratedDescription(view?.card?.description || '', view?.rating);
   const live = !!view?.slug && view.status === 'live';
@@ -339,7 +371,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
       {(
         [
           ['private', 'Private'],
-          ['unlisted', 'Link only'],
+          ['unlisted', handmade ? 'Family link' : 'Link only'],
           ['public', 'Library + link']
         ] as const
       ).map(([v, label]) => {
@@ -367,7 +399,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
   // What the chosen way means, under the choices. Each hint also describes its own radio (aria-describedby reads a hidden hint too).
   const visibilityHints = (['unlisted', 'public'] as const).map((v) => (
     <p key={v} id={`${hintId}-${v}`} hidden={(publishAs ?? current) !== v} className="m-0 !mt-1.5 text-[12px] text-[var(--ds-muted)]">
-      {VISIBILITY_HINT[v]}
+      {handmade && v === 'public' ? 'Anyone can find it in the Library.' : VISIBILITY_HINT[v]}
     </p>
   ));
 
@@ -499,6 +531,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
           tickReady={editionsOn}
           onPublish={publish}
           onCancel={() => setPublishAs(null)}
+          handmade={handmadePart(false)}
+          hold={hold}
         />
       ) : (
         <>
@@ -510,7 +544,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
                 {newlyBlockedNs.length > 0 && (
                   <button
                     type="button"
-                    disabled={busy || doc.pages.length <= excluded.length + newlyBlockedIds.length}
+                    disabled={busy || !!hold || doc.pages.length <= excluded.length + newlyBlockedIds.length}
                     onClick={updateWithout}
                     className="min-h-[44px] rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] disabled:opacity-45"
                   >
@@ -520,7 +554,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
                 {readyLangs.length > 0 && (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !!hold}
                     aria-busy={adding || undefined}
                     aria-describedby={readyLangs.length > 2 ? `${hintId}-ready` : undefined}
                     onClick={addReady}
@@ -531,8 +565,9 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
                 )}
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !!hold}
                   onClick={updateNow}
+                  title={hold ?? undefined}
                   aria-describedby={readyLangs.length > 0 ? `${hintId}-update` : undefined}
                   className={readyLangs.length > 0 ? PLAIN_UPDATE_BTN : 'min-h-[44px] rounded-xl bg-[var(--ds-accent-fill)] px-3 font-semibold text-[var(--ds-on-accent)] disabled:opacity-50'}
                 >
@@ -560,7 +595,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
               <span id={`${hintId}-ready`} className="min-w-0">
                 <Names langs={readyLangs} /> {readyLangs.length === 1 ? 'is' : 'are'} ready. Readers of your link still get <Names langs={view?.languages || []} /> only.
               </span>
-              <button type="button" disabled={busy} aria-busy={adding || undefined} aria-describedby={`${hintId}-ready`} onClick={addReady} className={ADD_LANGUAGE_BTN}>
+              <button type="button" disabled={busy || !!hold} aria-busy={adding || undefined} aria-describedby={`${hintId}-ready`} onClick={addReady} className={ADD_LANGUAGE_BTN}>
                 {adding ? 'Adding…' : <>Add <Names short langs={readyLangs} /> to the link</>}
               </button>
             </div>
@@ -574,6 +609,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
                 <Toggle label="Allow embedding" hint="Lets websites show it in a frame" checked={view.allowEmbed} disabled={busy} onChange={(v) => void run(() => updatePublication(doc.id, { allowEmbed: v }))} />
                 <Toggle label="Show my username" hint="Off keeps you anonymous to readers" checked={view.showCreator} disabled={busy} onChange={(v) => void run(() => updatePublication(doc.id, { showCreator: v }))} />
               </div>
+              {handmade && <div className="mt-3 border-t border-[var(--ds-hairline-soft)] pt-3">{handmadePart(true)}</div>}
+              {hold && (
+                <p className="m-0 mt-2 text-[12px] text-[var(--ds-ink)]" role="status">
+                  {hold}
+                </p>
+              )}
               {hasEditions && current !== 'private' && (
                 <button
                   type="button"
@@ -587,7 +628,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
             </section>
           )}
           {!live && !suspended && !mirror && (
-            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose “Link only” for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
+            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose {handmade ? '“Family link”' : '“Link only”'} for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
           )}
           {checking && (
             <p role="status" tabIndex={-1} data-check-status className="m-0 text-[13px] text-[var(--ds-muted)] focus:outline-none">

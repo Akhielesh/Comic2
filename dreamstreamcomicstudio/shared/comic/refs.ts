@@ -83,8 +83,9 @@ export const refsOf = (doc: ComicDoc, o: RefOwner): RefAsset[] | undefined => {
     case 'inbox':
       return refInboxOf(doc);
     case 'handmade':
-      // A read view: writes map back onto the photos (ops.ts setRefs). Missing until the book is started.
-      return doc.handmade ? doc.handmade.photos.map((p) => p.ref) : undefined;
+      // A read view: writes map back onto the photos (ops.ts setRefs). Missing until the book is started. A photo whose
+      // original was removed has no ref (it stays in the book for its words).
+      return doc.handmade ? doc.handmade.photos.flatMap((p) => (p.ref ? [p.ref] : [])) : undefined;
     default:
       return undefined;
   }
@@ -113,7 +114,7 @@ export const totalRefs = (doc: ComicDoc): number =>
   doc.cast.reduce((n, c) => n + c.refs.length, 0) +
   doc.places.reduce((n, p) => n + p.refs.length, 0) +
   refInboxOf(doc).length +
-  (doc.handmade?.photos.length ?? 0);
+  (doc.handmade?.photos.filter((p) => !!p.ref).length ?? 0);
 
 export const findRefOwners = (doc: ComicDoc, path: string): RefOwner[] => {
   const out: RefOwner[] = [];
@@ -121,7 +122,7 @@ export const findRefOwners = (doc: ComicDoc, path: string): RefOwner[] => {
   for (const c of doc.cast) if (c.refs.some((r) => r.path === path)) out.push({ kind: 'character', id: c.id });
   for (const p of doc.places) if (p.refs.some((r) => r.path === path)) out.push({ kind: 'place', id: p.id });
   if (refInboxOf(doc).some((r) => r.path === path)) out.push({ kind: 'inbox' });
-  if (doc.handmade?.photos.some((p) => p.ref.path === path)) out.push({ kind: 'handmade' });
+  if (doc.handmade?.photos.some((p) => p.ref?.path === path)) out.push({ kind: 'handmade' });
   return out;
 };
 

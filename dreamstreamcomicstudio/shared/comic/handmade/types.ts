@@ -187,8 +187,12 @@ export interface BookCheck {
 export interface HandmadePhoto {
   /** The stored original's file name (a UUID): photoIdOf(ref.path). */
   id: string;
-  /** The original: private ref lane, ≤ 3072 px, metadata stripped on the phone and again on the server. */
-  ref: RefAsset;
+  /**
+   * The original: private ref lane, ≤ 3072 px, metadata stripped on the phone and again on the server. Absent once the
+   * family removed the photos of the book ("Remove the photos of the book"): the photo then keeps its reading, its role
+   * and its place in the story, and (the cover only) its flat and public flat; nothing about it can change again.
+   */
+  ref?: RefAsset;
   role: HandmadeRole;
   /** The photo's place in capture order (a rank only, never a timestamp). */
   captureRank?: number;
@@ -202,8 +206,10 @@ export interface HandmadePhoto {
   flat?: AssetRef;
   /** SERVER-ONLY. The recipe hash `flat` was made from. */
   flatHash?: string;
-  /** SERVER-ONLY. The cover with the by-line hidden (shared copies). */
+  /** SERVER-ONLY. The cover with the by-line hidden (shared copies): its flat with the by-line box filled with paper. */
   publicFlat?: AssetRef;
+  /** SERVER-ONLY. What `publicFlat` was made from (publicCover.ts maskKeyOf: the flat, the box, the paper). */
+  publicFlatKey?: string;
   /** What the cleanup found (server-written; the client shows it in words). */
   cleanup: { confidence: number; flags: CleanupFlag[] };
   /** SERVER-ONLY. The page's reading. */
@@ -291,8 +297,11 @@ export interface HandmadeBook {
   coverPhotoId?: string;
   paper?: PaperSpec;
   hand?: HandFingerprint;
-  /** Shared and public copies hide the artist's name by default. */
-  share: { hideByline: boolean };
+  /**
+   * Shared and public copies hide the artist's name by default. `box` is the family's own box over the name (drawn when
+   * none was found, or adjusted): it wins over the cover read's by-line box.
+   */
+  share: BookShare;
   /** SERVER-ONLY. The read in progress (its lease). */
   read?: ReadLease;
   /** SERVER-ONLY. The cover's reading. */
@@ -322,4 +331,21 @@ export interface HandmadeBook {
   refill?: Record<string, string>;
   /** Page 1 first (the server sets the page when it offers it; the family's verdict on the Style check). */
   pilot?: HandmadePilot;
+  /** SERVER-ONLY. When the family removed the photos of the book (the originals and the page flats are gone). */
+  photosRemovedAt?: number;
+  /** SERVER-ONLY. Files of the removed photos storage couldn't delete yet ("Remove the photos" again finishes it). */
+  removePending?: string[];
+}
+
+/** How shared copies show the cover (publicCover.ts). */
+export interface BookShare {
+  hideByline: boolean;
+  /** The family's box over the name (per-mille of the cover's flat). */
+  box?: Box1000;
+  /** The cover photo that box was drawn on (a box never moves onto another photo made the cover later). */
+  boxFor?: string;
+  /** The cover image that box was drawn on (a turned or re-cropped cover, or another version of it, needs a new box). */
+  boxOn?: string;
+  /** The family said this cover photo has no name on it ("There's no name"): a different cover photo is hidden again. */
+  noNameFor?: string;
 }

@@ -19,6 +19,7 @@ import { OP_SANITIZERS } from '../sanitize/index.js';
 import { buildLegacyProjectState, mergeLegacyProjectState } from '../store.js';
 import { StudioError } from '../types.js';
 import { cleanStored, flattenPhoto, validRecipe, __resetFlattenQueueForTests } from './flatten.js';
+import { BUILD_ACTIVITY } from './build.js';
 
 const SLOW = 120_000;
 const USER = 'user-1';
@@ -134,6 +135,22 @@ describe('the child’s cover becomes the comic’s cover, as it is', () => {
     const again = await startAction(ctx, { type: 'handmade_flatten', photoId: photo.id }, { confirmed: true });
     expect(again.outcome.message).toMatch(/already straight/);
     expect(session.doc.handmade!.photos[0].flat!.path).toBe(flat.path);
+  }, SLOW);
+
+  it('a cover straightened again still cuts a drawing the family boxed on it, after its shared copy is made', async () => {
+    const base = bookDoc();
+    const id = base.handmade!.photos[0].id;
+    const doc: ComicDoc = {
+      ...base,
+      handmade: { ...base.handmade!, text: { spelling: 'as_written', tags: 'keep', words: 3, confirmedAt: 5 }, picks: [{ id: 'pk1', photoId: id, box: [200, 300, 300, 400], kind: 'figure' }] }
+    };
+    const session = newSession(doc, undefined, USER);
+    const ctx = testContext(session, { assets: memoryAssets() as unknown as FakeAssetStore });
+    const started = await startAction(ctx, { type: 'handmade_flatten', photoId: id }, { confirmed: true });
+    await started.done;
+    await ctx.settled();
+    expect(session.doc.cover.render.asset?.path).toBe(session.doc.handmade!.photos[0].flat!.path);
+    expect(ctx.events.some((e) => e.type === 'activity' && (e as { label?: string }).label === BUILD_ACTIVITY)).toBe(true);
   }, SLOW);
 
   it('a forced redraw of the pages with the cover is refused; a page flat whose recipe moved on is thrown away', async () => {

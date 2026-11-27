@@ -146,7 +146,7 @@ export const problemOf = (photo: HandmadePhoto | undefined, local: LocalPhoto | 
   if (opts.flattenFailed) return { kind: 'flatten_failed', message: MESSAGES.flattenFailed, actions: [{ action: 'as_is', label: 'Use as it is' }, RETAKE] };
   if (local?.nearOf && !seen('near_duplicate')) return { kind: 'near_duplicate', message: MESSAGES.duplicate, actions: [{ action: 'keep_both', label: 'Keep both' }, { action: 'remove', label: 'Remove' }] };
   const flags = new Set<CleanupFlag>([...(photo?.cleanup.flags ?? []), ...(local?.analysis?.flags ?? [])]);
-  const quality = photo?.ref.quality;
+  const quality = photo?.ref?.quality;
   const recipe = photo?.recipe ?? local?.analysis?.recipe;
   if (recipe?.asIs) return null;
   if (flags.has('finger_on_art') && !seen('finger')) return { kind: 'finger', message: MESSAGES.finger, actions: [RETAKE, KEEP] };
@@ -192,6 +192,8 @@ export const tilesOf = ({ book, locals, flattening, failed, dismissed }: TilesIn
     const local = byPhoto.get(photo.id);
     const isCover = photo.id === book?.coverPhotoId;
     if (!isCover) page += 1;
+    // The photos of the book were removed: a page with no photo left has no tile (its words stay in Check).
+    if (!photo.ref && !ready(photo)) continue;
     const flattenFailed = failed.has(photo.id) && !ready(photo);
     const status: TileStatus = ready(photo) ? 'ready' : flattenFailed ? 'failed' : 'straightening';
     out.push({
@@ -232,7 +234,7 @@ export const tilesOf = ({ book, locals, flattening, failed, dismissed }: TilesIn
  * cover first: the comic's cover is adopted the moment its flat lands, whatever order the photos were sent in.
  */
 export const needsFlatten = (book: HandmadeBook | undefined, flattening: ReadonlySet<string>, failed: ReadonlySet<string>): string[] => {
-  const waiting = (book?.photos ?? []).filter((p) => !ready(p) && !flattening.has(p.id) && !failed.has(p.id)).map((p) => p.id);
+  const waiting = (book?.photos ?? []).filter((p) => !!p.ref && !ready(p) && !flattening.has(p.id) && !failed.has(p.id)).map((p) => p.id);
   const cover = book?.coverPhotoId;
   return cover && waiting.includes(cover) ? [cover, ...waiting.filter((id) => id !== cover)] : waiting;
 };

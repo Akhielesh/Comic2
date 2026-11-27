@@ -129,13 +129,14 @@ export function PhotoTile({ tile, urlFor, onProblem, onMenu, onMove, read }: Pho
   const { photo, local } = tile;
   const flat = currentFlat(photo);
   const flatUrl = flat ? urlFor(flat.path, 360) : undefined;
-  const originalUrl = local?.originalUrl ?? (photo ? urlFor(photo.ref.path, 360) : undefined);
+  const originalUrl = local?.originalUrl ?? (photo?.ref ? urlFor(photo.ref.path, 360) : undefined);
   // A photo used "as it is" never shows the cleaned preview: the photo itself until its own flat lands.
   const asIs = !!photo?.recipe.asIs;
   const previewUrl = asIs ? undefined : local?.previewUrl;
   const shown = comparing ? originalUrl : flatUrl ?? previewUrl ?? (asIs ? originalUrl : undefined);
   const name = tile.pageLabel;
-  const canMenu = !!photo;
+  // A photo whose original was removed can no longer be turned, retaken or re-cleaned.
+  const canMenu = !!photo?.ref;
 
   const startPress = (e: React.PointerEvent) => {
     if (e.pointerType !== 'touch' || !canMenu) return;

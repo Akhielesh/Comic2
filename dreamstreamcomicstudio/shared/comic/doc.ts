@@ -1297,7 +1297,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Handmade Books: the cast, the board and the look from the child's own drawings (software only) ---
   'handmade_build',
   // --- Handmade Books: offering the drawing (a quote that always waits for Approve; it spends nothing itself) ---
-  'handmade_draw'
+  'handmade_draw',
+  // --- Handmade Books: the cover with the artist's name hidden, and removing the photos of the book (software only) ---
+  'handmade_mask', 'handmade_forget_photos'
 ]);
 
 export type RenderTarget =
@@ -3084,11 +3086,11 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
   });
   const refInbox = list(doc.refInbox);
   const handmadePhotos = doc.handmade?.photos.map((p) => {
-    const ref = one(p.ref)!;
+    const ref = one(p.ref);
     const flat = one(p.flat);
     const publicFlat = one(p.publicFlat);
     if (ref === p.ref && flat === p.flat && publicFlat === p.publicFlat) return p;
-    return { ...p, ref, ...(flat ? { flat } : {}), ...(publicFlat ? { publicFlat } : {}) };
+    return { ...p, ...(ref ? { ref } : {}), ...(flat ? { flat } : {}), ...(publicFlat ? { publicFlat } : {}) };
   });
   const conversation = doc.conversation.map((m) => {
     const attachments = list(m.attachments);

@@ -156,7 +156,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
 
   const dropPhoto = useCallback(async (photoId: string) => {
     const photo = studioRef.current.doc?.handmade?.photos.find((p) => p.id === photoId);
-    if (!photo) return;
+    if (!photo?.ref) return;
     await studioRef.current.patch([{ op: 'ref_remove', owner: { kind: 'handmade' }, path: photo.ref.path }], { undo: false });
     setLocals((list) => list.filter((l) => l.photoId !== photoId));
   }, []);

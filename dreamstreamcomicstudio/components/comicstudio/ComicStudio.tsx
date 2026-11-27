@@ -106,6 +106,7 @@ import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip } from './stage/StageStrip';
+import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
 
@@ -775,7 +776,9 @@ export const SettingsPanel: React.FC<{
   /** The viewer (caps.admin / caps.byok / caps.usage) — money settings follow their terms. */
   caps?: Pick<StudioCaps, 'byok' | 'admin' | 'usage'> | null;
   byok?: boolean;
-}> = ({ doc, patch, caps, byok }) => {
+  /** The studio (a handmade book's "Remove the photos of the book" runs its free action). */
+  studio?: ComicStudioController;
+}> = ({ doc, patch, caps, byok, studio }) => {
   const settings = doc.settings;
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
@@ -893,6 +896,8 @@ export const SettingsPanel: React.FC<{
         <AppearanceSegmented paper />
         <p className="mt-1.5 text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Light, Dark or Paper for Comic Studio in this browser.</p>
       </section>
+
+      {doc.handmade && studio && <RemovePhotos studio={studio} />}
     </div>
   );
 };
@@ -1411,7 +1416,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
         sideWidth={420}
       >
         <div className="px-5 py-5">
-          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} />
+          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} />
         </div>
       </AdaptiveSheet>
 

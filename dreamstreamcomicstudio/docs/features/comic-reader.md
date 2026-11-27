@@ -55,6 +55,15 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
 - **The book opens by itself** only when the family watched it being drawn for the first time (the Draw step's last
   page fading in); redrawing one page of a finished book never opens the reader over the bench.
 
+## A handmade book's cover in the public reader (NB-5)
+
+A family link or a Library copy of a handmade book plays the child's real cover in the cover intro, with the artist's
+name hidden: the snapshot's cover is the `pub/` copy of the masked cover (`publicCoverOf`, the by-line box filled with
+the notebook's paper; `docs/features/handmade-books.md` § Privacy and sharing), and the link's preview image is drawn
+from the same masked copy. The reader itself changes nothing: it shows the snapshot's cover as it is (lettering
+`in_art`, no title over the child's own). The owner's reader in the studio shows the cover as it is, name and all.
+Shared readers stay read-only with downloads on, and never show "Their page".
+
 ## Reserved names
 
 The `--ds-reader-*` names are DreamStream reader-scope names on `[data-reader-root]`, not skin tokens: they are not in

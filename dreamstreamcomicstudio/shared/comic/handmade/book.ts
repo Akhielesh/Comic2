@@ -5,7 +5,8 @@ import { normalizeBuild, normalizePicks, normalizeRefill } from './cast.js';
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
-import { coverReadIsCurrent, hash16, nameTokensOf, normalizeBookText, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
+import { nameTokenHash } from './privacy.js';
+import { coverReadIsCurrent, nameTokensOf, normalizeBookText, storyPhotos, normalizeBox, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -45,10 +46,11 @@ export const newPhotoFor = (ref: RefAsset, id = photoIdOf(ref.path)): HandmadePh
 
 const asAsset = (v: unknown): AssetRef | undefined => (isObject(v) && typeof v.path === 'string' && v.path ? (v as unknown as AssetRef) : undefined);
 
-const normalizePhoto = (raw: unknown): HandmadePhoto | null => {
+/** `removed`: the book's photos were removed, so a photo without its original is still the book's (its words stay). */
+const normalizePhoto = (raw: unknown, removed: boolean): HandmadePhoto | null => {
   if (!isObject(raw) || typeof raw.id !== 'string' || !SAFE_ID.test(raw.id)) return null;
   const ref = asAsset(raw.ref) as RefAsset | undefined;
-  if (!ref) return null;
+  if (!ref && !removed) return null;
   const parsed = parseRecipe(raw.recipe);
   const recipe = 'recipe' in parsed ? parsed.recipe : defaultRecipe('text');
   const hash = recipeHashOf(recipe);
@@ -58,7 +60,7 @@ const normalizePhoto = (raw: unknown): HandmadePhoto | null => {
   const out: HandmadePhoto = {
     ...(raw as unknown as HandmadePhoto),
     id: raw.id,
-    ref,
+    ...(ref ? { ref } : {}),
     role: (HANDMADE_ROLES as readonly unknown[]).includes(raw.role) ? (raw.role as HandmadeRole) : 'page',
     recipe,
     recipeHash: hash,
@@ -76,9 +78,15 @@ const normalizePhoto = (raw: unknown): HandmadePhoto | null => {
     delete out.flat;
     delete out.flatHash;
   }
+  if (!ref) delete out.ref;
   const publicFlat = asAsset(raw.publicFlat);
-  if (publicFlat) out.publicFlat = publicFlat;
-  else delete out.publicFlat;
+  if (publicFlat && typeof raw.publicFlatKey === 'string' && /^[0-9a-f]{16,32}$/.test(raw.publicFlatKey)) {
+    out.publicFlat = publicFlat;
+    out.publicFlatKey = raw.publicFlatKey;
+  } else {
+    delete out.publicFlat;
+    delete out.publicFlatKey;
+  }
   const read = raw.read !== undefined ? normalizePageRead(raw.read) : undefined;
   if (read) out.read = read;
   else delete out.read;
@@ -97,13 +105,27 @@ const normalizePaper = (raw: unknown): PaperSpec | undefined => {
   return out;
 };
 
+/** How shared copies show the cover: the name hidden unless the family said otherwise, and their own box when they drew one. */
+export const normalizeShare = (raw: unknown): HandmadeBook['share'] => {
+  const share: HandmadeBook['share'] = { hideByline: isObject(raw) && typeof raw.hideByline === 'boolean' ? raw.hideByline : true };
+  const box = isObject(raw) ? normalizeBox(raw.box) : null;
+  if (box && isObject(raw) && typeof raw.boxFor === 'string' && SAFE_ID.test(raw.boxFor) && typeof raw.boxOn === 'string' && raw.boxOn && raw.boxOn.length <= 512) {
+    share.box = box;
+    share.boxFor = raw.boxFor;
+    share.boxOn = raw.boxOn;
+  }
+  if (isObject(raw) && typeof raw.noNameFor === 'string' && SAFE_ID.test(raw.noNameFor)) share.noNameFor = raw.noNameFor;
+  return share;
+};
+
 /** The book from stored JSON: undefined when it is not a book; newer keys this build does not know are kept. */
 export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
   if (!isObject(input) || input.v !== 1) return undefined;
   const seen = new Set<string>();
   const photos: HandmadePhoto[] = [];
+  const removedAt = finite(input.photosRemovedAt) && input.photosRemovedAt > 0 ? input.photosRemovedAt : undefined;
   for (const raw of Array.isArray(input.photos) ? input.photos : []) {
-    const p = normalizePhoto(raw);
+    const p = normalizePhoto(raw, removedAt !== undefined);
     if (!p || seen.has(p.id) || photos.length >= DOC_LIMITS.handmadePhotos) continue;
     seen.add(p.id);
     photos.push(p);
@@ -127,8 +149,13 @@ export const normalizeHandmade = (input: unknown): HandmadeBook | undefined => {
     status: (HANDMADE_STATUSES as readonly unknown[]).includes(input.status) ? (input.status as HandmadeStatus) : 'collecting',
     photos,
     order,
-    share: { hideByline: isObject(input.share) && typeof input.share.hideByline === 'boolean' ? input.share.hideByline : true }
+    share: normalizeShare(input.share)
   };
+  if (removedAt !== undefined) out.photosRemovedAt = removedAt;
+  else delete out.photosRemovedAt;
+  const pending = removedAt !== undefined && Array.isArray(input.removePending) ? input.removePending.filter((x): x is string => typeof x === 'string' && !!x && x.length <= 512).slice(0, 600) : [];
+  if (pending.length) out.removePending = pending;
+  else delete out.removePending;
   if (typeof input.coverPhotoId === 'string' && seen.has(input.coverPhotoId)) out.coverPhotoId = input.coverPhotoId;
   else delete out.coverPhotoId;
   const paper = normalizePaper(input.paper);
@@ -194,11 +221,27 @@ export const orderedPhotos = (book: HandmadeBook): HandmadePhoto[] => {
   return out;
 };
 
+/** The family removed the photos of the book: the originals and the page flats are gone (the words and the cover stay). */
+export const photosRemoved = (book: Pick<HandmadeBook, 'photosRemovedAt'> | undefined): boolean => !!book?.photosRemovedAt;
+
+/**
+ * Why "Remove the photos of the book" has to wait, in the family's words, or null: the photos are the only copy of the
+ * cover until it is straight, and of the words until every page is read and the family confirmed them. The same rule
+ * on the phone (the button) and the server (handmade_forget_photos refuses).
+ */
+export const removePhotosHold = (book: HandmadeBook): string | null => {
+  const cover = photoById(book, book.coverPhotoId);
+  if (cover?.ref && !currentFlat(cover)) return 'The cover isn’t straight yet. Straighten it or use it as it is, then remove the photos.';
+  const pages = storyPhotos(book).filter((p) => p.ref);
+  if (!book.text?.confirmedAt || pages.some((p) => !p.read || p.read.status !== 'ready')) return 'Read and confirm the words first; the photos are their only copy.';
+  return null;
+};
+
 /** Every image the book holds (originals, flats, the cover's public flat) for asset traversal. */
 export const handmadeAssets = (book: HandmadeBook | undefined): AssetRef[] => {
   const out: AssetRef[] = [];
   for (const p of book?.photos ?? []) {
-    out.push(p.ref);
+    if (p.ref) out.push(p.ref);
     if (p.flat) out.push(p.flat);
     if (p.publicFlat) out.push(p.publicFlat);
   }
@@ -227,7 +270,7 @@ export const isHandmadeCover = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): bool
   const asset = render?.asset;
   const path = asset?.path;
   if (!render || !asset || !path || !doc.handmade) return false;
-  if (doc.handmade.photos.some((p) => p.flat?.path === path || p.ref.path === path || p.publicFlat?.path === path)) return true;
+  if (doc.handmade.photos.some((p) => p.flat?.path === path || p.ref?.path === path || p.publicFlat?.path === path)) return true;
   return render.origin === 'adopted' && asset.source === 'derived' && typeof asset.derivedFrom === 'string' && REF_LANE.test(path) && REF_LANE.test(asset.derivedFrom);
 };
 
@@ -258,7 +301,7 @@ export const handmadeCoverAlt = (book: HandmadeBook | undefined, salt?: string):
   const byline = new Set(c.byline?.tokenHashes ?? []);
   const isName = (w: string) => {
     const tokens = nameTokensOf(w);
-    return !tokens.length || tokens.some((t) => names.has(t) || (!!salt && byline.has(hash16(`${salt}|${t}`))));
+    return !tokens.length || tokens.some((t) => names.has(t) || (!!salt && byline.has(nameTokenHash(salt, t))));
   };
   const parts: string[] = [];
   const people = c.figures.filter((f) => f.kind === 'person').length;

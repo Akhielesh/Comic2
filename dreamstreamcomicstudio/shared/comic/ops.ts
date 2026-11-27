@@ -144,7 +144,7 @@ import type { HistoryRestoreOp, HistoryStudioAction } from './history/types.js';
 import { handmadeAssets } from './handmade/book.js';
 import { HANDMADE_PRESET_ID } from './stylePresets.js';
 import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
-export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch } from './handmade/ops.js';
+export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
 /** Keys a ref_patch may touch. `null` clears a key (applyOp deletes it); `path`, `w` and `h` can never be cleared
@@ -454,6 +454,10 @@ export type StudioAction =
    * looks like the cover.
    */
   | { type: 'handmade_draw'; scope?: 'first' | 'rest'; verdict?: 'looks_right' }
+  /** Free: the cover with the artist's name hidden, made now for the box as it is (shared copies use it). */
+  | { type: 'handmade_mask' }
+  /** Free: "Remove the photos of the book" (the originals and the page flats; the cover, the drawings and the words stay). */
+  | { type: 'handmade_forget_photos' }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }
@@ -2442,6 +2446,9 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'handmade_pick':
     case 'handmade_built':
     case 'handmade_pilot':
+    case 'handmade_share':
+    case 'handmade_public_flat':
+    case 'handmade_forget':
       return applyHandmadeOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {

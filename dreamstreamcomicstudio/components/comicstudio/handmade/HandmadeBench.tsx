@@ -16,7 +16,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Crop, RotateCw, Star, Trash2 } from 'lucide-react';
-import { shownAssetOf } from '../../../shared/comic/handmade/book';
+import { photosRemoved, shownAssetOf } from '../../../shared/comic/handmade/book';
 import { FULL_FRAME } from '../../../shared/comic/handmade/recipe';
 import type { Quad } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
@@ -89,7 +89,7 @@ function ChosenPage({ tile, urlFor, onMenu }: { tile: TileView | undefined; urlF
     return <p className={cn('m-0 p-6 text-[13px] leading-5', MUTED)}>Choose a photo to see it large, turn it or fix its corners.</p>;
   }
   const shown = shownAssetOf(tile.photo);
-  const original = tile.local?.originalUrl ?? urlFor(tile.photo.ref.path, 720);
+  const original = tile.local?.originalUrl ?? (tile.photo.ref ? urlFor(tile.photo.ref.path, 720) : undefined);
   const src = shown ? urlFor(shown.path, 720) : tile.photo.recipe.asIs ? original : tile.local?.previewUrl ?? original;
   return (
     <div className="flex min-w-0 flex-col gap-3 p-4">
@@ -199,7 +199,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const photoOf = (id: string | null) => (id ? bench.book?.photos.find((p) => p.id === id) : undefined);
   const editingPhoto = photoOf(editing);
   const editingLocal = editing ? tiles.find((t) => t.photoId === editing)?.local : undefined;
-  const editingPath = editingPhoto?.ref.path;
+  const editingPath = editingPhoto?.ref?.path;
   const editFile = useMemo(() => (editing ? bench.fileOf(editing) : undefined), [editing, bench.fileOf]);
 
   // A closed sheet keeps no editor open behind it.
@@ -380,6 +380,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     desktop: presentation === 'desktop',
     comicUrl,
     notice: bench.coverHint,
+    removed: photosRemoved(bench.book),
     urlFor,
     onFiles: (files: File[]) => bench.addFiles(files),
     onProblem,
@@ -394,6 +395,9 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
       desktop={presentation === 'desktop'}
       comicUrl={comicUrl}
       notice={bench.coverHint}
+      removed={photosRemoved(bench.book)}
+      // The photos of the book were removed: the pages are not photographed again here (the cover tile stays).
+      trayOnly={photosRemoved(bench.book)}
       urlFor={urlFor}
       onFiles={(files) => bench.addFiles(files)}
       onProblem={onProblem}

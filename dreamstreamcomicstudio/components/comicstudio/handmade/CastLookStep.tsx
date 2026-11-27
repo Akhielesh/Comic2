@@ -7,6 +7,7 @@
 // cross-fade with reduced motion). The cast is built on the server (handmade_build, free) right after each change, and
 // right after the words are confirmed ("Getting the cast ready…"); a build that never landed offers to try again.
 // "Change" on the look closes the bench and opens the studio's Style tab; a book with no drawings snaps one for its look.
+// The by-line card says the artist's name at the bottom of the cover is hidden on shared copies (BylineCard).
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Crop, RotateCw } from 'lucide-react';
@@ -25,7 +26,8 @@ import { CoverCast, NEW_BOX_KEY } from './CoverCast';
 import { HandmadeCastCard } from './HandmadeCastCard';
 import { LookCard } from './LookCard';
 import type { HandmadeCast } from './useHandmadeCast';
-import { currentFlat, photoById } from '../../../shared/comic/handmade/book';
+import { currentFlat, photoById, photosRemoved } from '../../../shared/comic/handmade/book';
+import { BylineCard } from './BylineCard';
 
 export interface CastLookStepProps {
   studio: StudioController;
@@ -218,7 +220,7 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap, onSna
             urlFor={urlFor}
             onLook={(patch: Partial<CharacterLook>) => void cast.setLook(c.characterId, patch)}
             {...(c.from === 'words' ? { onSnap: () => onSnap(c.characterId) } : {})}
-            {...(c.from !== 'cover' ? { onPick: () => setPicking(c) } : {})}
+            {...(c.from !== 'cover' && !photosRemoved(book) ? { onPick: () => setPicking(c) } : {})}
             {...(c.from === 'pick' && c.pickId ? { onUnpick: () => void cast.removePick(c.pickId!) } : {})}
           />
         </li>
@@ -271,6 +273,7 @@ export function CastLookStep({ studio, cast, wide, coarse, urlFor, onSnap, onSna
         }}
         {...(onSnapLook ? { onSnap: onSnapLook } : {})}
       />
+      <BylineCard studio={studio} urlFor={urlFor} coarse={coarse} />
     </div>
   );
 

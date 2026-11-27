@@ -17,6 +17,7 @@ import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { effectiveRating } from '../../../../shared/comic/safety.js';
 import { currentFlat, handmadeCoverAlt, photoById } from '../../../../shared/comic/handmade/book.js';
+import { maskInBackground } from './flatten.js';
 import { pageEnds, solveOrder, type JoinScores, type OrderPage } from '../../../../shared/comic/handmade/order.js';
 import { quoteHandmadeRead } from '../../../../shared/comic/handmade/readQuote.js';
 import { familyOrdered, hash16, isPicturePage, nameIdOf, READ_LEASE_MS, READ_PARALLEL, readKeyOf, storyPhotos } from '../../../../shared/comic/handmade/reading.js';
@@ -231,6 +232,8 @@ export async function runHandmadeRead(ctx: StudioContext, action: ReadAction, op
           ctx.session.commit([{ op: 'handmade_cover_read', cover }], { origin: 'job' });
           counts.cover = 1;
           end(true);
+          // The by-line's box is known now: the shared copy of the cover hides the name (free, while the pages read).
+          if (cover.byline) void ctx.track(maskInBackground(ctx, 'read'));
         } catch (err) {
           end(false);
           if (isBilling(err)) billingStop = true;
