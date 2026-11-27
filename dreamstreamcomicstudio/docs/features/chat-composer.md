@@ -19,21 +19,30 @@ What a person sees when they type in Chat (`/?view=chat`) on any screen, and the
 - The DOM order is the visual order in both layouts (box, tools, Send), so Tab and a screen reader meet them as they
   are drawn.
 - **Reading column.** From 1440 px of viewport the composer and the message column share one centred column, 768 px
-  wide (`CHAT_COLUMN`: `mx-auto w-full [@media(min-width:1440px)]:max-w-3xl`). Below 1440 both keep the pane's width;
-  messages stay capped at 80 % of the column from `sm`.
-- The toggles row above the box: Reasoning (a select inside its pill), **Web**, DreamStream and each MCP server. Each
-  toggle is a real button with `aria-pressed` and an on/off word. On a coarse pointer under 40rem they are one row that
+  wide (`CHAT_COLUMN`: `mx-auto w-full [@media(min-width:1440px)]:max-w-3xl`). Below 1440 both keep the pane's width
+  and every turn is capped at 80 % of it from `sm`. Inside the 768 px column a reply (its tables, code and dashboards)
+  takes the whole column beside its avatar (`CHAT_COLUMN_REPLY` on ChatMessageView's assistant turns, about 720 px),
+  so it lines up with the composer instead of sitting at 614 px under it; the person's own bubbles keep the 80 % cap.
+- The toggles row above the box: Reasoning (a select inside its pill), DreamStream and each MCP server. Each toggle is
+  a real button with `aria-pressed` and one name whichever way it is set ("DreamStream", "Notes server"): the visible
+  on/off word is hidden from assistive tech, so a screen reader says the state once ("pressed"), and the name is the
+  start of the visible label, so a voice command for it works. On a coarse pointer under 40rem they are one row that
   scrolls sideways (no pill shrinks or cuts its words): 44 px pills would otherwise stack three rows deep on a 320 px
   phone and leave the thread a sliver. With a mouse, or from 40rem, they wrap.
 - The header's model chip drops Auto's descriptive second line ("Auto · best per message") below 360 px instead of
   cutting it mid-word; a pinned model keeps its line, which can carry the no-key warning.
+- **Send** is the row's one filled control: the ds `IconButton` in its `default` variant (the ink primary under the
+  skin, as in StudioComposer), round. With nothing to send it sinks into the well (`--ds-well-strong`, muted icon), like
+  StudioComposer's. Attach and Improve are outlined squares; Stop keeps its danger fill.
 
-## Web
+## Web: no switch
 
-The Web pill shows when the chat's model can search the web (`features.webSearch`: OpenRouter models, or no model
-yet) and turns the session's `webSearch` on and off (`onWebToggle`), so a chat pinned to a model can ground its answers
-on the live web without knowing the `/web` command. The empty chat's suggestion "Summarize the latest on a topic (turn on
-Web)" says "(turn on Web)" only while that pill exists and Web is off (`webSuggestion`).
+Chat has no Web toggle, on purpose. Live web grounding is the server's own default (`server/src/routes/chat.ts`): an
+OpenRouter turn that is not small talk gets the web plugin (never on a `:free` model, where the plugin would still be
+billed), and the `web_search` tool stays on the table for every turn that can call tools. The server never reads the client's `webSearch`
+flag, so a pill would have said "Web off" while the reply still searched. The empty chat's suggestion is plain
+"Summarize the latest on a topic", and tapping it sends exactly those words. A real per-chat switch would be a server
+and cost change (honour the flag: off means no plugin, and never the plugin on free models) for its owner to sign off.
 
 ## Enter
 
@@ -56,13 +65,21 @@ Text in the box is 16 px on every coarse pointer, so iOS never zooms into it.
 
 ## Touch targets
 
-Under a coarse pointer every Chat control is at least 44 px (`DENSITY.coarse` / `DENSITY.coarseSquare`, or the ds
+Under a coarse pointer these Chat controls are at least 44 px (`DENSITY.coarse` / `DENSITY.coarseSquare`, or the ds
 `IconButton`, which carries them): Send and Stop, Attach, Improve, each attachment's ✕ (a small ink dot inside a 44 px
-button; the chips space out on touch so no ✕ reaches a neighbour), the Reasoning select (it fills its pill), the Web,
-DreamStream and MCP pills, the message box, the empty chat's suggestions, "Not sure which model?", the header's chat-ID
-button and caret, the title's Save and Cancel, "Jump to latest", the side panel's Full screen and Close, Chat home's
-starter pills, and in the sidebar every nav row, menu row, project header, the account row, Collapse and the folded
-rail's buttons (which now have names). The `⌘K` hint in the sidebar hides on touch.
+button; the chips space out on touch so no ✕ reaches a neighbour), the Reasoning select (it fills its pill), the
+DreamStream and MCP pills, the message box, the empty chat's suggestions, "Not sure which model?" and, once open, its
+Cancel, Suggest models and each "Start chat with this model" (its goal field is 16 px on touch, so iOS does not zoom),
+the header's chat-ID button and caret, the title's Save and Cancel, "Jump to latest", the side panel's Full screen and
+Close, Chat home's starter pills, a code block's Show more, Copy and Save, and in the sidebar every nav row, menu row,
+project header, the account row, Collapse and the folded rail's buttons (which now have names). The `⌘K` hint in the
+sidebar hides on touch. A code block's sideways-scrolling code takes focus (named "ts code", "Code"…, with the focus
+outline inside its edge), so a keyboard can scroll it.
+
+Not yet 44 px, and owned by the packages that edit those files this release: the follow-up chips under the latest
+answer (`FollowUpChips.tsx`, fx-chatstop), and the reply's action row, Retry, Copy, Listen, .md and Branch, with the
+Listen button's name (`ChatMessageView.tsx` and `ReadReplyAloud.tsx`, fx-chatmodels). The last three are known failures
+in `tests/e2e/allowlist.json` (below).
 
 ## Where you left off
 
@@ -73,7 +90,9 @@ rail's buttons (which now have names). The `⌘K` hint in the sidebar hides on t
   it is back before anything listens or paints. A saved number restores it; `'bottom'` or nothing saved (a first open)
   lands on the latest message. "Jump to latest" shows when the restored spot is not the bottom.
 - Only real scroll events save. Nothing is written at mount: a fresh scroller's 0 is not the person's position (that
-  eager save was why a long chat used to reopen at its first message).
+  eager save was why a long chat used to reopen at its first message). A fling fires a scroll event every frame, so the
+  store is written at most once a frame (one animation frame per burst, the position as of the last event); a position
+  still waiting for its frame is written when the chat closes or another one opens, under the chat it belongs to.
 - When the thread's pane changes height under the reader (the composer grows with a long draft or attachments, the
   phone keyboard opens), someone reading the latest message stays on it (a ResizeObserver on the scroller; never a
   timer). Someone reading further up is left where they are.
@@ -94,18 +113,25 @@ person's edit. The copied check reads `TONE_TEXT.success` and the Task label is 
 ## Tests
 
 - `components/ds/enterKey.test.ts`: every branch of the rule, keyCode 229 and `nativeEvent`.
-- `components/chat/ChatComposer.keys.test.tsx`: IME Enter (with and without the slash menu), fine and coarse Enter, the
-  Web pill, the stacked and one-row classes, the reading column and the 44 px classes.
+- `components/chat/ChatComposer.keys.test.tsx`: IME Enter (with and without the slash menu), fine and coarse Enter, no
+  Web switch, the toggles' stable names and `aria-pressed`, Send's filled `default` variant and its empty state, the
+  stacked and one-row classes, the reading column and the 44 px classes.
 - `components/chat/ChatConversation.scroll.test.tsx`: the restore with mocked 5000/500 px metrics (bottom, an offset,
-  nothing saved, a real scroll, an in-place switch, a corrupt store), the title's IME Enter, the web suggestion.
+  nothing saved, a real scroll, an in-place switch, a corrupt store), one write a frame during a fling and a waiting
+  position saved for its own chat on a switch or close, the title's IME Enter, and the empty chat's suggestions sending
+  only their own words.
+- `components/chat/CodeBlock.touch.test.tsx`: Show more, Copy and Save at 44 px on touch; the focusable, named scroller.
+- `components/chat/ChatModelSuggester.touch.test.tsx`: the open suggester's controls at 44 px and its 16 px field.
 - `components/chat/ChatSidebar.touch.test.tsx`: sidebar and Chat home touch sizes, the rename's IME Enter, `scroll-px-4`.
 - `components/chat/artifacts/CodePlayground.test.tsx`: Reset and Undo, the touch sizes, the hint, the success ink.
 - `tests/e2e/chat.responsive.spec.ts` (the `shared-responsive` project, in `npm run test:layout`'s default projects): at
   320×568, 360×740 and 390×844 with touch the message box spans the composer with Attach and Send under it, the thread
-  keeps at least 120 px, and Send, Attach, a remove ✕ and the Web pill own their 44 px; at 1440, 1920 and 2560 px the
-  composer and the message column share one centred column of at most 768 px.
+  keeps at least 120 px, and Send, Attach, a remove ✕ and the DreamStream pill own their 44 px; at 1440, 1920 and
+  2560 px the composer and the message column share one centred column of at most 768 px, the widest reply fills it
+  (the column less its avatar) and the person's own bubbles stay within 80 % of it.
 - `qa/app/scenes/chat.tsx` in the layout smoke at 320×568, 320×640, 360, 768, 1024, 1280, 1440, 852×393 and the Fold
   (light and dark, the Atlas skin, motion on), and in the declutter and overflow loops. The scene found five things in
-  the thread itself that predate this work; they are known failures in `tests/e2e/allowlist.json` (`chat-reply-*`,
-  `chat-code-block-*`): the Listen button's name, the reply action row's 16 px links and their overlap with the
-  rating buttons on touch, and the code block's keyboard-unreachable scroller and 17 px Copy / Save.
+  the thread itself that predate this work. The code block's two (its keyboard-unreachable scroller and its 17 px
+  Copy / Save) are fixed here. Three are known failures in `tests/e2e/allowlist.json` (`chat-reply-*`, owner
+  `P5-FX-CHATMODELS`, the fixes release's fx-chatmodels package, which edits that action row and `ReadReplyAloud`):
+  the Listen button's name, the reply action row's 16 px links, and their overlap with the rating buttons on touch.

@@ -62,11 +62,11 @@ interface ChatConversationProps {
 const SUGGESTIONS = [
   'Compare three options in a Markdown table',
   'Explain a concept with a code example',
-  'Draft a plan with numbered steps'
+  'Draft a plan with numbered steps',
+  // No "(turn on Web)": there is no Web switch to turn on, and the words would go to the model. The server grounds a
+  // real question on the live web by itself (OpenRouter turns, and the web_search tool is always on the table).
+  'Summarize the latest on a topic'
 ];
-/** The web suggestion names the composer's Web pill only while that pill exists and is off. */
-export const webSuggestion = (webAvailable: boolean, webOn: boolean): string =>
-  webAvailable && !webOn ? 'Summarize the latest on a topic (turn on Web)' : 'Summarize the latest on a topic';
 
 /** Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message). */
 export const CHAT_SCROLL_KEY = 'ds.chat.scroll.v1';
@@ -223,15 +223,29 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   }, [session.id]);
 
   // Then only real scroll events save it (and toggle "Jump to latest"). Nothing is saved at mount: the 0 a fresh
-  // scroller starts at is not the person's position.
+  // scroller starts at is not the person's position. A fling fires a scroll event every frame, so the store is written
+  // at most once a frame (the position as of the last event), and a position still waiting is written when this chat
+  // closes or another one opens. The value is taken at the event, never re-read at cleanup, when the scroller may
+  // already hold the next chat's restored position.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const id = session.id;
+    let pending: SavedScroll | null = null;
+    let frame: number | null = null;
+    const flush = () => {
+      frame = null;
+      if (pending === null) return;
+      writeSavedScroll(id, pending);
+      pending = null;
+    };
     const onScroll = () => {
       const nearBottom = isNearBottom(el);
       pinnedRef.current = nearBottom;
       setAtBottom(nearBottom);
-      writeSavedScroll(session.id, nearBottom ? 'bottom' : el.scrollTop);
+      pending = nearBottom ? 'bottom' : el.scrollTop;
+      if (typeof window.requestAnimationFrame !== 'function') flush();
+      else if (frame === null) frame = window.requestAnimationFrame(flush);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     // The thread's pane changes height under the reader (the composer grows with a long draft or attachments, the
@@ -243,6 +257,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     return () => {
       el.removeEventListener('scroll', onScroll);
       resize?.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      flush();
     };
   }, [session.id]);
 
@@ -381,7 +397,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               tables, code, links and images. Switch models anytime.
             </p>
             <div className="grid sm:grid-cols-2 gap-2 w-full">
-              {[...SUGGESTIONS, webSuggestion(features.webSearch, session.webSearch)].map((s) => (
+              {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
                   onClick={() => onSend(s, [])}

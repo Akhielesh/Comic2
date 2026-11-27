@@ -1,6 +1,7 @@
 // Returning to a long chat lands where the person left it (fx-chatcompose, code-chat-scroll-restore-top): the saved
 // reading position is restored before anything listens, a fresh scroller's 0 is never saved over it, nothing saved means
-// the latest message, and each chat keeps its own position. Plus the title field's Enter respects an IME.
+// the latest message, each chat keeps its own position, and a fling writes the store once a frame. Plus the title
+// field's Enter respects an IME, and the empty chat's suggestions send only their own words.
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,7 @@ vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 vi.mock('./ChatComposer', () => ({ ChatComposer: () => null }));
 vi.mock('./ChatMessageView', () => ({ ChatMessageView: ({ turn }: { turn: { content: string } }) => <p>{turn.content}</p> }));
 
-import { CHAT_SCROLL_KEY, ChatConversation, webSuggestion } from './ChatConversation';
+import { CHAT_SCROLL_KEY, ChatConversation } from './ChatConversation';
 import { createEmptySession, type ChatSession } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
 
@@ -22,7 +23,18 @@ const originals = {
   scrollHeight: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight'),
   clientHeight: Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight'),
   scrollTop: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'),
-  scrollTo: Element.prototype.scrollTo
+  scrollTo: Element.prototype.scrollTo,
+  requestAnimationFrame: window.requestAnimationFrame,
+  cancelAnimationFrame: window.cancelAnimationFrame
+};
+
+/** Animation frames on demand: the save waits for one, and `run` delivers it. */
+const frames = new Map<number, FrameRequestCallback>();
+let nextFrame = 1;
+const runFrames = () => {
+  const due = [...frames.values()];
+  frames.clear();
+  act(() => due.forEach((cb) => cb(0)));
 };
 
 beforeEach(() => {
@@ -41,6 +53,15 @@ beforeEach(() => {
   Element.prototype.scrollTo = function (this: Element, opts?: ScrollToOptions | number) {
     if (typeof opts === 'object' && opts && typeof opts.top === 'number') this.scrollTop = opts.top;
   } as typeof Element.prototype.scrollTo;
+  frames.clear();
+  window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id = nextFrame++;
+    frames.set(id, cb);
+    return id;
+  };
+  window.cancelAnimationFrame = (id: number) => {
+    frames.delete(id);
+  };
 });
 
 afterEach(() => {
@@ -50,6 +71,9 @@ afterEach(() => {
     else delete (Element.prototype as unknown as Record<string, unknown>)[key];
   }
   Element.prototype.scrollTo = originals.scrollTo;
+  window.requestAnimationFrame = originals.requestAnimationFrame;
+  window.cancelAnimationFrame = originals.cancelAnimationFrame;
+  vi.restoreAllMocks();
 });
 
 const longChat = (id: string, title = `Chat ${id}`): ChatSession => {
@@ -66,7 +90,7 @@ const longChat = (id: string, title = `Chat ${id}`): ChatSession => {
 };
 
 const noop = () => {};
-const view = (session: ChatSession, onRenameTitle: (t: string) => void = noop) => (
+const view = (session: ChatSession, onRenameTitle: (t: string) => void = noop, onSend: (text: string, attachments: unknown[]) => void = noop) => (
   <ChatConversation
     session={session}
     features={deriveModelFeatures(null)}
@@ -74,7 +98,7 @@ const view = (session: ChatSession, onRenameTitle: (t: string) => void = noop) =
     sidebarOpen={false}
     onToggleSidebar={noop}
     onOpenModelPicker={noop}
-    onSend={noop}
+    onSend={onSend}
     onStop={noop}
     onBranch={noop}
     onRegenerate={noop}
@@ -127,6 +151,7 @@ describe('ChatConversation reading position', () => {
     act(() => {
       fireEvent.scroll(el);
     });
+    runFrames();
     expect(saved()).toEqual({ A: 800 });
     unmount();
     render(view(longChat('A')));
@@ -176,6 +201,53 @@ describe('ChatConversation reading position', () => {
     }
   });
 
+  it('a fling writes the store once a frame, with the position of its last event', () => {
+    render(view(longChat('A')));
+    const el = scroller();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    for (const top of [700, 720, 760, 800]) {
+      el.scrollTop = top;
+      act(() => {
+        fireEvent.scroll(el);
+      });
+    }
+    expect(setItem).not.toHaveBeenCalled();
+    runFrames();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(saved()).toEqual({ A: 800 });
+    // Back at the latest message: the next frame writes 'bottom'.
+    el.scrollTop = BOTTOM;
+    act(() => {
+      fireEvent.scroll(el);
+    });
+    runFrames();
+    expect(setItem).toHaveBeenCalledTimes(2);
+    expect(saved()).toEqual({ A: 'bottom' });
+  });
+
+  it('a position still waiting for its frame is saved for its own chat when another chat opens or the view closes', () => {
+    save({ B: 'bottom' });
+    const { rerender, unmount } = render(view(longChat('A')));
+    const el = scroller();
+    el.scrollTop = 1100;
+    act(() => {
+      fireEvent.scroll(el);
+    });
+    // B opens before the frame: A keeps 1100 (taken at the event), never B's restored bottom.
+    rerender(view(longChat('B')));
+    expect(scroller().scrollTop).toBe(BOTTOM);
+    expect(saved()).toEqual({ A: 1100, B: 'bottom' });
+    runFrames();
+    expect(saved()).toEqual({ A: 1100, B: 'bottom' });
+    // Closing the view with a position waiting writes it too.
+    el.scrollTop = 1500;
+    act(() => {
+      fireEvent.scroll(el);
+    });
+    unmount();
+    expect(saved()).toEqual({ A: 1100, B: 1500 });
+  });
+
   it('a corrupt store is ignored (the latest message), never a crash', () => {
     window.sessionStorage.setItem(CHAT_SCROLL_KEY, '{not json');
     render(view(longChat('A')));
@@ -201,11 +273,16 @@ describe('ChatConversation title rename', () => {
   });
 });
 
-describe('the empty state’s web suggestion', () => {
-  it('names the Web pill only while it exists and is off', () => {
-    expect(webSuggestion(true, false)).toBe('Summarize the latest on a topic (turn on Web)');
-    expect(webSuggestion(true, true)).toBe('Summarize the latest on a topic');
-    expect(webSuggestion(false, false)).toBe('Summarize the latest on a topic');
+describe('the empty chat', () => {
+  it('each suggestion sends only its own words: none points at a Web switch there is not', () => {
+    const onSend = vi.fn();
+    render(view(createEmptySession({ id: 'E', title: 'New chat' }), noop, onSend));
+    const latest = screen.getByRole('button', { name: 'Summarize the latest on a topic' });
+    fireEvent.click(latest);
+    expect(onSend).toHaveBeenLastCalledWith('Summarize the latest on a topic', []);
+    for (const b of screen.getAllByRole('button').filter((el) => /^(Compare|Explain|Draft|Summarize)/.test(el.textContent ?? ''))) fireEvent.click(b);
+    expect(onSend).toHaveBeenCalledTimes(5);
+    for (const [text] of onSend.mock.calls) expect(text).not.toMatch(/turn on|\bWeb\b/i);
   });
 
   it('the message column shares the composer’s 1440 px reading column', () => {

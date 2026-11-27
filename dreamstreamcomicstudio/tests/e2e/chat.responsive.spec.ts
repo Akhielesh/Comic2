@@ -1,15 +1,21 @@
 // Chat's composer at the sizes its bugs were found at (fx-chatcompose), on the offline Chat scene (qa/app/scenes/chat.tsx).
 // Phones (320×568, 360×740, 390×844, touch): the message box has a full-width row of its own, with Attach, the mic and
 // Send on the row under it, every composer control owns a 44 px target, and the thread keeps room above the composer.
-// Wide screens (1440, 1920, 2560): the composer and the message column share one centred 768 px reading column.
+// Wide screens (1440, 1920, 2560): the composer and the message column share one centred 768 px reading column, and a
+// reply fills that column (beside its avatar) instead of 80 % of it; the person's own bubbles keep the 80 % cap.
 import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/harness';
 
 const BOX = 'textarea[aria-label="Message the model"]';
 
-/** Probes 21 px out on both axes and 15 px on the diagonals must land on the control (the layout smoke's hit-target rule). */
+/**
+ * Probes 21 px out on both axes and 15 px on the diagonals must land on the control (the layout smoke's hit-target rule).
+ * The control is brought into view first: on a phone the toggles are one sideways-scrolling row, so a pill past its edge
+ * is measured where a thumb meets it, after a swipe.
+ */
 const ownsTarget = (page: Page, selector: string) =>
   page.locator(selector).first().evaluate((el) => {
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const r = el.getBoundingClientRect();
     return [[-21, 0], [21, 0], [0, -21], [0, 21], [-15, -15], [15, -15], [-15, 15], [15, 15]].every(([dx, dy]) => {
       const hit = document.elementFromPoint(r.x + r.width / 2 + dx, r.y + r.height / 2 + dy);
@@ -46,7 +52,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 740 }
       expect(m.scrollWidth, 'no sideways page scroll').toBeLessThanOrEqual(viewport.width + 1);
       // Even with a four-line draft, two attachments and four toggles, the thread keeps a readable band.
       expect(m.thread, 'the thread above the composer').toBeGreaterThanOrEqual(120);
-      for (const sel of ['button[aria-label="Send"]', 'button[aria-label="Attach files"]', 'button[aria-label^="Remove "]', 'button[aria-pressed][title^="Web search"]']) {
+      for (const sel of ['button[aria-label="Send"]', 'button[aria-label="Attach files"]', 'button[aria-label^="Remove "]', 'button[aria-pressed][title^="DreamStream"]']) {
         expect(await ownsTarget(page, sel), `${sel} owns a 44 px target`).toBe(true);
       }
     });
@@ -57,15 +63,22 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 108
   test.describe(`Chat reading column at ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport });
 
-    test('the composer and the message column share one centred 768 px column', async ({ page, qa }) => {
+    test('the composer and the message column share one centred 768 px column; replies fill it', async ({ page, qa }) => {
       await qa.open({ surface: 'app', scene: 'chat', theme: 'light' });
       await expect(page.locator(BOX)).toBeVisible();
       const m = await page.evaluate(() => {
         const r = (q: string) => document.querySelector(q)!.getBoundingClientRect();
         const c = r('[data-chat-composer]');
         const col = r('[data-chat-column]');
-        return { composer: { x: c.x, width: c.width }, column: { x: col.x, width: col.width } };
+        // Each turn's message column (the avatar is its first child): assistant turns are flex-row, the person's reversed.
+        const widest = (q: string) =>
+          Math.max(0, ...Array.from(document.querySelectorAll(`[data-chat-column] > ${q} > :nth-child(2)`)).map((el) => el.getBoundingClientRect().width));
+        return { composer: { x: c.x, width: c.width }, column: { x: col.x, width: col.width }, reply: widest('.flex-row'), mine: widest('.flex-row-reverse') };
       });
+      // The scene's last reply is a long paragraph, so it wraps at its cap: the column less the avatar and its gap
+      // (about 720 px), where 80 % of the column was 614 px.
+      expect(m.reply, 'widest reply').toBeGreaterThanOrEqual(m.column.width - 60);
+      expect(m.mine, 'widest own bubble').toBeLessThanOrEqual(m.column.width * 0.8 + 1);
       expect(m.composer.width).toBeLessThanOrEqual(768.5);
       expect(m.column.width).toBeLessThanOrEqual(768.5);
       expect(m.composer.width).toBeGreaterThan(700);

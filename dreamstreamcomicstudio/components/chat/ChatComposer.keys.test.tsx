@@ -1,5 +1,6 @@
-// Chat composer on every screen (fx-chatcompose): Enter respects IME and touch, the Web pill exists where web search
-// does, the message box gets its own row on narrow composers, and every control is 44 px under a coarse pointer.
+// Chat composer on every screen (fx-chatcompose): Enter respects IME and touch, the toggles are real toggles with a
+// stable name, Send is the row's one filled control, the message box gets its own row on narrow composers, and every
+// control is 44 px under a coarse pointer.
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -121,30 +122,59 @@ describe('a seeded draft', () => {
   });
 });
 
-describe('Web pill', () => {
-  it('sits beside DreamStream when the model can search the web, and toggles the chat’s web search', () => {
-    const { onWebToggle } = setup();
-    const web = screen.getByRole('button', { name: /^Web off$/ });
-    expect(web.getAttribute('aria-pressed')).toBe('false');
-    expect(web.getAttribute('title')).toMatch(/live web/i);
-    fireEvent.click(web);
-    expect(onWebToggle).toHaveBeenCalledWith(true);
-    // The pills are real toggles.
-    expect(screen.getByRole('button', { name: /^DreamStream off$/ }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByRole('button', { name: /Notes server off/ }).getAttribute('aria-pressed')).toBe('false');
+describe('toggles and Send', () => {
+  it('no Web switch: the server grounds a real question on the web by itself, so a pill would change nothing', () => {
+    setup({ webSearch: true });
+    expect(screen.queryByRole('button', { name: /^Web\b/ })).toBeNull();
+    expect(document.querySelector('[title^="Web search"]')).toBeNull();
   });
 
-  it('on: says so and turns it off', () => {
-    const { onWebToggle } = setup({ webSearch: true });
-    const web = screen.getByRole('button', { name: /^Web on$/ });
-    expect(web.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(web);
-    expect(onWebToggle).toHaveBeenCalledWith(false);
+  it('each toggle keeps one name and says its state with aria-pressed (the on/off word is not read twice)', () => {
+    const onDreamstreamToggle = vi.fn();
+    const onToggleMcpServer = vi.fn();
+    const props = {
+      busy: false,
+      features: FEATURES,
+      reasoningLevel: 'medium' as const,
+      webSearch: false,
+      enabledTools: [],
+      toolsSupported: true,
+      mcpServers: [{ id: 'm1', name: 'Notes server', url: 'https://mcp.example.test', enabled: true } as never],
+      onReasoningChange: () => undefined,
+      onWebToggle: () => undefined,
+      onDreamstreamToggle,
+      onToggleConnector: () => undefined,
+      onToggleMcpServer,
+      onSend: () => undefined,
+      onStop: () => undefined
+    };
+    const { rerender } = render(<ChatComposer {...props} dreamstreamAccess={false} enabledMcpServers={[]} />);
+    const ds = screen.getByRole('button', { name: 'DreamStream' });
+    const mcp = screen.getByRole('button', { name: 'Notes server' });
+    expect(ds.getAttribute('aria-pressed')).toBe('false');
+    expect(mcp.getAttribute('aria-pressed')).toBe('false');
+    // The word is still on screen for sighted people.
+    expect(ds.textContent).toContain('off');
+    fireEvent.click(ds);
+    fireEvent.click(mcp);
+    expect(onDreamstreamToggle).toHaveBeenCalledWith(true);
+    expect(onToggleMcpServer).toHaveBeenCalledWith('m1', true);
+    rerender(<ChatComposer {...props} dreamstreamAccess enabledMcpServers={['m1']} />);
+    expect(screen.getByRole('button', { name: 'DreamStream' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Notes server' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'DreamStream' }).textContent).toContain('on');
   });
 
-  it('absent when the model cannot search the web (NVIDIA)', () => {
-    setup({ features: { webSearch: false } });
-    expect(screen.queryByRole('button', { name: /^Web (on|off)$/ })).toBeNull();
+  it('Send is the filled primary (ink under the skin), and sinks into the well while there is nothing to send', () => {
+    const { box } = setup();
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send.getAttribute('data-variant')).toBe('default');
+    expect(send.className).toContain('bg-[var(--ds-accent-fill)]');
+    expect(send.className).toContain('rounded-full');
+    expect(send.className).toContain('disabled:bg-[var(--ds-well-strong)]');
+    expect(screen.getByRole('button', { name: 'Attach files' }).getAttribute('data-variant')).toBe('outline');
+    fireEvent.change(box, { target: { value: '' } });
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -193,8 +223,8 @@ describe('layout and touch targets', () => {
       expect(b.className, name).toContain(touch);
       expect(b.className, name).toContain(square);
     }
-    for (const name of [/^Web off$/, /^DreamStream off$/, /Notes server off/]) {
-      expect(screen.getByRole('button', { name }).className).toContain(touch);
+    for (const name of ['DreamStream', 'Notes server']) {
+      expect(screen.getByRole('button', { name }).className, name).toContain(touch);
     }
     expect(screen.getByRole('combobox', { name: 'Reasoning' }).className).toContain(touch);
     expect(box.className).toContain(touch);

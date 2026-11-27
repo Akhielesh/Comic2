@@ -1,11 +1,11 @@
 import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import { readAttachmentBatch } from '../../services/attachmentBatch';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server, Globe } from 'lucide-react';
+import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server } from 'lucide-react';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatAttachment } from '../../services/chatStorage';
 import { enhancePrompt } from '../../services/chatApi';
-import { FEATURE_BLURBS, REASONING_LEVELS, type ChatModelFeatures } from '../../services/chatFeatures';
+import { REASONING_LEVELS, type ChatModelFeatures } from '../../services/chatFeatures';
 import type { ChatConnector } from '../../services/chatConnectors';
 import { CHAT_CONNECTORS } from '../../services/chatConnectors';
 import { ComposerSlashMenu, filterSlashCommands, type SlashCommand } from './ComposerSlashMenu';
@@ -26,11 +26,18 @@ import {
 // it; from 40rem they share one row and the box keeps at least 60 % of it (the row wraps rather than squeeze it).
 // The DOM order is the visual order in both: box, tools, Send. On a coarse pointer every control is 44 px.
 
-/** A toggle pill (Web, DreamStream, an MCP server): 44 px tall on touch, the soft accent when on. */
+/** A toggle pill (DreamStream, an MCP server): 44 px tall on touch, the soft accent when on. */
 const togglePill = (on: boolean) =>
   `flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:px-3 coarse:text-[12px] ${FOCUS_RING} ${
     on ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`
   }`;
+
+/**
+ * A toggle's visible on/off word. The state is `aria-pressed`'s to say, so the word is hidden from assistive tech and
+ * the button's name stays the same whichever way it is set ("DreamStream, toggle button, pressed"), as the toggle-button
+ * pattern asks; the name is still the start of the visible label, so a voice command for it works.
+ */
+const OnOffWord: React.FC<{ on: boolean }> = ({ on }) => <span aria-hidden="true">{on ? 'on' : 'off'}</span>;
 
 /** Attach and Improve: quiet outlined squares, 36 px with a mouse and 44 px on touch. */
 const TOOL_BTN = `${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`;
@@ -442,18 +449,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </select>
           </label>
         )}
-        {/* Web search (OpenRouter's web plugin): the one place to ground a pinned model's answers on the live web. */}
-        {features.webSearch && (
-          <button
-            type="button"
-            onClick={() => onWebToggle(!webSearch)}
-            aria-pressed={webSearch}
-            className={togglePill(webSearch)}
-            title={`Web search: ${FEATURE_BLURBS.webSearch}`}
-          >
-            <Globe className="w-3.5 h-3.5" aria-hidden /> Web {webSearch ? 'on' : 'off'}
-          </button>
-        )}
+        {/* No Web toggle: live web grounding is the server's own default for OpenRouter turns (server/src/routes/chat.ts
+            ignores a client webSearch flag), so a switch here would not change what the model does. */}
         <button
           type="button"
           onClick={() => onDreamstreamToggle(!dreamstreamAccess)}
@@ -461,7 +458,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           className={togglePill(dreamstreamAccess)}
           title="DreamStream connector: let this chat see your own projects, account and usage (read-only, sanitized). Off by default."
         >
-          <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> DreamStream {dreamstreamAccess ? 'on' : 'off'}
+          <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> DreamStream <OnOffWord on={dreamstreamAccess} />
         </button>
 
         {toolsSupported &&
@@ -476,7 +473,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 className={`${togglePill(on)} min-w-0 max-w-full`}
                 title={`Custom MCP server: ${server.url}`}
               >
-                <Server className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{server.name}</span> {on ? 'on' : 'off'}
+                <Server className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{server.name}</span> <OnOffWord on={on} />
               </button>
             );
           })}
@@ -622,13 +619,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <Square className="size-4" />
             </IconButton>
           ) : (
+            // The one primary action, so the one filled control on the row (the ink primary under the skin, as in
+            // StudioComposer); with nothing to send it sinks into the well like StudioComposer's.
             <IconButton
               label="Send"
               title={coarse ? 'Send' : 'Send (Enter)'}
+              variant="default"
               size="lg"
               onClick={submit}
               disabled={!canSend}
-              className="rounded-full disabled:opacity-40 motion-safe:hover:-translate-y-px"
+              className="rounded-full disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)] disabled:opacity-100 disabled:shadow-none motion-safe:hover:-translate-y-px"
             >
               <Send className="size-4" />
             </IconButton>

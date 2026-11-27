@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { Copy, Check, Download, ChevronDown, ChevronUp, Eye, Code2, Play, Loader2 } from 'lucide-react';
 import { downloadTextFile, languageToExt } from '../../services/chatUtils';
 import { cn } from '../../lib/utils';
-import { DENSITY } from './studioDesign';
+import { DENSITY, FOCUS_RING } from './studioDesign';
 
 const ReactPlayground = lazy(() => import('./ReactPlayground'));
 
@@ -16,6 +16,9 @@ const PREVIEWABLE = ['html', 'htm', 'svg', 'xml'];
 const RUNNABLE = ['js', 'jsx', 'ts', 'tsx', 'javascript', 'typescript'];
 
 type View = 'code' | 'preview' | 'run';
+
+/** Show more / Copy / Save in the dark header: 44 px tall under a coarse pointer, like the view tabs beside them. */
+const HEADER_BTN = cn('flex items-center gap-0.5 px-1.5 py-0.5 hover:text-white', DENSITY.coarse);
 
 const isPreviewable = (lang: string, code: string): boolean => {
   if (PREVIEWABLE.includes(lang.toLowerCase())) return true;
@@ -77,16 +80,16 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang }) => {
         </div>
         <div className="flex items-center gap-2">
           {collapsible && view === 'code' && (
-            <button onClick={() => setExpanded((v) => !v)} className="flex items-center gap-0.5 hover:text-white" title={expanded ? 'Show less' : 'Show more'}>
+            <button type="button" onClick={() => setExpanded((v) => !v)} className={HEADER_BTN} title={expanded ? 'Show less' : 'Show more'}>
               {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               {expanded ? 'Less' : `+${lines.length - COLLAPSE_LINES}`}
             </button>
           )}
-          <button onClick={copy} className="flex items-center gap-0.5 hover:text-white" title="Copy code">
+          <button type="button" onClick={copy} className={HEADER_BTN} title="Copy code">
             {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button onClick={download} className="flex items-center gap-0.5 hover:text-white" title="Download file">
+          <button type="button" onClick={download} className={HEADER_BTN} title="Download file">
             <Download className="w-3.5 h-3.5" /> Save
           </button>
         </div>
@@ -104,7 +107,16 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang }) => {
           <ReactPlayground code={code} lang={lang} />
         </Suspense>
       ) : (
-        <pre className="!my-0 !rounded-none !border-0 overflow-x-auto"><code>{shown}{collapsible && !expanded ? '\n…' : ''}</code></pre>
+        // A long line scrolls sideways: the block takes focus so a keyboard can scroll it (arrow keys), and is named.
+        // The focus outline sits inside its edge (the card clips anything outside it).
+        <pre
+          tabIndex={0}
+          role="group"
+          aria-label={lang ? `${lang} code` : 'Code'}
+          className={cn('!my-0 !rounded-none !border-0 overflow-x-auto', FOCUS_RING, 'focus-visible:-outline-offset-2')}
+        >
+          <code>{shown}{collapsible && !expanded ? '\n…' : ''}</code>
+        </pre>
       )}
     </div>
   );
