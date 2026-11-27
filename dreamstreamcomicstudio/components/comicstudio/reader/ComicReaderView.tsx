@@ -22,7 +22,7 @@
 // neither swipes nor taps turn it.
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Expand, Flag, Maximize2, Minimize2, MoreHorizontal, Rows3, Share2, Square, X } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Expand, Flag, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Rows3, Share2, Square, X } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { bookOf, readerOf } from '../../../shared/comic/doc';
 import { fallbackLineIds, localizeDoc } from '../../../shared/comic/i18n';
@@ -60,7 +60,7 @@ import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from 
 import { chapterStarts, clampIndex, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
-import { FOCUS_ITEM, FOCUS_RING } from '../../chat/studioDesign';
+import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
 /**
  * One "drawn" definition (declutter F7; PROGRAM3 B25): the board's — drawn and current (`pageProgress`) —
  * plus how many drawn pages are out of date. The reader used to count every page with art, so the board
@@ -157,6 +157,11 @@ export interface ComicReaderViewProps {
    * studio's Read tab only. Off by default: a reader of a shared or public comic never sees how far its drawing got.
    */
   showDrawnStatus?: boolean;
+  /**
+   * Handmade Books, the owner's reader only: page id → the cleaned handwritten pages its words came from. A page with
+   * any shows an ink "Their page" that flips to them. Never passed by a shared or public reader.
+   */
+  theirPages?: Record<string, string[]>;
 }
 
 /** Reader ink on paper (same in both themes, like the immersive reading room). */
@@ -354,7 +359,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   readerDownload,
   fullscreenControl = true,
   overlay,
-  showDrawnStatus = false
+  showDrawnStatus = false,
+  theirPages
 }) => {
   // ── Document (keyed on the language CODE: a host's inline slot object must not re-localize) ──
   const lang = language?.current;
@@ -459,9 +465,15 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     return { key: items[r.index]?.key ?? null, end: false };
   });
   const itemIdx = Math.max(0, pos.key ? items.findIndex((i) => i.key === pos.key) : 0);
+  // Handmade Books (owner only): the handwritten page(s) of the page on screen, flipped to with "Their page".
+  const [theirOpen, setTheirOpen] = useState(false);
   const viewIdx = clampIndex(pos.end ? views.length - 1 : viewIndexOfItem(views, itemIdx), views.length);
   const currentView = views[viewIdx];
   const atEnd = !!currentView && !currentView.items.length;
+  const herePageId = layout === 'scroll' ? items[itemIdx]?.page?.id : currentView?.items.map((i) => items[i]?.page?.id).find((id): id is string => !!id);
+  const theirHere = theirPages && herePageId ? theirPages[herePageId] : undefined;
+  // A turn closes the handwritten page (it belonged to the page before).
+  useEffect(() => setTheirOpen(false), [herePageId]);
 
   const turnRef = useRef<PaperTurnHandle>(null);
   const goToView = useCallback(
@@ -1019,6 +1031,18 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             <Share2 className="h-4 w-4" />
           </IconButton>
         )}
+        {theirHere && (
+          <button
+            type="button"
+            onClick={() => setTheirOpen((o) => !o)}
+            aria-pressed={theirOpen}
+            data-testid="reader-their-page"
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:min-w-[44px]`}
+          >
+            <NotebookPen className="h-4 w-4" aria-hidden />
+            <span className={cx(narrow && 'sr-only')}>Their page</span>
+          </button>
+        )}
         <ReaderMenu label="More" items={menuItems} />
         {/* data-action="read": the one full-screen reading entry in this view (declutter C2; DC-1 wave note 4). */}
         {immersiveEntry ? (
@@ -1399,6 +1423,27 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       )}
       {autoHide && notices}
       {floating}
+      {theirOpen && theirHere?.length ? (
+        <div
+          role="dialog"
+          aria-label="Their page: the handwritten page this page came from"
+          data-testid="reader-their-page-sheet"
+          className={`ds-rise-in absolute inset-x-0 bottom-0 ${Z.chrome} flex flex-col gap-2 overflow-y-auto overscroll-contain bg-[var(--ds-surface-strong)] p-3`}
+          style={{ top: autoHide ? 0 : toolbarSize.height }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="m-0 text-[13px] font-medium text-[var(--ds-ink)]">Their page</p>
+            <IconButton label="Back to the comic page" onClick={() => setTheirOpen(false)}>
+              <X className="h-4 w-4" />
+            </IconButton>
+          </div>
+          <div className={cx('grid min-h-0 flex-1 gap-3', theirHere.length > 1 && 'sm:grid-cols-2')}>
+            {theirHere.map((path, i) => (
+              <img key={path} src={urlFor(path, { width: 1080 })} alt={theirHere.length > 1 ? `The handwritten page ${i + 1} of ${theirHere.length}` : 'The handwritten page'} className="mx-auto max-h-full w-auto max-w-full overflow-hidden object-contain" />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {immersive && (
         <ImmersiveReader
@@ -1406,6 +1451,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
           urlFor={urlFor}
           language={language}
           endCard={endCard}
+          {...(theirPages ? { theirPages } : {})}
           intro={immersive.intro}
           initialPage={immersive.page}
           allowDownload={allowDownload}

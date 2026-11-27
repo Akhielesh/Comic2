@@ -19,6 +19,7 @@
 import React from 'react';
 import { CheckCircle2, CircleSlash, Coins, TriangleAlert } from 'lucide-react';
 import type { Card, ComicDoc, Gate, Msg } from '../../../../shared/comic/doc';
+import type { StudioAction } from '../../../../shared/comic/ops';
 import { getImageModel } from '../../../../shared/comic/models';
 import { gateClosedOf, type GateClosed } from '../../../../shared/comic/settle';
 import { CountUp } from '../../../studio/kit/streamMotion';
@@ -167,10 +168,33 @@ export const GatePrice: React.FC<{ usd: number; cost: CostFormat }> = ({ usd, co
   );
 };
 
-export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioController; message?: Msg }> = ({ card, studio, message }) => {
+/**
+ * A host that shows the card in its own place (the Book bench's Draw step) may word it for that place: its own title
+ * and reason, the Approve's label (it still approves this gate at its quote), and one alternative priced click on the
+ * same card ("Draw all 15 pages · ≈8%": an action that is its own confirmation, quoted on the button).
+ */
+export interface GateCardHost {
+  title?: string;
+  reason?: string;
+  approveLabel?: string;
+  /** Spoken for the Approve (the price in words). */
+  approveSpoken?: string;
+  /** Actions sent before the approval, in order (e.g. the family's verdict on page 1). */
+  before?: StudioAction[];
+  alternative?: { label: string; spoken?: string; action: StudioAction };
+  /** The Approve takes the focus when the card appears (the default choice). */
+  focusApprove?: boolean;
+}
+
+export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioController; message?: Msg; host?: GateCardHost }> = ({ card, studio, message, host }) => {
   const doc = studio.doc;
   const { run, isPending } = useAction(studio.act);
   const cost = useCostFormat(studio);
+  const openNow = !!doc?.gate && doc.gate.id === card.gateId && doc.gate.status === 'open';
+  const approveId = `gate-approve-${card.id}`;
+  React.useEffect(() => {
+    if (host?.focusApprove && openNow && typeof document !== 'undefined') document.getElementById(approveId)?.focus({ preventScroll: true });
+  }, [host?.focusApprove, openNow, approveId]);
   if (!doc) return null;
   const gate = doc.gate && doc.gate.id === card.gateId ? doc.gate : null;
   const stamp = gateClosedOf(card);
@@ -190,7 +214,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   }
 
   const open = gate.status === 'open';
-  const deciding = isPending('approve') || isPending('decline');
+  const deciding = isPending('approve') || isPending('decline') || isPending('alternative');
   const overBudget = gate.reason === 'budget';
   const modelName = gateModelName(gate.model);
   // Embed the breakdown only when the message doesn't already carry it (older conversations had
@@ -202,7 +226,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
 
   return (
     <CardShell
-      title={gate.title || 'Approve this spend?'}
+      title={host?.title || gate.title || 'Approve this spend?'}
       icon={<Coins className="h-4 w-4" />}
       right={
         overBudget ? (
@@ -217,7 +241,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       data-approval-open={open}
       className={open ? `min-w-0 max-w-full ${FOCUS_RING}` : 'min-w-0 max-w-full'}
     >
-      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{gateReasonCopy(gate, doc, cost)}</p>}
+      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{host?.reason ?? gateReasonCopy(gate, doc, cost)}</p>}
 
       {/* Wraps: the price block drops under the summary when space is short, never squeezing it. */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -239,14 +263,27 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       {open ? (
         <div className="mt-3.5 flex flex-wrap gap-2">
           <PrimaryButton
+            id={approveId}
             // Grows (never clips) when a usage-terms price makes the label longer on a phone.
             className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
             busy={isPending('approve')}
             disabled={deciding}
-            onClick={() => void run('approve', { type: 'approve_gate', gateId: gate.id })}
+            aria-label={host?.approveSpoken}
+            onClick={() => void run('approve', ...(host?.before ?? []), { type: 'approve_gate', gateId: gate.id })}
           >
-            Approve · {cost.governed ? cost.approx(gate.estimateUsd) : cost.exact(gate.estimateUsd)}
+            {host?.approveLabel ?? `Approve · ${cost.governed ? cost.approx(gate.estimateUsd) : cost.exact(gate.estimateUsd)}`}
           </PrimaryButton>
+          {host?.alternative && (
+            <GhostButton
+              className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
+              busy={isPending('alternative')}
+              disabled={deciding}
+              aria-label={host.alternative.spoken}
+              onClick={() => void run('alternative', host.alternative!.action)}
+            >
+              {host.alternative.label}
+            </GhostButton>
+          )}
           <GhostButton className="tap-target" busy={isPending('decline')} disabled={deciding} onClick={() => void run('decline', { type: 'decline_gate', gateId: gate.id })}>
             Not now
           </GhostButton>

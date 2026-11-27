@@ -196,6 +196,10 @@ export interface RevealPage {
   state: 'waiting' | 'drawing' | 'drawn' | 'failed';
   /** The handwritten pages it came from. */
   photos: HandmadePhoto[];
+  /** Their cleaned pages (paths): what shows before the drawing lands. */
+  then: string[];
+  /** The drawing (path), once there is one. */
+  art?: string;
   /** The style check, in words (drawn pages). */
   check?: { ok: boolean | null; text: string };
 }
@@ -214,11 +218,14 @@ export interface RevealView {
 export const revealOf = (doc: Pick<ComicDoc, 'pages' | 'handmade'>, source: SourceBook | null): RevealView => {
   const pages = drawablePages(doc).map((p): RevealPage => {
     const state: RevealPage['state'] = p.render.status === 'rendering' || p.render.status === 'queued' ? 'drawing' : isDrawnPage(p) ? 'drawn' : p.render.status === 'failed' ? 'failed' : 'waiting';
+    const photos = theirPagesOf(doc.handmade, source, p);
     return {
       pageId: p.id,
       n: p.n,
       state,
-      photos: theirPagesOf(doc.handmade, source, p),
+      photos,
+      then: photos.map((ph) => shownAssetOf(ph)?.path).filter((path): path is string => !!path),
+      ...(p.render.asset?.path ? { art: p.render.asset.path } : {}),
       ...(state === 'drawn' ? { check: handmadeCheckWords(p.render.qc?.handmade) } : {})
     };
   });

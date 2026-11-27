@@ -1710,7 +1710,7 @@ const ComicStudioShowcase = React.lazy(async () => {
   return { default: Showcase };
 });
 
-/** Handmade Books' cast and look cards and the storyboard card (synthetic drawings and invented words only). */
+/** Handmade Books' cast and look cards, the storyboard card, the Style check and the Comes Alive stage (synthetic drawings and invented words only). */
 const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/HandmadeGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {

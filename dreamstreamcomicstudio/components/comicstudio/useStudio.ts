@@ -1601,7 +1601,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         case 'open_reader':
           setTab('read');
           // The Read tab host opens the immersive reader (or Guided View) on a new request.
-          setReaderRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, immersive: !!action.immersive, guided: !!action.guided }));
+          setReaderRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, immersive: !!action.immersive, guided: !!action.guided, ...(action.intro ? { intro: true } : {}) }));
           return;
         case 'open_page':
           if (typeof action.pageId === 'string' && action.pageId) openPage(action.pageId);

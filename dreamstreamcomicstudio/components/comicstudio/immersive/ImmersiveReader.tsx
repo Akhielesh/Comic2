@@ -91,6 +91,11 @@ export interface ImmersiveReaderProps {
   onPageChange?(n: number): void;
   onCopyPageLink?(n: number): Promise<boolean>;
   onPublicShare?(channel: 'native' | 'copy'): void;
+  /**
+   * Handmade Books, the owner's reader only: page id → the cleaned handwritten pages its words came from. A page with
+   * any shows "Their page" in the HUD. Never passed by a shared or public reader.
+   */
+  theirPages?: Record<string, string[]>;
 }
 
 // Reader tokens (ink on paper, the room's accent and focus, motion) live in readerDesigns.css on
@@ -543,6 +548,11 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     [views, items]
   );
   const counter = isEnd && !current?.items.length ? 'The End' : `${labelOf(view)}${labelOf(view).startsWith('Page') ? ` of ${totalPages}` : ''}`;
+  // Handmade Books (owner only): the handwritten page(s) of the page on screen, flipped to from the HUD.
+  const herePageId = current?.items.map((i) => items[i]?.page?.id).find((id): id is string => !!id);
+  const theirHere = props.theirPages && herePageId ? props.theirPages[herePageId] : undefined;
+  const [theirOpen, setTheirOpen] = useState(false);
+  useEffect(() => setTheirOpen(false), [herePageId]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
 
   const [announce, setAnnounce] = useState('');
@@ -900,6 +910,22 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
+      {/* Under the HUD (same layer, earlier): its "Their page" turns back to the comic page. */}
+      {theirOpen && theirHere?.length ? (
+        <div
+          role="dialog"
+          aria-label="Their page: the handwritten page this page came from"
+          data-testid="immersive-their-page"
+          data-no-turn
+          className={`ds-rise-in absolute inset-0 ${Z.chrome} flex items-center justify-center gap-4 bg-[var(--ds-reader-panel)] p-[max(16px,var(--sa-top))] pb-[max(72px,var(--sa-bottom))] pt-[max(72px,var(--sa-top))]`}
+          onClick={() => setTheirOpen(false)}
+        >
+          {theirHere.map((path, i) => (
+            <img key={path} src={urlFor(path, { width: 1440 })} alt={theirHere.length > 1 ? `The handwritten page ${i + 1} of ${theirHere.length}` : 'The handwritten page'} className="max-h-full min-w-0 max-w-full overflow-hidden object-contain" />
+          ))}
+        </div>
+      ) : null}
+
       {state.phase !== 'intro' && items.length > 0 && (
         <ReaderHud
           visible={state.hud || settingsOpen}
@@ -919,6 +945,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           onDownload={download}
           downloadBusy={downloading}
           onFocusWithin={() => pokeHud(true)}
+          {...(theirHere?.length ? { theirPage: { on: theirOpen, onToggle: () => setTheirOpen((o) => !o) } } : {})}
           scrubber={
             state.layout === 'scroll' ? null : (
               <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
@@ -926,6 +953,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           }
         />
       )}
+
 
       {resume && state.phase !== 'intro' && (
         <div className="absolute inset-x-0 top-[calc(var(--sa-top)+68px)] z-[45] flex justify-center px-4" data-no-turn>

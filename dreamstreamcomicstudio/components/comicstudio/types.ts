@@ -88,6 +88,8 @@ export interface ReaderRequest {
   seq: number;
   immersive: boolean;
   guided: boolean;
+  /** Open the immersive reader on its cover intro (a handmade book, the moment it is drawn). */
+  intro?: boolean;
   /** Open the Share sheet (an `open_share` that no mounted Share button answered: the Read tab opens it). */
   share?: boolean;
 }

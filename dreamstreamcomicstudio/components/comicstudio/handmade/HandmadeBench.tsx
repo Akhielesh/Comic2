@@ -4,10 +4,11 @@
 //   Tablet (touch, ≥ 640 px)              a two-pane sheet: the tray on one side, the chosen page on the other.
 //   Desktop                               it fills the studio's stage; the conversation keeps its column.
 //
-// A step rail shows the steps (Photos · Read · Check · Cast & look · Storyboard) with the current one marked; a step
-// opens once the one before it is done. The bottom bar has one primary action per step: Read (a small direct ask that
-// states its price, ReadStep), Confirm the words (free, ReadThrough), the cast and the look (free, CastLookStep), then
-// Make the storyboard (a small direct ask that states its price, StoryboardStep). Done only hides the sheet: its slot
+// A step rail shows the steps (Photos · Read · Check · Cast & look · Storyboard · Draw) with the current one marked; a
+// step opens once the one before it is done. The bottom bar has one primary action per step: Read (a small direct ask
+// that states its price, ReadStep), Confirm the words (free, ReadThrough), the cast and the look (free, CastLookStep),
+// Make the storyboard (a small direct ask that states its price, StoryboardStep), then Draw (DrawStep: page 1 first on
+// the approval card, the Style check beside the cover, and the book coming alive). Done only hides the sheet: its slot
 // keeps the bench alive, so photos still being prepared or sent go on and pages still waiting are straightened (the
 // cover first); a read keeps going on the server and its stream (live/studioStreams.ts). Everything lives in
 // doc.handmade, so nothing that was sent is ever lost. Removing a photo that is in the book always asks first (it
@@ -38,6 +39,7 @@ import { useHandmadeRead } from './useHandmadeRead';
 import { CastLookStep } from './CastLookStep';
 import { StoryboardBar, StoryboardStep } from './StoryboardStep';
 import { useHandmadeCast } from './useHandmadeCast';
+import { DrawBar, DrawStep } from './DrawStep';
 
 export interface HandmadeBenchProps {
   studio: StudioController;
@@ -149,8 +151,9 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const onTheirWay = bench.tiles.filter((t) => t.status === 'preparing' || t.status === 'uploading' || t.status === 'straightening').length;
   const reader = useHandmadeRead(studio, bench.book, onTheirWay);
   const cast = useHandmadeCast(studio, bench.book);
-  const [step, setStep] = useState<BenchStep>(() => stepOfBook(bench.book));
-  const steps = stepsOf(bench.book);
+  const pages = studio.doc?.pages ?? [];
+  const [step, setStep] = useState<BenchStep>(() => stepOfBook(bench.book, pages));
+  const steps = stepsOf(bench.book, pages);
   const status = bench.book?.status;
   // A read that starts (here or on another device) shows the Read step; the words confirmed show Cast & look; a
   // storyboard shows itself. Reopening the bench opens where the book is.
@@ -163,9 +166,22 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     else if (status === 'planned' && was && was !== 'planned') setStep('storyboard');
   }, [status]);
   useEffect(() => {
-    if (open) setStep(stepOfBook(studio.doc?.handmade));
+    if (open) setStep(stepOfBook(studio.doc?.handmade, studio.doc?.pages));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // Drawing offered (here, in the chat or on another device): the Draw step shows its card.
+  const drawOffered = !!bench.book?.pilot;
+  useEffect(() => {
+    if (drawOffered) setStep('draw');
+  }, [drawOffered]);
+  // Opening Draw with nothing drawn and no card yet asks for the quote (free, once per tap: never on a timer).
+  const toStep = (next: BenchStep) => {
+    setStep(next);
+    const doc = studio.doc;
+    if (next === 'draw' && doc?.handmade && !doc.handmade.pilot && !doc.pages.some((p) => !!p.render.asset?.path) && !(doc.gate?.status === 'open')) {
+      void studio.act({ type: 'handmade_draw', scope: 'first' });
+    }
+  };
   const gapFill = useRef<{ gapId: string; known: Set<string> } | null>(null);
   const gapInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -389,7 +405,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   // The sheet's own header names the bench; the rail says where in the book's steps it is.
   const header = (
     <div className="flex min-w-0 flex-col gap-3 px-4 pt-1 sm:px-5">
-      <StepRail steps={steps} current={step} onStep={setStep} />
+      <StepRail steps={steps} current={step} onStep={toStep} />
     </div>
   );
 
@@ -400,8 +416,10 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const check = reader.check;
   const summaryIsButton = !!reader.bar.label && !reader.bar.running && reader.bar.label === summary;
   const barContent =
-    step === 'storyboard' ? (
-      <StoryboardBar cast={cast} onDone={onClose} />
+    step === 'draw' ? (
+      <DrawBar studio={studio} onDone={onClose} />
+    ) : step === 'storyboard' ? (
+      <StoryboardBar cast={cast} onDone={onClose} onDraw={steps.some((s) => s.id === 'draw') ? () => toStep('draw') : undefined} />
     ) : step === 'cast' ? (
       <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
         <p className={cn('m-0 min-w-0 flex-1 text-[13px] leading-5', MUTED)}>Naming the people and fixing their looks is free.</p>
@@ -513,7 +531,11 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
   const wide = ff.width >= 900 && !(ff.coarse && ff.orientation === 'portrait') && presentation !== 'phone';
   const columns: 1 | 2 | 3 = presentation === 'phone' ? 1 : presentation === 'tablet' || ff.width < 1280 ? 2 : 3;
   const body =
-    step === 'cast' && bench.book?.text?.confirmedAt ? (
+    step === 'draw' && bench.book ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <DrawStep studio={studio} presentation={presentation} urlFor={urlFor} />
+      </div>
+    ) : step === 'cast' && bench.book?.text?.confirmedAt ? (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
         <CastLookStep studio={studio} cast={cast} wide={presentation !== 'phone' && ff.width >= 720} coarse={ff.coarse} urlFor={urlFor} onSnap={snapDrawing} onSnapLook={() => snapDrawing(null)} onClose={onClose} />
       </div>

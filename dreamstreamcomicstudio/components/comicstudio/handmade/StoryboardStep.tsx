@@ -234,8 +234,8 @@ export function StoryboardStep({ studio, cast, columns }: StoryboardStepProps) {
   );
 }
 
-/** The Storyboard step's bottom bar: the one paid step here, ink, its price on it. */
-export function StoryboardBar({ cast, onDone }: { cast: HandmadeCast; onDone(): void }) {
+/** The Storyboard step's bottom bar: the one paid step here, ink, its price on it; once made, "Next: draw it" (free). */
+export function StoryboardBar({ cast, onDone, onDraw }: { cast: HandmadeCast; onDone(): void; onDraw?: () => void }) {
   const { bar } = cast;
   if (bar.blocked) {
     return (
@@ -248,7 +248,16 @@ export function StoryboardBar({ cast, onDone }: { cast: HandmadeCast; onDone(): 
     return (
       <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
         <p className={cn('m-0 min-w-0 flex-1 text-[13px] leading-5', MUTED)}>Move a line or change who says it: it's free. The words stay exactly as written.</p>
-        <Button onClick={onDone}>Done</Button>
+        {onDraw ? (
+          <>
+            <Button variant="ghost" onClick={onDone}>
+              Done
+            </Button>
+            <Button onClick={onDraw}>Next: draw it</Button>
+          </>
+        ) : (
+          <Button onClick={onDone}>Done</Button>
+        )}
       </div>
     );
   }

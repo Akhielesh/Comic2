@@ -1,6 +1,7 @@
-// Gallery demos (Settings → Gallery → Comic Studio) for a handmade book's cast and look: a cast card drawn by the artist,
-// one only in the words, the look card and the storyboard's conversation card. Synthetic only: the "drawings" are
-// SVG stick figures made here and the words are an invented line; never a real child's book.
+// Gallery demos (Settings → Gallery → Comic Studio) for a handmade book: a cast card drawn by the artist, one only in
+// the words, the look card, the storyboard's conversation card, the Style check (page 1 beside the cover) and the Comes
+// Alive stage (handwriting becoming the drawing). Synthetic only: the "drawings" are SVG stick figures made here, the
+// "handwriting" is invented squiggles on ruled lines and the words are an invented line; never a real child's book.
 
 import React from 'react';
 import { createEmptyDoc, type Card, type ComicDoc, type Msg } from '../../../shared/comic/doc';
@@ -11,6 +12,10 @@ import { ARTWORK_LINE, WORDS_LINE, type CastCardView, type LookView } from './ca
 import { HandmadeCastCard } from './HandmadeCastCard';
 import { HandmadePlanCard } from './HandmadePlanCard';
 import { LookCard } from './LookCard';
+import type { RevealView } from '../../../shared/comic/handmade/draw';
+import { ComesAlive } from './ComesAlive';
+import { StyleCheckCard } from './StyleCheckCard';
+import type { StyleCheckView } from './drawModel';
 
 /** A marker-and-crayon stick figure as an SVG data URL (round head, dot eyes, a crayon dress). */
 const figure = (dress: string, hair: string): string =>
@@ -25,7 +30,78 @@ const drawn: CastCardView = { characterId: PIP, name: 'Pip', thing: false, from:
 const words: CastCardView = { characterId: TAM, name: 'Tam', thing: false, from: 'words', look: { summary: 'Drawn the way the cover draws people.' }, note: WORDS_LINE, storyWords: 'Tam was a rabbit with very long ears.' };
 const look: LookView = { kind: 'drawn', name: HANDMADE_LOOK_NAME, words: HANDMADE_LOOK_WORDS, boardPath: 'gallery:board', palette: ['#e94b3c', '#f6c344', '#3b7dd8', '#4caf50'] };
 
-const urlFor = (path: string | undefined) => (path === 'gallery:pip' ? figure('#e94b3c', '#7a4a21') : path === 'gallery:board' ? BOARD : undefined);
+/** A ruled notebook page with invented squiggle "handwriting" (no words). */
+const notebook = (lines: number): string =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160"><rect width="120" height="160" fill="#f7f5ee"/><path d="M18 0 V160" stroke="#e27a7e" stroke-width="0.8"/>${Array.from({ length: 13 }, (_, i) => `<path d="M0 ${18 + i * 11} H120" stroke="#96bae2" stroke-width="0.6"/>`).join('')}${Array.from({ length: lines }, (_, i) => `<path d="M24 ${16 + i * 11} q6 -5 12 0 t12 0 t12 0 t12 0 t12 0" fill="none" stroke="#3a3a46" stroke-width="1.4" stroke-linecap="round"/>`).join('')}</svg>`
+  )}`;
+/** A drawn comic page on the same paper: two panels with the stick figures. */
+const comicPage = (dress: string): string =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160"><rect width="120" height="160" fill="#f7f5ee"/>${Array.from({ length: 13 }, (_, i) => `<path d="M0 ${18 + i * 11} H120" stroke="#96bae2" stroke-width="0.6"/>`).join('')}<path d="M8 8 L112 9 L111 76 L9 75 Z M8 84 L112 85 L111 152 L9 151 Z" fill="#fff" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/><circle cx="40" cy="40" r="9" fill="#fff" stroke="#1b1b1b" stroke-width="2"/><path d="M40 49 L30 70 L50 70 Z" fill="${dress}" stroke="#1b1b1b" stroke-width="2"/><circle cx="80" cy="118" r="9" fill="#fff" stroke="#1b1b1b" stroke-width="2"/><path d="M80 127 L70 146 L90 146 Z" fill="#3b7dd8" stroke="#1b1b1b" stroke-width="2"/><circle cx="96" cy="26" r="8" fill="#f6c344" stroke="#1b1b1b" stroke-width="2"/></svg>`
+  )}`;
+
+const GALLERY_IMAGES: Record<string, string> = {
+  'gallery:pip': figure('#e94b3c', '#7a4a21'),
+  'gallery:board': BOARD,
+  'gallery:cover': BOARD,
+  'gallery:then1': notebook(9),
+  'gallery:then2': notebook(11),
+  'gallery:then3': notebook(7),
+  'gallery:page1': comicPage('#e94b3c'),
+  'gallery:page2': comicPage('#4caf50')
+};
+const urlFor = (path: string | undefined) => (path ? GALLERY_IMAGES[path] : undefined);
+
+const pilotPage = { id: 'gl_hm_p1', n: 1, summary: '', layout: '', panels: [], render: { status: 'ready' as const, history: [] }, balloons: [] };
+const styleCheck: StyleCheckView = {
+  page: pilotPage,
+  pagePath: 'gallery:page1',
+  coverPath: 'gallery:cover',
+  check: { ok: true, text: 'Thick marker lines and flat crayon fill match the cover.' },
+  approve: { label: 'Looks like the cover: draw the other 14 · ≈7%', spoken: 'Looks like the cover: draw the other 14, about 7% of your usage', usd: 0.97, gateId: 'gl_hm_gate' },
+  others: 14,
+  chips: [],
+  redraw: { label: 'Redraw page 1 · ≈0.5%', spoken: 'Redraw page 1, about 0.5% of your usage', usd: 0.07, action: { type: 'handmade_redraw', pageId: 'gl_hm_p1' } }
+};
+const reveal: RevealView = {
+  pages: [
+    { pageId: 'gl_hm_p1', n: 1, state: 'drawn', photos: [], then: ['gallery:then1'], art: 'gallery:page1', check: { ok: true, text: 'Thick marker lines and flat crayon fill match the cover.' } },
+    { pageId: 'gl_hm_p2', n: 2, state: 'drawing', photos: [], then: ['gallery:then2'] },
+    { pageId: 'gl_hm_p3', n: 3, state: 'waiting', photos: [], then: ['gallery:then3'] }
+  ],
+  drawn: 1,
+  total: 3,
+  current: 'gl_hm_p2',
+  line: '1 of 3 drawn'
+};
+
+/** The Style check and the Comes Alive stage, live: "Not quite" opens the look chips; nothing is sent anywhere. */
+function DrawDemos() {
+  const [verdict, setVerdict] = React.useState<'not_quite' | undefined>(undefined);
+  const [chips, setChips] = React.useState<StyleCheckView['chips']>([]);
+  return (
+    <>
+      <figure className="m-0 space-y-1.5 sm:col-span-2">
+        <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">The Style check · page 1 beside the cover</figcaption>
+        <StyleCheckCard
+          view={{ ...styleCheck, ...(verdict ? { verdict } : {}), chips }}
+          urlFor={urlFor}
+          wide
+          onApprove={() => undefined}
+          onOffer={() => undefined}
+          onVerdict={(v) => setVerdict(v ?? undefined)}
+          onChip={(id) => setChips((on) => (on.includes(id) ? on.filter((c) => c !== id) : [...on, id]))}
+          onRedraw={() => undefined}
+        />
+      </figure>
+      <figure className="m-0 space-y-1.5 sm:col-span-2">
+        <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">Comes Alive · the handwriting becomes the drawing</figcaption>
+        <ComesAlive view={reveal} urlFor={urlFor} presentation="desktop" />
+      </figure>
+    </>
+  );
+}
 
 /** A two-page synthetic storyboard (every line bound to its words), for the plan card. */
 const storyboardDoc = (): ComicDoc => {
@@ -67,6 +143,7 @@ export function HandmadeGallery() {
         <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">The storyboard card · every word kept</figcaption>
         <HandmadePlanCard card={card} message={doc.conversation[0]} studio={studio} />
       </figure>
+      <DrawDemos />
     </div>
   );
 }

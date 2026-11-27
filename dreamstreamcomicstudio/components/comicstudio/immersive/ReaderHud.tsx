@@ -3,7 +3,7 @@
 // Auto-hides; padding follows safe areas; every control is ≥ 44 px.
 
 import React from 'react';
-import { Columns2, Download, Maximize2, Minimize2, Settings2, Share2, Square, X } from 'lucide-react';
+import { Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import type { LayoutPref } from './readerLayout';
 
@@ -47,6 +47,8 @@ export interface ReaderHudProps {
   onDownload?: () => void;
   downloadBusy?: boolean;
   scrubber: React.ReactNode;
+  /** Handmade Books, the owner's reader only: flip the page on screen to the handwritten page it came from. */
+  theirPage?: { on: boolean; onToggle(): void };
   /** The HUD fades but stays in the accessibility tree; keyboard focus brings it back. */
   onFocusWithin(): void;
 }
@@ -118,6 +120,11 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
           {p.onDownload && !p.compact && (
             <HudButton label={p.downloadBusy ? 'Preparing download…' : 'Download'} onClick={p.onDownload} disabled={p.downloadBusy}>
               <Download className="h-5 w-5" aria-hidden />
+            </HudButton>
+          )}
+          {p.theirPage && (
+            <HudButton label={p.theirPage.on ? 'Back to the comic page' : 'Their page'} active={p.theirPage.on} onClick={p.theirPage.onToggle} data-testid="reader-hud-their-page">
+              <NotebookPen className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
           <HudButton label="Reader settings" active={p.settingsOpen} onClick={p.onSettings} aria-haspopup="dialog" aria-expanded={p.settingsOpen}>

@@ -14,7 +14,7 @@ export { blockedCopy, pagesWords, secondLookOffered };
 import type { CostFormat } from '../conversation/cost';
 import { amountInSentence } from '../../../services/costDisplay';
 
-export type BenchStep = 'photos' | 'read' | 'check' | 'cast' | 'storyboard';
+export type BenchStep = 'photos' | 'read' | 'check' | 'cast' | 'storyboard' | 'draw';
 
 export interface StepView {
   id: BenchStep;
@@ -23,9 +23,14 @@ export interface StepView {
   reachable: boolean;
 }
 
-/** The step the bench opens on: where the book is. */
-export const stepOfBook = (book: HandmadeBook | undefined): BenchStep => {
+/** A page of the storyboard has a drawing, or is drawing, or is waiting on its approval (the Draw step's work). */
+const drawStarted = (pages: readonly { render: { status: string; asset?: { path?: string } } }[]): boolean =>
+  pages.some((p) => !!p.render.asset?.path || p.render.status === 'queued' || p.render.status === 'rendering');
+
+/** The step the bench opens on: where the book is (`pages`: the storyboard's, so a book being drawn opens on Draw). */
+export const stepOfBook = (book: HandmadeBook | undefined, pages: readonly { render: { status: string; asset?: { path?: string } } }[] = []): BenchStep => {
   if (!book) return 'photos';
+  if (book.pilot || drawStarted(pages)) return 'draw';
   if (book.status === 'reading' || book.status === 'interrupted') return 'read';
   if (book.status === 'planned') return 'storyboard';
   if (book.status === 'confirmed') return book.build ? 'storyboard' : 'cast';
@@ -33,18 +38,24 @@ export const stepOfBook = (book: HandmadeBook | undefined): BenchStep => {
   return storyPhotos(book).some((p) => p.read?.status === 'ready') ? 'check' : 'photos';
 };
 
-/** The rail: a step opens once the one before it is done (the words confirmed open Cast & look; the cast built, the Storyboard). */
-export const stepsOf = (book: HandmadeBook | undefined): StepView[] => {
+/**
+ * The rail: a step opens once the one before it is done (the words confirmed open Cast & look; the cast built, the
+ * Storyboard; a storyboard with pages, Draw). `pages`: the comic's pages (Draw appears once the storyboard has them).
+ */
+export const stepsOf = (book: HandmadeBook | undefined, pages: readonly { panels: readonly unknown[] }[] = []): StepView[] => {
   const photos = (book?.photos.length ?? 0) > 0;
   const read = !!book && storyPhotos(book).some((p) => p.read?.status === 'ready');
   const confirmed = !!book?.text?.confirmedAt;
-  return [
+  const storyboard = confirmed && (!!book?.build || book?.status === 'planned');
+  const steps: StepView[] = [
     { id: 'photos', label: 'Photos', reachable: true },
     { id: 'read', label: 'Read', reachable: photos },
     { id: 'check', label: 'Check', reachable: read },
     { id: 'cast', label: 'Cast & look', reachable: confirmed },
-    { id: 'storyboard', label: 'Storyboard', reachable: confirmed && (!!book?.build || book?.status === 'planned') }
+    { id: 'storyboard', label: 'Storyboard', reachable: storyboard }
   ];
+  if (storyboard && pages.some((p) => p.panels.length > 0)) steps.push({ id: 'draw', label: 'Draw', reachable: true });
+  return steps;
 };
 
 // ── Read ─────────────────────────────────────────────────────────────────────
