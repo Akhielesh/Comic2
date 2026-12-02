@@ -1,3 +1,12 @@
+/** Signed-link lifetimes per bucket (seconds): a private link (new Director art, refs, quarantine) lasts 5 minutes. */
+export const SIGNED_TTL_SEC = { public: 3600, private: 300 } as const;
+
+/**
+ * The signer hands back a link it signed earlier while more than this much of it is left (server assets.ts signUrls):
+ * half its lifetime, at most 10 minutes. A client renewing a link sooner than that gets the same link back.
+ */
+export const signedLinkReuseMs = (ttlSec: number): number => Math.min(10 * 60_000, (ttlSec * 1000) / 2);
+
 /** These paths reside in the private bucket. Keep the signer and browser fallback in agreement. */
 export const isQuarantinePath = (path: string): boolean => typeof path === 'string' && path.startsWith('q/');
 

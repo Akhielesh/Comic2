@@ -56,8 +56,12 @@ export const STEER_LIMITS = { inbox: 3, extraRounds: 2, whereLines: 20, noteChar
 export type AttachmentTarget = RefOwner | { kind: 'new_character'; name: string; castKind?: CastKind } | null;
 
 export type StudioEvent =
-  /** First event: the doc revision the server started from. Client refetches if it is behind. */
-  | { type: 'hello'; rev: number; turnId: string }
+  /**
+   * First event: the doc revision the server started from. Client refetches if it is behind. `drafts` (an attach only,
+   * fx-sleep): each reply the director is writing right now, as streamed so far (msgId → text), so a tab that joins
+   * mid-reply shows it from its first word; the `delta`s that follow append to it.
+   */
+  | { type: 'hello'; rev: number; turnId: string; drafts?: Record<string, string> }
   /** Committed doc changes. `rev` is the revision AFTER applying them. origin: who caused it; label: undo text. */
   | { type: 'ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string }
   /** Streaming assistant text for message `msgId` (append). */
@@ -136,6 +140,23 @@ export const liveWorkOf = (v: unknown): StudioLive | undefined => {
 
 /** Something is running on the comic (a turn or at least one job). */
 export const hasLiveWork = (live: StudioLive | null | undefined): boolean => !!live && (live.turn || live.jobs > 0);
+
+/** The most replies an attach's `hello.drafts` carries (one director turn runs at a time, so one in practice). */
+export const HELLO_DRAFTS_MAX = 4;
+
+/** `drafts` from an attach's `hello`: string texts by message id, empty ones dropped; undefined when there are none. */
+export const helloDraftsOf = (v: unknown): Record<string, string> | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [msgId, text] of Object.entries(v as Record<string, unknown>)) {
+    if (n >= HELLO_DRAFTS_MAX) break;
+    if (!msgId || typeof text !== 'string' || !text) continue;
+    out[msgId] = text;
+    n += 1;
+  }
+  return n ? out : undefined;
+};
 
 /** The longest wait a re-sent action may say it was confirmed before (longer is ignored: the action is a fresh turn). */
 export const MAX_CONFIRMED_AGO_MS = 24 * 60 * 60 * 1000;

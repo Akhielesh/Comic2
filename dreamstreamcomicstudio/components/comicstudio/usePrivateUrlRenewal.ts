@@ -12,9 +12,9 @@
 // A link is asked for at most once per PRIVATE_RETRY_GAP_MS, and only at one of those looks. A renewal that did not land
 // (the link is the same at the next look) is asked for again by input after a doubling wait (15 s, then 30 s), and after
 // PRIVATE_INPUT_RETRIES asks only by the person's next return, which starts over: a failing backend is never asked every
-// 15 s. A link that ran out is reported through `expired` at the first look after it did (the views also hide an expired
-// link whenever they render). The views add the rest: an <img> that fails asks again (onImageError), and useStudio's
-// urlFor asks at render time with < 30 s left.
+// 15 s, and an offline tab asks nothing (the network coming back is a return). A link that ran out is reported through
+// `expired` at the first look after it did (the views also hide an expired link whenever they render). The views add
+// the rest: an <img> that fails asks again (onImageError), and useStudio's urlFor asks at render time with < 30 s left.
 // Callers: useStudio (the board, its readers), useHistory (the moment list and one moment's book) and the owner preview
 // (PublicComicReader ProjectReader). `renew` gets the due paths and may return the ones it asked for (the others stay due
 // for the next look); what it calls is the caller's.
@@ -31,6 +31,8 @@ import {
 } from './signedAssets';
 
 const hidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+/** Offline an ask can only fail (and would spend a retry): the network coming back is a return, which looks again. */
+const offline = (): boolean => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 /** What made the hook look: the links changed, the person's input, or the person came back. */
 type Look = 'change' | 'input' | 'return';
@@ -67,6 +69,7 @@ export function usePrivateUrlRenewal(
   const look = useCallback((kind: Look) => {
     if (hidden()) return;
     const beforeMs = kind === 'change' ? PRIVATE_RENEW_BEFORE_MS : PRIVATE_RENEW_EARLY_MS;
+    const online = !offline();
     const now = Date.now();
     const due = new Map<string, Ask>();
     let ranOut = false;
@@ -77,7 +80,7 @@ export function usePrivateUrlRenewal(
         reported.current.add(path);
         ranOut = true;
       }
-      if (entry.expiresAt - now > beforeMs) continue;
+      if (!online || entry.expiresAt - now > beforeMs) continue;
       const prior = asks.current.get(path);
       if (prior && !mayAskAgain(prior, now, kind)) continue;
       // A return starts the count over; otherwise this is one more ask in a row.

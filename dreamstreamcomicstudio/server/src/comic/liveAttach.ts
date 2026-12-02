@@ -2,11 +2,12 @@
 //
 // POST /projects/:id/stream with `{ kind: 'attach' }` is a stream that only listens. A tab that has no stream of its
 // own for a comic (a reload mid-render, a second tab, a phone coming back, a connection that dropped) opens one when
-// GET /projects/:id says `live` work is running, instead of reading the comic on a timer. It hears the comic's events
-// as every other stream of the session does (ops, urls, activity, deltas, history) and runs nothing: no turn is
-// reserved, nothing is screened, priced or spent. It ends with `done` once the turn, every job and every stream request
-// (its closing notice included) have settled (StudioSession.whenSettled), at once when nothing runs, when the browser
-// goes, or after ATTACH_MAX_MS as a backstop.
+// GET /projects/:id says `live` work is running, instead of reading the comic on a timer. Its `hello` carries the reply
+// the director is writing so far (`drafts`), so a tab that joins mid-reply shows it from its first word. Then it hears
+// the comic's events as every other stream of the session does (ops, urls, activity, deltas, history) and runs nothing:
+// no turn is reserved, nothing is screened, priced or spent. It ends with `done` once the turn, every job and every
+// stream request (its closing notice included) have settled (StudioSession.whenSettled), at once when nothing runs, when
+// the browser goes (also before the stream opened), or after ATTACH_MAX_MS as a backstop.
 // A `done` that leaves work running (the backstop) says so (`live`), and the tab attaches again.
 // The same SSE framing and heartbeat as a turn's stream; the route's own middleware (requireActive, the owner check in
 // sessionFor) decides who may open it.
@@ -44,7 +45,10 @@ export async function streamLiveWork(session: StudioSession, res: Response, opts
     }
   };
   const startSpend = session.doc.spend.totalUsd;
-  send({ type: 'hello', rev: session.doc.rev, turnId: newId('attach') });
+  // A reply the director is writing right now goes out whole, then its next words as deltas: the catch-up and the
+  // subscription happen in one tick, so no word is lost or doubled.
+  const drafts = session.replyDrafts;
+  send({ type: 'hello', rev: session.doc.rev, turnId: newId('attach'), ...(drafts ? { drafts } : {}) });
   const unsubscribe = session.subscribe(send);
   const heartbeat = setInterval(() => {
     if (res.writableEnded || res.destroyed) return;
@@ -59,6 +63,8 @@ export async function streamLiveWork(session: StudioSession, res: Response, opts
   const stop = new AbortController();
   const onClose = () => stop.abort();
   res.once('close', onClose);
+  // The browser may have gone while the route was still loading the comic: that 'close' fired before this listener.
+  if (res.destroyed) stop.abort();
   const backstop = setTimeout(() => stop.abort(), opts.maxMs ?? ATTACH_MAX_MS);
   backstop.unref?.();
   try {

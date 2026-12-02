@@ -554,12 +554,21 @@ while something drew or a draft was planning or "ready"), and five-minute privat
   spent), and ends it with `done` once the turn, every job and every stream request have settled
   (`StudioSession.whenSettled`; a request is held as `retain('request')` until its last commit, so the closing allowance
   notice reaches the attach before its `done`, and `live` never shows it), at once when nothing runs, when the browser
-  goes, or after `ATTACH_MAX_MS` (30 min) as a backstop. A `done` that leaves work running (the backstop) carries
+  goes (also while the route was still loading the comic: a stream already closed is not waited for), or after
+  `ATTACH_MAX_MS` (30 min) as a backstop.
+- A tab that joins while the director writes gets the reply so far: the session keeps each running turn's streamed text
+  (`StudioSession.replyDrafts`, dropped when the reply commits with its text and when the turn lock is released), and
+  the attach's `hello` carries it as `drafts` (msgId → text) in the same tick it subscribes, so no word is lost or
+  doubled. The reducer starts the bubble from that text (replacing a shorter part a dropped stream had brought, never a
+  reply that landed), and the `delta`s that follow append to it. Before, a reload mid-reply showed a bubble starting
+  mid-word. A `done` that leaves work running (the backstop) carries
   `live`, and the studio reads the comic once, quietly, and attaches again.
 - The attach is an action stream with `actionType: 'attach'` in the live registry: steps, the reply so far, ops and
   signed URLs fold in like any stream's, the studio shows it as working (Stop works on it), leaving the comic hands it
   over and the next studio adopts it through `streams_adopt`, and it settles as a moment. A revision gap behind its
-  `hello` refetches through the usual resync, which opens no second attach.
+  `hello` refetches through the usual resync, which opens no second attach. While every open stream is an attach
+  (`attachOnly`), the activity line says what the comic shows when no step is live ("2 images still drawing…", as with
+  no stream at all), because the renders' start lines went out before the attach joined.
 - A dropped attach shows no error (the person did nothing): it reads the comic once, which may attach again, and that
   read is quiet too (`StudioState.quietSync`): offline or mid-deploy it fails with no error line, and the next return
   reads again. After `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets
@@ -576,17 +585,23 @@ while something drew or a draft was planning or "ready"), and five-minute privat
 `PublicComicReader.tsx`) arms no timer. It renews protected links:
 - when the person is here: the tab turns visible, focus, back online (a return), or a pointer press, touch, wheel or
   trackpad scroll, or key press (input: one look per `PRIVATE_INPUT_LOOK_MS`, 15 s), every link with less than
-  `PRIVATE_RENEW_EARLY_MS` (2.5 min) left, in one call, so someone reading or working never sees art blank at the
-  five-minute mark. A bare `scroll` event is not counted: a page can scroll by itself;
+  `PRIVATE_RENEW_EARLY_MS` (2 min) left, in one call, so someone reading or working never sees art blank at the
+  five-minute mark. A bare `scroll` event is not counted: a page can scroll by itself. The window sits below the point
+  where the server's signer still hands back the link it signed before (`signedLinkReuseMs` in
+  shared/comic/imagePaths.ts: half a link's life, 2.5 min for a 5-minute link), with `PRIVATE_RENEW_SKEW_MS` (30 s) for
+  a device clock ahead of the backend's, so an early renewal always gets a new link. Offline it asks nothing (the
+  network coming back is a return);
 - when the links change, as a render would, those with less than 30 s left; `urlFor` still asks at render time and an
   `<img>` that fails still asks again;
 - each link at most once per `PRIVATE_RETRY_GAP_MS` (15 s), and only at one of those looks. A renewal that did not land
   (the link is unchanged at the next look: the owner preview's quiet reload failing, say) is asked for again by input
   after 15 s, then 30 s, and after `PRIVATE_INPUT_RETRIES` (3) asks only by the person's next return, which starts the
   count over. So a failing backend is asked at most three times per return, never every 15 s. A link that ran out is
-  hidden at the first look after it did. The hook tells `renew` what made it look (`'change' | 'input' | 'return'`):
-  the owner preview, which reloads the whole comic to renew, asks nothing after a failed reload until the next return
-  (fx-readerchrome; `docs/features/comic-reader.md`).
+  hidden at the first look after it did. In the studio an early ask that fails does not count toward `MAX_SIGN_ATTEMPTS`
+  (only an ask the link needs now does), so a few failed early tries in a tunnel never mark working art "Preview
+  unavailable" or stop the return from renewing it. The owner preview, which reloads the whole comic to renew, relies
+  on this back-off for a failed reload and asks nothing on a failing image until a reload lands (fx-readerchrome;
+  `docs/features/comic-reader.md`).
 - The studio renews only paths it handed out since their last renewal, and tells the hook which it asked for (the
   others stay due for the next look): a renewal that lands takes a path out of the set, and the new URL re-renders every
   view still showing it, which puts it back. A path whose view is gone is renewed at most once more. One whose renewal
@@ -597,12 +612,16 @@ while something drew or a draft was planning or "ready"), and five-minute privat
 - An idle tab nobody touches asks nothing, so art that expired while it sat shows a placeholder for a moment when the
   person comes back, until the renewal lands.
 
-**Tests:** `useStudio.sleep.test.tsx` (no /api in 30 idle minutes, private art renewal and a failed one asked again, the
-attach, its backstop, a quiet failed resync, no resync loop, the delta source, an attach's `done` and the saving note),
+**Tests:** `useStudio.sleep.test.tsx` (no /api in 30 idle minutes, private art renewal and a failed one asked again,
+failed early renewals that never give up on a working link, the attach, a reload mid-reply, its backstop, a quiet failed
+resync, no resync loop, the delta source, an attach's `done` and the saving note), `studioReducer.adopt.test.ts` (an
+attach's `hello.drafts`), `conversation/ActivityLine.test.tsx` (the line while only an attach is open),
 `useStudio.live.test.tsx` (a draft planning and a page drawing read nothing on a timer; work elsewhere streams in),
-`usePrivateUrlRenewal.test.tsx` (the input back-off, wheel and touch, the paths a caller takes),
+`usePrivateUrlRenewal.test.tsx` (the input back-off, wheel and touch, the paths a caller takes, offline, the early
+window below the signer's reuse point),
 `history/useHistory.renew.test.tsx` (a few moments per look), `ComicStudio.taskTarget.test.tsx` (opening from AI
 activity keeps the task's tab), `server/src/routes/comic.attach.test.ts` (`live`, a cover drawn from the board, attach
-closes at once or on settle and after the closing notice, the backstop's `live`, the gates) and
+closes at once or on settle and after the closing notice, the reply so far in `hello`, the backstop's `live`, a browser
+gone before the stream opened, the gates) and
 `tests/config/sleepabilityGuard.test.ts` (timer chains, including the React poll: a timer in an effect that its own
 answer runs again).
