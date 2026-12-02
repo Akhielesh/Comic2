@@ -150,6 +150,36 @@ export const findFreeSlots = (events: BusyEvent[], opts: FreeTimeOptions): FreeS
   return slots;
 };
 
+/**
+ * Reconcile slots found earlier against the calendar as it is NOW: subtract every busy interval, so
+ * a slot that was just booked (or partly booked) stops being offered. Pieces shorter than
+ * `minMinutes` (default 15) are dropped.
+ */
+export const subtractBusy = (
+  slots: { start: string; end: string }[],
+  events: BusyEvent[],
+  opts: { timeZone?: string; minMinutes?: number } = {}
+): FreeSlot[] => {
+  const busy = busyIntervals(events, 0, opts.timeZone || 'UTC');
+  const minMs = Math.max(5, opts.minMinutes ?? 15) * MIN;
+  const out: FreeSlot[] = [];
+  const push = (a: number, b: number) => out.push({ start: new Date(a).toISOString(), end: new Date(b).toISOString(), minutes: Math.round((b - a) / MIN) });
+  for (const slot of slots) {
+    let cursor = Date.parse(slot.start);
+    const end = Date.parse(slot.end);
+    if (!Number.isFinite(cursor) || !Number.isFinite(end) || end <= cursor) continue;
+    for (const [bs, be] of busy) {
+      if (be <= cursor) continue;
+      if (bs >= end) break;
+      if (bs - cursor >= minMs) push(cursor, bs);
+      cursor = Math.max(cursor, be);
+      if (cursor >= end) break;
+    }
+    if (end - cursor >= minMs) push(cursor, end);
+  }
+  return out;
+};
+
 /** "Tue, Dec 8 · 2:00 PM – 5:00 PM (3h)" in the calendar's zone. */
 export const describeSlot = (slot: FreeSlot, tz?: string, locale = 'en-US'): string => {
   const opt = tz ? { timeZone: tz } : {};

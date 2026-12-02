@@ -22,7 +22,7 @@ export interface AgendaResult {
 /** Fetch the agenda for a window (default: server picks ~14 days ahead). */
 export const fetchAgenda = (
   connectionId: string,
-  opts: { q?: string; days?: number; timeMin?: string; timeMax?: string } = {}
+  opts: { q?: string; days?: number; timeMin?: string; timeMax?: string; max?: number } = {}
 ): Promise<AgendaResult> =>
   post<{ resource: string; params: Record<string, unknown> }, Envelope<AgendaResult>>(
     `/api/connectors/connections/${encodeURIComponent(connectionId)}/fetch`,
@@ -32,7 +32,8 @@ export const fetchAgenda = (
         ...(opts.q ? { q: opts.q } : {}),
         ...(opts.days ? { days: opts.days } : {}),
         ...(opts.timeMin ? { timeMin: opts.timeMin } : {}),
-        ...(opts.timeMax ? { timeMax: opts.timeMax } : {})
+        ...(opts.timeMax ? { timeMax: opts.timeMax } : {}),
+        ...(opts.max ? { max: opts.max } : {})
       }
     }
   ).then((r) => r.data);

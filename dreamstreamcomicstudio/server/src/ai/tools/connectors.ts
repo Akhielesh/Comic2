@@ -306,6 +306,9 @@ interface CalEventView {
   attendees?: { email?: string; name?: string; responseStatus?: string; self?: boolean }[];
 }
 
+/** The most events one agenda read returns (GoogleCalendarConnector caps maxResults at 50, no paging). */
+const AGENDA_PAGE = 50;
+
 const calendarAgendaWidget = async (
   ctx: ToolContext | undefined,
   opts: { q?: string; days?: number }
@@ -317,7 +320,7 @@ const calendarAgendaWidget = async (
       connection: toConnectionRef(r.connection),
       getAccessToken: () => getValidAccessToken(r.connection, r.connector),
       resource: 'agenda',
-      params: { q: opts.q || '', days: opts.days || 14, max: 50 }
+      params: { q: opts.q || '', days: opts.days || 14, max: AGENDA_PAGE }
     })) as { events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } };
     const events = data.events || [];
     const canWrite = GoogleCalendarConnector.hasWriteScope(r.connection.granted_scopes);
@@ -355,8 +358,9 @@ const calendarAgendaWidget = async (
       const loc = e.location ? ` @ ${e.location}` : '';
       return `- ${fmtWhen(e)}${fmtEnd(e)}${e.allDay ? ' (all day)' : ''} — ${e.title}${loc}${rsvp} (id: ${e.id})`;
     });
+    const more = events.length >= AGENDA_PAGE ? ` (the first ${AGENDA_PAGE} in this window — there may be more after the last one; don't call later times free)` : '';
     const summary = events.length
-      ? `The user's calendar (${r.connection.account_identifier}) — ${events.length} event${events.length === 1 ? '' : 's'}${opts.q ? ` matching "${opts.q}"` : ''}. An interactive calendar widget is shown (agenda / week / month views; click an event for details${canWrite ? '; you can create/RSVP/edit from chat — those need the user to confirm a card' : ''}).\n\n${lines.join('\n')}\n\nAnswer the user's question from these events (next commitments, free time, conflicts). Reference events by their title/time, not the id.`
+      ? `The user's calendar (${r.connection.account_identifier}) — ${events.length} event${events.length === 1 ? '' : 's'}${more}${opts.q ? ` matching "${opts.q}"` : ''}. An interactive calendar widget is shown (agenda / week / month views; click an event for details${canWrite ? '; you can create/RSVP/edit from chat — those need the user to confirm a card' : ''}).\n\n${lines.join('\n')}\n\nAnswer the user's question from these events (next commitments, free time, conflicts). Reference events by their title/time, not the id.`
       : `No events${opts.q ? ` matching "${opts.q}"` : ''} in the next ${opts.days || 14} days on ${r.connection.account_identifier}. The user looks free in that window.`;
     return {
       content: summary,
@@ -702,15 +706,22 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
         connection: toConnectionRef(r.connection),
         getAccessToken: () => getValidAccessToken(r.connection, r.connector),
         resource: 'agenda',
-        params: { days, max: 50 }
+        params: { days, max: AGENDA_PAGE }
       })) as { events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } };
       const events = data.events || [];
       const tz = data.timezone || ctx?.timezone || 'UTC';
       const now = Date.now();
+      // The agenda returns at most AGENDA_PAGE events (ordered by start, no paging). A full page means
+      // later events may be missing, so free time is only claimed up to the last event we actually
+      // saw — never advertised over meetings we didn't fetch.
+      const requestedTo = now + days * 24 * 3600_000;
+      const truncated = events.length >= AGENDA_PAGE;
+      const lastStart = truncated ? Date.parse(String(events[events.length - 1]?.start || '')) : NaN;
+      const to = truncated && Number.isFinite(lastStart) ? Math.min(requestedTo, lastStart) : requestedTo;
       const slots = findFreeSlots(events, {
         timeZone: tz,
         from: now,
-        to: now + days * 24 * 3600_000,
+        to,
         dayStart: typeof args.dayStart === 'string' ? args.dayStart : undefined,
         dayEnd: typeof args.dayEnd === 'string' ? args.dayEnd : undefined,
         minMinutes: Number(args.minMinutes) > 0 ? Number(args.minMinutes) : undefined,
@@ -719,11 +730,14 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
       });
       const canWrite = GoogleCalendarConnector.hasWriteScope(r.connection.granted_scopes);
       const totalMin = slots.reduce((n, s) => n + s.minutes, 0);
+      const coverage = truncated
+        ? ` The calendar is busy: only the first ${AGENDA_PAGE} events were read, so availability is known only up to ${new Date(to).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} — say so, and offer to look at a narrower or later window.`
+        : '';
       const list = slots.slice(0, 30).map((s) => `- ${describeSlot(s, tz)} [start ${s.start}, end ${s.end}]`).join('\n');
       return {
         content: slots.length
-          ? `Free time in the next ${days} day${days === 1 ? '' : 's'} (${tz}, ${typeof args.dayStart === 'string' ? args.dayStart : '09:00'}–${typeof args.dayEnd === 'string' ? args.dayEnd : '18:00'}${args.includeWeekends === true ? ', weekends included' : ', weekdays'}): ${slots.length} slot${slots.length === 1 ? '' : 's'}, ${Math.round(totalMin / 60)}h in total. A week view with these slots highlighted is shown (the user can tap a slot to book it${canWrite ? '' : ' after reconnecting with edit access'}).\n\n${list}\n\nPropose the best concrete slots for what the user wants (spread sensibly, respect their stated preferences). To book them, call calendar_create_events with ISO start/end inside these slots.`
-          : `No free slot of that length in the next ${days} days within working hours (${tz}). Suggest widening the hours, including weekends, or a shorter block.`,
+          ? `Free time in the next ${days} day${days === 1 ? '' : 's'} (${tz}, ${typeof args.dayStart === 'string' ? args.dayStart : '09:00'}–${typeof args.dayEnd === 'string' ? args.dayEnd : '18:00'}${args.includeWeekends === true ? ', weekends included' : ', weekdays'}): ${slots.length} slot${slots.length === 1 ? '' : 's'}, ${Math.round(totalMin / 60)}h in total. A week view with these slots highlighted is shown (the user can tap a slot to book it${canWrite ? '' : ' after reconnecting with edit access'}).\n\n${list}\n\nPropose the best concrete slots for what the user wants (spread sensibly, respect their stated preferences). To book them, call calendar_create_events with ISO start/end inside these slots.${coverage}`
+          : `No free slot of that length ${truncated ? 'in the part of the window that could be read' : `in the next ${days} days`} within working hours (${tz}). Suggest widening the hours, including weekends, or a shorter block.${coverage}`,
         artifacts: [
           {
             type: 'calendar_agenda',
@@ -733,7 +747,7 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
               connectionId: r.connection.id,
               canWrite,
               timezone: tz,
-              window: data.window,
+              window: truncated ? { timeMin: data.window?.timeMin ?? new Date(now).toISOString(), timeMax: new Date(to).toISOString() } : data.window,
               events,
               freeSlots: slots.slice(0, 60).map(({ start, end }) => ({ start, end })),
               view: 'week'

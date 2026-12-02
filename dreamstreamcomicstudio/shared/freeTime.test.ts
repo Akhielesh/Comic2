@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { busyIntervals, describeSlot, findFreeSlots, zonedDate, zonedToUtc } from './freeTime';
+import { busyIntervals, describeSlot, findFreeSlots, subtractBusy, zonedDate, zonedToUtc } from './freeTime';
 
 const NY = 'America/New_York';
 
@@ -68,5 +68,17 @@ describe('findFreeSlots', () => {
     expect(slots.map((s) => describeSlot(s, NY))).toEqual(['Thu, Dec 3 · 10:15 AM – 12:00 PM (1h 45m)']);
     const weekend = findFreeSlots([], { timeZone: NY, from: Date.parse('2026-12-05T14:00:00Z'), to: Date.parse('2026-12-06T23:00:00Z'), weekdaysOnly: false });
     expect(weekend.length).toBe(2);
+  });
+});
+
+describe('subtractBusy', () => {
+  it('takes a just-booked event out of a slot found earlier, keeping the remainder', () => {
+    const slots = [{ start: '2026-12-03T15:00:00Z', end: '2026-12-03T18:00:00Z' }];
+    const booked = [{ start: '2026-12-03T15:00:00Z', end: '2026-12-03T16:00:00Z', title: 'Gym' }];
+    expect(subtractBusy(slots, booked)).toEqual([{ start: '2026-12-03T16:00:00.000Z', end: '2026-12-03T18:00:00.000Z', minutes: 120 }]);
+    // Booked in the middle: two pieces. Fully booked: gone. Slivers under 15 min: dropped.
+    expect(subtractBusy(slots, [{ start: '2026-12-03T16:00:00Z', end: '2026-12-03T17:00:00Z' }]).map((s) => s.minutes)).toEqual([60, 60]);
+    expect(subtractBusy(slots, [{ start: '2026-12-03T14:00:00Z', end: '2026-12-03T19:00:00Z' }])).toEqual([]);
+    expect(subtractBusy(slots, [{ start: '2026-12-03T15:10:00Z', end: '2026-12-03T18:00:00Z' }])).toEqual([]);
   });
 });

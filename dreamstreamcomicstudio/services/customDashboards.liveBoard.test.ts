@@ -42,6 +42,26 @@ describe('AI live boards', () => {
     expect(findDashboardByKey('trip-lisbon')).toBeUndefined();
   });
 
+  it('a NEW revision of the same board (re-pin with another tile) updates it; replays change nothing', () => {
+    const v1 = board();
+    const v2 = board({ tiles: [...board().tiles, { tool: 'get_stock', args: { symbol: 'NVDA' }, density: 'compact' }] });
+    autoSaveLiveBoard(v1);
+    expect(autoSaveLiveBoard(v2)?.tiles).toHaveLength(3);
+    // Reopening the chat re-renders BOTH cards: the older revision must not overwrite the newer one.
+    autoSaveLiveBoard(v1);
+    autoSaveLiveBoard(v2);
+    expect(findDashboardByKey('trip-lisbon')?.tiles).toHaveLength(3);
+    expect(listDashboards()).toHaveLength(1);
+  });
+
+  it('after the user removes a board, a replay stays removed but a fresh revision is applied', () => {
+    const saved = autoSaveLiveBoard(board())!;
+    removeDashboard(saved.id);
+    expect(autoSaveLiveBoard(board())).toBeNull();
+    const fresh = autoSaveLiveBoard(board({ tiles: [{ tool: 'get_weather', args: { location: 'Porto' }, density: 'detailed' }] }));
+    expect(fresh?.tiles[0].args).toEqual({ location: 'Porto' });
+  });
+
   it('an "Open dashboard" request is remembered once', () => {
     requestOpenDashboard('dash_1');
     expect(consumePendingOpenDashboard()).toBe('dash_1');

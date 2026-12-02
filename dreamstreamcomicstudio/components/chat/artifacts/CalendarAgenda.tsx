@@ -9,7 +9,7 @@ import {
 } from './kit';
 import { TONE_CHIP } from '../studioDesign';
 import { fetchAgenda, mutateEvent, type CalendarAction } from '../../../services/calendarApi';
-import { findFreeSlots } from '../../../shared/freeTime';
+import { findFreeSlots, subtractBusy } from '../../../shared/freeTime';
 
 // The connected Google Calendar, as a calm-studio widget.
 //  • detailed — Agenda / Week / Month views with a click-to-detail popover per event;
@@ -18,6 +18,8 @@ import { findFreeSlots } from '../../../shared/freeTime';
 //  • compact — the next three upcoming events as glance rows.
 
 const DAY_MS = 86_400_000;
+/** The most events one agenda read returns (the server's connector cap). */
+const AGENDA_PAGE = 50;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const startOfDay = (t: number): number => {
@@ -269,6 +271,7 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
     if (!data.connectionId) return;
     try {
       const r = await fetchAgenda(data.connectionId, {
+        max: AGENDA_PAGE,
         ...(data.window?.timeMin ? { timeMin: data.window.timeMin } : {}),
         ...(data.window?.timeMax ? { timeMax: data.window.timeMax } : { days: 45 })
       });
@@ -296,11 +299,22 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
 
   // The AI's slots when it sent them; otherwise computed here from the loaded events (weekdays
   // 9–6 in the calendar's zone, the same rules as the server tool), so "Free time" always works.
+  // Both are checked against the events as they are NOW: booking (or editing) inside a slot takes
+  // it off the board on the reload, so the same time is never offered twice.
   const freeSlots = useMemo<FreeSlotView[]>(() => {
     if (!showFree) return [];
-    if (data.freeSlots?.length) return data.freeSlots.filter((f) => ms(f.end) > now);
-    const to = data.window?.timeMax ? ms(data.window.timeMax) : now + 14 * DAY_MS;
-    return findFreeSlots(events, { timeZone: data.timezone || localTz(), from: now, to: Number.isFinite(to) ? to : now + 14 * DAY_MS }).map(({ start, end }) => ({ start, end }));
+    const timeZone = data.timezone || localTz();
+    if (data.freeSlots?.length) {
+      return subtractBusy(data.freeSlots.filter((f) => ms(f.end) > now), events, { timeZone }).map(({ start, end }) => ({ start, end }));
+    }
+    let to = data.window?.timeMax ? ms(data.window.timeMax) : now + 14 * DAY_MS;
+    if (!Number.isFinite(to)) to = now + 14 * DAY_MS;
+    // A full page of events may hide later ones: only claim free time up to the last event we have.
+    if (events.length >= AGENDA_PAGE) {
+      const lastStart = ms(events[events.length - 1]?.start);
+      if (Number.isFinite(lastStart)) to = Math.min(to, lastStart);
+    }
+    return findFreeSlots(events, { timeZone, from: now, to }).map(({ start, end }) => ({ start, end }));
   }, [showFree, data.freeSlots, data.window?.timeMax, data.timezone, events, now]);
   const freeHours = Math.round(freeSlots.reduce((n, f) => n + (ms(f.end) - ms(f.start)), 0) / 3_600_000);
   const openSlot = canWrite

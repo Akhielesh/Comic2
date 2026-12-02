@@ -255,26 +255,49 @@ export interface LiveBoardInput {
   tiles: Array<Omit<DashboardTile, 'id'>>;
 }
 
-const AUTO_SAVED = 'ds.dashboards.autoSaved.v1';
+// Per board key, the revisions (content signatures) this device has already applied. A card that
+// re-renders an artifact it has seen (reopening an old chat) is a REPLAY and changes nothing — so a
+// board the user removed stays removed, and an older revision never overwrites a newer one. An
+// unseen signature is a NEW revision the user just asked for (a re-pin with another symbol, a
+// re-planned trip): it is applied.
+const AUTO_SAVED = 'ds.dashboards.autoSaved.v2';
+const MAX_REVISIONS_PER_KEY = 20;
 
-const readAutoSaved = (): string[] => {
-  if (typeof window === 'undefined') return [];
+const readAutoSaved = (): Record<string, string[]> => {
+  if (typeof window === 'undefined') return {};
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(AUTO_SAVED) || '[]');
-    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(AUTO_SAVED) || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === 'string');
+    }
+    return out;
   } catch {
-    return [];
+    return {};
   }
 };
 
-/** Has this device already auto-saved the board with this key (even if the user later removed it)? */
-export const wasAutoSaved = (key: string): boolean => readAutoSaved().includes(key);
+/** A stable signature of a board revision: its name and its tiles (tool + args), in order. */
+export const liveBoardSignature = (input: Pick<LiveBoardInput, 'name' | 'tiles'>): string => {
+  const text = JSON.stringify([input.name.trim(), input.tiles.map((t) => [t.tool, t.args ?? {}])]);
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`;
+};
 
-const markAutoSaved = (key: string) => {
+/** Has this device already auto-saved any revision of the board with this key? */
+export const wasAutoSaved = (key: string): boolean => (readAutoSaved()[key]?.length ?? 0) > 0;
+
+const markAutoSaved = (key: string, signature?: string) => {
   if (typeof window === 'undefined') return;
   try {
-    const next = [key, ...readAutoSaved().filter((k) => k !== key)].slice(0, 200);
-    window.localStorage.setItem(AUTO_SAVED, JSON.stringify(next));
+    const all = readAutoSaved();
+    const prior = (all[key] ?? []).filter((s) => s !== signature);
+    all[key] = signature ? [signature, ...prior].slice(0, MAX_REVISIONS_PER_KEY) : prior.length ? prior : ['*'];
+    const keys = Object.keys(all);
+    if (keys.length > 200) keys.slice(200).forEach((k) => delete all[k]);
+    window.localStorage.setItem(AUTO_SAVED, JSON.stringify(all));
   } catch {
     /* private mode */
   }
@@ -325,16 +348,18 @@ export const upsertLiveBoard = (input: LiveBoardInput): { board: CustomDashboard
         key: input.key
       };
   write(existing ? list.map((d) => (d.id === existing.id ? board : d)) : [...list, board]);
-  markAutoSaved(input.key);
+  markAutoSaved(input.key, liveBoardSignature(input));
   return { board, created: !existing };
 };
 
 /**
- * Save an AI live board the FIRST time this device sees it. Returns the saved board, or null when
- * it was saved before and the user has since removed it (their removal wins).
+ * Apply an AI live board the first time this device sees THIS revision of it (create, or update the
+ * board with the same key). A revision seen before is a replay: nothing changes, and the result is
+ * the board as it stands — or null when the user has removed it (their removal wins).
  */
 export const autoSaveLiveBoard = (input: LiveBoardInput): CustomDashboard | null => {
-  if (wasAutoSaved(input.key)) return findDashboardByKey(input.key) ?? null;
+  const seen = readAutoSaved()[input.key] ?? [];
+  if (seen.includes(liveBoardSignature(input))) return findDashboardByKey(input.key) ?? null;
   return upsertLiveBoard(input).board;
 };
 
