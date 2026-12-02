@@ -86,8 +86,10 @@ export type GenerateTextRequest = {
    */
   dataCollection?: 'deny';
   /**
-   * The chat turn was stopped (ai/abort.ts): the in-flight request is cancelled. A buffered call then
-   * throws TurnStoppedError; a stream returns what already streamed (so it is metered) or throws it.
+   * The chat turn's stop (ai/abort.ts). A stopped turn sends no new request. A stream already open is
+   * cancelled and returns what streamed (so it is metered), or throws TurnStoppedError marked
+   * `cutInFlight` when nothing came yet. A buffered request already sent finishes and is returned
+   * (cancelling it would save nothing at the vendor and lose its usage).
    */
   signal?: AbortSignal;
 };

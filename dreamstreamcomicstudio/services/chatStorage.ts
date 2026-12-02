@@ -88,16 +88,27 @@ export interface ChatTurnVariant {
 }
 
 /**
- * A calm notice standing in for an answer (never sent back as history, never an error):
+ * A calm notice standing in for an answer that was not sent (components/chat/connectorPrivacy.ts):
  * 'standard-model' — the chat carries connected-account content and the turn would have run on a
- * free model; 'budget' — the usage is used up and the free fallback is off for this chat (both
- * components/chat/connectorPrivacy.ts; the turn's content is the server's own copy).
- * 'connection-lost' — the connection dropped after the server took the turn; 'no-answer' — the model
- * finished without writing an answer (both services/chatErrors.ts ChatInterruptedError: never re-run
- * automatically, the card offers Retry).
+ * free model; 'budget' — the usage is used up and the free fallback is off for this chat. The turn's
+ * content is the server's own copy. A notice is not an error and is never sent back as history.
  */
 export interface ChatTurnNotice {
-  kind: 'standard-model' | 'budget' | 'connection-lost' | 'no-answer';
+  kind: 'standard-model' | 'budget';
+}
+
+/**
+ * A reply that ended without a new answer after the server took it (services/chatErrors.ts
+ * ChatInterruptedError): 'connection-lost' — the connection dropped; 'no-answer' — the model finished
+ * without writing anything. Never re-run automatically. Kept in its own field, which older app
+ * versions ignore, so a chat opened in an older tab still renders.
+ *  - A first answer that never came: the turn is also `error: true` (out of the history; an older
+ *    version shows it as a failed turn with Try again), and the card offers Retry.
+ *  - A regenerate that was cut: the version that was shown comes back as the answer, and this only
+ *    adds a short note under it.
+ */
+export interface ChatTurnInterruption {
+  kind: 'connection-lost' | 'no-answer';
   /** 'no-answer' on a medium/high-thinking turn: Retry runs once with light thinking. */
   lightRetry?: boolean;
 }
@@ -179,6 +190,8 @@ export interface ChatTurn {
   connectorData?: boolean;
   /** Set on a calm notice turn instead of an answer (never together with `error`). */
   notice?: ChatTurnNotice;
+  /** The reply ended without a new answer (ChatTurnInterruption). */
+  interrupted?: ChatTurnInterruption;
   /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
   followUps?: string[];
   /**

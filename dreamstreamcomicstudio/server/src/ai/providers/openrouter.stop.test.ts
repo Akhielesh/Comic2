@@ -1,10 +1,12 @@
 // @vitest-environment node
-// code-chat-stop-keeps-spending (provider half): the chat turn's stop cancels the in-flight
-// OpenRouter request. A stream returns what already streamed (so the engine meters it); with nothing
-// yet, and for a buffered call, it throws TurnStoppedError — never the "took too long" timeout copy.
+// code-chat-stop-keeps-spending (provider half): the chat turn's stop cancels an OpenRouter stream in
+// flight. It returns what already streamed (so the engine meters it); with nothing yet it throws
+// TurnStoppedError marked cut in flight (the vendor had the prompt), never the "took too long"
+// timeout copy. A buffered request already sent is NOT cancelled: the vendor finishes and bills it
+// either way, so it returns with its usage for the engine to meter. A stopped turn sends nothing new.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openRouterProvider } from './openrouter.js';
-import { isTurnStopped } from '../abort.js';
+import { isTurnStopped, wasCutInFlight } from '../abort.js';
 import type { GenerateTextRequest, ProviderContext } from './types.js';
 
 const ctx: ProviderContext = { apiKey: 'k', byok: false };
@@ -60,29 +62,57 @@ describe('OpenRouter follows the chat turn’s stop', () => {
     expect(r.reasoning).toBe('Weighing the tide tables first. ');
   });
 
-  it('a stream stopped before any output throws TurnStoppedError, not a timeout', async () => {
+  it('a stream stopped before any output throws TurnStoppedError marked cut in flight, not a timeout', async () => {
     const stop = new AbortController();
     vi.stubGlobal('fetch', streamingFetch());
     const out = openRouterProvider.generateTextStream!(req(stop.signal), ctx, () => undefined);
     setTimeout(() => stop.abort(), 5);
     const err = await out.catch((e: unknown) => e as Error);
     expect(isTurnStopped(err)).toBe(true);
+    // The request had gone out: the engine meters its prompt side (ai/chat.ts meterCutCall).
+    expect(wasCutInFlight(err)).toBe(true);
     expect(String((err as Error).message)).not.toMatch(/stopped responding|too long|timed out/i);
   });
 
-  it('a buffered call stopped in flight throws TurnStoppedError and is not retried', async () => {
+  it('a stream on a turn already stopped is never opened (nothing sent, nothing to meter)', async () => {
     const stop = new AbortController();
-    const fetchMock = vi.fn(
-      (_url: string, init: { signal: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
-          init.signal.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError')));
-        })
-    );
+    stop.abort();
+    const fetchMock = streamingFetch();
     vi.stubGlobal('fetch', fetchMock);
-    const out = openRouterProvider.generateText(req(stop.signal, { retries: 3, fallbackModel: 'other/model' }), ctx);
-    setTimeout(() => stop.abort(), 5);
-    const err = await out.catch((e: unknown) => e as Error);
+    const err = await openRouterProvider.generateTextStream!(req(stop.signal), ctx, () => undefined).catch((e: unknown) => e as Error);
     expect(isTurnStopped(err)).toBe(true);
+    expect(wasCutInFlight(err)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a buffered call already sent when the stop lands finishes and returns its usage; nothing new is sent', async () => {
+    const stop = new AbortController();
+    const seen: AbortSignal[] = [];
+    const fetchMock = vi.fn(async (_url: string, init: { signal: AbortSignal }) => {
+      seen.push(init.signal);
+      stop.abort(); // Stop pressed while the vendor works on this (non-streaming) request
+      await new Promise((r) => setTimeout(r, 10));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'some/model',
+          choices: [{ message: { content: 'The full answer the vendor billed.' } }],
+          usage: { prompt_tokens: 900, completion_tokens: 600, total_tokens: 1500, cost: 0.0042 }
+        })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await openRouterProvider.generateText(req(stop.signal, { retries: 3, fallbackModel: 'other/model' }), ctx);
+    // Not cancelled: the vendor bills a non-streaming request in full, so its real usage comes back.
+    expect(seen[0].aborted).toBe(false);
+    expect(r.usage.costUsd).toBeCloseTo(0.0042, 9);
+    expect(r.usage.completionTokens).toBe(600);
+
+    // The turn is stopped now: the next request is never sent.
+    const err = await openRouterProvider.generateText(req(stop.signal), ctx).catch((e: unknown) => e as Error);
+    expect(isTurnStopped(err)).toBe(true);
+    expect(wasCutInFlight(err)).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

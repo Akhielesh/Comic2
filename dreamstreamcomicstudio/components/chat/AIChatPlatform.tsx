@@ -177,6 +177,7 @@ import {
   type ChatProject,
   type ChatSession,
   type ChatTurn,
+  type ChatTurnInterruption,
   type ChatTurnVariant
 } from '../../services/chatStorage';
 
@@ -262,23 +263,48 @@ export const toStoppedTurn = (turn: ChatTurn, metaConnectorPrivacy = false): Cha
 });
 
 /**
- * The assistant turn a calm notice leaves: a connected-data refusal (connectorPrivacy.ts
- * connectedDataNoticeOf, the server's copy) or a reply that ended without an answer after the server
- * took it (services/chatErrors.ts interruptedNoticeOf). What the attempt had started is cleared.
- * Never an error turn, never history.
+ * The assistant turn a connected-data refusal leaves (connectorPrivacy.ts connectedDataNoticeOf): the
+ * server's copy as a calm notice, with what the attempt had started cleared. Never an error turn.
  */
 export const toNoticeTurn = (
   turn: ChatTurn,
-  notice: { kind: NonNullable<ChatTurn['notice']>['kind']; message: string; lightRetry?: boolean }
+  notice: { kind: NonNullable<ChatTurn['notice']>['kind']; message: string }
 ): ChatTurn => ({
   ...turn,
   artifacts: settleLiveTrace(turn.artifacts),
   content: notice.message,
-  notice: { kind: notice.kind, ...(notice.lightRetry ? { lightRetry: true } : {}) },
+  notice: { kind: notice.kind },
   error: undefined,
   reasoning: undefined,
   durationMs: undefined
 });
+
+/**
+ * The assistant turn a reply that ended without a new answer leaves, after the server took it
+ * (services/chatErrors.ts interruptedNoticeOf; chatStorage.ts ChatTurnInterruption):
+ *  - a regenerate: the version that was shown comes back (still the answer, still history), with a
+ *    short note under it, so the person never loses a good answer behind a paid Retry;
+ *  - a first answer: the calm card with Retry. Marked `error` too, so it stays out of the history and
+ *    an older app version renders it as a failed turn instead of breaking on a kind it doesn't know.
+ */
+export const toInterruptedTurn = (
+  turn: ChatTurn,
+  cut: { kind: ChatTurnInterruption['kind']; message: string; lightRetry?: boolean }
+): ChatTurn => {
+  const interrupted: ChatTurnInterruption = { kind: cut.kind, ...(cut.lightRetry ? { lightRetry: true } : {}) };
+  const shown = turn.variants?.[shownVariantIndex(turn)];
+  if (shown && !shown.error) return { ...applyVariant(turn, shown), interrupted };
+  return {
+    ...turn,
+    artifacts: settleLiveTrace(turn.artifacts),
+    content: cut.message,
+    error: true,
+    interrupted,
+    notice: undefined,
+    reasoning: undefined,
+    durationMs: undefined
+  };
+};
 
 // Project a stored variant's fields onto the visible assistant turn (used when
 // finalizing a new answer and when the user flips between regenerated versions).
@@ -299,7 +325,8 @@ export const applyVariant = (turn: ChatTurn, v: ChatTurnVariant): ChatTurn => ({
   error: v.error,
   connectorData: v.connectorData,
   followUps: v.followUps,
-  notice: undefined
+  notice: undefined,
+  interrupted: undefined
 });
 
 /**
@@ -1307,7 +1334,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         turns: s.turns.map((t) =>
           t.id === aiTurnId
             ? // The previous version's chips stay on that version (a stopped regenerate shows none).
-              { ...t, content: '', reasoning: undefined, error: false, notice: undefined, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined }
+              { ...t, content: '', reasoning: undefined, error: false, notice: undefined, interrupted: undefined, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined }
             : t
         )
       }));
@@ -1353,6 +1380,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       }
       const reqBody = {
         messages: reqMessages,
+        // The same id on a Retry: the server ends a run of this turn it may still be serving first.
+        turnId: aiTurnId,
         model: reqModel,
         source: reqSource,
         reasoningLevel: opts.reasoningLevel ?? session.reasoningLevel,
@@ -1538,8 +1567,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       }
       // The server took the turn and then the connection dropped, or the model answered with nothing
       // (code-chat-silent-rerun). Nothing is re-run behind the person's back: with no answer on screen
-      // the turn becomes a calm notice with Retry. A partial answer stays (with its own Retry) and its
-      // note says it stopped there. Either way an interruption, not a failure (info, not chat_failed).
+      // the turn becomes a calm notice with Retry, or, for a regenerate, the earlier answer comes back
+      // with a note (toInterruptedTurn). A partial answer stays (with its own Retry) and its note says
+      // the rest didn't arrive. Either way an interruption, not a failure (info, not chat_failed).
       const cut = interruptedNoticeOf(err);
       const partialCut = Boolean(cut && streamedText.trim());
       if (cut) {
@@ -1564,7 +1594,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       if (interrupted) {
         updateSession(sessionId, (s) => ({
           ...s,
-          turns: s.turns.map((t) => (t.id === aiTurnId ? toNoticeTurn(t, interrupted) : t)),
+          turns: s.turns.map((t) => (t.id === aiTurnId ? toInterruptedTurn(t, interrupted) : t)),
           updatedAt: Date.now()
         }));
         chatAnswered({ sessionId, turnId: aiTurnId, failed: true });
@@ -1690,10 +1720,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (idx < 0 || turns[idx].role !== 'assistant') return;
 
     // Preserve the existing answer as version 1 if it isn't already tracked (older
-    // turns predate variant history), so regenerating never discards it. A notice is not an
-    // answer: re-running it replaces it.
+    // turns predate variant history), so regenerating never discards it. A notice, or the card of
+    // a reply that never came, is not an answer: re-running it replaces it.
     const target = turns[idx];
-    if ((!target.variants || target.variants.length === 0) && !target.notice) {
+    if ((!target.variants || target.variants.length === 0) && !target.notice && !target.interrupted) {
       const seed: ChatTurnVariant = {
         content: target.content,
         model: target.model,
@@ -1720,7 +1750,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
     const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel);
-    const reasoningLevel = target.notice?.kind === 'no-answer' && target.notice.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
+    const reasoningLevel = target.interrupted?.kind === 'no-answer' && target.interrupted.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
     await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
   };
 

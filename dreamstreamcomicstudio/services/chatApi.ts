@@ -394,8 +394,9 @@ const bufferedRecovery = async (req: ChatRequest, handlers: ChatStreamHandlers, 
  * with the final ChatResponse (full text, citations, artifacts, usage, billing).
  *
  * Recovery (code-chat-silent-rerun). The `meta` event is the server saying it took the turn: from
- * then on it has reserved it and is running it (and, since it stops when this connection closes,
- * bills only what it used). So:
+ * then on it has reserved it and is running it, and it bills what the turn uses. (The server stops
+ * the turn when it sees this connection close; a phone that loses signal may not tell it, so the
+ * turn can also run on to its end.) So:
  *  - no `meta` (the server never took the turn): a transport drop, a silent stall, a timeout or an
  *    empty stream re-runs on the buffered endpoint (bufferedRecovery);
  *  - after `meta`, NOTHING is re-run automatically — not after tool activity, not after an empty
@@ -448,14 +449,18 @@ export const sendChatMessageStream = async (
     });
   } catch (err) {
     if (handlers.signal?.aborted) throw err; // the person stopped: the partial turn stays
-    if (!accepted) {
-      const msg = err instanceof Error ? err.message : '';
-      const tookTooLong = /timed out|too long|timeout/i.test(msg);
-      if (isTransportError(err) || isStreamIdle(err) || tookTooLong) return bufferedRecovery(req, handlers, err);
-      throw err;
+    // A whole `final` arrived and only the stream's closing bytes were lost: the turn is complete,
+    // and is handled below exactly as if the stream had ended cleanly.
+    if (!final) {
+      if (!accepted) {
+        const msg = err instanceof Error ? err.message : '';
+        const tookTooLong = /timed out|too long|timeout/i.test(msg);
+        if (isTransportError(err) || isStreamIdle(err) || tookTooLong) return bufferedRecovery(req, handlers, err);
+        throw err;
+      }
+      // The server took the turn and the connection dropped (or went silent).
+      throw new ChatInterruptedError('connection-lost');
     }
-    // The server took the turn and the connection dropped (or went silent).
-    throw new ChatInterruptedError('connection-lost');
   }
   if (streamError) throw new Error(streamError);
   // An answer: words reached the person, or the final carries what its tools made (an image, a chart).
@@ -502,8 +507,12 @@ export const runSwarmStream = async (
       else if (event === 'error') streamError = String(parsed.message || 'The swarm failed.');
     });
   } catch (err) {
-    if (handlers.signal?.aborted || !accepted) throw err;
-    throw new ChatInterruptedError('connection-lost');
+    if (handlers.signal?.aborted) throw err;
+    // A whole `final` arrived and only the stream's closing bytes were lost: handled below as usual.
+    if (!final) {
+      if (!accepted) throw err;
+      throw new ChatInterruptedError('connection-lost');
+    }
   }
   if (streamError) throw new Error(streamError);
   // A `final` with nothing to show is NOT a usable answer (reasoning consumed the budget, or the

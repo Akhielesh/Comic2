@@ -23,7 +23,7 @@ import { coerceJsonOrNull } from './jsonCoerce.js';
 import { JSON_TOOL_PROTOCOL_ENABLED, CHAT_MAX_OUTPUT_TOKENS } from '../config.js';
 import { buildUserMemoryBlock } from '../services/userMemory.js';
 import { buildConnectorContextBlock } from '../connectors/retrieval.js';
-import { throwIfStopped } from './abort.js';
+import { throwIfStopped, wasCutInFlight } from './abort.js';
 
 export type ChatReasoningLevel = 'none' | 'low' | 'medium' | 'high';
 
@@ -845,6 +845,22 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     return r;
   };
 
+  // A request the stop cut after it was sent, before anything came back (a stream before its first
+  // token: ai/abort.ts wasCutInFlight). The vendor had the prompt, so its prompt side is metered and
+  // the stopped turn settles it, never $0 for a call the vendor bills. Nothing came back to count.
+  const meterCutCall = async (
+    call: () => Promise<GenerateTextResult>,
+    msgs: ChatMessage[],
+    extraSentChars = 0
+  ): Promise<GenerateTextResult> => {
+    try {
+      return await call();
+    } catch (err) {
+      if (wasCutInFlight(err)) meter.addCall(undefined, messageChars(msgs) + extraSentChars, 0);
+      throw err;
+    }
+  };
+
   const callModel = async (msgs: ChatMessage[], withTools: boolean, modelOverride?: string) => {
     // A stopped turn starts no model call (no tool round, no retry, no closing answer).
     throwIfStopped(signal);
@@ -858,12 +874,15 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       // reply actually fits the budget (no `models` chain, no reasoning effort).
       ...(modelOverride ? { model: modelOverride, models: undefined, reasoningEffort: undefined } : {})
     };
-    const result =
-      trackedOnDelta && provider.generateTextStream
-        ? await provider.generateTextStream(r, ctx, trackedOnDelta)
-        : await provider.generateText(r, ctx);
-    // A stream cut by the stop returns what it streamed: it is metered, then the turn ends.
-    const out = metered(result, msgs, sendTools ? toolSpecChars : 0);
+    const sentChars = sendTools ? toolSpecChars : 0;
+    const result = await meterCutCall(
+      () => (trackedOnDelta && provider.generateTextStream ? provider.generateTextStream(r, ctx, trackedOnDelta) : provider.generateText(r, ctx)),
+      msgs,
+      sentChars
+    );
+    // A stream cut by the stop returns what it streamed, and a buffered call the stop landed on
+    // finishes: either is metered here, then the turn ends.
+    const out = metered(result, msgs, sentChars);
     throwIfStopped(signal);
     return out;
   };
@@ -871,7 +890,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // One call of the JSON tool-protocol loop, under the same stop rule.
   const callJson = async (msgs: ChatMessage[]): Promise<GenerateTextResult> => {
     throwIfStopped(signal);
-    const out = metered(await provider.generateText({ ...baseReq, messages: msgs }, ctx), msgs);
+    const out = metered(await meterCutCall(() => provider.generateText({ ...baseReq, messages: msgs }, ctx), msgs), msgs);
     throwIfStopped(signal);
     return out;
   };

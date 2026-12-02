@@ -1366,6 +1366,10 @@ export const catalogHoldFloorUsd = async (
  * A turn that failed AFTER spending (a later tool round errored, a stream broke mid-answer)
  * settles what it spent instead of releasing the hold — a release would erase real platform spend
  * from the user's usage. A failure that spent nothing releases exactly as before.
+ *
+ * A STOPPED turn (the person's connection closed: ai/abort.ts, `metadata.stopped`) is not a failure:
+ * its spend settles without `failed`, and a release records the caller's reason (`chat_stopped`,
+ * `swarm_stopped`, `recipe_stopped`), not the stop's own message.
  */
 export const settleSpentOrRelease = async (input: {
   req: any;
@@ -1379,6 +1383,7 @@ export const settleSpentOrRelease = async (input: {
   reason: string;
 }): Promise<void> => {
   const spent = spentUsageOf(input.error);
+  const stopped = input.metadata?.stopped === true || isTurnStopped(input.error);
   if (spent) {
     await settleReservedOperation({
       req: input.req,
@@ -1387,7 +1392,7 @@ export const settleSpentOrRelease = async (input: {
       model: input.model,
       seed: input.seed || { provider: input.provider, model: input.model, operation: input.operation, stage: 'chat', byok: input.byok },
       usage: spent,
-      metadata: { ...(input.metadata || {}), failed: true }
+      metadata: { ...(input.metadata || {}), ...(stopped ? {} : { failed: true }) }
     }).catch((err) => logger.error('chat_spent_settle_failed', { operation: input.operation, message: (err as Error)?.message }));
     return;
   }
@@ -1396,7 +1401,7 @@ export const settleSpentOrRelease = async (input: {
     operation: input.operation,
     provider: input.provider,
     model: input.model,
-    reason: (input.error as Error)?.message || input.reason,
+    reason: stopped ? input.reason : (input.error as Error)?.message || input.reason,
     metadata: input.metadata
   });
 };
@@ -2477,7 +2482,7 @@ chatPublicRouter.get('/read-url', async (req, res) => {
 chatRouter.post('/', async (req, res, next) => {
   // The turn's stop, before any await: a Stop, delete or reload while the turn is prepared and
   // reserved is seen too (stopOnClose); the engine then starts nothing and the hold is released.
-  const stop = stopOnClose(res);
+  const stop = stopOnClose(res, req);
   try {
     const prep = await prepareChat(req);
     if ('error' in prep) return res.status(prep.error.status).json(prep.error.body);
@@ -2545,14 +2550,23 @@ chatRouter.post('/', async (req, res, next) => {
   }
 });
 
+/** The run of each person's chat turn this process is serving, by user id and the client's turn id. */
+const runningTurns = new Map<string, AbortController>();
+const TURN_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
 /**
  * The turn's stop (ai/abort.ts). Aborted when the client's connection closes before the response
  * ended: Stop, deleting the chat, a reload, a closed tab or a dropped network. Its signal reaches
  * every provider request, tool call and agent of the turn, which then starts nothing new; the route
  * settles only what was already spent and releases the rest of the hold. A response that ended
  * normally closes with `writableEnded` set, which is not a stop.
+ *
+ * Also aborted when the same person sends the same turn again (`req.body.turnId`, ChatRequest.turnId)
+ * while this run is still going here: a phone that lost signal may never have told the server, so its
+ * Retry (or the client's recovery re-run) ends the earlier run first, which settles what it spent.
+ * The two never run side by side. Keyed by the signed-in person, so nobody stops another's turn.
  */
-export const stopOnClose = (res: any): AbortSignal => {
+export const stopOnClose = (res: any, req?: any): AbortSignal => {
   const controller = new AbortController();
   const closed = () => {
     if (!res.writableEnded) controller.abort();
@@ -2561,6 +2575,18 @@ export const stopOnClose = (res: any): AbortSignal => {
   // 'close' fires once and is never replayed: a connection that closed before this listener was
   // attached (while the handler awaited something) has already gone, so stop at once.
   if (res.destroyed || res.socket?.destroyed) closed();
+  const userId = req?.user?.id;
+  const turnId = req?.body?.turnId;
+  if (typeof userId === 'string' && userId && typeof turnId === 'string' && TURN_ID.test(turnId)) {
+    const key = `${userId}:${turnId}`;
+    runningTurns.get(key)?.abort();
+    if (!controller.signal.aborted) {
+      runningTurns.set(key, controller);
+      res.on('close', () => {
+        if (runningTurns.get(key) === controller) runningTurns.delete(key);
+      });
+    }
+  }
   return controller.signal;
 };
 
@@ -2573,7 +2599,7 @@ const logStoppedTurn = (req: any): void => {
  * Open an SSE response; `send` writes one event. Once the turn is stopped (`stop`) or the response
  * ended, `send` writes nothing: no `final` or `error` goes to a closed socket.
  */
-const openEventStream = (res: any, stop?: AbortSignal) => {
+export const openEventStream = (res: any, stop?: AbortSignal) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -2702,7 +2728,7 @@ const streamChatTurn = async (
 // then a `final` event carrying the full ChatResponse (with billing), or `error`.
 chatRouter.post('/stream', async (req, res, next) => {
   // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
-  const stop = stopOnClose(res);
+  const stop = stopOnClose(res, req);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);
@@ -2725,7 +2751,7 @@ chatRouter.post('/stream', async (req, res, next) => {
 // can render the plan executing live. OpenRouter-only (agents need tool calling).
 chatRouter.post('/swarm', async (req, res, next) => {
   // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
-  const stop = stopOnClose(res);
+  const stop = stopOnClose(res, req);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);

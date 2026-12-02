@@ -72,14 +72,15 @@ export const friendlyChatError = (err: unknown): string => {
 // Once the stream's `meta` event arrived, the server has reserved the turn and is running it.
 // Sending the request again would buy a second turn while the first may still be running, so the
 // client never re-runs it on its own (code-chat-silent-rerun): the turn ends with a calm notice and
-// an explicit Retry (components/chat/ChatMessageView.tsx InterruptedNoticeCard).
+// an explicit Retry (components/chat/ChatMessageView.tsx InterruptedNoticeCard). The copy says what
+// the person saw and never claims the server stopped: a phone that lost signal may not have told it.
 
 /** Why the reply ended: the connection dropped, or the model finished without writing anything. */
 export type ChatInterruption = 'connection-lost' | 'no-answer';
 
 /** The notice's own copy (the card adds the title and the Retry button). */
 export const INTERRUPTED_COPY: Record<ChatInterruption, string> = {
-  'connection-lost': 'The connection dropped before the answer arrived, so this reply stopped.',
+  'connection-lost': 'The connection dropped before the answer could arrive.',
   'no-answer': 'The model finished without writing an answer.'
 };
 
@@ -88,8 +89,17 @@ export const INTERRUPTED_COPY: Record<ChatInterruption, string> = {
  * above it, so it never says the answer did not arrive.
  */
 export const INTERRUPTED_PARTIAL_COPY: Record<ChatInterruption, string> = {
-  'connection-lost': 'The connection dropped, so this reply stopped here.',
+  'connection-lost': "The connection dropped, so the rest of this reply didn't arrive.",
   'no-answer': 'The model stopped before finishing this reply.'
+};
+
+/**
+ * The note under the earlier answer when a regenerate was cut: that version is shown again (it is
+ * still the answer, and still history), so the note says only that the new one did not come.
+ */
+export const INTERRUPTED_KEPT_COPY: Record<ChatInterruption, string> = {
+  'connection-lost': 'The connection dropped before the new version arrived. Your earlier answer is still here.',
+  'no-answer': 'The new version came back empty. Your earlier answer is still here.'
 };
 
 export class ChatInterruptedError extends Error {

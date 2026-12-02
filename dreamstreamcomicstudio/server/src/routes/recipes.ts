@@ -14,6 +14,7 @@ import {
   conversationMayCarryConnectorData,
   preparedInputTokens,
   prepareChat,
+  openEventStream,
   settleSpentOrRelease,
   stopOnClose
 } from './chat.js';
@@ -207,18 +208,9 @@ recipesRouter.post('/run', async (req, res, next) => {
     return next(err);
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no'
-  });
-  // A stopped run starts no further model call or tool, settles what it spent, and nothing more is
-  // written to the socket.
-  const send = (event: string, data: unknown) => {
-    if (stop.aborted || res.writableEnded || res.destroyed) return;
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  };
+  // The chat routes' SSE writer: a stopped run starts no further model call or tool, settles what it
+  // spent, and nothing more is written to the socket.
+  const send = openEventStream(res, stop);
   // `connectorPrivacy`: the run may carry connected content; the client keeps it for a run the user
   // stops before `final`, so the stopped reply still goes back marked.
   send('meta', {

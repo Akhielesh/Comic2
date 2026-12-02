@@ -62,10 +62,16 @@ describe('FollowUpChips renders the chips stored on the answer and never fetches
     const stored = { followUps: ['Go deeper'] };
     const { rerender } = render(<FollowUpChips session={chat('A', stored)} busy onSend={() => {}} />);
     expect(chips()).toEqual([]);
-    rerender(<FollowUpChips session={chat('A', { ...stored, notice: { kind: 'connection-lost' } })} busy={false} onSend={() => {}} />);
+    rerender(<FollowUpChips session={chat('A', { ...stored, notice: { kind: 'budget' } })} busy={false} onSend={() => {}} />);
     expect(chips()).toEqual([]);
     rerender(<FollowUpChips session={chat('A', { ...stored, error: true })} busy={false} onSend={() => {}} />);
     expect(chips()).toEqual([]);
+    // A reply that never came (the Connection lost card) is stored as an error turn: no chips.
+    rerender(<FollowUpChips session={chat('A', { ...stored, error: true, interrupted: { kind: 'connection-lost' } })} busy={false} onSend={() => {}} />);
+    expect(chips()).toEqual([]);
+    // A regenerate that was cut shows the earlier answer again, with that answer's own chips.
+    rerender(<FollowUpChips session={chat('A', { ...stored, interrupted: { kind: 'connection-lost' } })} busy={false} onSend={() => {}} />);
+    expect(chips()).toEqual(['Go deeper']);
     rerender(<FollowUpChips session={chat('A', { ...stored, role: 'user' })} busy={false} onSend={() => {}} />);
     expect(chips()).toEqual([]);
   });

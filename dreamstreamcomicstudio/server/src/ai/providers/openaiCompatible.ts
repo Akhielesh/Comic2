@@ -18,7 +18,7 @@
 
 import { CHAT_STREAM_MAX_TOTAL_MS } from '../../config.js';
 import { withRetry } from '../utils.js';
-import { TurnStoppedError, followAbort } from '../abort.js';
+import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
 import { modelTimeoutError, vendorHttpError } from './errors.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
@@ -88,14 +88,17 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
 
   const doFetch = async <T = any>(
     path: string,
-    /** `signal`: the chat turn was stopped (ai/abort.ts) — cancel the call, never report a timeout. */
+    /**
+     * `signal`: the chat turn's stop (ai/abort.ts). A stopped turn sends no request; one already sent
+     * finishes (cancelling a buffered call saves nothing at the vendor and would lose its usage).
+     */
     init: { method?: string; body?: string; signal?: AbortSignal },
     timeoutMs: number,
     ctx?: ProviderContext
   ): Promise<T> => {
+    throwIfStopped(init.signal);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const unlink = followAbort(init.signal, controller);
     try {
       const res = await fetch(`${baseFor(ctx)}${path}`, {
         method: init.method || 'GET',
@@ -116,7 +119,6 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       throw err;
     } finally {
       clearTimeout(timer);
-      unlink();
     }
   };
 
@@ -281,7 +283,10 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       };
     };
 
-    // The turn was stopped (ai/abort.ts): what already streamed is returned so the engine meters it.
+    // A stopped turn opens no stream. Once it is open, the stop cancels it (the vendor stops
+    // generating): what already streamed is returned below so the engine meters it; with nothing
+    // yet, TurnStoppedError marked cut in flight (the vendor had the prompt; ai/abort.ts).
+    throwIfStopped(req.signal);
     const unlink = followAbort(req.signal, controller);
     armIdle();
     try {
@@ -358,7 +363,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       if (req.signal?.aborted) {
         // Streamed thinking counts too: the vendor billed it, so the engine meters it like answer text.
         if (text.trim() || reasoning.trim() || toolAcc.size > 0) return buildResult();
-        throw new TurnStoppedError();
+        throw new TurnStoppedError({ cutInFlight: true });
       }
       if (idleTimedOut || controller.signal.aborted) {
         if (text.trim() || toolAcc.size > 0) return buildResult();

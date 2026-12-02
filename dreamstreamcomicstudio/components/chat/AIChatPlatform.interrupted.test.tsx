@@ -2,18 +2,20 @@
 // code-chat-silent-rerun (the turn): a reply whose connection dropped after the server took it, or
 // that came back with no answer, ends as a calm notice turn — saved, never sent back as history —
 // and Retry is the person's: it re-runs the turn once (a high-thinking "no answer" retries light).
+// A regenerate cut the same way shows the earlier answer again (still history), with a note.
 // Real AIChatPlatform + chatStorage over an in-memory IndexedDB; the network and chrome are faked.
 import React from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createFakeIndexedDb } from '../../tests/fakeIndexedDb';
 import type { ChatSession } from '../../services/chatStorage';
 import { ChatInterruptedError, INTERRUPTED_COPY, INTERRUPTED_PARTIAL_COPY } from '../../services/chatErrors';
+import { ChatMessageView } from './ChatMessageView';
 
 const U = '55555555-5555-4555-8555-555555555555';
 
 const net = vi.hoisted(() => ({
-  streams: [] as { body: { reasoningLevel?: string; messages: { role: string; content: unknown }[] }; resolve: (v: unknown) => void; reject: (e: unknown) => void }[]
+  streams: [] as { body: { reasoningLevel?: string; turnId?: string; messages: { role: string; content: unknown }[] }; resolve: (v: unknown) => void; reject: (e: unknown) => void }[]
 }));
 const telemetry = vi.hoisted(() => ({ events: [] as { eventType: string; metadata?: Record<string, unknown> }[] }));
 
@@ -73,7 +75,7 @@ vi.mock('./ChatConversation', () => ({
       <div>
         <ol>
           {props.session.turns.map((t) => (
-            <li key={t.id} data-role={t.role} data-notice={t.notice?.kind || ''}>
+            <li key={t.id} data-role={t.role} data-interrupted={t.interrupted?.kind || ''}>
               {t.content}
             </li>
           ))}
@@ -136,22 +138,28 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     expect(sendChatMessageStream).toHaveBeenCalledTimes(1); // nothing re-ran on its own
     const s = await stored();
     const last = s.turns[s.turns.length - 1];
-    expect(last).toMatchObject({ role: 'assistant', notice: { kind: 'connection-lost' }, content: INTERRUPTED_COPY['connection-lost'] });
-    expect(last.error).toBeFalsy();
+    expect(last).toMatchObject({ role: 'assistant', interrupted: { kind: 'connection-lost' }, content: INTERRUPTED_COPY['connection-lost'] });
+    // Stored as an error turn too: out of the history, and an older app version opening this chat
+    // (another tab, a cached install) shows a failed turn with Try again instead of breaking.
+    expect(last.error).toBe(true);
+    expect(last.notice).toBeUndefined();
     expect(telemetry.events.some((e) => e.eventType === 'chat_turn_interrupted' && e.metadata?.kind === 'connection-lost')).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'retry' }));
     await waitFor(() => expect(net.streams).toHaveLength(2));
     // The notice is not history: the retry sends only the question.
     expect(net.streams[1].body.messages.map((m) => m.role)).toEqual(['user']);
+    // The same turn id: a server still running the first attempt ends it before this one starts.
+    expect(net.streams[0].body.turnId).toBeTruthy();
+    expect(net.streams[1].body.turnId).toBe(net.streams[0].body.turnId);
     await act(async () => {
       net.streams[1].resolve({ text: 'High tide is at 14:05.', model: 'test/model' });
     });
     await flush();
     const after = await stored();
-    expect(after.turns.map((t) => [t.role, t.content, t.notice?.kind ?? null])).toEqual([
-      ['user', 'What are the tides today?', null],
-      ['assistant', 'High tide is at 14:05.', null]
+    expect(after.turns.map((t) => [t.role, t.content, t.interrupted?.kind ?? null, Boolean(t.error)])).toEqual([
+      ['user', 'What are the tides today?', null, false],
+      ['assistant', 'High tide is at 14:05.', null, false]
     ]);
   });
 
@@ -168,12 +176,46 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     });
     await flush();
     const s = await stored();
-    expect(s.turns[s.turns.length - 1].notice).toEqual({ kind: 'no-answer', lightRetry: true });
+    expect(s.turns[s.turns.length - 1].interrupted).toEqual({ kind: 'no-answer', lightRetry: true });
 
     fireEvent.click(screen.getByRole('button', { name: 'retry' }));
     await waitFor(() => expect(net.streams).toHaveLength(2));
     expect(net.streams[1].body.reasoningLevel).toBe('none');
     expect((await stored()).reasoningLevel).toBe('high');
+  });
+
+  it('a regenerate cut after the server took it: the earlier answer comes back (still history), with a note', async () => {
+    await mountAndSend();
+    await act(async () => {
+      net.streams[0].resolve({ text: 'High tide is at 14:05.', model: 'test/model' });
+    });
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(net.streams).toHaveLength(2));
+    await act(async () => {
+      net.streams[1].reject(new ChatInterruptedError('connection-lost'));
+    });
+    await flush();
+
+    expect(sendChatMessageStream).toHaveBeenCalledTimes(2); // the regenerate, never a silent third
+    const last = (await stored()).turns.at(-1)!;
+    expect(last).toMatchObject({ role: 'assistant', content: 'High tide is at 14:05.', model: 'test/model', interrupted: { kind: 'connection-lost' }, activeVariant: 0 });
+    expect(last.error).toBeFalsy();
+    expect(last.variants).toHaveLength(1);
+
+    // On screen: the answer, its own Retry, and the note under it (no second Retry on the note).
+    const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} />);
+    const turnView = within(view.container);
+    expect(turnView.getByText('High tide is at 14:05.')).toBeTruthy();
+    expect(turnView.getByTitle('Regenerate answer')).toBeTruthy();
+    expect(turnView.getByRole('status').textContent).toContain('Your earlier answer is still here.');
+    expect(turnView.getByRole('status').querySelector('button')).toBeNull();
+    view.unmount();
+
+    // The earlier answer is history again: the next question is sent with it.
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(net.streams).toHaveLength(3));
+    expect(net.streams[2].body.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
   });
 
   it('a partial answer that was cut keeps its words (the answer’s own Retry), not a notice', async () => {
@@ -195,7 +237,7 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     const last = (await stored()).turns.at(-1)!;
     expect(last.notice).toBeUndefined();
     expect(last.content).toContain('High tide is');
-    // The note under the words that did arrive says the reply stopped there, never that nothing came.
+    // The note under the words that did arrive says the rest didn't arrive, never that nothing came.
     expect(last.content).toContain(INTERRUPTED_PARTIAL_COPY['connection-lost']);
     expect(last.content).not.toContain(INTERRUPTED_COPY['connection-lost']);
     expect(sendChatMessageStream).toHaveBeenCalledTimes(1);

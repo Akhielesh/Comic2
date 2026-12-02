@@ -105,7 +105,9 @@ vi.mock('../ai/tools/mcpClient.js', async (importOriginal) => ({
 }));
 
 // The provider behind the gateway. Each model call takes the next scripted step.
-type Step = { toolCall?: boolean; costUsd: number; slowDeltas?: number };
+// `holdUntilStop`: a buffered call still out when the stop lands. The provider lets it finish (the
+// vendor bills it either way) and returns its real usage (providers/openrouter.stop.test.ts).
+type Step = { toolCall?: boolean; costUsd: number; slowDeltas?: number; holdUntilStop?: boolean };
 const engine = vi.hoisted(() => ({
   script: [] as Step[],
   /** Every model call (`system`: the start of its system prompt, which tells the turn from a helper). */
@@ -122,6 +124,12 @@ vi.mock('../ai/gateway.js', async (importOriginal) => {
     const call: { model: string; costUsd: number; sawStop?: boolean; system?: string } = { model: req.model, costUsd: step.costUsd, system };
     engine.calls.push(call);
     const usage = { promptTokens: 100, completionTokens: 20, totalTokens: 120, costUsd: step.costUsd };
+    if (step.holdUntilStop) {
+      engine.answerStarted?.resolve();
+      for (let i = 0; i < 400 && !req.signal?.aborted; i += 1) await new Promise((r) => setTimeout(r, 10));
+      call.sawStop = req.signal?.aborted === true;
+      return { text: 'A long, careful answer.', model: req.model, usage };
+    }
     if (step.toolCall) {
       return { text: '', model: req.model, usage, toolCalls: [{ id: 'call-1', name: 'mcp_probe_search', arguments: '{"query":"tides"}' }] };
     }
@@ -335,6 +343,10 @@ describe('a closed connection ends the chat turn on the server', () => {
     expect(ev.status).toBe('SETTLED'); // round 1 was spent, so it settles (never a silent release)
     expect(ev.costUsd).toBeLessThanOrEqual(incurred() + 1e-9);
     expect(ev.costUsd).toBeCloseTo(0.004, 9);
+    // Recorded as stopped, not as a failure.
+    const settle = ledger.settleReservation.mock.calls.at(-1)?.[0] as { metadata?: Record<string, unknown> };
+    expect(settle.metadata).toMatchObject({ stopped: true });
+    expect(settle.metadata).not.toHaveProperty('failed');
     // No answer was built: no model-usage record, no auto-memory write-back.
     expect(stats.recorded).toBe(0);
     expect(memory.remembered).toBe(0);
@@ -366,6 +378,24 @@ describe('a closed connection ends the chat turn on the server', () => {
     expect(probe.runs).toBe(1);
     expect(ev.status).toBe('SETTLED');
     expect(ev.costUsd).toBeCloseTo(0.003, 9);
+    expect(stats.recorded).toBe(0);
+  });
+
+  it('buffered POST /, closed during a long model call: it finishes, is billed at its real usage, nothing more runs', async () => {
+    const user = freshUser();
+    engine.answerStarted = deferred();
+    engine.script = [{ costUsd: 0.02, holdUntilStop: true }, { costUsd: 0.5 }];
+    const seen = await openThenCut('/api/chat', ask('Think hard about the tides'), user, engine.answerStarted.promise);
+    const ev = await settledTurn(user);
+
+    expect(engine.calls).toHaveLength(1); // no tool round, no answer, no memory write-back after it
+    expect(engine.calls[0].sawStop).toBe(true);
+    expect(ev.status).toBe('SETTLED'); // the vendor billed the call: so does the turn (never $0)
+    expect(ev.costUsd).toBeGreaterThan(0);
+    expect(ev.costUsd).toBeCloseTo(0.02, 9);
+    const held = Math.max(...ledger.reserveUsageTokens.mock.calls.map((c) => Number((c[0] as { estimate: { estimatedProviderCostUsd: number } }).estimate.estimatedProviderCostUsd)));
+    expect(ev.costUsd).toBeLessThanOrEqual(held + 1e-9);
+    expect(seen).not.toContain('A long, careful answer.');
     expect(stats.recorded).toBe(0);
   });
 
@@ -418,6 +448,8 @@ describe('a closed connection ends the chat turn on the server', () => {
       expect(engine.calls).toHaveLength(0);
       expect(probe.runs).toBe(0);
       expect(ev.status).toBe('RELEASED');
+      // The release records why: the stop's own reason, not the error's message.
+      expect((ledger.releaseReservation.mock.calls.at(-1)?.[0] as { reason?: string }).reason).toBe('chat_stopped');
       expect(stats.recorded).toBe(0);
       expect(memory.remembered).toBe(0);
     });
@@ -432,6 +464,75 @@ describe('a closed connection ends the chat turn on the server', () => {
     // A response that already ended normally is never a stop.
     const ended = { on: vi.fn(), writableEnded: true, destroyed: true, socket: null };
     expect(stopOnClose(ended).aborted).toBe(false);
+  });
+
+  it('a Retry of the same turn ends the earlier run the server never saw close; it settles what it spent', async () => {
+    const user = freshUser();
+    probe.started = deferred();
+    engine.script = [{ toolCall: true, costUsd: 0.004 }];
+    // The first run's connection is never closed here: a phone that lost signal sent nothing.
+    const first = fetch(`${base}/api/chat/stream`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-user': user },
+      body: JSON.stringify(ask('Look up the tides for me', { turnId: 'turn-tides-1' }))
+    }).then((r) => r.text());
+    await probe.started.promise;
+
+    engine.script = [{ costUsd: 0.006 }];
+    probe.waitMs = 10;
+    const retry = await (
+      await fetch(`${base}/api/chat/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-user': user },
+        body: JSON.stringify(ask('Look up the tides for me', { turnId: 'turn-tides-1' }))
+      })
+    ).text();
+    const firstText = await first;
+
+    expect(probe.signals[0]?.aborted).toBe(true); // the earlier run's tool got the stop
+    expect(firstText).not.toContain('event: final');
+    expect(retry).toContain('event: final');
+    for (let i = 0; i < 200 && turnEvents(user).some((e) => e.status === 'RESERVED'); i += 1) await new Promise((r) => setTimeout(r, 15));
+    const [earlier, again] = turnEvents(user);
+    expect(earlier).toMatchObject({ status: 'SETTLED' });
+    expect(earlier.costUsd).toBeCloseTo(0.004, 9); // only what it had spent
+    expect(again).toMatchObject({ status: 'SETTLED' });
+  });
+
+  it('only the same person’s same turn is ended: another person, another turn and a finished run are left alone', () => {
+    const fakeRes = () => {
+      const listeners: Array<() => void> = [];
+      return {
+        on: (_event: string, fn: () => void) => listeners.push(fn),
+        writableEnded: false,
+        destroyed: false,
+        socket: { destroyed: false },
+        end() {
+          this.writableEnded = true;
+          listeners.forEach((fn) => fn());
+        }
+      };
+    };
+    const turn = (userId: string, turnId: string) => ({ user: { id: userId }, body: { turnId } });
+    const mineRes = fakeRes();
+    const mine = stopOnClose(mineRes, turn('person-a', 'turn-1'));
+    const theirs = stopOnClose(fakeRes(), turn('person-b', 'turn-1'));
+    const other = stopOnClose(fakeRes(), turn('person-a', 'turn-2'));
+    expect([mine.aborted, theirs.aborted, other.aborted]).toEqual([false, false, false]);
+
+    const retry = stopOnClose(fakeRes(), turn('person-a', 'turn-1'));
+    expect(mine.aborted).toBe(true);
+    expect([theirs.aborted, other.aborted, retry.aborted]).toEqual([false, false, false]);
+
+    // A run that finished normally is forgotten: a later request with its id stops nothing.
+    const doneRes = fakeRes();
+    const done = stopOnClose(doneRes, turn('person-c', 'turn-9'));
+    doneRes.end();
+    stopOnClose(fakeRes(), turn('person-c', 'turn-9'));
+    expect(done.aborted).toBe(false);
+    // No id, or one that is not an id: nothing is tracked.
+    expect(stopOnClose(fakeRes(), { user: { id: 'person-a' }, body: { turnId: 'x'.repeat(500) } }).aborted).toBe(false);
+    expect(retry.aborted).toBe(false);
   });
 
   it('a turn nobody stops still answers in full (a normal end is not a stop)', async () => {

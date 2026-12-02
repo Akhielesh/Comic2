@@ -92,7 +92,7 @@ describe('a stopped chat turn starts nothing more and keeps only what it spent',
     expect(spentUsageOf(err)?.providerCostUsd).toBeCloseTo(0.004, 9);
   });
 
-  it('stopped during a model call: the round it asked for is never run', async () => {
+  it('stopped during a buffered model call: it finishes and is billed, the round it asked for is never run', async () => {
     const stop = new AbortController();
     const search = tool(async () => ({ content: 'results' }));
     fake.steps = [
@@ -109,7 +109,7 @@ describe('a stopped chat turn starts nothing more and keeps only what it spent',
     expect(spentUsageOf(err)?.providerCostUsd).toBeCloseTo(0.003, 9);
   });
 
-  it('every provider request carries the turn’s stop, so the in-flight call is cancelled', async () => {
+  it('every provider request carries the turn’s stop (a stream in flight is cancelled; nothing new is sent)', async () => {
     const stop = new AbortController();
     fake.steps = [() => ({ text: 'Hi.', usage: { costUsd: 0.001 } })];
     await runChat({ ...base, signal: stop.signal, onDelta: () => undefined });
@@ -157,6 +157,41 @@ describe('a stopped chat turn starts nothing more and keeps only what it spent',
     const spent = spentUsageOf(err);
     expect(spent?.totalTokens).toBeGreaterThan(0);
     expect(spent?.candidatesTokens).toBeGreaterThan(100);
+  });
+
+  it('a stream the stop cut before its first token: its prompt side is metered, never settled at $0', async () => {
+    const stop = new AbortController();
+    const longHistory = [
+      { role: 'user' as const, content: 'Here is the whole contract to review. '.repeat(400) },
+      { role: 'assistant' as const, content: 'Noted. What would you like checked?' },
+      { role: 'user' as const, content: 'Every clause about termination, please.' }
+    ];
+    fake.steps = [
+      () => {
+        stop.abort(); // Stop pressed while the model is still thinking, before any token streamed
+        return new TurnStoppedError({ cutInFlight: true });
+      }
+    ];
+    const err = await stoppedError(runChat({ ...base, messages: longHistory, signal: stop.signal, onDelta: () => undefined }));
+    expect(isTurnStopped(err)).toBe(true);
+    expect(fake.requests).toHaveLength(1);
+    const spent = spentUsageOf(err);
+    // The vendor had the whole prompt: it is metered (chars / 4), nothing is counted as output.
+    expect(spent?.promptTokens).toBeGreaterThan(3_000);
+    expect(spent?.candidatesTokens).toBe(0);
+  });
+
+  it('a request the stop kept from being sent spends nothing', async () => {
+    const stop = new AbortController();
+    fake.steps = [
+      () => {
+        stop.abort();
+        return new TurnStoppedError(); // the provider saw the stop before it sent anything
+      }
+    ];
+    const err = await stoppedError(runChat({ ...base, signal: stop.signal, onDelta: () => undefined }));
+    expect(isTurnStopped(err)).toBe(true);
+    expect(spentUsageOf(err)).toBeUndefined();
   });
 
   it('a turn stopped before it started makes no call and spends nothing', async () => {

@@ -563,6 +563,12 @@ export type ChatRequest = {
    * whatever the user's connections, and a paid OpenRouter turn that carries it denies data collection.
    */
   memoryConnected?: boolean;
+  /**
+   * The client's id of the assistant turn this request answers (the same id on a Retry or a recovery
+   * re-run). The server ends a run of the same turn it is still serving for this person before it
+   * starts this one (routes/chat.ts stopOnClose), so the two never run, and bill, side by side.
+   */
+  turnId?: string;
 };
 
 export type ChatToolEvent = { tool: string; query?: string; ok: boolean; summary?: string };

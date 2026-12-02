@@ -26,7 +26,7 @@ import {
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
 import { Button } from '../ds';
-import type { ChatInterruption } from '../../services/chatErrors';
+import { INTERRUPTED_KEPT_COPY, type ChatInterruption } from '../../services/chatErrors';
 
 /** Format an elapsed duration compactly: "0.8s", "12.3s", "1m 04s". */
 const formatDuration = (ms: number): string => {
@@ -68,7 +68,8 @@ export const ConnectedDataNoticeCard: React.FC<{
   busy?: boolean;
   onAction?: (action: ConnectedDataAction) => void;
 }> = ({ kind, message, busy, onAction }) => {
-  const actions = CONNECTED_DATA_ACTIONS[kind];
+  // A kind this version does not know (saved by a newer one) shows its copy with no actions.
+  const actions = CONNECTED_DATA_ACTIONS[kind] ?? [];
   return (
     <div role="status" className={cn('w-full border px-4 py-3', RADIUS_PANEL, TONE_SURFACE.info)}>
       <div className="flex items-start gap-2.5">
@@ -111,15 +112,13 @@ const INTERRUPTED_ICON: Record<ChatInterruption, LucideIcon> = {
   'no-answer': MessageSquareDashed
 };
 
-/** A turn notice from a reply that ended without an answer (services/chatErrors.ts), not a connected-data one. */
-export const isInterruptedNotice = (kind: string | undefined): kind is ChatInterruption =>
-  kind === 'connection-lost' || kind === 'no-answer';
-
 /**
  * The calm notice of a reply that ended without an answer after the server took it
- * (code-chat-silent-rerun): the connection dropped, or the model wrote nothing. Nothing was re-run
- * behind the person's back; Retry is theirs to press. Ink on paper — Retry runs the turn again (it
- * spends), so no colour sits on or beside it. 44 px under a coarse pointer (the ds Button).
+ * (code-chat-silent-rerun; chatStorage.ts ChatTurnInterruption): the connection dropped, or the model
+ * wrote nothing. Nothing was re-run behind the person's back; Retry is theirs to press. Ink on paper —
+ * Retry runs the turn again (it spends), so no colour sits on or beside it. 44 px under a coarse
+ * pointer (the ds Button). Under a regenerate's restored answer it is a note with no button of its
+ * own: the answer's Retry is right below it.
  */
 export const InterruptedNoticeCard: React.FC<{
   kind: ChatInterruption;
@@ -195,10 +194,25 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   const [editDraft, setEditDraft] = useState(turn.content);
   const branchRef = useRef<HTMLDivElement>(null);
   const openPanel = useChatPanel();
+  const rootRef = useRef<HTMLDivElement>(null);
   const isUser = turn.role === 'user';
   // A calm notice in place of an answer (never an error): no answer chrome, no retry, no feedback.
   const notice = !isUser ? turn.notice : undefined;
   const isAnswer = !isUser && !turn.error && !notice;
+  // A reply that ended without a new answer (chatStorage.ts ChatTurnInterruption). With no answer it
+  // is the calm card in place of one (stored `error: true` for older app versions, but never shown as
+  // a failure); on a regenerate's restored answer it is a note under that answer.
+  const interrupted = !isUser ? turn.interrupted : undefined;
+  const interruptedCard = Boolean(interrupted && turn.error);
+  const failed = !isUser && Boolean(turn.error) && !interruptedCard;
+  // The card's Retry unmounts it (the turn starts over): focus moves to this turn first, so a
+  // keyboard or screen-reader user stays where the new reply arrives instead of on the page body.
+  const retryHere = onRegenerate
+    ? () => {
+        rootRef.current?.focus({ preventScroll: true });
+        onRegenerate();
+      }
+    : undefined;
 
   // Version navigation (regenerate history) for assistant turns.
   const variantCount = turn.variants?.length || 0;
@@ -252,13 +266,17 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   };
 
   return (
-    <div className={`group flex gap-2 sm:gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+    <div
+      ref={rootRef}
+      tabIndex={isUser ? undefined : -1}
+      className={cn('group flex gap-2 sm:gap-3', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn('rounded-2xl', FOCUS_RING))}
+    >
       <div
         className={`shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center ${
-          isUser ? `${ACCENT_BG} text-white` : turn.error ? `border ${STATUS_SURFACE.error}` : `${GLASS} ${HAIRLINE}`
+          isUser ? `${ACCENT_BG} text-white` : failed ? `border ${STATUS_SURFACE.error}` : `${GLASS} ${HAIRLINE}`
         }`}
       >
-        {isUser ? <User className="w-4 h-4" /> : turn.error ? <AlertTriangle className={`w-4 h-4 ${STATUS_INK.error}`} /> : <Sparkles className={`w-4 h-4 ${ACCENT_TEXT}`} />}
+        {isUser ? <User className="w-4 h-4" /> : failed ? <AlertTriangle className={`w-4 h-4 ${STATUS_INK.error}`} /> : <Sparkles className={`w-4 h-4 ${ACCENT_TEXT}`} />}
       </div>
 
       {/* On phones the bubble takes nearly the full width (assistant turns especially,
@@ -268,7 +286,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
           className={`w-full ${
             isUser
               ? 'bg-[var(--ds-well-strong)] rounded-2xl px-4 py-2.5'
-              : turn.error
+              : failed
                 ? `border ${STATUS_SURFACE.error} rounded-2xl px-4 py-2.5`
                 : 'px-0.5 py-1'
           }`}
@@ -319,8 +337,8 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             </div>
           ) : isUser ? (
             <p className="whitespace-pre-wrap break-words text-sm">{turn.content}</p>
-          ) : notice && isInterruptedNotice(notice.kind) ? (
-            <InterruptedNoticeCard kind={notice.kind} message={turn.content} lightRetry={notice.lightRetry} busy={busy} onRetry={onRegenerate} />
+          ) : interrupted && interruptedCard ? (
+            <InterruptedNoticeCard kind={interrupted.kind} message={turn.content} lightRetry={interrupted.lightRetry} busy={busy} onRetry={retryHere} />
           ) : notice ? (
             <ConnectedDataNoticeCard kind={notice.kind as ConnectedDataNoticeKind} message={turn.content} busy={busy} onAction={onNoticeAction} />
           ) : turn.error ? (
@@ -393,8 +411,15 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
           </div>
         )}
 
+        {/* A regenerate that was cut: the earlier answer above is shown again; its Retry is below. */}
+        {isAnswer && interrupted && (
+          <div className="mt-2 w-full">
+            <InterruptedNoticeCard kind={interrupted.kind} message={INTERRUPTED_KEPT_COPY[interrupted.kind]} lightRetry={interrupted.lightRetry} />
+          </div>
+        )}
+
         {/* Retry for a failed assistant turn. */}
-        {!isUser && turn.error && onRegenerate && (
+        {failed && onRegenerate && (
           <div className="flex items-center gap-2 mt-1 px-1">
             <button onClick={onRegenerate} disabled={busy} className={`tap-target flex items-center gap-0.5 text-[11px] font-semibold hover:text-[var(--ds-ink)] disabled:opacity-40 ${TONE_TEXT.danger}`} title="Try again">
               <RefreshCw className="w-3 h-3" /> Try again
