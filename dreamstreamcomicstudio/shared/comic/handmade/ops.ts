@@ -682,7 +682,7 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
       if (op.pick === null) {
         if (at < 0) return doc;
         const rest = picks.filter((p) => p.id !== op.id);
-        const out = { ...book, picks: rest };
+        const out: HandmadeBook = { ...book, picks: rest };
         if (!rest.length) delete out.picks;
         return withBook(doc, out);
       }

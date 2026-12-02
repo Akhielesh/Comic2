@@ -6,6 +6,7 @@
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { isHandmadeCover } from '../../../shared/comic/handmade/book';
 import { bylineBoxOf, bylineBoxSource, foundBoxOf, hidesByline, maskedBoxOf, maskPlanOf, orphanCover, planIsMade, publicCoverState, saidNoName, type PublicCoverState } from '../../../shared/comic/handmade/publicCover';
+import type { NamesCheck } from '../../../shared/comic/handmade/privacy';
 import type { Box1000, PaperSpec } from '../../../shared/comic/handmade/types';
 
 export type BylineTone = 'hidden' | 'shown' | 'needs' | 'working';
@@ -110,3 +111,14 @@ export const previewAltOf = (view: Pick<BylineView, 'hide' | 'state' | 'box'>): 
 
 /** The box a family starts from when they draw one: the bottom of the cover, where a by-line usually is. */
 export const DEFAULT_BYLINE_BOX: Box1000 = [250, 860, 500, 90];
+
+/** Why Publish waits for the family, in words (null: nothing holds it). */
+export const handmadeShareHold = (byline: BylineView | null, names: NamesCheck, acknowledged: boolean): string | null => {
+  if (byline?.hide && !byline.box) return 'Draw a box over the artist’s name to hide it, or choose to show the name.';
+  if (names.byline.length && !acknowledged) {
+    return names.byline.every((m) => m.place === 'cover_art')
+      ? 'The artist’s name is in the title drawn on the cover. Make the box cover it, or share with the name in it.'
+      : 'The artist’s name is in the words. Change them, or share with the name in it.';
+  }
+  return null;
+};

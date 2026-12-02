@@ -16,6 +16,9 @@
 // Publish waits for a box over the name and for an explicit choice when the name is in the words. "Library + link"
 // stays an explicit choice: "Anyone can find it in the Library." The same hold holds "List it in the Library" on a
 // published link, Update and adding languages: each reaches readers the family hasn't checked the name for yet.
+// The handmade part is its own chunk, loaded only once the sheet sees a handmade book (useHandmadeKit), so every other
+// comic's sheet, and the public reader's Share button, never download the by-line card or its model; until it is here,
+// Publish stays held ("Getting the artist's name…").
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -37,8 +40,6 @@ import { ReleaseKit } from './ReleaseKit';
 import { withVia } from './shareTargets';
 import { comicTitle, editionOnLinkOn, INTENT_CHANNELS, CHANNEL_LABEL, intentUrl, languageEndonyms, languageNames, LIBRARY_HREF, pageIdsFor, readyOffLink, shareLinkFor, statusLine, VISIBILITY_HINT } from './shareModel';
 import { ChangesSincePublishLink } from '../history/ChangesSincePublishLink';
-import { HandmadeShare, handmadeShareHold } from '../handmade/HandmadeShare';
-import { bylineViewOf } from '../handmade/bylineModel';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 import { useFormFactor } from '../mobile/useFormFactor';
 
@@ -92,6 +93,42 @@ const Names: React.FC<{ langs: readonly string[]; short?: boolean }> = ({ langs,
     </>
   );
 };
+
+type HandmadeShareKit = typeof import('../handmade/HandmadeShare');
+let handmadeKit: HandmadeShareKit | null = null;
+let handmadeKitLoad: Promise<HandmadeShareKit> | null = null;
+/** The handmade part of the sheet, fetched once per page load (a failed fetch is tried again on the next ask). */
+const loadHandmadeKit = (): Promise<HandmadeShareKit> =>
+  (handmadeKitLoad ??= import('../handmade/HandmadeShare').then(
+    (kit) => (handmadeKit = kit),
+    (err: unknown) => {
+      handmadeKitLoad = null;
+      throw err;
+    }
+  ));
+
+/**
+ * The handmade part once it is here. It starts loading as soon as the sheet sees a handmade book (the header's Share
+ * button mounts the sheet closed, so it is usually here before the family opens it); `retry` asks again after a failure.
+ */
+function useHandmadeKit(on: boolean): { kit: HandmadeShareKit | null; failed: boolean; retry(): void } {
+  const [kit, setKit] = useState<HandmadeShareKit | null>(handmadeKit);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!on || kit) return;
+    let live = true;
+    setFailed(false);
+    loadHandmadeKit().then(
+      (loaded) => live && setKit(loaded),
+      () => live && setFailed(true)
+    );
+    return () => {
+      live = false;
+    };
+  }, [on, kit, attempt]);
+  return { kit, failed, retry: () => setAttempt((n) => n + 1) };
+}
 
 export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose }) => {
   const doc = studio.doc;
@@ -271,25 +308,48 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
     [after, doc]
   );
 
-  // A handmade book never published opens on its family link, once the sheet knows it was never published.
+  // A handmade book never published opens on its family link, once the sheet knows it was never published and its
+  // handmade part is here (so the family link never opens without the artist's name and the names check under it).
   const handmade = !!doc?.handmade;
+  const { kit: handmadeKit, failed: handmadeKitFailed, retry: retryHandmadeKit } = useHandmadeKit(handmade);
   // The names check and the by-line, once per doc (never on each render: the sheet re-renders while it is dragged).
   const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
-  const handmadeByline = useMemo(() => (doc?.handmade ? bylineViewOf(doc) : null), [doc]);
+  const handmadeByline = useMemo(() => (doc?.handmade && handmadeKit ? handmadeKit.bylineViewOf(doc) : null), [doc, handmadeKit]);
   useEffect(() => {
-    if (!open || !handmade || preselected.current || check !== 'ok') return;
+    if (!open || !handmade || !handmadeKit || preselected.current || check !== 'ok') return;
     preselected.current = true;
     if (!studio.publication?.slug && !doc?.publication) setPublishAs((cur) => cur ?? 'unlisted');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, handmade, check]);
+  }, [open, handmade, handmadeKit, check]);
 
   if (!open || !doc || typeof document === 'undefined') return null;
 
   const title = comicTitle(doc);
   // A handmade book: what holds Publish (no box over the artist's name, or the name in the words and not chosen yet).
-  const hold = handmadeCheck ? handmadeShareHold(handmadeByline, handmadeCheck, nameOk) : null;
-  const handmadePart = (live: boolean) =>
-    handmadeCheck ? <HandmadeShare studio={studio} doc={doc} check={handmadeCheck} coarse={ff.coarse} live={live} acknowledged={nameOk} onAcknowledge={() => setNameOk(true)} /> : null;
+  // Until the handmade part is here, Publish waits for it: the box and the names check are what it holds on.
+  const hold = !handmadeCheck
+    ? null
+    : handmadeKit
+      ? handmadeKit.handmadeShareHold(handmadeByline, handmadeCheck, nameOk)
+      : handmadeKitFailed
+        ? 'Publishing waits for the artist’s name and the names check.'
+        : 'Getting the artist’s name and the names check…';
+  const handmadePart = (live: boolean) => {
+    if (!handmadeCheck) return null;
+    if (handmadeKit) {
+      const { HandmadeShare } = handmadeKit;
+      return <HandmadeShare studio={studio} doc={doc} check={handmadeCheck} coarse={ff.coarse} live={live} acknowledged={nameOk} onAcknowledge={() => setNameOk(true)} />;
+    }
+    // Still on its way (`hold` says so and keeps Publish waiting), or it could not be fetched: say so, with a way back.
+    return handmadeKitFailed ? (
+      <div role="alert" className={cx('flex min-w-0 flex-wrap items-center justify-between gap-2 border px-3 py-2 text-[13px] text-[var(--ds-ink)]', RADIUS_CONTROL, STATUS_SURFACE.error)}>
+        <span className="min-w-0">Couldn’t load the artist’s name and the names check.</span>
+        <button type="button" onClick={retryHandmadeKit} className={cx('min-h-[44px] px-3 text-[13px] font-semibold text-[var(--ds-ink)] touch-manipulation', CONTROL_BTN, FOCUS_RING)}>
+          Try again
+        </button>
+      </div>
+    ) : null;
+  };
   const publishedTitle = view?.card?.title || 'Read this comic';
   const publishedDescription = ratedDescription(view?.card?.description || '', view?.rating);
   const live = !!view?.slug && view.status === 'live';

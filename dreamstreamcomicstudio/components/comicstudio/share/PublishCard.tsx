@@ -19,8 +19,8 @@ import { readinessRows } from './PublishPanel';
 import { ShareSheet } from './ShareSheet';
 import { comicTitle, liveShareTarget, shareLinkFor } from './shareModel';
 import { useShareCapabilities } from './useShareCapabilities';
-import { NamesCheck, handmadeShareHold } from '../handmade/HandmadeShare';
-import { bylineViewOf } from '../handmade/bylineModel';
+import { NamesCheck } from '../handmade/NamesCheck';
+import { bylineViewOf, handmadeShareHold } from '../handmade/bylineModel';
 import { namesCheck } from '../../../shared/comic/handmade/privacy';
 
 type PublishCardData = Extract<Card, { type: 'publish' }>;

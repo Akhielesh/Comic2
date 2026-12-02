@@ -573,7 +573,14 @@ the artist's name on the cover just now, so nothing was published") rather than 
 left out (the preview falls back to page 1). `doc.handmade` never reaches a snapshot (allow-list), and no original or
 flat ever gets a `pub/` copy.
 
-**The share sheet** (`share/ShareSheet.tsx`, `handmade/HandmadeShare.tsx`) for a handmade book:
+**The share sheet** (`share/ShareSheet.tsx`, `handmade/HandmadeShare.tsx`) for a handmade book. Its handmade part
+(the by-line card and its model, the box editor, the dedication, Names in this story) is its own chunk: the sheet
+starts loading it as soon as it sees a handmade book (`useHandmadeKit`; the header's Share button mounts the sheet
+closed, so it is usually there before the family opens it), and the family link is preselected only once it has
+arrived. Until then Publish waits with "Getting the artist's name and the names check…"; a failed fetch says so with
+[Try again], and Publish keeps waiting. Every other comic's sheet, and the public reader's Share button, never
+download any of it (`tests/config/platformChunks.test.ts` keeps the by-line card out of the reader's chunk). The sheet
+for a handmade book:
 - "Link only" reads **Family link** and is preselected on a comic never published (once the owner view says so):
   read-only, downloads on, "Show my username" off (`PUBLISH_DEFAULTS` are untouched; the preselection is the UI's).
 - The publish panel carries "The artist's name" (the switch, the preview, the box), an optional **dedication** ("For
@@ -595,7 +602,8 @@ flat ever gets a `pub/` copy.
   green "isn't in the words".
 - Publish (and Update, and the other republish buttons) wait, with the reason in words, for a box over the name or the
   name shown, and for "Share with the name in it" when the name is in the words.
-- The chat's publish card (`share/PublishCard.tsx`) runs the same check: it reads "Family link", shows Names in this
+- The chat's publish card (`share/PublishCard.tsx`) runs the same check (`NamesCheck.tsx` and the same hold, without
+  the by-line card): it reads "Family link", shows Names in this
   story with "Share with the name in it", holds Publish with the reason, and with no box offers [Open the Share sheet]
   (where the box is drawn) in place of Publish.
 - The family-link sentence follows "Readers can download" ("…can read it and download it" or "…can read it").
@@ -726,7 +734,7 @@ nothing ever plans to redraw it.
 - Privacy and sharing: `shared/comic/handmade/publicCover.ts`, `privacy.ts`, `mask.ts`;
   `server/src/comic/handmade/flatten.ts` (`makePublicFlat`, `ensurePublicCover`), `publication/snapshot.ts` +
   `publication.ts` + `safety/publishGate.ts` (`publicCoverOf`); `components/comicstudio/handmade/BylineCard.tsx`,
-  `bylineModel.ts`, `HandmadeShare.tsx`, `RemovePhotos.tsx`
+  `bylineModel.ts` (+ `handmadeShareHold`), `HandmadeShare.tsx` (its own chunk), `NamesCheck.tsx`, `RemovePhotos.tsx`
 - `components/comicstudio/handmade/` (HandmadeBench, PhotoTray, PhotoTile, CornerAdjust, HandmadeSlot, HandmadeNudge,
   handmadeModel, handmadeAnalysis, handmadeWorker, handmade.worker, useHandmadeBench; Read and Check: readModel,
   useHandmadeRead, ReadStep, ReadThrough, LineStrip, PhotoPane, OrderStrip + GapCard, WordFix, BookChoices,
