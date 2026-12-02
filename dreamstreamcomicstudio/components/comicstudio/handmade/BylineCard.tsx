@@ -4,8 +4,10 @@
 // box moves). The box can be adjusted in place (corner handles, arrows move it, Shift + arrows resize it), or drawn
 // when the reading found none ("Draw a box over the name"); "There's no name" answers for this cover photo only (a
 // different photo made the cover later is hidden again). Every change is a free doc op (handmade_share), and the masked
-// copy is made right after it (handmade_mask, free, software only, asked once per change); when it can't be made the
-// card says so, still, with Try again. Closing the box editor puts focus back on the button that opened it.
+// copy is made right after it (handmade_mask, free, software only, asked once per change; a change while a copy is on
+// its way asks once more when it lands, so the card never waits on a copy made for the old box); when it can't be made
+// the card says so, still, with Try again. Closing the box editor puts focus back on the button that opened it. A child's
+// cover whose photo left the book is boxed and hidden the same way.
 // Ink controls only; the state is a word and an icon; the paper's own colours sit inside ART_SCOPE, nowhere near a price.
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -32,9 +34,31 @@ export function useByline(studio: StudioController) {
   const asked = useRef(new Set<string>());
   const asking = useRef(false);
   const wanted = view?.state === 'pending' && view.box ? `${view.coverPath}|${view.box.join(',')}` : null;
-  const mask = useCallback(async () => {
-    const out = actOutcomeOf(await studio.act({ type: 'handmade_mask' }));
-    if (out && !out.ok && !out.aborted && !out.skipped) setProblem(out.error || 'Couldn’t hide the name just now. Try again in a moment.');
+  // One ask at a time. An ask while one is on its way (the box moved while the copy was being made) runs once more
+  // right after it, for the box as it is then: the studio would drop an identical ask still in flight.
+  const flight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
+  const mask = useCallback((): Promise<void> => {
+    if (flight.current) {
+      again.current = true;
+      return flight.current;
+    }
+    const run = (async () => {
+      try {
+        do {
+          again.current = false;
+          const out = actOutcomeOf(await studio.act({ type: 'handmade_mask' }));
+          if (out && !out.ok && !out.aborted && !out.skipped) {
+            setProblem(out.error || 'Couldn’t hide the name just now. Try again in a moment.');
+            return;
+          }
+        } while (again.current);
+      } finally {
+        flight.current = null;
+      }
+    })();
+    flight.current = run;
+    return run;
   }, [studio]);
   /** A change of the family's, then the masked copy for it (asked here, so the view's own ask stays quiet). */
   const change = useCallback(

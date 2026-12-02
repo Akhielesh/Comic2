@@ -119,7 +119,7 @@ describe('PublishCard for a handmade book', () => {
     const base = normalizeDoc({ ...createEmptyDoc(HM, opts.title ?? 'The Moon Picnic', 1), handmade: book });
     const doc: ComicDoc = { ...base, brief: { ...base.brief, title: opts.title ?? 'The Moon Picnic' }, cover: { ...base.cover, render: { status: 'ready', origin: 'adopted', asset: book.photos[0].flat!, history: [] } } };
     const plan = maskPlanOf(doc);
-    return plan ? applyOps(doc, [{ op: 'handmade_public_flat', photoId: plan.photo.id, key: plan.key, publicFlat: { path: `u/u1/p/${HM}/ref/cover-public.webp`, source: 'derived', at: 2 } }]) : doc;
+    return plan ? applyOps(doc, [{ op: 'handmade_public_flat', ...(plan.photo ? { photoId: plan.photo.id } : {}), key: plan.key, publicFlat: { path: `u/u1/p/${HM}/ref/cover-public.webp`, source: 'derived', at: 2 } }]) : doc;
   };
 
   it('runs Names in this story first: the name in the words holds Publish until the family chooses to share it', async () => {

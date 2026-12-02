@@ -10,13 +10,15 @@
 // The cover's public flat (NB-5, product spec §4.12): the cover as it is with the by-line box filled with the
 // notebook's own paper (shared/comic/handmade/mask.ts), stored next to the flat in the private ref lane. Every shared
 // copy takes it (publicCover.ts publicCoverOf). It is made through the same one-at-a-time chain, once per key (the
-// cover image, the box, the paper), and made again when the box moves (handmade_share) or the cover changes.
+// cover image, the box, the paper), and made again when the box moves (handmade_share) or the cover changes. The fill
+// yields every 64 rows like every other pixel loop here. A copy replaced while a publish is copying the comic (the box
+// moved meanwhile) leaves storage only after that publish (holdingPublicCovers), never from under it.
 
 import sharp from 'sharp';
 import { collectAssetPaths, type AssetRef } from '../../../../shared/comic/doc.js';
 import { photoById } from '../../../../shared/comic/handmade/book.js';
 import { maskByline } from '../../../../shared/comic/handmade/mask.js';
-import { maskPlanOf, publicCoverState, type PublicCoverState } from '../../../../shared/comic/handmade/publicCover.js';
+import { maskPlanOf, planIsMade, publicCoverState, type PublicCoverState } from '../../../../shared/comic/handmade/publicCover.js';
 import { cleanupPage, type CleanupResult } from '../../../../shared/comic/handmade/cleanup.js';
 import { detectPage } from '../../../../shared/comic/handmade/detect.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
@@ -208,7 +210,7 @@ export function makePublicFlat(args: PublicFlatArgs): Promise<AssetRef> {
   const run = serial(async () => {
     const img = await decodeRgba(bytesOf(await args.assets.loadDataUrl(args.cover.path)), FLAT_EDGE);
     await yieldTick();
-    const out = maskByline(img, args.box, args.paper);
+    const out = await maskByline(img, args.box, args.paper, { tick: yieldTick });
     const buffer = await encodeFlat(out);
     const saved = await args.assets.saveRef({
       userId: args.userId,
@@ -237,27 +239,72 @@ export function makePublicFlat(args: PublicFlatArgs): Promise<AssetRef> {
 
 const pathsOf = (a: AssetRef | undefined): string[] => (a ? [a.path, ...(a.variants || []).map((v) => v.path)] : []);
 
+/** Projects publishing right now: the masked copies replaced meanwhile, deleted once the publish is over. */
+const publishing = new Map<string, { depth: number; later: Set<string> }>();
+
+/** Deletes the files the doc no longer uses; while the comic is publishing, once the publish is over. */
+const removeUnused = (ctx: StudioContext, paths: string[]): void => {
+  if (!paths.length) return;
+  const held = publishing.get(ctx.projectId);
+  if (held) {
+    for (const p of paths) held.later.add(p);
+    return;
+  }
+  const used = new Set(collectAssetPaths(ctx.session.doc));
+  const unused = [...new Set(paths)].filter((p) => !used.has(p));
+  if (unused.length) void ctx.assets.remove(unused).catch(() => undefined);
+};
+
+/**
+ * Runs a publish (publication.ts withLock) while holding the masked covers it may be copying: a copy replaced meanwhile
+ * (the family moved the box while the publish ran) stays in storage until the publish is over, then leaves it unless
+ * the doc uses it again.
+ */
+export async function holdingPublicCovers<T>(ctx: StudioContext, fn: () => Promise<T>): Promise<T> {
+  const id = ctx.projectId;
+  const held = publishing.get(id) ?? { depth: 0, later: new Set<string>() };
+  held.depth += 1;
+  publishing.set(id, held);
+  try {
+    return await fn();
+  } finally {
+    held.depth -= 1;
+    if (!held.depth) {
+      publishing.delete(id);
+      removeUnused(ctx, [...held.later]);
+    }
+  }
+}
+
+/** How many copies one ask makes at most when the box keeps moving while they are made. */
+const MASK_ROUNDS = 3;
+
 /**
  * Makes the masked cover the doc needs now, when it is not made yet (idempotent: nothing to do is free). Returns how
  * shared copies show the cover afterwards. A copy that is nobody's when it lands (the box moved meanwhile, the family
- * showed the name) leaves storage; so does the copy it replaces, unless something else in the doc still uses it.
- * Throws only when the copy could not be made (storage), so a publish can refuse instead of going out unmasked.
+ * showed the name) leaves storage, and the copy for the box as it is now is made right after (MASK_ROUNDS at most);
+ * the copy it replaces leaves too, unless something else in the doc still uses it. Throws only when a copy could not
+ * be made (storage), so a publish can refuse instead of going out unmasked.
  */
 export async function ensurePublicCover(ctx: StudioContext): Promise<PublicCoverState> {
-  const plan = maskPlanOf(ctx.session.doc);
-  if (!plan || (plan.photo.publicFlat && plan.photo.publicFlatKey === plan.key)) return publicCoverState(ctx.session.doc);
-  const started = Date.now();
-  const made = await makePublicFlat({ assets: ctx.assets, userId: ctx.userId, projectId: ctx.projectId, cover: plan.cover, box: plan.box, paper: ctx.session.doc.handmade?.paper, key: plan.key });
-  const before = photoById(ctx.session.doc.handmade, plan.photo.id)?.publicFlat;
-  // A copy for an older key (made twice in a row) is already in place: keep it.
-  if (before?.path === made.path) return publicCoverState(ctx.session.doc);
-  ctx.session.commit([{ op: 'handmade_public_flat', photoId: plan.photo.id, key: plan.key, publicFlat: made }], { origin: 'job', label: 'Hide the artist’s name on shared copies' });
-  const now = photoById(ctx.session.doc.handmade, plan.photo.id)?.publicFlat;
-  const used = new Set(collectAssetPaths(ctx.session.doc));
-  const unused = [...(now?.path === made.path ? pathsOf(before) : pathsOf(made))].filter((p) => !used.has(p));
-  if (unused.length) void ctx.assets.remove(unused).catch(() => undefined);
-  if (now?.path === made.path) void ctx.publishUrls(pathsOf(made)).catch(() => undefined);
-  logger.info('comic_handmade_masked', { projectId: ctx.projectId, ms: Date.now() - started, kept: now?.path === made.path });
+  for (let round = 0; round < MASK_ROUNDS; round += 1) {
+    const plan = maskPlanOf(ctx.session.doc);
+    if (!plan || planIsMade(plan)) break;
+    const started = Date.now();
+    const made = await makePublicFlat({ assets: ctx.assets, userId: ctx.userId, projectId: ctx.projectId, cover: plan.cover, box: plan.box, paper: ctx.session.doc.handmade?.paper, key: plan.key });
+    // The copy is the cover photo's, or the book's for a child's cover whose photo left the book.
+    const holder = () => (plan.photo ? photoById(ctx.session.doc.handmade, plan.photo.id) : ctx.session.doc.handmade?.share);
+    const before = holder()?.publicFlat;
+    // A copy for the same key (asked twice in a row) is already in place: keep it.
+    if (before?.path === made.path) continue;
+    // A cover photo's copy also replaces one kept for a cover whose photo had left.
+    const orphaned = plan.photo ? ctx.session.doc.handmade?.share.publicFlat : undefined;
+    ctx.session.commit([{ op: 'handmade_public_flat', ...(plan.photo ? { photoId: plan.photo.id } : {}), key: plan.key, publicFlat: made }], { origin: 'job', label: 'Hide the artist’s name on shared copies' });
+    const kept = holder()?.publicFlat?.path === made.path;
+    removeUnused(ctx, kept ? [...pathsOf(before), ...pathsOf(orphaned)] : pathsOf(made));
+    if (kept) void ctx.publishUrls(pathsOf(made)).catch(() => undefined);
+    logger.info('comic_handmade_masked', { projectId: ctx.projectId, ms: Date.now() - started, kept, round });
+  }
   return publicCoverState(ctx.session.doc);
 }
 
@@ -275,5 +322,6 @@ export const __resetFlattenQueueForTests = (): void => {
   chain = Promise.resolve();
   inFlight.clear();
   maskInFlight.clear();
+  publishing.clear();
   running = 0;
 };

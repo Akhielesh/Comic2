@@ -12,13 +12,21 @@
 // the family's own device over the family's own doc and is never logged. When the cover gave no name to look for (no
 // by-line read, a box the family drew, a name too short to match), it says so instead of saying the name isn't there.
 //
+// The cover's own lettering counts too: a shared copy shows the child's cover as drawn, with only the box over the
+// by-line filled with paper, so a name in the title the child drew on it ("Zoë's Moon Picnic") goes out with the picture.
+// Changing the comic's typed title never changes that; the box covering it too does (or the family shares it as it is).
+//
 // Scripts written without spaces between words (Chinese, Japanese, Thai, …) have no word boundaries to match on: a run
 // of their letters matches when any stretch of it hashes to a by-line token.
 
 import type { ComicDoc } from '../doc.js';
 import { languageSpec } from '../languages.js';
-import { hash16, nameTokensOf, READ_LIMITS } from './reading.js';
-import type { HandmadeBook } from './types.js';
+import { currentFlat, isHandmadeCover, photoById } from './book.js';
+import { bylineBoxOf, hidesByline, maskedBoxOf, orphanCover } from './publicCover.js';
+import { coverReadIsCurrent, nameTokenHash, nameTokensOf, READ_LIMITS } from './reading.js';
+import type { Box1000, HandmadeBook } from './types.js';
+
+export { nameTokenHash };
 
 /**
  * Words around a name on a by-line that are never the name ("by Ada", "written and drawn by …", "for Grandma", "age 7",
@@ -33,9 +41,6 @@ const BYLINE_STOP = new Set([
   'mr', 'mrs', 'ms', 'miss', 'teacher',
   'age', 'aged', 'years', 'year', 'yrs', 'yr', 'old', 'grade', 'class', 'room'
 ]);
-
-/** The salted hash of one name token. */
-export const nameTokenHash = (salt: string, token: string): string => hash16(`${salt}|${token}`);
 
 /** The by-line's name tokens, hashed with the comic's id as salt (its words never leave this function). */
 export const bylineTokenHashes = (byline: string, salt: string): string[] =>
@@ -104,8 +109,8 @@ export const nameMatcher = (names: readonly string[]): ((text: string) => NameHi
   };
 };
 
-/** Where in the shared copy a word is. */
-export type MentionPlace = 'title' | 'logline' | 'tagline' | 'cast' | 'blurb' | 'credits' | 'dedication' | 'style' | 'alt' | 'chapter' | 'lettering';
+/** Where in the shared copy a word is ('cover_art': the title the child drew on the cover, part of the picture). */
+export type MentionPlace = 'cover_art' | 'title' | 'logline' | 'tagline' | 'cast' | 'blurb' | 'credits' | 'dedication' | 'style' | 'alt' | 'chapter' | 'lettering';
 
 export interface BylineMention {
   place: MentionPlace;
@@ -176,12 +181,38 @@ export const bylineKnown = (doc: Pick<ComicDoc, 'handmade'>): boolean => (doc.ha
 
 type CheckDoc = Pick<ComicDoc, 'id' | 'handmade'> & SharedDoc;
 
+/** `inner` lies wholly inside `outer` (per mille boxes). */
+const holds = (outer: Box1000, inner: Box1000): boolean =>
+  inner[0] >= outer[0] && inner[1] >= outer[1] && inner[0] + inner[2] <= outer[0] + outer[2] && inner[1] + inner[3] <= outer[1] + outer[3];
+
+/**
+ * The title the child drew on the cover, as shared copies show it: while the comic's cover is the child's, the artist's
+ * name is hidden on it (the family's choice otherwise covers the whole cover), and the cover's reading is current (or
+ * the photo it read left the book, its page still the cover). Left out only when the paper over the by-line covers the
+ * drawn title too (on the cover image that was read).
+ */
+const coverArtTitleOf = (doc: CheckDoc): string | undefined => {
+  const book = doc.handmade;
+  const title = book?.cover?.title;
+  if (!book || !title?.text?.trim() || !isHandmadeCover(doc) || !hidesByline(book)) return undefined;
+  const orphan = orphanCover(doc) && !book.cover!.failed && !photoById(book, book.cover!.photoId);
+  if (!orphan && !coverReadIsCurrent(book)) return undefined;
+  const box = bylineBoxOf(doc);
+  const coverPath = doc.cover?.render?.asset?.path;
+  const readImage = orphan ? coverPath : currentFlat(photoById(book, book.coverPhotoId))?.path;
+  if (box && readImage && readImage === coverPath && holds(maskedBoxOf(box), title.box)) return undefined;
+  return title.text;
+};
+
 /** Where the artist's name (the cover's by-line, by its salted hashes) appears in what a shared copy shows. */
 export const bylineMentions = (doc: CheckDoc): BylineMention[] => {
   const hashes = doc.handmade?.cover?.byline?.tokenHashes ?? [];
   if (!hashes.length) return [];
   const match = bylineMatcher(hashes, doc.id);
   const out: BylineMention[] = [];
+  // The cover's own lettering first: it is the first thing a reader of the link sees, and only the box hides anything.
+  const drawn = coverArtTitleOf(doc);
+  if (drawn) for (const hit of match(drawn)) out.push({ place: 'cover_art', text: around(drawn, hit), word: hit.word });
   for (const t of sharedTexts(doc)) {
     for (const hit of match(t.text)) out.push({ place: t.place, ...(t.page !== undefined ? { page: t.page } : {}), ...(t.lang ? { lang: t.lang } : {}), text: around(t.text, hit), word: hit.word });
   }
@@ -212,6 +243,8 @@ export const namesCheck = (doc: CheckDoc): NamesCheck => ({
 export const mentionPlaceWords = (m: Pick<BylineMention, 'place' | 'page' | 'lang'>): string => {
   const base = ((): string => {
     switch (m.place) {
+      case 'cover_art':
+        return 'The title drawn on the cover';
       case 'title':
         return 'The title';
       case 'logline':

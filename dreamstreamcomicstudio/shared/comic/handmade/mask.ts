@@ -2,11 +2,12 @@
 // grown a little, filled with the notebook's own paper, drawn by code from the measured PaperSpec, its rules and margin
 // laid in the page's own coordinates so they run on straight through the patch. No model, no blur, nothing invented:
 // paper where the name was. Without a measured paper the patch takes the tone of the paper just around the box.
-// Pure pixels (no I/O); the server stores the result as the cover photo's `publicFlat` (handmade/flatten.ts).
+// Pure pixels (no I/O); the server stores the result as the cover photo's `publicFlat` (handmade/flatten.ts), and
+// passes a `tick` that yields to the event loop every YIELD_ROWS rows, so a big box never stalls other requests.
 
-import { paperPixel } from './paper.js';
+import { paperPainter } from './paper.js';
 import { rectOfBox } from './board.js';
-import { toHex, type Rgba } from './image.js';
+import { forRows, toHex, type Rgba, type YieldFn } from './image.js';
 import { MASK_PAD, maskedBoxOf } from './publicCover.js';
 import type { Box1000, PaperSpec } from './types.js';
 
@@ -44,23 +45,29 @@ const borderTone = (img: Rgba, r: { x: number; y: number; w: number; h: number }
 
 /**
  * A copy of `img` with the by-line box (grown by MASK_PAD on each side) filled with paper. `paper` is the cover's
- * measured notebook paper; absent, the patch is the plain tone around the box.
+ * measured notebook paper; absent, the patch is the plain tone around the box. `tick` is awaited every YIELD_ROWS
+ * rows of the box.
  */
-export const maskByline = (img: Rgba, box: Box1000, paper: PaperSpec | undefined, opts: { seed?: number } = {}): Rgba => {
+export async function maskByline(
+  img: Rgba,
+  box: Box1000,
+  paper: PaperSpec | undefined,
+  opts: { seed?: number; tick?: YieldFn } = {}
+): Promise<Rgba> {
   const out: Rgba = { data: new Uint8ClampedArray(img.data), w: img.w, h: img.h };
   const r = rectOfBox(img, maskedBoxOf(box));
   const spec: PaperSpec = paper ?? { base: borderTone(img, r), aspect: img.w / Math.max(1, img.h) };
-  const frame = { x: 0, y: 0, w: img.w, h: img.h };
-  const seed = opts.seed ?? 7;
-  for (let y = r.y; y < r.y + r.h; y += 1) {
+  const paint = paperPainter(spec, { x: 0, y: 0, w: img.w, h: img.h }, opts.seed ?? 7, 0.6);
+  await forRows(r.h, opts.tick, (row) => {
+    const y = r.y + row;
     for (let x = r.x; x < r.x + r.w; x += 1) {
-      const [pr, pg, pb] = paperPixel(spec, frame, x, y, seed, 0.6);
+      const [pr, pg, pb] = paint(x, y);
       const p = (y * img.w + x) * 4;
       out.data[p] = pr;
       out.data[p + 1] = pg;
       out.data[p + 2] = pb;
       out.data[p + 3] = 255;
     }
-  }
+  });
   return out;
-};
+}

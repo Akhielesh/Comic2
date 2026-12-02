@@ -216,44 +216,53 @@ export interface PaintOptions {
   grain?: number;
 }
 
-/** The paper (base, rules, margin) at canvas pixel (x, y), for a page laid at `frame`. */
-export const paperPixel = (spec: PaperSpec, frame: PageFrame, x: number, y: number, seed = 1, grain = 0.8): [number, number, number] => {
+/**
+ * The paper (base, rules, margin) at any canvas pixel, for a page laid at `frame`: the colours are read once, so a fill
+ * of many pixels (the cleanup's pad, the by-line mask) never parses them again per pixel.
+ */
+export const paperPainter = (spec: PaperSpec, frame: PageFrame, seed = 1, grain = 0.8): ((x: number, y: number) => [number, number, number]) => {
   const base = fromHex(spec.base) ?? [245, 243, 236];
-  let r = base[0];
-  let g = base[1];
-  let b = base[2];
-  const rule = spec.rule;
-  if (rule && rule.pitch > 0) {
-    const pitch = rule.pitch * frame.h;
-    const width = Math.max(0.8, rule.width * frame.h);
-    const y0 = frame.y + rule.first * frame.h;
-    // The rules start at the first one (a notebook's head is plain) and continue below the page.
-    const k = Math.max(0, Math.round((y + 0.5 - y0) / pitch));
-    const d = Math.abs(y + 0.5 - (y0 + k * pitch));
-    const cover = Math.max(0, Math.min(1, width / 2 + 0.5 - d));
-    const rc = fromHex(rule.color);
-    if (cover > 0 && rc) {
-      r += (rc[0] - r) * cover;
-      g += (rc[1] - g) * cover;
-      b += (rc[2] - b) * cover;
-    }
-  }
+  const rule = spec.rule && spec.rule.pitch > 0 ? spec.rule : undefined;
+  const rc = rule ? fromHex(rule.color) : null;
+  const pitch = rule ? rule.pitch * frame.h : 0;
+  const ruleW = rule ? Math.max(0.8, rule.width * frame.h) : 0;
+  const y0 = rule ? frame.y + rule.first * frame.h : 0;
   const margin = spec.margin;
-  if (margin) {
-    const mx = frame.x + margin.x * frame.w;
-    const width = Math.max(1, (spec.rule?.width ?? 0.002) * frame.h);
-    const d = Math.abs(x + 0.5 - mx);
-    const cover = Math.max(0, Math.min(1, width / 2 + 0.5 - d));
-    const mc = fromHex(margin.color);
-    if (cover > 0 && mc) {
-      r += (mc[0] - r) * cover;
-      g += (mc[1] - g) * cover;
-      b += (mc[2] - b) * cover;
+  const mc = margin ? fromHex(margin.color) : null;
+  const mx = margin ? frame.x + margin.x * frame.w : 0;
+  const marginW = Math.max(1, (spec.rule?.width ?? 0.002) * frame.h);
+  return (x, y) => {
+    let r = base[0];
+    let g = base[1];
+    let b = base[2];
+    if (rule) {
+      // The rules start at the first one (a notebook's head is plain) and continue below the page.
+      const k = Math.max(0, Math.round((y + 0.5 - y0) / pitch));
+      const d = Math.abs(y + 0.5 - (y0 + k * pitch));
+      const cover = Math.max(0, Math.min(1, ruleW / 2 + 0.5 - d));
+      if (cover > 0 && rc) {
+        r += (rc[0] - r) * cover;
+        g += (rc[1] - g) * cover;
+        b += (rc[2] - b) * cover;
+      }
     }
-  }
-  const n = grain ? grainAt(x, y, seed) * grain : 0;
-  return [r + n, g + n, b + n];
+    if (margin) {
+      const d = Math.abs(x + 0.5 - mx);
+      const cover = Math.max(0, Math.min(1, marginW / 2 + 0.5 - d));
+      if (cover > 0 && mc) {
+        r += (mc[0] - r) * cover;
+        g += (mc[1] - g) * cover;
+        b += (mc[2] - b) * cover;
+      }
+    }
+    const n = grain ? grainAt(x, y, seed) * grain : 0;
+    return [r + n, g + n, b + n];
+  };
 };
+
+/** The paper (base, rules, margin) at canvas pixel (x, y), for a page laid at `frame`. */
+export const paperPixel = (spec: PaperSpec, frame: PageFrame, x: number, y: number, seed = 1, grain = 0.8): [number, number, number] =>
+  paperPainter(spec, frame, seed, grain)(x, y);
 
 /**
  * Paints paper into `img` (in place) for a page laid at `frame`: exactly paperPixel at every pixel, with the colours

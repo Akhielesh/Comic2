@@ -14,7 +14,7 @@ import { buildSource } from './source.js';
 import { bylineMatcher, bylineTokenHashes, mentionPlaceWords, nameMatcher, namesCheck } from './privacy.js';
 import { nameTokensOf } from './reading.js';
 import { bylineBoxOf, hidesByline, maskKeyOf, maskPlanOf, publicCoverOf, publicCoverState, withPublicCover } from './publicCover.js';
-import { makeImage } from './image.js';
+import { makeImage, YIELD_ROWS } from './image.js';
 import { synthBook } from './__fixtures__/synthBook.js';
 import type { Box1000, PaperSpec } from './types.js';
 
@@ -43,7 +43,7 @@ const sharedDoc = (opts: { byline?: boolean } = {}): ComicDoc => {
 const masked = (doc: ComicDoc): ComicDoc => {
   const plan = maskPlanOf(doc)!;
   const publicFlat: AssetRef = { path: `u/u1/p/${DOC}/ref/cover-public.webp`, source: 'derived', at: 2, w: 1536, h: 2048, derivedFrom: plan.cover.path };
-  return applyOps(doc, [{ op: 'handmade_public_flat', photoId: plan.photo.id, key: plan.key, publicFlat }]);
+  return applyOps(doc, [{ op: 'handmade_public_flat', ...(plan.photo ? { photoId: plan.photo.id } : {}), key: plan.key, publicFlat }]);
 };
 
 describe('the by-line matcher', () => {
@@ -357,14 +357,100 @@ describe('removing the photos of the book', () => {
   });
 });
 
+describe('the title drawn on the cover', () => {
+  /** The shared doc, its cover's own lettering read as `title` (the invented by-line's name in it or not). */
+  const drawn = (title: string): ComicDoc => {
+    const doc = sharedDoc();
+    const cover = doc.handmade!.cover!;
+    return { ...doc, handmade: { ...doc.handmade!, cover: { ...cover, title: { ...cover.title!, text: title } } } };
+  };
+  it('counts: a name the child drew in the title goes out with the picture, whatever the typed title says', () => {
+    const doc = drawn("Zoë's Moon Picnic");
+    const check = namesCheck(doc);
+    expect(check.byline.map((m) => [m.place, m.word])).toEqual([['cover_art', "Zoë's"]]);
+    expect(mentionPlaceWords(check.byline[0])).toBe('The title drawn on the cover');
+    // Changing the comic's typed title (or its credits) never changes the picture.
+    const retitled = { ...doc, brief: { ...doc.brief, title: 'A Picnic' }, book: { ...doc.book, credits: [] } };
+    expect(namesCheck(retitled).byline.map((m) => m.place)).toEqual(['cover_art']);
+    // The family shows the name: the whole cover goes out as drawn, by their choice, so nothing is flagged for it.
+    expect(namesCheck(applyOps(doc, [{ op: 'handmade_share', patch: { hideByline: false } }])).byline).toEqual([]);
+    // A drawn title without the name: nothing.
+    expect(namesCheck(drawn('The Moon Picnic')).byline).toEqual([]);
+  });
+  it('is cleared once the box over the name covers the drawn title too (and only then)', () => {
+    const doc = drawn("Zoë's Moon Picnic");
+    // The synthetic reading put the drawn title at [100, 80, 800, 160].
+    const over = applyOps(doc, [{ op: 'handmade_share', patch: { box: [90, 70, 820, 180] } }]);
+    expect(namesCheck(over).byline).toEqual([]);
+    const half = applyOps(doc, [{ op: 'handmade_share', patch: { box: [90, 70, 400, 180] } }]);
+    expect(namesCheck(half).byline.map((m) => m.place)).toEqual(['cover_art']);
+  });
+  it('still counts once the cover’s photo has left the book (its page still the cover)', () => {
+    const doc = drawn("Zoë's Moon Picnic");
+    const ref = doc.handmade!.photos.find((p) => p.id === doc.handmade!.coverPhotoId)!.ref!;
+    const orphan = applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: ref.path }]);
+    expect(orphan.handmade!.coverPhotoId).toBeUndefined();
+    expect(namesCheck(orphan).byline.map((m) => m.place)).toEqual(['cover_art']);
+  });
+});
+
+describe('a child’s cover whose photo left the book', () => {
+  /** The cover photo removed from the bench: its straight page stays the comic's cover, no photo of the book is. */
+  const orphaned = (): ComicDoc => {
+    const doc = sharedDoc();
+    const ref = doc.handmade!.photos.find((p) => p.id === doc.handmade!.coverPhotoId)!.ref!;
+    return applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: ref.path }]);
+  };
+  it('takes a box drawn on the cover image itself, and keeps the masked copy on the share', () => {
+    const doc = orphaned();
+    const coverPath = doc.cover.render.asset!.path;
+    expect(doc.handmade!.coverPhotoId).toBeUndefined();
+    // No photo, no reading: the cover is withheld and a box is asked for (never stuck: a box can be drawn).
+    expect(publicCoverState(doc)).toBe('no_box');
+    const boxed = applyOps(doc, [{ op: 'handmade_share', patch: { box: BYLINE } }]);
+    expect(boxed.handmade!.share).toEqual({ hideByline: true, box: BYLINE, boxOn: coverPath });
+    expect(publicCoverState(boxed)).toBe('pending');
+    expect(maskPlanOf(boxed)!.photo).toBeUndefined();
+    const done = masked(boxed);
+    expect(publicCoverState(done)).toBe('masked');
+    expect(publicCoverOf(done)?.path).toBe(`u/u1/p/${DOC}/ref/cover-public.webp`);
+    expect(withPublicCover(done).cover.render.asset?.path).toBe(`u/u1/p/${DOC}/ref/cover-public.webp`);
+    // The copy is the book's: it is kept from clean-up, survives a save and a load, and moves with the box.
+    expect(handmadeAssets(done.handmade).map((a) => a.path)).toContain(`u/u1/p/${DOC}/ref/cover-public.webp`);
+    expect(normalizeHandmade(JSON.parse(JSON.stringify(done.handmade)))!.share).toEqual(done.handmade!.share);
+    const moved = applyOps(done, [{ op: 'handmade_share', patch: { box: [280, 870, 440, 80] } }]);
+    expect(publicCoverState(moved)).toBe('pending');
+    expect(publicCoverOf(moved)).toBeUndefined();
+  });
+  it('is undone exactly, and a box on a cover that is not the child’s is still refused', () => {
+    const doc = orphaned();
+    const op = { op: 'handmade_share', patch: { box: BYLINE } } as DocOp;
+    const after = applyOps(doc, [op]);
+    expect(applyOps(after, inverseOps(doc, [op]))).toEqual(doc);
+    const moved = applyOps(after, [{ op: 'handmade_share', patch: { box: [280, 870, 440, 80] } }]);
+    expect(applyOps(moved, inverseOps(after, [{ op: 'handmade_share', patch: { box: [280, 870, 440, 80] } }]))).toEqual(after);
+    const drawnCover = { ...doc, cover: { ...doc.cover, render: { status: 'ready' as const, origin: 'render' as const, asset: { path: `u/u1/p/${DOC}/img/c.webp`, source: 'generated' as const, at: 1 }, history: [] } } };
+    expect(applyOps(drawnCover, [op])).toEqual(drawnCover);
+  });
+  it('drops a copy that names no key, and a photo made the cover again takes its own copy back', () => {
+    const done = masked(applyOps(orphaned(), [{ op: 'handmade_share', patch: { box: BYLINE } }]));
+    const share = done.handmade!.share;
+    expect(normalizeHandmade(JSON.parse(JSON.stringify({ ...done.handmade, share: { ...share, publicFlatKey: 'not a key' } })))!.share.publicFlat).toBeUndefined();
+    // Removing the copy (the server does, once it is made for a newer box) leaves the share as it was before.
+    const cleared = applyOps(done, [{ op: 'handmade_public_flat', key: share.publicFlatKey!, publicFlat: null }]);
+    expect(cleared.handmade!.share.publicFlat).toBeUndefined();
+    expect(publicCoverState(cleared)).toBe('pending');
+  });
+});
+
 describe('the mask', () => {
-  it('fills the by-line box with the notebook’s ruled paper (and leaves everything else as it was)', () => {
+  it('fills the by-line box with the notebook’s ruled paper (and leaves everything else as it was)', async () => {
     const img = makeImage(300, 400, [250, 248, 240]);
     // The invented by-line: thick dark strokes inside the box.
     const [bx, by, bw, bh] = [0.3 * 300, 0.88 * 400, 0.4 * 300, 0.06 * 400].map(Math.round);
     for (let y = by + 4; y < by + bh - 4; y += 1) for (let x = bx + 4; x < bx + bw - 4; x += 1) if ((x >> 3) % 2 === 0) img.data.set([20, 20, 30, 255], (y * 300 + x) * 4);
     img.data.set([10, 10, 10, 255], (10 * 300 + 10) * 4);
-    const out = maskByline(img, BYLINE, PAPER);
+    const out = await maskByline(img, BYLINE, PAPER);
     let dark = 0;
     for (let y = by; y < by + bh; y += 1) for (let x = bx; x < bx + bw; x += 1) if (out.data[(y * 300 + x) * 4] < 120) dark += 1;
     expect(dark).toBe(0);
@@ -378,5 +464,13 @@ describe('the mask', () => {
     // Outside the grown box nothing moved.
     expect([...out.data.slice((10 * 300 + 10) * 4, (10 * 300 + 10) * 4 + 4)]).toEqual([10, 10, 10, 255]);
     expect(MASK_PAD).toBeGreaterThan(0);
+  });
+  it('gives the event loop a turn every few dozen rows, and paints the same paper either way', async () => {
+    const img = makeImage(200, 2000, [250, 248, 240]);
+    let ticks = 0;
+    const out = await maskByline(img, [0, 0, 1000, 1000], PAPER, { tick: async () => void (ticks += 1) });
+    // The whole page is the box: 2000 rows, a turn after every YIELD_ROWS of them.
+    expect(ticks).toBe(Math.floor(2000 / YIELD_ROWS));
+    expect([...out.data]).toEqual([...(await maskByline(img, [0, 0, 1000, 1000], PAPER)).data]);
   });
 });

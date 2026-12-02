@@ -27,7 +27,7 @@ import type { DocOp } from '../../../../shared/comic/ops.js';
 import { quadProblem, RECIPE_PATCH_KEYS, type RecipePatch } from '../../../../shared/comic/handmade/recipe.js';
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, UNCLEAR_WHYS, type HandmadeRole, type LineKind, type LineQuote, type Quad, type UnclearWord } from '../../../../shared/comic/handmade/types.js';
 import { BOX_ON_MAX, CHOICES_PATCH_KEYS, GAP_STATES, LINE_PATCH_KEYS, SHARE_PATCH_KEYS, type ChoicesPatch, type FigurePatch, type GapState, type LinePatch, type SharePatch } from '../../../../shared/comic/handmade/ops.js';
-import { currentFlat } from '../../../../shared/comic/handmade/book.js';
+import { currentFlat, isHandmadeCover } from '../../../../shared/comic/handmade/book.js';
 import { normalizeBox, READ_LIMITS } from '../../../../shared/comic/handmade/reading.js';
 import { PICKS_MAX } from '../../../../shared/comic/handmade/cast.js';
 import type { Box1000, HandmadePick } from '../../../../shared/comic/handmade/types.js';
@@ -322,9 +322,10 @@ const share: OpSanitizer<Op<'handmade_share'>> = {
     if (op.patch.box === null) patch.box = null;
     else if (op.patch.box !== undefined) {
       patch.box = boxArg(op.patch.box, 'the name');
-      // The photo the box is on: the cover there is now, or (an Undo) the photo it was drawn on.
+      // The photo the box is on: the cover there is now, or (an Undo) the photo it was drawn on. A child's cover whose
+      // photo left the book has none: the box is kept with the cover image alone.
       if (op.patch.boxFor !== undefined) patch.boxFor = photoIdArg(doc, op.patch.boxFor);
-      else if (!book.coverPhotoId) throw bad('Choose the cover photo first.');
+      else if (!book.coverPhotoId && !isHandmadeCover(doc)) throw bad('Choose the cover photo first.');
       // The cover image it was drawn on: the comic's cover now, or (an Undo) one the cover has shown.
       if (op.patch.boxOn !== undefined) {
         const on = op.patch.boxOn;

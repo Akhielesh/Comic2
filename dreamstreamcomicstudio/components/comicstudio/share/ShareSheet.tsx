@@ -14,7 +14,8 @@
 // published (read-only, downloads on: PUBLISH_DEFAULTS, untouched); the publish panel carries the artist's name (hidden
 // on the cover by default, with a preview), an optional dedication and "Names in this story" (HandmadeShare), and
 // Publish waits for a box over the name and for an explicit choice when the name is in the words. "Library + link"
-// stays an explicit choice: "Anyone can find it in the Library."
+// stays an explicit choice: "Anyone can find it in the Library." The same hold holds "List it in the Library" on a
+// published link, Update and adding languages: each reaches readers the family hasn't checked the name for yet.
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -409,13 +410,20 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
         <p className="m-0 text-[13px] text-[var(--ds-ink)]">
           List it in the Library? Anyone can find and read it there, not just people with the link. The link keeps working, and readers still can’t edit. A quick safety check runs first.
         </p>
+        {/* A handmade book's hold (the artist's name) holds the Library too: it reaches more people than the link. */}
+        {hold && (
+          <p id={`${hintId}-library-hold`} className="m-0 mt-2 text-[12px] text-[var(--ds-ink)]" role="status">
+            {hold}
+          </p>
+        )}
         <div className="mt-2 flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => setConfirm(null)} className="min-h-[44px] rounded-xl px-4 text-[14px] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]">
             Keep it link only
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !!hold}
+            aria-describedby={hold ? `${hintId}-library-hold` : undefined}
             onClick={() => void run(() => updatePublication(doc.id, { visibility: 'public' }))}
             className="min-h-[44px] rounded-xl bg-[var(--ds-accent-fill)] px-4 text-[14px] font-semibold text-[var(--ds-on-accent)] hover:bg-[var(--ds-accent-fill-hover)] disabled:opacity-50"
           >

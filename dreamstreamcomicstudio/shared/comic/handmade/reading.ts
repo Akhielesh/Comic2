@@ -61,6 +61,9 @@ const isHex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{
 /** 16 hex characters from two FNV passes (dependency-free; the same on the phone and the server). */
 export const hash16 = (s: string): string => `${hashString(s)}${hashString(`\u0001${s}`)}`;
 
+/** The salted hash of one name token of the cover's by-line (privacy.ts: the comic's id is the salt). */
+export const nameTokenHash = (salt: string, token: string): string => hash16(`${salt}|${token}`);
+
 /**
  * The key of a photo's reading by `model`. The original's fingerprint (or its path, which is unique) ‖ recipe ‖ model.
  * A photo whose original was removed has no key any more: nothing can read it again (readMatches keeps its reading).
