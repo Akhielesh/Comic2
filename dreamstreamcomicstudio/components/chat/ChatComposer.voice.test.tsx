@@ -40,14 +40,12 @@ const ui = (props: Props = {}) => (
     busy={false}
     features={FEATURES}
     reasoningLevel="none"
-    webSearch={false}
     dreamstreamAccess={false}
     enabledTools={[]}
     toolsSupported
     mcpServers={[]}
     enabledMcpServers={[]}
     onReasoningChange={() => undefined}
-    onWebToggle={() => undefined}
     onDreamstreamToggle={() => undefined}
     onToggleConnector={() => undefined}
     onToggleMcpServer={() => undefined}

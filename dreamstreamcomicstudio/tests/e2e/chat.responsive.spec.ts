@@ -1,6 +1,7 @@
 // Chat's composer at the sizes its bugs were found at (fx-chatcompose), on the offline Chat scene (qa/app/scenes/chat.tsx).
 // Phones (320×568, 360×740, 390×844, touch): the message box has a full-width row of its own, with Attach, the mic and
 // Send on the row under it, every composer control owns a 44 px target, and the thread keeps room above the composer.
+// A new chat (the chat-empty scene) at 320×568 and 852×393: the welcome starts inside the thread and scrolls.
 // Wide screens (1440, 1920, 2560): the composer and the message column share one centred 768 px reading column, and a
 // reply fills that column (beside its avatar) instead of 80 % of it; the person's own bubbles keep the 80 % cap.
 import type { Page } from '@playwright/test';
@@ -55,6 +56,37 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 740 }
       for (const sel of ['button[aria-label="Send"]', 'button[aria-label="Attach files"]', 'button[aria-label^="Remove "]', 'button[aria-pressed][title^="DreamStream"]']) {
         expect(await ownsTarget(page, sel), `${sel} owns a 44 px target`).toBe(true);
       }
+    });
+  });
+}
+
+// A new chat on a short screen (the chat-empty scene): the welcome is taller than the thread, so it must start at the
+// thread's top and scroll. A centred fixed-height box put its overflow above the scroller, where no scroll reaches: the
+// sparkle tile vanished and "Chat Studio" sat flush under the header.
+for (const viewport of [{ width: 320, height: 568 }, { width: 852, height: 393 }]) {
+  test.describe(`A new chat at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true });
+
+    test('the whole welcome is in reach: its top at the top of the thread, its last control by scrolling', async ({ page, qa }) => {
+      await qa.open({ surface: 'app', scene: 'chat-empty', theme: 'light' });
+      await expect(page.locator(BOX)).toBeVisible();
+      const m = await page.evaluate(() => {
+        const welcome = document.querySelector('[data-chat-empty]') as HTMLElement;
+        const scroller = document.querySelector('[data-chat-column]')!.parentElement as HTMLElement;
+        scroller.scrollTop = 0;
+        // The welcome's first child (the sparkle tile), not the welcome's own box: a fixed-height box stays in place
+        // while what it centres spills out of its top.
+        const tile = welcome.firstElementChild as HTMLElement;
+        const top = { welcome: tile.getBoundingClientRect().top, scroller: scroller.getBoundingClientRect().top + scroller.clientTop };
+        // The last control of the welcome, scrolled to the end of the thread.
+        scroller.scrollTop = scroller.scrollHeight;
+        const trigger = Array.from(welcome.querySelectorAll('button')).pop()!.getBoundingClientRect();
+        const pane = scroller.getBoundingClientRect();
+        return { top, trigger: { top: trigger.top, bottom: trigger.bottom }, pane: { top: pane.top, bottom: pane.bottom } };
+      });
+      expect(m.top.welcome, 'the welcome starts inside the thread, not above it').toBeGreaterThanOrEqual(m.top.scroller - 0.5);
+      expect(m.trigger.bottom, '"Not sure which model?" is reachable').toBeLessThanOrEqual(m.pane.bottom + 0.5);
+      expect(m.trigger.top).toBeGreaterThanOrEqual(m.pane.top - 0.5);
     });
   });
 }

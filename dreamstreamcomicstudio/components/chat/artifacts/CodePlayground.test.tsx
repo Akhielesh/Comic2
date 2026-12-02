@@ -1,5 +1,6 @@
 // The chat's code playground on touch (fx-chatcompose, ux-app-python-playground-touch): 44 px controls under a coarse
-// pointer, no keyboard-only hint there, and a Reset that never silently throws the person's edits away.
+// pointer, no keyboard-only hint there, and a Reset that never silently throws the person's edits away (and whose Undo
+// never throws away what was typed after it).
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +38,42 @@ describe('CodePlayground', () => {
     expect(screen.getByText('Code reset to the starter')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(box.value).toBe('for i in range(3):\n    print(i + 1)');
+  });
+
+  it('Reset keeps keyboard focus: the same button becomes Undo reset, and pressing it puts the edit back', () => {
+    const box = setup();
+    const edit = 'print("mine")';
+    fireEvent.change(box, { target: { value: edit } });
+    const button = screen.getByRole('button', { name: 'Reset to starter code' }) as HTMLButtonElement;
+    button.focus();
+    fireEvent.click(button);
+    expect(box.value).toBe(STARTER);
+    // Focus never fell to <body>: it is still on the one button, which now offers the Undo right where it is.
+    expect(document.activeElement).toBe(button);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-label')).toBe('Undo reset');
+    fireEvent.click(button);
+    expect(box.value).toBe(edit);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-label')).toBe('Reset to starter code');
+    // The toast's Undo went with it (the card plays its exit).
+    expect(screen.getByText('Code reset to the starter').closest('[data-state]')?.getAttribute('data-state')).toBe('closed');
+  });
+
+  it('typing after a Reset ends its Undo, so nothing typed after the reset can be thrown away', () => {
+    const box = setup();
+    fireEvent.change(box, { target: { value: 'print("first try")' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to starter code' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    const second = `${STARTER}\nprint("second try")`;
+    fireEvent.change(box, { target: { value: second } });
+    // The toast is dismissed (it plays its exit) and the button is Reset again.
+    expect(screen.getByText('Code reset to the starter').closest('[data-state]')?.getAttribute('data-state')).toBe('closed');
+    expect(screen.queryByRole('button', { name: 'Undo reset' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset to starter code' })).toBeTruthy();
+    // Even an Undo caught mid-exit (still on screen while the card leaves) leaves the new attempt alone.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(box.value).toBe(second);
   });
 
   it('every control is 44 px on touch, and the ⌘/Ctrl + Enter hint is hidden there', () => {

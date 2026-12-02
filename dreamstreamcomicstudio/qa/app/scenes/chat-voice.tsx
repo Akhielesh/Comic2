@@ -75,7 +75,6 @@ function ChatVoiceScene() {
           onEditUserMessage={noop}
           onSelectVariant={noop}
           onReasoningChange={noop}
-          onWebToggle={noop}
           onDreamstreamToggle={noop}
           onToggleConnector={noop}
           mcpServers={[]}

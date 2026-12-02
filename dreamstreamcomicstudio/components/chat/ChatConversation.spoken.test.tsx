@@ -47,7 +47,6 @@ const ui = (session: ChatSession, busy: boolean) => (
     onEditUserMessage={noop}
     onSelectVariant={noop}
     onReasoningChange={noop}
-    onWebToggle={noop}
     onDreamstreamToggle={noop}
     onToggleConnector={noop}
     mcpServers={[]}
