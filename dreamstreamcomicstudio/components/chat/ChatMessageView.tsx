@@ -100,7 +100,7 @@ export const ConnectedDataNoticeCard: React.FC<{
 
 /** The last non-empty line of a streaming reasoning trace, trimmed for a one-line ticker. */
 export const latestThought = (reasoning?: string): string => {
-  const lines = (reasoning || '').split('\n').map((l) => l.replace(/[*_#`>]+/g, '').trim()).filter(Boolean);
+  const lines = (reasoning || '').split('\n').map((l) => l.replace(/[*_#\x60>]+/g, '').trim()).filter(Boolean);
   const last = lines[lines.length - 1] || '';
   return last.length > 140 ? `…${last.slice(-140)}` : last;
 };
@@ -316,7 +316,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                 type="button"
                 onClick={() => setThinkingOpen((v) => !v)}
                 aria-expanded={thinkingOpen}
-                className={`flex w-full min-w-0 items-center gap-1.5 text-left text-[11px] ${MUTED} hover:text-[var(--ds-ink)]`}
+                className={cn('flex w-full min-w-0 items-center gap-1.5 text-left text-[11px] hover:text-[var(--ds-ink)]', MUTED)}
               >
                 <Brain className="w-3.5 h-3.5 shrink-0 animate-pulse" />
                 <span className="shrink-0 font-semibold">Thinking</span>
