@@ -26,6 +26,7 @@ import { HANDMADE_COVER_REFUSAL, handmadeCoverLocked } from '../../../shared/com
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { drawWhatWords, handmadeCheckWords, handmadeDrawScope, handmadeDrawTargets, handmadePasses, type DrawScope } from '../../../shared/comic/handmade/draw.js';
+import { handmadeCheckReadsCover } from '../../../shared/comic/handmade/measured.js';
 import type { HandmadeFit } from '../../../shared/comic/handmade/types.js';
 import { finishOnPaper, paperOfDoc } from './handmade/paper.js';
 import {
@@ -46,6 +47,7 @@ import {
   newId,
   normalizeBalloonShip2,
   normalizeErrorDetail,
+  paperlessPaths,
   planInputHashOf as sharedPlanInputHashOf,
   renderTargetKey,
   specHashFor,
@@ -129,6 +131,7 @@ import { PLATFORM_CEILING, canServeToOwner, effectiveRating, safetyStatusOf, typ
 import { comicImageCapacity, comicTextCapacity } from './generationCapacity.js';
 import { blockedPaths, nearestReadyBefore, withoutAssets } from '../../../shared/comic/sendable.js';
 import {
+  HANDMADE_QC_EXTRA_USD,
   IMAGE_MODELS,
   PLATFORM_MARKUP,
   QC_USD_PER_PAGE,
@@ -1128,8 +1131,9 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
     return { usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), imageCount: q.imageCount, model: q.model, lines };
   }
   if (action.type === 'recheck_page') {
-    // TEXT-priced: one vision call re-reads the page (lettering.md §9), at the book's QC figure. No image is drawn.
-    const usd = recheckQuoteUsd(byok, prices);
+    // TEXT-priced: one vision call re-reads the page (lettering.md §9), at the book's QC figure. No image is drawn. A
+    // handmade book's check reads its cover too (letterPage): the quote says so.
+    const usd = recheckQuoteUsd(byok, prices, handmadeQcExtraUsd(doc));
     return { usd, imageCount: 0, model: RECHECK_MODEL_LABEL, lines: [{ label: 'page re-check', count: 1, usd }] };
   }
   const jobs: { kind: ImageJobKind; count: number; label?: string }[] = [];
@@ -4476,7 +4480,7 @@ class RenderRun {
     const base = async () => {
       if (!parent) throw new StudioError('NOT_FOUND', 'There is no drawing to paste into.', { status: 404 });
       // Handmade Books: paste into the drawing without the paper (the paper is laid under the result again).
-      return this.ctx.assets.loadDataUrl(paperlessOf(getRender(prepared.docAtCompile, job.target), parent) ?? parent);
+      return this.loadPageArt(getRender(prepared.docAtCompile, job.target), parent);
     };
     try {
       const out = await job.finish!({ drawn, base, doc: prepared.docAtCompile, aspect: prepared.compiled.aspect });
@@ -4671,6 +4675,8 @@ class RenderRun {
     const docAtCompile = job.docFor ? job.docFor(pinnedDoc) : pinnedDoc;
     // Blocked or quarantined images are never sent to a model (safety.md §3.2 reference gate).
     const missing = blockedPaths(docAtCompile);
+    // Handmade Books: the paper-free siblings a compile may name instead of a page (VersionMeta.paperless).
+    const siblings = paperlessPaths(docAtCompile);
     // Plan §4.2: the PAGE LAYOUT GUIDE (Image 1, one object slot inside the locked model's limits) while
     // COMIC_LAYOUT_GUIDE is on — OFF by default (PD-8). Rendered here, never stored; a guide that cannot be drawn
     // drops the guide (recompiled without it: its lines go and the images renumber), never the page job or its quote.
@@ -4724,7 +4730,7 @@ class RenderRun {
         if (ref.path === PANEL_EDIT_REFERENCE_PATH) {
           const page = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
           if (!job.panelCrop || !page?.render.asset?.path) throw badRequest('The panel image is no longer available.');
-          const dataUrl = await cropPanelContext(await this.ctx.assets.loadDataUrl(page.render.paperless || page.render.asset.path), job.panelCrop);
+          const dataUrl = await cropPanelContext(await this.loadPageArt(page.render, page.render.asset.path), job.panelCrop);
           references.push({ label: ref.label, dataUrl });
           attached.push(`${PANEL_EDIT_REFERENCE_PATH}:${page.render.asset.path}:${JSON.stringify(job.panelCrop)}`);
           continue;
@@ -4770,7 +4776,9 @@ class RenderRun {
           references.push({ label: ref.label, dataUrl: await this.ctx.assets.loadDataUrl(ref.path) });
           attached.push(ref.path);
         } catch (err) {
-          if (job.kind === 'edit' && references.length === 0) {
+          // Handmade Books: a paper-free sibling that can't be loaded is dropped alone (withoutAssets): the recompile
+          // starts from the page itself, as the edit's base or the reference, and keeps every other image.
+          if (job.kind === 'edit' && references.length === 0 && !siblings.has(ref.path)) {
             throw new StudioError('NOT_FOUND', "Couldn't load the current page image to edit. Try redrawing the page.", { status: 404, cause: err });
           }
           logger.warn('comic_reference_missing', { projectId: this.ctx.projectId, path: ref.path, label: ref.label, message: (err as Error)?.message });
@@ -4796,6 +4804,23 @@ class RenderRun {
   }
 
   /**
+   * A page's drawing to work from: Handmade Books, its paper-free sibling (VersionMeta.paperless); the page itself when
+   * it has none, or when the sibling can't be loaded (gone, or still in the safety vault after an appeal). Throws only
+   * when the page itself can't be loaded.
+   */
+  private async loadPageArt(render: RenderState | undefined, path: string): Promise<string> {
+    const sibling = paperlessOf(render, path);
+    if (sibling) {
+      try {
+        return await this.ctx.assets.loadDataUrl(sibling);
+      } catch (err) {
+        logger.warn('comic_handmade_paperless_missing', { projectId: this.ctx.projectId, message: (err as Error)?.message });
+      }
+    }
+    return this.ctx.assets.loadDataUrl(path);
+  }
+
+  /**
    * A reference prepare() makes for a compiled placeholder (never stored; null = can't be made): `__page__` the page's
    * current drawing, `__panel__` its crop for the job's panel (raster.cropForPanel; the cut + PANEL_CROP_CONTEXT),
    * `__board__` the software reference board (contactSheet.boardImage). `key` identifies it in the job hash.
@@ -4811,7 +4836,7 @@ class RenderRun {
       const asset = page.render.asset;
       if (!asset?.path || !canServeToOwner(asset)) return null;
       // Handmade Books: the drawing without the paper (edits and panel fixes never see the notebook lines).
-      const pageUrl = await this.ctx.assets.loadDataUrl(page.render.paperless || asset.path);
+      const pageUrl = await this.loadPageArt(page.render, asset.path);
       if (path === PAGE_REFERENCE_PATH) return { dataUrl: pageUrl, key: asset.path };
       const cut = job.panelId ? cutFor(page, job.panelId) : undefined;
       if (!cut) return null;
@@ -5172,14 +5197,18 @@ export async function letterPage(
   if (dataUrl && !signal.aborted && (!stored || opts.forceVision)) {
     const end = activity(ctx, `Checking page ${page.n}`, 'text');
     const tracker = newTextSpendTracker();
+    // The cover went with the check (its fallback charge then says so).
+    let coverRead = false;
     try {
       // Ship 2 (B3): the software reference board rides the same check call ({ board } once contactSheet.ts builds it).
       // Only `board` is taken, and before the fixed keys: a helper can never swap the billed LLM, the image or the signal.
       const extras = await checkExtras(ctx, doc, page, signal);
       // P5-QC (COMIC_QC_V2): acting, gaze, sides, inscriptions; an edit with collapsed heads keeps its parent's marks.
       const qcV2 = p5FlagOn('qcV2', ctx.caps?.admin === true) ? { qcV2: { previousMarks: lastTrustedMarks(page) } } : {};
-      // Handmade Books: the child's cover (the style board) rides the same call as THE ARTIST'S OWN DRAWING.
-      const handmadeCheck = paperOfDoc(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
+      // Handmade Books: the child's cover (the style board) rides the same call as THE ARTIST'S OWN DRAWING — by the rule
+      // the quote used (handmadeCheckReadsCover), and only when the style meter's fit is there to merge its answer with.
+      const handmadeCheck = handmadeFit && handmadeCheckReadsCover(doc) ? await handmadeCheckExtras(ctx, doc) : undefined;
+      coverRead = !!handmadeCheck;
       const analysis = await analyzePageRender({
         ...extras,
         doc,
@@ -5206,7 +5235,7 @@ export async function letterPage(
         logger.warn('comic_page_qc_failed', { projectId: ctx.projectId, pageId, code: error.code, message: error.message });
       }
     } finally {
-      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + handmadeQcExtraUsd(doc), tracker.byok);
+      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0), tracker.byok);
       recordTextSpend(ctx, tracker, 'qc', `Check page ${page.n}`);
       // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
       if (tracker.calls) {

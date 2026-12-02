@@ -160,8 +160,9 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
 - **Handmade Books' drawing** (always behind an Approve): page 1 first is one page (≈ $0.054 provider / ≈ $0.07
   charged on the default 2K model), the rest after a second Approve (14 pages ≈ $0.75 / ≈ $0.97); character cards only
   for people who appear only in the words (≈ $0.07 each charged); the cover is never drawn. Each checked page's vision
-  call carries the cover as one more image (≈ $0.0005, `HANDMADE_QC_EXTRA_USD`). The paper composite, the paper-free
-  sibling and the style meter are $0 (sharp, one at a time per container). A drifted page offers a priced redraw and is
+  call carries the cover as one more image (≈ $0.0005, `HANDMADE_QC_EXTRA_USD`), in every quote of a checked image and
+  in the page re-check's quote, only when the book's check really reads a cover (`handmadeCheckReadsCover`). The paper
+  composite, the paper-free sibling and the style meter are $0 (sharp, one at a time per container). A drifted page offers a priced redraw and is
   never redrawn automatically. The dev-only eval (`server/scripts/handmadeEval.ts --spend`) spends on the developer's
   own key and never runs in CI. One paper-free sibling per drawn version is stored in the img lane (about the size of
   the page), as one lean object: no 480/1080 display sizes (it is only ever read whole), saved alongside the page. The

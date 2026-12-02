@@ -14,6 +14,8 @@ import { handmadeStyle } from '../../../../shared/comic/handmade/style.js';
 import { findRules } from '../../../../shared/comic/handmade/paper.js';
 import { paleBlueRows } from '../../../../shared/comic/handmade/paperComposite.js';
 import { handmadeDrawGate, quoteHandmadeDraw } from '../../../../shared/comic/handmade/draw.js';
+import { handmadeCheckReadsCover } from '../../../../shared/comic/handmade/measured.js';
+import { handmadeQcExtraUsd } from '../../../../shared/comic/plan.js';
 import { goldenBook } from '../../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { synthArt } from '../../../../shared/comic/handmade/__fixtures__/synthArt.js';
 import type { PaperSpec } from '../../../../shared/comic/handmade/types.js';
@@ -306,5 +308,78 @@ describe('when no card can be made', () => {
     expect(session.doc.handmade!.pilot).toBeUndefined();
     expect(session.doc.gate).toBeFalsy();
     expect(images.calls).toHaveLength(0);
+  });
+});
+
+describe('the paper-free sibling (the drawing without the paper)', () => {
+  const PAGE1 = 'u/user-1/p/doc-hm/img/p1.webp';
+  const PAGE1_ART = 'u/user-1/p/doc-hm/img/p1-art.webp';
+  const MARK = 'data:image/png;base64,UEFHRTE=';
+  const drawnPage1 = (doc: ComicDoc): ComicDoc => ({
+    ...doc,
+    pages: doc.pages.map((p) =>
+      p.id === 'pg1' ? { ...p, render: { status: 'ready' as const, asset: { path: PAGE1, source: 'generated' as const, at: 1, w: 768, h: 1024, safety: { assessed: 'G' as const, by: 'check' as const, at: 1 } }, paperless: PAGE1_ART, history: [] } } : p
+    )
+  });
+
+  it('a page whose previous page lost its sibling still sends every image: that page itself, the cover and the drawings', async () => {
+    // Page 2 is drawn too, and drawn again (a direct ask): page 1 rides along as the page before it.
+    const both = drawnPage1(handmadeDoc());
+    const session = newSession({ ...both, pages: both.pages.map((p) => (p.id === 'pg2' ? { ...p, render: { status: 'ready' as const, asset: { path: 'u/user-1/p/doc-hm/img/p2.webp', source: 'generated' as const, at: 2 }, history: [] } } : p)) });
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    ctx.assetsFake.missing.add(PAGE1_ART);
+    ctx.assetsFake.files.set(PAGE1, MARK);
+    const ran = await startAction(ctx, { type: 'handmade_redraw', pageId: 'pg2' }, { confirmed: true, origin: 'user' });
+    await ran.done;
+    // Nell's drawing first (she is on page 2 and has none yet), then the page.
+    expect(images.calls).toHaveLength(2);
+    const sent = images.calls[1].references.map((r) => r.dataUrl);
+    // The previous page itself stands in for its sibling, and nothing else was dropped with it.
+    expect(sent).toContain(MARK);
+    expect(sent.length).toBeGreaterThan(1);
+  }, SLOW);
+
+  it('an edit whose sibling is gone starts from the page itself, and never fails for it', async () => {
+    const session = newSession(drawnPage1(handmadeDoc()));
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    ctx.assetsFake.missing.add(PAGE1_ART);
+    ctx.assetsFake.files.set(PAGE1, MARK);
+    const ran = await startAction(ctx, { type: 'edit_page', pageId: 'pg1', instruction: 'Give Pip a red hat' }, { confirmed: true, origin: 'user' });
+    await ran.done;
+    expect(images.calls).toHaveLength(1);
+    expect(images.calls[0].references[0].dataUrl).toBe(MARK);
+    expect(session.doc.pages[0].render.status).toBe('ready');
+  }, SLOW);
+});
+
+describe('what the page check costs', () => {
+  const recheck = (doc: ComicDoc, byok = false) => estimateSpendAction(doc, { type: 'recheck_page', pageId: 'pg1' }, byok).usd;
+  const draw = (doc: ComicDoc) => estimateSpendAction(doc, { type: 'render_pages', pageIds: ['pg1'], includeCover: false }, false).usd;
+
+  it('a re-check of a handmade page says the cover is read too, at the same figure as the draw', () => {
+    const doc = handmadeDoc();
+    const plain = { ...doc, handmade: undefined };
+    // Quotes are rounded to the hundredth of a cent, so the differences agree to that.
+    expect(recheck(doc) - recheck(plain)).toBeCloseTo(HANDMADE_QC_EXTRA_USD * 1.3, 3);
+    expect(recheck(doc, true) - recheck(plain, true)).toBeCloseTo(HANDMADE_QC_EXTRA_USD, 3);
+    expect(recheck(doc)).toBeGreaterThan(recheck(plain));
+    expect(recheck(doc) - recheck(plain)).toBeCloseTo(draw(doc) - draw(plain), 3);
+  });
+
+  it('no cover to read, or a hand not measured: no extra on the draw or the re-check, the same rule the check uses', () => {
+    const doc = handmadeDoc();
+    const plain = { ...doc, handmade: undefined };
+    const noCover = { ...doc, style: { ...doc.style, board: undefined } };
+    const noHand = { ...doc, handmade: { ...doc.handmade!, hand: undefined } };
+    for (const d of [noCover, noHand]) {
+      expect(handmadeQcExtraUsd(d)).toBe(0);
+      expect(handmadeCheckReadsCover(d)).toBe(false);
+      expect(recheck(d)).toBeCloseTo(recheck(plain), 6);
+      expect(draw(d)).toBeCloseTo(draw(plain), 6);
+    }
+    expect(handmadeCheckReadsCover(doc)).toBe(true);
+    expect(handmadeQcExtraUsd(doc)).toBe(HANDMADE_QC_EXTRA_USD);
   });
 });

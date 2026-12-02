@@ -18,7 +18,7 @@
 // A batch keeps a running count, so two adds in one patch cannot squeeze past a cap together.
 // Free text (notes) is then screened by the safety patch screen with every other op's text.
 
-import { collectAssetPaths, mapAssetRefs, type AssetRef, type ComicDoc, type RefAsset, type RefOwner } from '../../../../shared/comic/doc.js';
+import { collectAssetPaths, mapAssetRefs, paperlessPaths, type AssetRef, type ComicDoc, type RefAsset, type RefOwner } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { SAFE_ID_RE } from '../../../../shared/comic/ops.js';
 import { REF_LABELS_FOR, REF_LIMITS, capFor, findRefOwners, isRefLabel, refOwnerKey, refsOf, totalRefs } from '../../../../shared/comic/refs.js';
@@ -161,6 +161,9 @@ const refAdd: OpSanitizer<Op<'ref_add'>> = {
     const known = new Set(collectAssetPaths(doc));
     const source = refElsewhere(doc, path) ?? assetAt(doc, path);
     if (!known.has(path) && !isOwnRefLane(path, ctx, doc)) throw bad("That image isn't part of this comic.");
+    // Handmade Books: a page's paper-free sibling is the server's working copy of that page, never a photo of its own
+    // (it carries no verdict of its own: the page's verdict, blocked included, is its verdict).
+    if (paperlessPaths(doc).has(path)) throw bad("That image isn't part of this comic.");
     // The doc's copy decides; for a restore (the doc no longer holds it) the client's own copy saying
     // "blocked" is honoured too — that claim can only keep an image out, never let one in.
     const reported = !source && isObject(op.ref.safety) ? { safety: op.ref.safety as RefAsset['safety'] } : undefined;

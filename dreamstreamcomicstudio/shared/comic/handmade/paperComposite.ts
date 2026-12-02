@@ -5,7 +5,7 @@
 //   whitePoint        the art's paper-white (the brightest neutral tone) becomes 255, so the paper shows its own tone
 //                     under the drawing, never a grey film. Gain capped at 1.3; a dark page is left as it is.
 //   removeDrawnRules  rows of pale blue at a regular pitch (a model that drew lined paper anyway) become white. Ink,
-//                     crayon and anything not pale are never touched.
+//                     crayon, anything not pale and a pale-blue fill the rows cross (a sky) are never touched.
 //   paperFor          the measured paper at the art's size (paper.ts synthesizePaper): the same rule pitch and first
 //                     rule as a fraction of the page, the margin, and a faint grain seeded by the page id (the same page
 //                     always gets the same grain, so a redraw never shimmers).
@@ -102,20 +102,38 @@ export const paleBlueRows = (img: Rgba): Float64Array => {
   return rows;
 };
 
-/** The rows findRules found in `src` (its pale-blue profile `rows`) made white in `out` (may be `src` itself). */
-const eraseRules = (src: Rgba, out: Rgba, rows: Float64Array): number => {
-  const found = findRules(rows, src.h);
+/** Rows just outside a rule's band that tell a thin rule from a pale-blue fill (a sky, water) it crosses. */
+const BAND_EDGE = 2;
+
+/**
+ * The rows findRules found in `img` (its pale-blue profile `rows`) made white, in place. Only a thin rule: in each
+ * column, the band is erased only when the pixels just above and below it are not pale blue too, so a pale-blue crayon
+ * sky or sea crossing the rows keeps every pixel (a rule drawn through it stays under the fill). The edge rows sit
+ * between the bands (each is ±12% of the pitch), so they are read as drawn.
+ */
+const eraseRules = (img: Rgba, rows: Float64Array): number => {
+  const found = findRules(rows, img.h);
   if (!found) return 0;
-  const { w, h, data } = src;
+  const { w, h, data } = img;
   const half = Math.max(2, Math.round(found.pitch * 0.12));
+  const paleAt = (x: number, y: number) => {
+    if (y < 0 || y >= h) return false;
+    const p = (y * w + x) * 4;
+    return paleBlue(data[p], data[p + 1], data[p + 2]);
+  };
   for (const yc of found.peaks) {
-    for (let y = Math.max(0, Math.floor(yc - half)); y <= Math.min(h - 1, Math.ceil(yc + half)); y += 1) {
-      for (let x = 0; x < w; x += 1) {
+    const y0 = Math.max(0, Math.floor(yc - half));
+    const y1 = Math.min(h - 1, Math.ceil(yc + half));
+    for (let x = 0; x < w; x += 1) {
+      let fill = false;
+      for (let d = 1; d <= BAND_EDGE && !fill; d += 1) fill = paleAt(x, y0 - d) || paleAt(x, y1 + d);
+      if (fill) continue;
+      for (let y = y0; y <= y1; y += 1) {
         const p = (y * w + x) * 4;
         if (!paleBlue(data[p], data[p + 1], data[p + 2])) continue;
-        out.data[p] = 255;
-        out.data[p + 1] = 255;
-        out.data[p + 2] = 255;
+        data[p] = 255;
+        data[p + 1] = 255;
+        data[p + 2] = 255;
       }
     }
   }
@@ -125,7 +143,7 @@ const eraseRules = (src: Rgba, out: Rgba, rows: Float64Array): number => {
 /** Rows of pale blue at a regular pitch become white; returns the art and how many rows were found. */
 export const removeDrawnRules = (img: Rgba): { img: Rgba; rows: number } => {
   const out = copy(img);
-  return { img: out, rows: eraseRules(img, out, paleBlueRows(img)) };
+  return { img: out, rows: eraseRules(out, paleBlueRows(img)) };
 };
 
 /** The clean, paper-free art of a drawn page (what the page is laid on the paper from, and what edits start from). */
@@ -144,8 +162,8 @@ export const paperlessArtAsync = async (img: Rgba, tick?: YieldFn): Promise<{ im
   if (gain) await forRows(img.h, tick, gainRow(img, white, gain));
   const rows = new Float64Array(white.h);
   await forRows(white.h, tick, paleBlueRow(white, rows));
-  // Erased in place: each pixel is read before it is written, and only rows near a found rule are visited.
-  return { img: white, drawnRules: eraseRules(white, white, rows) };
+  // Erased in place, like removeDrawnRules: only rows near a found rule are visited.
+  return { img: white, drawnRules: eraseRules(white, rows) };
 };
 
 /** The measured paper at the art's size, seeded by the page. */

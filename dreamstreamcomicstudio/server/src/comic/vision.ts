@@ -374,8 +374,14 @@ export const HANDMADE_VISION_ITEM = strict({
 export const withHandmadeItem = (schema: Record<string, unknown>): Record<string, unknown> =>
   strict({ ...(schema as { properties: Record<string, unknown> }).properties, handmade: HANDMADE_VISION_ITEM });
 
-export const HANDMADE_VISION_RUBRIC =
-  "11. handmade: compare the page with THE ARTIST'S OWN DRAWING (the second image: the style to keep, never part of the page). " +
+/**
+ * The handmade rubric item, numbered after the last item the prompt really lists: 9 after items 1–8, 11 under v2
+ * (acting and inscriptions are items 9 and 10).
+ */
+export const handmadeItemNumber = (v2: boolean): number => (v2 ? 11 : 9);
+
+export const handmadeVisionRubric = (v2: boolean): string =>
+  `${handmadeItemNumber(v2)}. handmade: compare the page with THE ARTIST'S OWN DRAWING (the second image: the style to keep, never part of the page). ` +
   'sameHand: 0–1, how surely the page reads as drawn by the same hand in the same medium (marker thickness and wobble, flat crayon fill with white showing, how people are drawn). ' +
   'drift: at most 3 short, concrete notes where the page departs from that drawing\'s style ("lines thinner than the drawing", "shading the drawing doesn\'t have"); [] when none. ' +
   'cast: for each named character drawn on the page, {name: as written in the script, matches: whether they look like their figure in the drawing, note: a few words when they do not, else ""}.';
@@ -1509,7 +1515,7 @@ export async function analyzePageRender(args: {
     { type: 'text', text: fenced('SCRIPT', tag, visionSpecText(doc, page, v2 ? { v2 } : {})) },
     ...(args.handmade
       ? ([
-          { type: 'text', text: "Second image — THE ARTIST'S OWN DRAWING: the style this page must keep (it is not part of the page; judge it in item 11 only)." },
+          { type: 'text', text: `Second image — THE ARTIST'S OWN DRAWING: the style this page must keep (it is not part of the page; judge it in item ${handmadeItemNumber(v2)} only).` },
           { type: 'image_url', image_url: { url: args.handmade.board } }
         ] as MessagePart[])
       : [])
@@ -1521,7 +1527,7 @@ export async function analyzePageRender(args: {
   const result = await completeStructured<VisionReading | null>({
     llm: args.llm,
     role: 'vision',
-    system: args.handmade ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${HANDMADE_VISION_RUBRIC}\n\nReply with JSON only`) : visionSystemPrompt(doc, tag, v2),
+    system: args.handmade ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`) : visionSystemPrompt(doc, tag, v2),
     user,
     schemaName: 'comic_page_check',
     schema: args.handmade ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA) : v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA,

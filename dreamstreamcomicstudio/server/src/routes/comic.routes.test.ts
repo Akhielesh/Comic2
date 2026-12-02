@@ -1147,6 +1147,27 @@ describe('POST /projects/:id/urls', () => {
     expect((await api('/api/comic/projects/proj-1/urls', { user: 'user-1', body: {} })).status).toBe(400);
   });
 
+  it("never signs a handmade page's paper-free sibling (server-only), and hides a blocked version's sibling", async () => {
+    const doc = plannedDoc();
+    doc.pages[0].render = { ...emptyRender(), status: 'ready', asset: { path: 'u/user-1/p/proj-1/img/p1.webp', source: 'generated', at: 2 }, paperless: 'u/user-1/p/proj-1/img/p1-art.webp' };
+    doc.pages[1].render = {
+      ...emptyRender(),
+      status: 'ready',
+      asset: { path: 'u/user-1/p/proj-1/img/p2.webp', source: 'generated', at: 2 },
+      history: [{ path: 'u/user-1/p/proj-1/img/p2-old.webp', source: 'generated', at: 1, safety: BLOCKED, paperless: 'u/user-1/p/proj-1/img/p2-old-art.webp' } as never]
+    };
+    doc.cover.render = { ...emptyRender(), status: 'ready', asset: { path: 'u/user-1/p/proj-1/img/cover.webp', source: 'generated', at: 2, safety: BLOCKED }, paperless: 'u/user-1/p/proj-1/img/cover-art.webp' };
+    seed(doc);
+    const res = await api('/api/comic/projects/proj-1/urls', {
+      user: 'user-1',
+      body: { paths: ['u/user-1/p/proj-1/img/p1.webp', 'u/user-1/p/proj-1/img/p1-art.webp', 'u/user-1/p/proj-1/img/p2-old-art.webp', 'u/user-1/p/proj-1/img/cover-art.webp'] }
+    });
+    expect(Object.keys((await res.json()).urls)).toEqual(['u/user-1/p/proj-1/img/p1.webp']);
+    const blocked = blockedAssetPaths(doc);
+    for (const path of ['u/user-1/p/proj-1/img/p2-old.webp', 'u/user-1/p/proj-1/img/p2-old-art.webp', 'u/user-1/p/proj-1/img/cover.webp', 'u/user-1/p/proj-1/img/cover-art.webp']) expect(blocked.has(path)).toBe(true);
+    expect(blocked.has('u/user-1/p/proj-1/img/p1-art.webp')).toBe(false);
+  });
+
   it('checks an owned comic revision without signing art or loading model capabilities', async () => {
     const doc = plannedDoc();
     seed(doc);

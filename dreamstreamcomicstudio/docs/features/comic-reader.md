@@ -130,7 +130,10 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   laid over it) lifts first, then page 1 turns.
 - **Their page** (owner only). `ComicReaderView` and `ImmersiveReader` take `theirPages` (page id → the cleaned
   handwritten pages its words came from, `handmade/theirPages.theirPagesMap`, a module the Read tab loads only for a
-  handmade book). A page with any shows an ink **Their page**: in the inline toolbar it opens a sheet over the page with
+  handmade book). The pages on screen decide it: the page being read, or both pages of a spread, whose handwriting
+  shows in reading order with each handwritten page once (`handmade/theirHere.theirPagesHere`, one helper for both
+  readers), so a spread whose right-hand page alone came from handwriting still offers it. Any shows an ink
+  **Their page**: in the inline toolbar it opens a sheet over the page with
   the handwriting and moves the focus to its close button; in the immersive HUD it toggles a labelled layer under the
   HUD that takes the focus (tap anywhere to go back). Escape closes it first, before full screen or the reader itself,
   and the focus returns to the toggle; it also closes on a turn. Only the studio's Read tab passes the map; the shared
