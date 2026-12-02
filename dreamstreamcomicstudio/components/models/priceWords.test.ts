@@ -2,11 +2,11 @@
 // 1M tokens" to everyone. Every price now goes through priceWords with the viewer's display context: a dollar view
 // reads exactly as before, anyone else reads a price relative to a named model and, for an image, a share of usage.
 import { describe, expect, it } from 'vitest';
-import type { CatalogModel } from '../../services/modelCatalog';
+import { costLabel, type CatalogModel } from '../../services/modelCatalog';
 import type { ModelShowcaseRow } from '../../shared/modelShowcase';
 import { DOLLAR_CONTEXT, costContextFromAllowance, type CostDisplayContext } from '../../services/costDisplay';
 import type { AllowanceStatus } from '../../services/usageAllowance';
-import { IMAGE_PRICE_ANCHOR_ID, imagePriceAnchor, imagePriceText, observedCostText, relativePrice, textPriceAnchor, tokenPriceText } from './priceWords';
+import { IMAGE_PRICE_ANCHOR_ID, chatModelPriceText, imagePriceAnchor, imagePriceText, observedCostText, relativePrice, textPriceAnchor, tokenPriceText } from './priceWords';
 import { modelPrice } from './workspaceData';
 
 const governedStatus = (pctPerStandardPage: number | null): AllowanceStatus => ({
@@ -113,5 +113,37 @@ describe('text prices', () => {
     expect(tokenPriceText(models[4], 'output', anchor, SHARE_KNOWN)).toEqual({ text: 'Not reported', compact: 'Not reported' });
     expect(tokenPriceText(models[2], 'output', null, SHARE_KNOWN)).toEqual({ text: 'Paid', compact: 'Paid' });
     for (const m of models) expect(JSON.stringify(tokenPriceText(m, 'output', anchor, SHARE_UNKNOWN))).not.toMatch(MONEY);
+  });
+});
+
+// Chat's model picker and suggester printed the catalog's costLabel ("$2.00/M out", "$0.039/img") on every row, to
+// everyone. A governed person now reads the same words as the Models workspace.
+describe("Chat's model rows", () => {
+  const models = [
+    textModel('openai/cheap', 'Cheap model', 0.1, 0.4),
+    textModel('anthropic/mid', 'Mid model', 1, 4),
+    textModel('google/dear', 'Dear model', 5, 20),
+    textModel('deepseek/free', 'Free model', 0, 0, { isFree: true, costClass: 'free_verified', costBand: 'free' }),
+    textModel('mistralai/unknown', 'Unknown model', 0, 0, { pricingKnown: false })
+  ];
+  const image = textModel('google/pictures', 'Picture model', 0, 0, {
+    supportsImageOutput: true, outputModalities: ['image', 'text'], pricing: { promptPerToken: 0, completionPerToken: 0, imagePerImage: 0.039, requestFlat: 0 }
+  });
+  const anchor = textPriceAnchor(models);
+
+  it('a dollar view keeps costLabel exactly', () => {
+    for (const m of [...models, image]) expect(chatModelPriceText(m, anchor, DOLLAR_CONTEXT)).toBe(costLabel(m));
+    expect(chatModelPriceText(models[2], anchor, DOLLAR_CONTEXT)).toBe('$20.00/M out');
+  });
+
+  it('a governed person reads a multiple, a share per image or plain words — never a figure in dollars', () => {
+    expect(chatModelPriceText(models[2], anchor, SHARE_KNOWN)).toBe('about 5×');
+    expect(chatModelPriceText(models[1], anchor, SHARE_KNOWN)).toBe('Baseline');
+    expect(chatModelPriceText(models[3], anchor, SHARE_KNOWN)).toBe('Free');
+    expect(chatModelPriceText(models[4], anchor, SHARE_KNOWN)).toBe('Pricing unavailable');
+    expect(chatModelPriceText(models[2], null, SHARE_KNOWN)).toBe('Paid');
+    expect(chatModelPriceText(image, anchor, SHARE_KNOWN)).toMatch(/^(?:≈[\d.]+%|<0\.1%)\/img$/);
+    expect(chatModelPriceText(image, anchor, SHARE_UNKNOWN)).toBe('Uses your usage');
+    for (const ctx of [SHARE_KNOWN, SHARE_UNKNOWN]) for (const m of [...models, image]) expect(chatModelPriceText(m, anchor, ctx)).not.toMatch(MONEY);
   });
 });

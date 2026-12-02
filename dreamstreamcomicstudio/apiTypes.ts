@@ -411,7 +411,10 @@ export type AssistantAccountSummary = {
   governed?: boolean;
   /** Governed accounts: the same figures GET /api/usage/allowance gives the usage meter. Absent when unreadable. */
   allowance?: {
+    /** The meter's whole percent left (floored; 0 once used up). */
     pctLeft: number;
+    /** The meter's own words for it: "55%", "<1%" for a sliver, "0%" once used up. */
+    left: string;
     exhausted: boolean;
     /** Next reset for a monthly allowance; null when it does not reset on its own. */
     resetsAt: string | null;

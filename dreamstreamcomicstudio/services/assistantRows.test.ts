@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComicState, Project } from '../types';
 import { buildDreamStreamContext, studioComicSnapshot, toAssistantProjectSummary } from './assistantRows';
 import { assistantProjectSnapshot } from './assistantContext';
-import { sanitizeAssistantContext } from '../server/src/ai/assistantPolicy';
+import { ASSISTANT_CONTEXT_MAX_CHARS, assistantContextJson, sanitizeAssistantContext } from '../server/src/ai/assistantPolicy';
 
 /** The mirror a v4 comic's listing row carries (synthetic). */
 const v4 = (extra: Record<string, unknown> = {}): Project => ({
@@ -83,6 +83,18 @@ describe('Chat’s DreamStream connector context', () => {
     const safe = sanitizeAssistantContext(context, { isAuthenticated: true });
     expect(safe.allProjectsSummary).toEqual(context.allProjectsSummary);
     expect(safe.appSnapshot).toEqual(context.appSnapshot);
+  });
+
+  it('30 comics with 400-character loglines reach the model whole, with the comic count and the last one updated', () => {
+    // server/src/routes/chat.ts: sanitize, then assistantContextJson (the 12,000-character budget, by whole rows).
+    const many = Array.from({ length: 30 }, () => v4({ overview: `${'A storm over the harbour. '.repeat(16)}`.slice(0, 400) }))
+      .map((project, i) => ({ ...project, id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, name: `Synthetic comic number ${i}` }));
+    const raw = assistantContextJson(sanitizeAssistantContext(buildDreamStreamContext(many), { isAuthenticated: true }));
+    expect(raw.length).toBeLessThanOrEqual(ASSISTANT_CONTEXT_MAX_CHARS);
+    const parsed = JSON.parse(raw);
+    expect(parsed.appSnapshot).toMatchObject({ totalProjects: 30, lastUpdatedProject: { name: 'Synthetic comic number 0' } });
+    expect(parsed.allProjectsSummary).toHaveLength(30);
+    expect(parsed.allProjectsSummary[29]).toMatchObject({ title: 'Synthetic comic number 29', pagesPlanned: 12, pagesDrawn: 6 });
   });
 
   it('caps the rows at 30 comics and still counts them all', () => {

@@ -10,7 +10,7 @@ import { addKey, recordKeyUsage, setKeyValidation, updateKey } from '../../servi
 import { setProviderEnabled } from '../../services/sourceGovernance';
 import { getSelectedTextModel } from '../../services/modelSelection';
 import { FEATURED_MAKERS, focusedTextModels, knownTokenPrice, modelKey, modelMaker, modelPrice, recentModelsByMaker } from './workspaceData';
-import { DOLLAR_CONTEXT } from '../../services/costDisplay';
+import { DOLLAR_CONTEXT, costContextFromAllowance } from '../../services/costDisplay';
 import type { AllowanceStatus } from '../../services/usageAllowance';
 
 const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
@@ -509,6 +509,22 @@ describe('Models workspace for people on the included usage', () => {
     expect(usage.reads.every((read) => read.enabled === false)).toBe(true);
     expect(card.getByText('about 4× Fixture Standard')).toBeInTheDocument();
     expect(screen.queryByText(/of your usage/)).not.toBeInTheDocument();
+    noMoney();
+  });
+
+  // A signed-out visitor's showcase is the platform's only: the governed note used to explain "Your results" (the latest
+  // 500 recorded calls, private medians) beside cards that show no results of theirs.
+  it("a guest's note explains how prices compare and nothing about results they do not have", () => {
+    const guest = costContextFromAllowance(null);
+    const { unmount } = render(<ImageModels data={showcase(rows)} loading={false} error={null} costs={guest} onRetry={vi.fn()} />);
+    expect(screen.getByText(/^Prices are compared with Fixture Standard at the same resolution, from dated reference prices for one image\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your results|latest 500 recorded calls|They are private/)).not.toBeInTheDocument();
+    expect(screen.getByText('Sign in to include your own attributed Comic Studio pages.')).toBeInTheDocument();
+    noMoney();
+    unmount();
+    // A signed-in member's page carries their own timing, and the note says how it is measured.
+    render(<ImageModels data={showcase(rows, { scope: 'platform_and_yours' })} loading={false} error={null} costs={costContextFromAllowance(GOVERNED)} onRetry={vi.fn()} />);
+    expect(screen.getByText(/Your results use up to the latest 500 recorded calls/)).toBeInTheDocument();
     noMoney();
   });
 

@@ -26,10 +26,12 @@ included usage (percent left and a plain estimate in the usage meter), the share
 ("≈2% of your usage"), Approve before drawing (a small step you ask for directly starts at once and says what it
 uses; the usage check still stops it), what happens when usage runs out (a top-up by replying to the welcome email,
 or your own API key in Settings → API keys), own keys never using the included usage, the assistant itself using none,
-ownership and the reader's PDF download. Its setup steps are the **Comic Director flow**: idea or script ("Draft it for
+ownership, and downloads (the owner's Reader tab: Share & export → PDF, or Download while reading full screen; a shared
+link's readers use its Download menu). Its setup steps are the **Comic Director flow**: idea or script ("Draft it for
 me" or "Work step by step"), the Director conversation, the page plan, Approve the drawing estimate, read, share or
 publish from the Share sheet. It names **no money amount, currency, Comic Token (CT) figure or conversion rate** for
-anyone, and no Stripe credit packs (billing is off in production; there is nothing to buy in the app).
+anyone, and no payment processor, stored payment method or credit packs (billing is off in production; there is
+nothing to buy in the app). The legal pointers say only that DreamStream never stores raw card details.
 
 ## Money (people on the included usage never see it)
 
@@ -39,13 +41,16 @@ exempt budget row, or metering off. Everyone else is governed, an unreadable usa
 
 - **Account summary** (`resolveSafeAccountSummary`, server-built; browser account claims are discarded): reads the
   profile, the billing plan, `isUsageExemptAdmin` and `getAllowanceStatus` in parallel.
-  - Governed: `governed: true`, `usage: { isPremium }` and `allowance: { pctLeft, exhausted, resetsAt }` — the same
-    figures the usage meter shows — when the status could be read. Never `availableCt` or `dailyRemainingCt`.
+  - Governed: `governed: true`, `usage: { isPremium }` and `allowance: { pctLeft, left, exhausted, resetsAt }` when
+    the status could be read: the figure the usage meter shows, not the status's own decimal. `pctLeft` is the whole
+    percent (floored, 0 once used up) and `left` the meter's words ("55%", "<1%" for a sliver, "0%" once used up), so
+    the reply never says "55.5%" or "0.4% left" beside a meter that says 55% or used up. Never `availableCt` or
+    `dailyRemainingCt`.
   - Ungoverned: `governed: false` and the CT figures as before.
   - An account on its own keys stays governed: its platform-funded calls still use the allowance.
 - **Money rule** (`ASSISTANT_MONEY_RULE`, in the system prompt unless `account.governed === false`): when talking
   about DreamStream, never state a money amount, price, CT balance or rate; speak of usage as a share (the percent
-  left), and without a percent point to the usage meter. General questions about money in the world are unaffected.
+  left as the meter shows it, `account.allowance.left`), and without a percent point to the usage meter. General questions about money in the world are unaffected.
 - **Browser context** (`sanitizeAssistantContext(raw, { isAuthenticated, showMoney })`): the route resolves the account
   first and passes `showMoney: account.governed === false`. Without it, `reportSummary.cost` and money-named keys in
   the loose snapshots (cost, price, pricing, usd, currency, spend, wallet, balance, `…Ct`) are dropped. Chat's
@@ -83,8 +88,9 @@ classic step, scenes, panels and cast are always empty. The summaries describe i
   the active v4 comic's snapshot is `assistantProjectSnapshot` (title, logline, pages planned and drawn, style), and
   it sends no classic panel plan and no classic storage counts (the mirror's 0 panels and its one thumbnail image).
 - The server allowlist (`assistantPolicy.ts` `sanitizeProjectSummary`) keeps exactly those fields for a
-  `kind: 'comic_studio'` row (logline ≤ 400 characters, whole non-negative page counts, drawn never above planned)
-  and never its step, panel counts or a cover flag.
+  `kind: 'comic_studio'` row (a one-line logline of at most 160 characters, marked "…" when cut; whole non-negative
+  page counts, drawn never above planned) and never its step, panel counts or a cover flag. The active comic's full
+  logline travels in its snapshot.
 
 Not sent (deliberately): the cast, the stage and an open approval. They live in the comic's doc, and reading it per
 message would cost a read for every comic.
@@ -94,4 +100,9 @@ message would cost a read for every comic.
 - `sanitizeAssistantHistory` keeps the last 24 user/model messages, each trimmed to 2,000 characters.
 - `sanitizeAssistantContext` allowlists what the model sees, drops sensitive keys (tokens, secrets, passwords, keys,
   billing, payment, card details and the like) and caps depth, keys and lengths. Guests send only the view and hints.
-- The context JSON is redacted for keys and capped at 12,000 characters.
+- The context JSON is redacted for keys and kept within 12,000 characters by `assistantContextJson`
+  (`assistantPolicy.ts`), for the assistant and for Chat's DreamStream connector alike: the view, the account (the
+  percent left) and the app snapshot (how many comics, the last one updated) come first and the project rows last,
+  and rows that do not fit are left out whole from the end of the list. Thirty Comic Studio rows with long loglines
+  fit; before, they ran past the cut, which fell mid-row and dropped the app snapshot after them. Only a context too
+  long with no rows at all is cut.

@@ -11,6 +11,13 @@ const MAX_TEXT_VALUE = 800;
 const MAX_ARRAY_ITEMS = 24;
 const MAX_OBJECT_KEYS = 48;
 const MAX_DEPTH = 3;
+/**
+ * A Comic Studio row's logline: one line of pitch. Thirty rows at this length still fit the context budget below; the
+ * active comic's full logline travels in its snapshot.
+ */
+const ROW_LOGLINE_MAX = 160;
+/** The characters of context JSON either prompt carries (the assistant, Chat's DreamStream connector). */
+export const ASSISTANT_CONTEXT_MAX_CHARS = 12_000;
 
 const SENSITIVE_KEY_PATTERN = /(token|secret|password|passcode|authorization|cookie|api[_-]?key|refresh[_-]?token|access[_-]?token|session[_-]?token|encrypted|private_profile|dob|phone|contact_message|billing|payment|card|credit|ssn|pixazo[_-]?key|gemini[_-]?key|flux[_-]?key|email_pref)/i;
 
@@ -27,6 +34,12 @@ const sanitizeText = (value: unknown, maxLength = MAX_TEXT_VALUE): string | unde
   const normalized = value.replace(/\u0000/g, '').trim();
   if (!normalized) return undefined;
   return normalized.slice(0, maxLength);
+};
+
+/** Text cut to `max` characters with an ellipsis, so the model can tell a shortened line from a whole one. */
+const clipText = (value: unknown, max: number): string | undefined => {
+  const text = sanitizeText(value, Number.MAX_SAFE_INTEGER);
+  return text && text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 };
 
 const sanitizeNumber = (value: unknown): number | undefined => {
@@ -69,7 +82,7 @@ export const sanitizeProjectSummary = (value: unknown): AssistantProjectSummary 
   if (value.kind === 'comic_studio') {
     summary.kind = 'comic_studio';
     const title = sanitizeText(value.title, 120) || sanitizeText(value.name, 120);
-    const logline = sanitizeText(value.logline, 400);
+    const logline = clipText(value.logline, ROW_LOGLINE_MAX);
     const pagesPlanned = sanitizeCount(value.pagesPlanned);
     const pagesDrawn = sanitizeCount(value.pagesDrawn);
     const styleCategory = sanitizeText(value.styleCategory, 120);
@@ -248,6 +261,35 @@ export const sanitizeAssistantContext = (
   if (appSnapshot) next.appSnapshot = appSnapshot;
 
   return next;
+};
+
+/**
+ * The context as the model reads it: JSON within `maxChars`. The small facts go first (the view, the account with the
+ * percent left, the app snapshot with how many comics there are and which was last updated) and the project rows
+ * last; when the whole does not fit, rows are dropped from the end of the list, whole, rather than cutting the JSON
+ * mid-row and losing everything after it. Only a context that is still too long with no rows (a very large snapshot)
+ * is cut, as before. `replacer` is JSON.stringify's (the assistant redacts pasted keys with it).
+ */
+export const assistantContextJson = (
+  context: UniversalAssistantContext,
+  replacer?: (key: string, value: unknown) => unknown,
+  maxChars = ASSISTANT_CONTEXT_MAX_CHARS
+): string => {
+  const { view, account, appSnapshot, allProjectsSummary, ...rest } = context || {};
+  const rows = Array.isArray(allProjectsSummary) ? [...allProjectsSummary] : [];
+  const serialize = () => JSON.stringify({
+    ...(view !== undefined ? { view } : {}),
+    ...(account !== undefined ? { account } : {}),
+    ...(appSnapshot !== undefined ? { appSnapshot } : {}),
+    ...rest,
+    ...(rows.length ? { allProjectsSummary: rows } : {})
+  }, replacer);
+  let raw = serialize();
+  while (raw.length > maxChars && rows.length) {
+    rows.pop();
+    raw = serialize();
+  }
+  return raw.length > maxChars ? `${raw.slice(0, maxChars)}…` : raw;
 };
 
 export const ASSISTANT_POLICY_SCOPE = 'conversation' as const;

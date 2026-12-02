@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ASSISTANT_CONTEXT_MAX_CHARS,
+  assistantContextJson,
   sanitizeAssistantContext,
   sanitizeAssistantHistory,
   sanitizeProjectSummary
@@ -119,7 +121,9 @@ describe('sanitizeProjectSummary', () => {
   it('clamps drawn to planned, drops negative or fractional nonsense, and caps the logline', () => {
     const out = sanitizeProjectSummary({ kind: 'comic_studio', title: 'T', pagesPlanned: 3.7, pagesDrawn: 9, logline: 'x'.repeat(900) });
     expect(out).toMatchObject({ pagesPlanned: 3, pagesDrawn: 3 });
-    expect(out?.logline).toHaveLength(400);
+    // One line of pitch per row, marked as cut: thirty rows must fit the context budget (assistantContextJson).
+    expect(out?.logline).toHaveLength(160);
+    expect(out?.logline?.endsWith('…')).toBe(true);
     expect(sanitizeProjectSummary({ kind: 'comic_studio', title: 'T', pagesPlanned: -1, pagesDrawn: Number.NaN })).toEqual({ kind: 'comic_studio', title: 'T' });
   });
 
@@ -131,5 +135,52 @@ describe('sanitizeProjectSummary', () => {
   it('passes through allProjectsSummary', () => {
     const out = sanitizeAssistantContext({ allProjectsSummary: [{ id: 'v4', kind: 'comic_studio', title: 'T', pagesPlanned: 2, pagesDrawn: 1, step: 0 }] }, { isAuthenticated: true });
     expect(out.allProjectsSummary).toEqual([{ id: 'v4', kind: 'comic_studio', title: 'T', pagesPlanned: 2, pagesDrawn: 1 }]);
+  });
+});
+
+// A member with 30 Comic Studio comics and long loglines turns DreamStream on in Chat: the context JSON went past the
+// 12,000-character cut, so the last rows were cut mid-string and the app snapshot after them (how many comics, the
+// last one updated) never reached the model.
+describe('assistantContextJson', () => {
+  const row = (i: number, logline: string) => ({
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, kind: 'comic_studio', title: `Synthetic comic number ${i}`,
+    logline, pagesPlanned: 12, pagesDrawn: 6, styleCategory: 'Ink wash', updatedAt: 1_700_000_000_000 + i
+  });
+  const context = (rows: number, logline: string) => sanitizeAssistantContext({
+    view: 'chat',
+    allProjectsSummary: Array.from({ length: rows }, (_, i) => row(i, logline)),
+    appSnapshot: { view: 'chat', totalProjects: rows, lastUpdatedProject: { id: 'p0', name: 'Synthetic comic number 0', updatedAt: 1 } }
+  }, { isAuthenticated: true });
+
+  it('keeps 30 rows with long loglines whole, inside the budget, with the app snapshot', () => {
+    const raw = assistantContextJson(context(30, 'A '.repeat(200)));
+    expect(raw.length).toBeLessThanOrEqual(ASSISTANT_CONTEXT_MAX_CHARS);
+    const parsed = JSON.parse(raw);
+    expect(parsed.appSnapshot).toMatchObject({ totalProjects: 30, lastUpdatedProject: { id: 'p0' } });
+    expect(parsed.allProjectsSummary).toHaveLength(30);
+  });
+
+  it('drops whole rows from the end when they do not fit, never cutting the JSON, and puts the account first', () => {
+    const big = { ...context(30, 'x'.repeat(150)), account: { isAuthenticated: true, governed: true, allowance: { pctLeft: 55, left: '55%', exhausted: false, resetsAt: null } } };
+    big.allProjectsSummary = big.allProjectsSummary!.map((r) => ({ ...r, title: 'T'.repeat(120), styleCategory: 'S'.repeat(120) }));
+    const raw = assistantContextJson(big);
+    expect(raw.length).toBeLessThanOrEqual(ASSISTANT_CONTEXT_MAX_CHARS);
+    const parsed = JSON.parse(raw);
+    expect(parsed.allProjectsSummary.length).toBeGreaterThan(0);
+    expect(parsed.allProjectsSummary.length).toBeLessThan(30);
+    expect(parsed.allProjectsSummary).toEqual(big.allProjectsSummary!.slice(0, parsed.allProjectsSummary.length));
+    expect(parsed.appSnapshot).toMatchObject({ totalProjects: 30 });
+    expect(Object.keys(parsed).slice(0, 3)).toEqual(['view', 'account', 'appSnapshot']);
+    expect(parsed.account.allowance.pctLeft).toBe(55);
+  });
+
+  it('still cuts a context too long even with no rows (a very large snapshot), as before', () => {
+    const raw = assistantContextJson({ view: 'x', projectSnapshot: { note: 'y'.repeat(500) } }, undefined, 100);
+    expect(raw).toHaveLength(101);
+    expect(raw.endsWith('…')).toBe(true);
+  });
+
+  it('applies the replacer (the assistant redacts pasted keys with it)', () => {
+    expect(assistantContextJson({ view: 'secret' }, (_k, v) => (v === 'secret' ? '[redacted]' : v))).toBe('{"view":"[redacted]"}');
   });
 });

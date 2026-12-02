@@ -47,12 +47,22 @@ const maskEmail = (email?: string) => {
   return `${visible}***@${domain}`;
 };
 
-/** The allowance figures the usage meter shows (routes/usage.ts toAllowanceResponse): percent only, never money. */
-const allowanceForAssistant = (status: AllowanceStatus): NonNullable<AssistantAccountSummary['allowance']> => ({
-  pctLeft: status.pctLeft,
-  exhausted: status.exhausted,
-  resetsAt: status.period === 'monthly' ? status.resetsAt : null
-});
+/**
+ * The allowance as the usage meter shows it, percent only, never money: the meter floors the percent, shows "<1%" for
+ * a sliver and "0%" once used up (services/usageAllowance.ts formatPctLeft and normalizeAllowanceStatus, read from
+ * routes/usage.ts toAllowanceResponse). The raw status keeps a decimal (55.5) and can be used up with a sliver left
+ * (99.6% used and exhausted), so the model would otherwise say "55.5%" or "0.4% left" beside a meter that says 55% or
+ * used up.
+ */
+const allowanceForAssistant = (status: AllowanceStatus): NonNullable<AssistantAccountSummary['allowance']> => {
+  const left = status.exhausted || !(status.pctLeft > 0) ? 0 : Math.min(100, status.pctLeft);
+  return {
+    pctLeft: Math.floor(left),
+    left: left <= 0 ? '0%' : left < 1 ? '<1%' : `${Math.floor(left)}%`,
+    exhausted: status.exhausted,
+    resetsAt: status.period === 'monthly' ? status.resetsAt : null
+  };
+};
 
 /**
  * The account summary the assistant sees, built server-side. Admin comes only from the billing

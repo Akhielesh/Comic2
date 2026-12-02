@@ -40,7 +40,7 @@ export const PUBLIC_FAQ_ENTRIES = [
   },
   {
     question: 'How do I download a comic?',
-    answer: 'Open it in the reader and choose More → Download (PDF). People reading a link you shared can download it too; shared links are read-only.'
+    answer: "In Comic Studio's Reader tab, open Share & export and choose PDF (or PNG pages as a ZIP); while reading full screen, use Download. People reading a link you shared can download it from the reader's Download menu; shared links are read-only."
   }
 ];
 
@@ -59,7 +59,7 @@ export const PUBLIC_LEGAL_POINTERS = [
   'Privacy Policy is available from app footer/legal links.',
   'Terms of Service are available from app footer/legal links.',
   'Users are responsible for lawful use and rights clearance.',
-  'Stored payment information is managed by Stripe tokenized methods, not raw card storage on DreamStream.'
+  'DreamStream never stores raw card details.'
 ];
 
 export const ASSISTANT_IDENTITY_FACTS = [

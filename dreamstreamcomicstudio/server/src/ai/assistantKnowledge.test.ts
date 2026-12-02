@@ -12,7 +12,8 @@ describe('assistant product knowledge', () => {
     expect(block).not.toMatch(/\$|¢|\bUSD\b|\bdollars?\b|\bcents?\b/i);
     expect(block).not.toMatch(/\bCT\b|Comic Tokens?/);
     expect(block).not.toMatch(/\d[\d,]*\s*(?:CT|tokens?)\b/i);
-    expect(block).not.toMatch(/settlement|credit packs?|checkout/i);
+    // Billing is off in production: no payment processor, stored payment methods, packs or checkout to point at.
+    expect(block).not.toMatch(/settlement|credit packs?|checkout|Stripe|stored payment/i);
   });
 
   it('walks the Director flow, not the classic wizard', () => {
@@ -32,5 +33,15 @@ describe('assistant product knowledge', () => {
     expect(faq).toMatch(/top-up/);
     expect(faq).toMatch(/Settings → API keys/);
     expect(block).toContain('How to make a comic');
+  });
+
+  it("sends an owner to the download their own reader has (Share & export → PDF), and a link's readers to its Download menu", () => {
+    const download = PUBLIC_FAQ_ENTRIES.find((e) => /download/i.test(e.question))!.answer;
+    expect(download).toContain('Share & export');
+    expect(download).toMatch(/\bPDF\b/);
+    expect(download).toMatch(/Download menu/);
+    expect(download).toMatch(/read-only/);
+    // The owner's studio reader has no "More" menu; the old answer sent people to one.
+    expect(download).not.toMatch(/More →/);
   });
 });

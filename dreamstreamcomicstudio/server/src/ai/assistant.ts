@@ -2,16 +2,17 @@ import type { AssistantMessage, UniversalAssistantContext } from '../../../apiTy
 import { ASSISTANT_REQUEST_TIMEOUT_MS } from '../config.js';
 import { pickTextModel, TEXT_FALLBACK } from './autoRouter.js';
 import { buildPublicKnowledgeBlock } from './assistantKnowledge.js';
+import { assistantContextJson } from './assistantPolicy.js';
 import { createUsageMeter, type MeteredUsage } from './usage.js';
 import { getProvider, resolveProviderContext } from './gateway.js';
 import { redactConversationKeys } from '../lib/redact.js';
 import { PERSONA_TONE, PERSONA_HONESTY } from './persona.js';
 import type { ChatMessage } from './providers/types.js';
 
+// The account (percent left) and the app snapshot first; comic rows that do not fit are left out whole.
 const safeContextJson = (context: UniversalAssistantContext) => {
   try {
-    const raw = JSON.stringify(context || {}, (_key, value) => typeof value === 'string' ? redactConversationKeys(value) : value);
-    return raw.length > 12_000 ? `${raw.slice(0, 12_000)}…` : raw;
+    return assistantContextJson(context || {}, (_key, value) => typeof value === 'string' ? redactConversationKeys(value) : value);
   } catch {
     return '{}';
   }
@@ -34,7 +35,7 @@ export type UniversalAssistantOptions = {
  */
 export const ASSISTANT_MONEY_RULE = [
   "Money: this person uses DreamStream's included usage. When you talk about DreamStream (their usage, a comic, a step, a model or a plan), never state a money amount: no dollars, cents or other currency, no prices, and no Comic Token (CT) balances or conversion rates.",
-  'Speak about their usage only as a share of it: the percent left (account.allowance.pctLeft, when supplied) and plain words such as "a small share of your usage".',
+  'Speak about their usage only as a share of it: the percent left exactly as their usage meter shows it (account.allowance.left, when supplied, such as "55%" or "<1%") and plain words such as "a small share of your usage".',
   'If no percent is supplied, say the usage meter in the app shows how much is left. Never estimate it.'
 ].join(' ');
 

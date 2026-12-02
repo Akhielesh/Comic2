@@ -40,7 +40,16 @@ Every price on the page goes through `components/models/priceWords.ts` with one 
 - Sorting by "Lowest output price" and the comparison bars use the same numbers for everyone; only the words differ.
 - Ink only: no colour sits on or beside any of these figures. `modelPrice`, `imagePriceText`, `tokenPriceText`,
   `observedCostText` and `relativePrice` are in the colour guards' price list (`tests/config/priceDetect.ts`), and
-  `priceWords.ts` is a cost module the spark guard checks.
+  `priceWords.ts` is a cost module the spark guard checks. The guards see a price only where a listed formatter is
+  called, so every price cell (the language table and its phone rows, each image card's price and observed cost, the
+  detail and compare dialogs, the comparison bars) calls it in place, with no local wrapper or generic
+  `[label, value]` row in between; `tests/config/modelsPriceCells.test.ts` keeps it that way.
+- **Chat's model rows:** Chat's model picker and its "Describe your goal" suggester word each row's price with
+  `chatModelPriceText` from the same module (docs/MODEL_PROVIDERS.md § Where models surface), so a governed person
+  sees no dollar figure there either.
+- **A guest's notes:** a signed-out visitor has no results of their own, so the governed footnote says how prices are
+  compared and nothing about "your results"; that sentence appears only when the page carries the person's own
+  measurements (`scope: 'platform_and_yours'`).
 
 ## Generated examples and privacy
 

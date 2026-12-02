@@ -22,8 +22,9 @@ export const PRICE_CALLS: ReadonlySet<string> = new Set([
   // services/costDisplay.ts: the governed share shortened for a chip, and in a sentence.
   'compactUsageShare', 'amountInSentence',
   // The Models workspace (components/models): workspaceData.ts modelPrice ("$2.00" per 1M tokens) and priceWords.ts,
-  // which words every price there for the viewer ("$0.03" or "about 4× the Standard model", "≈0.4% of your usage").
-  'modelPrice', 'imagePriceText', 'tokenPriceText', 'observedCostText', 'relativePrice'
+  // which words every price there for the viewer ("$0.03" or "about 4× the Standard model", "≈0.4% of your usage"),
+  // and Chat's model picker and suggester rows (chatModelPriceText: costLabel, or "about 4×" / "≈0.4%/img").
+  'modelPrice', 'imagePriceText', 'tokenPriceText', 'observedCostText', 'relativePrice', 'chatModelPriceText'
 ]);
 /** Price constants: the governed "uses a little of your usage" while the share is unknown (costDisplay.ts, wording.ts). */
 export const PRICE_IDENTS: ReadonlySet<string> = new Set(['UNKNOWN_USAGE_SHARE', 'UNKNOWN_USAGE_SHARE_IN_SENTENCE']);

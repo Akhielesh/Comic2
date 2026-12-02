@@ -9,10 +9,10 @@
 //
 // Text models get no share: a share per million tokens reads as "≈150% of your usage", which says nothing useful.
 
-import type { CatalogModel } from '../../services/modelCatalog';
+import { costLabel, type CatalogModel } from '../../services/modelCatalog';
 import type { ModelShowcaseRow } from '../../shared/modelShowcase';
 import { TIER_PRESETS } from '../../shared/comic/models';
-import { UNKNOWN_USAGE_SHARE, formatCostForUser, type CostDisplayContext } from '../../services/costDisplay';
+import { UNKNOWN_USAGE_SHARE, compactUsageShare, formatCostForUser, type CostDisplayContext } from '../../services/costDisplay';
 import { focusedTextModels, knownTokenPrice, modelKey, modelPrice } from './workspaceData';
 
 /** The image model every other is compared with: the one Comic Studio's Standard pages are drawn with. */
@@ -128,4 +128,22 @@ export const tokenPriceText = (model: CatalogModel, axis: 'input' | 'output', an
   const compact = anchor ? relativePrice(value, base) : null;
   // No featured model has both prices to compare with: say it is paid, never a figure.
   return text && compact ? { text, compact } : { text: 'Paid', compact: 'Paid' };
+};
+
+/**
+ * One model's price on a row of Chat's model picker and suggester (components/chat/ChatModelPicker.tsx,
+ * ChatModelSuggester.tsx). A dollar view keeps the catalog's `costLabel` ("$2.00/M out", "$0.039/img"). Anyone else
+ * keeps its words that name no money ("Free", "Pricing unavailable", "Token-billed image") and never a figure in
+ * dollars: an image model reads as its share per image once that share is known ("≈0.4%/img", else "Uses your
+ * usage"), a text model as its output price compared with `anchor` ("about 4×", "Baseline", "Paid" with nothing to
+ * compare with). The row's list names the anchor in a caption. Fail closed: any label holding a "$" is replaced.
+ */
+export const chatModelPriceText = (model: CatalogModel, anchor: TextPriceAnchor | null, ctx: CostDisplayContext): string => {
+  const dollars = costLabel(model);
+  if (!ctx.governed || !dollars.includes('$')) return dollars;
+  if (model.supportsImageOutput && model.pricing.imagePerImage > 0) {
+    const share = compactUsageShare(formatCostForUser(model.pricing.imagePerImage, ctx));
+    return share ? `${share}/img` : 'Uses your usage';
+  }
+  return tokenPriceText(model, 'output', anchor, ctx).compact;
 };

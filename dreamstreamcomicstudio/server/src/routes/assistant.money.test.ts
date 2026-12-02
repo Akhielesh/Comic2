@@ -145,7 +145,7 @@ describe('the governed assistant hears percent, never money', () => {
     expect(system).toContain(ASSISTANT_MONEY_RULE);
     // The percent the usage meter shows (4.5 of 10 used: 55% left), and nothing else about the allowance.
     const sent = JSON.parse(context.slice(context.indexOf('{')));
-    expect(sent.account).toMatchObject({ governed: true, allowance: { pctLeft: 55, exhausted: false, resetsAt: null } });
+    expect(sent.account).toMatchObject({ governed: true, allowance: { pctLeft: 55, left: '55%', exhausted: false, resetsAt: null } });
     expect(sent.account.usage).toEqual({ isPremium: false });
     expect(sent.reportSummary).toEqual({ aiUsage: { totalArtifacts: 4 } });
     expect(sent.projectSnapshot).toEqual({ name: 'Synthetic comic' });
@@ -174,6 +174,17 @@ describe('the governed assistant hears percent, never money', () => {
     expect(out.allowance).toMatchObject({ pctLeft: 0, exhausted: true });
     expect(out.allowance?.resetsAt).toMatch(/^\d{4}-\d{2}-01T00:00:00/);
     expect(JSON.stringify(out)).not.toMatch(MONEY);
+  });
+
+  // The meter floors the percent, shows "<1%" for a sliver and "0%" once used up; the model hears the same figure,
+  // never the status's decimal ("55.5%") or a sliver left on a used-up allowance ("0.4% left" beside "Usage used up").
+  it('the assistant hears the figure the usage meter shows', async () => {
+    budget.row = { governed: true, budget_usd: 10, spent_usd: 9.96, inflight_usd: 0, pct_used: 99.6, exhausted: true, period: 'lifetime' };
+    expect((await resolveSafeAccountSummary({ id: nextUser() })).allowance).toEqual({ pctLeft: 0, left: '0%', exhausted: true, resetsAt: null });
+    budget.row = { governed: true, budget_usd: 10, spent_usd: 4.45, inflight_usd: 0, period: 'lifetime' };
+    expect((await resolveSafeAccountSummary({ id: nextUser() })).allowance).toMatchObject({ pctLeft: 55, left: '55%', exhausted: false });
+    budget.row = { governed: true, budget_usd: 10, spent_usd: 9.96, inflight_usd: 0, period: 'lifetime' };
+    expect((await resolveSafeAccountSummary({ id: nextUser() })).allowance).toMatchObject({ pctLeft: 0, left: '<1%', exhausted: false });
   });
 
   it('a governed account on its own keys stays governed (its platform-funded calls still use the allowance)', async () => {

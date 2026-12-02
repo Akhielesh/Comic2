@@ -47,7 +47,7 @@ import {
 } from '../services/userMemory.js';
 import { recordUnreservedHelperUsage } from '../services/billingLedger.js';
 import { recordModelUsage } from '../services/modelStats.js';
-import { sanitizeAssistantContext } from '../ai/assistantPolicy.js';
+import { assistantContextJson, sanitizeAssistantContext } from '../ai/assistantPolicy.js';
 import { resolveTools, type ChatTool } from '../ai/tools/registry.js';
 import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
@@ -660,9 +660,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
 
   let dreamstreamContextJson: string | undefined;
   if (body.dreamstreamContext && req.user?.id) {
-    const safe = sanitizeAssistantContext(body.dreamstreamContext, { isAuthenticated: true });
-    const raw = JSON.stringify(safe);
-    dreamstreamContextJson = raw.length > 12_000 ? `${raw.slice(0, 12_000)}…` : raw;
+    // Within the budget by whole rows: the comic count and the last-updated comic always survive.
+    dreamstreamContextJson = assistantContextJson(sanitizeAssistantContext(body.dreamstreamContext, { isAuthenticated: true }));
   }
 
   // The browser only shares precise location after an explicit permission grant (rare), so when no location came

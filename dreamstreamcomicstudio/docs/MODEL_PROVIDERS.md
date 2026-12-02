@@ -189,7 +189,12 @@ Routing evidence: `server/src/routes/chat.ts`, `server/src/ai/gateway.ts`,
 - **API settings** (`components/ApiConfiguration.tsx`): the provider list — status,
   on/off, key management, get-key/add-funds links, live model counts.
 - **Choose a model** (`components/chat/ChatModelPicker.tsx`): provider filter; BYOK-only
-  providers without a key are greyed with "Add a key".
+  providers without a key are greyed with "Add a key". Each row's price is in the person's words
+  (`components/models/priceWords.ts` `chatModelPriceText`, as in the Models workspace): the catalog's
+  "$2.00/M out" / "$0.039/img" only when no usage limit applies to the account; anyone else, a guest or a status
+  not read yet included, reads "about 4×" (the list names the comparison model above it), "Baseline", "Free" or a
+  share per image ("≈0.4%/img"), never a dollar figure. The "Describe your goal" suggester
+  (`ChatModelSuggester.tsx`) does the same.
 - **Model Library** (`components/ModelLibrary.tsx`): per-provider source facets; browses
   every enabled provider.
 - **Default models** (`components/ModelSelectionPanel.tsx`): lock/preferred source per
