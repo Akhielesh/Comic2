@@ -3,9 +3,9 @@
 // 60rem, left-aligned, and the Brief takes two columns once its own body is wide enough. The browser check at
 // 1920x1080 and 2560x1440 is in tests/e2e/layout.smoke.spec.ts ("board: the Story cards keep a readable width").
 
-import React from 'react';
+import React, { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { STORY_BRIEF_TWO_COLUMN_PX, StoryTab } from './StoryTab';
 import { SAMPLE_NOW, makeStudio } from './__fixtures__/sampleDoc';
 
@@ -77,6 +77,61 @@ describe('StoryTab width', () => {
     expect(within(details).getByLabelText('Genre')).toBeInTheDocument();
     expect(within(details).getByLabelText('Audience')).toBeInTheDocument();
     expect(within(details).getByTestId('rating-picker')).toBeInTheDocument();
+  });
+
+  it('follows the Brief as it resizes, and re-renders the tab only when the layout flips', () => {
+    // The Brief grows taller as a field wraps, and its width moves with every split drag: neither should re-render the
+    // whole Story tab (every field, the script and the spend list) unless the layout changes.
+    const size = { width: STORY_BRIEF_TWO_COLUMN_PX - 100, height: 300 };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-brief-layout')
+        ? ({ ...rect(size.width), height: size.height, bottom: size.height } as DOMRect)
+        : rect(0);
+    });
+    const observed: { callback: ResizeObserverCallback; targets: Element[] }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private entry: { callback: ResizeObserverCallback; targets: Element[] };
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { callback, targets: [] };
+          observed.push(this.entry);
+        }
+        observe(el: Element) {
+          this.entry.targets.push(el);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.targets = [];
+        }
+      }
+    );
+    const resize = (next: Partial<typeof size>) => {
+      Object.assign(size, next);
+      act(() => {
+        for (const o of observed) if (o.targets.some((t) => t.hasAttribute('data-brief-layout'))) o.callback([], {} as ResizeObserver);
+      });
+    };
+    const studio = makeStudio();
+    let commits = 0;
+    const { container } = render(
+      <Profiler id="story" onRender={() => void (commits += 1)}>
+        <StoryTab studio={studio} doc={studio.doc!} />
+      </Profiler>
+    );
+    const body = container.querySelector<HTMLElement>('[data-brief-layout]')!;
+    expect(body).toHaveAttribute('data-brief-layout', 'stacked');
+    const settled = commits;
+    resize({ height: 520 });
+    resize({ width: STORY_BRIEF_TWO_COLUMN_PX - 40 });
+    expect(commits).toBe(settled);
+    resize({ width: STORY_BRIEF_TWO_COLUMN_PX + 40 });
+    expect(body).toHaveAttribute('data-brief-layout', 'two-column');
+    expect(commits).toBeGreaterThan(settled);
+    const flipped = commits;
+    resize({ height: 260 });
+    resize({ width: STORY_BRIEF_TWO_COLUMN_PX + 400 });
+    expect(commits).toBe(flipped);
   });
 
   it('the fields keep one DOM order in both layouts, so tab and reading order never change with the width', () => {

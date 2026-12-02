@@ -660,7 +660,9 @@ restoring a review note moves it to the other list, so the pressed button goes a
 note button stays disabled; once it settles, focus lands on a stable target and the status line says what happened:
 after Dismiss, the next active note's button (else the one before it), or, when none is left, the "Dismissed findings"
 summary, opened; after Restore, the next dismissed note's button, or, when that list empties, the restored note's own
-Dismiss button; after a save that was not confirmed, the same button where the note still is. Focus only moves from
+Dismiss button; after a save that was not confirmed, the same button where the note still is ("Dismissed findings" opens
+again when that button is inside it: rolling back a Restore of the only dismissed note brings the section back closed,
+and a browser focuses nothing inside a closed one). Focus only moves from
 the page body or from inside the notes, never from somewhere the person went meanwhile.
 
 **Motion comic video** (Read › Motion comic, 9:16 / 1:1 / 16:9): free, made in the browser. Panels play in the order the page reads (right to left for manga books, the same order as Guided View). Each panel holds at least its shot's minimum (establishing 3.5 s … insert 1.8 s; splash +1 s), and reading time wins when the lines need longer. Colours come from the reader-room tokens. The 'Made with DreamStream' end card can be turned off (timeline.outro). Each export logs one `motion_comic_export` telemetry event with counts and timings only.

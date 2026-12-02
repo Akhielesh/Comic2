@@ -17,6 +17,7 @@ vi.mock('../../services/imageService', () => ({ generateImage: vi.fn() }));
 vi.mock('../../services/db', () => ({ getImageUrl: vi.fn(async (id: string) => `data:image/png;base64,${id}`), saveImage: vi.fn(async () => 'img-new') }));
 vi.mock('../../services/characterLibrary', () => ({ saveCharacterToLibrary: vi.fn(async () => {}) }));
 
+import { getImageUrl } from '../../services/db';
 import { MAX_IMAGE_ATTACHMENTS } from '../../shared/attachmentLimits';
 import { ToastHost, dismissToast, resetToastsForTests } from '../ds/Toast';
 import { ReferenceBuilder } from './ReferenceBuilder';
@@ -229,6 +230,61 @@ describe('classic reference thumbnails', () => {
     await screen.findByText('Reference 1 removed from MAYA');
     fireEvent.click(toastUndo());
     expect(saved()).toEqual(['ref-a']);
+  });
+
+  describe('a photo that cannot be shown says so instead of offering to enlarge it', () => {
+    const signed = vi.mocked(getImageUrl).getMockImplementation()!;
+    afterEach(() => {
+      vi.mocked(getImageUrl).mockImplementation(signed);
+    });
+
+    it('no link came back (a private path, a session that did not resolve): "could not be loaded", and pressing it opens nothing', async () => {
+      focusVisible(true);
+      vi.mocked(getImageUrl).mockImplementation(async (id: string) => (id === 'ref-gone' ? undefined : `data:image/png;base64,${id}`));
+      const { onDataUpdate, saved } = renderBoard(['ref-a', 'ref-gone']);
+      const gone = await photos().findByRole('button', { name: 'Reference 2 for MAYA could not be loaded' });
+      expect(gone).toHaveAttribute('aria-disabled', 'true');
+      expect(gone.querySelector('img')).toBeNull();
+      expect(photos().queryByRole('button', { name: 'Enlarge reference 2 for MAYA' })).toBeNull();
+      // Its tooltip says the same words as its name.
+      act(() => gone.focus());
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Reference 2 for MAYA could not be loaded');
+      fireEvent.click(gone);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(onDataUpdate).not.toHaveBeenCalled();
+      // The photo that did load is still a preview, and the X still removes the one that did not.
+      expect(photos().getByRole('button', { name: 'Enlarge reference 1 for MAYA' })).toBeInTheDocument();
+      fireEvent.click(photos().getByRole('button', { name: 'Remove reference 2 for MAYA' }));
+      expect(saved()).toEqual(['ref-a']);
+    });
+
+    it('while its link is still on the way it says "Loading", then becomes the preview', async () => {
+      let resolve!: (url: string) => void;
+      vi.mocked(getImageUrl).mockImplementation((id: string) =>
+        id === 'ref-slow' ? new Promise<string>((done) => { resolve = done; }) : Promise.resolve(`data:image/png;base64,${id}`)
+      );
+      renderBoard(['ref-slow']);
+      const loading = await photos().findByRole('button', { name: 'Loading reference 1 for MAYA' });
+      expect(loading).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(loading);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => resolve('data:image/png;base64,ref-slow'));
+      const ready = await photos().findByRole('button', { name: 'Enlarge reference 1 for MAYA' });
+      expect(ready).not.toHaveAttribute('aria-disabled');
+      expect(ready.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,ref-slow');
+    });
+
+    it('a link whose picture fails to load drops to "could not be loaded" instead of opening a broken preview', async () => {
+      renderBoard(['ref-a', 'ref-b']);
+      const preview = await photos().findByRole('button', { name: 'Enlarge reference 1 for MAYA' });
+      await waitFor(() => expect(preview.querySelector('img')).not.toBeNull());
+      fireEvent.error(preview.querySelector('img')!);
+      const broken = photos().getByRole('button', { name: 'Reference 1 for MAYA could not be loaded' });
+      expect(broken.querySelector('img')).toBeNull();
+      fireEvent.click(broken);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(photos().getByRole('button', { name: 'Enlarge reference 2 for MAYA' })).toBeInTheDocument();
+    });
   });
 
   it('a card without a name says "this character" on every control, the upload one included', async () => {

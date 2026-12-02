@@ -10,7 +10,7 @@
 // W-M (M1-INSIGHTS-UI): the spend list is the shared SpendByKindList over the shared spend summary — the same
 // kinds (Translate included), order and own-key split as the header's Spending sheet and the cost card.
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Coins, FileText, Languages, NotebookPen, Plus, ScrollText, X } from 'lucide-react';
 import type { Brief, ComicDoc } from '../../../shared/comic/doc';
 import { TIER_PRESETS } from '../../../shared/comic/models';
@@ -24,7 +24,7 @@ import { spendSummary } from '../insights/insightsModel';
 import { SpendByKindList } from '../insights/OverviewTab';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { FOCUS_RING, OVERLINE } from '../../chat/studioDesign';
-import { Chip, InlineField, SectionTitle, Surface, cx, useElementSize } from './ui';
+import { Chip, InlineField, SectionTitle, Surface, cx } from './ui';
 
 const SCRIPT_PREVIEW_LINES = 14;
 const RECENT_SPEND = 8;
@@ -302,11 +302,35 @@ export const SpendBreakdown: React.FC<{ doc: ComicDoc; cost?: CostFormat; caps?:
  */
 export const STORY_BRIEF_TWO_COLUMN_PX = 760;
 
+/**
+ * Whether the element is at least `px` wide. Only the answer is state, so the Story tab re-renders when the Brief's
+ * layout flips, not when the Brief grows taller as a field wraps or each time a split drag nudges its width.
+ */
+const useWidthAtLeast = <T extends HTMLElement>(px: number): [React.RefCallback<T>, boolean] => {
+  const [wide, setWide] = useState(false);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback(
+    (el: T | null) => {
+      observer.current?.disconnect();
+      observer.current = null;
+      if (!el) return;
+      const measure = () => setWide(el.getBoundingClientRect().width >= px);
+      measure();
+      if (typeof ResizeObserver !== 'undefined') {
+        observer.current = new ResizeObserver(measure);
+        observer.current.observe(el);
+      }
+    },
+    [px]
+  );
+  useEffect(() => () => observer.current?.disconnect(), []);
+  return [ref, wide];
+};
+
 export const StoryTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const brief = doc.brief;
   const cost = useCostFormat(studio.caps);
-  const [briefBodyRef, briefBody] = useElementSize<HTMLDivElement>();
-  const twoColumn = briefBody.width >= STORY_BRIEF_TWO_COLUMN_PX;
+  const [briefBodyRef, twoColumn] = useWidthAtLeast<HTMLDivElement>(STORY_BRIEF_TWO_COLUMN_PX);
   const setBrief = (patch: Partial<Brief>) => void studio.patch([{ op: 'brief', patch }]);
   let showLanguages = false;
   try {
