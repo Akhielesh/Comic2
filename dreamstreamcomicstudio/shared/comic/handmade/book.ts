@@ -5,8 +5,7 @@ import { normalizeBuild, normalizePicks, normalizeRefill } from './cast.js';
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from './recipe.js';
-import { nameTokenHash } from './privacy.js';
-import { coverReadIsCurrent, nameTokensOf, normalizeBookText, storyPhotos, normalizeBox, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
+import { coverReadIsCurrent, nameTokenHash, nameTokensOf, normalizeBookText, storyPhotos, normalizeBox, normalizeCheck, normalizeCoverRead, normalizeJoins, normalizeLease, normalizeNames, normalizePageRead, normalizeSolvedOrder } from './reading.js';
 import {
   CLEANUP_FLAGS,
   HANDMADE_ROLES,
@@ -106,12 +105,19 @@ const normalizePaper = (raw: unknown): PaperSpec | undefined => {
 export const normalizeShare = (raw: unknown): HandmadeBook['share'] => {
   const share: HandmadeBook['share'] = { hideByline: isObject(raw) && typeof raw.hideByline === 'boolean' ? raw.hideByline : true };
   const box = isObject(raw) ? normalizeBox(raw.box) : null;
-  if (box && isObject(raw) && typeof raw.boxFor === 'string' && SAFE_ID.test(raw.boxFor) && typeof raw.boxOn === 'string' && raw.boxOn && raw.boxOn.length <= 512) {
+  // A box keeps the cover image it was drawn on, and the cover photo when there was one (none: its photo had left the book).
+  const boxFor = isObject(raw) && typeof raw.boxFor === 'string' && SAFE_ID.test(raw.boxFor) ? raw.boxFor : undefined;
+  if (box && isObject(raw) && (raw.boxFor === undefined || boxFor) && typeof raw.boxOn === 'string' && raw.boxOn && raw.boxOn.length <= 512) {
     share.box = box;
-    share.boxFor = raw.boxFor;
+    if (boxFor) share.boxFor = boxFor;
     share.boxOn = raw.boxOn;
   }
   if (isObject(raw) && typeof raw.noNameFor === 'string' && SAFE_ID.test(raw.noNameFor)) share.noNameFor = raw.noNameFor;
+  const publicFlat = isObject(raw) ? asAsset(raw.publicFlat) : undefined;
+  if (publicFlat && isObject(raw) && typeof raw.publicFlatKey === 'string' && /^[0-9a-f]{16,32}$/.test(raw.publicFlatKey)) {
+    share.publicFlat = publicFlat;
+    share.publicFlatKey = raw.publicFlatKey;
+  }
   return share;
 };
 
@@ -230,8 +236,16 @@ export const handmadeAssets = (book: HandmadeBook | undefined): AssetRef[] => {
     if (p.flat) out.push(p.flat);
     if (p.publicFlat) out.push(p.publicFlat);
   }
+  // The masked copy of a cover whose photo left the book.
+  if (book?.share?.publicFlat) out.push(book.share.publicFlat);
   return out;
 };
+
+/** Every masked copy of the cover the book keeps (the cover photos', and one kept for a cover whose photo left). */
+export const publicFlatsOf = (book: HandmadeBook | undefined): AssetRef[] => [
+  ...(book?.photos ?? []).flatMap((p) => (p.publicFlat ? [p.publicFlat] : [])),
+  ...(book?.share?.publicFlat ? [book.share.publicFlat] : [])
+];
 
 /** The photo's flat for its recipe as it is now (a flat from an earlier recipe waits for the new one). */
 export const currentFlat = (p: HandmadePhoto | undefined): AssetRef | undefined => (p?.flat && p.flatHash === p.recipeHash ? p.flat : undefined);
@@ -256,6 +270,7 @@ export const isHandmadeCover = (doc: Pick<ComicDoc, 'handmade' | 'cover'>): bool
   const path = asset?.path;
   if (!render || !asset || !path || !doc.handmade) return false;
   if (doc.handmade.photos.some((p) => p.flat?.path === path || p.ref?.path === path || p.publicFlat?.path === path)) return true;
+  if (doc.handmade.share?.publicFlat?.path === path) return true;
   return render.origin === 'adopted' && asset.source === 'derived' && typeof asset.derivedFrom === 'string' && REF_LANE.test(path) && REF_LANE.test(asset.derivedFrom);
 };
 

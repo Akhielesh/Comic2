@@ -40,7 +40,9 @@ at the bottom filled with the notebook's own paper (`shared/comic/handmade/publi
 rules in `docs/features/handmade-books.md` § Privacy and sharing). The family can show the name with an explicit switch;
 until then no listing, card or preview ever carries it. A box over the name counts only for the cover image it was made
 on, so a cover turned or re-cropped after it was read goes out with no cover at all until the box is drawn again, never
-masked in the wrong place.
+masked in the wrong place. Listing a live family link in the Library ("List it in the Library") waits for the same
+check as publishing: a box over the name, and an explicit "Share with the name in it" when the name is in the words or
+in the title drawn on the cover.
 
 ## S2a lead decisions
 

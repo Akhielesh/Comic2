@@ -17,9 +17,13 @@
 //
 // "There's no name" is the family's answer for one cover photo (share.noNameFor): a different photo made the cover later
 // is hidden by default again.
+//
+// A child's cover whose photo left the book (the cover photo removed from the bench while its straight page stays the
+// comic's cover, book.ts isHandmadeCover) is hidden the same way: there is no photo to hold the box or the masked copy,
+// so the box is kept with the cover image alone and the masked copy on `share` (share.publicFlat), never refused.
 
 import type { AssetRef, ComicDoc } from '../doc.js';
-import { currentFlat, isHandmadeCover, photoById } from './book.js';
+import { currentFlat, isHandmadeCover, photoById, publicFlatsOf } from './book.js';
 import { coverReadIsCurrent, hash16 } from './reading.js';
 import type { Box1000, HandmadeBook, HandmadePhoto, PaperSpec } from './types.js';
 
@@ -43,13 +47,20 @@ export const hidesByline = (book: Pick<HandmadeBook, 'share' | 'coverPhotoId'> |
 /** The family said the cover photo there is now has no name on it ("There's no name"). */
 export const saidNoName = (book: Pick<HandmadeBook, 'share' | 'coverPhotoId'> | undefined): boolean => !!book?.share.noNameFor && book.share.noNameFor === book.coverPhotoId;
 
-/** The family's box, while the comic's cover is still the image it was drawn on. */
+/**
+ * The family's box, while the comic's cover is still the image it was drawn on (and the cover photo it was drawn on is
+ * the cover photo; a child's cover whose photo left the book keeps the box drawn on that image, whatever photo it was).
+ */
 export const familyBoxOf = (doc: CoverDoc): Box1000 | undefined => {
   const book = doc.handmade;
   const path = doc.cover?.render?.asset?.path;
   const s = book?.share;
-  return s?.box && path && s.boxFor === book!.coverPhotoId && s.boxOn === path ? s.box : undefined;
+  if (!book || !s?.box || !path || s.boxOn !== path) return undefined;
+  return (book.coverPhotoId ? s.boxFor === book.coverPhotoId : orphanCover(doc)) ? s.box : undefined;
 };
+
+/** The comic's cover is the child's, and no photo of the book is the cover any more (its photo left the book). */
+export const orphanCover = (doc: CoverDoc): boolean => !!doc.handmade && !doc.handmade.coverPhotoId && isHandmadeCover(doc);
 
 /** The box the cover's reading found, while that reading is current and the comic's cover is the page it was read on. */
 export const foundBoxOf = (doc: CoverDoc): Box1000 | undefined => {
@@ -84,25 +95,36 @@ export type PublicCoverState =
   /** The name is to be hidden but there is no box over it: the cover is left out of shared copies until there is. */
   | 'no_box';
 
+/** Where a masked copy is kept: the cover photo's own, or (a cover whose photo left the book) the book's share. */
+export type MaskHolder = Pick<HandmadePhoto, 'publicFlat' | 'publicFlatKey'>;
+
 /** What the masked cover has to be made from now, or null when no masked copy is wanted (the name shown, or no box). */
 export interface MaskPlan {
-  photo: HandmadePhoto;
+  /** The cover photo that keeps the copy; absent for a child's cover whose photo left the book (share keeps it). */
+  photo?: HandmadePhoto;
+  /** The copy kept for the cover now (it is current when its key is `key`). */
+  holder: MaskHolder;
   /** The cover image the copy is made from (the comic's cover as it is now). */
   cover: AssetRef;
   box: Box1000;
   key: string;
 }
 
+/** The masked copy is made for the cover, box and paper as they are now. */
+export const planIsMade = (plan: MaskPlan): boolean => !!plan.holder.publicFlat && plan.holder.publicFlatKey === plan.key;
+
+const alreadyMasked = (book: HandmadeBook, path: string): boolean => publicFlatsOf(book).some((a) => a.path === path);
+
 export const maskPlanOf = (doc: CoverDoc): MaskPlan | null => {
   const book = doc.handmade;
   const cover = doc.cover?.render?.asset;
   if (!book || !cover?.path || !hidesByline(book) || !isHandmadeCover(doc)) return null;
   // A copy already masked (a doc as readers get it) needs nothing more.
-  if (book.photos.some((p) => p.publicFlat?.path === cover.path)) return null;
+  if (alreadyMasked(book, cover.path)) return null;
   const photo = book.photos.find((p) => p.id === book.coverPhotoId);
   const box = bylineBoxOf(doc);
-  if (!photo || !box) return null;
-  return { photo, cover, box, key: maskKeyOf(cover, box, book.paper) };
+  if (!box || (!photo && !orphanCover(doc))) return null;
+  return { ...(photo ? { photo } : {}), holder: photo ?? book.share, cover, box, key: maskKeyOf(cover, box, book.paper) };
 };
 
 /** How shared copies show the cover right now (the share sheet, the by-line card and the readiness say it in words). */
@@ -111,11 +133,11 @@ export const publicCoverState = (doc: CoverDoc): PublicCoverState => {
   if (!cover?.path) return 'none';
   const book = doc.handmade;
   if (!book || !isHandmadeCover(doc)) return 'plain';
-  if (book.photos.some((p) => p.publicFlat?.path === cover.path)) return 'masked';
+  if (alreadyMasked(book, cover.path)) return 'masked';
   if (!hidesByline(book)) return 'shown';
   const plan = maskPlanOf(doc);
   if (!plan) return 'no_box';
-  return plan.photo.publicFlat && plan.photo.publicFlatKey === plan.key ? 'masked' : 'pending';
+  return planIsMade(plan) ? 'masked' : 'pending';
 };
 
 /**
@@ -127,10 +149,8 @@ export const publicCoverOf = (doc: CoverDoc): AssetRef | undefined => {
   const state = publicCoverState(doc);
   if (state === 'plain' || state === 'shown') return cover;
   if (state !== 'masked') return undefined;
-  const book = doc.handmade!;
-  const already = book.photos.find((p) => p.publicFlat?.path === cover!.path);
-  if (already) return cover;
-  return maskPlanOf(doc)!.photo.publicFlat;
+  if (alreadyMasked(doc.handmade!, cover!.path)) return cover;
+  return maskPlanOf(doc)!.holder.publicFlat;
 };
 
 /**

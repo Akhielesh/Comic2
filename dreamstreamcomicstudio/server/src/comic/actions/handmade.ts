@@ -250,6 +250,8 @@ export async function runHandmadeMask(ctx: StudioContext, _action: MaskAction): 
     if (state === 'masked') return finished({ status: 'done', message: 'Shared copies show the cover with the artist’s name hidden.' });
     if (state === 'no_box') return finished({ status: 'nothing', message: 'Draw a box over the name to hide it.', nextSteps: [] });
     if (state === 'shown') return finished({ status: 'nothing', message: 'Shared copies show the cover as it is, name and all.', nextSteps: [] });
+    // The box kept moving while the copies were made: the cover stays out of shared copies until one is made for it.
+    if (state === 'pending') return finished({ status: 'blocked', message: 'The name isn’t hidden yet: the box changed while it was being hidden. Try again.', code: 'CONFLICT' });
     return finished({ status: 'nothing', message: 'Shared copies show the cover as it is.', nextSteps: [] });
   } catch (err) {
     end(false);

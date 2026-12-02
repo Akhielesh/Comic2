@@ -245,6 +245,82 @@ describe('the shared cover of a handmade book', () => {
     expect(assets.files.has(first.path)).toBe(false);
     expect(publicCoverState(session.doc)).toBe('masked');
   }, SLOW);
+
+  /** Moves the family's box each time the cover is read for a masked copy (the first `times` reads), as a quick hand would. */
+  const moveBoxWhileMasking = (ctx: TestContext, times: number) => {
+    const load = ctx.assets.loadDataUrl.bind(ctx.assets);
+    let n = 0;
+    vi.spyOn(ctx.assets, 'loadDataUrl').mockImplementation(async (path: string) => {
+      if (n < times) {
+        n += 1;
+        ctx.session.commit([{ op: 'handmade_share', patch: { box: [250 + n * 10, 860, 400, 100] } }], { origin: 'user' });
+      }
+      return load(path);
+    });
+  };
+  const savedPaths = (ctx: TestContext): string[] => {
+    const save = ctx.assets.saveRef.bind(ctx.assets);
+    const out: string[] = [];
+    vi.spyOn(ctx.assets, 'saveRef').mockImplementation(async (args) => {
+      const saved = await save(args);
+      out.push(saved.path);
+      return saved;
+    });
+    return out;
+  };
+
+  it('makes the copy for the box as it is now when the box moves while a copy is made (and drops the stale one)', async () => {
+    const { session, ctx, assets } = setup();
+    const saved = savedPaths(ctx);
+    moveBoxWhileMasking(ctx, 1);
+    const started = await startAction(ctx, { type: 'handmade_mask' }, { confirmed: true, origin: 'user' });
+    await started.done;
+    expect(started.outcome.status).toBe('done');
+    expect(publicCoverState(session.doc)).toBe('masked');
+    expect(saved).toHaveLength(2);
+    expect(session.doc.handmade!.photos[0].publicFlat!.path).toBe(saved[1]);
+    expect(assets.files.has(saved[0])).toBe(false);
+  }, SLOW);
+
+  it('says the name isn’t hidden yet when the box keeps moving, never that the cover is shown as it is', async () => {
+    const { session, ctx, assets } = setup();
+    const saved = savedPaths(ctx);
+    moveBoxWhileMasking(ctx, 10);
+    const started = await startAction(ctx, { type: 'handmade_mask' }, { confirmed: true, origin: 'user' });
+    await started.done;
+    expect(started.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT', message: 'The name isn’t hidden yet: the box changed while it was being hidden. Try again.' });
+    expect(publicCoverState(session.doc)).toBe('pending');
+    // A few tries at most, and none of their copies is kept.
+    expect(saved).toHaveLength(3);
+    expect(saved.filter((p) => assets.files.has(p))).toEqual([]);
+  }, SLOW);
+
+  it('keeps the masked copy a publish is copying when the box moves meanwhile, and drops it once the publish is over', async () => {
+    const { session, ctx, assets } = setup();
+    await startAction(ctx, { type: 'handmade_mask' }, { confirmed: true, origin: 'user' }).then((s) => s.done);
+    const first = session.doc.handmade!.photos[0].publicFlat!;
+    // Mid-publish (after it took the doc as readers get it), the family moves the box and the new copy is made.
+    const flags = pubStore.projectFlags.bind(pubStore);
+    let moved = false;
+    let heldDuring: boolean | undefined;
+    vi.spyOn(pubStore, 'projectFlags').mockImplementation(async (...args: Parameters<typeof flags>) => {
+      if (!moved) {
+        moved = true;
+        session.commit([{ op: 'handmade_share', patch: { box: [250, 860, 500, 100] } }], { origin: 'user' });
+        await startAction(ctx, { type: 'handmade_mask' }, { confirmed: true, origin: 'user' }).then((s) => s.done);
+        heldDuring = assets.files.has(first.path);
+      }
+      return flags(...args);
+    });
+    const out = await publish(ctx);
+    expect(out.view.status).toBe('live');
+    expect(heldDuring).toBe(true);
+    expect(session.doc.handmade!.photos[0].publicFlat!.path).not.toBe(first.path);
+    // The published cover is the copy made for the box at the time (paper over the name), and the old file is gone now.
+    const row = (await pubStore.get(DOC, USER))!;
+    expect(row.snapshot!.cover.render.asset?.path).toMatch(/^pub\//);
+    expect(assets.files.has(first.path)).toBe(false);
+  }, SLOW);
 });
 
 describe('handmade_share (sanitized)', () => {
@@ -257,6 +333,16 @@ describe('handmade_share (sanitized)', () => {
     expect(() => sanitize(doc, { op: 'handmade_share', patch: { publicFlat: { path: 'x' } } })).toThrow(StudioError);
     expect(() => sanitize(doc, { op: 'handmade_share', patch: { box: [1, 1, 2, 2] } })).toThrow(/Draw a box/);
     expect(() => sanitize(doc, { op: 'handmade_share', patch: { hideByline: 'no' } })).toThrow(StudioError);
+  });
+  it('takes a box on a child’s cover whose photo left the book, and still asks for a cover photo otherwise', () => {
+    const doc = handmadeDoc();
+    const ref = doc.handmade!.photos.find((p) => p.id === doc.handmade!.coverPhotoId)!.ref!;
+    const orphan = applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: ref.path }], doc.updatedAt);
+    expect(orphan.handmade!.coverPhotoId).toBeUndefined();
+    expect(publicCoverState(orphan)).toBe('no_box');
+    expect(sanitize(orphan, { op: 'handmade_share', patch: { box: [100, 800, 300, 100] } })).toEqual({ op: 'handmade_share', patch: { box: [100, 800, 300, 100] } });
+    const noCover = { ...orphan, cover: { ...orphan.cover, render: emptyRender() } };
+    expect(() => sanitize(noCover, { op: 'handmade_share', patch: { box: [100, 800, 300, 100] } })).toThrow(/Choose the cover photo first/);
   });
   it('never lets a client write the masked copy or remove the photos', () => {
     expect(OP_SANITIZERS.handmade_public_flat).toBeUndefined();

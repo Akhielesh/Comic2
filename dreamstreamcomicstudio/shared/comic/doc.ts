@@ -3036,6 +3036,8 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
     if (ref === p.ref && flat === p.flat && publicFlat === p.publicFlat) return p;
     return { ...p, ...(ref ? { ref } : {}), ...(flat ? { flat } : {}), ...(publicFlat ? { publicFlat } : {}) };
   });
+  // The masked copy of a child's cover whose photo left the book (handmade/publicCover.ts).
+  const sharePublicFlat = one(doc.handmade?.share?.publicFlat);
   const conversation = doc.conversation.map((m) => {
     const attachments = list(m.attachments);
     return attachments === m.attachments ? m : { ...m, attachments };
@@ -3056,6 +3058,7 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
   if (doc.trash !== undefined) out.trash = trash && trash.some((t, i) => t !== doc.trash![i]) ? trash : doc.trash;
   if (doc.refInbox !== undefined) out.refInbox = refInbox;
   if (doc.handmade && handmadePhotos && handmadePhotos.some((p, i) => p !== doc.handmade!.photos[i])) out.handmade = { ...doc.handmade, photos: handmadePhotos };
+  if (out.handmade && sharePublicFlat && sharePublicFlat !== doc.handmade?.share?.publicFlat) out.handmade = { ...out.handmade, share: { ...out.handmade.share, publicFlat: sharePublicFlat } };
   return out;
 };
 

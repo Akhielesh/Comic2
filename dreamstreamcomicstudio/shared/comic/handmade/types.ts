@@ -322,10 +322,20 @@ export interface BookShare {
   hideByline: boolean;
   /** The family's box over the name (per-mille of the cover's flat). */
   box?: Box1000;
-  /** The cover photo that box was drawn on (a box never moves onto another photo made the cover later). */
+  /**
+   * The cover photo that box was drawn on (a box never moves onto another photo made the cover later). Absent for a box
+   * drawn on a child's cover whose photo had left the book (removed from the bench): it is kept with that image alone.
+   */
   boxFor?: string;
   /** The cover image that box was drawn on (a turned or re-cropped cover, or another version of it, needs a new box). */
   boxOn?: string;
   /** The family said this cover photo has no name on it ("There's no name"): a different cover photo is hidden again. */
   noNameFor?: string;
+  /**
+   * SERVER-ONLY. The masked copy of a child's cover whose photo is no longer in the book (the cover photo removed from the
+   * bench while its straight page stays the comic's cover): kept here, as a cover photo keeps its own `publicFlat`.
+   */
+  publicFlat?: AssetRef;
+  /** SERVER-ONLY. What that copy was made from (publicCover.ts maskKeyOf). */
+  publicFlatKey?: string;
 }

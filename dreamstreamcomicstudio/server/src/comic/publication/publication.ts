@@ -38,8 +38,9 @@ import {
   type ShareCard
 } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isContentRating, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../../shared/comic/safety.js';
+import { publicFlatsOf } from '../../../../shared/comic/handmade/book.js';
 import { publicCoverOf, publicCoverState, withPublicCover } from '../../../../shared/comic/handmade/publicCover.js';
-import { ensurePublicCover } from '../handmade/flatten.js';
+import { ensurePublicCover, holdingPublicCovers } from '../handmade/flatten.js';
 import { comicShareUrl } from '../../../../services/productHost.js';
 import { logger } from '../../lib/logger.js';
 import { runPublishGate, type PublishGateResult } from '../safety/index.js';
@@ -267,10 +268,15 @@ export function __resetPublishBudget(): void {
   writeLog.clear();
 }
 
-/** Run under the project's session lock (serializes with director turns and other publishes). */
+/**
+ * Run under the project's session lock (serializes with director turns and other publishes). A handmade book's masked
+ * cover the family replaces meanwhile (the box moved: handmade_mask runs outside the lock) stays in storage until the
+ * work is over, so a publish never loses the copy it is copying.
+ */
 async function withLock<T>(ctx: StudioContext, fn: () => Promise<T>): Promise<T> {
   const s = ctx.session as StudioContext['session'] & { runExclusive?: <R>(work: () => Promise<R>) => Promise<R> };
-  return typeof s.runExclusive === 'function' ? s.runExclusive(fn) : fn();
+  const held = () => holdingPublicCovers(ctx, fn);
+  return typeof s.runExclusive === 'function' ? s.runExclusive(held) : held();
 }
 
 const ratingOf = (ctx: StudioContext, doc: ComicDoc): ContentRating => ctx.rating ?? effectiveRating(doc, ctx.caps?.ratingCeiling).rating;
@@ -996,9 +1002,10 @@ function publishedArtDoc(doc: ComicDoc, row: PublicationRow & { assetKey: string
     const render = swap(p.render, sourceOf(p.render, 'page', `page:${p.id}`, copies.get(p.id)));
     return render === p.render ? p : { ...p, render };
   });
-  // A handmade book's published cover is its masked copy (the cover photo's public flat), found the same way.
+  // A handmade book's published cover is its masked copy (the cover photo's public flat, or the one the book keeps for
+  // a cover whose photo left it), found the same way.
   const coverCopy = snapshot.cover?.render?.asset;
-  const masked = coverCopy?.path ? (doc.handmade?.photos ?? []).map((p) => p.publicFlat).find((a) => !!a && copiesFor(row.assetKey, 'cover', a)[a.path] === coverCopy.path) : undefined;
+  const masked = coverCopy?.path ? publicFlatsOf(doc.handmade).find((a) => copiesFor(row.assetKey, 'cover', a)[a.path] === coverCopy.path) : undefined;
   const coverRender = swap(doc.cover.render, masked ?? sourceOf(doc.cover?.render, 'cover', 'cover', coverCopy));
   const cover = coverRender === doc.cover.render ? doc.cover : { ...doc.cover, render: coverRender };
   return pages.some((p, i) => p !== doc.pages[i]) || cover !== doc.cover ? { ...doc, pages, cover } : doc;

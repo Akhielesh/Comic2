@@ -16,8 +16,8 @@
 // book, the cover's flat and its masked copy stay, and nothing about a removed photo can change again).
 
 import type { AssetRef, ComicDoc, RefAsset } from '../doc.js';
-import { currentFlat, emptyBook, newPhotoFor, photoIdOf } from './book.js';
-import { bylineBoxOf, maskKeyOf } from './publicCover.js';
+import { currentFlat, emptyBook, isHandmadeCover, newPhotoFor, photoIdOf } from './book.js';
+import { bylineBoxOf, maskKeyOf, orphanCover } from './publicCover.js';
 import { canonicalRecipe, parseRecipe, patchRecipe, recipeHashOf, type RecipePatch } from './recipe.js';
 import {
   defaultBookText,
@@ -136,8 +136,11 @@ export type HandmadeOp =
   | { op: 'handmade_built'; figures?: Record<string, string | null>; picks?: Record<string, string | null>; hand?: HandFingerprint; build: BookBuild }
   /** "Hide the artist's name on the cover" and the family's box over the name. */
   | { op: 'handmade_share'; patch: SharePatch }
-  /** The cover with the by-line hidden, made for `key` (publicCover.ts maskKeyOf); null takes it away. */
-  | { op: 'handmade_public_flat'; photoId: string; key: string; publicFlat: AssetRef | null }
+  /**
+   * The cover with the by-line hidden, made for `key` (publicCover.ts maskKeyOf); null takes it away. Kept on the cover
+   * photo `photoId`, or (no photoId) on the book's share for a child's cover whose photo left the book.
+   */
+  | { op: 'handmade_public_flat'; photoId?: string; key: string; publicFlat: AssetRef | null }
   /**
    * "Remove the photos of the book": every original and every page flat leave the book, and a page flat that was once
    * the cover leaves the cover's versions too (the cover's own flat stays). `pending`: the files storage could not
@@ -762,13 +765,16 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
           delete share.boxOn;
         } else {
           const box = normalizeBox(p.box);
-          // A box is drawn on the cover photo there is now, over the cover image there is now (an Undo names both).
+          // A box is drawn on the cover photo there is now, over the cover image there is now (an Undo names both). A
+          // child's cover whose photo left the book has no photo: the box is kept with the cover image alone.
           const on = p.boxFor ?? book.coverPhotoId;
           const over = p.boxOn ?? doc.cover?.render?.asset?.path;
-          if (!box || typeof on !== 'string' || !book.photos.some((ph) => ph.id === on)) return doc;
+          if (!box) return doc;
+          if (on === undefined ? !isHandmadeCover(doc) : typeof on !== 'string' || !book.photos.some((ph) => ph.id === on)) return doc;
           if (typeof over !== 'string' || !over || over.length > BOX_ON_MAX) return doc;
           share.box = box;
-          share.boxFor = on;
+          if (typeof on === 'string') share.boxFor = on;
+          else delete share.boxFor;
           share.boxOn = over;
         }
       }
@@ -776,23 +782,31 @@ export const applyHandmadeOp = (doc: ComicDoc, op: HandmadeOp): ComicDoc => {
     }
     case 'handmade_public_flat': {
       const book = doc.handmade;
-      if (!book || typeof op.photoId !== 'string' || typeof op.key !== 'string') return doc;
-      const photo = book.photos.find((p) => p.id === op.photoId);
-      if (!photo) return doc;
+      if (!book || typeof op.key !== 'string' || (op.photoId !== undefined && typeof op.photoId !== 'string')) return doc;
+      const photoId = op.photoId;
+      // The cover photo keeps its own copy; a child's cover whose photo left the book keeps it on the share.
+      const photo = photoId !== undefined ? book.photos.find((p) => p.id === photoId) : undefined;
+      if (photoId !== undefined && !photo) return doc;
+      const without = <T extends { publicFlat?: AssetRef; publicFlatKey?: string }>(h: T): T => {
+        const out = { ...h };
+        delete out.publicFlat;
+        delete out.publicFlatKey;
+        return out;
+      };
       if (op.publicFlat === null) {
-        if (!photo.publicFlat) return doc;
-        return withBook(doc, mapPhoto(book, op.photoId, (p) => {
-          const out = { ...p };
-          delete out.publicFlat;
-          delete out.publicFlatKey;
-          return out;
-        })!);
+        if (!(photo ?? book.share).publicFlat) return doc;
+        return withBook(doc, photo ? mapPhoto(book, photo.id, without)! : { ...book, share: without(book.share) });
       }
       // Made for the cover image, box and paper as they are now, else it is nobody's (R6: unchanged).
       const cover = doc.cover?.render?.asset;
       const box = bylineBoxOf(doc);
-      if (!op.publicFlat?.path || !cover || !box || book.coverPhotoId !== op.photoId || op.key !== maskKeyOf(cover, box, book.paper)) return doc;
-      return withBook(doc, mapPhoto(book, op.photoId, (p) => ({ ...p, publicFlat: op.publicFlat!, publicFlatKey: op.key }))!);
+      if (!op.publicFlat?.path || !cover || !box || op.key !== maskKeyOf(cover, box, book.paper)) return doc;
+      if (photo ? book.coverPhotoId !== photo.id : !orphanCover(doc)) return doc;
+      const made = { publicFlat: op.publicFlat, publicFlatKey: op.key };
+      if (!photo) return withBook(doc, { ...book, share: { ...book.share, ...made } });
+      // A cover photo again: the copy kept for a cover whose photo had left is nobody's any more.
+      const next = mapPhoto(book, photo.id, (p) => ({ ...p, ...made }))!;
+      return withBook(doc, next.share.publicFlat ? { ...next, share: without(next.share) } : next);
     }
     case 'handmade_forget': {
       const book = doc.handmade;
@@ -912,7 +926,7 @@ export const invertHandmadeOp = (doc: ComicDoc, op: HandmadeOp): HandmadeOp[] | 
     case 'handmade_share': {
       const s = book.share;
       const patch: SharePatch = { hideByline: s.hideByline, noNameFor: s.noNameFor ?? null };
-      if (op.patch?.box !== undefined) Object.assign(patch, s.box && s.boxFor && s.boxOn ? { box: s.box, boxFor: s.boxFor, boxOn: s.boxOn } : { box: null });
+      if (op.patch?.box !== undefined) Object.assign(patch, s.box && s.boxOn ? { box: s.box, ...(s.boxFor ? { boxFor: s.boxFor } : {}), boxOn: s.boxOn } : { box: null });
       return [{ op: 'handmade_share', patch }];
     }
     case 'handmade_pick': {

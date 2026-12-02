@@ -356,8 +356,9 @@ and arrows resize it), [Use the found box] goes back to the reading's. When the 
 a name on the cover. If there is one, draw a box over it." [Draw a box over the name] [There's no name]. "There's no
 name" answers for that cover photo only (`share.noNameFor`): a different photo made the cover later is hidden by default
 again; the switch itself answers for the whole book. Every change is a free `handmade_share` op, then one
-`handmade_mask` makes the masked copy (free, software only). When it can't be made the status says "Not hidden yet",
-still, with [Try again]. Closing the box editor puts focus back on the button that opened it. The preview's description
+`handmade_mask` makes the masked copy (free, software only). One ask is on its way at a time: a change while it is (the
+box moved again) asks once more when it lands, for the box as it is then, so the card never waits on a copy made for
+the old box. When it can't be made the status says "Not hidden yet", still, with [Try again]. Closing the box editor puts focus back on the button that opened it. The preview's description
 follows the state ("…with the artist's name hidden", or "The artist's name isn't hidden yet: draw a box over it").
 
 **The box is trusted only for the cover image it was made on.** The family's box keeps the cover image it was drawn on
@@ -367,14 +368,28 @@ Turning the cover, fixing its corners or picking another version of it leaves no
 copies and the card says "The cover changed since the name was boxed. Draw the box over the name again…" (never the
 name masked at the old place while the card says hidden).
 
+**A child's cover whose photo left the book** (the cover photo removed from the bench while its straight page stays the
+comic's cover, `orphanCover`) is hidden the same way: there is no photo to hold the box or the copy, so the family's box
+is kept with the cover image alone (`share.box` + `share.boxOn`, no `boxFor`; the sanitizer takes it while the cover
+is the child's) and the masked copy on the book's share (`share.publicFlat` + `publicFlatKey`, kept from clean-up and
+copied like any cover copy). A box the family drew before the photo left still counts; the reading's box does not (its
+photo is gone), so with none the card says "The cover's photo left the book, so draw a box over the artist's name on
+the cover. Shared copies leave the cover out until then." A photo made the cover again takes its own copy, and the
+share's copy leaves.
+
 **The masked cover** (`shared/comic/handmade/publicCover.ts`, `mask.ts`; `server/src/comic/handmade/flatten.ts`
 `makePublicFlat` / `ensurePublicCover`): the cover image with the by-line box (the family's own, else the reading's, as
-above), grown by 12 per mille, filled with the notebook's measured paper (`paperPixel`: the base, the
-ruled lines and the margin laid in page coordinates, a light seeded grain), stored in the private ref lane as the cover
+above), grown by 12 per mille, filled with the notebook's measured paper (`paperPainter`: the base, the
+ruled lines and the margin laid in page coordinates, a light seeded grain; the colours are read once per fill, and the
+fill gives the event loop a turn every 64 rows like every other pixel loop on the server), stored in the private ref lane as the cover
 photo's `publicFlat` with its 480/1080 variants and the cover's content verdict, keyed by `maskKeyOf(cover image, box,
 paper)`. A moved box or a new cover image makes it out of date at once (`handmade_public_flat` lands only for the key
-as it is now); the copy it replaces leaves storage unless something else uses it. It is made after the cover's flat
-lands, after the cover is read, by `handmade_mask`, and inside every publish.
+as it is now); the copy it replaces leaves storage unless something else uses it. A copy that lands for a box that moved
+meanwhile is dropped and the copy for the box as it is now is made right after (three tries at most; a box still moving
+after that answers "The name isn't hidden yet: the box changed while it was being hidden. Try again.", never "shown as
+it is"). A copy replaced while a publish runs leaves storage only once the publish is over (`holdingPublicCovers`
+around the publish lock), so the publish never loses the copy it is copying. It is made after the cover's flat lands,
+after the cover is read, by `handmade_mask`, and inside every publish.
 
 **`publicCoverOf(doc)`** is the one cover every shared copy takes: the masked copy while the name is hidden and the
 cover is the child's (`publicCoverState` `masked`), the cover as it is when the family shows the name (`shown`) or for
@@ -400,7 +415,12 @@ flat ever gets a `pub/` copy.
   possessive) on whole words only; a script written without spaces matches a stretch of a run), and the names the
   reading found in the story: "These names appear in the story. Real friends' names will be visible to anyone with the
   link." Words around a name on a by-line ("by", "for Grandma", "age 7", "Mrs … class") are never hashed, so the story's
-  own "for" is never flagged. When the cover gave no name to match (no by-line read, a box the family drew) the panel
+  own "for" is never flagged. **The title drawn on the cover** counts too (listed first, "The title drawn on the
+  cover"): a shared copy shows the child's cover as drawn with only the box over the by-line filled with paper, so a
+  name in the lettered title (the cover reading's title) goes out with the picture. Changing the comic's typed title
+  never clears it; a box that covers the drawn title too does (on the cover image that was read), or "Share with the
+  name in it". The hold then says "The artist's name is in the title drawn on the cover. Make the box cover it, or
+  share with the name in it." When the cover gave no name to match (no by-line read, a box the family drew) the panel
   says "We couldn't read the artist's name from the cover. Look for it in the title and the words yourself." instead of a
   green "isn't in the words".
 - Publish (and Update, and the other republish buttons) wait, with the reason in words, for a box over the name or the
@@ -409,7 +429,9 @@ flat ever gets a `pub/` copy.
   story with "Share with the name in it", holds Publish with the reason, and with no box offers [Open the Share sheet]
   (where the box is drawn) in place of Publish.
 - The family-link sentence follows "Readers can download" ("…can read it and download it" or "…can read it").
-- "Library + link" stays an explicit choice: "Anyone can find it in the Library." Discover lists only live public
+- "Library + link" stays an explicit choice: "Anyone can find it in the Library." On a live family link, "List it in
+  the Library" waits for the same hold as Publish, said under the question (the Library reaches people the family never
+  checked the name for). Discover lists only live public
   comics rated PG-13 or lower (unchanged; `comic_discovery.test.sql` pins a handmade book, public or a family link, and
   over the rating).
 - A live link: the switch and the preview under Link settings ("Readers see a change here after you update the link").
@@ -464,7 +486,7 @@ project's 150, no expiry).
 | `handmade_pick` | client | a figure or a thing boxed on a photo, a drawing snapped for someone, or one snapped for the look (kind `look`; never its crop, and its Undo never carries one) |
 | `handmade_built` | server | what the build made: each figure's and pick's crop, the measured hand, the build's hash and board |
 | `handmade_share` | client | hide or show the artist's name on shared copies, "There's no name" for one cover photo, the family's box over it (null: the found one); invertible |
-| `handmade_public_flat` | server | the cover's masked copy, accepted only for the key (cover image, box, paper) as it is now |
+| `handmade_public_flat` | server | the cover's masked copy (on the cover photo, or on the share for a cover whose photo left the book), accepted only for the key (cover image, box, paper) as it is now |
 | `handmade_forget` | server | removes the photos of the book: every `ref` and every non-cover flat (and such a flat among the cover's versions), `photosRemovedAt`; `pending` the files left to delete |
 | `ref_remove {owner: handmade}` | client | removes a photo (not undoable) |
 | `handmade_status`, `handmade_photo`, `handmade_flat` | server | the book's start (and the read's lease, the confirmed words, the text check), what an upload's cleanup found, a stored flat (accepted only for its recipe) |
@@ -501,7 +523,7 @@ nothing ever plans to redraw it.
 | The transcript, choices, boxes, by-line token hashes | `doc.handmade` (never in a snapshot) | The owner only |
 | The confirmed words | `doc.source.script` | The owner (the storyboard plans from it) |
 | The cover | The cover's render (the adopted flat) | The owner |
-| The masked cover (`publicFlat`) | The private ref lane, next to the flat | The owner; its `pub/<key>/` copy after a publish is what readers get |
+| The masked cover (`publicFlat`, or `share.publicFlat` for a cover whose photo left the book) | The private ref lane, next to the flat | The owner; its `pub/<key>/` copy after a publish is what readers get |
 
 - The comic is private from the first second (`is_public` stays false).
 - The originals and the page flats are never published; a public snapshot is an allow-list and never carries

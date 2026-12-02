@@ -3,9 +3,10 @@
 // "Remove the photos of the book" behind its confirmation.
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, normalizeDoc, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
+import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { applyOps } from '../../../shared/comic/ops';
 import { bylineTokenHashes } from '../../../shared/comic/handmade/privacy';
 import { maskPlanOf } from '../../../shared/comic/handmade/publicCover';
@@ -53,7 +54,7 @@ const handmadeDoc = (opts: { byline?: boolean; title?: string } = {}): ComicDoc 
 const masked = (doc: ComicDoc): ComicDoc => {
   const plan = maskPlanOf(doc)!;
   const publicFlat: AssetRef = { path: `u/u1/p/${DOC}/ref/cover-public.webp`, source: 'derived', at: 2 };
-  return applyOps(doc, [{ op: 'handmade_public_flat', photoId: plan.photo.id, key: plan.key, publicFlat }]);
+  return applyOps(doc, [{ op: 'handmade_public_flat', ...(plan.photo ? { photoId: plan.photo.id } : {}), key: plan.key, publicFlat }]);
 };
 
 beforeEach(() => {
@@ -75,6 +76,20 @@ describe('bylineViewOf', () => {
     expect(bylineViewOf(shown)).toMatchObject({ state: 'shown', status: 'Shown on shared copies', tone: 'shown' });
     // A comic whose cover is not the child's has nothing of theirs to hide.
     expect(bylineViewOf({ ...handmadeDoc(), cover: { ...handmadeDoc().cover, render: { status: 'ready', history: [], asset: { path: 'u/u1/p/x/img/drawn.webp', source: 'generated', at: 1 } } } })).toBeNull();
+  });
+  it('asks for a box on a child’s cover whose photo left the book, says why, and takes one drawn on the cover itself', () => {
+    const doc = handmadeDoc();
+    const ref = doc.handmade!.photos.find((p) => p.id === 'cover')!.ref!;
+    const orphan = applyOps(doc, [{ op: 'ref_remove', owner: { kind: 'handmade' }, path: ref.path }]);
+    expect(bylineViewOf(orphan)).toMatchObject({
+      state: 'no_box',
+      tone: 'needs',
+      status: 'Not hidden yet',
+      sentence: 'The cover’s photo left the book, so draw a box over the artist’s name on the cover. Shared copies leave the cover out until then.'
+    });
+    const boxed = applyOps(orphan, [{ op: 'handmade_share', patch: { box: BYLINE } }]);
+    expect(bylineViewOf(boxed)).toMatchObject({ state: 'pending', source: 'family', box: BYLINE });
+    expect(bylineViewOf(masked(boxed))).toMatchObject({ state: 'masked', maskedPath: `u/u1/p/${DOC}/ref/cover-public.webp` });
   });
   it('draws the live paper where the server will: the same reach, the rules in the page’s own places', () => {
     const patch = previewPatchOf(BYLINE);
@@ -145,6 +160,32 @@ describe('BylineCard', () => {
     expect(studio.act).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByRole('button', { name: /Adjust the box/ })).toHaveFocus());
   });
+  it('asks once more when the box moves while a copy is on its way, so the card never waits on the old box', async () => {
+    const studio = makeFakeStudio({ doc: masked(handmadeDoc()) });
+    const lands: Array<() => void> = [];
+    studio.act = vi.fn(() => new Promise((resolve) => lands.push(() => resolve({ ok: true, gated: false })))) as unknown as typeof studio.act;
+    render(<BylineCard studio={studio} urlFor={(p) => (p ? `https://cdn.test/${p}` : undefined)} />);
+    const nudge = async (key: string) => {
+      fireEvent.click(screen.getByRole('button', { name: /Adjust the box/ }));
+      const box = screen.getByRole('button', { name: /The artist’s name: drag to move/ });
+      fireEvent.keyDown(box, { key });
+      fireEvent.keyUp(box, { key });
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: /Adjust the box/ })).toBeInTheDocument());
+    };
+    await nudge('ArrowUp');
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
+    // The box moves again while that copy is still being made: no second ask yet (it would be dropped as a duplicate)…
+    await nudge('ArrowDown');
+    await waitFor(() => expect(studio.patch).toHaveBeenCalledTimes(2));
+    expect(studio.act).toHaveBeenCalledTimes(1);
+    // …and one more once it lands, for the box as it is now.
+    await act(async () => lands[0]());
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(2));
+    await act(async () => lands[1]());
+    expect(studio.act).toHaveBeenCalledTimes(2);
+    expect(studio.act).toHaveBeenLastCalledWith({ type: 'handmade_mask' });
+  });
   it('asks for a box again once the cover is turned (never the old place)', () => {
     const doc = masked(handmadeDoc());
     const turned = applyOps(doc, [{ op: 'handmade_recipe', photoId: 'cover', patch: { rotate: 180 } }]);
@@ -176,6 +217,24 @@ describe('the share sheet for a handmade book', () => {
     fireEvent.click(publish);
     await waitFor(() => expect(api.publishComic).toHaveBeenCalledWith(DOC, expect.objectContaining({ visibility: 'unlisted', allowDownload: true, showCreator: false })));
   });
+  it('finds the name in the title the child drew on the cover, which retyping the title never clears', async () => {
+    const doc = masked(handmadeDoc());
+    const cover = doc.handmade!.cover!;
+    // The comic's typed title is clean; the lettering on the cover (as the reading found it) carries the invented name.
+    const drawn = { ...doc, handmade: { ...doc.handmade!, cover: { ...cover, title: { ...cover.title!, text: `Ottilie's Moon Picnic` } } } };
+    render(<ShareSheet studio={makeFakeStudio({ doc: drawn, publication: null })} open onClose={vi.fn()} />);
+    await screen.findByRole('radio', { name: 'Family link' });
+    const names = screen.getByRole('group', { name: 'Where the artist’s name appears' });
+    expect(within(names).getByText('The artist’s name is on the cover anyone with the link will see:')).toBeInTheDocument();
+    expect(within(names).getByText('The title drawn on the cover:')).toBeInTheDocument();
+    expect(within(names).getByText(/changing the comic’s title doesn’t change it/)).toBeInTheDocument();
+    expect(within(names).queryByText(/Change those words in the studio/)).toBeNull();
+    const publish = screen.getByRole('button', { name: 'Publish' });
+    expect(publish).toBeDisabled();
+    expect(screen.getByText('The artist’s name is in the title drawn on the cover. Make the box cover it, or share with the name in it.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Share with the name in it' }));
+    expect(publish).toBeEnabled();
+  });
   it('waits for a box over the name (or the name shown) before publishing', async () => {
     const studio = makeFakeStudio({ doc: handmadeDoc({ byline: false }), publication: null });
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
@@ -192,6 +251,41 @@ describe('the share sheet for a handmade book', () => {
     await screen.findByText(/A family link: anyone you send it to can read it and download it/);
     fireEvent.click(screen.getByRole('checkbox', { name: /Readers can download/ }));
     expect(screen.getByText(/A family link: anyone you send it to can read it\. It isn’t listed/)).toBeInTheDocument();
+  });
+  it('holds “List it in the Library” on a live family link until the name in the words is answered', async () => {
+    const slug = 'Ab3dEf6hIj9kLm2nP';
+    const doc = masked(handmadeDoc({ title: `Ottilie's Moon Picnic` }));
+    doc.publication = { visibility: 'unlisted', status: 'live', slug, publishedRev: 4, publishedAt: 1, languages: ['en'] };
+    const view: PublicationOwnerView = {
+      visibility: 'unlisted',
+      status: 'live',
+      slug,
+      url: `https://comics.dreamstreamstudio.ai/c/${slug}`,
+      languages: ['en'],
+      defaultLang: 'en',
+      allowDownload: true,
+      allowEmbed: false,
+      showCreator: false,
+      publishedRev: 4,
+      docRev: 4,
+      behind: false,
+      readiness: { ok: true, drawnPages: 2, plannedPages: 2, missing: [], stalePages: [], safety: { status: 'cleared', blockedPages: [], reasons: [] }, languages: [{ lang: 'en', publishable: true, blocking: [] }] },
+      stats: { views: 0, uniques7d: 0, completes7d: 0, byChannel7d: {}, daily: [] }
+    };
+    vi.mocked(api.updatePublication).mockResolvedValue({ ...view, visibility: 'public' });
+    render(<ShareSheet studio={makeFakeStudio({ doc, publication: view })} open onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Library + link' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'List it in the Library?' });
+    const list = within(dialog).getByRole('button', { name: 'List it in the Library' });
+    // The Library reaches more people than the link: the same hold as Publish, said where the button is.
+    expect(list).toBeDisabled();
+    expect(list).toHaveAccessibleDescription('The artist’s name is in the words. Change them, or share with the name in it.');
+    fireEvent.click(list);
+    expect(api.updatePublication).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Share with the name in it' }));
+    expect(list).toBeEnabled();
+    fireEvent.click(list);
+    await waitFor(() => expect(api.updatePublication).toHaveBeenCalledWith(DOC, { visibility: 'public' }));
   });
   it('says the Library is a choice anyone can find', async () => {
     const studio = makeFakeStudio({ doc: masked(handmadeDoc()), publication: null });
