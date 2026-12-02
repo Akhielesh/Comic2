@@ -8,6 +8,8 @@ import {
   isTripIntent,
   isTrivialChat,
   isFastLaneChat,
+  needsFreshData,
+  buildContextBlock,
   CHAT_SYSTEM_PROMPT,
   type ChatReasoningLevel,
   type ChatAttachmentInput,
@@ -49,6 +51,7 @@ import { recordUnreservedHelperUsage } from '../services/billingLedger.js';
 import { recordModelUsage } from '../services/modelStats.js';
 import { sanitizeAssistantContext } from '../ai/assistantPolicy.js';
 import { resolveTools, type ChatTool } from '../ai/tools/registry.js';
+import { parseDashboardPlan, plannerSystemPrompt, tileToolCheatsheet, type PlannerBoard } from '../ai/dashboardPlanner.js';
 import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
 import { buildMcpTools } from '../ai/tools/mcpClient.js';
@@ -649,7 +652,11 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // even on `:free` models, so a "free" turn would quietly cost money (and settlement now counts
   // every reported cost). The keyless web_search TOOL stays available to free models.
   const groundedTurn = resolved.provider === 'openrouter' && !isTrivialChat(lastUserText) && !fastLane;
-  const webSearch = groundedTurn && !hasFreeSuffix(model);
+  // The reflexive web plugin only where freshness is the point (news, prices, weather, "latest",
+  // a recent year, events). A writing, coding, planning or explanation turn answers from the model
+  // and keeps the web_search TOOL for when it decides it needs the web — instead of paying a search
+  // round-trip (and its cost) up front on every real message.
+  const webSearch = groundedTurn && !hasFreeSuffix(model) && needsFreshData(lastUserText);
   // Lower the sampling temperature on non-trivial turns (the same set that gets the strong
   // model + live grounding): factual/agentic answers want precision, not the 0.7 creative
   // default that added hallucination noise to tool selection and synthesis. Trivial/small-talk
@@ -721,7 +728,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // specs at once, smart-route to the handful most relevant to THIS message by
   // keyword scoring; web_search is always retained as the internet backstop.
   // (`lastUserText` is computed once near the top of prepareChat.)
-  const MAX_MODEL_TOOLS = 20;
+  // 14, not 20: every spec rides on every call of the tool loop (20 specs were ~6k tokens a round),
+  // and a long menu made models reach for tools they didn't need.
+  const MAX_MODEL_TOOLS = 14;
   // OpenRouter gets native function-calling; other providers get the same tools through
   // the JSON protocol when it's enabled (Phase 10). Either way, smart-route to the most
   // relevant handful for this message rather than handing over the whole suite.
@@ -746,6 +755,16 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     routedToolNames = Array.from(
       new Set(['ask_user', 'plan_trip', 'find_places', 'get_weather', 'show_map', 'convert_currency', ...routedToolNames])
     ).slice(0, MAX_MODEL_TOOLS);
+  }
+  // A live board is offered whenever the turn is about something worth FOLLOWING: a trip, a
+  // market/watchlist question, or an explicit "track / watch / keep an eye on". The model decides
+  // whether to pin one; this only makes sure the tool isn't crowded out by the cap.
+  if (
+    toolsEnabledForProvider &&
+    !routedToolNames.includes('pin_live_board') &&
+    (isTripIntent(lastUserText) || routedToolNames.some((n) => LIVE_BOARD_TRIGGER_TOOLS.has(n)) || LIVE_BOARD_INTENT.test(lastUserText))
+  ) {
+    routedToolNames = [...routedToolNames.slice(0, MAX_MODEL_TOOLS - 1), 'pin_live_board'];
   }
   // When the user attached files, force run_python onto the table so the model can
   // actually read/convert/process them with real code (its keywords may not match).
@@ -1078,7 +1097,9 @@ const buildPayload = (p: PreparedChat, result: Awaited<ReturnType<typeof runChat
     text: result.text,
     model: result.model,
     source: p.resolved.provider,
-    requestedModel: p.requestedModel || result.model,
+    // Only a model the user actually pinned is "requested": on Auto the server picked, so a reroute
+    // is not "your pick was busy".
+    requestedModel: p.requestedModel || undefined,
     reasoningLevel: p.reasoningLevel,
     webSearch: p.webSearch,
     reasoning: result.reasoning,
@@ -1213,6 +1234,7 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null) 
   // …and the engine's own timeout / empty-answer retry never switches to a paid model either.
   noPaidRetry: Boolean(p.freeModelsOnly || p.noPaidRetry),
   fallbackModels: p.fallbackModels,
+  autoRouted: !p.requestedModel,
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
   budget: turnBudgetFor(reserve, p)
@@ -2396,6 +2418,81 @@ chatRouter.post('/followups', async (req, res, next) => {
   }
 });
 
+// Dashboards command bar → a validated board plan (ai/dashboardPlanner.ts). One fast, tool-less model
+// call; the plan is checked against the real tool specs before it is returned. No conversation
+// history is sent (only the command, the current board's tile list and the user's coarse context),
+// so no connected-account content can ride along.
+chatRouter.post('/dashboard-plan', async (req, res, next) => {
+  try {
+    const body = (req.body || {}) as { command?: unknown; board?: unknown; clientContext?: unknown; source?: string };
+    const command = typeof body.command === 'string' ? body.command.trim().slice(0, 600) : '';
+    if (!command) return res.status(400).json({ error: { message: 'Tell me what to build or change.' } });
+
+    const rawBoard = body.board && typeof body.board === 'object' ? (body.board as { name?: unknown; tiles?: unknown }) : null;
+    const board: PlannerBoard | null =
+      rawBoard && typeof rawBoard.name === 'string' && Array.isArray(rawBoard.tiles)
+        ? {
+            name: rawBoard.name.slice(0, 60),
+            tiles: rawBoard.tiles
+              .slice(0, 24)
+              .map((t) => (t && typeof t === 'object' ? (t as Record<string, unknown>) : null))
+              .filter((t): t is Record<string, unknown> => !!t && typeof t.tool === 'string')
+              .map((t) => ({
+                tool: String(t.tool).slice(0, 60),
+                args: t.args && typeof t.args === 'object' && !Array.isArray(t.args) ? (t.args as Record<string, unknown>) : {},
+                ...(typeof t.label === 'string' ? { label: t.label.slice(0, 60) } : {})
+              }))
+          }
+        : null;
+
+    const resolved = resolveChatProvider(req, body.source);
+    if (!resolved) return res.status(503).json({ error: { message: 'The AI planner needs a provider key.', code: 'MISSING_CHAT_API_KEY' } });
+
+    const clientContext = withEdgeLocation(sanitizeClientContext(body.clientContext), req.headers);
+    const toolCtx = {
+      timezone: clientContext?.timezone,
+      locale: clientContext?.locale,
+      units: clientContext?.units,
+      location: clientContext?.location
+    };
+    const system = plannerSystemPrompt(tileToolCheatsheet(resolveTools));
+    const boardBlock = board
+      ? `Current board "${board.name}":\n${board.tiles.map((t, i) => `[${i}] ${t.tool} ${JSON.stringify(t.args).slice(0, 160)}${t.label ? ` — ${t.label}` : ''}`).join('\n') || '(empty)'}`
+      : 'There is no current board.';
+    const content = `${buildContextBlock(clientContext).trim()}\n\n${boardBlock}\n\nCommand: ${command}`;
+
+    const model = helperModelFor(resolved.provider);
+    const meter = { operation: 'chat.dashboard_plan', provider: resolved.provider, model };
+    const hold = await holdForChatHelper(req, {
+      ...meter,
+      models: helperModels(resolved.provider, model),
+      inputChars: system.length + content.length,
+      maxTokens: 900
+    });
+    if (!hold.run) return res.status(402).json({ error: { message: 'Your AI usage is used up for now — the quick commands ("add NVDA", "change weather to Tokyo") still work.', code: 'USAGE_LIMIT' } });
+
+    const result = await runHeldHelper(hold, meter, () =>
+      runChat({
+        provider: resolved.provider,
+        apiKey: resolved.apiKey,
+        model,
+        messages: [{ role: 'user', content }],
+        systemOverride: system,
+        temperature: 0.2,
+        maxTokens: 900,
+        fallbackModel: resolved.provider === 'openrouter' ? TEXT_FALLBACK : undefined,
+        fallbackModels: resolved.provider === 'openrouter' ? [OPENROUTER_TEXT_MODEL, TEXT_FALLBACK] : undefined,
+        timeoutMs: Math.min(TEXT_REQUEST_TIMEOUT_MS, 25_000)
+      })
+    );
+    const plan = parseDashboardPlan(result.text || '', board, resolveTools, toolCtx);
+    if (!plan) return res.status(502).json({ error: { message: 'The planner returned something unreadable — try rephrasing.' } });
+    res.json({ plan, model: result.model });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ------------------------------------------------------------ public data routes ---
 //
 // Pure, keyless, budget-guarded data endpoints (widget refresh, reader-mode
@@ -2531,6 +2628,12 @@ chatRouter.post('/', async (req, res, next) => {
     next(err);
   }
 });
+
+/** Market tools whose subject is usually worth following on a live board. */
+const LIVE_BOARD_TRIGGER_TOOLS = new Set(['get_stock', 'compare_stocks', 'crypto_price', 'build_portfolio', 'get_flight_status', 'get_directions']);
+/** "track / watch / keep an eye on / watchlist / every morning…" — the user wants to keep following it. */
+const LIVE_BOARD_INTENT =
+  /\b(track(?:ing)?|watch ?list|keep (?:an )?eye on|keep (?:me )?(?:posted|updated)|monitor(?:ing)?|follow(?:ing)? (?:the|my)|dashboard|live board|every (?:morning|day|week))\b/i;
 
 /** Open an SSE response; `send` writes one event. */
 const openEventStream = (res: any) => {
@@ -2749,7 +2852,7 @@ chatRouter.post('/swarm', async (req, res, next) => {
       text: result.text,
       model: result.model,
       source: p.resolved.provider,
-      requestedModel: p.requestedModel || result.model,
+      requestedModel: p.requestedModel || undefined,
       reasoningLevel: p.reasoningLevel,
       webSearch: p.webSearch,
       reasoning: result.reasoning,

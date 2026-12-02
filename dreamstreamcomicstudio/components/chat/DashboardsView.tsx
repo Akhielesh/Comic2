@@ -7,8 +7,8 @@ import type { ChatArtifact } from '../../apiTypes';
 import { refreshArtifact, sendChatMessage } from '../../services/chatApi';
 import { ChatMarkdown } from './ChatMarkdown';
 import {
-  DASHBOARD_TEMPLATES, PINNED_TILE, addTile, createDashboard, listDashboards,
-  onDashboardsChanged, removeDashboard, removeTile, reorderTile, updateDashboard, updateTile,
+  DASHBOARD_TEMPLATES, PINNED_TILE, OPEN_DASHBOARD_EVENT, addTile, consumePendingOpenDashboard, createDashboard, getCachedTile,
+  listDashboards, onDashboardsChanged, putCachedTile, removeDashboard, removeTile, reorderTile, tileRefreshMs, updateDashboard, updateTile,
   type CustomDashboard, type DashboardTemplate, type DashboardTile
 } from '../../services/customDashboards';
 import { runDashboardCommand, type DashboardCommandResult } from '../../services/dashboardAi';
@@ -433,7 +433,12 @@ interface TileState {
   artifact?: ChatArtifact;
   asOf?: string;
   error?: string;
+  /** When the last refresh failed (ms): a failing tile backs off instead of retrying every tick. */
+  failedAt?: number;
 }
+
+/** A failing tile waits this long before the board tries it again on its own. */
+const FAILED_RETRY_MS = 3 * 60_000;
 
 /** Mini-form shown inside the tile's ⋯ popover. Catalog-known tools get their
  *  declared fields; anything else gets a validated raw-JSON args editor. */
@@ -1184,7 +1189,20 @@ const TemplateCard: React.FC<{ template: DashboardTemplate; onUse: () => void }>
 
 // ------------------------------------------------------------------- view -----
 
-const REFRESH_EVERY_MS = 5 * 60_000;
+// Refresh is per tile (services/customDashboards tileRefreshMs: prices ~1 min, news ~10, weather
+// ~20, places hours). A light tick checks what's due; nothing runs while the tab is hidden or the
+// person has been idle a while — so an open-but-forgotten tab never keeps the backend awake.
+const REFRESH_TICK_MS = 30_000;
+const IDLE_AFTER_MS = 20 * 60_000;
+
+/** Is a tile's data older than its cadence (or never loaded)? */
+const isStale = (tool: string, asOf?: string, now = Date.now()): boolean => {
+  const at = asOf ? Date.parse(asOf) : NaN;
+  return !Number.isFinite(at) || now - at >= tileRefreshMs(tool);
+};
+
+/** Tiles that render themselves (no server refresh). */
+const SELF_FETCHING = new Set<string>([AI_CHAT_TILE, PINNED_TILE, EMBED_TILE, GAME_TILE, EMAIL_TILE, EMAIL_COMPOSE_TILE, CALENDAR_TILE]);
 
 /** "Good morning" / "Good afternoon" / "Good evening" by local hour. */
 const greeting = (): string => {
@@ -1196,10 +1214,10 @@ const greeting = (): string => {
 
 /** First-paint suggestion chips → the fuller command each prefills. */
 const COMMAND_CHIPS: Array<{ label: string; command: string }> = [
-  { label: 'Study sprint', command: 'Build a study sprint dashboard for machine learning — tutorial videos, AI news and quiet cafes to work from' },
-  { label: 'Cook tonight', command: 'Build a cook tonight dashboard — dinner recipe videos, grocery stores near me and tonight’s weather' },
-  { label: 'Markets snapshot', command: 'Build a markets snapshot dashboard — S&P 500, NVDA, bitcoin and business headlines' },
-  { label: 'Trip planner', command: 'Build a trip planner dashboard for Tokyo — weather, a map of the big sights and ramen near Shibuya' }
+  { label: 'Morning briefing', command: 'A morning briefing: weather here, my calendar, top headlines and how the markets are doing' },
+  { label: 'Markets snapshot', command: 'A markets snapshot: S&P 500, Nasdaq, NVDA, bitcoin and business headlines' },
+  { label: 'Trip planner', command: 'A board for my Tokyo trip: weather, a map of the big sights, yen rate and ramen near Shibuya' },
+  { label: 'Study sprint', command: 'A study sprint board for machine learning: tutorial videos, AI news and quiet cafes near me' }
 ];
 
 /** Sticky glass bar: greeting + a natural-language command line that builds or
@@ -1267,7 +1285,7 @@ const AiCommandBar: React.FC<{
             onChange={(e) => setInput(e.target.value)}
             disabled={pending}
             aria-label="Tell the AI what to build or change"
-            placeholder="Tell the AI what to build, add or change — “add rivian”, “pin bitcoin”, “study dashboard for ML”, “change weather to Tokyo”…"
+            placeholder="Ask for a board or a change — “my Lisbon trip next month”, “AI chip stocks + news”, “swap the S&P for gold”, “add NVDA”…"
             className="min-w-0 flex-1 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-3 py-1.5 text-base text-[var(--ds-ink)] outline-none transition-colors placeholder:text-[var(--ds-muted)] focus:border-[var(--ds-accent)] disabled:opacity-60 sm:text-sm"
           />
           <span className="shrink-0 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)]">
@@ -1318,6 +1336,9 @@ const ACTIVE_BOARD_STORE = 'ds.dashboards.active.v1';
 
 const resolveInitialBoard = (): string | null => {
   const ids = new Set(listDashboards().map((d) => d.id));
+  // A chat card's "Open dashboard" wins over everything remembered.
+  const requested = consumePendingOpenDashboard();
+  if (requested && ids.has(requested)) return requested;
   const isKnown = (v: string): v is string => ids.has(v);
   const remembered = resolveInitialUiState('dashboards.board', 'board', isKnown, '');
   if (remembered) return remembered;
@@ -1403,16 +1424,7 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
   }, [active?.id]);
 
   const fetchTile = useCallback(async (tile: DashboardTile) => {
-    if (
-      tile.tool === AI_CHAT_TILE ||
-      tile.tool === PINNED_TILE ||
-      tile.tool === EMBED_TILE ||
-      tile.tool === GAME_TILE ||
-      tile.tool === EMAIL_TILE ||
-      tile.tool === EMAIL_COMPOSE_TILE ||
-      tile.tool === CALENDAR_TILE
-    )
-      return; // no live-data tool refresh (these self-render / self-fetch)
+    if (SELF_FETCHING.has(tile.tool)) return; // no live-data tool refresh (these self-render / self-fetch)
     if (inflight.current.has(tile.id)) return;
     inflight.current.add(tile.id);
     setTileStates((prev) => ({ ...prev, [tile.id]: { ...prev[tile.id], loading: true } }));
@@ -1423,35 +1435,95 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
       // Surface the tool's own reason (upstream block, bad symbol, missing key…)
       // instead of a generic shrug — "No data returned" hid real outages.
       if (!artifact) throw new Error(result.notice?.message || result.summary || 'No data returned — check the widget’s settings.');
+      const asOf = result.asOf ?? new Date().toISOString();
       setTileStates((prev) => ({
         ...prev,
-        [tile.id]: { loading: false, artifact, asOf: result.asOf ?? new Date().toISOString() }
+        [tile.id]: { loading: false, artifact, asOf }
       }));
+      // Remember the last good card so the board paints instantly next time.
+      putCachedTile(tile, { artifact: { type: artifact.type, data: artifact.data }, asOf });
     } catch (err) {
       const message = (err as Error)?.message || 'Couldn’t load live data.';
-      setTileStates((prev) => ({ ...prev, [tile.id]: { ...prev[tile.id], loading: false, error: message } }));
+      // A failed refresh keeps the last good card on screen (with its honest "Updated …" time);
+      // the error shows only when there is nothing to show.
+      const failedAt = Date.now();
+      setTileStates((prev) => ({
+        ...prev,
+        [tile.id]: prev[tile.id]?.artifact
+          ? { ...prev[tile.id], loading: false, failedAt }
+          : { ...prev[tile.id], loading: false, error: message, failedAt }
+      }));
     } finally {
       inflight.current.delete(tile.id);
     }
   }, []);
 
-  // Initial fetch: any visible tile that has never loaded.
+  // Open a board: paint every tile from its cached card at once, then fetch only what's stale.
   useEffect(() => {
     if (!active) return;
+    const seeded: Record<string, TileState> = {};
     for (const tile of active.tiles) {
-      if (!tileStatesRef.current[tile.id]) void fetchTile(tile);
+      if (SELF_FETCHING.has(tile.tool) || tileStatesRef.current[tile.id]) continue;
+      const cached = getCachedTile(tile);
+      if (cached) seeded[tile.id] = { loading: false, artifact: cached.artifact as ChatArtifact, asOf: cached.asOf };
+    }
+    if (Object.keys(seeded).length) setTileStates((prev) => ({ ...seeded, ...prev }));
+    for (const tile of active.tiles) {
+      const state = tileStatesRef.current[tile.id] ?? seeded[tile.id];
+      if (state?.failedAt && Date.now() - state.failedAt < FAILED_RETRY_MS) continue;
+      if (!state || isStale(tile.tool, state.asOf)) void fetchTile(tile);
     }
   }, [active, fetchTile]);
 
-  // Auto-refresh every 5 minutes; skipped while the tab is hidden.
+  // Keep it live: refresh each tile on ITS cadence while the person is here (tab visible, not idle).
+  const lastActivity = useRef(Date.now());
+  useEffect(() => {
+    const mark = () => {
+      lastActivity.current = Date.now();
+    };
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    events.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    return () => events.forEach((e) => window.removeEventListener(e, mark));
+  }, []);
+  const refreshDue = useCallback(() => {
+    if (document.hidden || Date.now() - lastActivity.current > IDLE_AFTER_MS) return;
+    const now = Date.now();
+    for (const tile of activeRef.current?.tiles ?? []) {
+      const state = tileStatesRef.current[tile.id];
+      if (state?.failedAt && now - state.failedAt < FAILED_RETRY_MS) continue;
+      if (!state?.loading && isStale(tile.tool, state?.asOf, now)) void fetchTile(tile);
+    }
+  }, [fetchTile]);
   useEffect(() => {
     if (!active) return;
-    const id = window.setInterval(() => {
+    const id = window.setInterval(refreshDue, REFRESH_TICK_MS);
+    // Coming back to the tab (or the app) catches up on whatever went stale meanwhile.
+    const onVisible = () => {
       if (document.hidden) return;
-      for (const tile of activeRef.current?.tiles ?? []) void fetchTile(tile);
-    }, REFRESH_EVERY_MS);
-    return () => window.clearInterval(id);
-  }, [active?.id, fetchTile]); // eslint-disable-line react-hooks/exhaustive-deps
+      lastActivity.current = Date.now();
+      refreshDue();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [active?.id, refreshDue]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A chat card asked to open a board while this view is already showing.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      consumePendingOpenDashboard();
+      setDashboards(listDashboards());
+      setActiveId(id);
+    };
+    window.addEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+  }, []);
 
   // Tick every 30s so the relative "Updated …" labels keep up.
   useEffect(() => {
@@ -1772,6 +1844,13 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
       </div>
       {/* ---- scrolling content: picks + tile grid ----------------------------- */}
       <div className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-6 sm:py-4">
+
+        {active?.reason && (
+          <p className="mb-3 text-[12px] leading-5 text-[var(--ds-muted)]">
+            <Sparkles aria-hidden className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-[var(--ds-accent)]" />
+            {active.reason}
+          </p>
+        )}
 
         {/* ------------------------------------------------------ pulse strip --- */}
         {/* Smart picks mined from the user's memory and recent chats (the greeting

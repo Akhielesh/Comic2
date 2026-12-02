@@ -217,8 +217,8 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
       // huge (200B+) free reasoners that queue past the timeout. This path previously skipped it
       // and fell through to "largest context wins", which on a free/unfunded key selected exactly
       // those 30-320s :free models (the production "Auto is slow" root cause).
-      const healthy = text.filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
-      const pool = healthy.length ? healthy : text;
+      const healthy = text.filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m) && !NON_INTERACTIVE_RE.test(m.id));
+      const pool = healthy.length ? healthy : text.filter((m) => !NON_INTERACTIVE_RE.test(m.id));
       // Honor an explicit strength ranking first (the studio passes STRONG_CODING_PRIORITY / chat
       // passes STRONG_CHAT_PRIORITY so a frontier model wins when the key can call it), then rank
       // the remainder by MEASURED speed + bench quality instead of raw context size.
@@ -318,12 +318,19 @@ export const STRONG_CODING_PRIORITY = [
 // fast default that produced shallow "couldn't pull it" answers on specific topics. Kept
 // distinct from STRONG_CODING_PRIORITY so a history/finance/research question isn't pulled
 // toward a code-specialist model. Needles match catalog ids (substring, case-insensitive).
+// Newest Sonnet first (2026-12: Sonnet 5.5 → 5 → 4.6 …): the old list led with 'claude-sonnet-4',
+// which pinned Auto to an older, pricier Sonnet once newer generations shipped, and put Opus (slow,
+// several times the price) ahead of any newer Sonnet. Opus now sits behind the fast frontier picks.
 export const STRONG_CHAT_PRIORITY = [
-  'claude-sonnet-4', 'claude-opus-4', 'claude-3.7', 'claude-sonnet', 'claude',
-  'gpt-5', 'gpt-4.1', 'gpt-4o', 'o4-mini', 'o3',
-  'gemini-2.5-pro', 'grok-4', 'grok', 'deepseek-chat', 'v3.2', 'v3.1',
+  'claude-sonnet-5.5', 'claude-sonnet-5', 'claude-sonnet-4.6', 'claude-sonnet-4.5', 'claude-sonnet-4', 'claude-sonnet',
+  'gpt-5', 'gemini-3-pro', 'gemini-2.5-pro', 'claude-opus', 'claude-3.7', 'claude',
+  'gpt-4.1', 'gpt-4o', 'o4-mini', 'o3',
+  'grok-4', 'grok', 'deepseek-chat', 'v3.2', 'v3.1',
   'qwen3', 'glm-4.6', 'kimi-k2', 'llama-3.3-70b'
 ];
+
+/** Variants that never suit an interactive chat (batch endpoints answer hours later). */
+const NON_INTERACTIVE_RE = /(?:[:(_-]|\b)batch\b/i;
 
 /**
  * Best available STRONG, tool-capable chat model from the LIVE catalog. Catalog-aware, so

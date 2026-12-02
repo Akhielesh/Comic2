@@ -128,13 +128,14 @@ import { FloatingVideoDock } from './FloatingVideoDock';
 const DashboardsView = lazy(() => import('./DashboardsView').then((m) => pickExport<DashboardsViewProps>(m, 'DashboardsView')));
 const GalleryStudio = lazy(() => import('./GalleryStudio').then((m) => pickExport<{ sidebarControl?: React.ReactNode; onTry?: (prompt: string) => void }>(m, 'GalleryStudio')));
 const CommandPalette = lazy(() => import('./CommandPalette').then((m) => pickExport<CommandPaletteProps>(m, 'CommandPalette')));
-import { deriveModelFeatures } from '../../services/chatFeatures';
+import { deriveModelFeatures, autoModeFeatures } from '../../services/chatFeatures';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } from '../../services/modelCatalog';
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
 import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart, UniversalAssistantContext } from '../../apiTypes';
 import type { Project } from '../../types';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError } from '../../services/chatApi';
+import { OPEN_DASHBOARD_EVENT } from '../../services/customDashboards';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
@@ -500,6 +501,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   useEffect(() => {
     persistUiState('chat.view', 'cview', view === 'chat' ? null : view);
   }, [view]);
+  // A live-board card in a reply ("Open dashboard") switches to Dashboards on that board.
+  useEffect(() => {
+    const onOpen = () => setView('dashboards');
+    window.addEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+  }, []);
   // Admin-only surfaces (Tools, System, Gallery). Default FALSE so non-admins never see
   // these options; confirmed admins get them after /api/admin/me resolves.
   const [isAdmin, setIsAdmin] = useState(false);
@@ -879,7 +886,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     });
     return () => setActiveModelInfo(null);
   }, [activeSession, resolvedModel]);
-  const features = useMemo(() => deriveModelFeatures(resolvedModel), [resolvedModel]);
+  const autoChat = !activeSession || Boolean(activeSession.autoMode) || !activeSession.modelId;
+  const features = useMemo(
+    () => (resolvedModel ? deriveModelFeatures(resolvedModel) : autoChat ? autoModeFeatures(activeSession?.lockedSource) : deriveModelFeatures(null)),
+    [resolvedModel, autoChat, activeSession?.lockedSource]
+  );
   const suggestModels = useMemo(() => Array.from(catalog.values()), [catalog]);
 
   /**
@@ -1153,12 +1164,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     let reqSource: ModelSourceId | undefined = overrideModel ? overrideModel.source : activeSession?.source || undefined;
     let reqTools = activeSession?.tools || [];
     if (activeSession?.autoMode && !overrideModel) {
-      const candidates = autoCandidates();
-      const best = recommendModels(text || 'general question', candidates, 1)[0]?.model;
-      if (best) {
-        reqModel = best.id;
-        reqSource = best.source;
-      }
+      // Auto = the SERVER routes every turn (routes/chat.ts prepareChat): a fast model for quick
+      // questions, a strong tool-capable model for real work, health-aware fallbacks, the free chain
+      // under Free only. The client used to pin a model per message from a keyword scorer that
+      // rewarded "free" and "huge context" — so Auto silently ran most chats on slow, rate-limited
+      // free models (no connected accounts, no web grounding), a different one each message. That
+      // was the inconsistency. Now Auto sends no model; a locked source still scopes the pick.
+      reqModel = undefined;
+      reqSource = activeSession.lockedSource || undefined;
       // Auto-enable the relevant tools, but HONOR the user's explicit connector/tool
       // toggles: auto-detection ADDS tools it thinks are relevant, it never silently
       // discards the ones the user turned on. (Previously Auto mode overwrote the user's
@@ -1394,7 +1407,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         }));
 
       // Three generation paths: a `/`-skill recipe, the agent swarm, or a normal stream.
-      const useSwarm = Boolean(session.swarm) && reqSource === 'openrouter';
+      // Auto sends no source (the server routes, OpenRouter first), so the swarm runs there too.
+      const useSwarm = Boolean(session.swarm) && (reqSource === 'openrouter' || !reqSource);
       const res = recipeRun
         ? await (async () => {
             const outcome = await runRecipe(

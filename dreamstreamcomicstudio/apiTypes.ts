@@ -1879,6 +1879,10 @@ export interface CalendarAgendaArtifact {
   query?: string;
   window?: { timeMin: string; timeMax: string };
   events: CalendarEventView[];
+  /** Open slots to highlight (calendar_find_free_time); tapping one opens a pre-filled new event. */
+  freeSlots?: { start: string; end: string }[];
+  /** The view to open on (free time opens on the week). */
+  view?: 'agenda' | 'week' | 'month';
   density?: 'compact' | 'detailed';
 }
 /** A draft event/action the user reviews and confirms — emitted by the write tools. */
@@ -2214,6 +2218,29 @@ export interface DashboardArtifact {
   title: string;
   subtitle?: string;
   widgets: DashboardWidget[];
+}
+
+// --- Live board (an auto-saved, self-refreshing dashboard) ---
+// Emitted by `pin_live_board` (and by `plan_trip` for a trip). Unlike `dashboard` (a static board
+// whose data the model typed), every tile here is ONE live call — a REFRESHABLE_TOOLS member or a
+// self-fetching client tile (the user's calendar/inbox) — so the board keeps itself current. The
+// client saves it to Dashboards on arrival, keyed by `key` (re-pinning updates, never duplicates).
+export interface LiveBoardTile {
+  tool: string;
+  args: Record<string, unknown>;
+  label?: string;
+  density: 'compact' | 'detailed';
+}
+export interface LiveBoardArtifact {
+  /** Stable identity: the same key updates the same saved board. */
+  key: string;
+  name: string;
+  icon?: string;
+  /** One line on what the board is for. */
+  reason?: string;
+  tiles: LiveBoardTile[];
+  /** Labels of tiles the server left out because they returned no data. */
+  dropped?: string[];
 }
 
 // --- Generic data table ---

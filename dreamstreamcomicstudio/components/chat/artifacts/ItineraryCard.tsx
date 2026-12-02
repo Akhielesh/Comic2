@@ -14,13 +14,11 @@ import {
   MapPin,
   ArrowRight,
   ExternalLink,
-  Check,
   CheckCircle2,
   CloudSun,
   Droplets,
-  LayoutDashboard
+  CalendarPlus
 } from 'lucide-react';
-import { createDashboard } from '../../../services/customDashboards';
 import type { ItineraryArtifact, ItineraryDay, ItineraryStop, ItineraryStopKind, ItineraryTransport, MapArtifact, MapMarker, MapRouteSegment } from '../../../apiTypes';
 import { Surface, SurfaceTitle, SurfaceSubtitle, Expandable, useCompact, resolveTheme, formatPrice, withAlpha } from './kit';
 import { InlineMap } from './InlineMap';
@@ -66,37 +64,32 @@ const MODE_ICONS: Record<NonNullable<ItineraryTransport['mode']>, React.Componen
 const isTransportStop = (s: ItineraryStop): boolean => !!s.transport || (!!s.kind && TRANSPORT_KINDS.has(s.kind));
 
 /**
- * Turn a finalized trip into a live dashboard — CONTEXT-AWARE, built from what the
- * trip actually contains, not a fixed recipe:
- *  • always: destination weather, the trip map, local news, places to eat
- *  • flying (a flight leg with a code)        → live flight-status tile
- *  • foreign-currency budget (non-USD)        → live currency-converter tile
- *  • transit-heavy days                        → transit-stations map tile
- * (Tiles are whitelisted live-data calls, so the board refreshes itself.)
+ * "Add to calendar": the trip's dated, timed moments as one precise request the chat turns into a
+ * batch confirmation card (calendar_create_events — nothing is written until the user confirms).
+ * Transport legs carry their depart/arrive times; hotels become check-ins; timed stops become
+ * events; days without a date can't be placed, so a trip with no dates says so instead.
+ * (The trip's live dashboard is saved automatically by its live_board card.)
  */
-const saveTripAsDashboard = (data: ItineraryArtifact): void => {
-  const destination = data.destination || data.title;
-  const stops = data.days.flatMap((d) => d.stops);
-  const located = stops
-    .filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number')
-    .map((s) => (data.destination ? `${s.name}, ${data.destination}` : s.name))
-    .slice(0, 8);
-  // Context signals mined from the plan itself.
-  const flightCode = stops.find((s) => (s.transport?.mode === 'flight' || s.kind === 'flight') && s.transport?.code)?.transport?.code;
-  const foreignCurrency = data.currency && data.currency.toUpperCase() !== 'USD' ? data.currency.toUpperCase() : undefined;
-  const transitHeavy = stops.filter((s) => s.kind && TRANSPORT_KINDS.has(s.kind) && s.kind !== 'flight' && s.kind !== 'car').length >= 2;
-
-  createDashboard(`Trip: ${destination}`, '🧳', [
-    { tool: 'get_weather', args: { location: destination }, label: destination, density: 'detailed' },
-    ...(located.length ? [{ tool: 'show_map', args: { places: located }, label: 'Trip map', density: 'detailed' as const }] : []),
-    ...(flightCode ? [{ tool: 'get_flight_status', args: { flightNumber: flightCode.replace(/\s+/g, '') }, label: `Flight ${flightCode}`, density: 'compact' as const }] : []),
-    ...(foreignCurrency ? [{ tool: 'convert_currency', args: { from: 'USD', to: foreignCurrency, amount: 100 }, label: `USD → ${foreignCurrency}`, density: 'compact' as const }] : []),
-    ...(transitHeavy
-      ? [{ tool: 'find_places', args: { query: 'train station', near: destination }, label: `Transit · ${destination}`, density: 'compact' as const }]
-      : []),
-    { tool: 'get_news', args: { query: destination }, label: `${destination} news`, density: 'compact' },
-    { tool: 'find_places', args: { query: 'restaurants', near: destination }, label: `Eat · ${destination}`, density: 'compact' }
-  ]);
+export const tripCalendarRequest = (data: ItineraryArtifact): string | null => {
+  const lines: string[] = [];
+  for (const day of data.days) {
+    if (!day.date) continue;
+    for (const s of day.stops) {
+      const t = s.transport;
+      if (t && (t.depart || s.time)) {
+        const route = [t.from, t.to].filter(Boolean).join(' → ');
+        const what = [t.carrier, t.code].filter(Boolean).join(' ');
+        lines.push(`- ${day.date} ${t.depart || s.time}${t.arrive ? `–${t.arrive}` : ''}: ${s.kind === 'flight' || t.mode === 'flight' ? 'Flight' : t.mode ? t.mode[0].toUpperCase() + t.mode.slice(1) : 'Travel'} ${what} ${route}`.replace(/\s+/g, ' ').trim());
+      } else if (s.kind === 'hotel') {
+        lines.push(`- ${day.date}${s.time ? ` ${s.time}` : ''}: Check in — ${s.name}${s.address ? ` (${s.address})` : ''}`);
+      } else if (s.time) {
+        const len = typeof s.durationMin === 'number' && s.durationMin > 0 ? ` for ${s.durationMin} min` : '';
+        lines.push(`- ${day.date} ${s.time}${len}: ${s.name}${s.address ? ` (${s.address})` : ''}`);
+      }
+    }
+  }
+  if (!lines.length) return null;
+  return `Add my "${data.title}" trip to my calendar as these events (local times at the destination${data.destination ? `, ${data.destination}` : ''}):\n${lines.slice(0, 30).join('\n')}`;
 };
 
 const shortDay = (iso?: string): string => {
@@ -386,7 +379,7 @@ export const ItineraryCard: React.FC<{ data: ItineraryArtifact }> = ({ data }) =
   // Map scope: the active day's route ⇄ the whole trip color-coded by day.
   const [mapScope, setMapScope] = useState<'day' | 'trip'>('day');
   // "Save as dashboard" confirmation beat.
-  const [savedBoard, setSavedBoard] = useState(false);
+  const calendarRequest = useMemo(() => tripCalendarRequest(data), [data]);
   const currency = data.currency ?? 'USD';
   const days = data.days ?? [];
   const totalStops = days.reduce((n, d) => n + d.stops.length, 0);
@@ -511,23 +504,19 @@ export const ItineraryCard: React.FC<{ data: ItineraryArtifact }> = ({ data }) =
       right={
         <span className="flex shrink-0 items-center gap-1.5">
           {data.weather && <WeatherChip weather={data.weather} />}
-          {/* Finalized the plan? One tap turns it into a live trip dashboard. */}
+          {/* One tap: the trip's dated moments go to the chat as a calendar request, which comes
+              back as a confirmation card (nothing is written until the user confirms there). */}
           <button
             type="button"
+            disabled={!calendarRequest}
             onClick={() => {
-              saveTripAsDashboard(data);
-              setSavedBoard(true);
-              window.setTimeout(() => setSavedBoard(false), 2000);
+              if (calendarRequest) window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: calendarRequest } }));
             }}
-            title={savedBoard ? 'Saved — open Dashboards in the sidebar' : 'Save this trip as a live dashboard (weather, map, news, places)'}
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors duration-200 ${
-              savedBoard
-                ? 'border-emerald-600/40 text-emerald-600'
-                : 'border-[var(--ds-hairline)] text-[var(--ds-muted)] hover:border-[var(--ds-accent)] hover:text-[var(--ds-ink)]'
-            }`}
+            title={calendarRequest ? 'Add the trip’s flights, check-ins and timed plans to your calendar (you confirm first)' : 'Add dates and times to the plan to put it on your calendar'}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--ds-hairline)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:border-[var(--ds-accent)] hover:text-[var(--ds-ink)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {savedBoard ? <Check className="h-3 w-3" /> : <LayoutDashboard className="h-3 w-3" />}
-            {savedBoard ? 'Saved' : 'Make board'}
+            <CalendarPlus className="h-3 w-3" />
+            Add to calendar
           </button>
         </span>
       }

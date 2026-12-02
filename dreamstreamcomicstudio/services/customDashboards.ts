@@ -37,6 +37,12 @@ export interface CustomDashboard {
   createdAt: string;
   /** Locked = view-only pulse mode: tile toolbars hidden, no move/remove/add. */
   locked?: boolean;
+  /** Set on boards the AI built (a chat live board, a trip): re-pinning the same key updates this board. */
+  key?: string;
+  /** One line on what the board is for (shown under the name). */
+  reason?: string;
+  /** When the AI last rebuilt this board (ISO). */
+  updatedAt?: string;
 }
 
 /** A starter dashboard offered by the empty state's "Start from template". */
@@ -82,7 +88,10 @@ const sanitizeDashboard = (d: unknown): CustomDashboard | null => {
     ...(typeof dash.icon === 'string' && dash.icon ? { icon: dash.icon } : {}),
     tiles: Array.isArray(dash.tiles) ? dash.tiles.map(sanitizeTile).filter((t): t is DashboardTile => t !== null) : [],
     createdAt: typeof dash.createdAt === 'string' && dash.createdAt ? dash.createdAt : new Date().toISOString(),
-    ...(dash.locked === true ? { locked: true } : {})
+    ...(dash.locked === true ? { locked: true } : {}),
+    ...(typeof dash.key === 'string' && dash.key ? { key: dash.key.slice(0, 80) } : {}),
+    ...(typeof dash.reason === 'string' && dash.reason ? { reason: dash.reason.slice(0, 200) } : {}),
+    ...(typeof dash.updatedAt === 'string' && dash.updatedAt ? { updatedAt: dash.updatedAt } : {})
   };
 };
 
@@ -140,7 +149,7 @@ export const createDashboard = (
   return dash;
 };
 
-export const updateDashboard = (id: string, patch: { name?: string; icon?: string; locked?: boolean }) => {
+export const updateDashboard = (id: string, patch: { name?: string; icon?: string; locked?: boolean; reason?: string }) => {
   write(
     read().map((d) => {
       if (d.id !== id) return d;
@@ -148,6 +157,7 @@ export const updateDashboard = (id: string, patch: { name?: string; icon?: strin
       if (typeof patch.name === 'string') next.name = patch.name.trim() || next.name;
       if (patch.icon !== undefined) next.icon = patch.icon.trim() || undefined;
       if (typeof patch.locked === 'boolean') next.locked = patch.locked || undefined;
+      if (patch.reason !== undefined) next.reason = patch.reason.trim().slice(0, 200) || undefined;
       return next;
     })
   );
@@ -230,6 +240,215 @@ export const moveTile = (dashId: string, tileId: string, dir: -1 | 1) => {
       return { ...d, tiles };
     })
   );
+};
+
+// ------------------------------------------------------- AI live boards ------
+// A chat turn (pin_live_board, plan_trip) can hand the app a LIVE board: tiles that are each one
+// refreshable call. The board is saved on arrival, keyed so the same board is updated, never
+// duplicated — and the AI never re-creates a board the user deleted on this device.
+
+export interface LiveBoardInput {
+  key: string;
+  name: string;
+  icon?: string;
+  reason?: string;
+  tiles: Array<Omit<DashboardTile, 'id'>>;
+}
+
+const AUTO_SAVED = 'ds.dashboards.autoSaved.v1';
+
+const readAutoSaved = (): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(AUTO_SAVED) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Has this device already auto-saved the board with this key (even if the user later removed it)? */
+export const wasAutoSaved = (key: string): boolean => readAutoSaved().includes(key);
+
+const markAutoSaved = (key: string) => {
+  if (typeof window === 'undefined') return;
+  try {
+    const next = [key, ...readAutoSaved().filter((k) => k !== key)].slice(0, 200);
+    window.localStorage.setItem(AUTO_SAVED, JSON.stringify(next));
+  } catch {
+    /* private mode */
+  }
+};
+
+export const findDashboardByKey = (key: string): CustomDashboard | undefined => read().find((d) => d.key === key);
+
+const tileIdentity = (t: { tool: string; args: Record<string, unknown> }) => `${t.tool}:${JSON.stringify(t.args ?? {})}`;
+
+/**
+ * Save (or update) an AI live board. An existing board with the same key keeps its id, lock and the
+ * user's per-tile sizing for tiles that are still there; its tiles become the new set.
+ */
+export const upsertLiveBoard = (input: LiveBoardInput): { board: CustomDashboard; created: boolean } => {
+  const list = read();
+  const existing = list.find((d) => d.key === input.key);
+  const now = new Date().toISOString();
+  const previous = new Map((existing?.tiles ?? []).map((t) => [tileIdentity(t), t]));
+  const tiles: DashboardTile[] = input.tiles.map((t) => {
+    const prior = previous.get(tileIdentity(t));
+    return {
+      id: prior?.id || uuid('tile'),
+      tool: t.tool,
+      args: { ...t.args },
+      ...(t.label ? { label: t.label } : {}),
+      density: isDensity(t.density) ? t.density : 'detailed',
+      ...(prior?.heightPx ? { heightPx: prior.heightPx } : {}),
+      ...(prior?.colSpan ? { colSpan: prior.colSpan } : {})
+    };
+  });
+  const board: CustomDashboard = existing
+    ? {
+        ...existing,
+        name: input.name.trim() || existing.name,
+        ...(input.icon ? { icon: input.icon } : {}),
+        ...(input.reason ? { reason: input.reason } : {}),
+        tiles,
+        updatedAt: now
+      }
+    : {
+        id: uuid('dash'),
+        name: input.name.trim() || 'Live board',
+        ...(input.icon ? { icon: input.icon } : {}),
+        ...(input.reason ? { reason: input.reason } : {}),
+        tiles,
+        createdAt: now,
+        updatedAt: now,
+        key: input.key
+      };
+  write(existing ? list.map((d) => (d.id === existing.id ? board : d)) : [...list, board]);
+  markAutoSaved(input.key);
+  return { board, created: !existing };
+};
+
+/**
+ * Save an AI live board the FIRST time this device sees it. Returns the saved board, or null when
+ * it was saved before and the user has since removed it (their removal wins).
+ */
+export const autoSaveLiveBoard = (input: LiveBoardInput): CustomDashboard | null => {
+  if (wasAutoSaved(input.key)) return findDashboardByKey(input.key) ?? null;
+  return upsertLiveBoard(input).board;
+};
+
+// ---------------------------------------------------------- open a board ------
+// A chat card's "Open dashboard": remember the board to open, then ask the shell to switch views.
+
+export const OPEN_DASHBOARD_EVENT = 'dreamstream:open-dashboard';
+const PENDING_OPEN = 'ds.dashboards.pendingOpen.v1';
+
+export const requestOpenDashboard = (id: string) => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PENDING_OPEN, id);
+  } catch {
+    /* private mode — the event below still carries the id */
+  }
+  window.dispatchEvent(new CustomEvent(OPEN_DASHBOARD_EVENT, { detail: { id } }));
+};
+
+/** The board a card asked to open (read once). */
+export const consumePendingOpenDashboard = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const id = window.localStorage.getItem(PENDING_OPEN);
+    if (id) window.localStorage.removeItem(PENDING_OPEN);
+    return id;
+  } catch {
+    return null;
+  }
+};
+
+// ------------------------------------------------------- refresh cadence ------
+// Each kind of data goes stale at its own pace: prices in a minute, weather in half an hour,
+// places hardly at all. Boards refresh each tile on ITS cadence instead of everything every 5 min.
+
+const MIN = 60_000;
+const CADENCE: Record<string, number> = {
+  get_stock: 1 * MIN,
+  compare_stocks: 5 * MIN,
+  crypto_price: 1 * MIN,
+  get_ticker_tape: 1 * MIN,
+  build_portfolio: 2 * MIN,
+  get_funding_rates: 5 * MIN,
+  get_market_sentiment: 15 * MIN,
+  get_stablecoins: 15 * MIN,
+  exchange_rate: 15 * MIN,
+  convert_currency: 15 * MIN,
+  get_flight_status: 2 * MIN,
+  get_directions: 5 * MIN,
+  get_news: 10 * MIN,
+  get_predictions: 10 * MIN,
+  get_weather: 20 * MIN,
+  get_yield_curve: 30 * MIN,
+  get_national_debt: 30 * MIN,
+  get_cot_positioning: 6 * 60 * MIN,
+  get_econ_calendar: 60 * MIN,
+  get_earnings_calendar: 60 * MIN,
+  show_macro_tiles: 60 * MIN,
+  video_search: 6 * 60 * MIN,
+  find_places: 6 * 60 * MIN,
+  show_map: 24 * 60 * MIN
+};
+
+/** How long a tile's data stays fresh before the board re-fetches it. */
+export const tileRefreshMs = (tool: string): number => CADENCE[tool] ?? 10 * MIN;
+
+// ---------------------------------------------------------- tile cache --------
+// The last good card per tile, kept on this device so a board paints instantly on open (then
+// refreshes whatever is stale) instead of a wall of spinners.
+
+export interface CachedTile {
+  artifact: { type: string; data: unknown };
+  asOf: string;
+}
+
+const TILE_CACHE = 'ds.dashboards.tileCache.v1';
+const TILE_CACHE_MAX_ENTRIES = 80;
+const TILE_CACHE_MAX_ENTRY_CHARS = 60_000;
+
+const readTileCache = (): Record<string, CachedTile & { key: string }> => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(TILE_CACHE) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, CachedTile & { key: string }>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/** The cached card for a tile, only if it was fetched for the tile's CURRENT tool + args. */
+export const getCachedTile = (tile: Pick<DashboardTile, 'id' | 'tool' | 'args'>): CachedTile | null => {
+  const hit = readTileCache()[tile.id];
+  if (!hit || hit.key !== tileIdentity(tile) || !hit.artifact || typeof hit.asOf !== 'string') return null;
+  return { artifact: hit.artifact, asOf: hit.asOf };
+};
+
+export const putCachedTile = (tile: Pick<DashboardTile, 'id' | 'tool' | 'args'>, entry: CachedTile) => {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = JSON.stringify(entry.artifact);
+    if (serialized.length > TILE_CACHE_MAX_ENTRY_CHARS) return; // a huge card isn't worth the storage
+    const cache = readTileCache();
+    cache[tile.id] = { ...entry, key: tileIdentity(tile) };
+    const ids = Object.keys(cache);
+    if (ids.length > TILE_CACHE_MAX_ENTRIES) {
+      ids
+        .sort((a, b) => Date.parse(cache[a].asOf) - Date.parse(cache[b].asOf))
+        .slice(0, ids.length - TILE_CACHE_MAX_ENTRIES)
+        .forEach((id) => delete cache[id]);
+    }
+    window.localStorage.setItem(TILE_CACHE, JSON.stringify(cache));
+  } catch {
+    /* storage full or unavailable — the board just fetches live */
+  }
 };
 
 export const onDashboardsChanged = (handler: () => void): (() => void) => {

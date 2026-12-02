@@ -930,13 +930,18 @@ describe('gate S9 — the real engine’s provider usage drives the settle', () 
     expect(notice.message).toContain('instead of vendor/pricey');
   });
 
-  it('a pinned :free model on a real question gets no paid web plugin; a paid pin keeps it', async () => {
-    await post('/api/chat', ask('Explain how tides work in detail', { model: 'z-ai/glm-4.5-air:free' }), { 'x-test-user': freshUser() });
+  it('a pinned :free model on a real question gets no paid web plugin; a paid pin keeps it for fresh-data questions', async () => {
+    await post('/api/chat', ask('What is the latest research on how tides work?', { model: 'z-ai/glm-4.5-air:free' }), { 'x-test-user': freshUser() });
     expect(engine.calls[0].webSearch).toBe(false);
     expect(engine.providerCalls[0].webSearch).toBeFalsy();
     engine.calls = [];
-    await post('/api/chat', ask('Explain how tides work in detail', { model: 'vendor/pricey' }), { 'x-test-user': freshUser() });
+    await post('/api/chat', ask('What is the latest research on how tides work?', { model: 'vendor/pricey' }), { 'x-test-user': freshUser() });
     expect(engine.calls[0].webSearch).toBe(true);
+    // A question that doesn't need fresh data answers without the up-front search (the
+    // web_search tool stays available).
+    engine.calls = [];
+    await post('/api/chat', ask('Explain how tides work in detail', { model: 'vendor/pricey' }), { 'x-test-user': freshUser() });
+    expect(engine.calls[0].webSearch).toBe(false);
   });
 
   it('L2: a free-models-only turn never reaches a paid model at the provider, even after an empty answer', async () => {

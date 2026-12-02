@@ -212,6 +212,36 @@ export const fetchFollowUps = (
     options
   );
 
+/** A board plan from the Dashboards command bar's AI planner (server: ai/dashboardPlanner.ts). */
+export interface DashboardPlanResponse {
+  plan: {
+    action: 'create' | 'edit';
+    name?: string;
+    icon?: string;
+    reason?: string;
+    add: { tool: string; args: Record<string, unknown>; label?: string; density: 'compact' | 'detailed' }[];
+    remove: number[];
+    update: { index: number; args?: Record<string, unknown>; label?: string }[];
+    message: string;
+  };
+  model?: string;
+}
+
+/** Plan a board (create or edit) from a natural-language command. */
+export const planDashboard = async (
+  command: string,
+  board: { name: string; tiles: { tool: string; args: Record<string, unknown>; label?: string }[] } | null,
+  options?: { signal?: AbortSignal }
+): Promise<DashboardPlanResponse> => {
+  const { gatherClientContext } = await import('./clientContext');
+  const clientContext = await gatherClientContext().catch(() => undefined);
+  return post<Record<string, unknown>, DashboardPlanResponse>(
+    '/api/chat/dashboard-plan',
+    { command, board, ...(clientContext ? { clientContext } : {}) },
+    options
+  );
+};
+
 /** The `meta` event that opens a chat, swarm or recipe stream. */
 export interface ChatStreamMeta {
   model?: string;
@@ -328,6 +358,10 @@ const withTimeoutSignal = (parent: AbortSignal | undefined, ms: number): { signa
   };
 };
 
+/** Text, an artifact card or an image result: something the user can actually see. */
+export const hasRenderableAnswer = (res: Pick<ChatResponse, 'text' | 'artifacts' | 'images'> | null | undefined): boolean =>
+  Boolean(res && ((typeof res.text === 'string' && res.text.trim()) || (res.artifacts?.length ?? 0) > 0 || (res.images?.length ?? 0) > 0));
+
 /**
  * Stream a chat completion via SSE. Calls handlers as deltas arrive and resolves
  * with the final ChatResponse (full text, citations, artifacts, usage, billing).
@@ -372,9 +406,10 @@ export const sendChatMessageStream = async (
         handlers.onReset?.();
       } else if (event === 'final') {
         receivedAny = true;
-        if (typeof (parsed as ChatResponse).text === 'string' && (parsed as ChatResponse).text.trim()) {
-          receivedContent = true;
-        }
+        // A card-only answer (a chart, an itinerary, a calendar draft…) IS an answer: its text may
+        // be empty by design. Counting only text here re-ran every widget-only turn up to three
+        // more times and then failed it as "no response".
+        if (hasRenderableAnswer(parsed as ChatResponse)) receivedContent = true;
         final = parsed as ChatResponse;
       } else if (event === 'error') {
         streamError = String(parsed.message || 'The request failed.');
@@ -412,15 +447,19 @@ export const sendChatMessageStream = async (
       // both caused by the reasoning budget, so this is what actually gets an answer.
       const retryReq: ChatRequest = highReasoning ? { ...req, reasoningLevel: 'none' } : req;
       let lastErr: unknown = err;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      // A turn that already ran out the server's clock gets ONE more try, not three: three more
+      // full-length attempts kept the user staring at a spinner for minutes. A dropped
+      // connection (cheap to retry, usually transient) keeps its three.
+      const attempts = tookTooLong || emptyStream ? 1 : 3;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         if (handlers.signal?.aborted) break;
         if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
         // Bound each buffered attempt so a dead/slow server can't hang the UI forever.
         const guard = withTimeoutSignal(handlers.signal, 120_000);
         try {
           const final = await sendChatMessage(retryReq, { signal: guard.signal });
-          if (final.text && final.text.trim()) {
-            handlers.onDelta?.(final.text);
+          if (hasRenderableAnswer(final)) {
+            if (final.text) handlers.onDelta?.(final.text);
             return final;
           }
           // Buffered also returned empty — keep trying (with the downgrade applied).

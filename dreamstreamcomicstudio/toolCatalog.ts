@@ -846,6 +846,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['monitor', 'watch', 'keep an eye on', 'track live', 'loop', 'every 5 minutes', 'auto refresh', 'live updates', 'poll']
   },
   {
+    name: 'pin_live_board', label: 'Live board (auto dashboard)', category: 'productivity', kind: 'builtin', provider: 'DreamStream (saves a self-refreshing dashboard)',
+    description: 'Turns something the user will keep following — a watchlist, an upcoming trip, a commute, a market, a topic — into a saved live dashboard. 2–8 tiles, each one live data call (stocks, crypto, weather, news, places, maps, directions, FX, flight status, macro, the user\'s calendar or inbox); tiles are checked before saving and keep refreshing themselves in Dashboards.',
+    auth: 'none', rateLimit: 'Inherits each tile\'s live source',
+    dataShape: 'A saved board: name, icon, live tiles (tool + args).', docsUrl: 'https://dreamstream.app',
+    keywords: ['track', 'tracking', 'watchlist', 'watch list', 'keep an eye on', 'keep track', 'follow', 'monitor', 'dashboard', 'live board', 'board', 'pin', 'every morning', 'daily', 'commute', 'keep me posted', 'keep me updated', 'alert me']
+  },
+  {
     name: 'create_widget_stack', label: 'Smart stack', category: 'productivity', kind: 'builtin', provider: 'DreamStream (rotates refreshable live tools)',
     description: 'One widget that auto-rotates between 2–4 live cards (stock + weather + news…), Apple-watch style — pauses on hover, each card refreshes through its own live source.',
     auth: 'none', rateLimit: 'Inherits the stacked tools\' limits',
@@ -942,6 +949,16 @@ export const TOOL_CATALOG: ToolMeta[] = [
     auth: 'required', authEnv: 'GOOGLE_OAUTH_CLIENT_ID', rateLimit: 'Bounded by the user\'s Calendar API quota',
     dataShape: 'Interactive calendar widget: events with start/end, location, attendees, RSVP status + links.', docsUrl: 'https://developers.google.com/calendar/api',
     keywords: ['my calendar', 'my schedule', 'my agenda', 'my meetings', 'upcoming events', 'next meeting', 'am i free', 'what do i have', 'my appointments', 'this week', 'today', 'tomorrow', 'free time']
+  },
+  {
+    name: 'calendar_find_free_time', label: 'Calendar — find free time', category: 'productivity', kind: 'builtin', provider: 'Google (your connected account)',
+    description: "Finds open slots in the user's own Google Calendar inside working hours (their calendar's time zone, weekends optional, buffers optional) and shows the week with the free slots highlighted — tap one to book it. Powers 'when am I free', 'plan my week', 'fit in three workouts'.",
+    auth: 'required', authEnv: 'GOOGLE_OAUTH_CLIENT_ID', rateLimit: 'Bounded by the user\'s Calendar API quota',
+    dataShape: 'Free slots (start/end) + the week view with them drawn on it.', docsUrl: 'https://developers.google.com/calendar/api',
+    // Narrow on purpose: for anyone with Calendar linked this tool is always offered (connectors.ts
+    // CONNECTOR_PRIMARY_TOOL); keywords only reach people WITHOUT a calendar, where a broad match
+    // ("plan my week") would just flag an ordinary turn as connected-account content.
+    keywords: ['when am i free', 'my free time', 'my availability', 'free on my calendar']
   },
   {
     name: 'calendar_create_event', label: 'Calendar — create event', category: 'productivity', kind: 'builtin', provider: 'Google (your connected account)',
@@ -1167,15 +1184,14 @@ export const CORE_ALWAYS_TOOLS: string[] = [
   'render_chart',
   'render_table',
   'show_metrics',
-  'create_dashboard',
-  'render_heatmap',
   'render_ui',
-  'convert_data',
-  'analyze_data',
-  'transform_data',
   'run_python',
   'get_news',
   'wiki_lookup'
+  // Trimmed (2026-12): create_dashboard, render_heatmap, convert_data, analyze_data and
+  // transform_data used to ride on EVERY turn (~8k characters of specs re-sent each tool round).
+  // They stay one keyword away ("dashboard", "heatmap", "convert", "analyze", "filter"…), and
+  // run_python covers ad-hoc data work.
 ];
 
 /**

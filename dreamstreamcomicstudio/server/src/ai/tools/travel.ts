@@ -5,9 +5,10 @@
 // Both enrichments are best-effort — a network failure never sinks the plan.
 
 import type { ChatTool } from './types.js';
-import type { ItineraryArtifact, ItineraryDay, ItineraryStop, ItineraryStopKind, ItineraryTransport } from '../../../../apiTypes.js';
+import type { ItineraryArtifact, ItineraryDay, ItineraryStop, ItineraryStopKind, ItineraryTransport, LiveBoardArtifact, LiveBoardTile } from '../../../../apiTypes.js';
 import { geocodePlaces } from './maps.js';
 import { getWeather } from './weather.js';
+import { liveBoardKey } from './liveBoard.js';
 
 const STOP_KINDS: ItineraryStopKind[] = ['flight', 'transit', 'train', 'bus', 'car', 'ferry', 'walk', 'hotel', 'food', 'sight', 'activity', 'shopping', 'other'];
 const TRANSPORT_MODES: NonNullable<ItineraryTransport['mode']>[] = ['flight', 'train', 'bus', 'car', 'ferry', 'walk', 'transit'];
@@ -152,6 +153,49 @@ const enrichWeather = async (plan: ItineraryArtifact, signal?: AbortSignal): Pro
   }
 };
 
+const LOCAL_LEG_KINDS = new Set<ItineraryStopKind>(['train', 'transit', 'bus', 'ferry']);
+
+/**
+ * The trip's live board, built from what the plan actually contains (not a fixed recipe):
+ *  • always: destination weather and the trip map;
+ *  • a flight leg with a flight number → live flight status;
+ *  • a foreign-currency budget → a live USD → local currency converter;
+ *  • a transit-heavy plan → stations near the destination;
+ *  • then local news and places to eat.
+ * Every tile is one refreshable call, so the board keeps itself current until the user leaves.
+ */
+export const tripLiveBoard = (plan: ItineraryArtifact): LiveBoardArtifact | null => {
+  const destination = plan.destination || plan.title;
+  if (!destination) return null;
+  const stops = plan.days.flatMap((d) => d.stops);
+  const located = stops
+    .filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number')
+    .map((s) => (plan.destination ? `${s.name}, ${plan.destination}` : s.name))
+    .slice(0, 8);
+  const flightCode = stops.find((s) => (s.transport?.mode === 'flight' || s.kind === 'flight') && s.transport?.code)?.transport?.code;
+  const currency = plan.currency?.toUpperCase();
+  const foreignCurrency = currency && currency !== 'USD' && /^[A-Z]{3}$/.test(currency) ? currency : undefined;
+  const transitHeavy = stops.filter((s) => s.kind && LOCAL_LEG_KINDS.has(s.kind)).length >= 2;
+  const city = destination.split(',')[0].trim() || destination;
+  const tiles: LiveBoardTile[] = [
+    { tool: 'get_weather', args: { location: destination }, label: `${city} weather`, density: 'detailed' },
+    ...(located.length ? [{ tool: 'show_map', args: { places: located }, label: 'Trip map', density: 'detailed' as const }] : []),
+    ...(flightCode ? [{ tool: 'get_flight_status', args: { flightNumber: flightCode.replace(/\s+/g, '') }, label: `Flight ${flightCode}`, density: 'compact' as const }] : []),
+    ...(foreignCurrency ? [{ tool: 'convert_currency', args: { from: 'USD', to: foreignCurrency, amount: 100 }, label: `USD → ${foreignCurrency}`, density: 'compact' as const }] : []),
+    ...(transitHeavy ? [{ tool: 'find_places', args: { query: 'train station', near: destination }, label: `Transit · ${city}`, density: 'compact' as const }] : []),
+    { tool: 'get_news', args: { query: city }, label: `${city} news`, density: 'compact' },
+    { tool: 'find_places', args: { query: 'restaurants', near: destination }, label: `Eat · ${city}`, density: 'compact' }
+  ];
+  const name = `Trip · ${city}`;
+  return {
+    key: liveBoardKey(name),
+    name,
+    icon: '🧳',
+    reason: plan.startDate ? `Your ${city} trip from ${plan.startDate} — weather, map and what's happening, kept live.` : `Your ${city} trip, kept live.`,
+    tiles
+  };
+};
+
 export const planTripTool: ChatTool = {
   name: 'plan_trip',
   description:
@@ -235,12 +279,16 @@ export const planTripTool: ChatTool = {
     await Promise.all([enrichCoords(plan, signal), enrichWeather(plan, signal)]);
     const stops = plan.days.reduce((n, d) => n + d.stops.length, 0);
     const located = plan.days.flatMap((d) => d.stops).filter((s) => s.lat !== undefined).length;
+    // The trip also becomes a live board in Dashboards (saved by the client on arrival, keyed so a
+    // re-plan of the same trip updates it rather than adding another).
+    const board = tripLiveBoard(plan);
     return {
       content:
         `Created itinerary "${plan.title}": ${plan.days.length} days, ${stops} stops (${located} mapped)` +
         `${plan.weather?.tempC !== undefined ? `; live weather at destination: ${plan.weather.description ?? ''} ${plan.weather.tempC}°C` : ''}. ` +
-        'It renders as an interactive trip widget with map, timeline and budget.',
-      artifacts: [{ type: 'itinerary', data: plan }]
+        'It renders as an interactive trip widget with map, timeline, budget, tips and packing' +
+        (board ? `, and a live "${board.name}" dashboard was saved for the user (weather, map, news${board.tiles.some((t) => t.tool === 'get_flight_status') ? ', flight status' : ''}) — no need to call pin_live_board for this trip.` : '.'),
+      artifacts: [{ type: 'itinerary', data: plan }, ...(board ? [{ type: 'live_board', data: board }] : [])]
     };
   }
 };

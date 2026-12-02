@@ -88,6 +88,9 @@ export const parseToolArguments = (
  *  done, so typical turns are unaffected. */
 const MAX_TOOL_ITERATIONS = 9;
 
+/** Characters of a tool-carrying call's opening text held back until we know it isn't pre-tool narration. */
+const NARRATION_HOLD_CHARS = 240;
+
 /**
  * Per-turn spend cap for a GOVERNED turn (non-admin, non-BYOK, platform-paid — see
  * routes/chat.ts turnBudgetFor). The route holds ONCE per turn, but a turn can run up to
@@ -171,6 +174,12 @@ export interface RunChatParams {
   budget?: TurnBudget;
   /** Ordered fallback chain (≤3) → OpenRouter routes past dead/rate-limited models. */
   fallbackModels?: string[];
+  /**
+   * The server chose the model (Auto): the user pinned nothing, so a routine reroute to the
+   * fallback (slow or silent primary) is not "your selected model failed" — it is logged, not
+   * shown as a warning on the reply.
+   */
+  autoRouted?: boolean;
   timeoutMs?: number;
   /**
    * Pre-sanitized DreamStream workspace context (JSON string). Present only when the
@@ -297,14 +306,12 @@ export const isTripIntent = (text: string): boolean => Boolean(text) && TRIP_INT
 
 export const tripGuidanceBlock = (lastUserText: string): string => {
   if (!lastUserText || !TRIP_INTENT.test(lastUserText)) return '';
-  return `\n\nTRIP PLANNING MODE — make the plan feel SEAMLESS, not a scroll wall:
-- If key details are missing (dates, transport preference, lodging style, interests, budget), use ask_user ONCE with 2–4 focused questions before building the plan. Honor every answer — especially the chosen transport mode — in everything that follows.
-- Consolidate: ONE plan_trip itinerary (with transport legs + lat/lng so stops are mapped) and AT MOST ONE places list (the single most useful category). Do NOT emit a separate map per category — the itinerary's map carries hotels/food/sights together via stop kinds.
-- Keep prose SHORT: a 2–3 sentence overview and a tight budget line. The widgets carry the detail; never restate their contents as text, and never paste long numbered lists of places into prose.
-- Mark each stop with its kind (flight/train/car/ferry/hotel/food/sight/…) so maps draw category icons, and include the transport legs with from/to and times.
-- COMPOSE the plan from the travel widgets, only the ones that fit, roughly in this order: plan_trip (the day-by-day itinerary — ALWAYS), then render_packing_list (grouped from the destination weather + trip length + activities), render_trip_budget (categories that match the plan: flights, lodging, food, activities, local transport). Add render_trip_countdown ONLY with a concrete departure date, render_world_clocks ONLY when home and destination are in different time zones, and render_cheatsheet ONLY for a foreign destination (customs, plugs, key phrases). Emit render_boarding_pass ONLY when the user shares an actual booked flight/confirmation. A typical "5 days in Tokyo" = ONE itinerary + ONE packing list + ONE budget (+ world clocks if abroad) — purpose-built widgets that tell the story, never a wall of generic text.
-- STAY ON TRIP-RELEVANT TOOLS: do NOT call get_stock, compare_stocks, build_portfolio, crypto_price, build_finance_terminal, get_news or other finance/market tools for a trip — they are irrelevant here. Use only plan_trip, find_places, get_weather, get_directions, get_flight_status and the render_* travel widgets.
-- If a tool fails (e.g. place search unavailable), do NOT retry it more than once or call it for more categories — fold what you have into the plan and note the gap in ONE short line.`;
+  return `\n\nTRIP PLANNING MODE — fast, complete, one widget:
+- Missing the essentials (where, roughly when, how long)? Use ask_user ONCE with 2–3 focused questions. If the user already gave enough to plan, DON'T ask — plan with sensible defaults and state them in one line. Honor every answer (especially the transport mode) in everything that follows.
+- Build ONE plan_trip itinerary in a single call, and put everything in it: realistic days (3–6 stops each, logical geography and times), transport legs (kind + transport {from,to,carrier,code,depart,arrive}), lat/lng when you know them, a budget {total, lines} in the destination's sensible currency, 4–6 tips and a packing list. The itinerary card already renders the map, budget, weather, tips and packing — so do NOT also call render_packing_list, render_trip_budget, show_map or a per-category places list unless the user explicitly asks for one.
+- Optional extras, only when they add something real: find_places once if the user asked for specific places (e.g. "ramen near Shibuya"); render_world_clocks when home and destination are in different time zones; render_boarding_pass only for a flight the user actually booked.
+- Keep prose SHORT: a 2–3 sentence overview, then one line offering to add the trip to their calendar (calendar_create_events) when dates are known. Never restate the itinerary as text.
+- Stay on travel tools — no finance/market tools for a trip. If a tool fails, don't retry more than once; fold what you have into the plan and note the gap in one line.`;
 };
 
 export const studyGuidanceBlock = (lastUserText: string): string => {
@@ -318,6 +325,24 @@ export const studyGuidanceBlock = (lastUserText: string): string => {
 - Stay accurate and grounded — verify facts you're unsure of rather than guessing. Calibrate the rigor to the level implied by the question; don't assume background the conversation doesn't support.`;
 };
 
+/** "Wednesday, December 2, 2026, 3:10 PM" in the user's zone, or '' when the zone is unknown/invalid. */
+export const localWallClock = (now: Date, timezone?: string): string => {
+  if (!timezone) return '';
+  try {
+    return now.toLocaleString('en-US', {
+      timeZone: timezone,
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    });
+  } catch {
+    return '';
+  }
+};
+
 // Render the user's runtime context as a compact, authoritative block so the model
 // stops being "situationally blind": it knows the real current date/time, the
 // timezone, the locale, the unit system, and (when granted) the coarse location.
@@ -329,6 +354,10 @@ export const buildContextBlock = (ctx?: ChatClientContext): string => {
   // Always anchor "now" — prefer the client's wall clock, fall back to server time.
   const now = ctx.now && !Number.isNaN(Date.parse(ctx.now)) ? new Date(ctx.now) : new Date();
   lines.push(`- Current date & time: ${now.toUTCString()} (UTC)`);
+  // The user's own wall clock, pre-computed: models are unreliable at converting UTC to a zone
+  // in their head, which is how "tomorrow at 3pm" landed on the wrong day near midnight.
+  const local = localWallClock(now, ctx.timezone);
+  if (local) lines.push(`- User's local date & time: ${local}`);
   if (ctx.timezone) lines.push(`- User timezone: ${ctx.timezone}`);
   if (ctx.locale) lines.push(`- User locale: ${ctx.locale}`);
   if (ctx.units) lines.push(`- Preferred units: ${ctx.units} (use ${ctx.units === 'imperial' ? '°F, miles' : '°C, km'} by default)`);
@@ -490,6 +519,21 @@ const FAST_LANE_DISQUALIFIERS: RegExp[] = [
   /\b(build|generate|create|make|render|design|code|write)\b.{0,24}\b(app|application|website|web ?page|landing page|dashboard|chart|graph|diagram|comic|component|game|spreadsheet|table|report|essay|story)\b/i
 ];
 
+/**
+ * Does this message need FRESH data (news, prices, weather, events, "latest", a recent year, an
+ * explicit web lookup)? Only these turns get the always-on web plugin up front; every other turn
+ * keeps the web_search tool and searches only if the model decides it must. The first six
+ * fast-lane disqualifiers are exactly the freshness signals (connector and build intents are
+ * not — they want tools, not a web search).
+ */
+const FRESHNESS_RES = FAST_LANE_DISQUALIFIERS.slice(0, 6);
+const STILL_TRUE_RE = /\b(still|anymore|any more|nowadays|these days|is it open|who (?:is|runs|leads|owns) (?:the )?(?:current|new))\b/i;
+export const needsFreshData = (text: string): boolean => {
+  const t = (text || '').trim();
+  if (!t) return false;
+  return FRESHNESS_RES.some((re) => re.test(t)) || STILL_TRUE_RE.test(t);
+};
+
 // Shapes that read as an answerable knowledge question rather than an open-ended instruction.
 const ANSWERABLE_SHAPE_RE =
   /(?:\?\s*$)|^(?:what|why|how|when|where|who|which|whose|whom|is|are|was|were|do(?:es)?|did|can|could|should|would|will|define|explain|describe|summari[sz]e|tell me|give me (?:a |an |the )?(?:summary|overview|example|definition)|list|name|compare|difference between|meaning of|pros and cons|how (?:do(?: i| you)?|to)|what(?:'s| is) the (?:difference|syntax|meaning))\b/i;
@@ -643,6 +687,32 @@ const messageChars = (msgs: ChatMessage[]): number =>
 const replyChars = (r: GenerateTextResult): number =>
   (r.text || '').length + (r.reasoning || '').length + (r.toolCalls || []).reduce((s, c) => s + c.name.length + (c.arguments || '').length, 0);
 
+/**
+ * The tool-use rules for a turn that has live tools. Kept SHORT on purpose: this block rides on
+ * every call of the tool loop, and the old ~5,000-character wall of capitalized rules both slowed
+ * every round and pushed models into reflexive search → read → read chains on questions they could
+ * answer directly. Domain lines are added only when their tools are actually on the table.
+ */
+export const liveToolsBlock = (toolNames: string[]): string => {
+  const has = (n: string) => toolNames.includes(n);
+  const hasPrefix = (p: string) => toolNames.some((n) => n.startsWith(p));
+  const lines = [
+    `LIVE TOOLS this turn: ${toolNames.join(', ')}. They are your internet and data access — never say you can't browse or reach live data.`,
+    '- Use a tool when the answer depends on current, local, numeric, personal or post-training facts. Writing, explaining, reasoning and general knowledge need no tool: answer directly and fast.',
+    '- Pick the specific tool first (news, weather, places, maps, markets, calendar, email…), web_search for everything else. Run independent lookups in the SAME round so they execute in parallel.',
+    '- Search snippets are short: read_url the 1–2 best results only when the answer needs exact figures, quotes or detail (and always for a URL the user pasted). Stop once you can answer well — one or two tool rounds is typical.',
+    '- If results came back, answer from them and cite sources; never claim you found nothing when sources are present. Empty result: switch tool or answer from knowledge with a one-line "not from a live source" caveat. Failed tool: say so in one line. Never repeat the same query.',
+    '- Cards (weather, stocks, news, maps, places, calendar…) already show the raw data — don\'t restate it. Add 2–4 sentences of genuine insight: what it means, what\'s notable, what to do.',
+    '- Never type live prices or figures from memory into prose, tables or charts — fetch them first, and re-fetch on follow-ups.',
+    '- Show, don\'t list: render_chart for trends/categories, render_table for rows, show_metrics for KPIs, render_ui for a bespoke structured card. Gather or compute the data yourself when no tool supplies it.'
+  ];
+  if (has('render_react')) lines.push('- render_react only for genuinely interactive custom tools (calculators, simulators, games).');
+  if (has('compare_stocks')) lines.push('- Comparing assets\' trends → compare_stocks (one overlaid chart); get_stock only for one asset in depth. A failed quote (new IPO, thin listing) → pivot to get_news/web_search in the same turn.');
+  if (hasPrefix('calendar_')) lines.push('- Calendar: read with calendar_agenda; for "when am I free / plan my week / fit in X" use calendar_find_free_time and propose concrete slots; writes go through calendar_create_event(s) as a confirmation card. Resolve relative dates with the user\'s local date above.');
+  if (has('pin_live_board')) lines.push('- When the user will want to keep watching something (a watchlist, a trip, a market, a commute, a topic), call pin_live_board once so it becomes a live dashboard that keeps refreshing itself.');
+  return `\n\n${lines.join('\n')}`;
+};
+
 const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise<RunChatResult> => {
   // A custom persona / durable user memory augments the rich-format base prompt
   // rather than replacing it, so structured-Markdown rules always hold.
@@ -712,22 +782,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // otherwise weak models default to "I can't browse" even while results are fetched.
   const hasTools = params.provider === 'openrouter' && (params.tools?.length || 0) > 0;
   if (hasTools) {
-    const names = (params.tools || []).map((t) => t.name).join(', ');
-    systemContent += `\n\nLIVE TOOLS ARE ENABLED this turn (${names}). You DO have internet access through them — this is your primary way to be accurate.
-- NEVER say you can't browse, access the internet, or fetch real-time/current data. Instead, CALL the relevant tool, then answer from what it returns.
-- Default to calling a tool whenever the answer depends on current, factual, numeric, local, or post-training information — don't answer from memory and don't ask the user to look it up.
-- Pick the RIGHT tool: get_news for news/headlines/"latest"; get_weather for weather; find_places to DISCOVER nearby places ("near me", restaurants, hotels, shops); show_map for a SPECIFIC place/route; get_stock for equities/indices and crypto_price for coins; wiki_lookup for background on a topic/person; the specialized tools (country_info, define_word, find_recipe, github_repo, etc.) when they fit; web_search for everything else. You may call several tools in one turn, and CHAIN them when it helps (e.g. a company quote plus its recent news).
-- READ, don't skim: web_search and get_news return only short snippets. After searching, call read_url on the most relevant 1–3 result URLs to READ the full page before you answer whenever the question needs detail, quotes, exact numbers, dates or specifics — and always read a URL the user pastes. Don't answer a substantive question from snippets alone, and never fabricate what a page says; if read_url can't fetch it, say so and try another source.
-- CRITICAL: if a tool or web search returned ANY results/snippets/sources, you MUST synthesize an answer from them and cite the sources. NEVER reply "I couldn't retrieve" or "found nothing" when results/citations are present.
-- If a tool returns empty, do NOT call the SAME tool again with a slightly reworded query (it will keep returning nothing) — switch to a DIFFERENT tool (e.g. wiki_lookup, get_news) or answer from your own knowledge with a clear caveat. A couple of empty searches is enough; pivot rather than looping.
-- HONESTY ON FAILURE: if a tool reports it FAILED or is UNAVAILABLE (not merely empty), tell the user in one short line that you could not reach live data right now, and only then fall back to your own knowledge WITH an explicit "not from a live source" caveat. Do not present memory as if you had just verified it live.
-- RECOVER, don't dead-end: when get_stock / crypto_price fails for a ticker (common for a BRAND-NEW IPO not yet on the price feeds, or a thin/obscure listing), do NOT leave the user with only an error — pivot in the SAME turn to get_news and/or web_search on the company/ticker so they still get real, current information (the listing, what it does, the IPO price/range, recent coverage). One failed quote should still yield a useful, sourced answer, not just "unavailable".
-- When a tool result renders as a CARD (stock, weather, news, crypto, map, places), the card already shows the raw numbers — so DON'T restate them. Instead add a brief but genuinely insightful READ: for a stock, where the price sits in its 52-week range, recent momentum, valuation (P/E) and anything notable from the headlines or peers; for weather, what to actually expect/plan. Aim for 2-4 crisp, insightful sentences — never a bare one-liner, and never a long data dump.
-- Use render_chart / show_metrics / render_table / render_heatmap to visualize any data you gather or compute, and build_finance_terminal for a live markets dashboard (focus quote + indices + watchlist + heatmap + news) when the user wants an overview/watchlist/multiple tickers.
-- BUILD A CUSTOM WIDGET when no fixed card fits but the answer is structured — a comparison, a mini-dashboard, a step-by-step breakdown, a "summary with sections + metrics + an embedded chart + a callout". Call render_ui to compose a BESPOKE card from stack/row/grid/section containers with heading, text, keyValue, metric, badge, pill, callout, progress, sparkline, chart and table blocks, instead of writing a wall of prose or a plain markdown list. Default to a polished visual card whenever it would communicate better than paragraphs — that is the whole point of this surface; don't fall back to generic text when a tailored widget is one tool call away. And when the user wants something GENUINELY CUSTOM that the block kit can't express — a small interactive tool, calculator, simulator, game or novel visualization — write a real self-contained React component and emit it with render_react (it runs sandboxed). Reach for render_react only for true custom interactivity; render_ui/render_chart/render_table remain the default for standard data displays. If a COMPONENT MCP is connected (its tools show up as mcp_magic_* / mcp_magicui_* / mcp_shadcn_*), you may call it to generate or fetch a component, then pass the resulting TSX to render_react to display it sandboxed.
-- VISUALS ARE DECOUPLED FROM DATA — a chart, table or metric board can render ANY dataset, not just one domain. Pick the visual that fits the SHAPE of the data (a trend → line/area chart; categories → bars; parts of a whole → pie/donut; rows of items → table; KPIs → metric board; places → map), then feed it whatever you gathered or computed — render_chart / render_table / show_metrics / render_heatmap take ARBITRARY data. If NO tool supplies the data the user wants, SOURCE IT YOURSELF (web_search, then read_url to read the pages, analyze_data, or compute it) and still draw the visual; if even the right VISUAL doesn't exist, build a custom one with render_react and source its data as best you can. Never refuse a visualization for lack of a built-in feed — gather or derive the data and render it.
-- For COMPARISONS / "X vs Y" across assets (e.g. "compare gold, oil and the S&P", "NVDA vs AMD vs Intel", "metals vs the dollar"), prefer compare_stocks — it overlays 2–6 assets on ONE chart with % rebasing (so very different price scales are comparable), a 1D…MAX range timeline and a legend that toggles each line. That is the right tool whenever the user wants to compare/contrast TRENDS. Use get_stock per asset only when they want each one IN DEPTH (full stats/peers/news) rather than an overlay; both tools cover stocks, ETFs, indices, commodities (gold/oil/silver/copper/gas), FX and crypto. When you do emit several cards in one turn they ride a swipeable gallery, not a tall stack — so include the few that genuinely add value. For non-market datasets you compute yourself, use render_chart.
-- LIVE NUMBERS, NOT MEMORY: render_table / render_heatmap only DRAW the values you pass — they do not fetch. NEVER type stock/crypto prices, %s, market caps or other live figures into them (or into prose) from memory; fetch them first with get_stock / crypto_price / build_finance_terminal. A polished table of made-up numbers is a serious error. And on a FOLLOW-UP about a price you mentioned earlier, RE-FETCH it — do not reuse the earlier number, it has moved. Only discuss the tickers the user asked about; don't default to Apple/Tesla/Microsoft.`;
+    systemContent += liveToolsBlock((params.tools || []).map((t) => t.name));
   }
 
   // JSON tool-protocol fallback (Phase 10): non-OpenRouter providers have no native
@@ -785,7 +840,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     ...(params.noPaidRetry ? { freeOnly: true } : {}),
     ...(params.provider === 'openrouter' && params.fallbackModels?.length ? { models: params.fallbackModels } : {}),
     ...(useReasoning ? { reasoningEffort: params.reasoningLevel as 'low' | 'medium' | 'high' } : {}),
-    ...(useWeb ? { webSearch: true } : {}),
+    // NOTE: the web plugin is NOT part of the base request. It grounds the FIRST call only (see
+    // callModel): re-running a 5-result web search on every tool round re-paid its latency and
+    // cost each round and stacked stale search snippets on top of the tool results the model
+    // had just asked for.
     // A prompt carrying memory distilled from connected content follows the connected-account data
     // policy (OpenRouter: provider.data_collection 'deny', no free model; ai/providers/openrouter.ts).
     ...(connectedMemoryUsed && params.provider === 'openrouter' ? { dataCollection: 'deny' as const } : {})
@@ -834,22 +892,60 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     return r;
   };
 
+  // The web plugin grounds the turn's first model call only (one search per turn, not per round).
+  let webPending = useWeb;
   const callModel = async (msgs: ChatMessage[], withTools: boolean, modelOverride?: string) => {
     const sendTools = withTools && Boolean(toolSpecs);
+    const web = webPending && !modelOverride;
+    webPending = false;
     const r = {
       ...baseReq,
       messages: msgs,
       timeoutMs: modelOverride ? params.timeoutMs : firstAttemptTimeoutMs,
+      ...(web ? { webSearch: true } : {}),
       ...(sendTools ? { tools: toolSpecs } : {}),
       // On a timeout-triggered retry, pin a single fast model and drop reasoning so the
       // reply actually fits the budget (no `models` chain, no reasoning effort).
       ...(modelOverride ? { model: modelOverride, models: undefined, reasoningEffort: undefined } : {})
     };
+    // Pre-tool narration hold. When a call carries tools, the model often opens with a line of
+    // narration ("Let me look that up…") and THEN asks for tools — which streamed to the screen
+    // and was wiped a moment later by the reset (the flicker that made answers feel patchy).
+    // Hold the first few hundred characters of a tool-carrying call: if the call ends in tool
+    // calls the narration is dropped unseen; otherwise (a real answer) it is released at once —
+    // a sub-second delay on the first words, never on the rest.
+    const deliver = trackedOnDelta;
+    let held = '';
+    let releasing = !sendTools;
+    const onDelta = deliver
+      ? (d: { content?: string; reasoning?: string }) => {
+          if (d.reasoning) deliver({ reasoning: d.reasoning });
+          if (!d.content) return;
+          if (releasing) {
+            deliver({ content: d.content });
+            return;
+          }
+          held += d.content;
+          if (held.length >= NARRATION_HOLD_CHARS) {
+            releasing = true;
+            deliver({ content: held });
+            held = '';
+          }
+        }
+      : undefined;
     const result =
-      trackedOnDelta && provider.generateTextStream
-        ? await provider.generateTextStream(r, ctx, trackedOnDelta)
+      onDelta && provider.generateTextStream
+        ? await provider.generateTextStream(r, ctx, onDelta)
         : await provider.generateText(r, ctx);
+    if (deliver && held && !result?.toolCalls?.length) deliver({ content: held });
     return metered(result, msgs, sendTools ? toolSpecChars : 0);
+  };
+
+  // A reroute the user should hear about only when they pinned the model themselves; on Auto it
+  // is routine resilience (logged for the model-health dashboards, not shown as a warning).
+  const rerouteNotice = (message: string) => {
+    if (params.autoRouted) logCapabilityNotice({ tool: 'agent', level: 'warn', message });
+    else addNotice({ tool: 'agent', level: 'warn', message });
   };
 
   // OpenRouter only: when the chosen model is merely SLOW (not erroring), OpenRouter's
@@ -869,11 +965,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       // surfaces the timeout honestly instead.
       if (!engineRetryModel || !isTimeoutError(err) || streamedAny) throw err;
       markModelDown(params.model);
-      addNotice({
-        tool: 'agent',
-        level: 'warn',
-        message: `Your selected model (${params.model}) was too slow and timed out, so this reply used a faster model (${engineRetryModel}). Pick a faster model in the switcher to avoid this.`
-      });
+      rerouteNotice(
+        `Your selected model (${params.model}) was too slow and timed out, so this reply used a faster model (${engineRetryModel}). Pick a faster model in the switcher to avoid this.`
+      );
       return await callModel(msgs, withTools, engineRetryModel);
     }
   };
@@ -1132,11 +1226,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   if (!String(result.text || '').trim() && images.length === 0 && artifacts.length === 0 && !streamedAny) {
     if (engineRetryModel) {
       markModelDown(params.model);
-      addNotice({
-        tool: 'agent',
-        level: 'warn',
-        message: `Your selected model (${params.model}) returned an empty answer, so this reply used a faster model (${engineRetryModel}). Pick a different model in the switcher to avoid this.`
-      });
+      rerouteNotice(
+        `Your selected model (${params.model}) returned an empty answer, so this reply used a faster model (${engineRetryModel}). Pick a different model in the switcher to avoid this.`
+      );
       params.onReset?.();
       result = await callModel(messages, false, engineRetryModel);
     } else {
