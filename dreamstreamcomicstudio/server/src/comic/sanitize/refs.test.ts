@@ -66,6 +66,17 @@ describe('ref_add', () => {
     });
   });
 
+  it('never takes a handmade page’s paper-free sibling (server-only: it carries no verdict of its own)', () => {
+    const doc = plannedDoc();
+    doc.pages[0].render = { status: 'ready', asset: { path: 'u/user-1/p/proj-1/img/p1.webp', source: 'generated', at: 1 }, paperless: 'u/user-1/p/proj-1/img/p1-art.webp', history: [{ path: 'u/user-1/p/proj-1/img/p0.webp', source: 'generated', at: 0, paperless: 'u/user-1/p/proj-1/img/p0-art.webp' }] };
+    for (const path of ['u/user-1/p/proj-1/img/p1-art.webp', 'u/user-1/p/proj-1/img/p0-art.webp']) {
+      expect(() => run(doc, [{ op: 'ref_add', owner: MAYA, ref: { path, source: 'upload', at: 1 } }])).toThrow(/isn't part of this comic/);
+    }
+    // Any other image of this comic's lane still goes in (contract §5.4 restore paths).
+    const [ok] = run(doc, [{ op: 'ref_add', owner: MAYA, ref: { path: 'u/user-1/p/proj-1/img/up-3.webp' } }]);
+    expect((ok as { ref: RefAsset }).ref.path).toBe('u/user-1/p/proj-1/img/up-3.webp');
+  });
+
   it('allows this project’s own private lane (Undo of a remove) but not another project’s', () => {
     const own = 'u/user-1/p/proj-1/ref/abc_123.webp';
     const [op] = run(plannedDoc(), [{ op: 'ref_add', owner: MAYA, ref: { path: own, source: 'upload', at: 1, safety: { assessed: 'G', at: 1 } } }]);

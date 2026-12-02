@@ -109,6 +109,7 @@ import {
 } from './boardModel';
 import { panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
 import { panelEditBounds } from '../../../shared/comic/panelEdit';
+import { handmadeQcExtraUsd } from '../../../shared/comic/plan';
 import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, useClickGuard, useElementSize, useFocusTrap } from './ui';
 import type { PatchOptions } from '../types';
 import type { StudioMode } from '../../../shared/comic/capabilities';
@@ -1417,7 +1418,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     </span>
   );
 
-  const recheckUsd = recheckQuoteUsd(byok, prices);
+  // A handmade book's check reads its cover too: the same figure the server's gate names.
+  const recheckUsd = recheckQuoteUsd(byok, prices, handmadeQcExtraUsd(doc));
   const placeAroundArt = () =>
     fire('placement', async () => {
       const cells = await loadBusyGrid(studio.urlFor(sourcePage.render.asset, { width: BUSY_GRID_SIDE * 2 }));

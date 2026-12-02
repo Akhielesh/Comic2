@@ -205,6 +205,34 @@ describe('ImmersiveReader', () => {
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
+  it('"Their page" on a spread shows the handwriting of both pages on screen, in reading order', () => {
+    reduce = true;
+    setViewport(1280, 800);
+    const doc = drawnDoc();
+    // Pages 2 and 3 came from different handwritten pages; page 4's is not on screen.
+    const theirPages = { [doc.pages[1].id]: ['u/hand-2.webp'], [doc.pages[2].id]: ['u/hand-3.webp', 'u/hand-2.webp'], [doc.pages[3].id]: ['u/hand-4.webp'] };
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={2} onExit={() => undefined} theirPages={theirPages} />);
+    expect(counter()).toBe('Pages 2–3 of 6');
+    fireEvent.click(screen.getByTestId('reader-hud-their-page'));
+    const sheet = screen.getByTestId('immersive-their-page');
+    const shown = within(sheet).getAllByRole('img').map((img) => img.getAttribute('alt'));
+    expect(shown).toEqual(['The handwritten page 1 of 2', 'The handwritten page 2 of 2']);
+    const srcs = within(sheet).getAllByRole('img').map((img) => img.getAttribute('src') || '');
+    expect(srcs[0]).toContain('hand-2');
+    expect(srcs[1]).toContain('hand-3');
+    expect(srcs.some((src) => src.includes('hand-4'))).toBe(false);
+  });
+
+  it('"Their page" on a spread whose right-hand page alone has handwriting still offers it', () => {
+    reduce = true;
+    setViewport(1280, 800);
+    const doc = drawnDoc();
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={2} onExit={() => undefined} theirPages={{ [doc.pages[2].id]: ['u/hand-3.webp'] }} />);
+    expect(counter()).toBe('Pages 2–3 of 6');
+    fireEvent.click(screen.getByTestId('reader-hud-their-page'));
+    expect(within(screen.getByTestId('immersive-their-page')).getByAltText('The handwritten page')).toBeInTheDocument();
+  });
+
   it('screen readers get an ordered transcript; the lettering layer is aria-hidden', async () => {
     reduce = true;
     render(<ImmersiveReader doc={drawnDoc()} urlFor={fakeUrlFor} intro={false} initialPage={1} onExit={() => undefined} />);

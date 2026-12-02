@@ -29,6 +29,7 @@ import {
   type ShotType
 } from './doc.js';
 import { needMeter, type FitState, type NeedMeter } from './density.js';
+import { handmadeCheckReadsCover } from './handmade/measured.js';
 import { letteringAspect } from './lettering/layout.js';
 import {
   HANDMADE_QC_EXTRA_USD,
@@ -118,19 +119,19 @@ const lockFor = (doc: ComicDoc, lock: ImageModelLock | null | undefined): ImageM
   lock === null ? undefined : (lock ?? quoteLockOf(doc));
 
 /**
+ * A handmade book measured against its cover: each page check also reads the child's cover (HANDMADE_QC_EXTRA_USD), so
+ * every quote of a checked image says so — by the same rule the server attaches the cover and bills the check
+ * (handmade/measured.ts handmadeCheckReadsCover). 0 for every other comic (their quotes are byte for byte unchanged).
+ */
+export const handmadeQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number => (handmadeCheckReadsCover(doc) ? HANDMADE_QC_EXTRA_USD : 0);
+
+/**
  * The estimate for image jobs on THIS comic's model (the user's PriceBook when given, else the registry list): with a
  * lock every kind (style swatches included) prices
  * on the locked model and the tier only picks the resolution — exactly what the server draws (jobs.ts
  * resolveJobFor). Tier and override default to the doc's settings. The one lock-aware entry point for quotes that
  * are not a render_pages action (cover, sheet, style-option and retry chips).
  */
-/**
- * A handmade book on its notebook paper: each page check also reads the child's cover (HANDMADE_QC_EXTRA_USD), so
- * every quote of a checked image says so. 0 for every other comic (their quotes are byte for byte unchanged).
- */
-export const handmadeQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number =>
-  doc.handmade && doc.style?.paperGround === 'ruled' ? HANDMADE_QC_EXTRA_USD : 0;
-
 export function estimateDocJobs(
   doc: ComicDoc,
   jobs: { kind: ImageJobKind; count: number; label?: string }[],

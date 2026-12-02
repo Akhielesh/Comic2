@@ -59,6 +59,7 @@ import { ReaderShortcuts } from './ReaderShortcuts';
 import { readerEntryOnTop, useImmersive } from './useImmersive';
 import { IOS_FULLSCREEN_NOTE, markIosFullscreenNoteSeen, shouldShowIosFullscreenNote } from '../../../services/fullscreen';
 import { useLowPower } from './useLowPower';
+import { theirPagesHere } from '../handmade/theirHere';
 import { WebtoonStage, type WebtoonStageHandle } from './WebtoonStage';
 
 export type ImmersiveReaderEndCard = EndCardActions;
@@ -564,11 +565,15 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     [views, items]
   );
   const counter = isEnd && !current?.items.length ? 'The End' : `${labelOf(view)}${labelOf(view).startsWith('Page') ? ` of ${totalPages}` : ''}`;
-  // Handmade Books (owner only): the handwritten page(s) of the page on screen, flipped to from the HUD.
-  const herePageId = current?.items.map((i) => items[i]?.page?.id).find((id): id is string => !!id);
-  const theirHere = props.theirPages && herePageId ? props.theirPages[herePageId] : undefined;
+  // Handmade Books (owner only): the handwritten page(s) of the page(s) on screen — both pages of a spread — flipped to
+  // from the HUD.
+  const herePageKey = (current?.items ?? [])
+    .map((i) => items[i]?.page?.id)
+    .filter((id): id is string => !!id)
+    .join(',');
+  const theirHere = useMemo(() => theirPagesHere(props.theirPages, herePageKey ? herePageKey.split(',') : []), [props.theirPages, herePageKey]);
   // A turn closes it (it belonged to the page before), keeping the focus in the reader.
-  useEffect(() => closeTheirPage(), [herePageId, closeTheirPage]);
+  useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
 
   const [announce, setAnnounce] = useState('');
@@ -927,7 +932,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       )}
 
       {/* Under the HUD (same layer, earlier): its "Their page" turns back to the comic page. */}
-      {theirOpen && theirHere?.length ? (
+      {theirOpen && theirHere.length ? (
         <div
           ref={theirRef}
           id="immersive-their-page"
@@ -964,7 +969,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           onDownload={download}
           downloadBusy={downloading}
           onFocusWithin={() => pokeHud(true)}
-          {...(theirHere?.length ? { theirPage: { on: theirOpen, onToggle: () => (theirOpen ? closeTheirPage() : setTheirOpen(true)) } } : {})}
+          {...(theirHere.length ? { theirPage: { on: theirOpen, onToggle: () => (theirOpen ? closeTheirPage() : setTheirOpen(true)) } } : {})}
           scrubber={
             state.layout === 'scroll' ? null : (
               <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />

@@ -3113,6 +3113,36 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
   return out;
 };
 
+/**
+ * Handmade Books: each version that has a paper-free sibling (VersionMeta.paperless), as [the version's path, the
+ * sibling's path], wherever the version is (a current render, its history, the archive, a deleted page).
+ */
+const paperlessPairs = (doc: ComicDoc): [string, string][] => {
+  const out: [string, string][] = [];
+  const addRender = (r?: RenderState) => {
+    if (!r) return;
+    if (r.asset?.path && r.paperless) out.push([r.asset.path, r.paperless]);
+    r.history.forEach((v) => v.paperless && out.push([v.path, v.paperless]));
+  };
+  doc.style.options.forEach((o) => addRender(o.render));
+  doc.cast.forEach((c) => addRender(c.sheet));
+  doc.places.forEach((p) => addRender(p.sheet));
+  doc.pages.forEach((p) => addRender(p.render));
+  addRender(doc.cover.render);
+  trashOf(doc).forEach((t) => addRender(t.page.render));
+  archiveOf(doc).forEach((a) => a.paperless && out.push([a.path, a.paperless]));
+  return out;
+};
+
+/**
+ * Handmade Books: every paper-free sibling the doc keeps. Server-only working copies (edits and references start from
+ * them): never signed for a client, never taken as a reference photo. GC still keeps them (collectAssetPaths).
+ */
+export const paperlessPaths = (doc: ComicDoc): Set<string> => new Set(paperlessPairs(doc).map(([, sibling]) => sibling));
+
+/** Handmade Books: the paper-free sibling of the version stored at `path` (the same drawing without the paper), if any. */
+export const paperlessSiblingOf = (doc: ComicDoc, path: string): string | undefined => paperlessPairs(doc).find(([p]) => p === path)?.[1];
+
 /** Every storage path the doc references (GC protection, /urls allow-list, export). Ship 2: frame sources and
  *  overlay images too (on live and trashed pages) — the server sanitizer admits only this comic's own server art there. */
 export const collectAssetPaths = (doc: ComicDoc): string[] => {

@@ -28,6 +28,7 @@ import {
   LAYER_ID_RE,
   newId,
   pageSourcePaths,
+  paperlessPaths,
   type AssetRef,
   type CastKind,
   type CastTier,
@@ -1380,8 +1381,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const raw = isObject(req.body) && Array.isArray(req.body.paths) ? req.body.paths : null;
       if (!raw) throw new StudioError('BAD_REQUEST', 'Send the paths to sign.', { status: 400 });
       // Allow-list: every path the doc references (history, archive and trash included), minus
-      // anything with a blocked verdict. Foreign paths are silently absent from the answer.
-      const allowed = new Set(servablePaths(session.doc, collectAssetPaths(session.doc)));
+      // anything with a blocked verdict and a handmade page's paper-free sibling (a server-only working
+      // copy). Foreign paths are silently absent from the answer.
+      const serverOnly = paperlessPaths(session.doc);
+      const allowed = new Set(servablePaths(session.doc, collectAssetPaths(session.doc)).filter((p) => !serverOnly.has(p)));
       const paths = [...new Set(raw.slice(0, MAX_URL_PATHS * 4).filter((p): p is string => typeof p === 'string' && allowed.has(p)))].slice(0, MAX_URL_PATHS);
       res.set('Cache-Control', 'private, no-store');
       res.json({ urls: await signAssetPaths(assets(), paths, { projectId: session.projectId, userId: session.userId, via: 'urls' }) });

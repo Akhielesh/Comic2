@@ -61,6 +61,7 @@ import { chapterStarts, clampIndex, keyDelta, readerItems, resolvePageN, swipeDe
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
 import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
+import { theirPagesHere } from '../handmade/theirHere';
 /**
  * One "drawn" definition (declutter F7; PROGRAM3 B25): the board's — drawn and current (`pageProgress`) —
  * plus how many drawn pages are out of date. The reader used to count every page with art, so the board
@@ -482,10 +483,13 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const viewIdx = clampIndex(pos.end ? views.length - 1 : viewIndexOfItem(views, itemIdx), views.length);
   const currentView = views[viewIdx];
   const atEnd = !!currentView && !currentView.items.length;
-  const herePageId = layout === 'scroll' ? items[itemIdx]?.page?.id : currentView?.items.map((i) => items[i]?.page?.id).find((id): id is string => !!id);
-  const theirHere = theirPages && herePageId ? theirPages[herePageId] : undefined;
+  // The comic page(s) on screen: the one being read in scroll, both pages of a spread.
+  const herePageKey = (layout === 'scroll' ? [items[itemIdx]?.page?.id] : (currentView?.items ?? []).map((i) => items[i]?.page?.id))
+    .filter((id): id is string => !!id)
+    .join(',');
+  const theirHere = useMemo(() => theirPagesHere(theirPages, herePageKey ? herePageKey.split(',') : []), [theirPages, herePageKey]);
   // A turn closes the handwritten page (it belonged to the page before).
-  useEffect(() => closeTheirPage(), [herePageId, closeTheirPage]);
+  useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
 
   const turnRef = useRef<PaperTurnHandle>(null);
   const goToView = useCallback(
@@ -1049,7 +1053,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             <Share2 className="h-4 w-4" />
           </IconButton>
         )}
-        {theirHere && (
+        {theirHere.length > 0 && (
           <button
             ref={theirToggle}
             type="button"
@@ -1443,7 +1447,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       )}
       {autoHide && notices}
       {floating}
-      {theirOpen && theirHere?.length ? (
+      {theirOpen && theirHere.length ? (
         <div
           ref={theirSheet}
           id="reader-their-page-sheet"

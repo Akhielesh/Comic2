@@ -81,6 +81,7 @@ import {
   imageMime,
   isBlockedHash,
   quarantineAsset,
+  quarantineSibling,
   ratingOf,
   recordDecision,
   safetyDeps,
@@ -787,6 +788,8 @@ export async function onRenderVerdict(ctx: StudioContext, target: RenderTarget, 
   if (status === 'blocked') {
     const categories = clean.categories || [];
     const quarantinePath = await quarantineAsset(ctx.assets, { path: asset.path, projectId: ctx.projectId, userId: ctx.userId, categories });
+    // Handmade Books: the page's paper-free sibling is the same drawing — held beside it (an appeal brings both back).
+    await quarantineSibling(ctx.assets, doc, asset.path, { projectId: ctx.projectId, userId: ctx.userId, categories });
     ctx.session.commit([{ op: 'asset_meta', path: asset.path, patch: { safety: { ...clean, assessed: 'X', ...(quarantinePath ? { quarantined: true } : {}) } } }], { origin: 'job' });
     // Auto-restore the newest version that passes (else the newest the owner may see).
     const render = getRender(ctx.session.doc, target);

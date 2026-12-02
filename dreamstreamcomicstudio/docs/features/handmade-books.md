@@ -354,8 +354,10 @@ nobody was watching waits for **[Read your book]**, which does the same.
 
 **Their page** (the owner's reader only). The inline reader's toolbar and the immersive HUD gain an ink **Their page**
 on a page whose words came from handwriting (`handmade/theirPages.ts theirPagesMap`: each lettered line's `src` → its
-source segment → the photos it was read from → their cleaned flats). It flips to the handwritten page(s) and back; the
-focus moves onto them (the inline sheet's close button, the immersive overlay itself), and Escape goes back to the comic
+source segment → the photos it was read from → their cleaned flats). On a spread it shows the handwriting of both
+pages on screen, in reading order, each handwritten page once (`components/comicstudio/handmade/theirHere.ts
+theirPagesHere`, shared by both readers), so a spread whose right-hand page alone came from handwriting still offers
+it. It flips to the handwritten page(s) and back; the focus moves onto them (the inline sheet's close button, the immersive overlay itself), and Escape goes back to the comic
 page first (never out of the reader behind it), returning the focus to the toggle. The Read tab loads the map's module
 only for a handmade book (no other comic's studio download carries it) and passes the map; the shared and public
 readers never do (a test pins `PublicComicReader`), and a book whose photos were removed has no flats, so no button.
@@ -383,7 +385,9 @@ for page, edit and panel jobs (`shared/comic/handmade/paperComposite.ts`):
 
 1. the art's white point is normalized (the brightest near-neutral tone becomes white; gain capped at 1.3; a dark page
    is left as drawn);
-2. rules the model drew anyway are removed (pale blue rows at a regular pitch, `findRules`; never ink or crayon);
+2. rules the model drew anyway are removed (pale blue rows at a regular pitch, `findRules`; never ink or crayon). Only a
+   thin rule: in each column the band is whitened only when the pixels just above and below it are not pale blue too,
+   so a pale-blue crayon sky or sea the rows cross keeps every pixel;
 3. the paper is synthesized at the render's size from the `PaperSpec` (the cover's rule pitch and first rule as a share
    of the page, its margin, a faint grain seeded by the page id: a redraw never shimmers);
 4. sharp multiplies the art onto it: that is the page;
@@ -393,6 +397,22 @@ for page, edit and panel jobs (`shared/comic/handmade/paperComposite.ts`):
    start from it, and the result is laid on the paper again, so the lines never double. A free Fit fits the sibling
    with the same frame, and a reused drawing (R2/R3) brings its sibling with it. A finish that fails stores the drawing
    as it came (paid already, never lost).
+
+The sibling is server-only and carries no safety verdict of its own: it is the page's drawing, so the page's verdict
+governs it.
+
+- **Never served or named by the client.** `/projects/:id/urls` never signs a sibling (`doc.ts paperlessPaths`), and
+  `ref_add` refuses one (*"That image isn't part of this comic."*), so it can never come back as an unchecked reference.
+- **Hidden with its page.** `ownerAssetVisibility.blockedAssetPaths` adds the sibling of a blocked version (in a
+  history or the archive, or the render's current version), so the image proxy and `/urls` refuse it too.
+- **Held with its page.** A blocked render verdict (`safety/index.ts onRenderVerdict`) and a moderator withhold
+  (`cases.ts resolveCase`) quarantine the sibling beside the page, with the same categories and its own quarantine
+  record (`safety/deps.ts quarantineSibling`). A cleared appeal and a moderator restore bring it back with the page
+  (`restoreSibling`, best effort).
+- **Never a dead end.** A sibling that can't be loaded (gone, or still held) is dropped alone: the compile falls back
+  to the page itself as the previous-page reference or the edit's base (`sendable.ts withoutAssets` strips only
+  `render.paperless`), every other image is kept, and an edit never fails for it (`jobs.ts loadPageArt` does the same
+  for the paste base, the panel crop and the `__page__` reference).
 
 The pixel passes run in row bands with a yield to the event loop between them (`paperlessArtAsync`, `paperForAsync`,
 the same pixels as the one-pass versions: a test), so a 2K page never holds the server for a whole pass.
@@ -410,8 +430,15 @@ The page check and the lettering read the page on its paper; the style meter rea
    twin at least 95 % of the time (a test).
 2. **The page check** (`vision.ts analyzePageRender`) gets the board as a second image, *THE ARTIST'S OWN DRAWING*, and
    one more answer: `sameHand` (0–1), at most 3 concrete `drift` notes, and `cast[]` (does each named figure match its
-   drawing). The identity, stray-text and other checks apply as before. One more image in the same call:
-   `HANDMADE_QC_EXTRA_USD` (≈ $0.0005) joins every quote of a checked image of a handmade book.
+   drawing). The identity, stray-text and other checks apply as before. The item is numbered after the last item the
+   prompt really lists: 9 after items 1–8, 11 under the v2 check (acting and inscriptions are 9 and 10), and the second
+   image's caption names the same number (`vision.ts handmadeItemNumber`). One more image in the same call:
+   `HANDMADE_QC_EXTRA_USD` (≈ $0.0005). One rule decides it everywhere (`shared/comic/handmade/measured.ts
+   handmadeCheckReadsCover`: measured paper, ruled, the handmade look, a measured hand, and a cover to read): the quote
+   of every checked image (`plan.ts handmadeQcExtraUsd`), the page re-check's quote (server and the board's Re-check
+   button, `priceBook.ts recheckQuoteUsd(byok, prices, extraUsd)`), whether the check sends the cover (also only when
+   the style meter's reading is there to merge with), and the fallback charge, which adds the extra only when the
+   cover really went.
 3. **`QcReport.handmade`** `{fit, sameHand?, drift?, cast?}` holds both halves.
 4. **Pass rule** (`draw.ts handmadePasses`): fit ≥ 0.7 and sameHand ≥ 0.6 (a check that could not run judges on the fit
    alone). A fail raises a note in words and a priced redraw the family may ask for; nothing is ever drawn again on its

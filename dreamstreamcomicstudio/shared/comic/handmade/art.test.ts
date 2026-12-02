@@ -107,6 +107,53 @@ describe('the paper composite', () => {
     expect(kept).toBe(ink);
   });
 
+  it('keeps a pale-blue fill the rows cross (a crayon sky) and still removes the rules beside it', () => {
+    const PITCH = 22;
+    const FIRST = 30;
+    const art = synthArt({ seed: 7, rules: { pitch: PITCH, first: FIRST } });
+    const RULE = [176, 204, 232];
+    // Which pixels are a drawn rule, before the sky goes on.
+    const ruleAt = (img: Rgba, p: number) => img.data[p] === RULE[0] && img.data[p + 1] === RULE[1] && img.data[p + 2] === RULE[2];
+    const wasRule = new Uint8Array(art.w * art.h);
+    for (let i = 0; i < art.w * art.h; i += 1) wasRule[i] = ruleAt(art, i * 4) ? 1 : 0;
+    // A pale-blue sky over the right of the page, edges midway between rules, crossing four of them.
+    const sx0 = Math.floor(art.w * 0.55);
+    const sx1 = Math.floor(art.w * 0.95);
+    const sy0 = FIRST + PITCH + PITCH / 2;
+    const sy1 = FIRST + 5 * PITCH + PITCH / 2;
+    for (let y = sy0; y < sy1; y += 1) {
+      for (let x = sx0; x < sx1; x += 1) {
+        const p = (y * art.w + x) * 4;
+        art.data[p] = 172;
+        art.data[p + 1] = 204;
+        art.data[p + 2] = 238;
+      }
+    }
+    const { img, rows } = removeDrawnRules(art);
+    expect(rows).toBeGreaterThan(10);
+    // Every pixel of the sky is as it was: no white stripes through it.
+    let changed = 0;
+    for (let y = sy0; y < sy1; y += 1) {
+      for (let x = sx0; x < sx1; x += 1) {
+        const p = (y * art.w + x) * 4;
+        if (img.data[p] !== 172 || img.data[p + 1] !== 204 || img.data[p + 2] !== 238) changed += 1;
+      }
+    }
+    expect(changed).toBe(0);
+    // Beside it (the left of the page) the drawn rules are gone.
+    let rule = 0;
+    let left = 0;
+    for (let y = 0; y < art.h; y += 1) {
+      for (let x = 0; x < sx0 - 4; x += 1) {
+        if (!wasRule[y * art.w + x]) continue;
+        rule += 1;
+        if (ruleAt(img, (y * art.w + x) * 4)) left += 1;
+      }
+    }
+    expect(rule).toBeGreaterThan(100);
+    expect(left).toBe(0);
+  });
+
   it('maps a greyed white back to white (the paper shows its own tone)', () => {
     const art = synthArt({ seed: 8 });
     const grey = { ...art, data: art.data.map((v, i) => (i % 4 === 3 ? v : Math.round(v * 0.9))) };

@@ -140,6 +140,23 @@ describe('appeals (#33)', () => {
     expect(fakes.store.quarantine.size).toBe(0);
   });
 
+  it('Handmade Books: a cleared appeal brings the page back with its paper-free sibling', async () => {
+    const doc = flaggedDoc('X', true);
+    doc.pages[0].render.paperless = 'u/user-1/p/proj-1/img/p1-art.webp';
+    const ctx = testContext(newSession(doc));
+    holdInVault(ctx.assetsFake, 'u/user-1/p/proj-1/img/p1.webp', 'q/user-1/proj-1/q-9.webp');
+    holdInVault(ctx.assetsFake, 'u/user-1/p/proj-1/img/p1-art.webp', 'q/user-1/proj-1/q-10.webp');
+    fakes.llm.script.writer = [imageAnswer({ rating: 'PG' })];
+    const r = await runAppeal(ctx, target);
+    expect(r.status).toBe('cleared');
+    expect(ctx.assetsFake.restored).toEqual([
+      { quarantinePath: 'q/user-1/proj-1/q-9.webp', originalPath: 'u/user-1/p/proj-1/img/p1.webp' },
+      { quarantinePath: 'q/user-1/proj-1/q-10.webp', originalPath: 'u/user-1/p/proj-1/img/p1-art.webp' }
+    ]);
+    expect(ctx.assetsFake.files.has('u/user-1/p/proj-1/img/p1-art.webp')).toBe(true);
+    expect(fakes.store.quarantine.size).toBe(0);
+  });
+
   it('the second opinion clears it but the vault refuses to give it back: honest message, still hidden, a human restores it', async () => {
     const ctx = testContext(newSession(flaggedDoc('X', true)));
     holdInVault(ctx.assetsFake, 'u/user-1/p/proj-1/img/p1.webp', 'q/user-1/proj-1/q-9.webp');
@@ -281,6 +298,29 @@ describe('moderator cases', () => {
     expect(session.doc.pages[0].render.asset?.safety).toMatchObject({ assessed: 'PG', by: 'admin' });
     expect(assets.restored.at(-1)).toEqual({ quarantinePath: 'q/u/p/q-2.webp', originalPath: 'u/user-1/p/proj-1/img/p1.webp' });
     expect(fakes.store.actions.at(-1)).toMatchObject({ action: 'appeal_resolved' });
+  });
+
+  it('Handmade Books: a moderator restore brings the paper-free sibling back too', async () => {
+    const doc = flaggedDoc('X', true);
+    doc.pages[0].render.paperless = 'u/user-1/p/proj-1/img/p1-art.webp';
+    const session = newSession(doc, undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    holdInVault(assets, 'u/user-1/p/proj-1/img/p1.webp', 'q/u/p/q-2.webp');
+    holdInVault(assets, 'u/user-1/p/proj-1/img/p1-art.webp', 'q/u/p/q-3.webp');
+    const opened = await fakes.store.openCase({
+      kind: 'appeal',
+      projectId: PROJECT,
+      ownerUserId: OWNER,
+      target: { target: { kind: 'page', id: 'pg_1' }, path: 'u/user-1/p/proj-1/img/p1.webp', quarantinePath: 'q/u/p/q-2.webp' },
+      reason: 'second opinion agreed'
+    });
+    const out = await resolveCase('mod-1', opened.id!, { action: 'restore', assessed: 'PG', reason: 'ketchup, not blood' });
+    expect(out.effects).toEqual(['restored']);
+    expect(assets.restored.slice(-2)).toEqual([
+      { quarantinePath: 'q/u/p/q-2.webp', originalPath: 'u/user-1/p/proj-1/img/p1.webp' },
+      { quarantinePath: 'q/u/p/q-3.webp', originalPath: 'u/user-1/p/proj-1/img/p1-art.webp' }
+    ]);
+    expect(fakes.store.quarantine.has('u/user-1/p/proj-1/img/p1-art.webp')).toBe(false);
   });
 
   it('a moderator restore that cannot move the object back fails loudly: case open, no false "image is back"', async () => {
@@ -443,6 +483,20 @@ describe('a moderator withhold on a reader report reaches the source image', () 
     // pause is over — never "found nothing wrong" after a takedown in the same review.
     expect(fakes.store.notifications.map((n) => n.title)).toEqual(['An image was withheld', 'Your comic is no longer paused']);
     expect(fakes.store.notifications.at(-1)?.message).not.toMatch(/nothing wrong/i);
+  });
+
+  it('Handmade Books: withholding a page holds its paper-free sibling beside it', async () => {
+    const doc = liveDoc(SRC);
+    const sibling = `u/${OWNER}/p/${PROJECT}/img/p1-art.webp`;
+    doc.pages[0].render.paperless = sibling;
+    const session = newSession(doc, undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    const copy = publishedFrom(SRC);
+    const opened = await fakes.store.openCase({ kind: 'report', projectId: PROJECT, ownerUserId: OWNER, reporterId: 'r1', target: { page: 1, pageId: 'pg_1', path: copy }, reason: 'violent' });
+    const out = await resolveCase('mod-1', opened.id!, { action: 'withhold', reason: 'gore' });
+    expect(out.effects).toEqual(expect.arrayContaining(['verdict_x', 'quarantined']));
+    expect(assets.quarantined.map((q) => q.path)).toEqual([SRC, sibling]);
+    expect(fakes.store.quarantine.has(sibling)).toBe(true);
   });
 
   it('a page redrawn since publishing: the withheld image in history is marked, the new drawing is untouched', async () => {

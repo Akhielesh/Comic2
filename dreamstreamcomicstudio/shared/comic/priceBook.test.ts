@@ -38,6 +38,14 @@ describe('never under the list or the constants', () => {
     expect(recheckQuoteUsd(true, { qcUsd: 0.006 })).toBe(0.006);
   });
 
+  it("a re-check adds what the comic's own check adds (a handmade book reads its cover), marked up like the rest", () => {
+    expect(recheckQuoteUsd(true, null, 0.0005)).toBeCloseTo(QC_USD_PER_PAGE + 0.0005, 10);
+    expect(recheckQuoteUsd(false, null, 0.0005)).toBe(Math.round((QC_USD_PER_PAGE + 0.0005) * 1.3 * 10000) / 10000);
+    expect(recheckQuoteUsd(true, { qcUsd: 0.006 }, 0.0005)).toBeCloseTo(0.0065, 10);
+    // Nothing odd ever lowers it.
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(recheckQuoteUsd(false, null, bad)).toBe(recheckQuoteUsd(false));
+  });
+
   it('without a book estimateJobs is exactly the registry quote it always was', () => {
     const jobs = [{ kind: 'page' as const, count: 3 }, { kind: 'cover' as const, count: 1 }];
     const registry = estimateJobs(jobs, 'standard', { byok: false });

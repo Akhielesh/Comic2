@@ -15,8 +15,8 @@ import type { ComicDoc, Page, QcHandmade, StyleBible } from '../doc.js';
 import type { SpendEstimate } from '../models.js';
 import type { PriceBook } from '../modelLock.js';
 import { quoteRenderPages } from '../plan.js';
-import { HANDMADE_PRESET_ID } from '../stylePresets.js';
 import { orderedPhotos, shownAssetOf } from './book.js';
+import { handmadeMeasured } from './measured.js';
 import type { SourceBook } from './source.js';
 import type { HandmadeFitFlag, HandmadePhoto } from './types.js';
 
@@ -71,12 +71,8 @@ export const handmadeCheckWords = (h: QcHandmade | undefined, opts: { expected?:
   return { ok: false, text: `Drifted from the cover’s style: ${parts.length ? parts.join(', ') : 'it doesn’t read as the same hand'}.` };
 };
 
-/**
- * The book's pages are measured against the cover: its own handmade look on ruled paper, with the paper and the hand
- * measured (what the server's paper finish and style meter need: server/src/comic/handmade/paper.ts paperOfDoc).
- */
-export const handmadeMeasured = (doc: Pick<ComicDoc, 'handmade' | 'style'>): boolean =>
-  !!doc.handmade?.paper && doc.style?.paperGround === 'ruled' && doc.style.presetId === HANDMADE_PRESET_ID && typeof doc.handmade.hand?.strokeW === 'number';
+// The book's pages are measured against the cover (one rule with the quote and the server's check: measured.ts).
+export { handmadeMeasured };
 
 /**
  * The automatic style check will (or did) read this drawn page: a measured book, and the page's check has not come
