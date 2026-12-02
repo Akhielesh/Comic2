@@ -129,8 +129,12 @@ const SessionRow: React.FC<{
           onKeyDown={(e) => {
             // Enter while an IME is composing (Japanese, Chinese, Korean…) picks a candidate: never commit then
             // (keys P3-K0; Safari reports keyCode 229 with isComposing false), and its Escape cancels the composition,
-            // not the rename — the shared rule, components/ds/enterKey.ts.
-            if (isImeComposing(e)) return;
+            // not the rename — the shared rule, components/ds/enterKey.ts. The key goes no further either: the phone
+            // drawer around the sidebar closes on an Escape that reaches the window.
+            if (isImeComposing(e)) {
+              e.stopPropagation();
+              return;
+            }
             if (e.key === 'Enter') commitRename();
             if (e.key === 'Escape') {
               // Handled here: the phone drawer around the sidebar stays open (it closes on an unhandled Escape).

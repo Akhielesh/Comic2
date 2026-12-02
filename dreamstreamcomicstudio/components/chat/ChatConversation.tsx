@@ -43,7 +43,6 @@ interface ChatConversationProps {
   /** An action on a calm connected-data notice turn (components/chat/connectorPrivacy.ts). */
   onNoticeAction?: (turnId: string, action: ConnectedDataAction) => void;
   onReasoningChange: (level: ChatReasoningLevel) => void;
-  onWebToggle: (on: boolean) => void;
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
   mcpServers: McpServerConfig[];
@@ -68,7 +67,15 @@ const SUGGESTIONS = [
   'Summarize the latest on a topic'
 ];
 
-/** Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message). */
+/**
+ * Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message).
+ *
+ * Why not components/ds/useScrollRestore: that hook remembers a number and waits for a list to grow into it. A chat's
+ * position is mostly "the latest message", which no number can hold (the thread grows while the person is away, and a
+ * stored offset would reopen above the new replies), and the 'bottom' it stores also drives "Jump to latest" and keeps
+ * a reader on the newest reply as the pane changes height. The two share the rules that matter: restore in a layout
+ * effect before anything listens, save only from real scroll events, at most once a frame, and flush on close.
+ */
 export const CHAT_SCROLL_KEY = 'ds.chat.scroll.v1';
 type SavedScroll = number | 'bottom';
 const readScrollStore = (): Record<string, SavedScroll> => {
@@ -183,7 +190,6 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onSelectVariant,
   onNoticeAction,
   onReasoningChange,
-  onWebToggle,
   onDreamstreamToggle,
   onToggleConnector,
   mcpServers,
@@ -384,10 +390,14 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         ref={scrollRef}
         className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 ${CANVAS_BG}`}
       >
-        {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. */}
-        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'h-full' : ''}`}>
+        {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. An empty chat's
+            column is at least the thread's height and its welcome sits in the middle on auto margins: when the welcome
+            is taller than the thread (a 320×568 phone, a phone on its side) the column grows and it starts at the top,
+            reachable by scrolling, instead of a centred box spilling its top above the scroller where nothing can reach
+            it. */}
+        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
         {session.turns.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
+          <div data-chat-empty="" className="m-auto flex w-full max-w-md flex-col items-center text-center">
             <div className={`w-16 h-16 ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl flex items-center justify-center mb-4`}>
               <Sparkles className={`w-8 h-8 ${ACCENT_TEXT}`} />
             </div>
@@ -454,14 +464,12 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         busy={busy}
         features={features}
         reasoningLevel={session.reasoningLevel}
-        webSearch={session.webSearch}
         dreamstreamAccess={session.dreamstreamAccess}
         enabledTools={session.tools}
         toolsSupported={session.source !== 'nvidia'}
         mcpServers={mcpServers}
         enabledMcpServers={session.mcpServers || []}
         onReasoningChange={onReasoningChange}
-        onWebToggle={onWebToggle}
         onDreamstreamToggle={onDreamstreamToggle}
         onToggleConnector={onToggleConnector}
         onToggleMcpServer={onToggleMcpServer}

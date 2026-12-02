@@ -105,7 +105,6 @@ const view = (session: ChatSession, onRenameTitle: (t: string) => void = noop, o
     onEditUserMessage={noop}
     onSelectVariant={noop}
     onReasoningChange={noop}
-    onWebToggle={noop}
     onDreamstreamToggle={noop}
     onToggleConnector={noop}
     mcpServers={[]}
@@ -283,6 +282,19 @@ describe('the empty chat', () => {
     for (const b of screen.getAllByRole('button').filter((el) => /^(Compare|Explain|Draft|Summarize)/.test(el.textContent ?? ''))) fireEvent.click(b);
     expect(onSend).toHaveBeenCalledTimes(5);
     for (const [text] of onSend.mock.calls) expect(text).not.toMatch(/turn on|\bWeb\b/i);
+  });
+
+  it('the welcome grows the column instead of spilling above it: centred on auto margins, never a fixed-height centred box', () => {
+    // jsdom has no layout: the real measurement is tests/e2e/chat.responsive.spec.ts on the chat-empty scene at 320×568
+    // and 852×393. This pins the rule that makes it hold (a `h-full justify-center` box pushed its top out of reach).
+    render(view(createEmptySession({ id: 'E', title: 'New chat' })));
+    const column = document.querySelector('[data-chat-column]') as HTMLElement;
+    const welcome = document.querySelector('[data-chat-empty]') as HTMLElement;
+    expect(column.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'min-h-full']));
+    expect(column.className.split(/\s+/)).not.toContain('h-full');
+    expect(welcome.className.split(/\s+/)).toContain('m-auto');
+    expect(welcome.className.split(/\s+/)).not.toEqual(expect.arrayContaining(['h-full']));
+    expect(welcome.className).not.toContain('justify-center');
   });
 
   it('the message column shares the composer’s 1440 px reading column', () => {
