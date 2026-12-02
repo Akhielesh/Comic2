@@ -119,9 +119,10 @@ const review = (body: Record<string, unknown>) =>
   });
 
 describe('POST /api/moderation/projects/:id/approve-republish', () => {
-  it('approve: the hold ends and the row keeps no moderator id or either side’s words', async () => {
+  it('approve: the hold ends and the row keeps no sign it was held, appealed or reviewed', async () => {
     const res = await review({ approve: true, reason: 'Synthetic note: looks fine now.' });
     expect(res.status).toBe(200);
+    // The reply still says what happened; the row does not.
     expect(await res.json()).toMatchObject({ success: true, republishRequestStatus: 'approved' });
 
     const row = db.tables.projects[0];
@@ -130,12 +131,20 @@ describe('POST /api/moderation/projects/:id/approve-republish', () => {
       forced_private_reason: null,
       forced_private_by: null,
       forced_private_at: null,
-      republish_request_status: 'approved',
+      republish_request_status: 'none',
+      republish_request_reason: null,
+      republish_requested_at: null,
+      republish_requested_by: null,
+      republish_reviewed_at: null,
       republish_reviewed_by: null,
-      republish_review_reason: null,
-      republish_request_reason: null
+      republish_review_reason: null
     });
-    expect(typeof row.republish_reviewed_at).toBe('string');
+    // Every moderation column on the row is back at its default, as on a comic that was never held.
+    for (const [column, value] of Object.entries(row)) {
+      if (/^(is_forced_private|forced_private_|republish_)/.test(column)) {
+        expect([null, false, 'none'], column).toContain(value);
+      }
+    }
     // Nothing on the row names the moderator or quotes either note.
     expect(JSON.stringify(row)).not.toContain(MODERATOR);
     expect(JSON.stringify(row)).not.toContain('Synthetic note');

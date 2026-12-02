@@ -94,7 +94,8 @@ describe('phone reader Info sheet', () => {
       resetBackStack();
       return text;
     };
-    expect(visibility({ project })).toBe('Private');
+    // The owner's own copy never claims "Private": a share link made in Share still opens it.
+    expect(visibility({ project })).toBe('Not public');
     expect(visibility({ project: { ...project, isPublic: true, publishedAt: 1_690_000_000_000 }, isReadOnly: true })).toBe('Anyone with the link');
     expect(visibility({ project, isReadOnly: true })).toBe('Shared with you');
   });

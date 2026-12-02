@@ -81,6 +81,8 @@ describe('naming: Library, My comics, Link only / Library + link, Assets', () =>
     // A classic comic is never in the Library: Project info says what an older public one really is.
     const projectInfo = uiText('components/modals/ProjectInfoModal.tsx');
     expect(projectInfo).toContain('Anyone with the link can read this. It is not checked or listed.');
+    // One that is not public points to where publishing is now, by the studio's name.
+    expect(projectInfo).toContain('Any share links you made still work until you revoke them in Share. To publish, open the story in Comic Studio from the classic editor.');
     expect(projectInfo.filter((s) => /in the library/i.test(s))).toEqual([]);
   });
 

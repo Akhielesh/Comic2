@@ -231,15 +231,13 @@ moderationRouter.post('/projects/:projectId/approve-republish', requireModerator
     }
 
     if (approve) {
-      // The hold ends (holdEndedColumns: no moderator id or either side's words stay on a row that can be public
-      // again). The record stays in project_moderation_actions (below: reason, acted_by) and in the notification.
+      // The hold ends (holdEndedColumns): a row that can be public again keeps no sign it was held or appealed, so
+      // the request reads 'none', not 'approved', and carries no dates, ids or words. The record stays in
+      // project_moderation_actions (below: action, reason, acted_by) and in the notification; the reply still
+      // says the request was approved.
       await admin
         .from('projects')
-        .update({
-          ...holdEndedColumns(),
-          republish_request_status: 'approved',
-          republish_reviewed_at: nowIso()
-        })
+        .update(holdEndedColumns())
         .eq('id', projectId);
     } else {
       await admin

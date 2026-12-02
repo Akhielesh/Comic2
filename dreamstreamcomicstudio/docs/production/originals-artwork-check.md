@@ -9,8 +9,18 @@
 sweep could read it as an orphan a day after publishing and remove it. The guard is in place; this checklist confirms
 nothing was removed before it landed. Nine editions were live on 2026-11-24.
 
-**Every step reads; none writes.** Run the queries in the Supabase SQL editor of the "Comic" project, or with `psql` as a
-read-only role. Background: [public-library.md § Studio Originals](../features/public-library.md#studio-originals).
+**Every step reads; none writes.** Steps 2 to 4 need the rights the server has: `comic_publication_orphan_keys()` runs
+only as `service_role`, and `studio_original_editions` is readable only by `service_role`, so a read-only role gets
+"permission denied". Run them in the Supabase SQL editor of the "Comic" project (it runs as `postgres`), or with `psql`
+as `postgres` or `service_role` inside a read-only transaction that is rolled back:
+
+```sql
+begin read only;
+-- steps 1 to 4
+rollback;
+```
+
+Background: [public-library.md § Studio Originals](../features/public-library.md#studio-originals).
 
 ## 1. The guard is the installed version
 

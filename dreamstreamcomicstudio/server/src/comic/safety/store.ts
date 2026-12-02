@@ -15,18 +15,23 @@ import type { ComicDoc, RenderTarget } from '../../../../shared/comic/doc.js';
  * The projects columns a moderation hold leaves when it ends: an approved republish request
  * (routes/moderation.ts) or an automatic hold lifted with the last open case (liftAutoHold). The
  * comic can then be public again, and anyone may read a public row, so the row keeps no moderation
- * bookkeeping that names the moderator or carries either side's words. The record stays in
- * project_moderation_actions (reason, acted_by) and in the owner's notification. One patch for both
- * ways a hold ends, so they cannot drift apart.
+ * bookkeeping at all: no sign it was held or appealed, no dates, no moderator id, neither side's
+ * words, and no request left open in the queue. The record stays in project_moderation_actions
+ * (action, reason, acted_by, created_at) and in the owner's notification. One patch for both ways a
+ * hold ends, so they cannot drift apart.
  */
 export const holdEndedColumns = () => ({
   is_forced_private: false,
   forced_private_reason: null,
   forced_private_by: null,
   forced_private_at: null,
+  republish_request_status: 'none' as const,
+  republish_request_reason: null,
+  republish_requested_at: null,
+  republish_requested_by: null,
+  republish_reviewed_at: null,
   republish_reviewed_by: null,
-  republish_review_reason: null,
-  republish_request_reason: null
+  republish_review_reason: null
 });
 
 export type SafetySurface = 'message' | 'script' | 'file' | 'upload' | 'patch' | 'render' | 'publish' | 'report' | 'import' | 'appeal';
@@ -492,7 +497,7 @@ export function createSupabaseSafetyStore(opts: { db?: () => SupabaseClient } = 
         .from('projects')
         // No request stays open once no hold is: a pending one leaves the moderation queue (it would otherwise
         // offer Approve and Reject on a comic that may be public again).
-        .update({ ...holdEndedColumns(), republish_request_status: 'none' })
+        .update(holdEndedColumns())
         .eq('id', projectId)
         .eq('is_forced_private', true)
         .like('forced_private_reason', 'auto:%')

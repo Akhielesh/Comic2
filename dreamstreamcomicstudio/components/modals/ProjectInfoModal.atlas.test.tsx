@@ -251,6 +251,8 @@ describe('ProjectInfoModal — cost reads the way this user should see it', () =
 describe('ProjectInfoModal — a classic comic’s visibility', () => {
   const NOTICE = 'Anyone with the link can read this. It is not checked or listed.';
   const MADE_PRIVATE = 'Private now. The link no longer opens it. Any share links you made still work until you revoke them in Share.';
+  const NOT_PUBLIC_NOTE = 'Any share links you made still work until you revoke them in Share. To publish, open the story in Comic Studio from the classic editor.';
+  const WARNING = "It can't be made public again.";
   const olderPublic = { ...project, isPublic: true, publishedAt: 1_690_000_000_000 } as Project;
   /** A save the test answers: resolve() or reject(). */
   const pendingSave = () => {
@@ -263,13 +265,15 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     return { promise, resolve, reject };
   };
 
-  it('a private classic comic has no switch and never claims a place in the Library: it reads Private', async () => {
+  it('a classic comic that is not public has no switch and never claims a place in the Library or "Private": it says share links still work and where publishing is', async () => {
     const onUpdateProject = vi.fn();
     const onMakePrivate = vi.fn(async () => undefined);
     render(<ProjectInfoModal project={project} onClose={vi.fn()} onUpdateProject={onUpdateProject} onMakePrivate={onMakePrivate} />);
     await screen.findByText('Artifacts');
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+    // A share link made in Share still opens it for anyone signed in, so the chip never says Private.
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent(/^Not public$/);
+    expect(screen.getByTestId('classic-not-public')).toHaveTextContent(NOT_PUBLIC_NOTE);
     expect(screen.queryByText(NOTICE)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Make private' })).toBeNull();
     const dialog = screen.getByRole('dialog', { name: 'The Lantern Keeper' });
@@ -289,11 +293,20 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'The Lantern Keeper' }).textContent).not.toMatch(/in the Library/i);
 
+    expect(screen.queryByTestId('classic-not-public')).toBeNull();
+
     fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
     expect(onMakePrivate).not.toHaveBeenCalled();
     const confirm = screen.getByRole('button', { name: 'Make it private' });
-    expect(confirm).toHaveFocus();
-    expect(confirm).toHaveAccessibleDescription("It can't be made public again.");
+    // Focus lands on the warning, never on the confirm: a held or repeated Enter cannot press an irreversible step
+    // unread. The confirm comes next in Tab order and carries the warning as its description.
+    const warning = screen.getByText(WARNING);
+    expect(warning).toHaveFocus();
+    expect(confirm).not.toHaveFocus();
+    expect(warning.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(confirm).toHaveAccessibleDescription(WARNING);
+    fireEvent.keyDown(warning, { key: 'Enter' });
+    expect(onMakePrivate).not.toHaveBeenCalled();
 
     // Keep the link: nothing changes and focus returns to Make private.
     fireEvent.click(screen.getByRole('button', { name: 'Keep the link' }));
@@ -315,7 +328,7 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     await act(async () => save.resolve());
     expect(screen.getByTestId('classic-made-private')).toHaveTextContent(MADE_PRIVATE);
     expect(screen.getByTestId('classic-made-private')).toHaveFocus();
-    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent(/^Not public$/);
     // It never claims nobody else can read it: share links keep working until they are revoked.
     expect(screen.getByRole('dialog', { name: 'The Lantern Keeper' }).textContent).not.toMatch(/only you can see/i);
     // No way back: no switch, no publish control.
@@ -347,7 +360,7 @@ describe('ProjectInfoModal — a classic comic’s visibility', () => {
     expect(screen.getByTestId('classic-made-private')).toHaveTextContent('Making it private…');
     await act(async () => second.resolve());
     expect(screen.getByTestId('classic-made-private')).toHaveTextContent(MADE_PRIVATE);
-    expect(screen.getByTestId('classic-visibility')).toHaveTextContent('Private');
+    expect(screen.getByTestId('classic-visibility')).toHaveTextContent(/^Not public$/);
   });
 
   it('a Comic Studio comic still points to the studio', async () => {
