@@ -245,9 +245,13 @@ test.describe('composer fits @smoke @composer', () => {
         const banner = page.locator('[role="alert"][data-banner-layout]').first();
         await expect(banner, 'the connection-lost banner shows').toBeVisible();
         await expect(banner.getByRole('button', { name: /Resync/ })).toBeVisible();
-        // Under 360 px of column (480 on touch) it is one line; its detail is one tap away.
+        // Under 360 px of column (480 on touch) it is one row: the message's own words, cut at two lines (this one is
+        // longer at every such width), open in place with one tap.
         if ((await banner.getAttribute('data-banner-layout')) === 'compact') {
-          const lead = banner.getByRole('button', { name: 'Connection lost' });
+          const lead = banner.locator('button[aria-expanded]');
+          await expect(lead, 'the cut message is a disclosure').toHaveCount(1);
+          await expect(lead).toContainText('The director lost its connection');
+          await expect(lead).toHaveAttribute('aria-expanded', 'false');
           await lead.click();
           await expect(lead).toHaveAttribute('aria-expanded', 'true');
           await qa.check('studio', 'composer-error-detail', { checks: DETAIL_CHECKS });
@@ -293,6 +297,26 @@ test.describe('composer fits @smoke @composer', () => {
     expect(grid.columns, `${grid.container} px card`).toBe(grid.tiles > 2 && grid.container >= 352 ? 3 : 2);
     expect(grid.clamps.every((c) => c === '2'), 'every tagline clamps to two lines (with its ellipsis)').toBe(true);
     await qa.check('studio', 'style-picker', { checks: [...COMPOSER_CHECKS, 'self-clip'] });
+  });
+
+  // The empty conversation's starters size to the column the same way: one across, two once the empty state (their
+  // size container, padding aside) is 22rem wide; never by the viewport (the 768 split's ~280 px column gets one).
+  test('the starter ideas size to the conversation column', async ({ qa, page }) => {
+    await qa.open({ surface: 'studio', fixture: 'empty', tab: 'story' });
+    await qa.toChat();
+    const group = page.getByRole('group', { name: 'Starter ideas' }).first();
+    await expect(group, 'the empty studio offers starter ideas').toBeVisible();
+    await qa.settle(300);
+    const grid = await group.evaluate((el) => {
+      const box = el.parentElement as HTMLElement;
+      const cs = getComputedStyle(box);
+      const container = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const columns = getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length;
+      return { containerType: cs.containerType, container: Math.round(container), columns };
+    });
+    qa.testInfo.annotations.push({ type: 'starters-grid', description: JSON.stringify(grid) });
+    expect(grid.containerType, 'the empty state is the size container').toBe('inline-size');
+    expect(grid.columns, `${grid.container} px column`).toBe(grid.container >= 352 ? 2 : 1);
   });
 
   test('a mouse reaches every option chip', async ({ qa, page, device }) => {

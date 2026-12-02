@@ -138,13 +138,16 @@ ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 7
   card is 22rem wide, and the empty conversation's starters go two across from 22rem (CSS container queries on the
   card and on the empty state; Tailwind arbitrary `[@container(min-width:…)]` variants). Next-step chips wrap their
   price or usage badge under the label only when the two do not fit on one line, instead of breaking the label letter
-  by letter; a short label keeps its badge beside it ("Read it · Free" is one line).
+  by letter; a short label keeps its badge beside it ("Read it · Free" is one line), and a pending chip's spinner stays
+  beside its label (the two are one item; only the badge moves to a line of its own).
 - The stream-error banner above the composer: one row on a wide column with a mouse; on a narrow column (under 480 px)
   or on touch the text takes the row and Resync goes under it (✕ stays in the corner); a resyncable error under 360 px,
-  or under 480 px on touch (every phone), is one line, "Connection lost · Resync ✕" ("Changed elsewhere" for a
-  conflict, "Something went wrong" otherwise), with the full message behind the lead (a disclosure) and still read out
-  in full by a screen reader. The lead never ends in "…": in a 320 px phone's column it wraps to a second line inside
-  its 44 px button.
+  or under 480 px on touch (every phone), is one row: the message's own words, as many as two lines hold, then Resync
+  and ✕. It never stands in a guess for the message: a refused save reads "Couldn't save your change. That photo is…",
+  a page still drawing "Page 3 is still drawing — fit it…". When two lines cut the message its words are a disclosure
+  that opens the whole message in place, and the row then lays out as the stacked banner; a message two lines hold is
+  plain words with no disclosure. Opening and folding change only the clamp, never the alert's words, so a screen
+  reader is not read the alert again and always has the whole message.
 Checked by `composerFit.test.ts`, the composer, banner and card tests, and `tests/e2e/layout.smoke.spec.ts` `@composer`
 (idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks on every smoke viewport and
 smoke-320x568; the states still under the 45 % message-list floor are named in `tests/e2e/allowlist.json`).

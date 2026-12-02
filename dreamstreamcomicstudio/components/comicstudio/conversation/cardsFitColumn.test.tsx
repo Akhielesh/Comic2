@@ -1,7 +1,8 @@
 // ux-studio-chat-cards-viewport-breakpoints: cards inside the conversation laid out by the VIEWPORT (`sm:`), so an
 // iPad's 768 px window gave the ~280 px chat column three 60 px style tiles and two one-word-per-line starter columns.
 // They now size to their own container, and the style tagline clamps with an ellipsis (`block` used to cancel it).
-// The container queries themselves are checked on the real layout by tests/e2e/layout.smoke.spec.ts (@composer).
+// The container queries themselves are checked on the real layout by tests/e2e/layout.smoke.spec.ts (@composer): the
+// style picker's tiles and the empty conversation's starters, each against its own container's width.
 
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

@@ -458,8 +458,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // From 1024 px the header has no quality chip: this composer's chip is quality's one on-screen home (DC-1 #3, D10),
   // so it never hides, even in a composer narrower than ROOMY_PX (a compact "{Tier}" + lock there).
   const qualityHome = !inSheet && composerIsQualityHome(phone, ff.width);
-  // On touch, on a narrow composer (Research and the voice toggle live in it there) or with saved photos to offer, +
-  // opens the attach sheet; a mouse on a wide composer gets the file dialog directly.
+  // On touch, under ROOMY_PX (400: the voice toggle lives in it), under STACK_PX (420: Research lives in it) or with
+  // saved photos to offer, + opens the attach sheet; a mouse on a wider composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
   const attachSheet = coarse || fit.researchInMenu || !roomy || savedPhotos.length > 0;
   // The chip row scrolls sideways when even its own row is too narrow — fade the clipped edge so it reads as "more"

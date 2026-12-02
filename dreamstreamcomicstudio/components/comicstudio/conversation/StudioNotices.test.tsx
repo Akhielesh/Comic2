@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { StudioNotice } from '../types';
 import { ConversationPane } from './ConversationPane';
-import { BANNER_COMPACT_PX, BANNER_INLINE_PX, NOTICE_MS, SAVED_NOTE_MS, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast, bannerLayout, errorPresentation, resyncLead } from './StudioNotices';
+import { BANNER_COMPACT_PX, BANNER_INLINE_PX, NOTICE_MS, SAVED_NOTE_MS, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast, bannerLayout, errorPresentation } from './StudioNotices';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices, showUsagePrices } from './testing/fixtures';
 
@@ -91,13 +91,6 @@ describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)',
     expect(bannerLayout(366, true, false)).toBe('stacked');
   });
 
-  it('the compact lead says what happened, from the message or the code only', () => {
-    expect(resyncLead(LOST)).toBe('Connection lost');
-    expect(resyncLead('Connection lost — the studio stopped responding. Resyncing your comic…')).toBe('Connection lost');
-    expect(resyncLead('This comic changed somewhere else.', 'CONFLICT')).toBe('Changed elsewhere');
-    expect(resyncLead('The server had a problem.', 'INTERNAL')).toBe('Something went wrong');
-  });
-
   it('wide with a mouse: one row, Resync beside the text', () => {
     const spy = bannerWidth(640);
     try {
@@ -124,61 +117,112 @@ describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)',
     }
   });
 
-  it('a 296 px column (320 px phone; 336 px at 360): one line "Connection lost · Resync ✕", the detail behind a disclosure', () => {
-    const spy = bannerWidth(296);
+  /**
+   * The compact row's words run past two lines (jsdom has no layout: the clamp is measured with scrollHeight against
+   * clientHeight, as in a browser).
+   */
+  const wordsRunPast = (cut: boolean) => [
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-banner-lead') ? (cut ? 96 : 34) : 0;
+    }),
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-banner-lead') ? 34 : 0;
+    })
+  ];
+  /** What the banner shows, as one line of text (the icons carry none; the Resync button reads " Resync"). */
+  const shownText = (el: HTMLElement) => (el.textContent || '').replace(/\s+/g, ' ').trim();
+
+  it('a 296 px column (320 px phone; 336 px at 360): one row, the message cut at two lines opens in place', () => {
+    const spies = [bannerWidth(296), ...wordsRunPast(true)];
     try {
       const studio = makeFakeStudio({ error: LOST });
       renderAt(studio, formFactorFor({ w: 320, h: 568, coarse: true }));
       const alert = screen.getByRole('alert');
       expect(alert).toHaveAttribute('data-banner-layout', 'compact');
-      const lead = screen.getByRole('button', { name: 'Connection lost' });
+      // The words are the message's own, cut at two lines; they are the disclosure.
+      const lead = screen.getByRole('button', { name: LOST });
       expect(lead).toHaveAttribute('aria-expanded', 'false');
-      const detail = document.getElementById(lead.getAttribute('aria-controls')!)!;
-      expect(detail).not.toBeVisible();
-      // Folded, a screen reader still gets the whole message in the alert.
-      expect(alert).toHaveTextContent(LOST);
+      const words = lead.querySelector('[data-banner-lead]') as HTMLElement;
+      expect(words.className.split(/\s+/)).toContain('line-clamp-2');
+      // Nothing hidden, nothing copied for a screen reader: the alert holds the message once, whole.
+      expect(alert.querySelectorAll('[hidden], .sr-only')).toHaveLength(0);
+      const before = shownText(alert);
+      expect(before).toBe(`${LOST} Resync`);
       fireEvent.click(lead);
       expect(lead).toHaveAttribute('aria-expanded', 'true');
-      expect(detail).toBeVisible();
-      expect(detail).toHaveTextContent(LOST);
-      fireEvent.click(screen.getByRole('button', { name: /Resync/ }));
+      expect(words.className.split(/\s+/)).not.toContain('line-clamp-2');
+      // Opening changes the clamp and the layout only, never the alert's words, so it is not read out again.
+      expect(shownText(alert)).toBe(before);
+      expect(screen.getByRole('button', { name: LOST })).toBe(lead);
+      // Opened, it lays out as the stacked banner: Resync on its own line under the text, ✕ in the corner.
+      const resync = screen.getByRole('button', { name: /Resync/ });
+      expect(resync.parentElement?.className.split(/\s+/)).toEqual(expect.arrayContaining(['order-last', 'basis-full']));
+      fireEvent.click(lead);
+      expect(lead).toHaveAttribute('aria-expanded', 'false');
+      expect(words.className.split(/\s+/)).toContain('line-clamp-2');
+      fireEvent.click(resync);
       expect(studio.clearError).toHaveBeenCalled();
       expect(studio.refresh).toHaveBeenCalled();
     } finally {
-      spy.mockRestore();
+      spies.forEach((s) => s.mockRestore());
     }
   });
 
-  it('a 366 px phone column (390 px phone, touch): the one line too, so the message list keeps its 45 %', () => {
-    const spy = bannerWidth(366);
+  it('a message that two lines hold is plain words: no disclosure that would show nothing more', () => {
+    const spies = [bannerWidth(366), ...wordsRunPast(false)];
     try {
-      renderAt(makeFakeStudio({ error: LOST }), formFactorFor({ w: 390, h: 844, coarse: true }));
-      expect(screen.getByRole('alert')).toHaveAttribute('data-banner-layout', 'compact');
-      expect(screen.getByRole('button', { name: 'Connection lost' })).toHaveAttribute('aria-expanded', 'false');
+      renderAt(makeFakeStudio({ error: 'That isn’t available yet.', errorCode: 'NOT_AVAILABLE' }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'compact');
+      expect(alert.querySelector('[aria-expanded]')).toBeNull();
+      expect(shownText(alert)).toBe('That isn’t available yet. Resync');
+      expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') || shownText(b))).toEqual(['Resync', 'Dismiss']);
     } finally {
-      spy.mockRestore();
+      spies.forEach((s) => s.mockRestore());
     }
   });
 
-  it('the one-line lead is never cut off: "Changed elsewhere" and "Something went wrong" wrap inside their button', () => {
-    const spy = bannerWidth(296);
+  // The server's own copy for the errors that reach this banner with a Resync (CONFLICT and every code the presentation
+  // does not list): the one row shows those words, never a guess such as "Changed elsewhere" or "Something went wrong".
+  it.each([
+    ['Couldn’t save your change. That photo is already on Maya — remove it from Sam instead.', 'CONFLICT'],
+    ['Couldn’t save your change. Page 3 is still drawing — fit it when it’s done.', 'CONFLICT'],
+    ['A library build is already running. Resume or cancel it first.', 'CONFLICT'],
+    ['This comic changed. Reopen it before starting a draft.', 'CONFLICT'],
+    ['Couldn’t save your change. That page is no longer in the book.', 'BAD_REQUEST'],
+    ['The director model isn’t available right now. Please try again in a few minutes.', 'PROVIDER_ERROR'],
+    ['Connection lost — the studio stopped responding. Resyncing your comic…', null]
+  ])('a 390 px phone (366 px column, touch): "%s" (%s) leads with its own words', (error, errorCode) => {
+    const spies = [bannerWidth(366), ...wordsRunPast(true)];
     try {
-      for (const [error, errorCode, lead] of [
-        ['This comic changed somewhere else.', 'CONFLICT', 'Changed elsewhere'],
-        ['The server had a problem.', null, 'Something went wrong'],
-        ['The server had a problem.', 'SOMETHING_NEW', 'Something went wrong']
-      ] as const) {
-        const { unmount } = renderAt(makeFakeStudio({ error, errorCode }), formFactorFor({ w: 320, h: 568, coarse: true }));
-        expect(screen.getByRole('alert')).toHaveAttribute('data-banner-layout', 'compact');
-        const words = screen.getByRole('button', { name: lead }).querySelector('[data-banner-lead]') as HTMLElement;
-        expect(words).toHaveTextContent(lead);
-        const cls = words.className.split(/\s+/);
-        expect(cls).not.toContain('truncate');
-        expect(cls).toEqual(expect.arrayContaining(['min-w-0', '[overflow-wrap:break-word]']));
-        unmount();
-      }
+      renderAt(makeFakeStudio({ error, errorCode }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'compact');
+      expect((alert.querySelector('[data-banner-lead]') as HTMLElement).textContent).toBe(error);
+      expect(shownText(alert)).toBe(`${error} Resync`);
+      expect(alert.textContent).not.toMatch(/Changed elsewhere|Something went wrong/);
+      expect(screen.getByRole('button', { name: error })).toHaveAttribute('aria-expanded', 'false');
     } finally {
-      spy.mockRestore();
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it('a new error starts folded again', () => {
+    const spies = [bannerWidth(296), ...wordsRunPast(true)];
+    try {
+      const ff = formFactorFor({ w: 320, h: 568, coarse: true });
+      const { rerender } = renderAt(makeFakeStudio({ error: LOST }), ff);
+      fireEvent.click(screen.getByRole('button', { name: LOST }));
+      expect(screen.getByRole('button', { name: LOST })).toHaveAttribute('aria-expanded', 'true');
+      const next = 'Couldn’t save your change. That photo is already on Maya — remove it from Sam instead.';
+      rerender(
+        <FormFactorProvider value={ff}>
+          <StudioErrorBanner studio={makeFakeStudio({ error: next, errorCode: 'CONFLICT' })} />
+        </FormFactorProvider>
+      );
+      expect(screen.getByRole('button', { name: next })).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      spies.forEach((s) => s.mockRestore());
     }
   });
 
