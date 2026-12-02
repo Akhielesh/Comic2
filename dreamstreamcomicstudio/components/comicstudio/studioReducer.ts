@@ -23,7 +23,7 @@ import { applyOps, CLIENT_PATCHABLE_OPS, isKnownDocOp, type DocOp } from '../../
 // --- history (versions plan §11; H0) ---
 import { opActor } from '../../shared/comic/history/touched';
 import type { VersionRow } from '../../shared/comic/history/types';
-import { STEER_LIMITS, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../shared/comic/events';
+import { STEER_LIMITS, hasLiveWork, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../shared/comic/events';
 import { getRender, renderTargetKey, type AssetRef, type ComicDoc, type Msg, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
 import type { ActivityItem, BoardTab, PendingAttachment, StudioPresence } from './types';
 // --- live agent: the visible message queue (agent-editor plan §3 A1) ---
@@ -359,13 +359,13 @@ export const deriveDoc = (base: ComicDoc | null, optimistic: OptimisticPatch[]):
 
 const withView = (state: StudioState): StudioState => ({ ...state, doc: deriveDoc(state.base, state.optimistic) });
 
-/** True when the client is (or may be) out of sync with the server and should refetch. */
 /** The action type of an attach stream (useStudio; live-agent.md §11): it hears the comic's running work, runs nothing. */
 export const ATTACH_ACTION = 'attach';
 
 /** A resync only live work asked for: quiet unless something else already wants one (see StudioState.quietSync). */
 const quietSyncOf = (state: StudioState): boolean => !state.syncDue || !!state.quietSync;
 
+/** True when the client is (or may be) out of sync with the server and should refetch. */
 export const needsRefresh = (state: StudioState): boolean =>
   !!state.base && (state.hardRefresh || state.base.rev < state.behindRev || (state.syncDue && !Object.keys(state.streams).length));
 
@@ -706,13 +706,35 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   });
 };
 
+/**
+ * An attach that joined mid-reply (its `hello.drafts`, live-agent.md §11): each reply the director is writing, whole so
+ * far. It replaces a shorter copy (the part a dropped stream had brought), never a reply that already landed, and this
+ * stream brings that reply's next words.
+ */
+const joinDrafts = (state: StudioState, streamId: string, incoming: Record<string, string> | undefined): StudioState => {
+  if (!incoming) return state;
+  let drafts: Record<string, string> | null = null;
+  let draftFeeds: Record<string, string> | null = null;
+  for (const [msgId, text] of Object.entries(incoming)) {
+    if (!msgId || typeof text !== 'string' || !text) continue;
+    if (landedText(state.base?.conversation.find((m) => m.id === msgId))) continue;
+    if ((state.drafts[msgId] || '').length >= text.length) continue;
+    drafts = drafts ?? { ...state.drafts };
+    drafts[msgId] = text;
+    draftFeeds = draftFeeds ?? { ...state.draftFeeds };
+    draftFeeds[msgId] = streamId;
+  }
+  return drafts ? { ...state, drafts, draftFeeds: draftFeeds ?? state.draftFeeds } : state;
+};
+
 const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, now: number): StudioState => {
   switch (event.type) {
     case 'hello': {
       if (!state.base || typeof event.rev !== 'number') return state;
+      const joined = joinDrafts(state, streamId, event.drafts);
       // The server is BEHIND us: it restarted from an older save. Our copy can't be trusted.
-      if (event.rev < state.base.rev) return { ...state, hardRefresh: true };
-      return { ...state, behindRev: Math.max(state.behindRev, event.rev) };
+      if (event.rev < state.base.rev) return { ...joined, hardRefresh: true };
+      return { ...joined, behindRev: Math.max(state.behindRev, event.rev) };
     }
     case 'ops':
       return typeof event.rev === 'number' ? applyOpsEvent(state, event, now, streamId) : state;
@@ -766,7 +788,7 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
         // An attach ran nothing of its own: the last turn's spend and saving stay as they were (its `done` carries none),
         // so "Free, done by the editor" from a reply beside it still shows. One that stopped on its backstop while work
         // still runs (`live`) reads the comic once idle, quietly, and that read attaches again.
-        const more = !!event.live && (event.live.turn || event.live.jobs > 0);
+        const more = hasLiveWork(event.live);
         return withPresence(
           { ...state, behindRev, ...(more ? { syncDue: true, quietSync: quietSyncOf(state) } : {}) },
           presenceWithoutStream(state.presence, streamId)

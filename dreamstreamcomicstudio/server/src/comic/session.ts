@@ -19,7 +19,7 @@
 // is refused with 409 LIMIT (server work — renders, spend, messages — always lands).
 
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
-import { STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../../shared/comic/events.js';
+import { HELLO_DRAFTS_MAX, STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../../shared/comic/events.js';
 import { DOC_LIMITS as SHARED_DOC_LIMITS, MAX_ARCHIVE } from '../../../shared/comic/limits.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import {
@@ -132,6 +132,8 @@ export const REF_INBOX_TTL_MS = REF_LIMITS.inboxTtlMs;
 const DOC_BYTES_REMEASURE_EVERY = 25;
 /** Backoff for retrying a failed save when nothing else triggers one. */
 const SAVE_RETRY_DELAYS_MS = [5_000, 20_000, 60_000];
+/** The most of one in-flight reply the session keeps for a late attach (the tail, as the client's mirror keeps it). */
+export const REPLY_DRAFT_MAX_CHARS = 32_000;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -514,6 +516,12 @@ export class StudioSession implements StudioSessionApi {
   private requestsInFlight = 0;
   /** Attach streams waiting for the turn and every job to settle (whenSettled). */
   private readonly settleWaiters = new Set<() => void>();
+  /**
+   * The reply each running director turn has streamed so far (msgId → text; one turn holds the lock at a time), so an
+   * attach that joins mid-reply starts it from its first word (replyDrafts, liveAttach `hello.drafts`). A reply leaves
+   * when it commits with its text, and every one leaves when the turn lock is released.
+   */
+  private readonly replies = new Map<string, string>();
   private lastActiveAt: number;
 
   constructor(opts: StudioSessionOptions) {
@@ -561,6 +569,12 @@ export class StudioSession implements StudioSessionApi {
    */
   get live(): StudioLive {
     return { turn: this.turnRunning, jobs: this.jobsInFlight };
+  }
+
+  /** The replies the running director turn is writing, as streamed so far (msgId → text), or undefined when none is. */
+  get replyDrafts(): Record<string, string> | undefined {
+    if (!this.replies.size) return undefined;
+    return Object.fromEntries([...this.replies].slice(-HELLO_DRAFTS_MAX));
   }
 
   /** No turn, no job and no stream request runs (whenSettled). */
@@ -616,6 +630,7 @@ export class StudioSession implements StudioSessionApi {
     this.current = { ...next, rev: before.rev + 1, updatedAt: at };
     this.remember({ rev: this.current.rev, ...(opts?.origin ? { origin: opts.origin } : {}), ops, at }, opsBytes);
     this.touch();
+    if (this.replies.size) this.forgetLandedReplies(ops);
     this.emit({
       type: 'ops',
       rev: this.current.rev,
@@ -662,7 +677,20 @@ export class StudioSession implements StudioSessionApi {
     }
   }
 
+  /** A reply that committed with its text is in the doc now: a late attach reads it there, not as a draft. */
+  private forgetLandedReplies(ops: readonly DocOp[]): void {
+    for (const op of ops) {
+      if (op.op === 'message' && (op.msg.text || '').trim()) this.replies.delete(op.msg.id);
+      else if (op.op === 'message_patch' && typeof op.patch.text === 'string' && op.patch.text.trim()) this.replies.delete(op.id);
+    }
+  }
+
   emit(event: StudioEvent): void {
+    // A director reply's words (only while a turn holds the lock, which clears them on release).
+    if (event.type === 'delta' && this.exclusiveDepth > 0 && event.msgId && event.text) {
+      const text = (this.replies.get(event.msgId) ?? '') + event.text;
+      this.replies.set(event.msgId, text.length > REPLY_DRAFT_MAX_CHARS ? text.slice(-REPLY_DRAFT_MAX_CHARS) : text);
+    }
     for (const listener of [...this.listeners]) {
       try {
         listener(event);
@@ -735,6 +763,7 @@ export class StudioSession implements StudioSessionApi {
       return await fn();
     } finally {
       this.exclusiveDepth -= 1;
+      if (this.exclusiveDepth === 0) this.replies.clear();
       done();
       release();
     }

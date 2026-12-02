@@ -249,6 +249,64 @@ describe('POST /projects/:id/stream {kind:"attach"}', () => {
     expect((await getProject(doc.id)).json.live).toEqual({ turn: false, jobs: 0 });
   });
 
+  it('a tab that joins mid-reply gets the reply so far in its hello, then only the words written after', async () => {
+    const doc = seed();
+    const gate = deferred<void>();
+    const out = deferred<void>();
+    llm.script.director = [
+      async (req) => {
+        req.onDelta?.('Busier ');
+        req.onDelta?.('it ');
+        out.resolve();
+        await gate.promise;
+        return { text: 'is.' };
+      }
+    ];
+    const turn = fetch(`${base}/api/comic/projects/${doc.id}/stream`, { method: 'POST', headers: headers('user-1'), body: JSON.stringify({ kind: 'message', text: 'Make the market busier' }) }).then((r) => r.text());
+    await out.promise;
+    const attach = await openAttach(doc.id);
+    await until(() => attach.events.length >= 1);
+    const hello = attach.events[0] as Extract<StudioEvent, { type: 'hello' }>;
+    const msgId = Object.keys(hello.drafts ?? {})[0];
+    expect(msgId).toBeTruthy();
+    expect(hello.drafts).toEqual({ [msgId]: 'Busier it ' });
+    gate.resolve();
+    await attach.closed;
+    await turn;
+    expect(attach.events.filter((e) => e.type === 'delta')).toEqual([{ type: 'delta', msgId, text: 'is.' }]);
+    expect(attach.events.some((e) => e.type === 'ops' && e.ops.some((op) => op.op === 'message' && op.msg.id === msgId))).toBe(true);
+    // The turn is over: nothing is kept, and a later attach carries no drafts.
+    expect(peekStudioSession(doc.id)!.replyDrafts).toBeUndefined();
+    const later = await openAttach(doc.id);
+    await later.closed;
+    expect(later.events[0]).toMatchObject({ type: 'hello' });
+    expect(later.events[0]).not.toHaveProperty('drafts');
+  });
+
+  it('keeps a reply only while its turn holds the lock, and drops it once it commits with its text', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    session.emit({ type: 'delta', msgId: 'msg_outside', text: 'no turn' });
+    expect(session.replyDrafts).toBeUndefined();
+    const gate = deferred<void>();
+    const inTurn = deferred<void>();
+    const running = session.runExclusive(async () => {
+      session.emit({ type: 'delta', msgId: 'msg_a', text: 'Hello ' });
+      session.emit({ type: 'delta', msgId: 'msg_a', text: 'there' });
+      session.emit({ type: 'delta', msgId: 'msg_b', text: 'Second' });
+      inTurn.resolve();
+      await gate.promise;
+    });
+    await inTurn.promise;
+    expect(session.replyDrafts).toEqual({ msg_a: 'Hello there', msg_b: 'Second' });
+    session.commit([{ op: 'message', msg: { id: 'msg_a', role: 'assistant', text: 'Hello there', at: 1 } }]);
+    expect(session.replyDrafts).toEqual({ msg_b: 'Second' });
+    gate.resolve();
+    await running;
+    expect(session.replyDrafts).toBeUndefined();
+  });
+
   /** A cover drawn from the board (a UI action), held at the image call until `gate` opens. */
   const drawCoverHeld = (doc: ReturnType<typeof seed>) => {
     doc.settings.confirm = 'always';
@@ -334,6 +392,26 @@ describe('POST /projects/:id/stream {kind:"attach"}', () => {
     const events = written.filter((c) => c.startsWith('event:')).map((c) => JSON.parse(c.split('\n')[1].slice(6)) as StudioEvent);
     expect(events.map((e) => e.type)).toEqual(['hello', 'done']);
     expect(events[1]).toMatchObject({ type: 'done', live: { turn: false, jobs: 1 } });
+    expect(session.subscriberCount).toBe(0);
+    release();
+  });
+
+  it('a browser that went while the route was still loading the comic is not waited for (its close came first)', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    const release = session.retain();
+    const gone = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      destroyed: true,
+      writeHead: () => undefined,
+      write: () => true,
+      end() {
+        this.writableEnded = true;
+      }
+    });
+    // Without the check this would wait for the work (or the 60 s backstop) with a listener and timers held.
+    await streamLiveWork(session, gone as unknown as express.Response, { heartbeatMs: 1_000, maxMs: 60_000 });
     expect(session.subscriberCount).toBe(0);
     release();
   });

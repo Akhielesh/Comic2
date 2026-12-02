@@ -2,7 +2,19 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
 import { legacyPagePath, signedLegacyPreview } from './legacyPreview.testkit';
-import { directDisplayUrl, mergeUrls, refreshSignedUrls, studioBitmapKey, urlIsFresh } from './signedAssets';
+import { SIGNED_TTL_SEC, signedLinkReuseMs } from '../../shared/comic/imagePaths';
+import {
+  PRIVATE_INPUT_LOOK_MS,
+  PRIVATE_RENEW_BEFORE_MS,
+  PRIVATE_RENEW_EARLY_MS,
+  PRIVATE_RENEW_SKEW_MS,
+  PRIVATE_URL_TTL_MS,
+  directDisplayUrl,
+  mergeUrls,
+  refreshSignedUrls,
+  studioBitmapKey,
+  urlIsFresh
+} from './signedAssets';
 
 const path = 'u/member/p/project/img/draft-v1-12345678-1234-4000-8000-123456789abc.webp';
 
@@ -34,17 +46,17 @@ describe('private preview lifetime: renewed while the person is here, never on a
     } finally { vi.useRealTimers(); }
   });
 
-  it('coming back (visible, focus, online) renews every private link with under 2.5 minutes left in one call, and hides the ones that ran out', async () => {
+  it('coming back (visible, focus, online) renews every private link with under 2 minutes left in one call, and hides the ones that ran out', async () => {
     const { renew, expire, hook, thumbnail, until } = setup();
     try {
-      await wait(until - 150_001);
+      await wait(until - PRIVATE_RENEW_EARLY_MS - 1);
       send(document, 'visibilitychange');
-      expect(renew).not.toHaveBeenCalled(); // 2.5 minutes and a moment left: not yet
+      expect(renew).not.toHaveBeenCalled(); // 2 minutes and a moment left: not yet
       await wait(2);
       send(window, 'focus');
       expect(renew).toHaveBeenCalledExactlyOnceWith([path, thumbnail]);
       expect(expire).not.toHaveBeenCalled();
-      await wait(150_000);
+      await wait(PRIVATE_RENEW_EARLY_MS);
       send(window, 'online');
       expect(expire).toHaveBeenCalledTimes(1);
       expect(renew).toHaveBeenCalledTimes(2);
@@ -66,6 +78,35 @@ describe('private preview lifetime: renewed while the person is here, never on a
       expect(renew).toHaveBeenCalledTimes(2);
       hook.unmount();
     } finally { vi.useRealTimers(); }
+  });
+
+  it('an early renewal always gets a new link: it asks before the signer would hand back the one it signed, with room for clock skew', () => {
+    expect(PRIVATE_URL_TTL_MS).toBe(SIGNED_TTL_SEC.private * 1000);
+    expect(signedLinkReuseMs(SIGNED_TTL_SEC.private)).toBe(150_000); // the server's cache floor for a 5-minute link
+    expect(PRIVATE_RENEW_SKEW_MS).toBeGreaterThanOrEqual(30_000);
+    expect(PRIVATE_RENEW_EARLY_MS).toBeLessThanOrEqual(signedLinkReuseMs(SIGNED_TTL_SEC.private) - PRIVATE_RENEW_SKEW_MS);
+    // ...and still early enough that someone working gets several looks before the render-time margin.
+    expect(PRIVATE_RENEW_EARLY_MS - PRIVATE_RENEW_BEFORE_MS).toBeGreaterThanOrEqual(4 * PRIVATE_INPUT_LOOK_MS);
+  });
+
+  it('offline it asks nothing (an ask could only fail and spend a retry); the network coming back asks at once', async () => {
+    const { renew, hook, until } = setup();
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      await wait(until - 60_000);
+      send(window, 'keydown');
+      await wait(15_000);
+      send(window, 'pointerdown');
+      send(document, 'visibilitychange');
+      expect(renew).not.toHaveBeenCalled();
+      onLine.mockReturnValue(true);
+      send(window, 'online');
+      expect(renew).toHaveBeenCalledTimes(1);
+      hook.unmount();
+    } finally {
+      onLine.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('a renewal that failed (nothing changed) is never retried on a clock: only at the next look', async () => {
