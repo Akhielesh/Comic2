@@ -147,30 +147,71 @@ afterEach(() => {
 });
 
 describe('useStudio — leaving a comic mid-turn and coming back', () => {
-  it('keeps a long-running draft in sync after six minutes, fetching the full comic only when its revision changes', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  it('an open comic reads nothing on a timer: no revision or project read in 30 idle minutes, even with a draft planning and a page drawing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     vi.spyOn(Math, 'random').mockReturnValue(0);
-    let doc = makeSampleDoc({ id: 'long-run', directorDraft: { status: 'planning', idea: 'A lunar ferry.' } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const sample = makeSampleDoc({ id: 'long-run', directorDraft: { status: 'planning', idea: 'A lunar ferry.' } });
+    // A page shows "drawing" (its job runs elsewhere, or the server lost it): the old render watch polled for it.
+    const doc = { ...sample, pages: sample.pages.map((p, i) => (i === 0 ? { ...p, render: { ...p.render, status: 'rendering' as const } } : p)) };
     const loadStudioProject = vi.fn(async () => ({ doc, urls: {} }));
-    const loadStudioRevision = vi.fn(async () => doc.rev);
-    const hook = renderHook(() => useStudio('long-run', { transport: { loadStudioProject, loadStudioRevision } }));
+    const hook = renderHook(() => useStudio('long-run', { transport: { loadStudioProject } }));
     try {
       await act(async () => {});
       expect(hook.result.current.doc?.id).toBe('long-run');
-      await act(async () => { await vi.advanceTimersByTimeAsync(6 * 60_000); });
-      expect(loadStudioRevision).toHaveBeenCalledTimes(45);
+      for (let minute = 0; minute < 30; minute += 1) await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(loadStudioProject).toHaveBeenCalledTimes(1);
-      doc = { ...doc, rev: doc.rev + 1, directorDraft: { status: 'review', idea: 'A lunar ferry.' } };
-      await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
-      expect(hook.result.current.doc?.directorDraft?.status).toBe('review');
-      expect(loadStudioProject).toHaveBeenCalledTimes(2);
       expect(api.streamStudio).not.toHaveBeenCalled();
+      expect(api.signStudioUrls).not.toHaveBeenCalled();
+      expect(fetchSpy.mock.calls.filter(([url]) => String(url instanceof Request ? url.url : url).includes('/api/'))).toEqual([]);
+      // The person comes back: one read, shared by the events a waking browser sends together.
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await act(async () => {});
+      expect(loadStudioProject).toHaveBeenCalledTimes(2);
     } finally {
       hook.unmount();
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
   });
+
+  it('work started elsewhere arrives by one attach stream until it settles, then nothing is read on a timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const sample = makeSampleDoc({ id: 'elsewhere' });
+    let doc = { ...sample, pages: sample.pages.map((p, i) => (i === 0 ? { ...p, render: { ...p.render, status: 'rendering' as const } } : p)) };
+    let live: { turn: boolean; jobs: number } | undefined = { turn: false, jobs: 1 };
+    const loadStudioProject = vi.fn(async () => ({ doc, urls: {}, ...(live ? { live } : {}) }));
+    const hook = renderHook(() => useStudio('elsewhere', { transport: { loadStudioProject } }));
+    try {
+      await act(async () => {});
+      expect(api.streamStudio).toHaveBeenCalledTimes(1);
+      const s = streams[0];
+      expect(s.req).toEqual({ kind: 'attach' });
+      expect(hook.result.current.busy).toBe(true);
+      emit(s, { type: 'hello', rev: doc.rev, turnId: 'attach_1' });
+      const drawn = { status: 'ready' as const, asset: { path: 'u/x/p/pg_1_new.webp', source: 'generated' as const, at: 2 } };
+      act(() => s.emit({ type: 'ops', rev: doc.rev + 1, ops: [{ op: 'render', target: { kind: 'page', id: doc.pages[0].id }, patch: drawn }], origin: 'job' }));
+      expect(hook.result.current.doc?.pages[0].render.status).toBe('ready');
+      // The server's copy now: drawn, nothing running.
+      doc = { ...doc, rev: doc.rev + 1, pages: doc.pages.map((p, i) => (i === 0 ? { ...p, render: { ...p.render, ...drawn } } : p)) };
+      live = { turn: false, jobs: 0 };
+      emit(s, { type: 'done', rev: doc.rev, spentUsd: 0 });
+      await act(async () => s.resolve());
+      expect(hook.result.current.busy).toBe(false);
+      for (let minute = 0; minute < 30; minute += 1) await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(api.streamStudio).toHaveBeenCalledTimes(1);
+      // At most the one resync a finished drawing asks for once the studio is idle (mayHaveDroppedClears); no timer.
+      expect(loadStudioProject).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.doc?.pages[0].render.status).toBe('ready');
+    } finally {
+      hook.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the turn running, then restores busy, the steps and the reply so far; the rest streams in once, in order', async () => {
     const first = await mount();
     const s = startTurn(first.result);

@@ -169,3 +169,42 @@ describe('replyLandedBeyond', () => {
     expect(replyLandedBeyond(withMessages(DOC, 7, { id: 'u1', role: 'user', text: 'Plan it' }, { id: 'a1', role: 'assistant', text: '  ' }), GET)).toBe(false);
   });
 });
+
+// fx-sleep (live-agent.md §11): an attach that joins while the director writes gets the reply so far in its `hello`.
+describe('an attach that joins mid-reply (hello.drafts)', () => {
+  const attach = (id = 'att1'): StudioReducerAction => ({ type: 'stream_start', streamId: id, kind: 'action', actionType: 'attach', now: NOW });
+  const hello = (drafts?: Record<string, string>, id = 'att1'): StudioReducerAction => ({
+    type: 'stream_event',
+    streamId: id,
+    event: { type: 'hello', rev: GET.rev, turnId: 'attach_x', ...(drafts ? { drafts } : {}) },
+    now: NOW + 1
+  });
+  const delta = (text: string, id = 'att1'): StudioReducerAction => ({ type: 'stream_event', streamId: id, event: { type: 'delta', msgId: 'a1', text }, now: NOW + 2 });
+
+  it('starts the reply at its first word, and the words after it append', () => {
+    const s = run(loaded(), attach(), hello({ a1: 'Six pages, a rooftop ' }), delta('chase.'));
+    expect(s.drafts.a1).toBe('Six pages, a rooftop chase.');
+  });
+
+  it('replaces the shorter part a dropped stream had brought (no doubled words), never a longer copy', () => {
+    const dropped = run(
+      loaded(),
+      { type: 'stream_start', streamId: 's1', kind: 'message', now: NOW },
+      { type: 'stream_start', streamId: 'p1', kind: 'patch', actionType: 'patch', now: NOW },
+      { type: 'stream_event', streamId: 's1', event: { type: 'delta', msgId: 'a1', text: 'Six pages, ' }, now: NOW + 1 },
+      { type: 'stream_end', streamId: 's1', lost: true, aborted: false, now: NOW + 2 }
+    );
+    expect(dropped.drafts.a1).toBe('Six pages, '); // a save still open keeps it
+    const joined = run(dropped, attach(), hello({ a1: 'Six pages, a rooftop ' }), delta('chase.'));
+    expect(joined.drafts.a1).toBe('Six pages, a rooftop chase.');
+    const longer = run(loaded(), { type: 'stream_start', streamId: 's1', kind: 'message', now: NOW }, delta('Six pages, a rooftop chase', 's1'), attach(), hello({ a1: 'Six' }));
+    expect(longer.drafts.a1).toBe('Six pages, a rooftop chase');
+  });
+
+  it('never brings back a reply that already landed, and a hello without drafts changes nothing', () => {
+    const landed = loaded(withMessages(DOC, 6, { id: 'u1', role: 'user', text: 'Plan it' }, { id: 'a1', role: 'assistant', text: 'Six pages.' }));
+    expect(run(landed, attach(), hello({ a1: 'Six' })).drafts).toEqual({});
+    const before = run(loaded(), attach());
+    expect(run(before, hello()).drafts).toBe(before.drafts);
+  });
+});

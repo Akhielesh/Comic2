@@ -693,6 +693,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     <section
       ref={sectionRef}
       data-book-panel={compact ? 'compact' : 'dock'}
+      // A clip's right-click is the clip menu (or the browser's), never QuickFinder's on top of it.
+      data-no-quickfinder=""
       data-resizing={panelSize.resizing || undefined}
       aria-label="Book timeline"
       className={cx('relative w-full min-w-0 max-w-full shrink-0 overflow-hidden', !compact && 'border-t border-[var(--ds-hairline)] bg-[var(--ds-surface)]')}

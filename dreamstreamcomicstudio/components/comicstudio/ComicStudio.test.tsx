@@ -5,6 +5,18 @@ import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './conversation/testing/fixtures';
 
 const state = vi.hoisted(() => ({ studio: null as unknown as ComicStudioController, wide: true }));
+// Signed out unless a test signs in (the real context otherwise).
+const auth = vi.hoisted(() => ({ user: null as null | { id: string } }));
+vi.mock('../../contexts/AuthContext', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../contexts/AuthContext')>();
+  return {
+    ...real,
+    useAuth: () => {
+      const value = real.useAuth();
+      return auth.user ? { ...value, user: auth.user as unknown as NonNullable<typeof value.user> } : value;
+    }
+  };
+});
 
 vi.mock('./useStudio', () => ({ useStudio: () => state.studio }));
 vi.mock('./board/BoardPane', () => ({
@@ -38,6 +50,7 @@ import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
 import type { Project } from '../../types';
 import { resetPanelPreferenceForTests } from './panel/panelPreference';
+import { DIRECTOR_NOTES_HEADING, addDirectorNote, directorNotesFor, resetDirectorNotesForTests } from '../../services/assistantStory';
 
 const mount = (studio: FakeStudio, onBack = vi.fn()) => {
   state.studio = studio;
@@ -156,6 +169,32 @@ describe('ComicStudio shell', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message the Comic Director' })).toHaveValue('A quiet rooftop heist.'));
     expect(consumed).toHaveBeenCalledWith('first-idea');
     expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('opens with the notes the assistant saved for this comic’s Director, and forgets them only once a message goes', async () => {
+    auth.user = { id: 'acct-notes' };
+    try {
+      addDirectorNote('acct-notes', 'proj_1', 'Open on the rooftop at night.');
+      const notes = `${DIRECTOR_NOTES_HEADING}\n\nOpen on the rooftop at night.`;
+      const studio = makeFakeStudio();
+      state.studio = studio;
+      const first = render(<ComicStudio projectId="proj_1" onBack={vi.fn()} />);
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message the Comic Director' })).toHaveValue(notes));
+      expect(studio.send).not.toHaveBeenCalled();
+      // Opened and left without Send: the notes still wait, and the next open has them again.
+      first.unmount();
+      expect(directorNotesFor('acct-notes', 'proj_1')).toHaveLength(1);
+      render(<ComicStudio projectId="proj_1" onBack={vi.fn()} />);
+      const box = screen.getByRole('textbox', { name: 'Message the Comic Director' });
+      await waitFor(() => expect(box).toHaveValue(notes));
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(studio.send).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(directorNotesFor('acct-notes', 'proj_1')).toEqual([]));
+    } finally {
+      auth.user = null;
+      window.sessionStorage.clear();
+      resetDirectorNotesForTests();
+    }
   });
 
   it('shows a skeleton while loading, then the studio once the doc arrives', () => {

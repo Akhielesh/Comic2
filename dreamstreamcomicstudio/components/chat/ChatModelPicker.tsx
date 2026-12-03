@@ -6,10 +6,12 @@ import {
   sourceLabel,
   sourceShortLabel,
   providerOrigin,
-  costLabel,
   type CatalogModel,
   type ModelSource
 } from '../../services/modelCatalog';
+import { chatModelPriceText, textPriceAnchor } from '../models/priceWords';
+import { costContextFromAllowance } from '../../services/costDisplay';
+import { useUsageAllowance } from '../usage/useUsageAllowance';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { searchModels } from '../../services/modelSearch';
 import { isProviderEnabled } from '../../services/sourceGovernance';
@@ -111,6 +113,10 @@ export const ChatModelPicker: React.FC<ChatModelPickerProps> = ({ selectedModelI
   const [providerFilter, setProviderFilter] = useState<ModelSource | 'all'>('all');
   const [speed, setSpeed] = useState<Record<string, ModelSpeed>>({});
   useEffect(() => { let on = true; fetchModelSpeed().then((s) => { if (on) setSpeed(s); }); return () => { on = false; }; }, []);
+  // Prices in this person's words: dollars only when no usage limit applies; otherwise no figure, compared with one
+  // named model (components/models/priceWords.ts). A status not read yet counts as governed.
+  const costs = costContextFromAllowance(useUsageAllowance());
+  const priceAnchor = useMemo(() => textPriceAnchor(models), [models]);
 
   useEffect(() => {
     let active = true;
@@ -271,6 +277,9 @@ export const ChatModelPicker: React.FC<ChatModelPickerProps> = ({ selectedModelI
             ) : (
               <>
                 {error && <p className={`text-xs font-semibold mb-3 ${TONE_TEXT.danger}`}>{error}</p>}
+                {costs.governed && priceAnchor && filtered.length > 0 && (
+                  <p className={`text-[11px] ${MUTED} mb-2`}>Prices are compared with {priceAnchor.name}.</p>
+                )}
                 {filtered.length === 0 ? (
                   <p className={`text-sm ${MUTED} text-center py-10`}>No models match your search.</p>
                 ) : (
@@ -309,7 +318,7 @@ export const ChatModelPicker: React.FC<ChatModelPickerProps> = ({ selectedModelI
                                 {model.name}
                               </div>
                             </div>
-                            <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{costLabel(model)}</span>
+                            <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{chatModelPriceText(model, priceAnchor, costs)}</span>
                           </div>
                           <div className="mt-2">
                             <CapabilityChips model={model} speed={speed[model.id]} />

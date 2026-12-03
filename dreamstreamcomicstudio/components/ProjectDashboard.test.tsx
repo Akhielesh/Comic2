@@ -72,6 +72,7 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
     onDuplicateProject: vi.fn(),
     onReadProject: vi.fn(),
     onUpdateProject: vi.fn(),
+    onMakeProjectPrivate: vi.fn(async () => undefined),
     onNavigate: vi.fn(),
     ...overrides
   };
@@ -243,7 +244,7 @@ describe('Comic Studio idea workspace', () => {
   });
 
   it('uses a keyboard-accessible phone drawer and preserves the top context on entry', () => {
-    const props = { projects: [], ...options, onCreateProject: vi.fn(), onOpenProject: vi.fn(), onDeleteProject: vi.fn(), onDuplicateProject: vi.fn(), onReadProject: vi.fn(), onUpdateProject: vi.fn() };
+    const props = { projects: [], ...options, onCreateProject: vi.fn(), onOpenProject: vi.fn(), onDeleteProject: vi.fn(), onDuplicateProject: vi.fn(), onReadProject: vi.fn(), onUpdateProject: vi.fn(), onMakeProjectPrivate: vi.fn(async () => undefined) };
     render(<FormFactorProvider value={formFactorFor({ w: 320, h: 568, coarse: true })}><ProjectDashboard {...props} /></FormFactorProvider>);
     expect(screen.getByLabelText('Your comic idea or script')).not.toHaveFocus();
     const opener = screen.getByRole('button', { name: 'Open project navigation' });

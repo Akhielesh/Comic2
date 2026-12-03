@@ -9,6 +9,7 @@ import { FOCUS_RING } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { LandingShot } from './LandingShot';
 import { landingMedia } from './landingMedia';
+import { dictationSupported } from '../../../services/dictation/support';
 import './studioGuide.css';
 
 const STOPS = [
@@ -114,7 +115,7 @@ export function StudioGuideDialog({ guide, theme, signedIn, onBrowse, onStartCom
               {step === 0 && <button className={linkClass} onClick={() => launch(onBrowse)}>Browse the Library <ArrowRight aria-hidden /></button>}
               {step === 1 && <button className={linkClass} onClick={() => launch(onStartComic)}>{signedIn ? 'Start a comic' : 'Create an account'} <ArrowRight aria-hidden /></button>}
               {step === 2 && <a className={linkClass} href={AUTH_WORKSPACE_PATHS.images} onClick={() => guide.save(step)}>Open image workspace <ArrowRight aria-hidden /></a>}
-              {step === 3 && <><a className={linkClass} href={AUTH_WORKSPACE_PATHS.chat} onClick={() => guide.save(step)}>Open chat <ArrowRight aria-hidden /></a><a className={linkClass} href={AUTH_WORKSPACE_PATHS.voice} onClick={() => guide.save(step)}>Talk by voice <ArrowRight aria-hidden /></a></>}
+              {step === 3 && <><a className={linkClass} href={AUTH_WORKSPACE_PATHS.chat} onClick={() => guide.save(step)}>Open chat <ArrowRight aria-hidden /></a>{dictationSupported() && <a className={linkClass} href={AUTH_WORKSPACE_PATHS.voice} onClick={() => guide.save(step)}>Talk by voice <ArrowRight aria-hidden /></a>}</>}
             </div>
           </div>
         </div>

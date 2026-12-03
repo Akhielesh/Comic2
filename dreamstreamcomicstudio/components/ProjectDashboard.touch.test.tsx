@@ -98,6 +98,7 @@ const renderDashboard = (projects: Project[]) => {
       onDuplicateProject={noop}
       onReadProject={onReadProject}
       onUpdateProject={noop}
+      onMakeProjectPrivate={() => Promise.resolve()}
       onNavigate={noop}
     />
   );

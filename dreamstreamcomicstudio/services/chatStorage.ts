@@ -80,6 +80,11 @@ export interface ChatTurnVariant {
   error?: boolean;
   /** Connected-account content entered this answer (the server's `connectorData` on the reply). */
   connectorData?: boolean;
+  /**
+   * The follow-up chips bought for THIS answer, once, right after it finished
+   * (components/chat/followUps.ts). Never fetched again: not on open, switch or reload.
+   */
+  followUps?: string[];
 }
 
 /**
@@ -90,6 +95,22 @@ export interface ChatTurnVariant {
  */
 export interface ChatTurnNotice {
   kind: 'standard-model' | 'budget';
+}
+
+/**
+ * A reply that ended without a new answer after the server took it (services/chatErrors.ts
+ * ChatInterruptedError): 'connection-lost' — the connection dropped; 'no-answer' — the model finished
+ * without writing anything. Never re-run automatically. Kept in its own field, which older app
+ * versions ignore, so a chat opened in an older tab still renders.
+ *  - A first answer that never came: the turn is also `error: true` (out of the history; an older
+ *    version shows it as a failed turn with Try again), and the card offers Retry.
+ *  - A regenerate that was cut: the version that was shown comes back as the answer, and this only
+ *    adds a short note under it.
+ */
+export interface ChatTurnInterruption {
+  kind: 'connection-lost' | 'no-answer';
+  /** 'no-answer' on a medium/high-thinking turn: Retry runs once with light thinking. */
+  lightRetry?: boolean;
 }
 
 /**
@@ -169,6 +190,10 @@ export interface ChatTurn {
   connectorData?: boolean;
   /** Set on a calm notice turn instead of an answer (never together with `error`). */
   notice?: ChatTurnNotice;
+  /** The reply ended without a new answer (ChatTurnInterruption). */
+  interrupted?: ChatTurnInterruption;
+  /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
+  followUps?: string[];
   /**
    * Outcomes of this turn's acting artifacts, keyed by `artifactStateKey(version, index)`, so a
    * regenerated answer's cards start fresh while flipping back shows the old version's outcome.
@@ -209,6 +234,11 @@ export interface ChatSession {
   projectId?: string | null;
   /** The account this chat belongs to (set on save while signed in). */
   ownerUserId?: string;
+  /**
+   * Read each new answer aloud (a chat opened by "Talk by voice"). Undefined on every other chat: off, and no switch
+   * is shown for it.
+   */
+  spokenReplies?: boolean;
 }
 
 // Open the IndexedDB. Hardened so it can NEVER hang the caller: a timeout and an
@@ -658,6 +688,60 @@ export const consumePendingChatModel = (): PendingChatModel | null => {
   } catch {
     return null;
   }
+};
+
+// --- Handoff into a new chat ("Ask the chat" from anywhere in the app) ------------
+//
+// A draft another view hands to Chat (QuickFinder's "Ask the chat" / "Add to calendar") is queued here, not fired as
+// a timed window event: Chat may still be loading its code and its chats when the person picks it, and an event with
+// no listener was simply lost. Chat takes the queue once its chats are loaded (and whenever something is queued while
+// it is open). sessionStorage, so a reload on the way (a chunk retry) keeps it; memory when storage is unavailable.
+
+const CHAT_SEEDS_KEY = 'dreamstream_chat_pending_seeds';
+/** Fired on `window` after something is queued. */
+export const CHAT_SEED_QUEUED = 'dreamstream:chat-seed-queued';
+const MAX_CHAT_SEEDS = 5;
+let memorySeeds: string[] = [];
+
+const readSeeds = (): string[] => {
+  try {
+    const raw = sessionStorage.getItem(CHAT_SEEDS_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? list.filter((t): t is string => typeof t === 'string' && t.trim().length > 0) : [];
+  } catch {
+    return [...memorySeeds];
+  }
+};
+
+const writeSeeds = (list: string[]): void => {
+  memorySeeds = list;
+  try {
+    if (list.length) sessionStorage.setItem(CHAT_SEEDS_KEY, JSON.stringify(list));
+    else sessionStorage.removeItem(CHAT_SEEDS_KEY);
+  } catch {
+    /* memory only */
+  }
+};
+
+/** Queue a draft for Chat to open in a new chat (or, when a chat is already open, after its draft). */
+export const queueChatSeed = (text: string): void => {
+  if (!text || !text.trim()) return;
+  writeSeeds([...readSeeds(), text].slice(-MAX_CHAT_SEEDS));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CHAT_SEED_QUEUED));
+};
+
+/** Every queued draft, oldest first; the queue is empty afterwards. */
+export const takeChatSeeds = (): string[] => {
+  const list = readSeeds();
+  if (list.length || memorySeeds.length) writeSeeds([]);
+  return list;
+};
+
+/** Call `handler` whenever a draft is queued. Returns the unsubscribe. */
+export const onChatSeedQueued = (handler: () => void): (() => void) => {
+  if (typeof window === 'undefined') return () => undefined;
+  window.addEventListener(CHAT_SEED_QUEUED, handler);
+  return () => window.removeEventListener(CHAT_SEED_QUEUED, handler);
 };
 
 // --- Session continuity ---------------------------------------------------------

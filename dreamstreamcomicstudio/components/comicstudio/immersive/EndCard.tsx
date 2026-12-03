@@ -16,11 +16,13 @@
 // also what keeps a tap on the cover from turning the page: the stages let a tap on a link through.
 
 import React from 'react';
-import { ArrowRight, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf } from '../../../shared/comic/doc';
+import { dirOf } from '../../../shared/comic/languages';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND } from '../../chat/studioDesign';
 import type { ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
+import { readerLangTag, readerT, withoutFullStop, type ReaderT } from '../i18n/readerStrings';
 
 /**
  * What the host offers after the last page (ImmersiveReaderEndCard is this type). Every address is optional:
@@ -43,6 +45,8 @@ export interface EndCardActions {
 
 export interface EndCardProps {
   doc: ComicDoc;
+  /** The language the title is written in (the edition's when it translated it, else the source's: fieldLanguage). */
+  titleLang?: string;
   endCard?: EndCardActions;
   active: boolean;
   chapters: { n: number; title: string }[];
@@ -55,23 +59,24 @@ export interface EndCardProps {
   dense: boolean;
 }
 
-/** The card's words in one place (the reader's chrome copy moves to i18n/readerStrings with the title page). */
-const COPY = {
-  theEnd: 'The End',
-  createdBy: (name: string) => `Created by ${name}`,
-  starring: (names: string) => `Starring ${names}`,
-  upNext: 'Up next',
-  readNext: 'Read next',
-  nextIssue: (label: string) => `Next: ${label}`,
-  browseLibrary: 'Browse the Library',
-  makeComicsLikeThis: 'Make comics like this',
-  readAgain: 'Read again',
-  share: 'Share',
-  readIn: (name: string) => `Read in ${name}`,
-  download: 'Download',
-  preparing: 'Preparing…',
-  madeWith: 'Made with DreamStream'
-};
+/** The card's words in one place, in the language of the book on screen (i18n/readerStrings; English fills a gap). */
+const copyFor = (t: ReaderT) => ({
+  theEnd: withoutFullStop(t('theEnd')),
+  createdBy: (name: string) => t('createdBy', { name }),
+  starring: (names: string) => t('starring', { names }),
+  upNext: t('upNext'),
+  readNext: t('readNext'),
+  nextIssue: (label: string) => t('nextIssue', { label }),
+  browseLibrary: t('browseLibrary'),
+  makeComicsLikeThis: t('makeComicsLikeThis'),
+  readAgain: t('readAgain'),
+  share: t('share'),
+  readIn: (name: string) => t('readIn', { name }),
+  download: t('download'),
+  preparing: t('preparing'),
+  madeWith: t('madeWith', { name: 'DreamStream' })
+});
+type Copy = ReturnType<typeof copyFor>;
 
 /** Resolves a path to check it stays on the page's own origin (any fixed origin does: only "same or not" matters). */
 const PATH_BASE = 'https://end-card.invalid';
@@ -100,13 +105,13 @@ type Primary =
   | { kind: 'readAgain' };
 
 /** The one filled action (SPEC §5.0.5): next issue > Up next > Browse the Library > Read again. */
-const primaryOf = (a: EndCardActions | undefined): Primary => {
+const primaryOf = (a: EndCardActions | undefined, copy: Copy): Primary => {
   const next = a?.nextIssue && safeHref(a.nextIssue.href);
-  if (next && a?.nextIssue) return { kind: 'nextIssue', href: next, label: COPY.nextIssue(a.nextIssue.label), title: a.nextIssue.title, coverUrl: safeHref(a.nextIssue.coverUrl) };
+  if (next && a?.nextIssue) return { kind: 'nextIssue', href: next, label: copy.nextIssue(a.nextIssue.label), title: a.nextIssue.title, coverUrl: safeHref(a.nextIssue.coverUrl) };
   const up = a?.upNext && safeHref(a.upNext.href);
-  if (up && a?.upNext) return { kind: 'upNext', href: up, label: COPY.readNext, title: a.upNext.title, logline: a.upNext.logline, coverUrl: safeHref(a.upNext.coverUrl) };
+  if (up && a?.upNext) return { kind: 'upNext', href: up, label: copy.readNext, title: a.upNext.title, logline: a.upNext.logline, coverUrl: safeHref(a.upNext.coverUrl) };
   const library = safeHref(a?.browseLibraryHref);
-  if (library) return { kind: 'library', href: library, label: COPY.browseLibrary };
+  if (library) return { kind: 'library', href: library, label: copy.browseLibrary };
   return { kind: 'readAgain' };
 };
 
@@ -123,7 +128,12 @@ const OUTLINED = `${BTN} px-5 text-[14px] border border-[var(--ds-reader-ink)] b
 /** The ghost row: words and an icon, a wash only on hover. */
 const GHOST = `${BTN} px-4 text-[13px] bg-transparent text-[var(--ds-reader-ink)] hover:bg-[var(--ds-reader-wash)]`;
 
-export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters, language, onReadAgain, onShare, onDownload, downloadBusy, dense }) => {
+export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, language, onReadAgain, onShare, onDownload, downloadBusy, dense }) => {
+  // The doc on screen is the edition being read: the card speaks its language and declares it (lang, dir).
+  const lang = doc.format.language || 'en';
+  const copy = React.useMemo(() => copyFor(readerT(lang)), [lang]);
+  // "Read next" points the way the card reads (to the left in Arabic and Urdu).
+  const Forward = dirOf(lang) === 'rtl' ? ArrowLeft : ArrowRight;
   const heading = React.useRef<HTMLHeadingElement>(null);
   const nextTitleId = React.useId();
   const nextLoglineId = React.useId();
@@ -131,22 +141,28 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
     if (active) heading.current?.focus({ preventScroll: true });
   }, [active]);
   const reader = readerOf(doc);
-  const credits = reader.credits || (endCard?.authorName ? COPY.createdBy(endCard.authorName) : undefined);
+  const credits = reader.credits || (endCard?.authorName ? copy.createdBy(endCard.authorName) : undefined);
   const stars = doc.cast.filter((c) => c.tier === 'lead' || c.tier === 'support').map((c) => c.name).filter(Boolean);
   const title = doc.cover.title || doc.brief.title;
   // An edition without a status is a published one (the slot only marks 'ready' explicitly when it can).
   const otherLang = language && language.options.find((o) => o.code !== language.current && (o.status === undefined || o.status === 'ready'));
-  const primary = primaryOf(endCard);
+  const primary = primaryOf(endCard, copy);
   const makeHref = safeHref(endCard?.makeLikeThisHref);
   const next = primary.kind === 'nextIssue' || primary.kind === 'upNext' ? primary : null;
   const nextLogline = next?.kind === 'upNext' ? next.logline : undefined;
   const readAgain = (
     <button type="button" onClick={onReadAgain} className={primary.kind === 'readAgain' ? FILLED : GHOST} data-primary={primary.kind === 'readAgain' ? '' : undefined}>
-      <RotateCcw className="h-4 w-4" aria-hidden /> {COPY.readAgain}
+      <RotateCcw className="h-4 w-4" aria-hidden /> {copy.readAgain}
     </button>
   );
   return (
-    <div className="absolute inset-0 overflow-y-auto overscroll-contain text-[var(--ds-reader-ink)]" style={{ containerType: 'inline-size' }} data-testid="end-card">
+    <div
+      className="absolute inset-0 overflow-y-auto overscroll-contain text-[var(--ds-reader-ink)]"
+      style={{ containerType: 'inline-size' }}
+      data-testid="end-card"
+      lang={readerLangTag(lang)}
+      dir={dirOf(lang)}
+    >
       <div className={`flex min-h-full flex-col items-center justify-center ${dense ? 'gap-2' : 'gap-3'} px-[8%] py-[8%] text-center`}>
         <h2
           ref={heading}
@@ -154,11 +170,15 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
           className={`${FONT_DISPLAY} font-semibold tracking-[-0.02em] outline-none`}
           style={{ fontSize: dense ? 'clamp(28px, 9cqw, 44px)' : 'clamp(36px, 10cqw, 64px)', lineHeight: 1 }}
         >
-          {COPY.theEnd}
+          {copy.theEnd}
         </h2>
-        {title && <p className="max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]">{title}</p>}
+        {title && (
+          <p className="max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]" lang={titleLang} dir={titleLang ? dirOf(titleLang) : undefined}>
+            {title}
+          </p>
+        )}
         {credits && <p className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{credits}</p>}
-        {stars.length > 0 && <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{COPY.starring(stars.slice(0, 6).join(', '))}</p>}
+        {stars.length > 0 && <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">{copy.starring(stars.slice(0, 6).join(', '))}</p>}
         {chapters.length > 1 && !dense && (
           <ol className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)]">
             {chapters.slice(0, 8).map((c) => (
@@ -187,7 +207,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
               />
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium text-[var(--ds-reader-ink-soft)]">{COPY.upNext}</p>
+              <p className="text-[11px] font-medium text-[var(--ds-reader-ink-soft)]">{copy.upNext}</p>
               <p id={nextTitleId} dir="auto" className="line-clamp-2 text-[14px] font-semibold [overflow-wrap:anywhere]">
                 {next.title}
               </p>
@@ -206,12 +226,12 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
             <a href={primary.href} className={FILLED} data-primary="" aria-describedby={next ? (nextLogline ? `${nextTitleId} ${nextLoglineId}` : nextTitleId) : undefined}>
               {primary.kind === 'library' ? <LibraryBig className="h-4 w-4" aria-hidden /> : null}
               {primary.label}
-              {next ? <ArrowRight className="h-4 w-4" aria-hidden /> : null}
+              {next ? <Forward className="h-4 w-4" aria-hidden /> : null}
             </a>
           )}
           {makeHref && (
             <a href={makeHref} className={OUTLINED}>
-              {COPY.makeComicsLikeThis}
+              {copy.makeComicsLikeThis}
             </a>
           )}
         </div>
@@ -220,22 +240,22 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, endCard, active, chapters
             {primary.kind !== 'readAgain' && readAgain}
             {onShare && (
               <button type="button" onClick={onShare} className={GHOST}>
-                <Share2 className="h-4 w-4" aria-hidden /> {COPY.share}
+                <Share2 className="h-4 w-4" aria-hidden /> {copy.share}
               </button>
             )}
             {otherLang && (
               <button type="button" onClick={() => language!.onChange(otherLang.code)} className={GHOST}>
-                <Languages className="h-4 w-4" aria-hidden /> {COPY.readIn(otherLang.native || otherLang.label)}
+                <Languages className="h-4 w-4" aria-hidden /> {copy.readIn(otherLang.native || otherLang.label)}
               </button>
             )}
             {onDownload && (
               <button type="button" onClick={onDownload} disabled={downloadBusy} className={`${GHOST} disabled:opacity-50`}>
-                <Download className="h-4 w-4" aria-hidden /> {downloadBusy ? COPY.preparing : COPY.download}
+                <Download className="h-4 w-4" aria-hidden /> {downloadBusy ? copy.preparing : copy.download}
               </button>
             )}
           </div>
         )}
-        <p className="mt-2 text-[11px] tracking-wide text-[var(--ds-reader-ink-faint)]">{COPY.madeWith}</p>
+        <p className="mt-2 text-[11px] tracking-wide text-[var(--ds-reader-ink-faint)]">{copy.madeWith}</p>
       </div>
     </div>
   );

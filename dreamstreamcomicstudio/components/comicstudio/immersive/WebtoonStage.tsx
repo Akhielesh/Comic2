@@ -36,6 +36,11 @@ export interface WebtoonStageProps {
   onTapCenter(): void;
   onImageError?(): void;
   onExpired?(): void;
+  /** A page's name for screen readers in the reading language ("Page 11 of 12", "Cover"; the host builds it). */
+  itemLabel(itemIndex: number): string;
+  /** The cover's alt text and its loading name, in the reading language. */
+  coverAlt?: string;
+  loadingCoverLabel?: string;
 }
 
 const WebtoonPage: React.FC<{
@@ -47,10 +52,13 @@ const WebtoonPage: React.FC<{
   near: boolean;
   img: SlotImage;
   paper: boolean;
+  label: string;
+  coverAlt?: string;
+  loadingCoverLabel?: string;
   onImageError?(): void;
   onExpired?(): void;
   setRef(el: HTMLDivElement | null): void;
-}> = ({ doc, items, index, width, aspect, near, img, paper, onImageError, onExpired, setRef }) => {
+}> = ({ doc, items, index, width, aspect, near, img, paper, label, coverAlt, loadingCoverLabel, onImageError, onExpired, setRef }) => {
   const height = width / aspect;
   const box = letterbox(width, height, aspect);
   return (
@@ -60,7 +68,7 @@ const WebtoonPage: React.FC<{
       data-testid="webtoon-page"
       role="group"
       aria-roledescription="page"
-      aria-label={items[index]?.label}
+      aria-label={label}
       className="relative mx-auto w-full"
       style={{ width, height, contentVisibility: 'auto', containIntrinsicSize: `${Math.round(width)}px ${Math.round(height)}px` }}
     >
@@ -78,6 +86,8 @@ const WebtoonPage: React.FC<{
           letteringAriaHidden
           onImageError={onImageError}
           onExpired={onExpired}
+          coverAlt={coverAlt}
+          loadingCoverLabel={loadingCoverLabel}
         />
       ) : (
         <div className="absolute inset-0 bg-white/5" aria-hidden />
@@ -212,6 +222,9 @@ export const WebtoonStage = forwardRef<WebtoonStageHandle, WebtoonStageProps>(fu
             near={near.has(i) || near.has(i - 1) || near.has(i + 1)}
             img={imgFull}
             paper={paper}
+            label={props.itemLabel(i)}
+            coverAlt={props.coverAlt}
+            loadingCoverLabel={props.loadingCoverLabel}
             onImageError={props.onImageError}
             onExpired={props.onExpired}
             setRef={(el) => {

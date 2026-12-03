@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Wand2, ArrowRight, Sparkles } from 'lucide-react';
 import { recommendModels, type ModelSuggestion } from '../../services/chatSuggest';
-import { sourceLabel, providerOrigin, costLabel, type CatalogModel } from '../../services/modelCatalog';
+import { chatModelPriceText, textPriceAnchor } from '../models/priceWords';
+import { costContextFromAllowance } from '../../services/costDisplay';
+import { useUsageAllowance } from '../usage/useUsageAllowance';
+import { sourceLabel, providerOrigin, type CatalogModel } from '../../services/modelCatalog';
 import {
   GLASS, HAIRLINE, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT
+  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, FOCUS_RING
 } from './studioDesign';
 
 interface ChatModelSuggesterProps {
@@ -17,6 +20,9 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
   const [open, setOpen] = useState(false);
   const [goal, setGoal] = useState('');
   const [suggestions, setSuggestions] = useState<ModelSuggestion[] | null>(null);
+  // Prices in this person's words (as Chat's model picker): no dollar figure unless no usage limit applies.
+  const costs = costContextFromAllowance(useUsageAllowance());
+  const priceAnchor = useMemo(() => textPriceAnchor(models), [models]);
 
   const suggest = () => {
     if (!goal.trim()) return;
@@ -27,7 +33,7 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
     return (
       <button
         onClick={() => setOpen(true)}
-        className={`flex items-center gap-2 text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
+        className={`flex items-center gap-2 text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
       >
         <Wand2 className="w-4 h-4" /> Not sure which model? Describe your goal
       </button>
@@ -44,14 +50,24 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) suggest(); }}
         rows={2}
         placeholder="e.g. debug a React component / research the latest on a topic / read a screenshot"
-        className={`w-full resize-none ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-3 py-2 text-sm outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)] ${TRANSITION}`}
+        aria-label="Describe your goal"
+        // 16 px on phones and on every touch device, so iOS never zooms into the field as it takes focus.
+        className={`w-full resize-none ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-3 py-2 text-base sm:text-sm coarse:text-base outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)] ${TRANSITION}`}
       />
       <div className="flex justify-between items-center mt-2">
-        <button onClick={() => { setOpen(false); setSuggestions(null); }} className={`text-[11px] font-semibold ${MUTED} hover:text-[var(--ds-ink)]`}>Cancel</button>
+        {/* Every control here is 44 px under a coarse pointer, like the rest of Chat. */}
         <button
+          type="button"
+          onClick={() => { setOpen(false); setSuggestions(null); }}
+          className={`-ml-2 rounded-lg px-2 py-1 ${DENSITY.coarse} text-[11px] coarse:text-xs font-semibold ${MUTED} hover:text-[var(--ds-ink)] ${FOCUS_RING}`}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
           onClick={suggest}
           disabled={!goal.trim() || models.length === 0}
-          className={`flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION} disabled:opacity-40`}
+          className={`flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${DENSITY.coarse} coarse:px-4 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION} disabled:opacity-40`}
         >
           <Sparkles className="w-3.5 h-3.5" /> Suggest models
         </button>
@@ -63,6 +79,9 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
 
       {suggestions && (
         <div className="mt-3 space-y-2">
+          {costs.governed && priceAnchor && suggestions.length > 0 && (
+            <p className={`text-[11px] ${MUTED}`}>Prices are compared with {priceAnchor.name}.</p>
+          )}
           {suggestions.length === 0 ? (
             <p className={`text-[11px] ${MUTED}`}>No strong match — pick any model from the switcher above.</p>
           ) : (
@@ -73,12 +92,13 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{sourceLabel(providerOrigin(model))}{i === 0 ? ' · Best match' : ''}</div>
                     <div className={`font-semibold text-sm leading-tight truncate ${INK}`}>{model.name}</div>
                   </div>
-                  <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{costLabel(model)}</span>
+                  <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{chatModelPriceText(model, priceAnchor, costs)}</span>
                 </div>
                 <p className={`text-[11px] ${MUTED} mt-1`}>{reasons.slice(0, 3).join(' · ')}</p>
                 <button
+                  type="button"
                   onClick={() => onStart(model, goal.trim())}
-                  className={`mt-2 w-full flex items-center justify-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION}`}
+                  className={`mt-2 w-full flex items-center justify-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${DENSITY.coarse} ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION}`}
                 >
                   Start chat with this model <ArrowRight className="w-3.5 h-3.5" />
                 </button>

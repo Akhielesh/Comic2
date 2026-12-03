@@ -82,14 +82,14 @@ afterEach(() => {
 describe('ProjectInfoModal opened from the library with a card', () => {
   it('never assigns image tags from the card', async () => {
     const onUpdateProject = vi.fn();
-    render(<ProjectInfoModal project={card} onClose={vi.fn()} onUpdateProject={onUpdateProject} />);
+    render(<ProjectInfoModal project={card} onClose={vi.fn()} onUpdateProject={onUpdateProject} onMakePrivate={vi.fn(async () => undefined)} />);
     await waitFor(() => expect(exportProjectMock).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 700)); // past the 400 ms artifacts load the effect also waits on
     expect(onUpdateProject).not.toHaveBeenCalled();
   });
 
   it('the gallery shows the comic\'s stored tags and categories', async () => {
-    render(<ProjectInfoModal project={card} onClose={vi.fn()} onUpdateProject={vi.fn()} />);
+    render(<ProjectInfoModal project={card} onClose={vi.fn()} onUpdateProject={vi.fn()} onMakePrivate={vi.fn(async () => undefined)} />);
     expect(await screen.findByText('COVER-0003')).toBeInTheDocument();
     expect(screen.getByText('PANEL-0007')).toBeInTheDocument();
     expect(screen.getByText('2 images')).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe('ProjectInfoModal opened from the library with a card', () => {
       }
     }
     loadJsPdfMock.mockResolvedValue(FakePdf);
-    render(<ProjectInfoModal project={card} onClose={vi.fn()} onUpdateProject={vi.fn()} />);
+    render(<ProjectInfoModal project={card} onClose={vi.fn()} onUpdateProject={vi.fn()} onMakePrivate={vi.fn(async () => undefined)} />);
     await waitFor(() => expect(exportProjectMock).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     await waitFor(() => expect(downloadBlobMock).toHaveBeenCalled());

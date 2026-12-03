@@ -1,6 +1,8 @@
 import { AppStep, Project } from "../types";
 import { buildProjectReport } from "./reporting";
 import { countArtifactsForProject, loadArtifactsForProject } from "./db";
+import { isStudioV4Project } from "./studioDeepLink";
+import { assistantRowFields, studioComicSnapshot, type AssistantRowFields } from "./assistantRows";
 
 const collectImageIds = (project: Project) => {
   const ids = new Set<string>();
@@ -59,7 +61,7 @@ export type ProjectSummary = {
     indexedDb?: Record<string, unknown>;
   };
   comments: { count: number; likes: number; dislikes: number };
-};
+} & AssistantRowFields;
 
 /**
  * A project's summary for the assistant. With `artifacts: false` (EGRESS-DB E5: every project but the active one)
@@ -110,7 +112,8 @@ export const summarizeProject = async (project: Project, options: { artifacts?: 
       artifactsCount: artifactCount,
       indexedDb: report.storage.indexedDb
     },
-    comments: { count: comments.length, likes, dislikes }
+    comments: { count: comments.length, likes, dislikes },
+    ...assistantRowFields(project)
   };
 };
 
@@ -142,7 +145,8 @@ const summarizeOrFallback = async (project: Project): Promise<ProjectSummary> =>
       overview: project.state.overview || "",
       scriptLength: project.state.script?.length ?? 0,
       lastUpdatedAt: project.updatedAt,
-      comments: { count: project.state.comments?.length || 0, likes: 0, dislikes: 0 }
+      comments: { count: project.state.comments?.length || 0, likes: 0, dislikes: 0 },
+      ...assistantRowFields(project)
     };
   }
 };
@@ -249,3 +253,7 @@ export const buildProjectSnapshot = (project: Project) => {
     }
   };
 };
+
+/** The active project's snapshot for the assistant: a v4 comic's from its mirror, a classic project's in full. */
+export const assistantProjectSnapshot = (project: Project) =>
+  isStudioV4Project(project) ? studioComicSnapshot(project) : buildProjectSnapshot(project);

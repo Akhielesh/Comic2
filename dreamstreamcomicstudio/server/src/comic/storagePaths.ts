@@ -10,7 +10,7 @@
 // | publication copies   | comic-assets   | pub/<assetKey>/<slot>-<sha12>[-w480|-w1080].webp       |
 // | platform library     | comic-assets   | library/v<ver>/<id>/<rev>[@320|@640].webp              |
 
-import { isPrivatePath } from '../../../shared/comic/imagePaths.js';
+import { SIGNED_TTL_SEC, isPrivatePath } from '../../../shared/comic/imagePaths.js';
 export { isPrivatePath, isPrivateDraftPath, isReferencePath, isQuarantinePath, PRIVATE_DRAFT_PREFIX } from '../../../shared/comic/imagePaths.js';
 import { ASSET_KEY_RE } from '../../../shared/comic/publication.js';
 import { COMIC_PRIVATE_BUCKET, STORAGE_BUCKET } from '../config.js';
@@ -20,8 +20,8 @@ export const PUBLIC_BUCKET: string = STORAGE_BUCKET;
 /** Private bucket (no storage policies): new Director artwork, reference photos, uploads and quarantine. */
 export const PRIVATE_BUCKET: string = COMIC_PRIVATE_BUCKET;
 
-/** Signed-URL lifetimes per bucket (seconds). */
-export const SIGNED_TTL_SEC = { public: 3600, private: 300 } as const;
+/** Signed-URL lifetimes per bucket (seconds): shared/comic/imagePaths.ts, where the browser reads them too. */
+export { SIGNED_TTL_SEC };
 
 const PUB_PATH_RE = /^pub\/[A-Za-z0-9]{22}\//;
 const LIBRARY_PATH_RE = /^library\//;

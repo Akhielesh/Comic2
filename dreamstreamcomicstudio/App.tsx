@@ -43,7 +43,7 @@ import { useProductAccess, PRODUCT_LABELS, type ProductId } from './services/pro
 import { AuthPage } from './components/AuthPage';
 import { AuthCallbackPage } from './components/AuthCallbackPage';
 import { getPrivateProfile, getPublicProject, incrementViewCount } from './services/db';
-import { setPendingChatModel } from './services/chatStorage';
+import { queueChatSeed, setPendingChatModel } from './services/chatStorage';
 import { getLocalOwner } from './services/localOwner';
 import { captureInviteCodeFromUrl, clearPendingInviteCode, getPendingInviteCode, redeemInvite } from './services/invites';
 import { persistUiState } from './services/viewState';
@@ -57,6 +57,7 @@ import {
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts } from './components/comicstudio/comicIdeaDraft';
+import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import { StudioErrorBoundary } from './components/studio/kit/ErrorBoundary';
 import { Project } from './types';
@@ -291,7 +292,7 @@ const App: React.FC = () => {
   // Per-account studio confinement (product_access). null = unrestricted/unknown → allow.
   const allowedProducts = useProductAccess();
   const streamOnlyRedirectedRef = useRef(false);
-  const { projects, projectsLoaded, saveIssue, recoverSave, createProject, updateProject, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
+  const { projects, projectsLoaded, saveIssue, recoverSave, createProject, updateProject, makeProjectPrivate, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
 
   const [isCheckingKey, setIsCheckingKey] = useState(true);
   const [systemDiagnostics, setSystemDiagnostics] = useState<SystemDiagnosticsResponse | null>(null);
@@ -326,6 +327,8 @@ const App: React.FC = () => {
   useEffect(() => {
     if (authLoading) return;
     clearOtherComicIdeaDrafts(user?.id ?? null);
+    // The assistant's thread and its notes for a Director belong to this identity only (a sign-out drops them).
+    forgetOtherIdentities(identityKey(user?.id));
     setFirstIdea((idea) => idea?.accountId === user?.id ? idea : null);
   }, [user?.id, authLoading]);
   const consumeFirstIdea = useCallback((id: string) => setFirstIdea((idea) => idea?.id === id ? null : idea), []);
@@ -1529,6 +1532,7 @@ const App: React.FC = () => {
               onDuplicateProject={duplicateProject}
               onReadProject={handleReadProject}
               onUpdateProject={updateProject}
+              onMakeProjectPrivate={makeProjectPrivate}
               onNavigate={handleNavigate}
             />
           )}
@@ -1670,9 +1674,8 @@ const App: React.FC = () => {
               hideLauncher={assistant.hideLauncher}
               activeProject={activeProject}
               projects={projects}
-              onSaveCreativeDirection={activeProject ? (text) => updateProject(activeProject.id, (prev) => ({
-                state: { ...prev.state, creativeDirection: [prev.state.creativeDirection, text].filter(Boolean).join('\n\n') }
-              })) : undefined}
+              onUpdateProject={updateProject}
+              onSignIn={() => goToAuth('signin')}
             />
           </Suspense>
         )}
@@ -1682,15 +1685,12 @@ const App: React.FC = () => {
         {showQuickFinder && (
           <Suspense fallback={null}>
             <QuickFinder
+              // Queued, not timed: Chat takes it once its chats are loaded, in a new chat (or after the open chat's draft).
               onAskInChat={(prompt) => {
-                // Route the selection into the main chat: switch to it, then seed the
-                // composer a beat later so ChatComposer has mounted its listener.
+                queueChatSeed(prompt);
                 setCurrentView('chat');
-                window.setTimeout(
-                  () => window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text: prompt } })),
-                  350
-                );
               }}
+              inStudio={effectiveView === 'comicstudio'}
             />
           </Suspense>
         )}

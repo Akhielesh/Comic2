@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicComicPath, parsePublicComicPath, readerStartFromSearch } from './publicComicRoute';
+import { isPublicComicPath, legacyShareHref, parsePublicComicPath, readerStartFromSearch } from './publicComicRoute';
 
 const SLUG = 'AbCdEfGhIjKlMnOpQ';
 
@@ -44,5 +44,26 @@ describe('readerStartFromSearch', () => {
     expect(readerStartFromSearch('?p=1e3')).toEqual({});
     expect(readerStartFromSearch('')).toEqual({});
     expect(readerStartFromSearch(null)).toEqual({});
+  });
+});
+
+// fx-readerchrome: a legacy /?view=read&id= link to a public comic moves to its full /c/<slug> reader.
+describe('legacyShareHref', () => {
+  const pub = { slug: SLUG, visibility: 'public' as const };
+  it('moves to /c/<slug>, keeping the page (the cover too) and the edition, and nothing else', () => {
+    expect(legacyShareHref(pub, '?view=read&id=1234')).toBe(`/c/${SLUG}`);
+    expect(legacyShareHref(pub, '?view=read&id=1234&p=3&lang=hi')).toBe(`/c/${SLUG}?p=3&lang=hi`);
+    expect(legacyShareHref(pub, '?view=read&id=1234&p=0')).toBe(`/c/${SLUG}?p=0`);
+    expect(legacyShareHref(pub, '?view=read&id=1234&lang=zh-Hans&board=1&token=x')).toBe(`/c/${SLUG}?lang=zh-Hans`);
+    expect(legacyShareHref(pub, '?p=abc&lang=<script>')).toBe(`/c/${SLUG}`);
+    expect(legacyShareHref(pub, undefined)).toBe(`/c/${SLUG}`);
+  });
+
+  it('only for a live public publication with a well-formed slug', () => {
+    expect(legacyShareHref({ slug: SLUG, visibility: 'unlisted' }, '?p=2')).toBeNull();
+    expect(legacyShareHref({ slug: 'short', visibility: 'public' }, '?p=2')).toBeNull();
+    expect(legacyShareHref({ slug: '../../evil', visibility: 'public' }, '')).toBeNull();
+    expect(legacyShareHref(null, '?p=2')).toBeNull();
+    expect(legacyShareHref(undefined, '?p=2')).toBeNull();
   });
 });

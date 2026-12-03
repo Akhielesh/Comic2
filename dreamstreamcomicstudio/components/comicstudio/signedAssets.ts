@@ -1,4 +1,4 @@
-import { isPrivatePath, legacyArtScope } from '../../shared/comic/imagePaths';
+import { SIGNED_TTL_SEC, isPrivatePath, legacyArtScope, signedLinkReuseMs } from '../../shared/comic/imagePaths';
 
 export interface UrlEntry {
   url: string;
@@ -13,8 +13,29 @@ export const URL_FALLBACK_TTL_MS = 10 * 60_000;
 /** Re-sign a URL when less than this much validity remains. */
 export const URL_RESIGN_BEFORE_MS = 5 * 60_000;
 
-export const PRIVATE_URL_TTL_MS = 300_000;
+export const PRIVATE_URL_TTL_MS = SIGNED_TTL_SEC.private * 1000;
+/** Re-sign a private link at render time (or when the links change) once less than this much remains. */
 export const PRIVATE_RENEW_BEFORE_MS = 30_000;
+/** Room for a device clock running ahead of the backend's, and for the request itself. */
+export const PRIVATE_RENEW_SKEW_MS = 30_000;
+/**
+ * When the person is here (the tab turns visible, focus, back online, a pointer or key press), re-sign private links
+ * with less than this much left, together: someone reading or working never sees art blank at the five-minute mark,
+ * and an idle tab asks nothing (usePrivateUrlRenewal; nothing renews on a clock). Below the point where the signer
+ * still hands back the link it signed before (signedLinkReuseMs), with PRIVATE_RENEW_SKEW_MS to spare, so an early
+ * renewal always gets a new link: 2 minutes for a 5-minute link.
+ */
+export const PRIVATE_RENEW_EARLY_MS = signedLinkReuseMs(SIGNED_TTL_SEC.private) - PRIVATE_RENEW_SKEW_MS;
+/**
+ * A private link is asked for at most once in this long. A renewal that did not land is asked for again by the person's
+ * input after twice the wait each time (15 s, then 30 s), and after PRIVATE_INPUT_RETRIES asks only on their next return
+ * (the tab turns visible, focus, back online), which starts over.
+ */
+export const PRIVATE_RETRY_GAP_MS = 15_000;
+/** Asks for one link (that did not land) before only the person's return asks again. */
+export const PRIVATE_INPUT_RETRIES = 3;
+/** At most one look at the links per this long while the person presses keys or points. */
+export const PRIVATE_INPUT_LOOK_MS = 15_000;
 
 const decodeBase64Url = (input: string): string => {
   const b64 = input.replace(/-/g, '+').replace(/_/g, '/');
@@ -86,8 +107,9 @@ export const signedUrlExpiry = (url: string, receivedAt: number, path = ''): num
   return fallback;
 };
 
-export const urlIsFresh = (entry: UrlEntry | undefined, now: number, path = ''): boolean =>
-  !!entry && entry.expiresAt - now > (isProtectedStudioPath(path) ? PRIVATE_RENEW_BEFORE_MS : URL_RESIGN_BEFORE_MS);
+/** Still good for a while: more than the re-sign margin left (`privateBeforeMs` widens it for a private link). */
+export const urlIsFresh = (entry: UrlEntry | undefined, now: number, path = '', privateBeforeMs = PRIVATE_RENEW_BEFORE_MS): boolean =>
+  !!entry && entry.expiresAt - now > (isProtectedStudioPath(path) ? privateBeforeMs : URL_RESIGN_BEFORE_MS);
 
 export const mergeUrls = (
   current: Record<string, UrlEntry>,

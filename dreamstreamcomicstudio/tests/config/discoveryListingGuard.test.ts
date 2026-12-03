@@ -127,14 +127,15 @@ describe('only live PUBLIC, not-held comics: in every query that reads comic_pub
   });
 
   for (const [i, label] of [[0, 'ranking'], [1, 'item builder']] as const) {
-    it(`the ${label} keeps status = 'live', visibility = 'public', the forced-private join and the PG-13 ceiling`, () => {
+    it(`the ${label} keeps status = 'live', visibility = 'public', the forced-private join and a known rating within PG-13`, () => {
       const q = queries[i];
       expect(q).toContain('join public.projects p on p.id = c.project_id');
       expect(q).toContain("c.status = 'live'");
       expect(q).toContain("c.visibility = 'public'");
       expect(q).toContain('coalesce(p.is_forced_private, false) = false');
-      // A present rating above the ceiling fails closed (an unrated comic is listed, as before).
-      expect(q).toContain("(c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('g', 'pg', 'pg-13'))");
+      // Only a known rating is listed: above the ceiling, or none (an older publication), fails closed.
+      expect(q).toMatch(/ and c\.safety ->> 'rating' in \('g', 'pg', 'pg-13'\)[ )]/);
+      expect(q).not.toMatch(/'rating' is null/);
     });
   }
 

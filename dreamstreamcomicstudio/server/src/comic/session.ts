@@ -20,7 +20,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
-import { STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../../shared/comic/events.js';
+import { HELLO_DRAFTS_MAX, STEER_LIMITS, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../../shared/comic/events.js';
 import { DOC_LIMITS as SHARED_DOC_LIMITS, MAX_ARCHIVE } from '../../../shared/comic/limits.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import {
@@ -133,6 +133,8 @@ export const REF_INBOX_TTL_MS = REF_LIMITS.inboxTtlMs;
 const DOC_BYTES_REMEASURE_EVERY = 25;
 /** Backoff for retrying a failed save when nothing else triggers one. */
 const SAVE_RETRY_DELAYS_MS = [5_000, 20_000, 60_000];
+/** The most of one in-flight reply the session keeps for a late attach (the tail, as the client's mirror keeps it). */
+export const REPLY_DRAFT_MAX_CHARS = 32_000;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -538,6 +540,18 @@ export class StudioSession implements StudioSessionApi {
   private draftRunning = false;
   /** Stops the draft this session is running (its turn's abort), for shutdown (stopDirectorDraft). */
   private draftStop: (() => void) | null = null;
+  /** Of those, the jobs the person started (renders, translations): `live.jobs`. Turns and upkeep are not counted. */
+  private jobsInFlight = 0;
+  /** Stream requests still running (their closing notice and save included): settling waits for them; `live` does not show them. */
+  private requestsInFlight = 0;
+  /** Attach streams waiting for the turn and every job to settle (whenSettled). */
+  private readonly settleWaiters = new Set<() => void>();
+  /**
+   * The reply each running director turn has streamed so far (msgId → text; one turn holds the lock at a time), so an
+   * attach that joins mid-reply starts it from its first word (replyDrafts, liveAttach `hello.drafts`). A reply leaves
+   * when it commits with its text, and every one leaves when the turn lock is released.
+   */
+  private readonly replies = new Map<string, string>();
   private lastActiveAt: number;
 
   constructor(opts: StudioSessionOptions) {
@@ -579,6 +593,51 @@ export class StudioSession implements StudioSessionApi {
     return this.activeWork > 0 || this.exclusiveDepth > 0;
   }
 
+  /**
+   * What runs on this comic right now (GET /projects/:id `live`, fx-sleep): the turn lock, and the jobs in flight. A
+   * tab with no stream of its own attaches while either is set, so work started elsewhere reaches it by stream.
+   */
+  get live(): StudioLive {
+    return { turn: this.turnRunning, jobs: this.jobsInFlight };
+  }
+
+  /** The replies the running director turn is writing, as streamed so far (msgId → text), or undefined when none is. */
+  get replyDrafts(): Record<string, string> | undefined {
+    if (!this.replies.size) return undefined;
+    return Object.fromEntries([...this.replies].slice(-HELLO_DRAFTS_MAX));
+  }
+
+  /** No turn, no job and no stream request runs (whenSettled). */
+  private get settledNow(): boolean {
+    return !this.turnRunning && this.jobsInFlight === 0 && this.requestsInFlight === 0;
+  }
+
+  /**
+   * Resolves once no turn, no job and no stream request runs (at once when none does): a request's tail (the closing
+   * allowance notice it commits after its renders) reaches an attach before its `done`. Upkeep (the variant backfill)
+   * is not waited for. `signal`: the waiter leaves when it aborts (an attach whose browser went), so nothing is kept.
+   */
+  whenSettled(signal?: AbortSignal): Promise<void> {
+    if (this.settledNow || signal?.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        this.settleWaiters.delete(done);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      this.settleWaiters.add(done);
+      signal?.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  /** Wake the attach streams once the turn, every job and every stream request are done. */
+  private noteSettled(): void {
+    if (!this.settledNow || !this.settleWaiters.size) return;
+    const waiters = [...this.settleWaiters];
+    this.settleWaiters.clear();
+    for (const resolve of waiters) resolve();
+  }
+
   /** True once a save failed terminally (the comic was deleted or ownership moved). */
   get isGone(): boolean {
     return this.gone;
@@ -601,6 +660,7 @@ export class StudioSession implements StudioSessionApi {
     this.current = { ...next, rev: before.rev + 1, updatedAt: at };
     this.remember({ rev: this.current.rev, ...(opts?.origin ? { origin: opts.origin } : {}), ops, at }, opsBytes);
     this.touch();
+    if (this.replies.size) this.forgetLandedReplies(ops);
     this.emit({
       type: 'ops',
       rev: this.current.rev,
@@ -647,7 +707,20 @@ export class StudioSession implements StudioSessionApi {
     }
   }
 
+  /** A reply that committed with its text is in the doc now: a late attach reads it there, not as a draft. */
+  private forgetLandedReplies(ops: readonly DocOp[]): void {
+    for (const op of ops) {
+      if (op.op === 'message' && (op.msg.text || '').trim()) this.replies.delete(op.msg.id);
+      else if (op.op === 'message_patch' && typeof op.patch.text === 'string' && op.patch.text.trim()) this.replies.delete(op.id);
+    }
+  }
+
   emit(event: StudioEvent): void {
+    // A director reply's words (only while a turn holds the lock, which clears them on release).
+    if (event.type === 'delta' && this.exclusiveDepth > 0 && event.msgId && event.text) {
+      const text = (this.replies.get(event.msgId) ?? '') + event.text;
+      this.replies.set(event.msgId, text.length > REPLY_DRAFT_MAX_CHARS ? text.slice(-REPLY_DRAFT_MAX_CHARS) : text);
+    }
     for (const listener of [...this.listeners]) {
       try {
         listener(event);
@@ -752,27 +825,38 @@ export class StudioSession implements StudioSessionApi {
       release = resolve;
     });
     this.exclusiveDepth += 1;
-    const done = this.retain();
+    const done = this.retain('turn');
     try {
       await previous;
       return await fn();
     } finally {
       this.exclusiveDepth -= 1;
+      if (this.exclusiveDepth === 0) this.replies.clear();
       done();
       release();
     }
   }
 
-  /** Mark work in flight (keeps the session from being evicted). Returns the release. */
-  retain(): () => void {
+  /**
+   * Mark work in flight (keeps the session from being evicted). Returns the release. `kind`: a 'job' the person started
+   * (the default: renders, translations and a UI action's run through ctx.track) counts in `live.jobs`; the 'turn' lock
+   * and 'upkeep' (the variant backfill) do not. A 'request' (one stream request, start to `done`) is not shown in `live`
+   * either, but whenSettled waits for it.
+   */
+  retain(kind: 'job' | 'turn' | 'upkeep' | 'request' = 'job'): () => void {
     this.activeWork += 1;
+    if (kind === 'job') this.jobsInFlight += 1;
+    if (kind === 'request') this.requestsInFlight += 1;
     this.touch();
     let released = false;
     return () => {
       if (released) return;
       released = true;
       this.activeWork = Math.max(0, this.activeWork - 1);
+      if (kind === 'job') this.jobsInFlight = Math.max(0, this.jobsInFlight - 1);
+      if (kind === 'request') this.requestsInFlight = Math.max(0, this.requestsInFlight - 1);
       this.touch();
+      this.noteSettled();
     };
   }
 
@@ -851,7 +935,7 @@ export class StudioSession implements StudioSessionApi {
   reserveTurn(): (() => void) | null {
     if (this.turnRunning) return null;
     this.reserved = true;
-    const done = this.retain();
+    const done = this.retain('turn');
     let released = false;
     return () => {
       if (released) return;
@@ -1182,7 +1266,7 @@ export function scheduleVariantBackfill(
   backfilled.add(session);
   const targets = variantBackfillTargets(session.doc, opts.max ?? VARIANT_BACKFILL_MAX);
   if (!targets.length) return null;
-  const done = session.retain();
+  const done = session.retain('upkeep');
   return (async () => {
     let made = 0;
     for (const asset of targets) {

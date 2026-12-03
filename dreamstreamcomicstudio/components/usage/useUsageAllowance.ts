@@ -13,10 +13,17 @@ import {
 const FOCUS_MIN_AGE_MS = 60_000;
 const AFTER_SPEND_DELAY_MS = 1_500;
 
-export const useUsageAllowance = (opts: { refreshKey?: unknown } = {}): AllowanceStatus | null => {
+/**
+ * `enabled: false` (default true) reads nothing and returns null: a surface that also renders for guests (the Models
+ * workspace) never asks a signed-out visitor's browser to call the usage endpoint.
+ */
+export const useUsageAllowance = (opts: { refreshKey?: unknown; enabled?: boolean } = {}): AllowanceStatus | null => {
+  const enabled = opts.enabled !== false;
   const [status, setStatus] = useState<AllowanceStatus | null>(() => getLastAllowanceStatus());
 
   useEffect(() => {
+    if (!enabled) return;
+    setStatus(getLastAllowanceStatus());
     const unsubscribe = subscribeAllowanceStatus(setStatus);
     void refreshAllowanceStatus();
     const onFocus = () => {
@@ -30,16 +37,16 @@ export const useUsageAllowance = (opts: { refreshKey?: unknown } = {}): Allowanc
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, []);
+  }, [enabled]);
 
   // Something was spent: re-read once, shortly after (one debounced request, not a poll).
   const seen = useRef(opts.refreshKey);
   useEffect(() => {
-    if (Object.is(seen.current, opts.refreshKey)) return;
+    if (!enabled || Object.is(seen.current, opts.refreshKey)) return;
     seen.current = opts.refreshKey;
     const t = setTimeout(() => void refreshAllowanceStatus(0), AFTER_SPEND_DELAY_MS);
     return () => clearTimeout(t);
-  }, [opts.refreshKey]);
+  }, [opts.refreshKey, enabled]);
 
-  return status;
+  return enabled ? status : null;
 };

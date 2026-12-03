@@ -62,6 +62,11 @@ export interface ReportDialogProps {
   submit?(slug: string, body: ReportBody): Promise<void>;
   /** Positioning anchor for the popover presentation. */
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * The sheet's title in the reader's language (the words of the menu item that opened it); default "Report this
+   * comic". The form itself is written in English and says so (lang, dir), whatever language the page is in.
+   */
+  title?: string;
 }
 
 const errorText = (err: unknown): string => {
@@ -73,7 +78,7 @@ const errorText = (err: unknown): string => {
   return "Couldn't send the report — check your connection and try again.";
 };
 
-export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose, page, submit, anchorRef }) => {
+export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose, page, submit, anchorRef, title = 'Report this comic' }) => {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [aboutPage, setAboutPage] = useState(true);
   const [note, setNote] = useState('');
@@ -119,8 +124,8 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
   };
 
   return (
-    <AdaptiveSheet open={open} onClose={onClose} label="Report this comic" title="Report this comic" presentation="auto" modal anchorRef={anchorRef}>
-      <div className="max-h-[80vh] w-full min-w-0 max-w-md overflow-y-auto p-4 text-[var(--ds-ink)]">
+    <AdaptiveSheet open={open} onClose={onClose} label={title} title={title} presentation="auto" modal anchorRef={anchorRef}>
+      <div className="max-h-[80vh] w-full min-w-0 max-w-md overflow-y-auto p-4 text-[var(--ds-ink)]" lang="en" dir="ltr">
         {state === 'sent' ? (
           <div role="status" aria-live="polite" className="py-4 text-center">
             <p className="text-[15px] font-semibold">Thanks — we&apos;ll take a look.</p>

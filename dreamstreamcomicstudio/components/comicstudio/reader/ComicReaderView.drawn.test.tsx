@@ -87,3 +87,13 @@ describe('the inline progress bar', () => {
     expect(bar.className).not.toMatch(/transition-\[width\]/);
   });
 });
+
+// fx-readerchrome: a page names the book's length, not the pages drawn so far (pages 1–4 of six can be read here).
+describe('a page’s name counts to the book', () => {
+  it('"Page 4 of 6", never "of 4"', () => {
+    render(<ComicReaderView doc={halfDrawn()} urlFor={fakeUrlFor} initialMode="page" initialPage={4} />);
+    const names = screen.getAllByTestId('reader-page').map((el) => el.getAttribute('aria-label'));
+    expect(names).toContain('Page 4 of 6');
+    expect(names.some((n) => / of 4$/.test(n ?? ''))).toBe(false);
+  });
+});

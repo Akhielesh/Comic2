@@ -5,8 +5,14 @@ import { useAuth } from '../../contexts/AuthContext';
 import { initTheme, syncThemeColorMeta } from '../../services/theme';
 import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } from '../../services/appSettings';
 import { applyLockedChatModel } from '../../services/chatModelResolve';
+import { hasVoiceEntry, takeVoiceEntry } from '../../services/voiceEntry';
+import { readAloudSupported } from '../../services/readAloud';
+import { isModelSourceUsable } from '../../services/apiKeys';
+import type { IncomingAttachment } from './ChatComposer';
 import { ChatSidebar } from './ChatSidebar';
 import { ChatConversation } from './ChatConversation';
+import { DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
+import { identityKey } from '../../services/sessionIdentity';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ChatProjectModal } from './ChatProjectModal';
 import { ChatSettingsModal } from './ChatSettingsModal';
@@ -19,6 +25,8 @@ import { MediaPanel, type MediaPanelData } from './MediaPanel';
 import type { PlaygroundData } from './MultiFilePlayground';
 import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, ACCENT_TEXT, CONTROL_BTN, TRANSITION } from './studioDesign';
+import { IconButton } from '../ds/IconButton';
+import { isImeComposing } from '../ds/enterKey';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { getAdminAccess } from '../../services/billing';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
@@ -128,16 +136,20 @@ import { FloatingVideoDock } from './FloatingVideoDock';
 const DashboardsView = lazy(() => import('./DashboardsView').then((m) => pickExport<DashboardsViewProps>(m, 'DashboardsView')));
 const GalleryStudio = lazy(() => import('./GalleryStudio').then((m) => pickExport<{ sidebarControl?: React.ReactNode; onTry?: (prompt: string) => void }>(m, 'GalleryStudio')));
 const CommandPalette = lazy(() => import('./CommandPalette').then((m) => pickExport<CommandPaletteProps>(m, 'CommandPalette')));
-import { deriveModelFeatures } from '../../services/chatFeatures';
+import { deriveAutoFeatures, deriveModelFeatures } from '../../services/chatFeatures';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } from '../../services/modelCatalog';
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
-import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart, UniversalAssistantContext } from '../../apiTypes';
+import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart } from '../../apiTypes';
 import type { Project } from '../../types';
-import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError } from '../../services/chatApi';
+import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError, fetchFollowUps } from '../../services/chatApi';
+import { INTERRUPTED_PARTIAL_COPY, interruptedNoticeOf } from '../../services/chatErrors';
+import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
+// Lightweight, read-only DreamStream workspace context (Comic Studio comics by their mirror facts).
+import { buildDreamStreamContext } from '../../services/assistantRows';
 import { toggleConnector, type ChatConnector } from '../../services/chatConnectors';
 import { recommendModels, detectTools } from '../../services/chatSuggest';
 import { isSourceInScope } from '../../services/sourceGovernance';
@@ -163,6 +175,8 @@ import {
   isChatOwnedBy,
   markChatMemoryConnected,
   listChatProjects,
+  onChatSeedQueued,
+  takeChatSeeds,
   listChatSessions,
   saveChatProject,
   saveChatSession,
@@ -175,6 +189,7 @@ import {
   type ChatProject,
   type ChatSession,
   type ChatTurn,
+  type ChatTurnInterruption,
   type ChatTurnVariant
 } from '../../services/chatStorage';
 
@@ -183,28 +198,6 @@ interface AIChatPlatformProps {
   /** The user's projects — used to build sanitized DreamStream context when the connector is on. */
   projects: Project[];
 }
-
-// Lightweight, read-only DreamStream workspace context. Sent only when the connector
-// toggle is on; the server re-sanitizes it through the assistant allowlist.
-const buildDreamStreamContext = (projects: Project[]): UniversalAssistantContext => ({
-  view: 'chat',
-  allProjectsSummary: projects.slice(0, 30).map((p) => ({
-    id: p.id,
-    name: p.name,
-    step: p.state.step,
-    scenes: p.state.scenes.length,
-    panels: p.state.panels.length,
-    updatedAt: p.updatedAt,
-    isGenerating: !!p.state.generationStatus?.isActive
-  })) as UniversalAssistantContext['allProjectsSummary'],
-  appSnapshot: {
-    view: 'chat',
-    totalProjects: projects.length,
-    lastUpdatedProject: projects[0]
-      ? { id: projects[0].id, name: projects[0].name, updatedAt: projects[0].updatedAt }
-      : undefined
-  } as UniversalAssistantContext['appSnapshot']
-});
 
 // Decode a base64 data: URL back to its text (UTF-8 safe). Used to inline 'text'
 // (pasted-block) attachments into the message so the model reads them.
@@ -276,6 +269,33 @@ export const toNoticeTurn = (
   durationMs: undefined
 });
 
+/**
+ * The assistant turn a reply that ended without a new answer leaves, after the server took it
+ * (services/chatErrors.ts interruptedNoticeOf; chatStorage.ts ChatTurnInterruption):
+ *  - a regenerate: the version that was shown comes back (still the answer, still history), with a
+ *    short note under it, so the person never loses a good answer behind a paid Retry;
+ *  - a first answer: the calm card with Retry. Marked `error` too, so it stays out of the history and
+ *    an older app version renders it as a failed turn instead of breaking on a kind it doesn't know.
+ */
+export const toInterruptedTurn = (
+  turn: ChatTurn,
+  cut: { kind: ChatTurnInterruption['kind']; message: string; lightRetry?: boolean }
+): ChatTurn => {
+  const interrupted: ChatTurnInterruption = { kind: cut.kind, ...(cut.lightRetry ? { lightRetry: true } : {}) };
+  const shown = turn.variants?.[shownVariantIndex(turn)];
+  if (shown && !shown.error) return { ...applyVariant(turn, shown), interrupted };
+  return {
+    ...turn,
+    artifacts: settleLiveTrace(turn.artifacts),
+    content: cut.message,
+    error: true,
+    interrupted,
+    notice: undefined,
+    reasoning: undefined,
+    durationMs: undefined
+  };
+};
+
 // Project a stored variant's fields onto the visible assistant turn (used when
 // finalizing a new answer and when the user flips between regenerated versions).
 export const applyVariant = (turn: ChatTurn, v: ChatTurnVariant): ChatTurn => ({
@@ -294,7 +314,9 @@ export const applyVariant = (turn: ChatTurn, v: ChatTurnVariant): ChatTurn => ({
   durationMs: v.durationMs,
   error: v.error,
   connectorData: v.connectorData,
-  notice: undefined
+  followUps: v.followUps,
+  notice: undefined,
+  interrupted: undefined
 });
 
 /**
@@ -454,8 +476,35 @@ const settleLiveTrace = <T extends { type: string; data: unknown }>(artifacts?: 
     return a;
   });
 
+/** A turn that carries a picture (Auto then picks a model that can see it). */
+const turnHasImage = (turn: ChatTurn): boolean => (turn.attachments || []).some((a) => a.kind === 'image');
+
+/** The models Auto may pick from: in scope, and from the chat's locked source when it has one. */
+export const autoCandidatesOf = (catalog: Map<string, CatalogModel>, lockedSource?: string | null): CatalogModel[] =>
+  Array.from(catalog.values()).filter((m) => {
+    if (lockedSource && m.source !== lockedSource) return false;
+    return isSourceInScope(m.source);
+  });
+
+/** Auto's pick for a message: a turn with a picture goes to a model that can see it whenever one is in scope. */
+export const pickAutoModel = (text: string, candidates: CatalogModel[], images: boolean): CatalogModel | undefined => {
+  const seeing = images ? candidates.filter((m) => !m.supportsImageOutput && getCapabilities(m).imageInput) : [];
+  return recommendModels(text || 'general question', seeing.length ? seeing : candidates, 1, images ? { vision: true } : {})[0]?.model;
+};
+
 export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects }) => {
   const { user } = useAuth();
+  // Whose drafts the chats' message boxes keep (services/composerDrafts.ts): this account's, or a guest's.
+  const draftOwner = identityKey(user?.id);
+  /**
+   * Whether something is being written in a chat: words, files, or a note about files a reload didn't keep. A new chat
+   * lives only in memory until its first message (handleNew), so a chat with a draft counts as in use: it is kept when
+   * synced history arrives, and the chat that was open comes back with its words after a reload or a visit elsewhere.
+   */
+  const hasChatDraft = (id: string): boolean => {
+    const d = readComposerDraft({ owner: draftOwner, surface: 'chat', id });
+    return !!(d.text.trim() || d.attachments.length || d.lost.length);
+  };
   // Apply the persisted light/dark theme to <html> as soon as the studio mounts,
   // and take it off again when leaving so the rest of the app stays light.
   useEffect(() => {
@@ -495,8 +544,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Continuity: a reload restores the last view (URL ?cview= → session memory),
   // so refreshing on Dashboards no longer bounces the user back to the default.
   const isStudioView = (v: string): v is StudioView => v === 'chat' || v === 'home' || v === 'library' || v === 'dashboards' || v === 'gallery';
+  // "Talk by voice" opens on a chat; the flag is read once and leaves the address bar (services/voiceEntry.ts).
   const [view, setView] = useState<StudioView>(() =>
-    new URLSearchParams(window.location.search).get('voice') === '1' ? 'chat' : resolveInitialUiState('chat.view', 'cview', isStudioView, 'chat'));
+    hasVoiceEntry() ? 'chat' : resolveInitialUiState('chat.view', 'cview', isStudioView, 'chat'));
+  const viewRef = useRef(view);
+  viewRef.current = view;
   useEffect(() => {
     persistUiState('chat.view', 'cview', view === 'chat' ? null : view);
   }, [view]);
@@ -527,12 +579,31 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const [showModelPicker, setShowModelPicker] = useState(false);
   // The in-chat model picker can be hidden from Settings (model controlled there instead).
   const [showModelSelector, setShowModelSelector] = useState(() => getShowChatModelSelector());
-  useEffect(() => onAppSettingsChanged(() => setShowModelSelector(getShowChatModelSelector())), []);
+  // The model locked in Settings (live): it answers Auto chats, so the chip, the header pill and the features say so.
+  const [lockedModel, setLockedModel] = useState(() => getLockedChatModel());
+  useEffect(
+    () =>
+      onAppSettingsChanged(() => {
+        const show = getShowChatModelSelector();
+        setShowModelSelector(show);
+        // A hidden selector never leaves a picker flag behind (it would lock the page and pop up later).
+        if (!show) setShowModelPicker(false);
+        setLockedModel(getLockedChatModel());
+      }),
+    []
+  );
   const [initialized, setInitialized] = useState(false);
   const [memory, setMemory] = useState('');
   // Text to prefill the composer with (e.g. clicking a skill chip in the empty state).
   const [composerSeed, setComposerSeed] = useState('');
-  const [settingsTab, setSettingsTab] = useState<'memory' | 'agents' | 'tools' | 'gallery' | null>(null);
+  // A file for the composer to attach once (the Library's "Use in chat"), handed over with the chat it opens.
+  const [composerAttachment, setComposerAttachment] = useState<IncomingAttachment | null>(null);
+  // The chat a "Talk by voice" entry opened: its composer shows the "Tap to talk" sheet until it is used or closed.
+  const [voiceEntryId, setVoiceEntryId] = useState<string | null>(null);
+  // Chats the person started on purpose (New chat, a handoff): kept through the background cloud merge even while
+  // still empty (it drops untouched placeholders).
+  const keepBlankRef = useRef<Set<string>>(new Set());
+  const [settingsTab, setSettingsTab] = useState<'general' | 'memory' | 'agents' | 'tools' | 'gallery' | null>(null);
   const [customAgents, setCustomAgents] = useState(() => listCustomAgents());
   const [mcpServers, setMcpServers] = useState<McpServerConfig[]>(() => listAllMcpServers());
   const [panel, setPanel] = useState<ChatArtifact | null>(null);
@@ -599,13 +670,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   }, [overlayOpen]);
 
   // Escape closes the phone drawer — unless a menu inside it (which marks the key handled) or a
-  // dialog over it takes the key first.
+  // dialog over it takes the key first, or an IME composition owns it (a rename's Escape that cancels
+  // a half-typed candidate, components/ds/enterKey.ts).
   const drawerOpen = sidebarOpen && !isDesktop;
   const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen;
   useEffect(() => {
     if (!drawerOpen || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
       setSidebarOpen(false);
     };
     window.addEventListener('keydown', onKey);
@@ -698,22 +770,48 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         setCustomAgents(listCustomAgents(user?.id));
         setProjectsList(storedProjects);
 
+        // The chat the user was last in. A new chat that never got its first message isn't stored (see below), so
+        // when it still has a draft (Never lose a draft, G20) it opens again, blank, under the same id: its words and
+        // files are kept under that id, and come back with it.
+        const lastId = getLastActiveChatSessionId();
+        const unsent =
+          lastId && !stored.some((s) => s.id === lastId) && !wasDeletedThisSession(lastId) && hasChatDraft(lastId)
+            ? createEmptySession({ id: lastId })
+            : null;
         const pending = consumePendingChatModel();
+        // Handoffs queued while this view loaded (QuickFinder's "Ask the chat"; a "Talk by voice" entry): each opens
+        // a NEW chat now that the chats are loaded, so nothing is dropped and no chat's draft is overwritten.
+        const seeds = takeChatSeeds();
+        const voice = takeVoiceEntry();
+        const voiceExtra: Partial<ChatSession> = voice && readAloudSupported() ? { spokenReplies: true } : {};
+        // Reopen the chat the user was last in (reload/tab-discard continuity);
+        // fall back to the most recent session only when that one no longer exists.
+        const restored = stored.length ? (lastId && stored.some((s) => s.id === lastId) ? lastId : stored[0].id) : null;
+        let handoffId: string | null = null;
         if (pending) {
           const session = createEmptySession({
             modelId: pending.id,
             modelName: pending.name,
-            source: pending.source
+            source: pending.source,
+            ...voiceExtra
           });
           void saveChatSession(session).catch(() => {});
-          commitSessions(() => [session, ...stored]);
+          commitSessions(() => [session, ...(unsent ? [unsent] : []), ...stored]);
           setActiveId(session.id);
-        } else if (stored.length > 0) {
+          handoffId = session.id;
+        } else if (seeds.length || voice) {
+          // The new chat keeps the settings of the chat that would have opened (its tools, sources, model choice); an
+          // unsent chat with a draft stays in the list beside it, its words kept for when the person goes back.
+          const session = freshSessionFrom(unsent ?? stored.find((s) => s.id === restored), voiceExtra);
+          keepBlankRef.current.add(session.id);
+          commitSessions(() => [session, ...(unsent ? [unsent] : []), ...stored]);
+          setActiveId(session.id);
+          handoffId = session.id;
+        } else if (unsent) {
+          commitSessions(() => [unsent, ...stored]);
+          setActiveId(unsent.id);
+        } else if (stored.length > 0 && restored) {
           commitSessions(() => stored);
-          // Reopen the chat the user was last in (reload/tab-discard continuity);
-          // fall back to the most recent session only when that one no longer exists.
-          const lastId = getLastActiveChatSessionId();
-          const restored = lastId && stored.some((s) => s.id === lastId) ? lastId : stored[0].id;
           setActiveId(restored);
         } else {
           // In-memory placeholder ONLY — deliberately not written to storage/cloud.
@@ -724,6 +822,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           commitSessions(() => [session]);
           setActiveId(session.id);
         }
+        if (seeds.length) {
+          setComposerSeed(seeds.join('\n\n'));
+          setView('chat');
+        }
+        if (voice && handoffId) setVoiceEntryId(handoffId);
       } catch {
         // Last resort: never strand the user on the spinner — open a fresh local chat.
         if (active) {
@@ -755,7 +858,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             // least as new (covers a chat that is streaming right now), keep local-only
             // sessions the user actually USED, and add everything new from the cloud.
             // Untouched placeholders (zero turns) are dropped the moment real history
-            // arrives — the invariant-repair effect below moves the user into it.
+            // arrives — the invariant-repair effect below moves the user into it — except
+            // a chat the person started on purpose (New chat, a handoff: keepBlankRef).
             // A row this view never touched takes the synced copy as is: the sync decided which
             // side changed, and an edit from a device whose clock runs behind carries an OLDER
             // time (CHAT-0, nav V.3-a).
@@ -768,7 +872,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               if (loadedRowsRef.current.has(local)) return remote;
               return local.updatedAt >= remote.updatedAt ? local : remote;
             });
-            const localOnly = prev.filter((s) => !mergedIds.has(s.id) && s.turns.length > 0);
+            // A new chat with a draft in its box is in use too (its words are kept under its id), and so is one the
+            // person started on purpose (keepBlankRef).
+            const localOnly = prev.filter(
+              (s) => !mergedIds.has(s.id) && (s.turns.length > 0 || hasChatDraft(s.id) || keepBlankRef.current.has(s.id))
+            );
             return [...localOnly, ...reconciled];
           });
         }
@@ -866,20 +974,55 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   }, [initialized, sessions, activeId]);
 
   const resolvedModel = activeSession?.modelId ? catalog.get(activeSession.modelId) || null : null;
+  // The Settings lock when it answers THIS chat (an Auto chat, or one with no pinned model: applyLockedChatModel,
+  // the same rule resolveRequest sends by). The chip, the header pill and the features then come from it.
+  const sessionLock = activeSession
+    ? applyLockedChatModel({
+        locked: lockedModel,
+        hasOverride: false,
+        autoMode: Boolean(activeSession.autoMode),
+        sessionModelId: activeSession.modelId
+      })
+    : null;
+  const lockInfo = useMemo(
+    () =>
+      sessionLock
+        ? { id: sessionLock.id, source: sessionLock.source, name: lockedModel?.name || catalog.get(sessionLock.id)?.name || prettyModelLabel(sessionLock.id) }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessionLock?.id, sessionLock?.source, lockedModel?.name, catalog]
+  );
   // Publish the chat's REAL model to global chrome (header usage pill) — without this
   // the pill could only show the comic-generation defaults ("Auto") while in chat.
   useEffect(() => {
     const auto = !activeSession || activeSession.autoMode || !activeSession.modelId;
-    setActiveModelInfo({
-      surface: 'chat',
-      label: auto ? 'Auto · best model per message' : resolvedModel?.name || prettyModelLabel(activeSession?.modelId),
-      detail: !auto && (resolvedModel?.source || activeSession?.source)
-        ? sourceLabel(resolvedModel?.source || activeSession?.source)
-        : undefined
-    });
+    setActiveModelInfo(
+      lockInfo
+        ? {
+            surface: 'chat',
+            label: `Locked · ${lockInfo.name}`,
+            detail: isModelSourceUsable(lockInfo.source) ? sourceLabel(lockInfo.source) : `${sourceLabel(lockInfo.source)} · no key`
+          }
+        : {
+            surface: 'chat',
+            label: auto ? 'Auto · best model per message' : resolvedModel?.name || prettyModelLabel(activeSession?.modelId),
+            detail: !auto && (resolvedModel?.source || activeSession?.source)
+              ? sourceLabel(resolvedModel?.source || activeSession?.source)
+              : undefined
+          }
+    );
     return () => setActiveModelInfo(null);
-  }, [activeSession, resolvedModel]);
-  const features = useMemo(() => deriveModelFeatures(resolvedModel), [resolvedModel]);
+  }, [activeSession, resolvedModel, lockInfo]);
+  // What this chat can do: the locked model's features, the pinned model's, or Auto's (Auto takes pictures whenever a
+  // model it may pick can see them; a picture then goes to one of them).
+  const autoMode = Boolean(activeSession?.autoMode);
+  const autoLockedSource = activeSession?.lockedSource;
+  const features = useMemo(() => {
+    if (lockInfo) return deriveModelFeatures(catalog.get(lockInfo.id) ?? null);
+    if (resolvedModel) return deriveModelFeatures(resolvedModel);
+    if (autoMode) return deriveAutoFeatures(autoCandidatesOf(catalog, autoLockedSource));
+    return deriveModelFeatures(null);
+  }, [lockInfo, resolvedModel, autoMode, autoLockedSource, catalog]);
   const suggestModels = useMemo(() => Array.from(catalog.values()), [catalog]);
 
   /**
@@ -981,44 +1124,77 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       setView('chat');
       return;
     }
-    const base = createEmptySession(
-      activeSession
+    startFreshChat();
+  };
+
+  /** The chat that is open now, from the newest list (safe inside a subscription made at mount). */
+  const openSession = (): ChatSession | null =>
+    (activeIdRef.current && sessionsRef.current.find((s) => s.id === activeIdRef.current)) || null;
+
+  /** A new chat (not saved until its first message) that behaves like `base` (`extra` on top). */
+  function freshSessionFrom(base: ChatSession | null | undefined, extra: Partial<ChatSession> = {}): ChatSession {
+    return createEmptySession({
+      ...(base
         ? {
-            modelId: activeSession.modelId,
-            modelName: activeSession.modelName,
-            source: activeSession.source,
-            reasoningLevel: activeSession.reasoningLevel,
-            webSearch: activeSession.webSearch,
+            modelId: base.modelId,
+            modelName: base.modelName,
+            source: base.source,
+            reasoningLevel: base.reasoningLevel,
+            webSearch: base.webSearch,
             // Preserve the Auto-vs-pinned choice so a new chat behaves like the last.
-            autoMode: activeSession.autoMode,
-            lockedSource: activeSession.lockedSource,
-            tools: [...activeSession.tools],
+            autoMode: base.autoMode,
+            lockedSource: base.lockedSource,
+            tools: [...base.tools],
             // Carry over the user's enabled MCP servers/sources too — losing them on
             // every new chat was why source selections "never stuck".
-            mcpServers: [...(activeSession.mcpServers || [])]
+            mcpServers: [...(base.mcpServers || [])]
           }
-        : {}
-    );
-    commitSessions((prev) => [base, ...prev]);
-    setActiveId(base.id);
+        : {}),
+      ...extra
+    });
+  }
+
+  /** Open a NEW chat with the open chat's settings (never a reused blank one) and show it. */
+  const startFreshChat = (extra: Partial<ChatSession> = {}): ChatSession => {
+    const session = freshSessionFrom(openSession(), extra);
+    keepBlankRef.current.add(session.id);
+    commitSessions((prev) => [session, ...prev]);
+    setActiveId(session.id);
     setView('chat');
+    return session;
   };
 
-  // Start a brand-new chat from Home (optionally with seed text for the composer).
-  // The compose event is dispatched a frame later so ChatConversation/ChatComposer
-  // have mounted and registered their `dreamstream:compose` listener.
+  // Start a brand-new chat from Home (optionally with seed text for the composer). The draft travels with the chat
+  // (`composerSeed`), so it is in the box from the composer's first frame (no timed event to miss).
   const handleStartChat = (seedText?: string) => {
     handleNew();
-    if (seedText) {
-      requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text: seedText } }));
-      });
-    }
+    if (seedText) setComposerSeed(seedText);
   };
 
+  // A handoff queued while this view is open (QuickFinder's "Ask the chat"): reading a chat, it goes after that
+  // chat's draft; anywhere else (Home, Library…) it opens a new chat with it. Before the load, the load takes it.
+  useEffect(
+    () =>
+      onChatSeedQueued(() => {
+        if (!initializedRef.current) return;
+        const seeds = takeChatSeeds();
+        if (!seeds.length) return;
+        const text = seeds.join('\n\n');
+        if (viewRef.current === 'chat' && openSession()) {
+          window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text, append: true } }));
+          return;
+        }
+        startFreshChat();
+        setComposerSeed(text);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
   const handleDelete = (id: string) => {
-    // Stop any in-flight generation for the chat being removed.
+    // Stop any in-flight generation for the chat being removed, and forget what was being written in it.
     abortStream(id);
+    dropComposerDraft({ owner: draftOwner, surface: 'chat', id });
     void deleteChatSession(id);
     dropHotSession(id);
     const next = sessionsRef.current.filter((s) => s.id !== id);
@@ -1114,7 +1290,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // the first message (override avoids a state-flush race).
   const handleStartWithModel = (model: CatalogModel, goal: string) => {
     handleSelectModel(model);
-    if (goal) void handleSend(goal, [], model);
+    if (goal) void handleSend(goal, [], { model });
+  };
+
+  // Choose a model: the picker, or — when Settings hides the in-chat selector — Settings → General → Model, where the
+  // model is controlled then (setting the picker flag with the picker hidden showed nothing and locked the page).
+  const openModelChoice = () => {
+    if (showModelSelector) setShowModelPicker(true);
+    else setSettingsTab('general');
   };
 
   const handleBranch = (turnId: string, chooseNewModel: boolean) => {
@@ -1123,8 +1306,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     void saveChatSession(branched);
     commitSessions((prev) => [branched, ...prev]);
     setActiveId(branched.id);
-    // "Branch + new model" opens the picker on the freshly-branched session.
-    if (chooseNewModel) setShowModelPicker(true);
+    // "Branch + new model" opens the model choice on the freshly-branched session.
+    if (chooseNewModel) openModelChoice();
   };
 
   // Open the full settings panel (Memory / Agents / Tools) on the Memory tab.
@@ -1139,22 +1322,19 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // picks the best model + the right tools per message; otherwise it uses the
   // session's pinned model (or a suggester override).
   // The models Auto may pick from: in scope, and from the chat's locked source when it has one.
-  const autoCandidates = (): CatalogModel[] =>
-    Array.from(catalog.values()).filter((m) => {
-      if (activeSession?.lockedSource && m.source !== activeSession.lockedSource) return false;
-      return isSourceInScope(m.source);
-    });
+  const autoCandidates = (): CatalogModel[] => autoCandidatesOf(catalog, activeSession?.lockedSource);
 
   const resolveRequest = (
     text: string,
-    overrideModel?: CatalogModel
+    overrideModel?: CatalogModel,
+    /** `images`: the request carries a picture (this turn's or one in the history sent with it). */
+    opts: { images?: boolean } = {}
   ): { reqModel?: string; reqSource?: ModelSourceId; reqTools: string[] } => {
     let reqModel = overrideModel ? overrideModel.id : activeSession?.modelId || undefined;
     let reqSource: ModelSourceId | undefined = overrideModel ? overrideModel.source : activeSession?.source || undefined;
     let reqTools = activeSession?.tools || [];
     if (activeSession?.autoMode && !overrideModel) {
-      const candidates = autoCandidates();
-      const best = recommendModels(text || 'general question', candidates, 1)[0]?.model;
+      const best = pickAutoModel(text, autoCandidates(), Boolean(opts.images));
       if (best) {
         reqModel = best.id;
         reqSource = best.source;
@@ -1223,6 +1403,30 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       });
   };
 
+  // Follow-up chips are bought ONCE per fresh answer (code-chat-followups-rebought): right after it is
+  // finalized, for that answer version, and stored on it with the chat. FollowUpChips only renders
+  // them, so opening, switching back to or reloading a chat never pays for them again. Only for the
+  // chat's latest answer, the one chips show under: regenerating an older answer buys none. Best-effort:
+  // a failure (or used-up usage: the server answers with none) leaves the answer without chips.
+  const loadFollowUps = async (sessionId: string, turnId: string, source?: string) => {
+    try {
+      const s = latestSession(sessionId);
+      const idx = s ? s.turns.findIndex((t) => t.id === turnId) : -1;
+      const turn = s && idx >= 0 ? s.turns[idx] : undefined;
+      if (!s || idx !== s.turns.length - 1 || !isAnswerTurn(turn)) return;
+      const version = shownVariantIndex(turn);
+      const res = await fetchFollowUps(followUpMessages({ turns: s.turns.slice(0, idx + 1) }), source);
+      const chips = cleanFollowUps(res?.suggestions);
+      updateSession(sessionId, (cur) => ({
+        ...cur,
+        turns: cur.turns.map((t) => (t.id === turnId ? withFollowUps(t, version, chips) : t)),
+        updatedAt: Date.now()
+      }));
+    } catch {
+      /* best-effort: no chips */
+    }
+  };
+
   // Core streaming generation, shared by first-send, regenerate and edit-resend.
   // `regenerateTurnId` reuses (and archives the prior answer of) an existing
   // assistant turn; otherwise a fresh assistant turn is appended.
@@ -1235,6 +1439,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     regenerateTurnId?: string;
     /** When set, run a recipe (a `/`-skill) instead of a normal chat completion. */
     recipeRun?: { recipeId: string; values: Record<string, unknown> };
+    /** This run only: the thinking level (a light Retry of a "No answer came back" notice). */
+    reasoningLevel?: ChatReasoningLevel;
   }) => {
     const { sessionId, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId, recipeRun } = opts;
     // Bind to the TARGET session (captured at send time), not whatever chat happens to
@@ -1275,7 +1481,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         ...s,
         turns: s.turns.map((t) =>
           t.id === aiTurnId
-            ? { ...t, content: '', reasoning: undefined, error: false, notice: undefined, startedAt: turnStartedAt, durationMs: undefined }
+            ? // The previous version's chips stay on that version (a stopped regenerate shows none).
+              { ...t, content: '', reasoning: undefined, error: false, notice: undefined, interrupted: undefined, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined }
             : t
         )
       }));
@@ -1321,9 +1528,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       }
       const reqBody = {
         messages: reqMessages,
+        // The same id on a Retry: the server ends a run of this turn it may still be serving first.
+        turnId: aiTurnId,
         model: reqModel,
         source: reqSource,
-        reasoningLevel: session.reasoningLevel,
+        reasoningLevel: opts.reasoningLevel ?? session.reasoningLevel,
         webSearch: session.webSearch,
         systemPrompt: turnSystemPrompt(user?.id, session.systemPrompt, {
           id: reqModel,
@@ -1471,6 +1680,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       if (mapArtifact && sessionId === activeIdRef.current) setPanel(mapArtifact);
       // Learn durable facts about the user from this exchange (background, throttled).
       updateMemoryInBackground(baseTurns, res.text || '', session.ownerUserId, res.connectorData === true, reqSource);
+      // The chips for this answer, bought once (on the source the turn ran on, as the memory merge).
+      if ((res.text || '').trim()) void loadFollowUps(sessionId, aiTurnId, reqSource);
     } catch (err) {
       if (controller.signal.aborted) {
         // Stopped mid-run: settle the live agent trace so its card doesn't spin forever, and keep the
@@ -1502,24 +1713,61 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         }));
         return;
       }
-      const friendly = friendlyChatError(err);
+      // The server took the turn and then the connection dropped, or the model answered with nothing
+      // (code-chat-silent-rerun). Nothing is re-run behind the person's back: with no answer on screen
+      // the turn becomes a calm notice with Retry, or, for a regenerate, the earlier answer comes back
+      // with a note (toInterruptedTurn). A partial answer stays (with its own Retry) and its note says
+      // the rest didn't arrive. Either way an interruption, not a failure (info, not chat_failed).
+      const cut = interruptedNoticeOf(err);
+      const partialCut = Boolean(cut && streamedText.trim());
+      if (cut) {
+        captureEvent({
+          eventType: 'chat_turn_interrupted',
+          severity: 'info',
+          source: 'ai_chat',
+          sessionId,
+          metadata: {
+            kind: cut.kind,
+            partial: partialCut,
+            requestedModel: reqModel,
+            source: reqSource,
+            reasoningLevel: session.reasoningLevel,
+            swarm: Boolean(session.swarm),
+            recipe: recipeRun?.recipeId,
+            latencyMs: Date.now() - turnStartedAt
+          }
+        });
+      }
+      const interrupted = partialCut ? null : cut;
+      if (interrupted) {
+        updateSession(sessionId, (s) => ({
+          ...s,
+          turns: s.turns.map((t) => (t.id === aiTurnId ? toInterruptedTurn(t, interrupted) : t)),
+          updatedAt: Date.now()
+        }));
+        chatAnswered({ sessionId, turnId: aiTurnId, failed: true });
+        return;
+      }
+      const friendly = cut ? INTERRUPTED_PARTIAL_COPY[cut.kind] : friendlyChatError(err);
       // Record the failed chat (with its session/turn + model) so every failure is
       // collected for analysis, not just shown to the user and forgotten.
-      captureError(err, {
-        eventType: 'chat_failed',
-        source: 'ai_chat',
-        sessionId,
-        message: friendly,
-        metadata: {
-          turnId: aiTurnId,
-          requestedModel: reqModel,
-          source: reqSource,
-          reasoningLevel: session.reasoningLevel,
-          webSearch: Boolean(session.webSearch),
-          swarm: Boolean(session.swarm),
-          latencyMs: Date.now() - turnStartedAt
-        }
-      });
+      if (!cut) {
+        captureError(err, {
+          eventType: 'chat_failed',
+          source: 'ai_chat',
+          sessionId,
+          message: friendly,
+          metadata: {
+            turnId: aiTurnId,
+            requestedModel: reqModel,
+            source: reqSource,
+            reasoningLevel: session.reasoningLevel,
+            webSearch: Boolean(session.webSearch),
+            swarm: Boolean(session.swarm),
+            latencyMs: Date.now() - turnStartedAt
+          }
+        });
+      }
       updateSession(sessionId, (s) => ({
         ...s,
         turns: s.turns.map((t) => {
@@ -1548,23 +1796,29 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     }
   };
 
-  const handleSend = async (text: string, attachments: ChatAttachment[], overrideModel?: CatalogModel) => {
-    if (!activeSession || busy) return;
-    if (!text && attachments.length === 0) return;
+  /**
+   * Send a message: `model` overrides the chat's model for this turn, `turnId` is the id the composer gave it (so a
+   * late answer can be matched to the turn). `false` when nothing was sent (the composer gets its draft back).
+   */
+  const handleSend = async (text: string, attachments: ChatAttachment[], opts: { model?: CatalogModel; turnId?: string } = {}): Promise<boolean> => {
+    const overrideModel = opts.model;
+    if (!activeSession || busy) return false;
+    if (!text && attachments.length === 0) return false;
 
     const sessionId = activeSession.id;
     // `busy` is React state and flips a tick late, so a mobile double-tap (touchend +
     // click) can fire two sends before it updates — which is how a chat ends up with two
     // identical user turns. The stream registry is set synchronously when a generation starts
     // (and outlives this view), so it's the reliable guard against a duplicate in-flight send.
-    if (isStreaming(sessionId)) return;
+    if (isStreaming(sessionId)) return false;
     // The newest turns, not this render's: a card may have just recorded its outcome on its turn
     // (the clarify card records "sent" and then posts its answers in the same tick).
     const current = latestSession(sessionId) ?? activeSession;
-    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel);
+    const images = attachments.some((a) => a.kind === 'image') || current.turns.some(turnHasImage);
+    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel, { images });
 
     const userTurn: ChatTurn = {
-      id: crypto.randomUUID(),
+      id: typeof opts.turnId === 'string' && opts.turnId ? opts.turnId : crypto.randomUUID(),
       role: 'user',
       content: text,
       attachments: attachments.length ? attachments : undefined,
@@ -1587,42 +1841,53 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (isFirst && text) void autoTitleSession(sessionId, text, reqSource);
 
     await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
+    return true;
   };
 
   // Library → "Use in a new chat": open a fresh chat and hand the composer the picked
   // file as an attachment. The composer listens for `dreamstream:attach` and adds it to
   // the draft so the user can ask about it. Works for both uploaded files (data URLs) and
   // generated/searched images (remote URLs — vision models accept those too).
+  //
+  // Always a NEW chat with the open chat's settings (a reused blank chat could carry any model). A picture into a chat
+  // that could not see it (pinned to a model that cannot, or Auto limited to a source with no model that can) starts on
+  // Auto over every source instead, which picks one that can. The file travels with the chat (`composerAttachment`),
+  // so it is attached as the composer opens.
   const handleUseLibraryItem = (item: LibraryItem) => {
-    handleNew();
-    setView('chat');
-    requestAnimationFrame(() => {
-      window.dispatchEvent(
-        new CustomEvent('dreamstream:attach', {
-          detail: {
-            name: item.name,
-            mimeType: item.mimeType || (item.kind === 'image' ? 'image/*' : 'application/octet-stream'),
-            dataUrl: item.url,
-            kind: item.kind === 'file' ? 'document' : 'image'
-          }
-        })
-      );
+    const image = item.kind !== 'file';
+    const base = openSession();
+    const pinned = base && !base.autoMode && base.modelId ? catalog.get(base.modelId) : undefined;
+    // What the new chat would see with these settings (the features rule above): a chat with no model of its own and
+    // no Auto sees nothing.
+    const sees = pinned
+      ? getCapabilities(pinned).imageInput
+      : base && !base.autoMode
+        ? false
+        : deriveAutoFeatures(autoCandidatesOf(catalog, base?.lockedSource)).vision;
+    const blind = image && !sees;
+    startFreshChat(blind ? { autoMode: true, lockedSource: null, modelId: null, modelName: 'Auto', source: null } : {});
+    setComposerAttachment({
+      name: item.name,
+      mimeType: item.mimeType || (image ? 'image/*' : 'application/octet-stream'),
+      dataUrl: item.url,
+      kind: image ? 'image' : 'document'
     });
   };
 
   // Regenerate an assistant turn: re-run the prompt that produced it, keeping the
   // prior answer(s) as selectable versions.
   const handleRegenerate = async (turnId: string, overrideModel?: CatalogModel) => {
+    // (A "No answer came back" notice on a medium/high-thinking turn retries once with light thinking.)
     if (!activeSession || busy || isStreaming(activeSession.id)) return;
     const turns = (latestSession(activeSession.id) ?? activeSession).turns;
     const idx = turns.findIndex((t) => t.id === turnId);
     if (idx < 0 || turns[idx].role !== 'assistant') return;
 
     // Preserve the existing answer as version 1 if it isn't already tracked (older
-    // turns predate variant history), so regenerating never discards it. A notice is not an
-    // answer: re-running it replaces it.
+    // turns predate variant history), so regenerating never discards it. A notice, or the card of
+    // a reply that never came, is not an answer: re-running it replaces it.
     const target = turns[idx];
-    if ((!target.variants || target.variants.length === 0) && !target.notice) {
+    if ((!target.variants || target.variants.length === 0) && !target.notice && !target.interrupted) {
       const seed: ChatTurnVariant = {
         content: target.content,
         model: target.model,
@@ -1636,7 +1901,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         artifacts: target.artifacts,
         createdAt: target.createdAt,
         error: target.error,
-        connectorData: target.connectorData
+        connectorData: target.connectorData,
+        ...(target.followUps ? { followUps: target.followUps } : {})
       };
       updateSession(activeSession.id, (s) => ({
         ...s,
@@ -1647,8 +1913,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The conversation up to (but excluding) this assistant turn is the prompt context.
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
-    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel);
-    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId });
+    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, { images: baseTurns.some(turnHasImage) });
+    const reasoningLevel = target.interrupted?.kind === 'no-answer' && target.interrupted.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
+    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
   };
 
   // The calm connected-data notice's actions (connectorPrivacy.ts CONNECTED_DATA_ACTIONS).
@@ -1685,7 +1952,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       autoMode: Boolean(activeSession.autoMode),
       sessionModelId: activeSession.modelId
     });
-    const { reqModel, reqSource } = resolveRequest(text);
+    const { reqModel, reqSource } = resolveRequest(text, undefined, { images: activeSession.turns.slice(0, idx).some(turnHasImage) });
     const plan = standardModelAction({
       freeOnly: isFreeOnly(),
       auto: Boolean(activeSession.autoMode) && !lock,
@@ -1696,7 +1963,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       candidates: autoCandidates()
     });
     if (plan.kind === 'pick-model') {
-      setShowModelPicker(true);
+      openModelChoice();
       return;
     }
     if (plan.freeOnlyOff) setFreeOnly(false);
@@ -1718,7 +1985,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const baseTurns = [...turns.slice(0, idx), editedTurn];
     updateSession(sessionId, (s) => ({ ...s, turns: baseTurns, updatedAt: Date.now() }));
 
-    const { reqModel, reqSource, reqTools } = resolveRequest(text);
+    const { reqModel, reqSource, reqTools } = resolveRequest(text, undefined, { images: baseTurns.some(turnHasImage) });
     await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
   };
 
@@ -1781,19 +2048,21 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         <div className="flex items-center gap-1 shrink-0">
           {/* Phones always show the panel full screen; on desktop it can expand. */}
           {isDesktop && (
-            <button
+            <IconButton
+              label={panelFullscreen ? 'Exit full screen' : 'Full screen'}
+              size="sm"
+              variant="outline"
               onClick={() => setPanelFullscreen((v) => !v)}
-              title={panelFullscreen ? 'Exit full screen' : 'Full screen'}
-              className={`${CONTROL_BTN} p-1`}
             >
               {panelFullscreen
-                ? <Minimize2 className="w-3.5 h-3.5" />
-                : <Maximize2 className="w-3.5 h-3.5" />}
-            </button>
+                ? <Minimize2 className="size-3.5" />
+                : <Maximize2 className="size-3.5" />}
+            </IconButton>
           )}
-          <button onClick={closePanel} className={`${CONTROL_BTN} p-1`}>
-            <X className="w-4 h-4" />
-          </button>
+          {/* A named close (it had none), 44 px on touch like every chat control. */}
+          <IconButton label={`Close ${panelTitle}`} size="sm" variant="outline" onClick={closePanel}>
+            <X className="size-4" />
+          </IconButton>
         </div>
       </div>
       <div className={`flex-1 min-h-0 ${CANVAS_BG}`}>
@@ -1871,18 +2140,30 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
       {resolvedView === 'chat' && activeSession ? (
       <ArtifactTurnsContext.Provider value={artifactTurns}>
+      <DraftOwnerContext.Provider value={draftOwner}>
+      {/* One view per chat: switching chats mounts the next one fresh (its own draft, title editor and notes), so
+          nothing typed or opened in one chat can be sent to, or rename, another. */}
       <ChatConversation
+        key={activeSession.id}
         session={activeSession}
         features={features}
         busy={busy}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         showModelSelector={showModelSelector}
-        onOpenModelPicker={() => setShowModelPicker(true)}
+        onOpenModelPicker={openModelChoice}
+        lockedModel={lockInfo}
         onSend={handleSend}
         seedText={composerSeed}
         onSeedConsumed={() => setComposerSeed('')}
+        seedAttachment={composerAttachment}
+        onSeedAttachmentConsumed={() => setComposerAttachment(null)}
         onStop={handleStop}
+        voiceEntry={voiceEntryId === activeSession.id}
+        onVoiceEntryDone={() => setVoiceEntryId(null)}
+        onSpokenRepliesChange={(on) =>
+          activeId && updateSession(activeId, (s) => ({ ...s, spokenReplies: on, updatedAt: Date.now() }))
+        }
         onBranch={handleBranch}
         onRegenerate={handleRegenerate}
         onEditUserMessage={handleEditUserMessage}
@@ -1890,9 +2171,6 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         onNoticeAction={handleNoticeAction}
         onReasoningChange={(level) =>
           activeId && updateSession(activeId, (s) => ({ ...s, reasoningLevel: level, updatedAt: Date.now() }))
-        }
-        onWebToggle={(on) =>
-          activeId && updateSession(activeId, (s) => ({ ...s, webSearch: on, updatedAt: Date.now() }))
         }
         onDreamstreamToggle={(on) =>
           activeId && updateSession(activeId, (s) => ({ ...s, dreamstreamAccess: on, updatedAt: Date.now() }))
@@ -1909,6 +2187,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         // tablets, the pill on desktop; nothing for admins / exempt accounts / an unavailable backend.
         headerAccessory={<UsageMeter compact={!isDesktop} refreshKey={usageRefreshKey} />}
       />
+      </DraftOwnerContext.Provider>
       </ArtifactTurnsContext.Provider>
       ) : (
       <div className={`flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>

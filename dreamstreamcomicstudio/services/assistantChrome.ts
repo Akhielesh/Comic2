@@ -13,3 +13,13 @@ export const assistantChrome = (view: string): AssistantChrome => ({
   mounted: !NOT_MOUNTED.has(view),
   hideLauncher: view === 'reader'
 });
+
+/**
+ * The views that show one comic (the classic editor and page studio, the reader). App keeps the last comic opened as its
+ * active project after the person leaves it (a side panel's New comic or Library, the editor's Back), so the assistant
+ * treats a comic as the one being talked about only on these views: a question asked on the dashboard is about no comic,
+ * and its reply offers no save into one.
+ */
+const PROJECT_VIEWS = new Set(['editor', 'pagestudio', 'reader']);
+
+export const assistantSeesProject = (view: string): boolean => PROJECT_VIEWS.has(view);

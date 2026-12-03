@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assistantChrome } from './assistantChrome';
+import { assistantChrome, assistantSeesProject } from './assistantChrome';
 
 describe('assistantChrome', () => {
   it('keeps the assistant mounted in the reader with its launcher hidden', () => {
@@ -16,5 +16,10 @@ describe('assistantChrome', () => {
     for (const view of ['chat', 'comicstudio', 'shared', 'publiccomic', 'auth-callback']) {
       expect(assistantChrome(view).mounted).toBe(false);
     }
+  });
+
+  it('treats a comic as the one in view only where one comic is on screen', () => {
+    for (const view of ['editor', 'pagestudio', 'reader']) expect(assistantSeesProject(view)).toBe(true);
+    for (const view of ['dashboard', 'gallery', 'home', 'settings', 'profile', 'learn', 'auth']) expect(assistantSeesProject(view)).toBe(false);
   });
 });

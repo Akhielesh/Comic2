@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
-import { Terminal, Play, Loader2, AlertTriangle, RotateCcw, Copy, Check } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Terminal, Play, Loader2, AlertTriangle, RotateCcw, Undo2, Copy, Check } from 'lucide-react';
 import { runJavaScript, type JsRunResult } from '../../../services/jsRunner';
 import { runPython, isPythonRuntimeLoaded } from '../../../services/pyRunner';
 import type { CodeExerciseArtifact } from '../../../apiTypes';
+import { Button } from '../../ds/Button';
+import { IconButton } from '../../ds/IconButton';
+import { toast, type ToastHandle } from '../../ds/Toast';
+import { TONE_TEXT } from '../studioDesign';
 import { Surface, SurfaceTitle, Badge } from './kit';
 
 // An interactive code playground the AI generates for learning. The user writes code and
@@ -26,6 +30,41 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
   const starter = data.starterCode || defaultStarter;
   const copy = async () => {
     try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
+  };
+
+  // Reset is one tap away from the person's own edits, so it is never silent: the starter comes back with an Undo
+  // that puts their code back, in a toast (the app's one slot) and in the Reset button itself, which turns into "Undo
+  // reset" so a keyboard keeps its focus there and reaches the Undo where it is. Either Undo only lasts while the reset
+  // is the latest change: the next edit ends both, so it can never throw away what was typed after the reset.
+  // Nothing to reset and nothing to undo → the button is off.
+  const [undoCode, setUndoCode] = useState<string | null>(null);
+  const resetToast = useRef<ToastHandle | null>(null);
+  const endUndo = () => {
+    setUndoCode(null);
+    resetToast.current?.dismiss();
+    resetToast.current = null;
+  };
+  // A playground that leaves the page takes its Undo with it.
+  useEffect(() => () => resetToast.current?.dismiss(), []);
+  const edited = code !== starter;
+  const restore = (before: string) => {
+    setCode((cur) => (cur === starter ? before : cur));
+    endUndo();
+  };
+  const reset = () => {
+    if (!edited) return;
+    const before = code;
+    setCode(starter);
+    setUndoCode(before);
+    resetToast.current = toast({
+      title: 'Code reset to the starter',
+      tone: 'active',
+      action: { label: 'Undo', onClick: () => restore(before) }
+    });
+  };
+  const edit = (next: string) => {
+    setCode(next);
+    if (undoCode !== null) endUndo();
   };
 
   const run = async () => {
@@ -62,13 +101,13 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
         {data.instructions && <p className="text-sm text-[var(--ds-muted)]">{data.instructions}</p>}
         {data.task && (
           <div className="text-sm text-[var(--ds-ink)] rounded-xl bg-[var(--ds-well)] p-2.5">
-            <span className="font-semibold text-emerald-800 dark:text-emerald-300">Task:</span> {data.task}
+            <span className="font-semibold">Task:</span> {data.task}
           </div>
         )}
 
         <textarea
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onChange={(e) => edit(e.target.value)}
           onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void run(); } }}
           rows={Math.min(16, Math.max(4, code.split('\n').length))}
           spellCheck={false}
@@ -78,25 +117,31 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
         />
 
         {canRun ? (
+          // Every control is 44 px on touch (the ds Button and IconButton); the keyboard shortcut is only offered
+          // where there is a keyboard to press it.
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => void run()}
-              disabled={running || !code.trim()}
-              className="flex items-center gap-1.5 text-sm font-semibold rounded-lg px-4 py-1.5 bg-[var(--ds-accent)] text-white transition-colors duration-200 hover:bg-[var(--ds-accent-hover)] disabled:opacity-40"
-            >
-              {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Run
-            </button>
+            <Button size="sm" onClick={() => void run()} disabled={running || !code.trim()}>
+              {running ? <Loader2 className="animate-spin" /> : <Play />} Run
+            </Button>
             {running && isPython && !isPythonRuntimeLoaded() ? (
-              <span className="text-[11px] text-[var(--ds-muted)]">Downloading Python runtime (first run, ~6MB)…</span>
+              <span className="min-w-0 text-[11px] text-[var(--ds-muted)]">Downloading Python runtime (first run, ~6MB)…</span>
             ) : (
-              <span className="text-[11px] text-[var(--ds-muted)]">⌘/Ctrl + Enter</span>
+              <span className="text-[11px] text-[var(--ds-muted)] coarse:hidden" data-run-shortcut="">⌘/Ctrl + Enter</span>
             )}
-            <button onClick={copy} title="Copy code" className="ml-auto flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]">
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            </button>
-            <button onClick={() => setCode(starter)} title="Reset to starter code" className="flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]">
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            <IconButton label={copied ? 'Copied' : 'Copy code'} variant="outline" size="sm" onClick={copy} className="ml-auto text-[var(--ds-muted)]">
+              {copied ? <Check className={`size-3.5 ${TONE_TEXT.success}`} /> : <Copy className="size-3.5" />}
+            </IconButton>
+            {/* One button, so pressing it never drops focus: Reset, then Undo reset until the next edit. */}
+            <IconButton
+              label={undoCode !== null ? 'Undo reset' : 'Reset to starter code'}
+              variant="outline"
+              size="sm"
+              onClick={undoCode !== null ? () => restore(undoCode) : reset}
+              disabled={undoCode === null && !edited}
+              className="text-[var(--ds-muted)]"
+            >
+              {undoCode !== null ? <Undo2 className="size-3.5" /> : <RotateCcw className="size-3.5" />}
+            </IconButton>
           </div>
         ) : (
           <p className="text-[12px] text-[var(--ds-muted)]">Live run currently supports JavaScript. This {data.language} snippet is shown as a reference.</p>

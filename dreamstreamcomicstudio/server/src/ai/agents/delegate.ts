@@ -12,6 +12,7 @@ import { runChat } from '../chat.js';
 import type { ChatMessage, AIProviderId } from '../providers/types.js';
 import { pickTextModel, TEXT_FALLBACK } from '../autoRouter.js';
 import { buildUsage, spentUsageOf, withSpentUsage, type MeteredUsage } from '../usage.js';
+import { throwIfStopped } from '../abort.js';
 import { composePersona, withAgentPersona } from '../persona.js';
 import { verifyFindings, verificationBlock, type AgentFinding } from './verify.js';
 import { isFreeModelId } from '../privacy/connectorData.js';
@@ -204,6 +205,8 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
     })
   );
 
+  // A stopped turn (ai/abort.ts) aggregates nothing: each helper's spend is already in usageParts.
+  throwIfStopped(params.signal);
   // VERIFY — deterministic confidence/flags per finding (reused from the swarm verifier).
   const verification = verifyFindings(findings);
   const agents: SwarmAgentRun[] = findings.map((f) => {

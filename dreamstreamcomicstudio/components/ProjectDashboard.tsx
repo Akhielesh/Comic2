@@ -151,13 +151,15 @@ interface ProjectDashboardProps {
   onDuplicateProject: (id: string) => void;
   onReadProject: (id: string) => void;
   onUpdateProject: (id: string, updates: Partial<Project> | ((prev: Project) => Partial<Project>)) => void;
+  /** Project info's Make private (an older public classic comic): settles once the save is answered. */
+  onMakeProjectPrivate: (id: string) => Promise<void>;
   onNavigate?: (view: string, id?: string) => void;
 }
 
 
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onNavigate
+  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projects.length));
   const ff = useFormFactor();
@@ -751,6 +753,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
             project={infoProject}
             onClose={() => setInfoProjectId(null)}
             onUpdateProject={onUpdateProject}
+            onMakePrivate={onMakeProjectPrivate}
           />
         </Suspense>
       )}

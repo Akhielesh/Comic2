@@ -62,6 +62,23 @@ the list-price value, the headroom left in each allowance and the month-end proj
   don't add anything that pings `/api/*` on a schedule (an uptime monitor every 10 min would
   keep it awake 24/7 ≈ $7/mo). `basic` → `standard-1` (4 GiB) only if Pyodide-heavy work hits
   the 1 GiB ceiling (watch for exit code 137 in Workers → dreamstream-api → logs).
+- **The browser too:** one open tab that calls `/api/*` on a timer keeps the container awake as
+  surely as an uptime monitor. Until 2026-11 (fx-sleep) a visible Comic Studio tab read
+  `GET /api/comic/projects/:id/revision` every 45-60 s and re-signed private art about every
+  4.5 min, so a tab left open on a desk kept it awake all day. Now an open comic reads on load and
+  once when the person comes back (focus, visibility, back online); work running on the server
+  reaches a tab without a stream of its own by one attach stream that the server closes when the
+  work settles (`docs/features/live-agent.md` §11); private art renews on the person's return or
+  input, never on a clock, and a renewal that keeps failing is asked at most three times per return
+  (none while offline). An early renewal asks only once the server would sign a new link (below its
+  reuse point, `signedLinkReuseMs`), so it never costs a request for the same link.
+  A resync that fails stops instead of retrying in a loop. `tests/config/sleepabilityGuard.test.ts`
+  fails on a new timer chain under `components/` or `services/` that reaches `/api` (a timer that
+  re-arms itself, or a React effect whose timer's own answer runs it again); the chains that remain
+  (admin consoles, the outage-only model status, idle-silent telemetry, and one-shot follow-ups
+  such as the studio's resync) are pinned there with their reasons and only shrink. Chat's live
+  monitors and dashboards, Settings → Tools and the platform balances read on Refresh or a return
+  instead (§2.0a), so they hold no pin.
 - **Verify:** Cloudflare dashboard → Workers & Pages → Containers → `dreamstream-api-backend`
   → instances should read 0 running when nobody is using the app.
 
@@ -220,7 +237,8 @@ Then run this once a month (or when a bill looks off):
 
 - [ ] Cloudflare: backend container (`dreamstream-api-backend`) shows 0 running instances
       when idle; Containers usage in Billing stays near the included amounts.
-- [ ] Backend: `REDIS_URL` **unset** (no D1 row / var for it); nothing pings `/api/*` on a timer.
+- [ ] Backend: `REDIS_URL` **unset** (no D1 row / var for it); nothing pings `/api/*` on a timer
+      (`tests/config/sleepabilityGuard.test.ts` green, and its allowlist no longer than last month).
 - [ ] Railway: still dormant (no surprise plan upgrade); no services in `RUNNING` state.
 - [ ] Cloudflare: no `dreamstream-studio` Worker left (Code Studio retired; delete it if it reappears).
 - [ ] Cloudflare: R2 `dreamstream-live` size near zero (janitor working).
@@ -274,3 +292,4 @@ Then run this once a month (or when a bill looks off):
 | 2026-11-27 | Handmade Books drawing: page 1 first, then the rest, each behind an Approve; the cover never drawn; the page check adds the cover image (≈ $0.0005 a page, in every quote); the paper composite and style meter are $0; one paper-free sibling stored per drawn version. No new service or timer. |
 | 2026-11-12 | S2a (CHAT-0): §1 gains the chat sync row. A Chat Studio mount reads a key manifest and fetches only changed bodies (about 10 KB when nothing changed, from 6.3 MB for the heaviest account); one upload per chat in flight, newest only. |
 | 2026-11-26 | fx-ops: chat monitors, dashboards, Settings → Tools and platform balances read on Refresh or a return, never on a clock; lifecycle email drains on requests and boot (no 60 s RPC), and `email_lifecycle_wake.sql` stops the database wake after three wakes that changed nothing. §2.0a added; §6 gains the artwork archive's retention. |
+| 2026-11-26 | fx-sleep: an open Comic Studio tab no longer calls `/api` on a timer (the 45-60 s revision read and the ~4.5 min private-art re-sign are gone); work elsewhere arrives by an attach stream the server closes on settle; the sleepability guard pins the remaining browser timers to `/api`. §2.0 gains "The browser too". |

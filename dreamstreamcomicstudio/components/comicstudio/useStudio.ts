@@ -7,10 +7,14 @@
 //   - Content edits (patch) apply instantly and are saved in order: rapid edits coalesce
 //     into one request, and a rejected edit rolls back with a notice.
 //   - Signed URLs are cached with their expiry and re-signed lazily (when rendered with
-//     < 5 min left, or when an <img> fails to load) — never on an idle timer, so an open
-//     tab doesn't keep the backend awake.
-//   - When the client may have missed changes (rev gap, broken stream, renders running
-//     with no stream attached after a reload) it refetches, bounded and only while needed.
+//     < 5 min left, or when an <img> fails to load; five-minute private art also when the person
+//     comes back or acts, usePrivateUrlRenewal) — never on an idle timer, so an open tab doesn't
+//     keep the backend awake.
+//   - When the client may have missed changes (rev gap, broken stream) it refetches, bounded and only
+//     while needed. Nothing reads the comic on a timer: work running on the server while this tab has no
+//     stream of its own (a reload mid-render, another tab, a dropped connection) arrives through one
+//     attach stream, opened when a load says `live` work runs (fx-sleep, live-agent.md §11), and the
+//     focus / visibility / online resume reads the comic once when the person comes back.
 //
 // v5 (contract §13.1, P1-CLIENTSTATE):
 //   - caps come from the project load (`byok` from caps; the spend-entry heuristic is only the
@@ -53,13 +57,26 @@
 // registry tells alerts when a reply lands or work settles, mounted or not (subscribeStudioMoments), and a sign-out
 // aborts what was left running. The account comes from useAuth (read, never changed).
 
-import { directDisplayUrl, isProtectedStudioPath, signingAccessDenied } from './signedAssets';
+import { PRIVATE_RENEW_EARLY_MS, directDisplayUrl, isProtectedStudioPath, signingAccessDenied } from './signedAssets';
 import { usePrivateUrlRenewal } from './usePrivateUrlRenewal';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';
 import { applyOps, CLIENT_PATCHABLE_OPS, type DocOp, type StudioAction } from '../../shared/comic/ops';
-import { STEER_LIMITS, confirmedAgoOf, type AttachmentTarget, type SteerRequest, type SteerResponse, type StreamRequest, type StudioEvent, type StudioFocus } from '../../shared/comic/events';
+import {
+  STEER_LIMITS,
+  STREAM_ATTACH,
+  confirmedAgoOf,
+  hasLiveWork,
+  type AttachmentTarget,
+  type SteerRequest,
+  type SteerResponse,
+  type StreamAttachRequest,
+  type StreamRequest,
+  type StudioEvent,
+  type StudioFocus,
+  type StudioLive
+} from '../../shared/comic/events';
 import {
   mapAssetRefs,
   variantFor,
@@ -95,7 +112,6 @@ import {
   getPublication,
   isAbortError,
   loadStudioProject,
-  loadStudioRevision,
   signStudioUrls,
   steerStudio,
   streamStudio,
@@ -103,6 +119,7 @@ import {
   uploadStudioRef
 } from './studioApi';
 import {
+  ATTACH_ACTION,
   assetPath,
   initialStudioState,
   isDirectUrl,
@@ -240,6 +257,12 @@ export interface ComicStudioController extends StudioController {
   byok: boolean;
   /** Pages + sheets + options + cover currently queued or drawing. */
   renderingTotal: number;
+  /**
+   * Busy only because this tab hears work started elsewhere (every open stream is an attach: a reload mid-render,
+   * another tab or device; live-agent.md §11). The activity line then says what the comic shows ("2 images still
+   * drawing…"), as it did with no stream at all. Absent = false.
+   */
+  attachOnly?: boolean;
   /** Comic History: the latest moment the server saved (the `history` event) — an open History panel updates live. */
   lastHistoryVersion?: VersionRow;
 }
@@ -250,7 +273,6 @@ export type SteerStudioFn = (projectId: string, req: SteerRequest) => Promise<St
 /** The studio's calls to the backend that a QA page or a test can answer itself (studioApi's functions by default). */
 export interface StudioTransport {
   loadStudioProject: typeof loadStudioProject;
-  loadStudioRevision?: typeof loadStudioRevision;
   streamStudio: typeof streamStudio;
   cancelStudio: typeof cancelStudio;
   signStudioUrls: typeof signStudioUrls;
@@ -319,9 +341,8 @@ const PATCH_DEBOUNCE_MS = 150;
 const MAX_PATCH_OPS = 200;
 /** A rev gap may be filled by another open stream; wait this long before refetching. */
 const GAP_GRACE_MS = 1500;
-/** Renders in flight with no stream attached (page reload mid-render): poll the doc. */
-const RENDER_WATCH_INTERVAL_MS = 8_000;
-const RENDER_WATCH_MAX_POLLS = 45;
+/** Attach streams that broke in a row before the studio stops re-attaching (until the person comes back). */
+export const ATTACH_MAX_BREAKS = 3;
 /** Safety: clear "Stopping…" if the server never closes the streams. */
 const CANCEL_SAFETY_MS = 20_000;
 
@@ -502,6 +523,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const liveSinkRef = useRef<StudioSink | null>(null);
   /** The load generation that has taken over the comic's running streams (once per load). */
   const liveAdoptedRef = useRef(-1);
+  // --- live work without polling (fx-sleep) ---
+  /** What the last load or refresh said runs on the server (`live`), per read: an attach may follow. */
+  const [serverLive, setServerLive] = useState<{ generation: number; live: StudioLive | undefined } | null>(null);
+  /** The attach stream this load has open (one at a time). */
+  const attachingRef = useRef<string | null>(null);
+  /** Attach streams that broke in a row (reset by a clean end, a new load and the person coming back). */
+  const attachBreaksRef = useRef(0);
 
   const [tab, setTabState] = useState<BoardTab>('story');
   const [focusedPageId, setFocusedPageId] = useState<string | null>(null);
@@ -619,6 +647,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     patchInFlightRef.current = false;
     refreshPromiseRef.current = null;
     manualTabAtRef.current = 0;
+    attachingRef.current = null;
+    attachBreaksRef.current = 0;
+    setServerLive(null);
     publicationRequestedRef.current = false;
     publicationPromiseRef.current = null;
     setFocusedPageId(null);
@@ -631,13 +662,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
     transportOf(depsRef.current)
       .loadStudioProject(projectId, { signal: ctrl.signal })
-      .then(({ doc, urls, caps: loadedCaps }) => {
+      .then(({ doc, urls, caps: loadedCaps, live }) => {
         if (loadedCaps && mountedRef.current && generation === generationRef.current) {
           setCaps(loadedCaps);
           setCapsFromServer(true);
         }
         d({ type: 'load_success', doc, urls, now: Date.now() });
         adoptLive(generation, loadedCaps, doc);
+        if (mountedRef.current && generation === generationRef.current) setServerLive({ generation, live });
         // Live queue: notes this tab saved before a reload come back held ("2 notes were waiting"), never auto-sent.
         if (mountedRef.current && generation === generationRef.current) {
           if (liveQueueOn(loadedCaps ?? null)) {
@@ -670,10 +702,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (liveBase) liveSyncMirror(liveKeyRef.current, liveBase);
   }, [liveBase]);
 
-  // Pick a sensible board tab once the doc first arrives.
+  // Pick a sensible board tab once the doc first arrives, unless a tab was already chosen for this comic: an AI activity
+  // task (ComicStudio openTask, a child whose effect runs first in the same commit) or a tap while it loaded.
   const loadedDocId = state.base?.id;
   useEffect(() => {
-    if (!loadedDocId) return;
+    if (!loadedDocId || manualTabAtRef.current > 0) return;
     setTabState(initialTabFor(stateRef.current));
   }, [loadedDocId]);
 
@@ -687,7 +720,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     const generation = generationRef.current;
     const work = transportOf(depsRef.current)
       .loadStudioProject(id)
-      .then(({ doc, urls, caps: loadedCaps }) => {
+      .then(({ doc, urls, caps: loadedCaps, live }) => {
         if (loadedCaps && mountedRef.current && generation === generationRef.current) {
           setCaps(loadedCaps);
           setCapsFromServer(true);
@@ -695,10 +728,15 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         d({ type: 'refresh_success', doc, urls, now: Date.now() });
         // The first load failed and this is the doc arriving: take over the comic's running streams now.
         adoptLive(generation, loadedCaps, doc);
+        if (mountedRef.current && generation === generationRef.current) setServerLive({ generation, live });
       })
       .catch((err) => {
         const e = toStudioApiError(err, 'project');
-        d({ type: 'refresh_error', message: stateRef.current.base ? `Couldn't resync the comic. ${e.message}` : e.message });
+        const s = stateRef.current;
+        // A resync only the watched live work asked for (an attach that dropped) fails quietly: the person did nothing,
+        // and the next return (focus, visibility, online) reads the comic again.
+        const message = !s.base ? e.message : s.quietSync ? undefined : `Couldn't resync the comic. ${e.message}`;
+        d({ type: 'refresh_error', ...(message ? { message } : {}) });
       })
       .finally(() => {
         if (refreshPromiseRef.current === work) refreshPromiseRef.current = null;
@@ -712,7 +750,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const runStream = useCallback(
     async (
       kind: StreamKind,
-      request: StreamRequest,
+      request: StreamRequest | StreamAttachRequest,
       opts: { streamId?: string; actionType?: string; onEvent?: (event: StudioEvent) => void; pending?: PendingUserMessage } = {}
     ): Promise<StreamOutcome> => {
       // Live turns: a studio that has unmounted starts no Director turn and no action. Its running streams were handed
@@ -751,7 +789,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       try {
         await transportOf(depsRef.current).streamStudio(
           projectRef.current,
-          withTimeZone(request, capsRef.current),
+          request.kind === 'attach' ? request : withTimeZone(request, capsRef.current),
           (raw) => {
             let event = raw;
             // The server can refuse inside the stream (an `error` event, then close). Its text is
@@ -779,7 +817,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         }
       } finally {
         controllersRef.current.delete(streamId);
-        if (liveKind) liveEnd(liveKey, streamId, { ...(error ? { error } : {}), ...(code ? { code } : {}), aborted, ...(lost ? { lost } : {}) });
+        // An attach that broke is no failure of the person's: no error line, only `lost`, so whichever studio holds it
+        // then (this one, or one that adopted it) reads the comic once it is idle and may attach again.
+        const shown = request.kind === 'attach' ? (error ? { lost: true } : {}) : { ...(error ? { error } : {}), ...(code ? { code } : {}), ...(lost ? { lost } : {}) };
+        if (liveKind) liveEnd(liveKey, streamId, { ...shown, aborted });
         else d({ type: 'stream_end', streamId, ...(error ? { error } : {}), ...(code ? { code } : {}), aborted, now: Date.now() });
       }
       const finalCode = error ? code : reportedCode;
@@ -793,6 +834,35 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     },
     [guarded]
   );
+
+  // ── Live work without polling (fx-sleep; live-agent.md §11) ────────────────
+  // A load or refresh says what runs on the server (`live`). When something does and this tab holds no message or
+  // action stream for the comic (its own, or one adopted from the registry), one attach stream hears it until it
+  // settles: pages drawn in another tab or before a reload, a turn from another device, the rest of a turn whose
+  // connection dropped. It runs nothing on the server. It is an action stream in the live registry (so leaving the
+  // comic hands it over and the next studio adopts it), Stop works on it, and a rev gap behind its `hello` refetches
+  // through the resync below (which reads `live` again but opens no second attach). A break leaves the resync to read
+  // `live` again; after ATTACH_MAX_BREAKS in a row the studio waits for the person to come back.
+  const attach = useCallback((): void => {
+    if (!mountedRef.current || attachingRef.current || !stateRef.current.base || attachBreaksRef.current >= ATTACH_MAX_BREAKS) return;
+    for (const entry of controllersRef.current.values()) if (entry.kind !== 'patch') return;
+    const generation = generationRef.current;
+    const streamId = localId('attach');
+    attachingRef.current = streamId;
+    void runStream('action', STREAM_ATTACH, { streamId, actionType: ATTACH_ACTION }).then((outcome) => {
+      if (generation !== generationRef.current) return;
+      if (attachingRef.current === streamId) attachingRef.current = null;
+      if (outcome.aborted) return;
+      // A break (a dropped connection) ends as `lost`: the resync reads the comic once the studio is idle, and that read
+      // says whether to attach again (bounded by ATTACH_MAX_BREAKS).
+      attachBreaksRef.current = outcome.ok ? 0 : attachBreaksRef.current + 1;
+    });
+  }, [runStream]);
+
+  useEffect(() => {
+    if (!serverLive || serverLive.generation !== generationRef.current || !hasLiveWork(serverLive.live)) return;
+    attach();
+  }, [serverLive, attach]);
 
   // ── Patches ────────────────────────────────────────────────────────────────
 
@@ -1300,14 +1370,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     return () => clearTimeout(timer);
   }, [stale, state.refreshing, state.loading, state.hardRefresh, streamCount, refresh]);
 
-  // Resume from the saved project after opening a new tab mid-draft or mid-render.
-  // This only reloads the document; it never starts or replays a model call.
   const rendering = renderingCount(state.doc);
-  const watchWork = rendering > 0 || state.doc?.directorDraft?.status === 'planning' || state.doc?.directorDraft?.status === 'ready';
-  const watchPollsRef = useRef(0);
-  // An idle editor has no event stream from another tab or device. Re-read its
-  // document when the creator returns. Browsers often emit all three events
-  // together after sleep, so share one read and never replay a paid action.
+  // An idle editor has no event stream from another tab or device. Re-read its document when the creator returns (the
+  // read also says whether work runs, and an attach follows). Browsers often emit all three events together after
+  // sleep, so share one read and never replay a paid action. Nothing reads the comic on a timer (fx-sleep): the
+  // container sleeps 15 minutes after the last request, and a visible tab must not keep it awake.
   useEffect(() => {
     let lastCheck = -Infinity;
     const resume = () => {
@@ -1315,7 +1382,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const now = Date.now();
       if (now - lastCheck < 1500) return;
       lastCheck = now;
-      watchPollsRef.current = 0;
+      attachBreaksRef.current = 0;
       void refresh();
     };
     window.addEventListener('online', resume);
@@ -1327,42 +1394,18 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       document.removeEventListener('visibilitychange', resume);
     };
   }, [projectId, accountId, refresh]);
-  useEffect(() => {
-    if (!loadedDocId || streamCount) return;
-    const read = depsRef.current.transport ? depsRef.current.transport.loadStudioRevision : loadStudioRevision;
-    if (!watchWork && (!accountId || !read)) return;
-    watchPollsRef.current = 0;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    // Visible idle editors can see changes from another device. Stagger the
-    // scalar reads; unchanged comics cost no document download or image signing.
-    const schedule = () => {
-      const fast = watchWork && watchPollsRef.current < RENDER_WATCH_MAX_POLLS;
-      timer = setTimeout(check, fast ? RENDER_WATCH_INTERVAL_MS : 45_000 + Math.random() * 15_000);
-    };
-    const check = async () => {
-      try {
-        if (document.visibilityState === 'hidden' || !navigator.onLine || stateRef.current.refreshing) return;
-        watchPollsRef.current += 1;
-        if (read && accountId) {
-          const rev = await read(projectId, accountId, controller.signal);
-          if (!controller.signal.aborted && rev > (stateRef.current.base?.rev ?? -1)) await refresh();
-        } else if (watchWork) {
-          await refresh();
-        }
-      } catch {
-        // Transient read failure: the next check or reconnect will try again.
-      } finally {
-        if (!controller.signal.aborted) schedule();
-      }
-    };
-    schedule();
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [accountId, projectId, loadedDocId, streamCount, watchWork, refresh]);
 
   // ── Signed URLs ────────────────────────────────────────────────────────────
 
+  /**
+   * Private paths urlFor handed out since each one's last renewal: what is on screen, as far as the studio can tell.
+   * A renewal that lands takes a path out; its new URL re-renders every view still showing it, which puts it back. So a
+   * path whose view is gone is renewed at most once more, never forever (fx-sleep). One that did not land stays in, so
+   * the next look (the person's next input or return) asks for it again.
+   */
   const viewedPrivate = useRef(new Set<string>());
+  /** Private paths the renewal asked for early (the person is here and they have < PRIVATE_RENEW_EARLY_MS left). */
+  const earlyRef = useRef(new Set<string>());
   const wantedRef = useRef(new Set<string>());
   const signingRef = useRef(new Set<string>());
   const signAttemptsRef = useRef(new Map<string, number>());
@@ -1380,21 +1423,31 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     const urls = stateRef.current.urls;
     // requestSign's cap is checked again here: a path queued before the image error that gave up on it (a broken
     // file) must not be signed once more when the debounce fires.
+    const early = new Set(earlyRef.current);
+    earlyRef.current.clear();
     const paths = [...wantedRef.current].filter(
-      (p) => !signingRef.current.has(p) && (signAttemptsRef.current.get(p) || 0) < MAX_SIGN_ATTEMPTS && !urlIsFresh(urls[p], now, p)
+      (p) =>
+        !signingRef.current.has(p) &&
+        (signAttemptsRef.current.get(p) || 0) < MAX_SIGN_ATTEMPTS &&
+        !urlIsFresh(urls[p], now, p, early.has(p) ? PRIVATE_RENEW_EARLY_MS : undefined)
     );
     wantedRef.current.clear();
     if (!paths.length || !stateRef.current.base) return;
     const generation = generationRef.current;
     paths.forEach((p) => {
       signingRef.current.add(p);
-      signAttemptsRef.current.set(p, (signAttemptsRef.current.get(p) || 0) + 1);
+      // An early renewal (the link still has more than the render-time margin) is bounded by usePrivateUrlRenewal's own
+      // back-off and starts over when the person comes back: only an ask the link needs now counts toward giving up on
+      // it, so a few failed early tries (a tunnel, a deploy) never turn a working link into "Preview unavailable".
+      if (!early.has(p) || !urlIsFresh(urls[p], now, p)) signAttemptsRef.current.set(p, (signAttemptsRef.current.get(p) || 0) + 1);
     });
     /** A path was given up on in this round (isUnsignable turns true for it). */
     let gaveUp = false;
     try {
       const signed = await transportOf(depsRef.current).signStudioUrls(projectRef.current, paths);
       if (generation !== generationRef.current) return;
+      // Renewed: out of the viewed set until a view shows the new URL (before the merge re-renders them).
+      for (const p of Object.keys(signed)) viewedPrivate.current.delete(p);
       guarded(generation)({ type: 'urls_merge', urls: signed, now: Date.now() });
       Object.keys(signed).forEach((p) => signAttemptsRef.current.delete(p));
       paths.forEach((p) => {
@@ -1442,6 +1495,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     unsignableRef.current.clear();
     loadErrorsRef.current.clear();
     viewedPrivate.current.clear();
+    earlyRef.current.clear();
   }, [projectId, accountId]);
 
   /** Path → AssetRef with variants, rebuilt lazily once per doc (for urlFor(pathString, {width})). */
@@ -1461,8 +1515,18 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   }, []);
 
   const urls = state.urls;
+  // Five-minute private art: renewed when the person comes back or acts, and at render time, never on a timer
+  // (usePrivateUrlRenewal). Only paths the studio is showing; each leaves the set once its renewal lands (viewedPrivate).
+  // The paths asked for go back to the hook: the others stay due, so one scrolled into view is renewed at the next look.
   usePrivateUrlRenewal(urls, (due) => {
-    for (const path of due) if (viewedPrivate.current.has(path)) requestSign(path);
+    const asked: string[] = [];
+    for (const path of due) {
+      if (!viewedPrivate.current.has(path)) continue;
+      earlyRef.current.add(path);
+      requestSign(path);
+      asked.push(path);
+    }
+    return asked;
   }, bumpUnsignable);
   const urlFor = useCallback(
     (asset?: AssetRef | string | null, opts?: { width?: number }): string | undefined => {
@@ -1752,7 +1816,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const spendEntries = doc?.spend.entries;
   const byok = useMemo(() => (capsFromServer ? caps.byok : byokFromDoc(doc)), [capsFromServer, caps.byok, spendEntries]);
 
-  const busy = visibleStreams(state).length > 0;
+  const shownStreams = visibleStreams(state);
+  const busy = shownStreams.length > 0;
+  const attachOnly = busy && shownStreams.every((s) => s.kind === 'action' && s.actionType === ATTACH_ACTION);
   const messageBusy = isMessageBusy(state);
   // The composer unlocks as soon as the director's reply lands (the reducer marks the message
   // stream `replied`) while that stream stays open for the renders it started: the server accepts
@@ -1962,6 +2028,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       lastSavedUsd: state.lastSavedUsd,
       byok,
       renderingTotal: rendering,
+      attachOnly,
       caps,
       mode,
       setMode,
@@ -2036,6 +2103,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       state.lastSavedUsd,
       byok,
       rendering,
+      attachOnly,
       caps,
       mode,
       setMode,

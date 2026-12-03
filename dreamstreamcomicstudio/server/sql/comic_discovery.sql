@@ -24,7 +24,8 @@
 --     bdjfmxfmhqhzvgrhbbzm host, never another Supabase project — whose URL holds no id).
 --     Never the snapshot, safety data, an asset key or a user id. A search
 --     matches a username only where that username is shown, so a hidden byline cannot be found by searching for it.
---   * A publication whose stored rating is above the PG-13 ceiling is never listed (an unrated one is).
+--   * Only a publication with a known rating (G, PG or PG-13) is listed: one rated above the PG-13 ceiling, or one with
+--     no stored rating (an older publication), is never listed, as in the Library and Continue Reading.
 --   * Inputs fail closed: an unknown sort, rating, kind, length, language or cursor returns an empty page (never an
 --     unfiltered one); the limit is clamped to 1..24; a search is cut to 60 characters and LIKE-escaped here.
 --   * No reader statistic leaves the database: the ranking scores (reads, the staff rank) stay inside the query, and
@@ -185,9 +186,9 @@ begin
      where c.status = 'live'
        and c.visibility = 'public'
        and coalesce(p.is_forced_private, false) = false
-       -- A rating above the PG-13 ceiling (a present one this listing may not show) fails closed; unrated is listed.
-       and (c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('G', 'PG', 'PG-13'))
-       and (p_slugs is null or (c.slug = any(p_slugs) and c.safety ->> 'rating' in ('G','PG','PG-13')))
+       -- Only a known rating is listed: one above the PG-13 ceiling, or none (an older publication), fails closed.
+       and c.safety ->> 'rating' in ('G', 'PG', 'PG-13')
+       and (p_slugs is null or c.slug = any(p_slugs))
        and (p_sort <> 'featured' or f.publication_id is not null)
        and (v_pattern is null
             or c.card ->> 'title' ilike v_pattern escape '\'
@@ -298,7 +299,7 @@ begin
    where r.original is not null or (c.status = 'live'
      and c.visibility = 'public'
      and coalesce(p.is_forced_private, false) = false
-     and (c.safety ->> 'rating' is null or c.safety ->> 'rating' in ('G', 'PG', 'PG-13')));
+     and c.safety ->> 'rating' in ('G', 'PG', 'PG-13'));
 
   return coalesce(v_out, jsonb_build_object('items', '[]'::jsonb, 'next', null));
 end;

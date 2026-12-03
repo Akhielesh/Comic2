@@ -60,6 +60,14 @@ export interface BookStageProps {
   onVisibleItems?(items: number[]): void;
   /** The paper a page with no picture yet shows (ReaderSlot `paperTone`; reader.md §8.1). */
   paperTone?: string;
+  /**
+   * A page's name for screen readers in the reading language ("Page 11 of 12", "Cover"): the host builds it from the
+   * book's page count, so the stage never counts (or words) anything itself.
+   */
+  itemLabel(itemIndex: number): string;
+  /** The cover's alt text and its loading name, in the reading language. */
+  coverAlt?: string;
+  loadingCoverLabel?: string;
 }
 
 const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"], [data-no-turn]';
@@ -941,8 +949,6 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
             const visible = role !== 'hidden';
             const isCurrent = currentKeys.includes(key);
             const itemIndex = s.content.kind === 'item' ? s.content.index : -1;
-            const label = itemIndex >= 0 ? items[itemIndex]?.label ?? 'Page' : s.content.kind === 'end' ? 'The End' : 'Inside cover';
-            const pageCount = items.filter((i) => i.kind === 'page').length;
             return (
               <ReaderSlot
                 key={key}
@@ -964,7 +970,8 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
                 visible={visible}
                 gutter={layout === 'strip' ? undefined : gutterFor(s.side, layout === 'spread', rtl)}
                 interactive={s.content.kind === 'end' && role === 'static' && !plan}
-                ariaLabel={itemIndex >= 0 && items[itemIndex]?.kind === 'page' && pageCount ? `${label} of ${pageCount}` : label}
+                // Only a page (or the cover) is named: the inside cover and the End card are not page groups.
+                ariaLabel={itemIndex >= 0 ? props.itemLabel(itemIndex) : ''}
                 img={imgFull}
                 prio={isCurrent ? 'now' : 'next'}
                 reduced={reduced}
@@ -976,6 +983,8 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
                 onExpired={props.onExpired}
                 dedication={dedication}
                 endCard={s.content.kind === 'end' ? endCard : undefined}
+                coverAlt={props.coverAlt}
+                loadingCoverLabel={props.loadingCoverLabel}
               />
             );
           })}

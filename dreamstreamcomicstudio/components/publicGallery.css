@@ -23,7 +23,21 @@
   --ds-accent-fill: #9db0ff;
   --ds-focus: #9db0ff;
 }
-.library-content { width: calc(100% - 2 * clamp(20px, 4vw, 64px)); max-width: 1460px; margin-inline: auto; padding-top: clamp(1.5rem, 4vw, 3rem); }
+/* The Library's column: each side is the fluid page gutter, or the device's side safe area where that is wider
+   (index.html sets viewport-fit=cover, so a phone in landscape draws under the notch and the rounded corners: 59 px
+   each side on an iPhone). Capped at 1460 px and centred inside the safe region; with no insets it is the centred
+   column it always was. Scoped under the Library root so it wins over .comics-shell-width in any stylesheet order. */
+[data-comics-library] .library-content {
+  --library-gutter: clamp(20px, 4vw, 64px);
+  --library-gutter-left: max(var(--library-gutter), var(--sa-left, 0px));
+  --library-gutter-right: max(var(--library-gutter), var(--sa-right, 0px));
+  width: calc(100% - var(--library-gutter-left) - var(--library-gutter-right));
+  max-width: 1460px;
+  margin-left: max(var(--library-gutter-left), calc((100% - 1460px + var(--library-gutter-left) - var(--library-gutter-right)) / 2));
+  margin-right: auto;
+  padding-inline: 0;
+  padding-top: clamp(1.5rem, 4vw, 3rem);
+}
 .library-heading { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 1.25rem 2rem; padding-bottom: clamp(1.5rem, 3vw, 2.5rem); }
 .library-eyebrow { font-size: .6875rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ds-muted); }
 .library-heading h1, .library-reader-heading h1 { font-family: var(--ds-font-display); font-size: clamp(2.75rem, 5vw, 4.75rem); font-weight: 600; letter-spacing: -.055em; line-height: 1.08; margin-block: .45rem .75rem; }
@@ -55,7 +69,10 @@
 .library-search-field input { width: 100%; min-width: 0; background: transparent; color: var(--ds-ink); outline: none; border: 0; min-height: 3.5rem; font-size: 1rem; }
 .library-search-field input::placeholder { color: var(--ds-muted); opacity: 1; }
 .library-search-field input::-webkit-search-cancel-button { display: none; }
-.library-search-submit { align-self: center; margin-right: .5rem; min-height: 2.5rem; }
+.library-search-form .library-search-submit { align-self: center; flex-shrink: 0; margin-right: .5rem; min-height: 2.5rem; }
+.library-search-submit-icon { display: none; }
+/* A finger's target under touch (the field is taller still). */
+@media (pointer: coarse) { .library-search-form .library-search-submit { min-height: 2.75rem; } }
 .library-clear-search { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; min-height: 2.75rem; align-self: center; border-radius: var(--ds-radius-control); }
 .library-clear-search svg { width: 1rem; height: 1rem; }
 .library-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1rem; }
@@ -76,7 +93,7 @@
 .library-cover-read svg { width: 1rem; height: 1rem; }
 .library-card h3 { font-size: clamp(1rem, 1.5vw, 1.1875rem); font-weight: 600; line-height: 1.35; letter-spacing: -.02em; overflow-wrap: anywhere; margin-top: .75rem; }
 .library-creator { display: block; max-width: 100%; text-align: left; font-size: .875rem; color: var(--ds-muted); overflow-wrap: anywhere; min-height: 2.75rem; border-radius: .25rem; }
-.library-published { font-size: .75rem; color: var(--ds-muted); margin-top: -.25rem; }
+.library-published { font-size: .75rem; color: var(--ds-muted); margin-top: .25rem; }
 .library-card-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: .25rem; color: var(--ds-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .library-card-stats svg { width: .9375rem; height: .9375rem; flex-shrink: 0; }
 .library-card-stats > span, .library-like { display: inline-flex; align-items: center; gap: .375rem; }
@@ -99,7 +116,8 @@
 .library-empty > svg { width: 1.75rem; height: 1.75rem; margin: 0 auto .875rem; color: var(--ds-muted); }
 .library-empty h3 { font-size: 1.125rem; font-weight: 600; }
 .library-empty p, .library-load-error p { font-size: .875rem; color: var(--ds-muted); max-width: 31rem; margin: .5rem auto 1rem; line-height: 1.6; }
-.library-inline-error { padding: .75rem 1rem; margin-bottom: 1rem; background: var(--ds-well); border: 1px solid var(--ds-hairline); border-radius: .5rem; font-size: .875rem; }
+.library-inline-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; padding: .75rem 1rem; margin-bottom: 1rem; background: var(--ds-well); border: 1px solid var(--ds-hairline); border-radius: .5rem; font-size: .875rem; overflow-wrap: anywhere; }
+.library-inline-error > p { min-width: 0; }
 .library-load-error { margin-top: 1.5rem; }
 .library-more { display: grid; justify-items: center; gap: .75rem; padding-top: 2.5rem; }
 .library-more p { color: var(--ds-muted); font-size: .8125rem; text-align: center; }
@@ -140,13 +158,13 @@
   .library-sample-detail { font-size: .6875rem; margin-top: .5rem; }
   .library-read-link { margin-top: auto; padding-top: .875rem; font-size: .75rem; gap: .25rem; }
   .library-read-link svg { width: .875rem; height: .875rem; flex-shrink: 0; }
-  .library-search-form { flex-wrap: wrap; }
   .library-search-kind { flex-basis: 100%; border-bottom: 1px solid var(--ds-hairline); padding: .375rem; }
   .library-search-kind select { width: 100%; min-height: 2.5rem; }
   .library-search-field { padding-left: .75rem; gap: .5rem; }
   .library-search-field input { min-height: 3.25rem; font-size: 1rem; }
   .library-search-field > svg { display: none; }
-  .library-search-submit { font-size: .8125rem; padding-inline: .625rem; }
+  .library-search-form .library-search-submit { font-size: .8125rem; padding-inline: .625rem; }
+  .library-search-field input::placeholder { text-overflow: ellipsis; }
   .library-clear-search { width: 2.5rem; }
   .library-toolbar { gap: .625rem; }
   .library-sort { width: 100%; }
@@ -162,6 +180,14 @@
   .library-community { padding-block: 1.25rem 1.75rem; }
   .library-reader-heading { margin-block: 1rem 1.5rem; }
 }
+/* The narrowest phones (an iPhone SE at 320): the search stays one row, the field takes the room and Search is the
+   magnifier alone (its accessible name stays "Search"), a square target beside the field. */
+@media (max-width: 359px) {
+  .library-search-form .library-search-submit { width: 2.75rem; min-width: 2.75rem; padding-inline: 0; margin-right: .375rem; }
+  .library-search-submit-icon { display: block; }
+  .library-search-submit-label { display: none; }
+  .library-search-field { padding-left: .625rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   .library-sample-image img, .library-cover img, .library-cover-read { transition: none; }
 }
@@ -174,7 +200,16 @@
 .library-progress-controls, .library-guest-progress { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .75rem; }
 .library-progress-controls { padding-top: .25rem; }
 
-.library-cover[data-orientation='landscape'] { aspect-ratio: 3 / 2; }
-.library-technique { display: grid; gap: .25rem; color: var(--ds-muted); font-size: .8125rem; }
-.library-look-action { display: inline-flex; align-items: center; justify-self: start; gap: .5rem; min-height: 44px; color: var(--ds-ink); text-align: left; text-decoration: underline; text-underline-offset: .2em; }
-.library-look-action svg { width: 1rem; height: 1rem; }
+/* Studio Originals. The cover keeps the grid's one 2:3 frame (landscape art sits whole inside it, on the well colour),
+   so every title in a row starts at the same height. The facts are one line of whole parts; the technique is a chip
+   (it names a style), and a long one wraps inside its chip instead of running off a phone's 133 px card. */
+.library-original-meta { display: flex; flex-wrap: wrap; column-gap: .25em; margin-top: .25rem; font-size: .75rem; color: var(--ds-muted); }
+.library-original-meta > span { white-space: nowrap; }
+.library-technique { display: grid; justify-items: start; gap: .25rem; margin-top: .5rem; color: var(--ds-muted); font-size: .8125rem; }
+.library-chips { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; max-width: 100%; }
+.library-chip { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+/* "Start a comic like this": one line wherever the card has the room; on a card narrower than the label it breaks
+   once between words, and the arrow stays on the end of "this" (never floating at the card's edge). */
+.library-look-action { display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; color: var(--ds-ink); text-align: left; text-decoration: underline; text-underline-offset: .2em; }
+.library-look-tail { white-space: nowrap; }
+.library-look-action svg { display: inline-block; width: 1rem; height: 1rem; margin-left: .375rem; vertical-align: -.1875em; }

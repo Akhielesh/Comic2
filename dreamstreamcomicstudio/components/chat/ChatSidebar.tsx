@@ -8,11 +8,21 @@ import {
 import type { ChatSession, ChatProject } from '../../services/chatStorage';
 import { iconByName, colorByKey } from '../../services/chatProjectStyle';
 import { useTheme, type ThemePreference } from '../../services/theme';
+import { IconButton } from '../ds/IconButton';
+import { isImeComposing } from '../ds/enterKey';
 import {
   SIDEBAR_BG, HAIRLINE, MENU, MENU_ITEM, MUTED, INK, LABEL, TRANSITION,
   PRIMARY_BTN, CONTROL_BTN, NAV_ROW, NAV_ROW_ACTIVE, RAIL_ROW, RAIL_ROW_ACTIVE,
-  ACCENT_TEXT, ACCENT_BG, FOCUS_RING
+  ACCENT_TEXT, ACCENT_BG, FOCUS_RING, DENSITY
 } from './studioDesign';
+
+// Touch (pointer: coarse): every row, menu row and icon control in the chat sidebar is a 44 px target. The shared
+// recipes stay as they are for the other places that use them (the reader, the site header).
+const SIDE_ROW = `${NAV_ROW} ${DENSITY.coarse}`;
+const SIDE_ROW_ACTIVE = `${NAV_ROW_ACTIVE} ${DENSITY.coarse}`;
+const SIDE_MENU_ITEM = `${MENU_ITEM} ${DENSITY.coarse}`;
+/** The folded rail's icon buttons. */
+const RAIL_BTN = `grid place-items-center ${DENSITY.coarseSquare}`;
 
 /**
  * Close a menu on a click outside it or on Escape (CHAT-0, nav N-8: menus ignored Escape). Escape is
@@ -118,8 +128,13 @@ const SessionRow: React.FC<{
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             // Enter while an IME is composing (Japanese, Chinese, Korean…) picks a candidate: never commit then
-            // (keys P3-K0; Safari reports keyCode 229 with isComposing false).
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            // (keys P3-K0; Safari reports keyCode 229 with isComposing false), and its Escape cancels the composition,
+            // not the rename — the shared rule, components/ds/enterKey.ts. The key goes no further either: the phone
+            // drawer around the sidebar closes on an Escape that reaches the window.
+            if (isImeComposing(e)) {
+              e.stopPropagation();
+              return;
+            }
             if (e.key === 'Enter') commitRename();
             if (e.key === 'Escape') {
               // Handled here: the phone drawer around the sidebar stays open (it closes on an unhandled Escape).
@@ -129,8 +144,8 @@ const SessionRow: React.FC<{
           }}
           className={`flex-1 min-w-0 text-base sm:text-[13px] outline-none bg-transparent font-medium ${INK}`}
         />
-        <button onClick={commitRename} className="tap-target p-1 text-[var(--ds-success-text)] hover:scale-110"><Check className="w-3.5 h-3.5" /></button>
-        <button onClick={() => setEditing(false)} className={`tap-target p-1 ${MUTED} hover:scale-110`}><X className="w-3.5 h-3.5" /></button>
+        <button onClick={commitRename} aria-label="Save name" className={`tap-target grid place-items-center p-1 ${DENSITY.coarseSquare} text-[var(--ds-success-text)] hover:scale-110`}><Check className="w-3.5 h-3.5" /></button>
+        <button onClick={() => setEditing(false)} aria-label="Cancel rename" className={`tap-target grid place-items-center p-1 ${DENSITY.coarseSquare} ${MUTED} hover:scale-110`}><X className="w-3.5 h-3.5" /></button>
       </div>
     );
   }
@@ -139,7 +154,8 @@ const SessionRow: React.FC<{
     <div
       draggable
       onDragStart={(e) => { e.dataTransfer.setData('text/session', session.id); e.dataTransfer.effectAllowed = 'move'; }}
-      className={`group relative flex items-center gap-1.5 cursor-pointer coarse:min-h-11 ${active ? RAIL_ROW_ACTIVE : RAIL_ROW}`}
+      // Touch: the row is 44 px and its button fills it (no padding band above or below that the button does not own).
+      className={`group relative flex items-center gap-1.5 cursor-pointer coarse:min-h-11 ${active ? RAIL_ROW_ACTIVE : RAIL_ROW} coarse:py-0`}
       onClick={onSelect}
     >
       {/* The row is a real button (keyboard: Tab to it, Enter/Space to open the chat); the
@@ -176,21 +192,21 @@ const SessionRow: React.FC<{
         </button>
         {menuOpen && (
           <div className={`absolute right-0 top-7 z-30 w-44 ${MENU} py-1 max-h-72 overflow-y-auto`}>
-            <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setDraft(session.title); setEditing(true); }} className={MENU_ITEM}>
+            <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setDraft(session.title); setEditing(true); }} className={SIDE_MENU_ITEM}>
               <Pencil className="w-3.5 h-3.5" /> Rename
             </button>
-            <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onDelete(); }} className={`${MENU_ITEM} text-[var(--ds-danger-text)] hover:bg-[var(--ds-status-error-tint)]`}>
+            <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onDelete(); }} className={`${SIDE_MENU_ITEM} text-[var(--ds-danger-text)] hover:bg-[var(--ds-status-error-tint)]`}>
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
             <div className="border-t border-[var(--ds-hairline)] my-1" />
             <div className={`px-3 py-0.5 ${LABEL} flex items-center gap-1`}><FolderInput className="w-3 h-3" /> Move to</div>
-            <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onMoveToProject(null); }} className={`${MENU_ITEM} ${!session.projectId ? 'font-semibold' : ''}`}>
+            <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onMoveToProject(null); }} className={`${SIDE_MENU_ITEM} ${!session.projectId ? 'font-semibold' : ''}`}>
               {!session.projectId && <Check className="w-3 h-3" />} Unfiled
             </button>
             {projects.map((p) => {
               const Icon = iconByName(p.icon);
               return (
-                <button key={p.id} onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onMoveToProject(p.id); }} className={`${MENU_ITEM} ${session.projectId === p.id ? 'font-semibold' : ''}`}>
+                <button key={p.id} onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onMoveToProject(p.id); }} className={`${SIDE_MENU_ITEM} ${session.projectId === p.id ? 'font-semibold' : ''}`}>
                   <Icon className="w-3.5 h-3.5" /> <span className="truncate">{p.name}</span>
                 </button>
               );
@@ -234,8 +250,8 @@ const ProjectGroup: React.FC<{
       onDragLeave={onDragLeave}
       className={`rounded-lg border ${dragOver ? 'border-[var(--ds-accent)] border-dashed bg-[var(--ds-accent-soft)]' : 'border-transparent'} ${TRANSITION}`}
     >
-      <div className={`group flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[var(--ds-hover)] ${TRANSITION}`}>
-        <button onClick={onToggle} aria-expanded={!collapsed} className={`flex items-center gap-1.5 min-w-0 flex-1 rounded-md ${FOCUS_RING}`}>
+      <div className={`group flex items-center gap-1 rounded-lg px-1.5 py-1 ${DENSITY.coarse} coarse:py-0 hover:bg-[var(--ds-hover)] ${TRANSITION}`}>
+        <button onClick={onToggle} aria-expanded={!collapsed} className={`flex items-center gap-1.5 min-w-0 flex-1 self-stretch rounded-md ${FOCUS_RING}`}>
           {collapsed ? <ChevronRight className="w-3 h-3 shrink-0 text-[var(--ds-muted)]" /> : <ChevronDown className="w-3 h-3 shrink-0 text-[var(--ds-muted)]" />}
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${swatch.dot}`} aria-hidden />
           <Icon className="w-3 h-3 shrink-0 text-[var(--ds-muted)]" />
@@ -253,8 +269,8 @@ const ProjectGroup: React.FC<{
                 menuButtonRef.current?.focus();
                 setMenuOpen(false);
                 onEdit();
-              }} className={MENU_ITEM}><Pencil className="w-3.5 h-3.5" /> Edit</button>
-              <button onClick={() => { setMenuOpen(false); onDelete(); }} className={`${MENU_ITEM} text-[var(--ds-danger-text)] hover:bg-[var(--ds-status-error-tint)]`}><Trash2 className="w-3.5 h-3.5" /> Delete</button>
+              }} className={SIDE_MENU_ITEM}><Pencil className="w-3.5 h-3.5" /> Edit</button>
+              <button onClick={() => { setMenuOpen(false); onDelete(); }} className={`${SIDE_MENU_ITEM} text-[var(--ds-danger-text)] hover:bg-[var(--ds-status-error-tint)]`}><Trash2 className="w-3.5 h-3.5" /> Delete</button>
             </div>
           )}
         </div>
@@ -318,17 +334,17 @@ const FooterAccount: React.FC<{
         <div className={`absolute bottom-full left-0 right-0 mb-1.5 z-40 ${MENU} py-1`}>
           <div className={`px-3 pt-1 pb-0.5 ${LABEL}`}>Theme</div>
           {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-            <button key={value} onClick={() => setPreference(value)} className={MENU_ITEM}>
+            <button key={value} onClick={() => setPreference(value)} className={SIDE_MENU_ITEM}>
               <Icon className="w-3.5 h-3.5" />
               <span className="flex-1">{label}</span>
               {preference === value && <Check className={`w-3.5 h-3.5 ${ACCENT_TEXT}`} />}
             </button>
           ))}
           <div className="border-t border-[var(--ds-hairline)] my-1" />
-          <button onClick={() => { setOpen(false); onEditMemory(); }} className={MENU_ITEM}>
+          <button onClick={() => { setOpen(false); onEditMemory(); }} className={SIDE_MENU_ITEM}>
             <Settings className="w-3.5 h-3.5" /> Settings
           </button>
-          <button onClick={() => { setOpen(false); onBack(); }} className={MENU_ITEM}>
+          <button onClick={() => { setOpen(false); onBack(); }} className={SIDE_MENU_ITEM}>
             <ArrowLeft className="w-3.5 h-3.5" /> Back to app
           </button>
         </div>
@@ -336,7 +352,7 @@ const FooterAccount: React.FC<{
       <button
         ref={triggerRef}
         onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-[var(--ds-hover)] ${TRANSITION} ${FOCUS_RING} text-left`}
+        className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 ${DENSITY.coarse} hover:bg-[var(--ds-hover)] ${TRANSITION} ${FOCUS_RING} text-left`}
         title="Account, theme & exit"
         aria-expanded={open}
       >
@@ -447,26 +463,26 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   if (slim) {
     return (
       <div className={`w-12 shrink-0 h-full flex flex-col items-center border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} py-3 gap-1.5 transition-all duration-200`}>
-        <button onClick={() => setSlimPersist(false)} title="Expand sidebar" className={`${CONTROL_BTN} p-1.5`}>
+        <button onClick={() => setSlimPersist(false)} title="Expand sidebar" aria-label="Expand sidebar" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <PanelLeftOpen className="w-4 h-4" />
         </button>
-        <button onClick={onNew} title="New chat" className={`rounded-xl p-1.5 ${PRIMARY_BTN}`}>
+        <button onClick={onNew} title="New chat" aria-label="New chat" className={`rounded-xl p-1.5 ${RAIL_BTN} ${PRIMARY_BTN}`}>
           <Plus className="w-4 h-4" />
         </button>
-        <button onClick={onOpenSearch} title="Search" className={`${CONTROL_BTN} p-1.5`}>
+        <button onClick={onOpenSearch} title="Search" aria-label="Search" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <Search className="w-4 h-4" />
         </button>
-        <button onClick={onOpenLibrary} title="Library" className={`${CONTROL_BTN} p-1.5 ${view === 'library' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
+        <button onClick={onOpenLibrary} title="Library" aria-label="Library" aria-current={view === 'library' ? 'page' : undefined} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${view === 'library' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
           <Library className="w-4 h-4" />
         </button>
-        <button onClick={onOpenDashboards} title="Dashboards" className={`${CONTROL_BTN} p-1.5 ${view === 'dashboards' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
+        <button onClick={onOpenDashboards} title="Dashboards" aria-label="Dashboards" aria-current={view === 'dashboards' ? 'page' : undefined} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${view === 'dashboards' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
           <LayoutDashboard className="w-4 h-4" />
         </button>
         <div className="flex-1" />
-        <button onClick={onEditMemory} title="Settings, memory, agents & tools" className={`${CONTROL_BTN} p-1.5 ${hasMemory ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
+        <button onClick={onEditMemory} title="Settings, memory, agents & tools" aria-label="Settings" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${hasMemory ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
           <Settings className="w-4 h-4" />
         </button>
-        <button onClick={onBack} title="Back to app" className={`${CONTROL_BTN} p-1.5`}>
+        <button onClick={onBack} title="Back to app" aria-label="Back to app" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <ArrowLeft className="w-4 h-4" />
         </button>
       </div>
@@ -478,48 +494,48 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
       {/* Brand row */}
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
         <span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>
-        <button onClick={() => setSlimPersist(true)} title="Collapse sidebar" className={`${MUTED} hover:text-[var(--ds-ink)] p-1 rounded-lg hover:bg-[var(--ds-hover)] ${TRANSITION}`}>
-          <PanelLeftClose className="w-4 h-4" />
-        </button>
+        <IconButton label="Collapse sidebar" size="sm" onClick={() => setSlimPersist(true)} className={MUTED}>
+          <PanelLeftClose className="size-4" />
+        </IconButton>
       </div>
 
       {/* Top action rows — quiet icon + label rows, Claude-style. */}
       <div className="px-2 pb-2 pt-1 space-y-px">
-        <button onClick={onNew} className={NAV_ROW}>
+        <button onClick={onNew} className={SIDE_ROW}>
           <span className={`w-5 h-5 rounded-full ${ACCENT_BG} text-white flex items-center justify-center shrink-0`}>
             <Plus className="w-3.5 h-3.5" />
           </span>
           <span className={ACCENT_TEXT}>New chat</span>
         </button>
-        <button onClick={onOpenSearch} className={NAV_ROW}>
+        <button onClick={onOpenSearch} className={SIDE_ROW}>
           <Search className={`w-4 h-4 shrink-0 ${MUTED}`} /> Search
-          <kbd className={`ml-auto text-[10px] font-medium ${MUTED} border border-[var(--ds-hairline-soft)] rounded px-1`}>⌘K</kbd>
+          <kbd className={`ml-auto text-[10px] font-medium ${MUTED} border border-[var(--ds-hairline-soft)] rounded px-1 coarse:hidden`}>⌘K</kbd>
         </button>
-        <button onClick={onOpenLibrary} className={view === 'library' ? NAV_ROW_ACTIVE : NAV_ROW}>
+        <button onClick={onOpenLibrary} className={view === 'library' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
           <Library className={`w-4 h-4 shrink-0 ${view === 'library' ? ACCENT_TEXT : MUTED}`} /> Library
         </button>
-        <button onClick={onOpenDashboards} className={view === 'dashboards' ? NAV_ROW_ACTIVE : NAV_ROW}>
+        <button onClick={onOpenDashboards} className={view === 'dashboards' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
           <LayoutDashboard className={`w-4 h-4 shrink-0 ${view === 'dashboards' ? ACCENT_TEXT : MUTED}`} /> Dashboards
         </button>
         {isAdmin && (
-          <button onClick={onOpenGallery} className={view === 'gallery' ? NAV_ROW_ACTIVE : NAV_ROW}>
+          <button onClick={onOpenGallery} className={view === 'gallery' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
             <LayoutGrid className={`w-4 h-4 shrink-0 ${view === 'gallery' ? ACCENT_TEXT : MUTED}`} /> Gallery
           </button>
         )}
-        <button onClick={() => setMoreOpen((v) => !v)} className={NAV_ROW} aria-expanded={moreOpen}>
+        <button onClick={() => setMoreOpen((v) => !v)} className={SIDE_ROW} aria-expanded={moreOpen}>
           <ChevronDown className={`w-4 h-4 shrink-0 ${MUTED} ${TRANSITION} ${moreOpen ? '' : '-rotate-90'}`} /> More
         </button>
         {moreOpen && (
           <div className="pl-4 space-y-px">
             {isAdmin && (
-              <button onClick={onOpenTools} className={NAV_ROW}>
+              <button onClick={onOpenTools} className={SIDE_ROW}>
                 <Wrench className={`w-4 h-4 shrink-0 ${MUTED}`} /> Tools
               </button>
             )}
-            <button onClick={onNewProject} className={NAV_ROW}>
+            <button onClick={onNewProject} className={SIDE_ROW}>
               <FolderPlus className={`w-4 h-4 shrink-0 ${MUTED}`} /> Projects
             </button>
-            <button onClick={onEditMemory} className={NAV_ROW}>
+            <button onClick={onEditMemory} className={SIDE_ROW}>
               <Settings className={`w-4 h-4 shrink-0 ${MUTED}`} /> Settings
               {hasMemory && <span className={`ml-auto w-1.5 h-1.5 rounded-full ${ACCENT_BG}`} title="Memory on" aria-hidden />}
             </button>

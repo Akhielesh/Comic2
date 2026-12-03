@@ -2,7 +2,8 @@
 //
 // P0-SEC: a classic share must never flip is_public on a Comic Studio (v4) comic — those
 // publish only from the studio Share sheet — so POST /api/shares answers 409
-// USE_STUDIO_SHARE for v4 projects and creates nothing.
+// USE_STUDIO_SHARE for v4 projects and creates nothing. A share never publishes a classic comic
+// either: a public share is a sign-in link, and is_public is left as it is.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'net';
@@ -129,11 +130,14 @@ describe('POST /api/shares', () => {
     expect(db.writes).toEqual([]);
   });
 
-  it('keeps classic public shares working (and still flips is_public)', async () => {
+  it('keeps classic public shares working, and never makes the comic public', async () => {
     const res = await createShare({ projectId: CLASSIC, shareType: 'public' });
     expect(res.status).toBe(201);
-    expect(db.tables.projects[1].is_public).toBe(true);
     expect(db.tables.comic_shares).toHaveLength(1);
+    expect(db.tables.comic_shares[0]).toMatchObject({ project_id: CLASSIC, share_type: 'public' });
+    // A classic comic has no publish check or rating: the share is a sign-in link, never is_public.
+    expect(db.tables.projects[1].is_public).toBe(false);
+    expect(db.writes.filter((w) => w.table === 'projects')).toEqual([]);
   });
 
   it('requires sign-in', async () => {

@@ -20,9 +20,10 @@
 //     `claim`s it and, once its doc has loaded, `subscribe`s: it gets the mirror as a snapshot to adopt
 //     (studioReducer `streams_adopt`) and owns the streams from then on, so everything after reaches it exactly once.
 //   - At most LIVE_LIMITS.detachedComics comics are held with nobody watching (live streams or a leftover); one more
-//     drops the oldest: its streams are aborted (the server keeps working; LT-3 re-attaches on return) and settle as
-//     `lost`, as a dropped connection does. Patch streams are never held. A studio that has unmounted starts no new
-//     message or action stream (useStudio runStream), so a card's second step never runs after the person left.
+//     drops the oldest: its streams are aborted (the server keeps working; the next read of the comic attaches again,
+//     live-agent.md §11) and settle as `lost`, as a dropped connection does. Patch streams are never held. A studio
+//     that has unmounted starts no new message or action stream (useStudio runStream), so a card's second step never
+//     runs after the person left.
 //   - Accounts: entries are keyed `${accountId}:${projectId}`. A claim under another account, a sign-out or another
 //     account signing in on this tab (`noteStudioAccount`) aborts and drops every entry of the old account, so a
 //     shared device never keeps or announces the previous person's comic.
@@ -124,7 +125,10 @@ export interface StudioMoment {
   outcome?: StudioMomentOutcome;
   /** `settled` only: what went wrong, in the stream's own (already calm) words, with the server code. */
   error?: { message: string; code?: string };
-  /** The server's turn id from the stream's `hello` (the same on any later attach: dedupe on it). */
+  /**
+   * The server's id from the stream's `hello`. An attach (live-agent.md §11) gets an id of its own, never the running
+   * turn's, so the same work seen through a turn's stream and an attach has two ids: do not dedupe on it.
+   */
   turnId?: string;
 }
 
@@ -493,6 +497,7 @@ export const end = (key: string, streamId: string, input: StreamEndInput = {}): 
     ...(input.error ? { error: input.error } : {}),
     ...(input.code ? { code: input.code } : {}),
     aborted: !!input.aborted,
+    ...(input.lost ? { lost: true } : {}),
     now: now()
   };
   if (entry.mirror) entry.mirror = fold(entry.mirror, action);

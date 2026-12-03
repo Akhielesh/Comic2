@@ -35,12 +35,13 @@ const TECHNICAL_RE =
 /**
  * True when a server message is calm, human copy the studio may show verbatim (the studio
  * routes send user-safe `userMessage`s). Bare codes, status texts, stack-ish or driver text,
- * markup and very long strings are not — the caller shows its own copy instead.
+ * markup and very long strings are not — the caller shows its own copy instead. `maxLength` (default 280) lets a
+ * surface with room for a full sentence (the assistant's usage sentences run to about 300) take a longer one.
  */
-export const isFriendlyMessage = (text: unknown): text is string => {
+export const isFriendlyMessage = (text: unknown, opts: { maxLength?: number } = {}): text is string => {
   if (typeof text !== 'string') return false;
   const t = text.trim();
-  if (t.length < 4 || t.length > 280) return false;
+  if (t.length < 4 || t.length > (opts.maxLength ?? 280)) return false;
   if (/^[A-Z0-9_.:-]+$/.test(t)) return false; // a bare code ("NOT_AVAILABLE")
   if (STATUS_TEXT_RE.test(t)) return false;
   return !TECHNICAL_RE.test(t);

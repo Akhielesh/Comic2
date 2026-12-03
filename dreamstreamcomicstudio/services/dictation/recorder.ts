@@ -37,8 +37,7 @@ const resample = (input: Float32Array, from: number, to: number): Float32Array =
   return out;
 };
 
-export const dictationSupported = (): boolean =>
-  typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined';
+export { dictationSupported } from './support';
 
 /**
  * An AudioContext made inside the person's tap, so browsers that only start audio from a gesture

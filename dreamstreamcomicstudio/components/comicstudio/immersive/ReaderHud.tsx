@@ -1,10 +1,13 @@
 // Reader HUD (reader.md §2.2): glass chips follow the room lighting. Top: close, title and position,
 // then language, layout, settings and fullscreen. Bottom: the page scrubber.
-// Auto-hides; padding follows safe areas; every control is ≥ 44 px.
+// Auto-hides; padding follows safe areas; every control is ≥ 44 px. Every label speaks the reading language (`t`,
+// readerStrings; English when the host passes none).
 
 import React from 'react';
 import { Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
+import { dirOf } from '../../../shared/comic/languages';
+import { englishT, type ReaderT } from '../i18n/readerStrings';
 import type { LayoutPref } from './readerLayout';
 
 export const glass = 'bg-[var(--ds-reader-glass)] text-[var(--ds-reader-hud-ink)] backdrop-blur-md';
@@ -32,10 +35,14 @@ export const HudButton: React.FC<
 export interface ReaderHudProps {
   visible: boolean;
   title: string;
+  /** The language the title is written in (the edition's when it is translated, else the source's). */
+  titleLang?: string;
   counter: string;
   chapter?: string;
   compact: boolean;
   language?: ReaderLanguageSlot;
+  /** The reading language's strings (readerT); English by default. */
+  t?: ReaderT;
   layout: { effective: 'single' | 'spread' | 'scroll' | 'strip'; allowSpread: boolean; show: boolean };
   onLayout(pref: LayoutPref): void;
   onSettings(): void;
@@ -70,6 +77,7 @@ export const HUD_ROW_MOTION = 'transition-[opacity,transform] duration-[var(--ds
 
 export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
   const hidden = !p.visible;
+  const t = p.t ?? englishT;
   const bar = `${hidden ? 'pointer-events-none' : 'pointer-events-auto'} flex items-center gap-1 rounded-full p-1 shadow-[0_8px_30px_rgba(0,0,0,0.35)]`;
   return (
     <div
@@ -86,12 +94,14 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
         ].join(' ')}
       >
         {/* The title chip gives way (truncates) so the controls never wrap or overflow, even at 320 px. */}
-        <div className={`${bar} ${glass} min-w-0 max-w-[min(560px,60%)] shrink pr-3`}>
-          <HudButton label="Close reader" onClick={p.onClose}>
+        <div className={`${bar} ${glass} min-w-0 max-w-[min(560px,60%)] shrink pe-3`}>
+          <HudButton label={t('closeReader')} onClick={p.onClose}>
             <X className="h-5 w-5" aria-hidden />
           </HudButton>
           <div className="min-w-0 leading-tight">
-            <p className="truncate text-[13px] font-semibold">{p.title}</p>
+            <p className="truncate text-[13px] font-semibold" lang={p.titleLang} dir={p.titleLang ? dirOf(p.titleLang) : undefined}>
+              {p.title}
+            </p>
             <p className="truncate text-[11px] tabular-nums text-[var(--ds-reader-hud-muted)]" data-testid="reader-hud-counter">
               {p.counter}
               {p.chapter ? ` · ${p.chapter}` : ''}
@@ -106,32 +116,32 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
           )}
           {p.layout.show && !p.compact && (p.layout.allowSpread || p.layout.effective === 'spread') && (
             <HudButton
-              label={p.layout.effective === 'spread' ? 'One page at a time' : 'Facing pages'}
+              label={p.layout.effective === 'spread' ? t('onePageAtATime') : t('facingPages')}
               onClick={() => p.onLayout(p.layout.effective === 'spread' ? 'single' : 'spread')}
             >
               {p.layout.effective === 'spread' ? <Square className="h-5 w-5" aria-hidden /> : <Columns2 className="h-5 w-5" aria-hidden />}
             </HudButton>
           )}
           {p.onShare && !p.compact && (
-            <HudButton label="Share this comic" onClick={p.onShare}>
+            <HudButton label={t('shareComic')} onClick={p.onShare}>
               <Share2 className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
           {p.onDownload && !p.compact && (
-            <HudButton label={p.downloadBusy ? 'Preparing download…' : 'Download'} onClick={p.onDownload} disabled={p.downloadBusy}>
+            <HudButton label={p.downloadBusy ? t('preparingDownload') : t('download')} onClick={p.onDownload} disabled={p.downloadBusy}>
               <Download className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
           {p.theirPage && (
-            <HudButton label={p.theirPage.on ? 'Back to the comic page' : 'Their page'} active={p.theirPage.on} onClick={p.theirPage.onToggle} aria-controls={p.theirPage.on ? 'immersive-their-page' : undefined} data-testid="reader-hud-their-page">
+            <HudButton label={p.theirPage.on ? t('backToComicPage') : t('theirPage')} active={p.theirPage.on} onClick={p.theirPage.onToggle} aria-controls={p.theirPage.on ? 'immersive-their-page' : undefined} data-testid="reader-hud-their-page">
               <NotebookPen className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
-          <HudButton label="Reader settings" active={p.settingsOpen} onClick={p.onSettings} aria-haspopup="dialog" aria-expanded={p.settingsOpen}>
+          <HudButton label={t('readerSettings')} active={p.settingsOpen} onClick={p.onSettings} aria-haspopup="dialog" aria-expanded={p.settingsOpen}>
             <Settings2 className="h-5 w-5" aria-hidden />
           </HudButton>
           {p.fullscreen.supported && (
-            <HudButton label={p.fullscreen.on ? 'Exit full screen' : 'Full screen'} onClick={p.onFullscreen}>
+            <HudButton label={p.fullscreen.on ? t('exitFullScreen') : t('fullScreen')} onClick={p.onFullscreen}>
               {p.fullscreen.on ? <Minimize2 className="h-5 w-5" aria-hidden /> : <Maximize2 className="h-5 w-5" aria-hidden />}
             </HudButton>
           )}

@@ -58,6 +58,7 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
     onDuplicateProject: vi.fn(),
     onReadProject: vi.fn(),
     onUpdateProject: vi.fn(),
+    onMakeProjectPrivate: vi.fn(async () => undefined),
     onNavigate: vi.fn(),
     ...overrides
   };
@@ -242,7 +243,7 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
         setProjects((prev) => prev.map((p) => (p.id !== id ? p : { ...p, ...(typeof updates === 'function' ? updates(p) : updates), updatedAt: Date.now() })));
       return (
         <ProjectDashboard projects={projects} accountId="author-home" comicWorkspace onCreateProject={vi.fn()} onOpenProject={vi.fn()}
-          onDeleteProject={vi.fn()} onDuplicateProject={vi.fn()} onReadProject={vi.fn()} onUpdateProject={onUpdateProject} onNavigate={vi.fn()} />
+          onDeleteProject={vi.fn()} onDuplicateProject={vi.fn()} onReadProject={vi.fn()} onUpdateProject={onUpdateProject} onMakeProjectPrivate={vi.fn(async () => undefined)} onNavigate={vi.fn()} />
       );
     }
     render(<Live initial={[studioProject('older', 'Older Tale', Date.now() - 30 * HOUR), studioProject('newest', 'Harbour Lights', Date.now() - 2 * HOUR)]} />);

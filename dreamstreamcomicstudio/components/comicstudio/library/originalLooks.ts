@@ -22,7 +22,7 @@ export function originalLook(slug: string) {
   const rtl = edition?.readingDirection === 'rtl';
   const format = rtl ? 'Portrait · Right to left' : orientation === 'landscape' ? 'Landscape' : 'Portrait';
   return {
-    label: technique[0], format, landscape: orientation === 'landscape',
+    label: technique[0], format, landscape: orientation === 'landscape', rtl,
     brief: `Format: ${originalStoryPages(key)}-page ${rtl ? 'manga' : 'comic'}, ${orientation}, ${rtl ? 'right to left' : 'left to right'}.\nArt direction: ${technique[0]}. ${technique[1]}`
   };
 }

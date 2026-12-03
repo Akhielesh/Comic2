@@ -8,7 +8,8 @@
 //             Report (never for the owner), the "Make your own" call to action, and one honest
 //             "This link isn't active" for unknown, revoked, unpublished and suspended links alike.
 //   project — the legacy `/?view=read&id=` link and the owner's preview: /api/comic/public/:id
-//             (signed links that expire mid-read are refreshed quietly).
+//             (signed links that expire mid-read are refreshed quietly). Anyone but the owner moves on to the
+//             comic's `/c/<slug>` page (keeping ?p and ?lang), the full reader above.
 //
 // READ-ONLY by construction: this file only GETs the snapshot, posts anonymous view/complete/share
 // events and the report form. Nothing here can edit, spend or reach anything but the published comic.
@@ -29,7 +30,7 @@ import { BookOpen, Download, ExternalLink, FileArchive, FileText, Flag, Home, La
 import type { AssetRef, ComicDoc } from '../../shared/comic/doc';
 import { buildShareUrl, SHARE_PATH, SLUG_RE, type PublicPublicationInfo, type ShareChannel } from '../../shared/comic/publication';
 import { canServeToOwner, isContentRating, type ContentRating } from '../../shared/comic/safety';
-import { languageSpec, sameLanguage } from '../../shared/comic/languages';
+import { dirOf, languageSpec, sameLanguage } from '../../shared/comic/languages';
 import { COMIC_STUDIO_SKIN, COMICS_ORIGIN, comicsUrl } from '../../services/productHost';
 import { useComicTheme } from './useComicTheme';
 import { CANVAS_BG, FOCUS_RING } from '../chat/studioDesign';
@@ -38,7 +39,7 @@ import { GhostButton, IconButton, cx } from './board/ui';
 import { aspectNumber } from './board/balloonGeometry';
 import { ReaderLanguagePicker } from './i18n/ReaderLanguagePicker';
 import { nextLanguage, readUrlLang, useReaderLanguage } from './i18n/readerLanguage';
-import { readerString } from './i18n/readerStrings';
+import { readerLangTag, readerString } from './i18n/readerStrings';
 import { ImmersiveReader } from './immersive/ImmersiveReader';
 import { connectionHints, pageImageCache } from './immersive/pageImageCache';
 import { slotStandIn } from './immersive/ReaderSlot';
@@ -48,8 +49,8 @@ import { EmptyArt } from './library/procedural/EmptyArt';
 import { useFormFactor } from './mobile/useFormFactor';
 import { ComicReaderView, ReaderMenu, type ReaderMenuItem } from './reader/ComicReaderView';
 import { ReaderCoverCard } from './reader/ReaderCoverCard';
-import { readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
-import { readerItems, resolvePageN } from './reader/readerModel';
+import { legacyShareHref, readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
+import { fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
 import { RatingBadge } from './safety/RatingBadge';
 import { ReportDialog } from './safety/ReportDialog';
 import { ShareButton } from './share/ShareButton';
@@ -76,6 +77,12 @@ export interface PublicComicReaderProps {
   libraryReaderId?: string | null;
   /** Where the reader starts (default: read from the address bar: ?p= ?guided=1 ?panel=). */
   start?: PublicReaderStart;
+  /**
+   * How a legacy link (`project`) moves to the comic's `/c/<slug>` page: a full navigation that replaces the entry
+   * (default location.replace). A host with a history layer of its own pops it first, so Back never lands on the old
+   * link (which would move again).
+   */
+  navigate?: (href: string) => void;
 }
 
 type Status = 'loading' | 'ready' | 'not_found' | 'error';
@@ -190,10 +197,25 @@ const ReaderShell: React.FC<ShellProps> = ({
   const lang = L.lang;
   const [languageConfirmed, setLanguageConfirmed] = useState(false);
   const chooseBeforeReading = mode === 'slug' && !embed && !!L.slot && !languageConfirmed;
-  const t = useCallback((key: Parameters<typeof readerString>[1]) => readerString(lang, key), [lang]);
+  // The reader's chrome speaks the reading language (readerStrings; English fills a gap).
+  const t = useCallback((key: Parameters<typeof readerString>[1], vars?: Record<string, string | number>) => readerString(lang, key, vars), [lang]);
   const localized = L.localized;
   const source = doc?.format.language || 'en';
-  const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : isOwner;
+  // The page declares the reading language while the reader is open (the chrome is in it; screen readers pick the
+  // voice from <html lang>), and gives the app's back on the way out.
+  useEffect(() => {
+    if (typeof document === 'undefined' || !lang) return;
+    const html = document.documentElement;
+    const prev = html.getAttribute('lang');
+    html.setAttribute('lang', readerLangTag(lang));
+    return () => {
+      if (prev === null) html.removeAttribute('lang');
+      else html.setAttribute('lang', prev);
+    };
+  }, [lang]);
+  // A share link follows the author's switch; a legacy link carries the live publication's own (the owner's preview
+  // has none: their own comic downloads).
+  const allowDownload = mode === 'slug' ? !!(publication?.allowDownload ?? boot?.allowDownload) : publication ? !!publication.allowDownload : isOwner;
   const rating = ratingOf(publication, doc);
   // Never offered to the owner — not even for the moment before their identity is known.
   const editorial = !!slug && isOriginalSlug(slug);
@@ -206,7 +228,10 @@ const ReaderShell: React.FC<ShellProps> = ({
   const [immersive, setImmersive] = useState<{ page?: number | 'cover'; intro: boolean } | null>(null);
   const [page, setPage] = useState(0);
   const [reportOpen, setReportOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A notice is in the reading language (t()), except a download's result: the export writes it (and its own notice) in
+  // English, and the line says so (lang="en") so a screen reader reads it in an English voice.
+  const [notice, setNoticeState] = useState<{ text: string; english?: boolean } | null>(null);
+  const setNotice = useCallback((text: string | null, english = false) => setNoticeState(text === null ? null : { text, english }), []);
   const warmedPage = useRef<string | undefined>(undefined);
 
   // Warm one small image before the reader opens. The page's slot reuses this decoded entry.
@@ -245,9 +270,16 @@ const ReaderShell: React.FC<ShellProps> = ({
   const readingSlug = mode === 'slug' && status === 'ready' && !embed && identityReady && !isOwner &&
     publication?.visibility === 'public' && publication.slug === slug ? slug : undefined;
   const memberRecorder = useRef<ReturnType<typeof createReadingRecorder> | undefined>(undefined);
+  // A member's place is synced for every public book, the Studio Originals included (the database saves an edition's
+  // place once comic_reader_library_originals.sql is applied; before that it answers "not saved"). With sync on, a place
+  // in an Original the account cannot save stays in this tab under the consent epoch the recorder confirmed, so the
+  // Library can offer Continue reading (services/libraryDiscovery.ts MEMBER_ORIGINALS_HISTORY_PREFIX). Never with sync off.
   useEffect(() => {
-    if (!readingSlug || !libraryReaderId || editorial) return;
-    const recorder = createReadingRecorder(libraryReaderId, readingSlug);
+    if (!readingSlug || !libraryReaderId) return;
+    const recorder = createReadingRecorder(libraryReaderId, readingSlug, editorial ? {
+      keepUnsaved: (read, epoch) =>
+        rememberLibraryPage({ slug: readingSlug, visibility: 'public' }, read.page, read.lastPage, { owner: libraryReaderId, epoch })
+    } : undefined);
     memberRecorder.current = recorder;
     return () => { recorder.close(); memberRecorder.current = undefined; };
   }, [readingSlug, libraryReaderId, editorial]);
@@ -319,7 +351,7 @@ const ReaderShell: React.FC<ShellProps> = ({
     async (kind: DownloadKind): Promise<string | undefined> => {
       if (!doc || downloading || !allowDownload) return undefined;
       setDownloading(kind);
-      setNotice(kind === 'pdf' ? 'Preparing the PDF…' : kind === 'zip' ? 'Preparing the page images…' : 'Preparing every language…');
+      setNotice(kind === 'pdf' ? t('preparingPdf') : kind === 'zip' ? t('preparingImages') : t('preparingAll'));
       try {
         let res: Parameters<typeof downloadDoneText>[1];
         if (mode === 'slug') {
@@ -335,29 +367,31 @@ const ReaderShell: React.FC<ShellProps> = ({
           res = await exportPngZip(doc, safeUrlFor, { lang });
         }
         const text = downloadDoneText(kind, res, kind !== 'zip_all' && nameDownloadLang && downloadLang ? englishName(downloadLang) : undefined);
-        setNotice(text);
+        setNotice(text, true);
         return text;
       } catch (err) {
         const text = downloadFailedText(err);
-        setNotice(text);
+        setNotice(text, true);
         return text;
       } finally {
         setDownloading(null);
       }
     },
-    [doc, downloading, allowDownload, mode, publication, urls, lang, safeUrlFor, nameDownloadLang, downloadLang]
+    [doc, downloading, allowDownload, mode, publication, urls, lang, safeUrlFor, nameDownloadLang, downloadLang, setNotice, t]
   );
-  const edition = nameDownloadLang && downloadLang ? ` (${englishName(downloadLang)})` : '';
+  // The menu names the edition a download makes: in English chrome by its English name, otherwise by its own.
+  const editionName = (code: string) => (sameLanguage(lang, 'en') ? englishName(code) : languageSpec(code)?.endonym || englishName(code));
+  const edition = nameDownloadLang && downloadLang ? ` (${editionName(downloadLang)})` : '';
   const downloadItems: ReaderMenuItem[] =
     allowDownload && localized && exportable.length > 0
       ? [
-          { id: 'pdf', label: downloading === 'pdf' ? 'Preparing…' : `Download PDF${edition}`, icon: <FileText className="h-4 w-4" aria-hidden />, onSelect: () => void download('pdf'), disabled: !!downloading },
-          { id: 'zip', label: downloading === 'zip' ? 'Preparing…' : `Download page images (.zip)${edition}`, icon: <FileArchive className="h-4 w-4" aria-hidden />, onSelect: () => void download('zip'), disabled: !!downloading },
+          { id: 'pdf', label: downloading === 'pdf' ? t('preparing') : `${t('downloadPdf')}${edition}`, icon: <FileText className="h-4 w-4" aria-hidden />, onSelect: () => void download('pdf'), disabled: !!downloading },
+          { id: 'zip', label: downloading === 'zip' ? t('preparing') : `${t('downloadImages')}${edition}`, icon: <FileArchive className="h-4 w-4" aria-hidden />, onSelect: () => void download('zip'), disabled: !!downloading },
           ...(mode === 'slug' && exportable.length > 1
             ? [
                 {
                   id: 'zip_all',
-                  label: downloading === 'zip_all' ? 'Preparing…' : `Download all ${exportable.length} languages (.zip)`,
+                  label: downloading === 'zip_all' ? t('preparing') : t('downloadAll', { n: exportable.length }),
                   icon: <Languages className="h-4 w-4" aria-hidden />,
                   onSelect: () => void download('zip_all'),
                   disabled: !!downloading
@@ -388,12 +422,12 @@ const ReaderShell: React.FC<ShellProps> = ({
     else setReportOpen(true);
   };
   const moreItems: ReaderMenuItem[] = canReport
-    ? [{ id: 'report', label: 'Report this comic', icon: <Flag className="h-4 w-4" aria-hidden />, onSelect: reportComic }]
+    ? [{ id: 'report', label: t('report'), icon: <Flag className="h-4 w-4" aria-hidden />, onSelect: reportComic }]
     : [];
 
   if (pageLinkAvailable && view === 'inline' && page > 0) {
-    moreItems.unshift({ id: 'page-link', label: `Copy link to page ${page}`, icon: <BookOpen className="h-4 w-4" aria-hidden />, onSelect: async () => {
-      setNotice(await copyPageLink(page) ? 'Page link copied' : 'Couldn’t copy the page link.');
+    moreItems.unshift({ id: 'page-link', label: t('copyPageLink', { n: page }), icon: <BookOpen className="h-4 w-4" aria-hidden />, onSelect: async () => {
+      setNotice(await copyPageLink(page) ? t('pageLinkCopied') : t('pageLinkFailed'));
     } });
   }
   const endCard = useMemo(
@@ -447,12 +481,12 @@ const ReaderShell: React.FC<ShellProps> = ({
       }
       if (!await copyText(shareUrl)) throw new Error('Copy failed');
       onShared('copy');
-      setNotice('Link copied');
+      setNotice(t('linkCopied'));
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      setNotice('Couldn’t share — copy the link from the address bar instead.');
+      setNotice(t('shareFailed'));
     }
-  }, [shareUrl, onShared, sharedTitle]);
+  }, [shareUrl, onShared, sharedTitle, t, setNotice]);
 
   // Keep the publication's preloaded cover variant after the snapshot arrives. Only try the
   // original when the variant fails, so an ordinary share never downloads the cover twice.
@@ -461,7 +495,11 @@ const ReaderShell: React.FC<ShellProps> = ({
   const shareCoverUrl = mode === 'slug' ? publication?.card.coverUrl || boot?.card.coverUrl : undefined;
   const coverUrl = shareCoverUrl || originalCoverUrl;
   const coverAspect = coverAsset?.w && coverAsset.h ? coverAsset.w / coverAsset.h : parseAspect(boot?.card.aspect) ?? (doc ? aspectNumber(doc.format.pageAspect) : undefined);
+  // How many pages there are to read (the share card counts the same: a snapshot's drawn pages).
   const pageCount = doc ? readerItems(doc).filter((i) => i.kind === 'page').length : boot?.card.pageCount;
+  // The language the title and logline are written in: the edition's when it translated them, else the source's.
+  const titleLang = doc && localized ? fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title) : boot?.lang;
+  const loglineLang = doc && localized ? fieldLanguage(doc, localized, (d) => d.brief.logline || d.cover.tagline) : boot?.lang;
   const rtl = doc?.format.readingDirection === 'rtl';
   const compact = ff.widthClass === 'compact';
 
@@ -473,7 +511,7 @@ const ReaderShell: React.FC<ShellProps> = ({
       data-testid="public-reader-header"
     >
       {onClose ? (
-        <IconButton label={sameLanguage(lang, 'en') ? 'Close reader' : t('close')} onClick={onClose}>
+        <IconButton label={t('closeReader')} onClick={onClose}>
           <X className="h-4 w-4" />
         </IconButton>
       ) : (
@@ -483,8 +521,16 @@ const ReaderShell: React.FC<ShellProps> = ({
         {doc || boot ? (
           <>
             {/* The cover card carries the page's h1; the inline reader's title is the header's. */}
-            {React.createElement(view === 'card' && status !== 'not_found' && status !== 'error' ? 'p' : 'h1', { className: 'truncate text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]' }, title)}
-            {logline && !compact && <p className="truncate text-[12px] leading-snug text-[var(--ds-muted)]">{logline}</p>}
+            {React.createElement(
+              view === 'card' && status !== 'not_found' && status !== 'error' ? 'p' : 'h1',
+              { className: 'truncate text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]', ...(titleLang ? { lang: readerLangTag(titleLang), dir: dirOf(titleLang) } : {}) },
+              title
+            )}
+            {logline && !compact && (
+              <p className="truncate text-[12px] leading-snug text-[var(--ds-muted)]" {...(loglineLang ? { lang: readerLangTag(loglineLang), dir: dirOf(loglineLang) } : {})}>
+                {logline}
+              </p>
+            )}
           </>
         ) : status === 'loading' ? (
           <div className="space-y-1.5 py-0.5" aria-hidden>
@@ -503,7 +549,7 @@ const ReaderShell: React.FC<ShellProps> = ({
             <ShareButton compact target={{ url: shareUrl, title: sharedTitle, text: sharedDescription || undefined, onShared }} />
           )}
           {downloadItems.length > 0 && <ReaderMenu label={t('download')} icon={<Download className="h-4 w-4" />} items={downloadItems} />}
-          {moreItems.length > 0 && <ReaderMenu label="More" items={moreItems} />}
+          {moreItems.length > 0 && <ReaderMenu label={t('more')} items={moreItems} />}
         </div>
       )}
     </header>
@@ -596,8 +642,22 @@ const ReaderShell: React.FC<ShellProps> = ({
             confirmReadingLanguage();
             setView('inline');
           }}
-          cta={isOwner ? undefined : { label: 'Made with Comic Studio', href: MAKE_YOUR_OWN_HREF }}
-          labels={{ read: t('startReading'), readsRightToLeft: t('readsRightToLeft'), chooseLanguage: t('chooseLanguage') }}
+          cta={isOwner ? undefined : { label: t('madeWith', { name: 'Comic Studio' }), href: MAKE_YOUR_OWN_HREF }}
+          chromeLang={readerLangTag(lang)}
+          lang={titleLang ? readerLangTag(titleLang) : undefined}
+          loglineLang={loglineLang ? readerLangTag(loglineLang) : undefined}
+          labels={{
+            read: t('startReading'),
+            readHere: t('readHere'),
+            opening: t('opening'),
+            readsRightToLeft: t('readsRightToLeft'),
+            chooseLanguage: t('chooseLanguage'),
+            byCreator: (name) => t('byCreator', { name }),
+            pageCount: (n) => (n === 1 ? t('onePage') : t('pageCount', { n })),
+            coverOf: (name) => t('coverOf', { title: name }),
+            loadingCover: t('loadingCover'),
+            coverUnavailable: t('coverUnavailable')
+          }}
         />
       </div>
     );
@@ -690,8 +750,10 @@ const ReaderShell: React.FC<ShellProps> = ({
         {main}
         {notice && (
           <p role="status" className="absolute inset-x-3 bottom-3 z-30 mx-auto flex w-fit max-w-[calc(100%-24px)] items-center gap-1.5 rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] py-1 pl-3 pr-1 text-[12px] text-[var(--ds-ink)] shadow-sm backdrop-blur-md">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{notice}</span>
-            <IconButton size="sm" label="Dismiss" onClick={() => setNotice(null)}>
+            <span className="min-w-0 [overflow-wrap:anywhere]" {...(notice.english ? { lang: 'en', dir: 'ltr' } : { dir: dirOf(lang) })}>
+              {notice.text}
+            </span>
+            <IconButton size="sm" label={t('dismiss')} onClick={() => setNotice(null)}>
               <X className="h-3.5 w-3.5" />
             </IconButton>
           </p>
@@ -718,7 +780,7 @@ const ReaderShell: React.FC<ShellProps> = ({
           onExit={() => setImmersive(null)}
         />
       )}
-      {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} />}
+      {canReport && !editorial && slug && <ReportDialog slug={slug} page={page || undefined} open={reportOpen} onClose={() => setReportOpen(false)} title={t('report')} />}
     </div>
   );
 };
@@ -760,12 +822,44 @@ const SlugReader: React.FC<{ slug: string; embed: boolean; isOwner: boolean; ide
   );
 };
 
-/** `/?view=read&id=` and the owner preview: /api/comic/public/:id with quiet relinking. */
-const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: PublicReaderStart; onClose?: () => void }> = ({ projectId, isOwner, start, onClose }) => {
-  type LoadState = { kind: 'loading' } | { kind: 'ready'; doc: ComicDoc; urls: Record<string, UrlEntry> } | { kind: 'error'; message: string; notFound: boolean };
+/** How a legacy link leaves for the comic's own page: a full navigation that replaces this history entry. */
+const replaceLocation = (href: string) => {
+  window.location.replace(href);
+};
+
+/**
+ * `/?view=read&id=` and the owner preview: /api/comic/public/:id with quiet relinking.
+ *
+ * Anyone but the owner gets the live public publication with it (the server sends `publication` only to them): the
+ * link moves to `/c/<slug>` (keeping ?p and ?lang), the full share-link reader with Download, Share, Report, the
+ * rating and its view count. The owner stays on their preview. The preview's five-minute private links renew while
+ * the owner is here (usePrivateUrlRenewal, never on a clock). A renewal that fails for any reason but lost access keeps
+ * the pages on screen and is asked again the way the hook backs off: by the owner's input after 15 s, then 30 s, then
+ * only when they come back (focus, the tab turning visible, the network returning) — so a cold start that answers a
+ * moment later recovers at the next press, and a failing backend is never asked per press. Failing images ask nothing
+ * meanwhile (each would be one more reload of the whole comic).
+ */
+const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: PublicReaderStart; onClose?: () => void; navigate: (href: string) => void }> = ({
+  projectId,
+  isOwner,
+  start,
+  onClose,
+  navigate
+}) => {
+  type LoadState =
+    | { kind: 'loading' }
+    | { kind: 'moving' }
+    | { kind: 'ready'; doc: ComicDoc; urls: Record<string, UrlEntry>; publication?: PublicPublicationInfo }
+    | { kind: 'error'; message: string; notFound: boolean };
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const abortRef = useRef<AbortController | null>(null);
   const lastRelink = useRef(0);
+  /** A quiet reload failed (not lost access): failing images ask nothing until a reload lands (the hook retries). */
+  const renewHeld = useRef(false);
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const ownerRef = useRef(isOwner);
+  ownerRef.current = isOwner;
 
   const load = useCallback(
     async (quiet = false) => {
@@ -777,15 +871,33 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
       try {
         const res = await loadPublicComic(projectId, { signal: controller.signal });
         if (controller.signal.aborted) return;
+        renewHeld.current = false;
+        const moveTo = !quiet && !ownerRef.current && !res.preview ? legacyShareHref(res.publication, typeof window === 'undefined' ? '' : window.location.search) : null;
+        if (moveTo) {
+          // The share link's own reader, in place of this one (Back returns to where the link was opened from).
+          setState({ kind: 'moving' });
+          navigateRef.current(moveTo);
+          return;
+        }
         setState((prev) => {
           const next = mergeUrls(prev.kind === 'ready' ? prev.urls : {}, res.urls, Date.now());
-          return { kind: 'ready', doc: res.doc, urls: Object.fromEntries(Object.keys(res.urls || {}).filter((path) => next[path]).map((path) => [path, next[path]])) };
+          return {
+            kind: 'ready',
+            doc: res.doc,
+            urls: Object.fromEntries(Object.keys(res.urls || {}).filter((path) => next[path]).map((path) => [path, next[path]])),
+            ...(res.publication ? { publication: res.publication } : {})
+          };
         });
       } catch (err) {
         if (controller.signal.aborted || (err as { kind?: string })?.kind === 'aborted') return;
         const e = (err && typeof err === 'object' ? err : {}) as { kind?: string; status?: number; message?: string };
         const notFound = e.kind === 'not_found' || e.status === 404 || e.kind === 'forbidden' || e.status === 403 || e.status === 401;
-        if (quiet && !notFound) return;
+        if (quiet && !notFound) {
+          // The backend is waking up or failing: keep what is on screen. The renewal hook asks again (input after its
+          // back-off, or the person's return); image errors wait for that.
+          renewHeld.current = true;
+          return;
+        }
         setState({
           kind: 'error',
           notFound,
@@ -803,22 +915,26 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
     return () => abortRef.current?.abort();
   }, [load]);
 
-  // Signed links expire: when an image fails, refetch quietly (rate-limited).
+  // Signed links expire: when an image fails, refetch quietly (rate-limited; held after a failed reload).
   const onImageError = useCallback(() => {
     const now = Date.now();
-    if (now - lastRelink.current < RELINK_COOLDOWN_MS) return;
+    if (renewHeld.current || now - lastRelink.current < RELINK_COOLDOWN_MS) return;
     lastRelink.current = now;
     void load(true);
   }, [load]);
 
   const [expiryRevision, setExpiryRevision] = useState(0);
   const links = useMemo(() => state.kind === 'ready' ? state.urls : {}, [state]);
-  usePrivateUrlRenewal(links, () => void load(true), () => setExpiryRevision((n) => n + 1));
+  // The reload re-signs every link (`void`: every due path is asked for; the hook spaces the asks that do not land).
+  const renew = useCallback(() => {
+    void load(true);
+  }, [load]);
+  usePrivateUrlRenewal(links, renew, () => setExpiryRevision((n) => n + 1));
   const displayed = useMemo(() => Object.fromEntries(Object.entries(links)
     .filter(([path, entry]) => !isProtectedStudioPath(path) || entry.expiresAt > Date.now())
     .map(([path, entry]) => [path, entry.url])), [links, expiryRevision]);
 
-  const status: Status = state.kind === 'loading' ? 'loading' : state.kind === 'ready' ? 'ready' : state.notFound ? 'not_found' : 'error';
+  const status: Status = state.kind === 'loading' || state.kind === 'moving' ? 'loading' : state.kind === 'ready' ? 'ready' : state.notFound ? 'not_found' : 'error';
   return (
     <ReaderShell
       mode="project"
@@ -829,6 +945,7 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
       urls={state.kind === 'ready' ? displayed : null}
       onImageError={onImageError}
       boot={null}
+      publication={state.kind === 'ready' ? state.publication ?? null : null}
       embed={false}
       start={start}
       isOwner={isOwner}
@@ -838,14 +955,14 @@ const ProjectReader: React.FC<{ projectId: string; isOwner: boolean; start: Publ
   );
 };
 
-export const PublicComicReader: React.FC<PublicComicReaderProps> = ({ source, projectId, onClose, isOwner = false, identityReady = true, libraryReaderId, start }) => {
+export const PublicComicReader: React.FC<PublicComicReaderProps> = ({ source, projectId, onClose, isOwner = false, identityReady = true, libraryReaderId, start, navigate = replaceLocation }) => {
   const resolved: PublicComicSource | null = source ?? (projectId ? { kind: 'project', projectId } : null);
   const [startFromUrl] = useState<PublicReaderStart>(() => start ?? (typeof window !== 'undefined' ? readerStartFromSearch(window.location.search) : {}));
   if (!resolved) return null;
   if (resolved.kind === 'slug') {
     return <SlugReader key={`${resolved.slug}:${!!resolved.embed}`} slug={resolved.slug} embed={!!resolved.embed} isOwner={isOwner} identityReady={identityReady} libraryReaderId={libraryReaderId} start={startFromUrl} onClose={onClose} />;
   }
-  return <ProjectReader key={resolved.projectId} projectId={resolved.projectId} isOwner={isOwner} start={startFromUrl} onClose={onClose} />;
+  return <ProjectReader key={resolved.projectId} projectId={resolved.projectId} isOwner={isOwner} start={startFromUrl} onClose={onClose} navigate={navigate} />;
 };
 
 export default PublicComicReader;

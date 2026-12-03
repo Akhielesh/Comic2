@@ -149,3 +149,10 @@ export const isWithheld = (item: ReaderItem): boolean =>
  */
 export const bookPageTotal = (doc: Pick<ComicDoc, 'pages'>): number =>
   doc.pages.reduce((max, page) => Math.max(max, Number.isFinite(page.n) ? page.n : 0), doc.pages.length);
+
+/**
+ * The language a localized field is written in: the edition's when the edition changed it (a translated title), else
+ * the source's (localizeDoc leaves a field it has no translation for as the original text).
+ */
+export const fieldLanguage = (source: ComicDoc, localized: ComicDoc, pick: (doc: ComicDoc) => string | undefined): string =>
+  localized !== source && (pick(localized) || '') === (pick(source) || '') ? source.format.language : localized.format.language;

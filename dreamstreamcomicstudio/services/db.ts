@@ -520,9 +520,11 @@ const isUndefinedColumnError = (error: unknown): boolean => isRecord(error) && S
 // cover, the rating badge and the cover fallbacks (shareSlugOf, publicCoverUrl, gateRatingOf,
 // coverCandidates, hydratePreview). Never the whole state: a public classic comic's `versions` alone are
 // ~0.7 MB, and every gallery view shipped every public comic's.
+// Cards never carry an owner id: a profile grid knows whose comics it lists (getPublicProjectsByUser), and a like
+// looks up its one owner (toggleProjectLike).
 export const GALLERY_CARD_STATE_KEYS = ['studioVersion', 'shareSlug', 'publicCover', 'publishedAt', 'coverImageId', 'coverImageUrl', 'panels', 'styleVariants'] as const;
 export const GALLERY_CARD_SELECT = [
-  'id,user_id,name,created_at,updated_at,cover_image_url,is_public,is_forced_private,likes_count,views_count,content_rating',
+  'id,name,created_at,updated_at,cover_image_url,is_public,is_forced_private,likes_count,views_count,content_rating',
   ...GALLERY_CARD_STATE_KEYS.map((k) => `${k}:state->${k}`)
 ].join(',');
 /** The gallery shows at most this many comics per view. */
@@ -586,11 +588,13 @@ export const saveProject = async (
   // Comic Studio (v4) visibility is server-owned (published from the studio Share sheet; the
   // database guard refuses client is_public changes on v4 rows), so a v4 upsert never carries
   // is_public — an omitted column is left untouched on conflict — and never stamps publishedAt.
+  // A classic comic is never made public (it has no publish check or rating; the database refuses
+  // it too, classic_publish_gate_2026_11.sql): its save carries is_public only as false (a new
+  // comic, Make private), so an older public comic's save leaves the stored value as it is.
+  // Nor is a publish date made up on a save: an older public row keeps the one it has (resolvePublishedAt falls back
+  // to created_at when it reads a public row without one).
   const isStudioComic = isStudioV4Project(project) || isStudioV4Project({ state });
-  const effectivePublishedAt =
-    normalizeTimestamp(publishedAt)
-    ?? readPublishedAtFromState(state)
-    ?? (isPublic && !isStudioComic ? Date.now() : undefined);
+  const effectivePublishedAt = normalizeTimestamp(publishedAt) ?? readPublishedAtFromState(state);
   const stateWithPublishMeta = effectivePublishedAt ? { ...state, publishedAt: effectivePublishedAt } : state;
   const stateBytes = new Blob([JSON.stringify(stateWithPublishMeta)]).size;
   const prevBytes = lastStateBytesLogged.get(id);
@@ -609,7 +613,7 @@ export const saveProject = async (
     user_id: user.id,
     name,
     cover_image_url: coverImage,
-    ...(isStudioComic ? {} : { is_public: !!isPublic }),
+    ...(isStudioComic || isPublic ? {} : { is_public: false }),
     state: stateWithPublishMeta, // JSONB
     updated_at: revision,
     created_at: new Date(createdAt).toISOString()
@@ -730,14 +734,24 @@ const hydratePublicProjectForRead = async (project: Project): Promise<Project> =
   };
 };
 
+/**
+ * What a public read by id asks for: what the reader shows and nothing else. Never `*`: the row also carries
+ * moderation bookkeeping (is_forced_private, forced_private_*, republish_*), which never reaches a reader.
+ */
+export const PUBLIC_PROJECT_SELECT = 'id,user_id,name,cover_image_url,is_public,content_rating,likes_count,views_count,created_at,updated_at,state';
+/** The same on a database without the rating and counter columns (error 42703). */
+const PUBLIC_PROJECT_SELECT_LEGACY = 'id,user_id,name,cover_image_url,is_public,created_at,updated_at,state';
+
 export const getPublicProject = async (projectId: string): Promise<Project | null> => {
-  const { data, error } = await supabase
+  const readPublic = (columns: string) => supabase
     .from('projects')
-    .select('*')
+    .select(columns)
     .eq('id', projectId)
     .eq('is_public', true) // Security check
     .single();
 
+  let { data, error } = await readPublic(PUBLIC_PROJECT_SELECT);
+  if (error && isUndefinedColumnError(error)) ({ data, error } = await readPublic(PUBLIC_PROJECT_SELECT_LEGACY));
   if (error || !data) return null;
 
   if (!isProjectRow(data)) return null;
@@ -896,6 +910,24 @@ export const getProjectLikeMap = async (projectIds: string[], expectedOwner?: st
   }, {});
 };
 
+/**
+ * Tell a comic's owner about a new like. A Library card carries no owner id (GALLERY_CARD_SELECT), so without one this
+ * reads the owner of this one comic, for the signed-in liker only, after the like was made. Best effort and never
+ * awaited by the like: a failed lookup or insert never undoes the like, and the heart settles without waiting for it.
+ */
+const notifyLikeOwner = async (projectId: string, likerId: string, ownerUserId?: string): Promise<void> => {
+  try {
+    let owner = ownerUserId;
+    if (!owner) {
+      const { data } = await supabase.from('projects').select('user_id').eq('id', projectId).maybeSingle();
+      owner = isRecord(data) && typeof data.user_id === 'string' ? data.user_id : undefined;
+    }
+    if (owner && owner !== likerId) await createNotification(owner, likerId, 'like', projectId);
+  } catch {
+    /* The like stands without its notification. */
+  }
+};
+
 export const toggleProjectLike = async (projectId: string, ownerUserId?: string, expectedOwner?: string): Promise<{ liked: boolean; persisted: boolean }> => {
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -915,9 +947,7 @@ export const toggleProjectLike = async (projectId: string, ownerUserId?: string,
     localLikes.add(projectId);
     setLocalLikedProjects(localLikes, user.id);
     await incrementLikeCount(projectId).catch(() => null);
-    if (ownerUserId && ownerUserId !== user.id) {
-      await createNotification(ownerUserId, user.id, 'like', projectId);
-    }
+    void notifyLikeOwner(projectId, user.id, ownerUserId);
     return { liked: true, persisted: false };
   }
   const { data: existing, error: selectError } = await supabase
@@ -940,9 +970,7 @@ export const toggleProjectLike = async (projectId: string, ownerUserId?: string,
     localLikes.add(projectId);
     setLocalLikedProjects(localLikes, user.id);
     await incrementLikeCount(projectId).catch(() => null);
-    if (ownerUserId && ownerUserId !== user.id) {
-      await createNotification(ownerUserId, user.id, 'like', projectId);
-    }
+    void notifyLikeOwner(projectId, user.id, ownerUserId);
     return { liked: true, persisted: false };
   }
 
@@ -974,18 +1002,14 @@ export const toggleProjectLike = async (projectId: string, ownerUserId?: string,
     localLikes.add(projectId);
     setLocalLikedProjects(localLikes, user.id);
     await incrementLikeCount(projectId).catch(() => null);
-    if (ownerUserId && ownerUserId !== user.id) {
-      await createNotification(ownerUserId, user.id, 'like', projectId);
-    }
+    void notifyLikeOwner(projectId, user.id, ownerUserId);
     return { liked: true, persisted: false };
   }
 
   localLikes.add(projectId);
   setLocalLikedProjects(localLikes, user.id);
   await incrementLikeCount(projectId).catch(() => null);
-  if (ownerUserId && ownerUserId !== user.id) {
-    await createNotification(ownerUserId, user.id, 'like', projectId);
-  }
+  void notifyLikeOwner(projectId, user.id, ownerUserId);
   return { liked: true, persisted: true };
 };
 
@@ -1745,9 +1769,10 @@ export const getPublicProjectsByUser = async (userId: string): Promise<Project[]
 
   if (error) return [];
 
+  // The card select carries no owner id; every row here is this creator's (the query asked for exactly that).
   const rows = ((data || []) as unknown[])
     .filter(isProjectCardRow)
-    .map((row) => ({ ...row, state: galleryCardStateOf(row) }) as ProjectRow)
+    .map((row) => ({ ...row, user_id: userId, state: galleryCardStateOf(row) }) as ProjectRow)
     .filter(isProjectRow)
     .filter((row) => isPubliclyListed(row));
   const profileMap = await fetchProfileMapByIds(rows.map((row) => row.user_id));

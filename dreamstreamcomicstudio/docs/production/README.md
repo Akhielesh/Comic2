@@ -11,6 +11,7 @@ This folder contains the deployment and operations artifacts for launching Dream
 5. `docs/production/scaling-and-cost.md`
 6. `docs/production/load-test-plan.md`
 7. `docs/production/supabase-auth-checklist.md`
+8. `docs/production/originals-artwork-check.md` (read-only: the Studio Originals' public artwork is all in place)
 
 ## Suggested Execution Order
 

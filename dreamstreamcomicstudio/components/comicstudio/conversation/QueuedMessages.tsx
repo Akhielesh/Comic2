@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Loader2, Pencil, Send, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { enterAction, isImeComposing } from '../../ds/enterKey';
 import { FOCUS_RING, MUTED, OVERLINE, PRESS, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_PILL, STATUS_DOT, STATUS_INK, TRANSITION, type StatusState } from '../../chat/studioDesign';
 import { holdLine, noteFocusLabel, QUEUE_NOTE_MAX_CHARS, type QueueHold, type QueuedNote } from '../messageQueue';
 import type { ComicStudioController } from '../useStudio';
@@ -165,10 +166,13 @@ const QueuedRow: React.FC<RowProps> = ({ note, index, count, studio, draggable, 
                 aria-invalid={tooLong || undefined}
                 aria-describedby={tooLong ? `queued-too-long-${note.id}` : undefined}
                 onKeyDown={(e) => {
+                  // An open IME composition owns Enter (pick a candidate) and Escape (cancel the composition), Safari's
+                  // keyCode 229 included (components/ds/enterKey.ts).
+                  if (isImeComposing(e)) return;
                   if (e.key === 'Escape') {
                     e.preventDefault();
                     cancelEdit();
-                  } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey || !coarse)) {
+                  } else if (enterAction(e, coarse) === 'send') {
                     // As in the composer: Enter saves with a mouse; on touch it is a newline and ⌘/Ctrl+Enter saves.
                     e.preventDefault();
                     save();
