@@ -308,11 +308,13 @@ describe('retention: copies of deleted artwork go 30 days after the source does'
 
 describe('one unreadable object no longer stops every later backup',()=>{
   const failing=idOf(1);
-  beforeEach(()=>{ items=[publicItem(1),publicItem(2)]; });
-  // The first download of each delivery fails (object 1, listed first); the next succeeds (object 2).
+  // Each object has its own signed address, so a download is told apart by what it asks for, never by call order:
+  // a page's copies run side by side, and which one reaches the network first is up to the digest that runs before it.
+  const addressed=n=>({...publicItem(n),signedUrl:base+`/storage/v1/object/sign/comic-assets/${n}?token=short-lived`});
+  beforeEach(()=>{ items=[addressed(1),addressed(2)]; });
+  // Object 1's download fails on every delivery; object 2's succeeds.
   const brokenFirst=()=>{
-    let n=0;
-    download.mockImplementation(()=>(n++%2===0 ? new Response(null,{status:404}) : new Response(fromText('abcd'),{headers:{etag:'"tag"'}})));
+    download.mockImplementation((url)=>(String(url).includes('/comic-assets/1?') ? new Response(null,{status:404}) : new Response(fromText('abcd'),{headers:{etag:'"tag"'}})));
   };
 
   it('retries the page on its first deliveries, then records the object and moves the checkpoint past it',async()=>{
