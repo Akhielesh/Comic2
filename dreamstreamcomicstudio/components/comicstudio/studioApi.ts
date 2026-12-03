@@ -340,6 +340,9 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (typeof v.proMotion === 'boolean') caps.proMotion = v.proMotion;
   if (typeof v.proStickers === 'boolean') caps.proStickers = v.proStickers;
   if (typeof v.readerMotion === 'boolean') caps.readerMotion = v.readerMotion;
+  // The Director's voice (simple-creation.md): the switch as a boolean; the young flag only as a literal `true`.
+  if (typeof v.simple === 'boolean') caps.simple = v.simple;
+  if (v.youngCreator === true) caps.youngCreator = true;
   return caps;
 };
 

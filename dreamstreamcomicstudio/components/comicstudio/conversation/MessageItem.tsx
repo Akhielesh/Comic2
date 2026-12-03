@@ -40,8 +40,13 @@ import { tileSources, type IsUnsignable, type TileSources } from './cards/render
 import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
 import { ReplyRating } from './ReplyRating';
-import { FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
+import { DENSITY, FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from './ui';
+import { Button } from '../../ds/Button';
+import { Collapse } from '../../ds/Collapse';
+import { shapeReply } from '../../../shared/comic/voice';
+import { chipPolicy } from '../../../shared/comic/chipPolicy';
+import { useVoice } from '../voice/useVoice';
 
 const CLAMP_CHARS = 700;
 const CLAMP_LINES = 12;
@@ -467,17 +472,89 @@ export const assistantRowEmpty = (
   return !(opts.showSuggestions && chipsFor(msg, opts.doc ?? null, { fallback: true }).length > 0);
 };
 
+/** The read-back that opens a reply to dictated words (the server adds it before shaping, so it never counts). */
+const HEARD_RE = /^I heard: [^\n]*\n\n/;
+
+/**
+ * What a reply shows and what waits behind More (simple-creation.md § More). A committed reply carries its own split
+ * (Msg.more); a reply still streaming folds the same way the server will (shapeReply after the voice's shown count),
+ * so the words never jump when it lands.
+ */
+export const foldReply = (text: string, more: string | undefined, opts: { streaming?: boolean; shown: number }): { text: string; more: string } => {
+  const committedMore = typeof more === 'string' ? more.trim() : '';
+  if (committedMore || !opts.streaming) return { text, more: committedMore };
+  const heard = HEARD_RE.exec(text)?.[0] ?? '';
+  const body = text.slice(heard.length);
+  const shaped = shapeReply(body, opts.shown);
+  if (!shaped.more) return { text, more: '' };
+  return { text: `${heard}${shaped.text}`, more: shaped.more };
+};
+
+/**
+ * More (simple-creation.md): the rest of a long reply. On a phone a 44 px row that swaps for the words; on a tablet or a
+ * desktop a quiet link that opens them inline (Collapse: rises in, at once under reduced motion). Ink only: a price is
+ * never folded, but the shown words may hold one, so nothing here takes a colour.
+ */
+export const ReplyMore: React.FC<{ id: string; text: string; phone: boolean }> = ({ id, text, phone }) => {
+  const [open, setOpen] = useState(false);
+  const body = (
+    <div className={cx('min-w-0 text-[14px] leading-relaxed text-[var(--ds-ink)] [overflow-wrap:anywhere]', phone && RISE_IN)} data-reply-more="">
+      <ChatMarkdown text={text} className="comicstudio-md" />
+    </div>
+  );
+  if (phone) {
+    return open ? (
+      body
+    ) : (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-expanded={false}
+        className={cx(
+          'flex w-full items-center justify-start rounded-[var(--ds-radius-control)] px-1 text-[13.5px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]',
+          DENSITY.touch,
+          FOCUS_RING
+        )}
+      >
+        More
+      </button>
+    );
+  }
+  return (
+    <div className="min-w-0">
+      <Collapse open={open} id={id}>
+        <div className={RISE_IN}>{body}</div>
+      </Collapse>
+      <Button
+        size="sm"
+        variant="ghost"
+        className={cx('-ms-2 text-[var(--ds-muted)]', DENSITY.coarse)}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? 'Less' : 'More'}
+      </Button>
+    </div>
+  );
+};
+
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
-  const text = stripMarkdownImages(draft ?? msg.text ?? '');
+  const sv = useVoice(studio);
+  const full = stripMarkdownImages(draft ?? msg.text ?? '');
+  const folded = foldReply(full, msg.more ? stripMarkdownImages(msg.more) : undefined, { streaming: streaming || draft !== undefined, shown: sv.profile.shown });
+  const text = folded.text;
   const cards = Array.isArray(msg.cards) ? msg.cards : [];
-  // The latest reply always offers a next move: its own nextSteps, else old suggestions, else
-  // a free client-side step ("See the pages" / "Read it") so the conversation never dead-ends.
-  const chips = showSuggestions ? chipsFor(msg, studio.doc, { fallback: true }) : [];
   const settleFor = (card: Card): CardSettle | undefined => (settles && card && typeof card.id === 'string' ? settleOf(settles, msg, card) : undefined);
   // Q-SETTLE: a settled card that shows nothing takes no room at all — a gate's own breakdown (folded into the gate's
   // line), a question the chat moved past with nothing chosen, looks nobody picked.
   const hidden = (card: Card): boolean => isHiddenSettle(card, settleFor(card));
   const shown = knownCards(msg).filter((c) => !hidden(c));
+  // The latest reply always offers a next move: its own nextSteps, else old suggestions, else a free client-side step
+  // ("See the pages" / "Read it") so the conversation never dead-ends — except under a card still waiting for an answer
+  // (its own buttons are the next step), and never more than the voice's cap (shared/comic/chipPolicy.ts).
+  const liveCards = shown.filter((c) => settleFor(c)?.state !== 'settled');
+  const chips = showSuggestions ? chipPolicy(chipsFor(msg, studio.doc, { fallback: true }), { voice: sv.voice, cards: liveCards, doc: studio.doc }) : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
   if (assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc: studio.doc })) return null;
   // Never silent: a committed reply with no words and nothing this client can show (no cards, or
@@ -494,6 +571,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
             {streaming && <StreamingCaret />}
           </div>
         )}
+        {folded.more && <ReplyMore id={`reply-more-${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
         {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done — the board shows the latest.</p>}
         {cards.map((card) => {
           if (!card) return null;
