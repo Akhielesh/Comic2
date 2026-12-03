@@ -4,8 +4,8 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-03, with the Handmade Books release: a child's handmade book, photographed by the family,
-becomes their comic, drawn in their own hand.
+Last updated: 2026-12-03, with the Fixes A release: the backend can sleep again, chat stops when you stop, money words
+stay honest, and the readers, the Library and public pages are put right.
 
 ## How work ships
 
@@ -40,31 +40,45 @@ becomes their comic, drawn in their own hand.
 | #322 | Every comic knows its stage (Story, Style, Plan, Draw, Publish) with a strip and a status line; My comics rebuilt with calm cards and the next step one tap away; one side panel everywhere; inside a comic, a parts tree, a breadcrumb and a stage map. Optional SQL to apply: `server/sql/comic_docs_listing.sql`. |
 | #323 | A drawing run stops at once when a key runs out of credit, with one card that says what to do; a balance check before any paid step; your own key's real balance in the header and Settings (a percent for people on DreamStream's allowance); one price from one price book on every surface; chained runs never close a newer question; thumbs up or down on the Director's replies. Optional SQL to apply: `server/sql/token_ledger_text_ops.sql`. |
 | #324 | The page flip is back as the default in every reader, for past comics too: a comic that chose Paper, Slide or Fade keeps it, Reduce motion turns the page at once, and both readers count pages to the whole book. |
+| #327 | Handmade Books: a child's handmade book, photographed by the family, becomes their comic in their own hand. The Book bench straightens the photos at no cost, one small paid tap reads the handwriting, the child's figures become the cast and every word they wrote is kept; drawing waits for Approve and starts with page 1, every page sits on the child's own notebook paper, and "Their page" flips back to the handwriting. Private by default, with a read-only family link. |
 
-## In this release (Handmade Books)
+## In this release (Fixes A)
+
+The whole-product sweep found and independently confirmed over a hundred problems. Its fixes ship in two releases; this
+is the first.
 
 | Package | What the person sees |
 | --- | --- |
-| NB-1 | "From a handmade book": the family takes or picks photos of the cover and pages on the Book bench (a sheet on a phone, two panes on a tablet, a side stage on a desktop). Pages are straightened at no cost, with no image model; the child's real cover becomes the comic's cover and is never redrawn. |
-| NB-2 | One small paid tap reads the handwriting, page by page, and puts the pages in story order; the family then checks every word, the order, missing pages and who is speaking. Confirming is free. |
-| NB-3 | The child's own figures become the cast at no cost, the look follows the cover, and the storyboard keeps every word the child wrote, in order ("Every word is here: n of n"), with free edits. |
-| NB-4 | Drawing always waits for Approve and starts with page 1; the Style check compares it with the cover before the rest is drawn. Every page is laid on the child's own notebook paper, cross-fades in from the handwriting, and "Their page" flips back to it in the owner's reader. |
-| NB-5 | Private by default: shared copies cover the artist's name on the cover with the notebook's own paper, sharing starts as a read-only family link, and the original photos can be removed. |
-| Whole studio | Asking the Director to draw a handmade book takes the bench's way (page 1 first), and the stage strip, side panel and My comics name the bench's next step and open it. |
+| Sleep | Nothing reads on a timer. A comic is read when it opens and when the person comes back, and work running elsewhere shows up through one quiet stream that ends when the work settles, so the backend sleeps again after the last real request. |
+| Readers | Both readers count to the whole book ("Page 11 of 12") and speak the edition's language, with the right language and direction for screen readers. Old reading links open the full public reader. |
+| Library | One cover shape on every card, one clear error with Try again, one like per comic, search on one row down to a 320 px phone, makers not named to visitors, and a reader's place in the Studio Originals kept across devices (with the SQL below). |
+| Public pages | Classic comics stay private, and an older public one offers Make private. Readers of a public comic see only the comic. Discover lists only comics with a known rating. |
+| Money words | People on DreamStream's allowance see a share of their usage, never money, from the assistant and the Models page. The assistant knows the Director's flow and how far along a comic is. |
+| Chat stop | Stop, deleting a chat, a reload or closing the tab ends the server's work, a stopped reply is billed only for what was used, and a dropped connection ends with Retry, never a silent re-run. |
+| Chat on phones | The Chat composer fits a 320 px phone with 44 px touch targets, and one Enter rule everywhere never sends a half-typed Japanese, Chinese or Korean word. |
+| Chat models | Auto chats take pictures, the Library's "Use in chat" carries the picture over, a model locked in Settings is named, and a voice chat reads each answer once. |
+| Assistant | The floating assistant keeps its conversation across Chat, a comic and a reload, stops cleanly, and answers in calm product words. |
+| Drafts | Every message box keeps your words and files through a page change, a chat switch or a reload, and a prefill goes after your words, never over them. |
+| With Handmade Books | "Their page" speaks all 19 reader languages and follows the book's own direction, and a cover's English description is read in an English voice. |
 
-No SQL in this release.
+SQL, applied by hand after review, in this order (none is applied yet):
+
+1. Re-apply `server/sql/comic_reader_library.sql`.
+2. `server/sql/comic_reader_library_originals.sql` (after step 1 and `studio_original_editions.sql`).
+3. `server/sql/studio_original_downloads.sql` (waits for the owner's sign-off).
+4. `server/sql/classic_publish_gate_2026_11.sql`.
+5. Re-apply `server/sql/comic_discovery.sql`.
 
 ## Building now
 
-**Customization (designed; builds next).** Eight releases, listed under Next, that take Comic Studio from one rigid
-layout and a long list of questions to comics made your way: custom page layouts, creation for young makers with almost
-no questions, art that follows your own drawings, visual direction beyond text, and publishing as series and
-magazine-style editions.
+**Fixes B (built and checked; ships next).** The rest of the sweep: the studio on every screen size from small phones to
+very wide screens, the Director's drafts and its writer, the editor on tablets, polish across the app, and the system
+Back gesture.
 
-**Fixes.** A sweep of the whole product found and independently confirmed over a hundred problems. The fixes release
-covers every serious one: the backend's ability to sleep, stopping a chat really stops its spending, money never shown
-to people on DreamStream's allowance, publishing checks on every path, the readers and library, and layouts on every
-screen size from small phones to very wide screens.
+**Customization (designed; builds after Fixes B).** Eight releases, listed under Next, that take Comic Studio from one
+rigid layout and a long list of questions to comics made your way: custom page layouts, creation for young makers with
+almost no questions, art that follows your own drawings, visual direction beyond text, and publishing as series and
+magazine-style editions.
 
 ## Next
 
