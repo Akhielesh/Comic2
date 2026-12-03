@@ -31,10 +31,11 @@ import { ResearchCard } from './ResearchCard';
 import { RendersCard } from './RendersCard';
 import { SettledCardView } from './SettledCard';
 import { StyleChoiceCard } from './StyleChoiceCard';
+import { WorkPlanCard } from './WorkPlanCard';
 
-/** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict` and the Director's
- *  `draft_offer`); the rest come from the registry. */
-export const CARD_TYPES: ReadonlyArray<Card['type']> = ['options', 'style_choice', 'cast', 'plan', 'gate', 'renders', 'notice', 'recap', 'conflict', 'research', 'draft_offer'];
+/** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict`, the Director's
+ *  `draft_offer` and its `work_plan`); the rest come from the registry. */
+export const CARD_TYPES: ReadonlyArray<Card['type']> = ['options', 'style_choice', 'cast', 'plan', 'gate', 'renders', 'notice', 'recap', 'conflict', 'research', 'draft_offer', 'work_plan'];
 
 class CardBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -122,6 +123,10 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
       case 'draft_offer':
         // A "you decide" in chat: the offer to draft the whole comic (Draft it for me). Only a tap starts the writer.
         body = <DraftOfferCard card={card} studio={studio} />;
+        break;
+      case 'work_plan':
+        // Work of 2+ steps as one ordered stepper: one Approve, then the server runs every step (live-agent.md § Plan of work).
+        body = <WorkPlanCard card={card} studio={studio} />;
         break;
       default: {
         const reg = registeredCard((card as { type: string }).type);
