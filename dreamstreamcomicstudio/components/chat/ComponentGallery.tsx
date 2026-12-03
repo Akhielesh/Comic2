@@ -1714,6 +1714,8 @@ const ComicStudioShowcase = React.lazy(async () => {
 const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/HandmadeGallery'));
 /** The plan of work: its card offered (own key and allowance), running, paused and closed, and the run under the ActivityLine (synthetic plans only). */
 const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/cards/WorkPlanGallery'));
+/** Adaptive reply: one ask in the four voices, folded behind More and with the voice's chips (synthetic replies only). */
+const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1759,6 +1761,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the plan of work showcase" />}>
         <WorkPlanShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Adaptive reply: the Director answers in the creator’s voice — young, simple, balanced or detailed — with the rest behind More.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the adaptive reply showcase" />}>
+        <AdaptiveReplyShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
