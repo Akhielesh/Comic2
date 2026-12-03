@@ -390,17 +390,26 @@ describe('spend tools', () => {
   });
 
   it('render_pages under the confirm threshold starts drawing in the background', async () => {
-    setup(plannedDoc(), [], { userText: 'draw all the pages', drawIntent: 'explicit' });
+    // "Never ask" still shows a draft plan before the first drawing; "just draw" skips that review.
+    setup(plannedDoc(), [], { userText: 'just draw all the pages', drawIntent: 'explicit' });
     const out = await call('render_pages', {});
     expect(out).toMatch(/^Started drawing/);
     await ctx.settled();
     expect(ctx.session.doc.pages.every((p) => p.render.status === 'ready')).toBe(true);
   });
 
+  it('"never ask" still shows a draft plan before the first drawing (code-studio-never-ask-bypasses-approve)', async () => {
+    setup(plannedDoc(), [], { userText: 'draw all the pages', drawIntent: 'explicit' });
+    const out = await call('render_pages', {});
+    expect(out).not.toMatch(/^Started drawing/);
+    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
+
   it('render_pages: "Render all" holds an overfull page back (said in the result); draw_anyway draws it', async () => {
     const doc = plannedDoc();
     doc.pages[1].panels[2].lines = [1, 2, 3].map((k) => ({ id: `ln_long${k}`, kind: 'speech' as const, speakerId: 'c_maya', text: Array.from({ length: 60 }, () => 'spice').join(' ') }));
-    setup(doc, [], { userText: 'draw all the pages', drawIntent: 'explicit' });
+    setup(doc, [], { userText: 'just draw all the pages', drawIntent: 'explicit' });
     const out = await call('render_pages', {});
     expect(out).toMatch(/^Started drawing/);
     expect(out).toMatch(/Held back \(not drawn, not in this price\): page 2/);

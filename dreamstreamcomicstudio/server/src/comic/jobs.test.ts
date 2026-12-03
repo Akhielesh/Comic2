@@ -123,7 +123,10 @@ describe('gateDecision', () => {
     ['big', 0.49, false, null],
     ['big', 0.51, false, 'policy'],
     ['big', 5, true, null],
-    ['never', 50, false, null]
+    ['never', 4.9, false, null],
+    // "Never ask" still stops a director turn past its per-turn ceiling (NEVER_ASK_TURN_CEILING_USD).
+    ['never', 50, false, 'policy'],
+    ['never', 50, true, null]
   ] as const)('confirm=%s usd=%s confirmed=%s → %s', (confirm, usd, confirmed, want) => {
     expect(gateDecision(withSettings({ confirm, bigSpendUsd: 0.5 }), estimate(usd), confirmed)).toBe(want);
   });
@@ -671,7 +674,8 @@ describe('spend gating', () => {
     const session = newSession(plannedDoc());
     const noKeys = testContext(session, { keys: {} });
     const blocked = await startAction(noKeys, { type: 'render_cover' }, { confirmed: true });
-    expect(blocked.outcome).toMatchObject({ status: 'blocked', message: expect.stringContaining('Connect a Gemini or OpenRouter key') });
+    // Worded from what was asked; the plan is named only because this comic has one (code-server-nokey-copy).
+    expect(blocked.outcome).toMatchObject({ status: 'blocked', message: 'Your plan is saved. For the cover, connect a Gemini or OpenRouter key in Settings.' });
 
     const pro = newSession({ ...plannedDoc('p2'), settings: { ...plannedDoc().settings, quality: 'pro' } });
     const ctx = testContext(pro);

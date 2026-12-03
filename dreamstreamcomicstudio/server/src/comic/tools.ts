@@ -84,6 +84,8 @@ import {
   LINE_KINDS,
   QUALITY_TIERS,
   billedLlm,
+  confirmPolicyFor,
+  governedFor,
   imageRouteFor,
   newTextSpendTracker,
   planPages,
@@ -518,18 +520,22 @@ const neverDrawn = (doc: ComicDoc) => doc.pages.every((p) => p.render.status !==
 /**
  * Why a director-initiated spend must wait for the user's tap even below the 'big' threshold
  * (contract §12.3 gates): a redraw, an unreviewed plan, the first render, or no draw intent.
- * Never when the user turned confirmations off — except a redraw, which always asks.
+ * A redraw always asks. Under "never ask" the plan review and the first drawing still ask (unless the person said to
+ * skip review); nothing else does there (jobs.ts gateDecision adds a per-turn ceiling). A governed person's stored
+ * 'never' is read as 'big' (jobs.ts confirmPolicyFor): they cannot turn approvals off.
  * Style tests always wait (stylepick SC-0): 'policy' when the user asked for looks (a draw or redraw ask, or an ask
  * to see looks the draw words miss: "show me 6 looks", "egernate 3 styles"), else 'no_intent' — a new comic's empty
  * style included. Only "never ask" starts them at once (the daily house runner relies on it).
  */
-export function forcedGateReason(doc: ComicDoc, turn: DirectorTurn, kind: SpendKind, opts: { redraw?: boolean } = {}): Gate['reason'] | undefined {
+export function forcedGateReason(doc: ComicDoc, turn: DirectorTurn, kind: SpendKind, opts: { redraw?: boolean; governed?: boolean } = {}): Gate['reason'] | undefined {
   if (opts.redraw) return 'redraw';
-  if (doc.settings.confirm === 'never') return undefined;
+  const never = confirmPolicyFor(doc.settings, !!opts.governed) === 'never';
+  if (never && kind !== 'pages') return undefined;
   if (kind === 'style') return turn.drawIntent !== 'none' || styleLooksAsk(turn.userText) ? 'policy' : 'no_intent';
   const skip = SKIP_REVIEW_RE.test(turn.userText);
   if (kind === 'pages' && doc.planStatus === 'draft' && !skip) return 'plan_review';
   if (kind === 'pages' && doc.settings.reviewFirstRender !== false && neverDrawn(doc) && !skip) return 'first_render';
+  if (never) return undefined;
   if (turn.drawIntent === 'none') return 'no_intent';
   return undefined;
 }
@@ -900,6 +906,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       userText: latestUserMessage(ctx.session.doc)?.text || ''
     });
   const doc = () => ctx.session.doc;
+  // The director's own gates, judged for this person (a governed person cannot turn approvals off).
+  const gateReason = (d: ComicDoc, kind: SpendKind, o: { redraw?: boolean } = {}) => forcedGateReason(d, state, kind, { ...o, governed: governedFor(ctx) });
   // Every director edit is one undoable step with a short human label (origin 'director', contract §7).
   const commit = (ops: DocOp[], label?: string) => ctx.session.commit(ops, { origin: 'director', ...(label ? { label } : {}) });
   const byok = () => spendIsByok(ctx.keys);
@@ -1311,7 +1319,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           ...(keptDirections.length ? { directions: keptDirections } : {}),
           ...(count !== undefined ? { count } : {})
         };
-        return spend(ctx, state, action, forcedGateReason(d, state, 'style')).then((out) => (notes.length ? `${out} ${notes.join(' ')}` : out));
+        return spend(ctx, state, action, gateReason(d, 'style')).then((out) => (notes.length ? `${out} ${notes.join(' ')}` : out));
       }
     ),
 
@@ -1343,7 +1351,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           ctx,
           state,
           { type: 'render_sheets', ...(ids.length ? { characterIds: ids } : {}), ...(redraw ? { force: true } : {}) },
-          forcedGateReason(d, state, 'sheets', { redraw })
+          gateReason(d, 'sheets', { redraw })
         );
       }
     ),
@@ -1720,7 +1728,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           if (busy.length) return `Nothing new to start: ${pageWord(busy)} ${busy.length === 1 ? 'is' : 'are'} already drawing. Nothing was spent.`;
           return `Nothing to draw: ${pages.length ? pageWord(current.length ? current : scope) : 'every page'} ${pages.length === 1 ? 'is' : 'are'} already drawn and up to date — nothing was spent.${coverNeedsDraw(d) ? ` The cover isn't drawn yet (${cost.approx(priceOf(ctx, 'cover'))}).` : ''} Offer: read it, add a page, or a new take only if the user asks.`;
         }
-        if (!targets.length && coverToo) return spend(ctx, state, { type: 'render_cover', ...(safe ? { safe: true } : {}) }, forcedGateReason(d, state, 'cover'));
+        if (!targets.length && coverToo) return spend(ctx, state, { type: 'render_cover', ...(safe ? { safe: true } : {}) }, gateReason(d, 'cover'));
         return spend(
           ctx,
           state,
@@ -1734,7 +1742,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
             // "Render all" holds back overfull pages (plan §4.1, PD-1); the user's "draw it anyway" names them.
             ...(!ids.length && anyway.length ? { drawOverfull: anyway } : {})
           },
-          forcedGateReason(d, state, 'pages', { redraw: redraw || (saferRedraw && current.some((p) => targets.includes(p))) })
+          gateReason(d, 'pages', { redraw: redraw || (saferRedraw && current.some((p) => targets.includes(p))) })
         );
       }
     ),
@@ -1759,7 +1767,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           ctx,
           state,
           { type: 'edit_page', pageId: page.id, instruction, ...(panelN !== undefined ? { panelN } : {}), ...(args.safe === true ? { safe: true } : {}) },
-          forcedGateReason(d, state, 'edit')
+          gateReason(d, 'edit')
         );
       }
     ),
@@ -1796,7 +1804,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const safe = args.safe === true ? { safe: true } : {};
         if (args.textless === true) {
           if (overlay && drawn) return 'The cover is already textless with an editable title — title changes are free.';
-          return spend(ctx, state, { type: 'render_cover', textless: true, ...safe }, forcedGateReason(d, state, 'cover'));
+          return spend(ctx, state, { type: 'render_cover', textless: true, ...safe }, gateReason(d, 'cover'));
         }
         const current = drawn && !isTargetStale(doc(), { kind: 'cover' });
         if (current && !Object.keys(patch).length && !args.safe && state.drawIntent !== 'redraw') {
@@ -1804,7 +1812,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           return `Nothing to draw: the cover is already drawn and up to date — nothing was spent. A new take (${cost.approx(priceOf(ctx, 'cover'))}) only if the user asks.`;
         }
         const redraw = current && !Object.keys(patch).length && state.drawIntent === 'redraw';
-        return spend(ctx, state, { type: 'render_cover', ...safe }, forcedGateReason(d, state, 'cover', { redraw }));
+        return spend(ctx, state, { type: 'render_cover', ...safe }, gateReason(d, 'cover', { redraw }));
       }
     ),
 

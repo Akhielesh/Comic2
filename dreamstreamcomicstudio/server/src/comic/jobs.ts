@@ -706,6 +706,49 @@ export const holdPendingSpend = (s: StudioSessionApi, usd: number): (() => void)
   };
 };
 
+/**
+ * The writer's spend under way while a Director draft plans (code-server-draft-hold-parallel): what its settled calls
+ * cost (the tracker) plus every call still in flight at its upper bound. The writer runs chunks in parallel, so each
+ * call holds its own bound and releases only that one; the holds add up instead of the last call overwriting the rest.
+ * A call the comic's budget cannot cover (with everything else under way) is refused before it reserves.
+ */
+export function writerHolds(session: StudioSessionApi, tracker: Pick<TextSpendTracker, 'usd'>): { hold(callUsd: number): () => void; held(): number; close(): void } {
+  let inFlight = 0;
+  let held = 0;
+  // Up to the next 1/10 000 of a dollar, after float noise (0.04 + 0.03 is 0.07, not 0.0701).
+  const ceil4 = (n: number) => Math.ceil(Math.round(n * 1e8) / 1e4) / 1e4;
+  const sync = () => {
+    const next = ceil4(Math.max(0, tracker.usd) + inFlight);
+    addPending(session, next - held);
+    held = next;
+  };
+  return {
+    hold(callUsd) {
+      const call = ceil4(Math.max(0, Number.isFinite(callUsd) ? callUsd : 0));
+      const cap = budgetOf(session.doc.settings);
+      const next = ceil4(Math.max(0, tracker.usd) + inFlight + call);
+      if (cap !== undefined && round4(session.doc.spend.totalUsd + pendingUsdOf(session) - held + next) > cap + 1e-9) {
+        throw new StudioError('BUDGET_EXCEEDED', 'The remaining project budget cannot cover the next writer call.', { status: 402 });
+      }
+      inFlight = round4(inFlight + call);
+      sync();
+      let open = true;
+      return () => {
+        if (!open) return;
+        open = false;
+        inFlight = Math.max(0, round4(inFlight - call));
+        sync();
+      };
+    },
+    held: () => held,
+    close() {
+      if (held) addPending(session, -held);
+      held = 0;
+      inFlight = 0;
+    }
+  };
+}
+
 // The part of pendingSpend whose billing hold is already made: images on the wire (RenderRun.holdOnWire). The usage
 // status a governed request reads already counts those holds (usage_budget_status inflight_usd), so the allowance
 // balance check must not set them aside a second time. An own key's reading never includes calls still in flight.
@@ -759,7 +802,18 @@ const UNKNOWN_TEXT_PRICE = { input: 1, output: 5 };
  */
 export function billedLlm(
   ctx: StudioContext,
-  args: { stage: SpendKind; operation: string; tracker: TextSpendTracker; draft?: { assertActive(): void; hold(totalUsd: number): void }; textOp?: TextOpTag }
+  args: {
+    stage: SpendKind;
+    operation: string;
+    tracker: TextSpendTracker;
+    /**
+     * A Director draft's writer: `assertActive` throws once the draft moved on; `hold(callUsd)` sets this one call's
+     * upper bound aside as spend under way (throws when the budget cannot cover it) and returns its release, which runs
+     * once the call settled or failed. Parallel calls each hold their own bound, so the holds add up.
+     */
+    draft?: { assertActive(): void; hold(callUsd: number): () => void };
+    textOp?: TextOpTag;
+  }
 ): LlmClient {
   return {
     complete(req) {
@@ -776,16 +830,30 @@ export function billedLlm(
       // Images: the request's own hint (imageTokensFor on its model) when it has one, else the old flat 1100 each.
       const imageTokens = size.images && typeof req.imageTokens === 'number' && Number.isFinite(req.imageTokens) && req.imageTokens > 0 ? Math.ceil(req.imageTokens) : size.images * 1100;
       const approxPrompt = Math.ceil(size.chars / 4) + imageTokens;
-      let projectedDraftSpend = 0;
+      let releaseHold: (() => void) | undefined;
       if (args.draft) {
         args.draft.assertActive();
         const output = req.maxTokens || 2000;
         const unknown = (approxPrompt * UNKNOWN_TEXT_PRICE.input + output * UNKNOWN_TEXT_PRICE.output) / 1_000_000;
         const chain = route?.models?.length ? route.models : [route?.model ?? ''];
         const upper = Math.max(...chain.map(model => estimateTextCostUsd(model, approxPrompt, output) ?? unknown));
-        projectedDraftSpend = args.tracker.usd + upper * (route?.key.byok ? 1 : PLATFORM_MARKUP);
-        args.draft.hold(projectedDraftSpend);
+        releaseHold = args.draft.hold(upper * (route?.key.byok ? 1 : PLATFORM_MARKUP));
       }
+      try {
+        return await billedCall(req, size, route, signal, approxPrompt);
+      } finally {
+        // This call's own hold goes once its spend is in the tracker (or it failed): what it cost now counts instead.
+        releaseHold?.();
+      }
+  }
+
+  async function billedCall(
+    req: Parameters<LlmClient['complete']>[0],
+    size: ReturnType<typeof textOf>,
+    route: ReturnType<typeof resolveTextRoute>,
+    signal: AbortSignal | undefined,
+    approxPrompt: number
+  ) {
       let reservation: BillingReservation | undefined;
       if (route) {
         const reserved = await ctx.billing.reserve({
@@ -805,7 +873,6 @@ export function billedLlm(
         if (args.draft) {
           try {
             args.draft.assertActive();
-            args.draft.hold(projectedDraftSpend);
           } catch (error) {
             await reservation.release('draft_changed_before_dispatch');
             throw error;
@@ -1182,6 +1249,23 @@ export const paperlessOf = (r: RenderState | undefined, path: string | undefined
 /** No page of the project has ever been drawn (first_render guard). */
 const neverDrawn = (doc: ComicDoc): boolean => doc.pages.every((p) => !p.render.asset && !p.render.history.length);
 
+/** The refusal when a governed person asks to turn approvals off. */
+export const NEVER_ASK_GOVERNED_TEXT = '“Never ask” isn’t available on DreamStream’s allowance: Comic Studio still asks before big steps.';
+
+/** Under "never ask", the most one director turn starts without asking before it asks anyway. */
+export const NEVER_ASK_TURN_CEILING_USD = 5;
+
+/**
+ * The confirm setting a spend is judged by. People on DreamStream's allowance cannot turn approvals off: Settings never
+ * offers them "Never ask" and the server refuses the patch (sanitizePatchOps); a comic that still stores 'never' (set
+ * before that, or before its owner moved onto the allowance) is read as 'big'.
+ */
+export const confirmPolicyFor = (settings: Pick<Settings, 'confirm'>, governed: boolean): Settings['confirm'] =>
+  governed && settings.confirm === 'never' ? 'big' : settings.confirm;
+
+/** Whether this request's person spends DreamStream's allowance (they never see $ and cannot turn approvals off). */
+export const governedFor = (ctx: Pick<StudioContext, 'caps'>, opts?: Pick<RunActionOptions, 'caps'>): boolean => costViewFor(opts?.caps ?? ctx.caps).governed;
+
 /** A confirmed spend whose fresh estimate outgrew the price on the chip/button (same tolerance as a gate). */
 export const quoteIsStale = (quotedUsd: unknown, estimate: SpendEstimate): boolean =>
   typeof quotedUsd === 'number' && Number.isFinite(quotedUsd) && quotedUsd >= 0 && estimate.usd > quotedUsd * 1.15 + 0.01;
@@ -1192,11 +1276,14 @@ export const quoteIsStale = (quotedUsd: unknown, estimate: SpendEstimate): boole
  *   user approved going over).
  * - Confirmed spends (the user's own click or an approved gate) run.
  * - `forceGate`: a director guard. `redraw` and `policy` always stop (they replace paid work or
- *   honour a stale quote); `first_render` / `plan_review` / `no_intent` are skipped under
- *   confirm 'never'.
+ *   honour a stale quote); `first_render` and `plan_review` stop under every confirm setting
+ *   ("never ask" still shows the plan and the first drawing; tools.ts forcedGateReason leaves
+ *   them out when the person said to skip review); `no_intent` is skipped under 'never'.
  * - render_pages from the director: `first_render` (nothing drawn yet, reviewFirstRender) and
- *   `plan_review` (the plan is still a draft), unless confirm is 'never'.
- * - else `policy` per the confirm setting.
+ *   `plan_review` (the plan is still a draft), unless confirm is 'never' (there the director's
+ *   forceGate carries them).
+ * - else `policy` per the confirm setting; under 'never' once the turn passes
+ *   NEVER_ASK_TURN_CEILING_USD. A governed person's stored 'never' is read as 'big' (confirmPolicyFor).
  */
 export function gateDecision(
   doc: ComicDoc,
@@ -1210,15 +1297,17 @@ export function gateDecision(
     /** The spend would replace a ready, current image (a director redraw always stops). */
     redraw?: boolean;
     action?: GatedSpend;
+    /** The person spends DreamStream's allowance (costViewFor(caps).governed): "never ask" does not apply to them. */
+    governed?: boolean;
   } = {}
 ): Gate['reason'] | null {
   const budget = budgetOf(doc.settings);
   if (budget !== undefined && !opts.budgetApproved && round4(doc.spend.totalUsd + (opts.pendingUsd || 0) + estimate.usd) > budget + 1e-9) return 'budget';
   if (confirmed) return null;
-  const policy = doc.settings.confirm;
+  const policy = confirmPolicyFor(doc.settings, !!opts.governed);
   if (opts.forceGate) {
     if (opts.forceGate === 'redraw' || opts.forceGate === 'policy' || opts.forceGate === 'budget') return opts.forceGate;
-    if (policy !== 'never') return opts.forceGate;
+    if (policy !== 'never' || opts.forceGate === 'first_render' || opts.forceGate === 'plan_review') return opts.forceGate;
   }
   if (opts.redraw) return 'redraw';
   if (opts.action?.type === 'render_pages' && policy !== 'never') {
@@ -1229,7 +1318,8 @@ export function gateDecision(
     case 'always':
       return 'policy';
     case 'never':
-      return null;
+      // Nothing waits, up to a ceiling on what one director turn starts unasked (a runaway turn still stops).
+      return round4((opts.priorUsd || 0) + estimate.usd) > NEVER_ASK_TURN_CEILING_USD ? 'policy' : null;
     case 'big':
     default:
       // 'big' weighs this spend against what the same director turn has already started
@@ -1240,10 +1330,11 @@ export function gateDecision(
 
 /**
  * A direct ask that must still wait for Approve: confirm 'always', or this spend with what the same turn already
- * started passes the big-spend line (default $0.50). Under confirm 'never' nothing waits (budgets still apply).
+ * started passes the big-spend line (default $0.50). Under confirm 'never' nothing waits (budgets still apply); a
+ * governed person's stored 'never' is read as 'big' (confirmPolicyFor).
  */
-export const directAskWaits = (doc: ComicDoc, estimate: SpendEstimate, priorUsd?: number): boolean => {
-  const policy = doc.settings.confirm;
+export const directAskWaits = (doc: ComicDoc, estimate: SpendEstimate, priorUsd?: number, governed = false): boolean => {
+  const policy = confirmPolicyFor(doc.settings, governed);
   if (policy === 'never') return false;
   if (policy === 'always') return true;
   const line = Number.isFinite(doc.settings.bigSpendUsd) ? doc.settings.bigSpendUsd : 0.5;
@@ -1453,13 +1544,15 @@ export async function runFeatureAction(ctx: StudioContext, handler: ActionHandle
   const stale = opts.confirmed && quoteIsStale(action.quotedUsd, estimate);
   // A small direct ask (ActionHandler.directAsk) is its own confirmation only within the big-spend line and while the
   // person has not asked to approve every spend; past either it waits for the approval card like any other spend.
-  const asked = opts.confirmed && !stale && !(handler.directAsk && directAskWaits(ctx.session.doc, estimate, opts.priorUsd));
+  const governed = governedFor(ctx, opts);
+  const asked = opts.confirmed && !stale && !(handler.directAsk && directAskWaits(ctx.session.doc, estimate, opts.priorUsd, governed));
   const reason = gateDecision(ctx.session.doc, estimate, asked, {
     budgetApproved: opts.budgetApproved,
     pendingUsd: pendingUsdOf(ctx.session),
     priorUsd: opts.priorUsd,
     forceGate: stale ? 'policy' : opts.forceGate,
-    action
+    action,
+    governed
   });
   if (reason) return createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom });
   const short = await textCreditShort(ctx, opts, action, estimate);
@@ -1726,6 +1819,13 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
       return { what: 'images', title: 'Spend?', kind: 'page' };
   }
 };
+
+/**
+ * The notice when no key can draw: what this spend was for, in its own words ("For page 3, connect …"), and "Your plan
+ * is saved." only when the comic has a page plan to keep.
+ */
+export const noKeyText = (doc: Pick<ComicDoc, 'pages'>, what: string): string =>
+  `${doc.pages.length ? 'Your plan is saved. ' : ''}For ${what.trim() || 'this'}, connect a Gemini or OpenRouter key in Settings.`;
 
 const modelLabel = (doc: ComicDoc, kind: ImageJobKind) => {
   const { spec, resolution } = resolveJobFor(runPinOf(doc), kind);
@@ -2178,7 +2278,7 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
   const plan = describeSpend(doc, action);
   const { spec } = modelLabel(doc, plan.kind);
   if (!ctx.keys.openrouter?.key && !ctx.keys.gemini?.key) {
-    return done(blocked(ctx, opts, 'Your plan is saved. Connect a Gemini or OpenRouter key to draw your comic.', 'info', [{ label: 'Add an API key', client: { type: 'open_settings', section: 'keys' } }]));
+    return done(blocked(ctx, opts, noKeyText(doc, plan.what), 'info', [{ label: 'Add an API key', client: { type: 'open_settings', section: 'keys' } }]));
   }
   const picked = imageRouteFor(spec, ctx.keys);
   if (!picked) {
@@ -2224,7 +2324,8 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
     priorUsd: opts.priorUsd,
     forceGate: stale ? 'policy' : opts.forceGate,
     redraw: !opts.confirmed && replacesCurrentArt(doc, action),
-    action
+    action,
+    governed: governedFor(ctx, opts)
   });
   // A handmade book's drawing always waits for Approve, whatever the confirm setting (never a small step): its own offer
   // (handmadeBook), and any other drawing of its pages nobody confirmed yet (the director naming pages, or anything that
@@ -2546,7 +2647,8 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
     pendingUsd: pendingUsdOf(ctx.session),
     priorUsd: opts.priorUsd,
     forceGate: stale ? 'policy' : opts.forceGate,
-    action
+    action,
+    governed: governedFor(ctx, opts)
   });
   if (reason) return createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom });
   const short = await textCreditShort(ctx, opts, action, estimate);
@@ -5569,18 +5671,8 @@ export async function planPages(
   // of the rate, since the quote bounds the repairs separately (up to PLAN_WRITER_PASSES times the pass).
   const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
   const end = activity(ctx, revising && !rewroteAll ? 'Rewriting pages' : 'Writing the page plan', 'text');
-  // Expose the writer's in-flight allowance to the same budget checks used by image jobs.
-  // The tracker accumulates settled writer calls until the plan's spend entry is committed.
-  let draftHold = 0;
-  const holdDraftSpend = (projected: number) => {
-    const hold = Math.ceil(projected * 10_000) / 10_000;
-    const cap = budgetOf(ctx.session.doc.settings);
-    if (cap !== undefined && ctx.session.doc.spend.totalUsd + pendingUsdOf(ctx.session) - draftHold + hold > cap + 1e-9) {
-      throw new StudioError('BUDGET_EXCEEDED', 'The remaining project budget cannot cover the next writer call.', { status: 402 });
-    }
-    addPending(ctx.session, hold - draftHold);
-    draftHold = hold;
-  };
+  // Expose the writer's in-flight allowance to the same budget checks used by image jobs (writerHolds).
+  const holds = writerHolds(ctx.session, tracker);
   let result: Awaited<ReturnType<typeof writePagePlan>>;
   try {
     result = await writePagePlan({
@@ -5588,7 +5680,7 @@ export async function planPages(
         ? { ...ctx.session.doc, source: { ...ctx.session.doc.source, script: opts.draft.writerSource } }
         : ctx.session.doc,
       llm: billedLlm(ctx, { stage: 'plan', operation: 'comic.text.writer', tracker,
-        draft: opts.draft && { assertActive: opts.draft.assertPlanUnchanged, hold: holdDraftSpend },
+        draft: opts.draft && { assertActive: opts.draft.assertPlanUnchanged, hold: holds.hold },
         ...(planOp ? { textOp: planOp } : {}) }),
       ...(instructions ? { instructions } : {}),
       ...(revising ? { pageIds } : {}),
@@ -5604,7 +5696,7 @@ export async function planPages(
     end(false);
     throw asStudioError(err);
   } finally {
-    if (draftHold) addPending(ctx.session, -draftHold);
+    holds.close();
     recordTextSpend(ctx, tracker, 'plan', revising && !rewroteAll ? 'Revise pages' : 'Page plan');
   }
 
@@ -6131,6 +6223,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         const patch = sanitizeSettingsPatch(raw.patch);
         // models.md §3.4 item 5: imageModelOverride is a pre-lock preference only (409 MODEL_LOCKED after the lock).
         assertSettingsPatchAllowed(doc, patch);
+        // People on DreamStream's allowance cannot turn approvals off (Settings never offers it to them).
+        if (patch.confirm === 'never' && sanitizeCtx && costViewFor(sanitizeCtx.caps).governed) throw new StudioError('FORBIDDEN', NEVER_ASK_GOVERNED_TEXT, { status: 403 });
         out.push({ op: 'settings', patch });
         break;
       }
