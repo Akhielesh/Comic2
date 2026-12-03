@@ -84,7 +84,8 @@ import {
   type ShotType,
   type SpendKind,
   type StyleBible,
-  type VersionMeta
+  type VersionMeta,
+  confirmPolicyFor
 } from '../../../shared/comic/doc.js';
 import {
   CLIENT_PATCHABLE_OPS,
@@ -1255,13 +1256,8 @@ export const NEVER_ASK_GOVERNED_TEXT = '“Never ask” isn’t available on Dre
 /** Under "never ask", the most one director turn starts without asking before it asks anyway. */
 export const NEVER_ASK_TURN_CEILING_USD = 5;
 
-/**
- * The confirm setting a spend is judged by. People on DreamStream's allowance cannot turn approvals off: Settings never
- * offers them "Never ask" and the server refuses the patch (sanitizePatchOps); a comic that still stores 'never' (set
- * before that, or before its owner moved onto the allowance) is read as 'big'.
- */
-export const confirmPolicyFor = (settings: Pick<Settings, 'confirm'>, governed: boolean): Settings['confirm'] =>
-  governed && settings.confirm === 'never' ? 'big' : settings.confirm;
+/** The confirm setting a spend is judged by (shared/comic/doc.ts: Settings reads the same rule). */
+export { confirmPolicyFor };
 
 /** Whether this request's person spends DreamStream's allowance (they never see $ and cannot turn approvals off). */
 export const governedFor = (ctx: Pick<StudioContext, 'caps'>, opts?: Pick<RunActionOptions, 'caps'>): boolean => costViewFor(opts?.caps ?? ctx.caps).governed;

@@ -92,6 +92,13 @@ export type QualityTier = 'draft' | 'standard' | 'pro';
 export type LetteringMode = 'overlay' | 'in_art';
 /** always = confirm every spend; big = confirm above settings.bigSpendUsd; never = only the budget cap stops it. */
 export type ConfirmPolicy = 'always' | 'big' | 'never';
+/**
+ * The confirm setting a spend is judged by. People on DreamStream's allowance (governed: young creators included) cannot
+ * turn approvals off: Settings never offers them "Never ask" and the server refuses the patch; a comic that still stores
+ * 'never' (set before that, or before its owner moved onto the allowance) is read as 'big'.
+ */
+export const confirmPolicyFor = (settings: { confirm: ConfirmPolicy }, governed: boolean): ConfirmPolicy =>
+  governed && settings.confirm === 'never' ? 'big' : settings.confirm;
 export type ColorMode = 'color' | 'bw' | 'limited';
 
 // ── Assets, references, versions ─────────────────────────────────────────────

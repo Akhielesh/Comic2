@@ -48,7 +48,7 @@ import {
   Sparkles,
   Wallet
 } from 'lucide-react';
-import type { ComicDoc, ConfirmPolicy, SpendKind } from '../../shared/comic/doc';
+import { confirmPolicyFor, type ComicDoc, type ConfirmPolicy, type SpendKind } from '../../shared/comic/doc';
 import type { DocOp } from '../../shared/comic/ops';
 import { PLATFORM_MARKUP, TIER_PRESETS, getImageModel, resolveImageJob } from '../../shared/comic/models';
 import { deriveLock } from '../../shared/comic/modelLock';
@@ -786,13 +786,17 @@ export const SettingsPanel: React.FC<{
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
   const setSettings = (p: Record<string, unknown>) => void patch([{ op: 'settings', patch: p as unknown as ComicDoc['settings'] }]);
+  // On DreamStream's allowance approvals cannot be turned off (young creators included): "Never ask" is not offered, and a
+  // comic that still stores it reads as "Ask for big spends only", the way the server judges it (confirmPolicyFor).
+  const policy = confirmPolicyFor(settings, ctx.governed);
+  const confirmOptions = ctx.governed ? CONFIRM_OPTIONS.filter((o) => o.value !== 'never') : CONFIRM_OPTIONS;
   return (
     <div className="space-y-7">
       <section>
         <SectionLabel>Before spending</SectionLabel>
         <div role="radiogroup" aria-label="Confirm spending" className="space-y-1.5">
-          {CONFIRM_OPTIONS.map((o) => {
-            const on = settings.confirm === o.value;
+          {confirmOptions.map((o) => {
+            const on = policy === o.value;
             return (
               <div
                 key={o.value}
@@ -837,6 +841,11 @@ export const SettingsPanel: React.FC<{
             );
           })}
         </div>
+        {ctx.governed && (
+          <p className="mt-1.5 text-[11.5px] text-[var(--ds-muted)]" data-testid="never-ask-unavailable">
+            On DreamStream’s allowance Comic Studio always asks before big steps. A plan of work asks once, then runs every step.
+          </p>
+        )}
       </section>
 
       <section>
