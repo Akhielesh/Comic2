@@ -824,14 +824,15 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
   /** Every bucket a path's bytes can sit in: a cutover copies a legacy key byte for byte (SHA-256 verified), so either copy is it. */
   const bucketsFor = (path: string): string[] =>
     legacyArtScope(path) ? [...new Set([publicBucket, privateBucket])] : isPrivatePath(path) ? [privateBucket] : [publicBucket];
-  /** A data URL already in memory under any bucket the path can live in: answered with no location lookup. */
-  const inMemory = (path: string): string | undefined => {
+  /** A data URL already in memory under any bucket the path can live in (and that bucket): no location lookup. */
+  const inMemoryAt = (path: string): { bucket: string; dataUrl: string } | undefined => {
     for (const bucket of bucketsFor(path)) {
-      const hit = dataUrlCache.get(`${bucket}:${path}`);
-      if (hit) return hit;
+      const dataUrl = dataUrlCache.get(`${bucket}:${path}`);
+      if (dataUrl) return { bucket, dataUrl };
     }
     return undefined;
   };
+  const inMemory = (path: string): string | undefined => inMemoryAt(path)?.dataUrl;
   /** Forget a path's cached forms (it moved or was removed) in every bucket it can live in. */
   const forget = (bucket: string, path: string) => {
     for (const each of new Set([bucket, ...bucketsFor(path)])) evictPath(each, path);
@@ -1286,7 +1287,9 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
       const hit = previewCache.get(`${bucket}:${path}@${e}`);
       if (hit) return hit;
     }
-    const key = `${await cacheKey(path)}@${e}`;
+    // Bytes already in memory make the preview with no location lookup (one that hiccups can't fail it).
+    const known = inMemoryAt(path);
+    const key = `${known ? `${known.bucket}:${path}` : await cacheKey(path)}@${e}`;
     const cached = previewCache.get(key);
     if (cached) return cached;
     const pending = previewInflight.get(key);

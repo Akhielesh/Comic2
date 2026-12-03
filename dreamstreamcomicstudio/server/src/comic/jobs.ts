@@ -5206,7 +5206,7 @@ export async function planPages(
     const maximumQuote = PLAN_WRITER_PASSES * planPagesUsd(before, byok, await planRates());
     const cap = budgetOf(before.settings);
     if (cap !== undefined && before.spend.totalUsd + pendingUsdOf(ctx.session) + maximumQuote > cap + 1e-9) {
-      throw new StudioError('BUDGET_EXCEEDED', 'The remaining comic budget is below the planning estimate including a writer repair. Change the scope or budget to start.', { status: 402 });
+      throw new StudioError('BUDGET_EXCEEDED', 'The remaining comic budget is below the planning estimate including the writer’s repairs. Change the scope or budget to start.', { status: 402 });
     }
   }
   // Real prices for the chips (the draw chips start at the price they show): fetched while the writer works.

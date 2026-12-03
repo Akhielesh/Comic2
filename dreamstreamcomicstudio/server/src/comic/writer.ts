@@ -171,10 +171,11 @@ const isRefusal = (err: unknown): boolean => err instanceof StudioError && REFUS
  * Transport errors keep their StudioError codes.
  *
  * `mustFix` names what a usable reply may not keep (a whole plan's page count). The latest usable reply
- * without it wins; when every reply after the repair round still has it, ONE targeted call (also a repair)
- * sends back only that, on a compact conversation. A reply still wrong after it comes back as it is, and the
- * caller checks it again: a lossless fix or an honest failure, never a silent pad or drop. A repair call that was
- * refused (credit, budget, a changed or stopped draft) while the reply still has it is rethrown instead.
+ * without it wins; when every reply after the repair round still has it (or the repair round's call failed),
+ * ONE targeted call (also a repair) sends back only that, on a compact conversation. A reply still wrong after it
+ * comes back as it is, and the caller checks it again: a lossless fix or an honest failure, never a silent pad or
+ * drop. A repair call that was refused (credit, budget, a changed or stopped draft) while the reply still has it is
+ * rethrown instead; a targeted call that failed otherwise comes back as `mustFixError`.
  */
 export async function completeStructured<T>(args: {
   llm: LlmClient;
@@ -192,7 +193,16 @@ export async function completeStructured<T>(args: {
   signal?: AbortSignal;
   /** Problems a usable reply must not keep (the page count of a whole plan); see above. */
   mustFix?: (value: T) => string[];
-}): Promise<{ value: T; costUsd?: number; model: string; attempts: number; fellBack?: boolean }> {
+}): Promise<{
+  value: T;
+  costUsd?: number;
+  model: string;
+  attempts: number;
+  fellBack?: boolean;
+  /** The value still has a must-fix problem because the targeted call failed (a timeout, a provider error): the
+   *  reason to give when the caller has no lossless fix left, instead of blaming the writer's pacing. */
+  mustFixError?: StudioError;
+}> {
   const messages: ChatMessage[] = [
     { role: 'system', content: args.system },
     { role: 'user', content: args.user }
@@ -233,8 +243,10 @@ export async function completeStructured<T>(args: {
       // A failed repair call still leaves the first (usable) answer. When that answer still has a must-fix problem
       // and the call was refused (credit, budget, a changed or stopped draft), the refusal is the honest reason.
       const kept = got.settled ?? got.usable;
-      if (kept !== undefined && !args.signal?.aborted && !(got.settled === undefined && isRefusal(err))) return best(kept, attempt - 1);
-      throw toStudioError(err, args.signal, args.failure);
+      if (kept === undefined || args.signal?.aborted || (got.settled === undefined && isRefusal(err))) throw toStudioError(err, args.signal, args.failure);
+      // Any other failure (a timeout, a provider error) still leaves the answer its one targeted call, on a shorter prompt.
+      if (got.settled === undefined && args.mustFix) break;
+      return best(kept, attempt - 1);
     }
     costUsd = addCost(costUsd, result.costUsd);
     model = result.model || model;
@@ -256,7 +268,9 @@ export async function completeStructured<T>(args: {
   if (stillWrong !== undefined && args.mustFix) {
     // Still wrong after the repair round: one targeted call that names only what must be fixed, on the brief and the
     // latest usable reply (not the whole exchange). It is a repair too, so billing marks it and the planning rate skips it.
+    // It runs also when the repair round's call failed: that call never answered, so nothing was repaired yet.
     throwIfAborted(args.signal);
+    let repairFailed: StudioError | undefined;
     try {
       const result = await args.llm.complete({
         role: args.role,
@@ -282,10 +296,12 @@ export async function completeStructured<T>(args: {
       readReply(result);
     } catch (err) {
       // A refused targeted call (credit, budget, a changed or stopped draft) is why the count stays wrong: say that.
-      // Any other failure still leaves the best usable answer (the caller checks it again).
+      // Any other failure still leaves the best usable answer (the caller checks it again), with the failure as the
+      // reason to give when no lossless fix is left: the repair never ran, so the pacing isn't what went wrong.
       if (args.signal?.aborted || isRefusal(err)) throw toStudioError(err, args.signal, args.failure);
+      repairFailed = toStudioError(err, args.signal, args.failure);
     }
-    return best((got.settled ?? got.usable) as T, 3);
+    return { ...best((got.settled ?? got.usable) as T, 3), ...(got.settled === undefined && repairFailed ? { mustFixError: repairFailed } : {}) };
   }
   const kept = got.settled ?? got.usable;
   if (kept !== undefined) return best(kept, 2);
@@ -1113,6 +1129,11 @@ const pageCountProblem = (wanted: number, got: number, outline = false): string 
   `${outline ? 'The outline must have' : 'Return'} exactly ${wanted} page${wanted > 1 ? 's' : ''} (you returned ${got}). ` +
   'Keep every story beat and re-pace them across the pages: never repeat a beat to fill a page, never leave one out.';
 
+/** What a long plan's chunk hears when one of its pages came back with no panels: the outline stays binding. */
+const keepBeats = (from: number, to: number): string =>
+  `${from === to ? `Write page ${from}` : `Write every page from ${from} to ${to}`} in full on its own outline beat: a page with no panels is written from its ` +
+  'outline entry, and no beat moves to another page.';
+
 /** The must-fix check of a whole plan or outline: its page count. */
 const exactPages = (wanted: number, outline = false) => (value: { pages: unknown[] }): string[] =>
   value.pages.length === wanted ? [] : [pageCountProblem(wanted, value.pages.length, outline)];
@@ -1519,6 +1540,8 @@ export async function writePagePlan(args: {
   const keepTitle = (json: unknown) => {
     planTitle = replyTitle(json) || planTitle;
   };
+  /** Why the count could still be wrong when the writer's targeted repair never answered (completeStructured mustFixError). */
+  let countRepairFailed: StudioError | undefined;
   const pagesToWrite = targets ? targets.length : pageCount;
   if (pagesToWrite <= SINGLE_CALL_PAGES) {
     const result = await completeStructured<NormalizedPlan>({
@@ -1542,6 +1565,7 @@ export async function writePagePlan(args: {
     });
     track(result);
     normalized = result.value;
+    countRepairFailed = result.mustFixError;
   } else if (targets) {
     // Many pages to revise: rewrite them in chunks, each with everything else as context.
     const parts = await mapLimit(chunk(targets, CHUNK_PAGES), CHUNK_CONCURRENCY, async (group) => {
@@ -1602,7 +1626,8 @@ export async function writePagePlan(args: {
     });
     track(outlineResult);
     const fitted = fitOutline(outlineResult.value.pages, pageCount);
-    if ('needsRepair' in fitted) throw fitted.needsRepair;
+    // A targeted repair that failed (a timeout, a provider error) is the reason, not the writer's pacing.
+    if ('needsRepair' in fitted) throw outlineResult.mustFixError ?? fitted.needsRepair;
     const outline = fitted.outline;
     acceptedOutline = outline;
     const outlineCast = outlineResult.value.newCast
@@ -1637,8 +1662,12 @@ export async function writePagePlan(args: {
           );
           if (!numbered) return { problems: [`Return pages ${from} to ${to}, each exactly once. Keep each page's events on its outline number.`] };
           const check = normalizePlan(json, { doc, targets: null, pageCount: group.length, rating, storyFixes });
-          // A page with no usable panels would vanish from the book and shift every beat after it: not usable.
-          if (!check.value || check.value.pages.length !== group.length) return { problems: check.problems };
+          // A page with no usable panels would vanish from the book and shift every beat after it: not usable. Its
+          // repair keeps every page on its own beat (the outline is binding): never the whole plan's "re-pace" request.
+          if (!check.value || check.value.pages.length !== group.length) {
+            const recount = check.value ? pageCountProblem(group.length, check.value.pages.length) : '';
+            return { problems: [keepBeats(from, to), ...check.problems.filter((p) => p !== recount)] };
+          }
           return { value: { pages, newCast: asArray(json.newCast).filter(isObject) }, problems: check.problems };
         },
         failure: `The writer couldn't produce pages ${from}–${to} this time. Please try again.`,
@@ -1661,9 +1690,10 @@ export async function writePagePlan(args: {
   }
 
   // A whole plan that still misses its count after the writer's repairs: split the fullest pages or join the
-  // lightest neighbours (real panels only, said in a note); if even that can't reach it, nothing changes.
+  // lightest neighbours (real panels only, said in a note); if even that can't reach it, nothing changes (a targeted
+  // repair that never answered is the reason then).
   const enforced = targets ? normalized.pages : enforcePageCount(normalized.pages, pageCount, doc);
-  if (!targets && enforced.length !== pageCount) throw pageCountFailure(pageCount);
+  if (!targets && enforced.length !== pageCount) throw countRepairFailed ?? pageCountFailure(pageCount);
   const written = normalized.pages.length;
   const one = Math.abs(written - pageCount) === 1;
   const repaced = written < pageCount

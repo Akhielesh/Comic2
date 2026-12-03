@@ -463,7 +463,8 @@ a download that fails or times out (a storage 5xx, the 30 s download limit), is 
 stops before anything is reserved with "Couldn't load the references for this page. Nothing was spent — try again."
 (the cover and other drawings say so in their own words). A panel fix's own page image is held to the same rule. A
 reference that is really gone (404) is still left out and the job recompiled so the labels stay aligned. Bytes already in memory answer first
-under either bucket key (a cutover copies a legacy key byte for byte), and a "not migrated" answer is reused by reads
+under either bucket key (a cutover copies a legacy key byte for byte), previews included (a preview made from bytes in
+memory needs no location lookup, so a lookup hiccup can't fail it), and a "not migrated" answer is reused by reads
 for a minute (`legacyArtLocation.ts`; writes, signing and routes always ask). A public 404 on older art drops that
 answer and asks again, so art cut over within the minute is read from the private bucket.
 
@@ -571,28 +572,31 @@ angle, action, castIds, placeId, mood, lines:[{kind, speakerId, text}]}]}], newC
 declared `n` when every entry has its own (the listed order otherwise). The user message carries the whole style
 (`STYLE (keep it consistent on every page): name — spec`): the name up to 80 characters and the spec whole, up to its
 stored 2,000. The source keeps its own 60,000-character limit (`WRITER_SOURCE_LIMIT`); nothing else in the message
-is cut to make room.
+is cut to make room. The free re-plan ("Nothing changed since the plan was written", `planInputHashOf`) fingerprints
+the story inputs (brief, cast, places, source, format), not the style, so a plan stamped before a look change keeps
+it: a plan re-staged for a new look is asked for in words ("plan again for the new style").
 
 **Exact page counts (fx-writer).** A whole plan has exactly `format.pageCount` pages, and nothing is padded or lost
 to get there:
 - `completeStructured` takes a `mustFix` check (the page count). The count leads the repair round's problem list.
   When the repaired reply is still wrong, one targeted call (marked as a repair) sends the brief, the latest reply
-  and only the count back ("re-pace every beat; never repeat one to fill a page, never leave one out"). The latest
+  and only the count back ("re-pace every beat; never repeat one to fill a page, never leave one out"). It also runs
+  when the repair round's call failed (a timeout, a provider error), since nothing was repaired yet. The latest
   reply with the right count wins.
 - Long plans (outline first): the outline gets the same check. `fitOutline` no longer pads with
   "(continued — let this beat breathe)" copies or folds extra beats into the last page; a wrong count is a
   `needsRepair` result and nothing is written against it. The outline is binding (each page's continuity is read by
   its number), so the written pages are never re-paced: a chunk page with no usable panels makes that chunk's reply
-  unusable (its repair round asks for it again, else the chunk fails), and a book that still comes back short fails
-  with the message below.
+  unusable (its repair round asks for that page again on its own outline beat, never for the whole plan's re-pacing,
+  else the chunk fails), and a book that still comes back short fails with the message below.
 - A short plan (≤ 6 pages) still off after the targeted call: `enforcePageCount` splits the fullest pages or joins the
   lightest neighbours that fit in 9 panels (real panels only, with a plan note: "The writer wrote 2 pages, so the
   fullest page was split to make exactly 3."; "two neighbouring pages were joined" for one extra page). It never drops
   a page.
 - If the count still can't be reached, the plan step fails and changes nothing: "The writer couldn't pace the story
   into exactly 12 pages this time, so no pages were changed. Try again, or choose a different page count." A repair
-  call that was refused (no credit, the budget cap, a draft that changed or stopped) reports that refusal instead: the
-  count was not the problem.
+  call that was refused (no credit, the budget cap, a draft that changed or stopped) reports that refusal instead, and
+  a targeted call that failed (a timeout, a provider error) reports that failure: the count was not the problem.
 - Rewrites of chosen pages keep their pages by id and never need the count repair.
 
 ### 6.8 Director — system prompt essentials
