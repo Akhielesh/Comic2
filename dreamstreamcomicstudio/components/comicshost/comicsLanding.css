@@ -4,10 +4,10 @@
   background: var(--ds-canvas);
 }
 
+/* The landing's main and footer: their width and safe-area gutters come from .comics-shell-width (comicsShell.css),
+   which they always carry; restating a width here would undo its side insets on a landscape phone. */
 .comics-landing-column {
-  width: calc(100% - 2 * clamp(20px, 4vw, 64px));
-  max-width: 1460px;
-  margin-inline: auto;
+  min-width: 0;
 }
 
 .comics-hero {

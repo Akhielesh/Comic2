@@ -11,7 +11,7 @@ export { IconButton, ICON_BUTTON_SIZE, type IconButtonProps, type IconButtonSize
 export { Field, useField, useFieldControl, FIELD_DESCRIPTION, FIELD_ERROR, FIELD_LABEL, type FieldContextValue, type FieldControlProps, type FieldProps } from './Field';
 export { Input, Textarea, INPUT_CLASSES, TEXTAREA_CLASSES, type InputProps, type TextareaProps } from './Input';
 export { Select, SELECT_CLASSES, SELECT_SIZE, type SelectOption, type SelectProps, type SelectSize } from './Select';
-export { Segmented, SEGMENTED_ITEM_EDGE, SEGMENTED_SIZE, type SegmentedOption, type SegmentedProps, type SegmentedSize } from './Segmented';
+export { Segmented, SEGMENTED_ITEM_EDGE, SEGMENTED_SIZE, SEGMENTED_VERTICAL_ITEM, SEGMENTED_VERTICAL_TRACK, type SegmentedOption, type SegmentedOrientation, type SegmentedProps, type SegmentedSize } from './Segmented';
 export { Tabs, TabsContent, TabsList, TabsTrigger, type TabsContentProps, type TabsListProps, type TabsProps, type TabsTriggerProps } from './Tabs';
 export { Switch, SWITCH_HIT_AREA, SWITCH_THUMB, SWITCH_TRACK, type SwitchProps } from './Switch';
 export { Slider, SLIDER_CLASSES, snapToStep, type SliderProps } from './Slider';
@@ -52,7 +52,8 @@ export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TOOLTIP_ARROW
 export { claimToast, dismissToast, subscribeToastSlot, toast, ToastCard, ToastHost, toastSlotOwner, useToastSlot, TOAST_ACTIONS, TOAST_BODY, TOAST_CARD_WIDTH, TOAST_DURATION_MS, TOAST_HOST, TOAST_ICON, TOAST_STATUS, type ToastAction, type ToastCardProps, type ToastHandle, type ToastHostProps, type ToastOptions, type ToastTone } from './Toast';
 
 // Motion and live state (bridge: Atlas effects ported onto styles/ds-motion.css)
-export { useInViewPause, inViewAttribute, inViewRootMargin } from './useInViewPause';
+export { useInViewPause, inViewAttribute, inViewRootMargin, type InViewListener } from './useInViewPause';
+export { useRefreshWhenStale, isStale, lastReadAt, type RefreshWhenStaleOptions } from './useRefreshWhenStale';
 export { InViewPause, type InViewPauseProps } from './InViewPause';
 export { LiveDot, type LiveDotProps } from './LiveDot';
 export { CountUp, COUNT_UP_MS, type CountUpProps } from './CountUp';

@@ -124,7 +124,7 @@ describe('where the person is (§2.1)', () => {
 });
 
 describe('level, sound and dedupe', () => {
-  it('"Only when I’m needed": Ready kinds give nothing; needs-you and failures still alert', () => {
+  it('"Only when needed": Ready kinds give nothing; needs-you and failures still alert', () => {
     page.prefs = { ...page.prefs, level: 'needs' };
     const rules = make();
     expect(rules.post(draft('reply'))).toBe('level');

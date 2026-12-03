@@ -805,6 +805,18 @@ export const EmptyHint: React.FC<{ icon?: React.ReactNode; title: string; childr
 );
 
 /**
+ * Can Tab reach `el` inside `root`? Not when it, or a parent up to `root`, is `hidden`, `inert` or aria-hidden (a
+ * collapsed panel that stays mounted, like the editor's tools under their handle), nor, where the browser lays the page
+ * out, when it draws no box (display: none from a class). jsdom lays nothing out, so there only the attributes count.
+ */
+export const tabReachable = (el: HTMLElement, root: HTMLElement, laidOut = root.getClientRects().length > 0): boolean => {
+  for (let n: HTMLElement | null = el; n && n !== root; n = n.parentElement) {
+    if (n.hidden || n.hasAttribute('inert') || n.getAttribute('aria-hidden') === 'true') return false;
+  }
+  return !laidOut || el.getClientRects().length > 0;
+};
+
+/**
  * Keep keyboard focus inside a dialog (Tab / Shift+Tab wrap). Pair with useDialogA11y for
  * Escape + focus restore.
  */
@@ -815,7 +827,10 @@ export const useFocusTrap = (ref: React.RefObject<HTMLElement | null>, active: b
     const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
-      const items = Array.from(root.querySelectorAll<HTMLElement>(selector)).filter((el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true');
+      // Only what Tab can really reach: the first and last of these are where focus wraps (a control inside a hidden
+      // subtree as `last` let Tab leave the dialog and Shift+Tab stall on an invisible control).
+      const laidOut = root.getClientRects().length > 0;
+      const items = Array.from(root.querySelectorAll<HTMLElement>(selector)).filter((el) => tabReachable(el, root, laidOut));
       if (!items.length) {
         e.preventDefault();
         root.focus();

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { StudioNotice } from '../types';
 import { ConversationPane } from './ConversationPane';
-import { NOTICE_MS, SAVED_NOTE_MS, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast, errorPresentation } from './StudioNotices';
+import { BANNER_COMPACT_PX, BANNER_INLINE_PX, NOTICE_MS, SAVED_NOTE_MS, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast, bannerLayout, errorPresentation } from './StudioNotices';
+import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices, showUsagePrices } from './testing/fixtures';
 
 beforeEach(showDollarPrices);
@@ -56,6 +57,185 @@ describe('StudioErrorBanner — tailored by the server code', () => {
     fireEvent.click(screen.getByRole('button', { name: /Resync/ }));
     expect(studio.clearError).toHaveBeenCalled();
     expect(studio.refresh).toHaveBeenCalled();
+  });
+});
+
+// ux-studio-error-banner-phone: at 320 px the text was squeezed into a 110 px column (six lines) beside a 44 px Resync
+// and ✕, and the message list kept 80 px.
+describe('StudioErrorBanner — fits its column (ux-studio-error-banner-phone)', () => {
+  const LOST = 'The director lost its connection mid-reply (the stream closed after 30 s). Your comic is safe — resync to pick up where it left off.';
+  /** The banner's measured width (jsdom has no layout). */
+  const bannerWidth = (width: number) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: 60, width, height: 60, toJSON: () => ({}) } as DOMRect);
+  const renderAt = (studio: ReturnType<typeof makeFakeStudio>, ff = formFactorFor({ w: 1280, h: 800, coarse: false })) =>
+    render(
+      <FormFactorProvider value={ff}>
+        <StudioErrorBanner studio={studio} />
+      </FormFactorProvider>
+    );
+
+  it('the layout by width and pointer: inline, stacked (narrow or touch), compact (resync only: under 360, or 480 on touch)', () => {
+    expect(bannerLayout(0, false, true)).toBe('inline');
+    expect(bannerLayout(0, true, true)).toBe('stacked');
+    expect(bannerLayout(BANNER_INLINE_PX, false, true)).toBe('inline');
+    expect(bannerLayout(BANNER_INLINE_PX - 1, false, true)).toBe('stacked');
+    expect(bannerLayout(600, true, false)).toBe('stacked');
+    expect(bannerLayout(BANNER_COMPACT_PX, false, true)).toBe('stacked');
+    expect(bannerLayout(BANNER_COMPACT_PX - 1, false, true)).toBe('compact');
+    // Touch: a 44 px Resync on its own line costs a phone's message list too much, so the one line holds to 480 px.
+    expect(bannerLayout(366, true, true)).toBe('compact');
+    expect(bannerLayout(BANNER_INLINE_PX - 1, true, true)).toBe('compact');
+    expect(bannerLayout(BANNER_INLINE_PX, true, true)).toBe('stacked');
+    // Nothing to resync: the text is the banner, so it is never folded away.
+    expect(bannerLayout(296, true, false)).toBe('stacked');
+    expect(bannerLayout(366, true, false)).toBe('stacked');
+  });
+
+  it('wide with a mouse: one row, Resync beside the text', () => {
+    const spy = bannerWidth(640);
+    try {
+      renderAt(makeFakeStudio({ error: LOST }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'inline');
+      expect(screen.getByRole('button', { name: /Resync/ }).parentElement).toBe(alert);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a 400 px column with a mouse: the text takes the row, Resync goes under it, ✕ stays in the corner', () => {
+    const spy = bannerWidth(400);
+    try {
+      renderAt(makeFakeStudio({ error: LOST }), formFactorFor({ w: 1024, h: 768, coarse: false }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'stacked');
+      const resync = screen.getByRole('button', { name: /Resync/ });
+      expect(resync.parentElement?.parentElement?.textContent).toContain(LOST);
+      expect(alert.lastElementChild).toBe(screen.getByRole('button', { name: 'Dismiss' }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  /**
+   * The compact row's words run past two lines (jsdom has no layout: the clamp is measured with scrollHeight against
+   * clientHeight, as in a browser).
+   */
+  const wordsRunPast = (cut: boolean) => [
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-banner-lead') ? (cut ? 96 : 34) : 0;
+    }),
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-banner-lead') ? 34 : 0;
+    })
+  ];
+  /** What the banner shows, as one line of text (the icons carry none; the Resync button reads " Resync"). */
+  const shownText = (el: HTMLElement) => (el.textContent || '').replace(/\s+/g, ' ').trim();
+
+  it('a 296 px column (320 px phone; 336 px at 360): one row, the message cut at two lines opens in place', () => {
+    const spies = [bannerWidth(296), ...wordsRunPast(true)];
+    try {
+      const studio = makeFakeStudio({ error: LOST });
+      renderAt(studio, formFactorFor({ w: 320, h: 568, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'compact');
+      // The words are the message's own, cut at two lines; they are the disclosure.
+      const lead = screen.getByRole('button', { name: LOST });
+      expect(lead).toHaveAttribute('aria-expanded', 'false');
+      const words = lead.querySelector('[data-banner-lead]') as HTMLElement;
+      expect(words.className.split(/\s+/)).toContain('line-clamp-2');
+      // Nothing hidden, nothing copied for a screen reader: the alert holds the message once, whole.
+      expect(alert.querySelectorAll('[hidden], .sr-only')).toHaveLength(0);
+      const before = shownText(alert);
+      expect(before).toBe(`${LOST} Resync`);
+      fireEvent.click(lead);
+      expect(lead).toHaveAttribute('aria-expanded', 'true');
+      expect(words.className.split(/\s+/)).not.toContain('line-clamp-2');
+      // Opening changes the clamp and the layout only, never the alert's words, so it is not read out again.
+      expect(shownText(alert)).toBe(before);
+      expect(screen.getByRole('button', { name: LOST })).toBe(lead);
+      // Opened, it lays out as the stacked banner: Resync on its own line under the text, ✕ in the corner.
+      const resync = screen.getByRole('button', { name: /Resync/ });
+      expect(resync.parentElement?.className.split(/\s+/)).toEqual(expect.arrayContaining(['order-last', 'basis-full']));
+      fireEvent.click(lead);
+      expect(lead).toHaveAttribute('aria-expanded', 'false');
+      expect(words.className.split(/\s+/)).toContain('line-clamp-2');
+      fireEvent.click(resync);
+      expect(studio.clearError).toHaveBeenCalled();
+      expect(studio.refresh).toHaveBeenCalled();
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it('a message that two lines hold is plain words: no disclosure that would show nothing more', () => {
+    const spies = [bannerWidth(366), ...wordsRunPast(false)];
+    try {
+      renderAt(makeFakeStudio({ error: 'That isn’t available yet.', errorCode: 'NOT_AVAILABLE' }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'compact');
+      expect(alert.querySelector('[aria-expanded]')).toBeNull();
+      expect(shownText(alert)).toBe('That isn’t available yet. Resync');
+      expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') || shownText(b))).toEqual(['Resync', 'Dismiss']);
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  // The server's own copy for the errors that reach this banner with a Resync (CONFLICT and every code the presentation
+  // does not list): the one row shows those words, never a guess such as "Changed elsewhere" or "Something went wrong".
+  it.each([
+    ['Couldn’t save your change. That photo is already on Maya — remove it from Sam instead.', 'CONFLICT'],
+    ['Couldn’t save your change. Page 3 is still drawing — fit it when it’s done.', 'CONFLICT'],
+    ['A library build is already running. Resume or cancel it first.', 'CONFLICT'],
+    ['This comic changed. Reopen it before starting a draft.', 'CONFLICT'],
+    ['Couldn’t save your change. That page is no longer in the book.', 'BAD_REQUEST'],
+    ['The director model isn’t available right now. Please try again in a few minutes.', 'PROVIDER_ERROR'],
+    ['Connection lost — the studio stopped responding. Resyncing your comic…', null]
+  ])('a 390 px phone (366 px column, touch): "%s" (%s) leads with its own words', (error, errorCode) => {
+    const spies = [bannerWidth(366), ...wordsRunPast(true)];
+    try {
+      renderAt(makeFakeStudio({ error, errorCode }), formFactorFor({ w: 390, h: 844, coarse: true }));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveAttribute('data-banner-layout', 'compact');
+      expect((alert.querySelector('[data-banner-lead]') as HTMLElement).textContent).toBe(error);
+      expect(shownText(alert)).toBe(`${error} Resync`);
+      expect(alert.textContent).not.toMatch(/Changed elsewhere|Something went wrong/);
+      expect(screen.getByRole('button', { name: error })).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it('a new error starts folded again', () => {
+    const spies = [bannerWidth(296), ...wordsRunPast(true)];
+    try {
+      const ff = formFactorFor({ w: 320, h: 568, coarse: true });
+      const { rerender } = renderAt(makeFakeStudio({ error: LOST }), ff);
+      fireEvent.click(screen.getByRole('button', { name: LOST }));
+      expect(screen.getByRole('button', { name: LOST })).toHaveAttribute('aria-expanded', 'true');
+      const next = 'Couldn’t save your change. That photo is already on Maya — remove it from Sam instead.';
+      rerender(
+        <FormFactorProvider value={ff}>
+          <StudioErrorBanner studio={makeFakeStudio({ error: next, errorCode: 'CONFLICT' })} />
+        </FormFactorProvider>
+      );
+      expect(screen.getByRole('button', { name: next })).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it('a narrow banner with nothing to resync is never folded: its words are the point', () => {
+    const spy = bannerWidth(296);
+    try {
+      renderAt(makeFakeStudio({ error: 'That goes past this comic’s rating.', errorCode: 'CONTENT_POLICY' }), formFactorFor({ w: 320, h: 568, coarse: true }));
+      expect(screen.getByRole('alert')).toHaveAttribute('data-banner-layout', 'stacked');
+      expect(screen.getByRole('alert')).toHaveTextContent(/Try rewording it/);
+      expect(screen.queryByRole('button', { name: /details/i })).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

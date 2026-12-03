@@ -24,6 +24,8 @@ import { PANEL_FIX_ACTIONS } from './panelFix.js';
 import { PANELS_ACTIONS } from './panels.js';
 // --- live agent (agent-editor plan §3 A3; K3 stub, A3 CONFLICT replaces it in place) ---
 import { CONFLICT_ACTIONS } from './conflict.js';
+// --- Director drafts (comic-studio-v4.md, Draft it for me): "Not now" on the chat's draft offer ---
+import { DRAFT_OFFER_ACTIONS } from './draftOffer.js';
 // --- Handmade Books: free cleanup, the child's cover adopted as is, composer photos into the book ---
 import { HANDMADE_ACTIONS } from './handmade.js';
 
@@ -65,6 +67,7 @@ const registry = createKeyedRegistry<ActionHandler>({
     HISTORY_ALTERNATIVE_ACTIONS,
     SHIP2_ACTIONS(),
     CONFLICT_ACTIONS,
+    DRAFT_OFFER_ACTIONS,
     HANDMADE_ACTIONS
   ]
 });

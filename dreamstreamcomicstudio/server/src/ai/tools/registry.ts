@@ -950,8 +950,9 @@ const playGameTool: ChatTool = {
 };
 
 // Turn one refresh-whitelisted tool call into a LIVE MONITOR: the widget re-runs
-// the call on an interval client-side (via /api/chat/tool-refresh), so the embedded
-// card stays fresh without any model round-trip. This is the /loop skill's engine.
+// the call client-side (via /api/chat/tool-refresh) on Refresh, or when the person
+// comes back to it once the snapshot is older than intervalSec (never on a timer, so
+// the backend can sleep), with no model round-trip. This is the /loop skill's engine.
 // Defined here (not in a tool pack) because it resolves other tools at execute time.
 const MIN_MONITOR_SEC = 30;
 const MAX_MONITOR_SEC = 3600;
@@ -963,16 +964,16 @@ export const clampMonitorInterval = (v: unknown): number => {
 const monitorTool: ChatTool = {
   name: 'create_monitor',
   description:
-    'Create a LIVE MONITOR — a widget that re-runs one live-data tool on an interval so it stays fresh on screen (a loop, no model round-trip). Use when the user wants to watch/track/monitor something continuously ("keep an eye on NVDA", "watch the weather", "refresh BTC every minute"). `tool` must be one of the refreshable live-data tools: ' +
+    'Create a LIVE MONITOR — a widget that keeps one live-data tool fresh with no model round-trip: it reads again when the person opens or comes back to it once the data is older than intervalSec, and whenever they tap Refresh (it never polls on a timer, so the backend can sleep). Use when the user wants to watch/track/monitor something continuously ("keep an eye on NVDA", "watch the weather", "refresh BTC every minute"). `tool` must be one of the refreshable live-data tools: ' +
     REFRESHABLE_TOOLS.join(', ') +
     '. Pass the exact args that tool expects (e.g. get_stock → {"symbol":"NVDA"}, get_weather → {"location":"Tokyo"}, get_news → {"query":"AI chips"}, crypto_price → {"coin":"bitcoin"}). intervalSec is clamped to 30–3600 (default 300).',
   parameters: {
     type: 'object',
     properties: {
-      tool: { type: 'string', enum: [...REFRESHABLE_TOOLS], description: 'The refreshable live-data tool to loop.' },
+      tool: { type: 'string', enum: [...REFRESHABLE_TOOLS], description: 'The refreshable live-data tool to keep fresh.' },
       args: { type: 'object', description: 'Arguments for that tool, exactly as it expects them.' },
-      intervalSec: { type: 'number', description: 'Refresh cadence in seconds (30–3600, default 300).' },
-      label: { type: 'string', description: 'Short monitor label, e.g. "NVDA · every 5 min".' }
+      intervalSec: { type: 'number', description: 'How old the data may get before a return reads it again, in seconds (30–3600, default 300).' },
+      label: { type: 'string', description: 'Short monitor label, e.g. "NVDA".' }
     },
     required: ['tool']
   },
@@ -1008,7 +1009,7 @@ const monitorTool: ChatTool = {
     };
     const mins = intervalSec % 60 === 0 ? `${intervalSec / 60} min` : `${intervalSec}s`;
     return {
-      content: `Live monitor started: ${tool}(${JSON.stringify(toolArgs)}) refreshing every ${mins}. The widget updates itself while on screen — tell the user the cadence in one short line.`,
+      content: `Live monitor started: ${tool}(${JSON.stringify(toolArgs)}), fresh for ${mins}. The widget reads again when the user comes back to it after ${mins}, or taps Refresh; it does not poll while they watch. Tell the user that in one short line.`,
       artifacts: [{ type: 'live_monitor', data }]
     };
   }

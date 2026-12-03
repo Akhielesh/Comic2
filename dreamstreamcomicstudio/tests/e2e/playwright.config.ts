@@ -135,7 +135,10 @@ const config: PlaywrightTestConfig = {
     // DS-1b (master plan §1.4): the page-level Atlas skin (smoke-360x740-atlas) and the OS dark scheme
     // (smoke-1440x900-dark) run the whole smoke over the app scenes AND the studio, kit and model-picker scenes;
     // the 320 px reflow width (smoke-320x640) and motion on run the app scenes (`@app`) only.
-    ...APP_SMOKE_DEVICES.map((d) => projectFor(d, d.look?.skin || d.look?.theme ? { testMatch: SMOKE_SPECS } : { testMatch: /layout\.smoke\.spec\.ts$/, grep: /@app\b/ })),
+    // A project may add layout.smoke tags to `@app` (devices.ts smokeTags: smoke-320x568 also runs the composer, `@composer`).
+    ...APP_SMOKE_DEVICES.map((d) =>
+      projectFor(d, d.look?.skin || d.look?.theme ? { testMatch: SMOKE_SPECS } : { testMatch: /layout\.smoke\.spec\.ts$/, grep: new RegExp(['@app', ...(d.smokeTags ?? [])].map((t) => `${t}\\b`).join('|')) })
+    ),
     // Detector + allowlist self-tests (synthetic pages; proves every assertion can actually fail), and the app
     // harness's own probes (tests/e2e/app-harness.selftest.spec.ts).
     { name: 'harness-selftest', testMatch: /(harness|app-harness)\.selftest\.spec\.ts$/, use: { browserName: 'chromium', viewport: { width: 800, height: 600 }, ...(CHROMIUM ? { launchOptions: { executablePath: CHROMIUM } } : {}) } },

@@ -4,8 +4,8 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-03, with the Fixes A release: the backend can sleep again, chat stops when you stop, money words
-stay honest, and the readers, the Library and public pages are put right.
+Last updated: 2026-12-03, with the Fixes B release: the studio on every screen, "Draft it for me" that asks first, a
+writer that keeps exact page counts, the editor on tablets, polish across the app, and system Back.
 
 ## How work ships
 
@@ -41,43 +41,35 @@ stay honest, and the readers, the Library and public pages are put right.
 | #323 | A drawing run stops at once when a key runs out of credit, with one card that says what to do; a balance check before any paid step; your own key's real balance in the header and Settings (a percent for people on DreamStream's allowance); one price from one price book on every surface; chained runs never close a newer question; thumbs up or down on the Director's replies. Optional SQL to apply: `server/sql/token_ledger_text_ops.sql`. |
 | #324 | The page flip is back as the default in every reader, for past comics too: a comic that chose Paper, Slide or Fade keeps it, Reduce motion turns the page at once, and both readers count pages to the whole book. |
 | #327 | Handmade Books: a child's handmade book, photographed by the family, becomes their comic in their own hand. The Book bench straightens the photos at no cost, one small paid tap reads the handwriting, the child's figures become the cast and every word they wrote is kept; drawing waits for Approve and starts with page 1, every page sits on the child's own notebook paper, and "Their page" flips back to the handwriting. Private by default, with a read-only family link. |
+| #328 | Fixes A, the first half of the whole-product sweep: the backend sleeps again (nothing reads on a timer); Stop really stops a chat's work and its billing; people on DreamStream's allowance see a share of their usage, never money; classic comics stay private; both readers count to the whole book and speak the edition's language; a Library that lines up; a Chat composer that fits a phone; an assistant that keeps its conversation; message boxes that keep your draft. SQL waiting to be applied, in order: re-apply `comic_reader_library.sql`, then `comic_reader_library_originals.sql`, `studio_original_downloads.sql` (after the owner's sign-off) and `classic_publish_gate_2026_11.sql`, then re-apply `comic_discovery.sql` (all in `server/sql/`). |
 
-## In this release (Fixes A)
+## In this release (Fixes B)
 
-The whole-product sweep found and independently confirmed over a hundred problems. Its fixes ship in two releases; this
-is the first.
+The second half of the whole-product sweep.
 
 | Package | What the person sees |
 | --- | --- |
-| Sleep | Nothing reads on a timer. A comic is read when it opens and when the person comes back, and work running elsewhere shows up through one quiet stream that ends when the work settles, so the backend sleeps again after the last real request. |
-| Readers | Both readers count to the whole book ("Page 11 of 12") and speak the edition's language, with the right language and direction for screen readers. Old reading links open the full public reader. |
-| Library | One cover shape on every card, one clear error with Try again, one like per comic, search on one row down to a 320 px phone, makers not named to visitors, and a reader's place in the Studio Originals kept across devices (with the SQL below). |
-| Public pages | Classic comics stay private, and an older public one offers Make private. Readers of a public comic see only the comic. Discover lists only comics with a known rating. |
-| Money words | People on DreamStream's allowance see a share of their usage, never money, from the assistant and the Models page. The assistant knows the Director's flow and how far along a comic is. |
-| Chat stop | Stop, deleting a chat, a reload or closing the tab ends the server's work, a stopped reply is billed only for what was used, and a dropped connection ends with Retry, never a silent re-run. |
-| Chat on phones | The Chat composer fits a 320 px phone with 44 px touch targets, and one Enter rule everywhere never sends a half-typed Japanese, Chinese or Korean word. |
-| Chat models | Auto chats take pictures, the Library's "Use in chat" carries the picture over, a model locked in Settings is named, and a voice chat reads each answer once. |
-| Assistant | The floating assistant keeps its conversation across Chat, a comic and a reload, stops cleanly, and answers in calm product words. |
-| Drafts | Every message box keeps your words and files through a page change, a chat switch or a reload, and a prefill goes after your words, never over them. |
-| With Handmade Books | "Their page" speaks all 19 reader languages and follows the book's own direction, and a cover's English description is read in an English voice. |
+| Composer | The studio composer lays out by its own width, so it fits phones, the Ask sheet, the 768 split and desktop columns. On short phones Format and Style move into +, so the conversation keeps its share of the screen, and Stop, Queue and Send always show whole. |
+| Board | Story cards stop at a readable width on wide screens, Assets and History have full 44 px touch rows, Continuity review keeps your place, and a reference photo opens large instead of being deleted, with Undo when you remove one. |
+| Editor | Selecting a balloon no longer hides the page: the inspector sits beside the page on desktops, is a sheet on portrait tablets and floats beside the page on landscape phones. On a 768 x 1024 tablet the page fills 75 % of the height, up from about 37 %. |
+| Drafts | "You decide" never starts the writer on its own: the Director replies for free with what planning would use and a card to draft the whole comic or not now. A restart mid-draft no longer locks the comic. |
+| Writer | Exact page counts: one more targeted try when the count is wrong, no padded or dropped pages, and a quote that names its real upper bound. Older artwork loads from memory or one lookup. |
+| Sleep and backups | Live monitors, dashboards and Settings → Tools read on Refresh or when you come back, never on a timer; lifecycle email goes out on real requests. Artwork backups skip what they should not copy and let go of deleted art after 30 days, and of removed photos sooner. |
+| Polish | Send feedback with real controls, a clearer Alerts setting, honest invite and newsletter words, sign-in and home page polish, and landing pages clear of the notch on landscape phones. |
+| System Back | Android Back, an iOS edge swipe or the browser button leave a comic for My comics or wherever it was opened from; an open sheet or the editor closes first; the tab names the view on screen. |
+| With Handmade Books | "Draft it for me" on a handmade book makes the storyboard from the child's words, never a new story. It waits for Approve exactly like the bench's button and stops when the draft stops. A photo removed from a book leaves the artwork backup at the next check. |
 
 SQL, applied by hand after review, in this order (none is applied yet):
 
-1. Re-apply `server/sql/comic_reader_library.sql`.
-2. `server/sql/comic_reader_library_originals.sql` (after step 1 and `studio_original_editions.sql`).
-3. `server/sql/studio_original_downloads.sql` (waits for the owner's sign-off).
-4. `server/sql/classic_publish_gate_2026_11.sql`.
-5. Re-apply `server/sql/comic_discovery.sql`.
+1. Re-apply `server/sql/email_lifecycle.sql`.
+2. `server/sql/email_lifecycle_wake.sql` (after step 1).
+3. Re-apply `server/sql/comic_artwork_backup_manifest.sql`.
 
 ## Building now
 
-**Fixes B (built and checked; ships next).** The rest of the sweep: the studio on every screen size from small phones to
-very wide screens, the Director's drafts and its writer, the editor on tablets, polish across the app, and the system
-Back gesture.
-
-**Customization (designed; builds after Fixes B).** Eight releases, listed under Next, that take Comic Studio from one
-rigid layout and a long list of questions to comics made your way: custom page layouts, creation for young makers with
-almost no questions, art that follows your own drawings, visual direction beyond text, and publishing as series and
+**Customization (designed; builds next).** Eight releases, listed under Next, that take Comic Studio from one rigid
+layout and a long list of questions to comics made your way: custom page layouts, creation for young makers with almost
+no questions, art that follows your own drawings, visual direction beyond text, and publishing as series and
 magazine-style editions.
 
 ## Next
@@ -129,6 +121,8 @@ agent and Approve; the Director sees and finishes; finish and feel) are placed i
 - Studio Originals drawn before 2026-11-23 and older Director artwork still sit in the public bucket; moving them to
   private storage is an operator step with no tooling yet.
 - Referral rewards are announced as "coming soon" and wait on the owner's choice of reward.
+- On the shortest phones (320 x 568), the conversation still gets under half the screen while notes are queued or the
+  connection banner shows (38 % and 34 %); the composer work in the customization releases takes this up.
 
 ## Rules every release keeps
 

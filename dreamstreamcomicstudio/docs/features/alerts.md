@@ -22,7 +22,7 @@ Preferences → Alerts). QA scene: `/qa/comic-qa.html?surface=app&scene=alerts`.
 | Tab hidden on a phone | one toast when they come back | usually none (phones freeze hidden pages) | — |
 
 Rules (`services/alerts/rules.ts`, every row unit-tested): the same key never alerts twice (the 200 newest are kept);
-"Only when I'm needed" passes needs-you and failure kinds only; alerts within 400 ms share one chime and Needs you wins;
+"Only when needed" passes needs-you and failure kinds only; alerts within 400 ms share one chime and Needs you wins;
 at most one chime every 4 s; at most 10 alerts wait while away (the count says how many came; past ten the oldest Ready
 alert goes first, so a question or a failure is never pushed out by later replies and Open still goes to it); a toast
 held while the window was unfocused counts as shown only once it reached the screen; two alert toasts within
@@ -93,8 +93,12 @@ browser does that; the page cannot tell).
 
 ## Settings
 
-Settings → Preferences → Alerts: Play a chime (on/off), Volume (Soft · Normal), Alert me for (Everything · Only when
-I'm needed), and Play (Ready, then Needs you). Stored per browser in `localStorage` `ds.alerts.v1`
+Settings → Preferences → Alerts: Play a chime (on/off), Volume (Soft · Normal), Alert me for (All alerts · Only when
+needed), and Play (Ready, then Needs you). The card measures its own width: below 300 px (Settings' nested cards on a
+320–360 px phone) the Alert me for Segmented stands up (`orientation="vertical"`: one full-width row per choice, the
+chosen row filled and checked, the same radios and arrow keys), so neither choice is ever cut; from 300 px it lies
+side by side. Under reduced motion a standing row's fill lands at once (no colour transition), since the card can stand
+the track up after its first layout. It is one radio group either way, so a resize keeps the keyboard user's place. Stored per browser in `localStorage` `ds.alerts.v1`
 (`{ sound: true, volume: 'normal', level: 'all' }` by default); never synced to the account. A change is counted as
 `alert_settings` with the new values only; an Open is counted as `alert_open` with the kind only (no titles, no ids).
 

@@ -187,6 +187,65 @@ describe('EditorToolsSheet (mobile.md §4.3 page editor tools)', () => {
     expect(screen.queryByRole('complementary', { name: 'Page tools' })).toBeNull();
   });
 
+  it('sheet, collapsible (tablets, fx-editor): put away, it collapses to its 44 px handle and the handle opens it again', () => {
+    const { p, rerender } = sheet({ dismissible: false, collapsible: true });
+    // Open: a "Collapse page tools" button (no Close: a tablet has no toolbar to bring the sheet back).
+    expect(screen.queryByRole('button', { name: 'Close page tools' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse page tools' }));
+    expect(p.onOpenChange).toHaveBeenLastCalledWith(false);
+    rerender(<EditorToolsSheet {...p} dismissible={false} collapsible open={false} />);
+    const region = screen.getByRole('region', { name: 'Page tools sheet' });
+    expect(region).toHaveAttribute('data-detent', 'handle');
+    // The handle stands on the home-indicator inset: 44 px + the inset, the tools themselves not rendered.
+    expect(region.style.height).toBe('calc(44px + var(--sa-bottom-eff, 0px))');
+    expect(within(region).queryByRole('complementary', { name: 'Page tools' })).toBeNull();
+    const show = within(region).getByRole('button', { name: 'Show page tools' });
+    expect(show).toHaveAttribute('aria-expanded', 'false');
+    expect(show.className).toMatch(/\bh-11\b/);
+    fireEvent.click(show);
+    expect(p.onOpenChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('sheet, collapsible: a drag below peek collapses it; a drag up from the handle lands on a detent', () => {
+    const { p, rerender } = sheet({ dismissible: false, collapsible: true });
+    let header = document.querySelector<HTMLElement>('[data-sheet-header]')!;
+    fireEvent.pointerDown(header, { clientY: 400, pointerId: 1, button: 0, pointerType: 'touch' });
+    fireEvent.pointerMove(header, { clientY: 600, pointerId: 1 });
+    fireEvent.pointerUp(header, { clientY: 600, pointerId: 1 });
+    expect(p.onOpenChange).toHaveBeenLastCalledWith(false);
+    rerender(<EditorToolsSheet {...p} dismissible={false} collapsible open={false} />);
+    header = document.querySelector<HTMLElement>('[data-sheet-header]')!;
+    const now = vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValueOnce(1000);
+    fireEvent.pointerDown(header, { clientY: 900, pointerId: 2, button: 0, pointerType: 'touch' });
+    fireEvent.pointerMove(header, { clientY: 600, pointerId: 2 });
+    // The same element grows under the finger (its pointer capture holds), still standing on the home-indicator inset.
+    const region = screen.getByRole('region', { name: 'Page tools sheet' });
+    expect(region.style.height).toBe('calc(344px + var(--sa-bottom-eff, 0px))');
+    expect(region.style.paddingBottom).toBe('var(--sa-bottom-eff, 0px)');
+    expect(document.querySelector('[data-sheet-header]')).toBe(header);
+    fireEvent.pointerUp(header, { clientY: 600, pointerId: 2 });
+    expect(p.onDetentChange).toHaveBeenLastCalledWith('half');
+    now.mockRestore();
+  });
+
+  it('sheet, collapsible: the first pixels of a drag up from the handle lift it (it never drops by the home-indicator inset)', () => {
+    const { p } = sheet({ dismissible: false, collapsible: true, open: false });
+    const region = screen.getByRole('region', { name: 'Page tools sheet' });
+    expect(region.style.height).toBe('calc(44px + var(--sa-bottom-eff, 0px))');
+    const header = document.querySelector<HTMLElement>('[data-sheet-header]')!;
+    fireEvent.pointerDown(header, { clientY: 900, pointerId: 3, button: 0, pointerType: 'touch' });
+    fireEvent.pointerMove(header, { clientY: 893, pointerId: 3 });
+    // 7 px up: 7 px taller than at rest, the inset kept under the handle row.
+    expect(region.style.height).toBe('calc(51px + var(--sa-bottom-eff, 0px))');
+    expect(region.style.paddingBottom).toBe('var(--sa-bottom-eff, 0px)');
+    // A drag down from the handle never shrinks it below its rest.
+    fireEvent.pointerMove(header, { clientY: 960, pointerId: 3 });
+    expect(region.style.height).toBe('calc(44px + var(--sa-bottom-eff, 0px))');
+    fireEvent.pointerCancel(header, { pointerId: 3 });
+    expect(region.style.height).toBe('calc(44px + var(--sa-bottom-eff, 0px))');
+    expect(p.onOpenChange).not.toHaveBeenCalled();
+  });
+
   it('side (landscape phones): 320 px beside the stage, collapses to a 44 px tab and back', () => {
     const { p, rerender } = sheet({ presentation: 'side', width: 320 });
     const side = document.querySelector<HTMLElement>('[data-tools="side"]')!;

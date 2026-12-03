@@ -36,6 +36,7 @@ import { WaitlistForm } from './WaitlistForm';
 import { UPDATES_CARD } from '../shared/interest';
 import { useAuth } from '../contexts/AuthContext';
 import { comicsEntryUrl } from '../services/productHost';
+import { NEW_CHAT_MODEL_NAME } from '../services/chatStorage';
 import { SUPPORT_EMAIL } from './legal/contacts';
 
 interface HomePageProps {
@@ -77,11 +78,15 @@ const FOOTER_LINK = `inline-flex ${DENSITY.coarse} items-center gap-2 ${RADIUS_C
 /** The 56 px tile on a launch card. */
 const FEATURE_TILE = `flex h-14 w-14 shrink-0 items-center justify-center ${RADIUS_CONTROL}`;
 
+/** The sections a `#hash` link may open the page on. */
+export const HOME_ANCHORS = ['home-faq', 'stay-updated'] as const;
+
 export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics, onOpenPrivacy, onOpenTerms, onNavigate }) => {
+  // A link to one of the page's own sections lands on it (the page renders after load, so the browser's own jump
+  // misses): the FAQ, and the list card that the newsletter's spent-link page sends people back to.
   useEffect(() => {
-    if (window.location.hash === '#home-faq') {
-      document.getElementById('home-faq')?.scrollIntoView();
-    }
+    const target = HOME_ANCHORS.find((id) => window.location.hash === `#${id}`);
+    if (target) document.getElementById(target)?.scrollIntoView({ block: target === 'stay-updated' ? 'center' : 'start' });
   }, []);
 
   const { user } = useAuth();
@@ -176,7 +181,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-12">
             <div className={cn(EYEBROW, 'mb-4')}>
-              <Sparkles size={14} aria-hidden /> June beta focus
+              <Sparkles size={14} aria-hidden /> Beta focus
             </div>
             <h2 className={cn(DISPLAY_SECTION, 'mb-4')}>One flagship workflow. Supporting creative tools.</h2>
             <p className={cn(PUBLIC_BODY, 'max-w-2xl mx-auto')}>
@@ -300,7 +305,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
                 </Button>
                 {!user && (
                   <Button size="lg" variant="outline" className={CTA_LG} onClick={onEnterStudio}>
-                    Sign In First
+                    Sign in first
                   </Button>
                 )}
               </div>
@@ -324,8 +329,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
                   <Bot size={14} aria-hidden />
                   Chat Studio
                 </div>
-                <span className={cn(CHIP, CHIP_VARIANT.outline, 'ml-auto min-w-0 truncate')}>
-                  claude-3.5-sonnet
+                {/* What a new chat's model chip shows (services/chatStorage.ts), never a hand-typed model id. */}
+                <span data-slot="home-chat-model" className={cn(CHIP, CHIP_VARIANT.outline, 'ml-auto min-w-0 truncate')}>
+                  {NEW_CHAT_MODEL_NAME}
                 </span>
               </div>
 

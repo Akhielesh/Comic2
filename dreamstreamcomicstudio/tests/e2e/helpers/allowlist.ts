@@ -26,6 +26,7 @@ export const CHECK_IDS = [
   'balloon-outside',
   'balloon-collision',
   'editor-aside',
+  'editor-inspector',
   'phone-content',
   'hit-target',
   'hover-only',

@@ -241,6 +241,11 @@ export interface AssetStore {
   /** Load a stored asset as a data URL (for references). Implementations cache. */
   loadDataUrl(path: string): Promise<string>;
   /**
+   * Optional: resolve where these stored images live with one lookup before they are read one by one (a drawing's
+   * references). Images already in memory need none. Throws NOT_AVAILABLE when a location can't be verified.
+   */
+  locate?(paths: string[]): Promise<void>;
+  /**
    * Short-lived signed URLs for display. Missing/failed paths are omitted. v5: routes each
    * path to its bucket (storagePaths.bucketForPath); private paths sign with a 300 s TTL.
    */

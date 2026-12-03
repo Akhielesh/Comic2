@@ -413,8 +413,13 @@ export type SpendAction =
   | EnrichPagesAction;
 
 export type StudioAction =
-  | { type: 'start_director_draft'; idea: string; expectedRev: number }
+  /** "Draft it for me" (comic-studio-v4.md). `offerId`: the chat's draft_offer card this accepts (the idea came from the
+   *  conversation, so it is never saved as the source script). `confirmSwitch`: the creator chose to hand a hands-on
+   *  comic back to the Director (without it a hands-on comic refuses a draft). */
+  | { type: 'start_director_draft'; idea: string; expectedRev: number; offerId?: string; confirmSwitch?: true }
   | { type: 'take_over_director_draft' }
+  /** "Not now" on a draft_offer card: free, stamps the card, starts nothing. */
+  | { type: 'decline_draft_offer'; cardId: string }
   | SpendAction
   | { type: 'approve_gate'; gateId: string }
   | { type: 'decline_gate'; gateId: string }

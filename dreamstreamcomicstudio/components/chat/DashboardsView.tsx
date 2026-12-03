@@ -17,6 +17,7 @@ import { getChatMemory, listChatSessions } from '../../services/chatStorage';
 import { useAuth } from '../../contexts/AuthContext';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { DensityProvider, relativeTime, type WidgetDensity } from './artifacts/kit';
+import { useRefreshWhenStale } from '../ds';
 import { renderArtifactNode } from './artifacts/ChatArtifacts';
 import { GameCard } from './artifacts/GameCard';
 import { EmailTerminal } from './artifacts/EmailTerminal';
@@ -43,6 +44,12 @@ export { AI_CHAT_TILE, EMBED_TILE };
 // re-execute it via /api/chat/tool-refresh (services/chatApi.refreshArtifact) and
 // render the result with the SAME artifact cards the chat uses, in the tile's
 // chosen density. No model round-trip — these are pure data tools.
+//
+// Keep it sleepable (CLAUDE.md): no tile reads on a timer. Each tile reads when it
+// first comes on screen, on its Refresh / edit, and — when its data is older than
+// TILE_STALE_AFTER_MS — when the window regains focus or the tab becomes visible
+// while the tile is on screen (useRefreshWhenStale). An open board nobody looks at
+// asks for nothing.
 //
 // The board doubles as the user's PULSE: a sticky AI command bar (greeting +
 // natural-language build/change commands via services/dashboardAi), smart picks
@@ -704,6 +711,9 @@ const TileResizeFrame: React.FC<{
   );
 };
 
+/** A tile's data older than this reads again when the person comes back to it (focus, visibility, scroll). */
+const TILE_STALE_AFTER_MS = 5 * 60_000;
+
 const TileCard: React.FC<{
   tile: DashboardTile;
   state?: TileState;
@@ -728,6 +738,9 @@ const TileCard: React.FC<{
   // ⋯ popover: 'menu' lists actions; 'edit' swaps in the mini args form.
   const [menu, setMenu] = useState<'closed' | 'menu' | 'edit'>('closed');
   const menuRef = useRef<HTMLDivElement>(null);
+  // Reads on first view, and on a return once stale, only while on screen. Never on a clock.
+  const tileRef = useRef<HTMLDivElement>(null);
+  useRefreshWhenStale(tileRef, { lastAt: state?.asOf, staleAfterMs: TILE_STALE_AFTER_MS, refresh: onRefresh, enabled: !pinned });
 
   // Close on outside click / Escape while open.
   useEffect(() => {
@@ -749,7 +762,7 @@ const TileCard: React.FC<{
   const close = () => setMenu('closed');
 
   return (
-    <div className="group/tile relative">
+    <div ref={tileRef} className="group/tile relative">
       {/* ⋯ menu — appears on hover/focus, always reachable on touch. Drags
           starting inside it are cancelled so form text selection works. */}
       <div
@@ -1184,7 +1197,6 @@ const TemplateCard: React.FC<{ template: DashboardTemplate; onUse: () => void }>
 
 // ------------------------------------------------------------------- view -----
 
-const REFRESH_EVERY_MS = 5 * 60_000;
 
 /** "Good morning" / "Good afternoon" / "Good evening" by local hour. */
 const greeting = (): string => {
@@ -1361,8 +1373,6 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
   }, [addOpen]);
 
   const inflight = useRef(new Set<string>());
-  const tileStatesRef = useRef(tileStates);
-  tileStatesRef.current = tileStates;
 
   useEffect(() => onDashboardsChanged(() => setDashboards(listDashboards())), []);
 
@@ -1383,8 +1393,6 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
     () => dashboards.find((d) => d.id === activeId) ?? dashboards[0],
     [dashboards, activeId]
   );
-  const activeRef = useRef(active);
-  activeRef.current = active;
 
   useEffect(() => {
     activePillRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1435,25 +1443,10 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
     }
   }, []);
 
-  // Initial fetch: any visible tile that has never loaded.
-  useEffect(() => {
-    if (!active) return;
-    for (const tile of active.tiles) {
-      if (!tileStatesRef.current[tile.id]) void fetchTile(tile);
-    }
-  }, [active, fetchTile]);
+  // No board-wide fetch and no refresh timer: each TileCard reads on first view and on a return once stale
+  // (useRefreshWhenStale), so a board left open in a visible tab asks for nothing until someone looks again.
 
-  // Auto-refresh every 5 minutes; skipped while the tab is hidden.
-  useEffect(() => {
-    if (!active) return;
-    const id = window.setInterval(() => {
-      if (document.hidden) return;
-      for (const tile of activeRef.current?.tiles ?? []) void fetchTile(tile);
-    }, REFRESH_EVERY_MS);
-    return () => window.clearInterval(id);
-  }, [active?.id, fetchTile]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Tick every 30s so the relative "Updated …" labels keep up.
+  // Tick every 30s so the relative "Updated …" labels keep up (a re-render only; it reads nothing).
   useEffect(() => {
     const id = window.setInterval(() => setClockTick((t) => t + 1), 30_000);
     return () => window.clearInterval(id);
@@ -1528,7 +1521,7 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
       setDashboards(boards);
       if (result.kind === 'created' && result.dashboardId) {
         setActiveId(result.dashboardId);
-        return; // new tiles load via the initial-fetch effect
+        return; // new tiles load as they come on screen (TileCard)
       }
       if (result.kind === 'updated' && result.changedTileIds?.length) {
         const pool = result.dashboardId ? boards.filter((b) => b.id === result.dashboardId) : boards;
@@ -1578,7 +1571,7 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
           </div>
           <h2 className="mt-4 text-xl font-semibold text-[var(--ds-ink)]">Build your own live dashboards</h2>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--ds-muted)]">
-            Pin live widgets — markets, weather, news, places — into boards that refresh themselves while you work.
+            Pin live widgets — markets, weather, news, places — into boards that catch up when you come back to them, or on Refresh.
           </p>
           <div className="mt-7 grid gap-3 text-left sm:grid-cols-2">
             {DASHBOARD_TEMPLATES.map((t) => (

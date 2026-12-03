@@ -431,6 +431,7 @@ each.
 
 <Segmented<View> label="Reading view" value={view} onChange={setView}
   options={[{ value: 'scroll', label: 'Scroll' }, { value: 'page', label: 'Page' }]} />   // radios; arrows choose
+<Segmented … orientation="vertical" />        // too narrow side by side: one wrapping row per choice, chosen row filled + checked
 
 <Tabs defaultValue="pages">
   <TabsList label="Comic sections"><TabsTrigger value="pages">Pages</TabsTrigger><TabsTrigger value="cast">Cast</TabsTrigger></TabsList>
@@ -634,7 +635,8 @@ The hooks and primitives that go with them (Atlas `hooks/` and `components/effec
 
 | Export | What it does |
 | --- | --- |
-| `useInViewPause(ref)`, `<InViewPause as>` | ONE shared IntersectionObserver marks the host `data-inview="false"` while off screen or while the tab is hidden; the CSS loops inside it pause |
+| `useInViewPause(ref, onChange?)`, `<InViewPause as>` | ONE shared IntersectionObserver marks the host `data-inview="false"` while off screen or while the tab is hidden; the CSS loops inside it pause. `onChange(inView)` hears each change (a hidden tab is off screen) |
+| `useRefreshWhenStale(ref, { lastAt, staleAfterMs, refresh, enabled? })` | read fresh data on a return, never on a clock (CLAUDE.md "Keep it sleepable"): `refresh()` runs when the element comes (back) into view, the window regains focus or the tab becomes visible, and only when the data is missing or older than `staleAfterMs` and the element is on screen. A read it starts counts until `lastAt` moves, so a failing source is asked again at most once per `staleAfterMs` (a Refresh tap calls `refresh` directly and never waits; `lastAt` going to none reads at once). The live monitor, dashboard tiles and Settings → Tools use it; pair it with a Refresh control |
 | `<LiveDot settle?>` | the decorative live dot (`.ds-live-dot`, current colour), paused off screen; a word beside it says what is live |
 | `<CountUp value format?>` | counts up once in view; the final value at once, with no JavaScript animation, under reduced motion |
 | `<Collapse open>` | a grid-rows height disclosure that exits on `--ds-motion-exit` and is instant under reduced motion |
@@ -696,7 +698,15 @@ The rules:
   the slower `ds-rise-in`.
 - **UserAvatar** (`components/UserAvatar.tsx`, DS-2 #6 at the S2b integration) is on the Atlas tokens: a hairline ring
   on `--ds-well`, the initial in `MUTED`, the signed-in dot on `--ds-success`. An avatar with `onClick` (CommentSection)
-  is a real, named button.
+  is a real, named button. Sizes are `size` only (`AVATAR_SIZE`: sm 32, md 40, lg 64, xl 128 px, the public profile's
+  header); the wrapper hugs the face, so never size it with `className`.
+- **Side safe areas on public pages.** `index.html` sets `viewport-fit=cover`, so a phone in landscape draws under the
+  notch and the rounded corners (`--sa-left` / `--sa-right`, 59 px each on an iPhone). The comics host's column
+  (`.comics-shell-width`, `components/comicshost/comicsShell.css`: the header, the landing's main and footer) pads each
+  side with the wider of the fluid gutter and that side's inset and stays centred inside the safe region; the share
+  page pads with `SHARED_PAGE_GUTTERS` (`max(1rem, --sa-left)` …). A page shell that sets its own side gutter uses the
+  same `max(gutter, --sa-*)` form. `tests/e2e/layout.smoke.spec.ts` ("landscape side safe areas", 852×393 with the
+  iPhone insets) holds the landing and the share page to it.
 - The browser chrome colour and the first paint follow the Atlas paper (lead decision D8; `docs/design/atlas-skin.md`
   changelog, S2b). The shell's Contact link is `CONTACT_HREF` = `mailto:${SUPPORT_EMAIL}` (lead decision D9).
 

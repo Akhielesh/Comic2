@@ -1149,18 +1149,19 @@ export interface CodeReviewArtifact {
   density?: 'compact' | 'detailed';
 }
 
-// --- Live monitor (auto-refreshing widget loop) ---
+// --- Live monitor (a widget that stays fresh on return) ---
 // Emitted by `create_monitor` (the /loop skill). Wraps one refresh-whitelisted
-// tool call; the client re-runs it on the interval while the widget is visible,
-// so the embedded artifact stays live without any model round-trip.
+// tool call; the client reads it again on Refresh, or when the person comes back
+// to the widget once its snapshot is older than intervalSec (never on a timer),
+// so the embedded artifact stays fresh without any model round-trip.
 export interface LiveMonitorArtifact {
   label?: string;
   /** The REFRESHABLE_TOOLS member this monitor re-runs. */
   tool: string;
   args: Record<string, unknown>;
-  /** Refresh cadence in seconds (clamped 30–3600 by the tool). */
+  /** How old the snapshot may get before a return reads it again, in seconds (clamped 30–3600 by the tool). */
   intervalSec: number;
-  /** The initial snapshot (replaced on every tick). */
+  /** The initial snapshot (replaced on every read). */
   artifact?: ChatArtifact;
   asOf?: string;
   density?: 'compact' | 'detailed';

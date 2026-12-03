@@ -138,6 +138,8 @@ interface ProjectDashboardProps {
   openNewComic?: boolean;
   initialLookBrief?: string;
   onNewComicOpened?: () => void;
+  /** Whether the comics workspace shows its New comic form instead of All comics (App names the tab for it). */
+  onNewComicFormChange?: (open: boolean) => void;
   /** The comics host's focused entry. Main-suite and classic dashboards retain their existing UI. */
   comicWorkspace?: boolean;
   accountId?: string;
@@ -157,12 +159,19 @@ interface ProjectDashboardProps {
 
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, onNewComicOpened, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projects.length));
   const ff = useFormFactor();
   const initialEntryChosen = useRef(openNewComic || projectsLoaded);
   const [classicForm, setClassicForm] = useState(false);
+  // The frame's title says New comic (or Classic editor) while the form shows: the tab says so too.
+  const newComicForm = comicWorkspace && isCreating;
+  useEffect(() => {
+    if (!onNewComicFormChange) return;
+    onNewComicFormChange(newComicForm);
+    return () => onNewComicFormChange(false);
+  }, [newComicForm, onNewComicFormChange]);
   useEffect(() => {
     if (initialEntryChosen.current || !projectsLoaded) return;
     initialEntryChosen.current = true;

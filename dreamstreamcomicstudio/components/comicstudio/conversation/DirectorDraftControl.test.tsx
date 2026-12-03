@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc } from '../../../shared/comic/doc';
+import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory';
+import { OPEN_HANDMADE_EVENT } from '../handmade/openBench';
 import { makeFakeStudio, makeSampleDoc } from './testing/fixtures';
 import { DirectorDraftControl } from './DirectorDraftControl';
 
@@ -20,6 +22,39 @@ describe('project Director drafting control', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Draft page plan' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'start_director_draft', idea: 'Two moons, one ferry.', expectedRev: 7 }));
     expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('on a hands-on comic, Draft page plan is the creator handing it back: it confirms the switch', async () => {
+    const doc = { ...empty(), rev: 3, directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } };
+    const studio = makeFakeStudio({ doc });
+    render(<DirectorDraftControl studio={studio} readComposerDraft={() => ''} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft page plan' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'start_director_draft', idea: 'Quiet harbor.', expectedRev: 3, confirmSwitch: true }));
+  });
+
+  // Handmade Books: a handmade book is never asked for an idea; its story is the child's words, made on the Book bench.
+  it('on a handmade book it asks for no idea and opens the Book bench instead', () => {
+    const doc = { ...empty(), handmade: goldenBook() };
+    const studio = makeFakeStudio({ doc });
+    const opened = vi.fn();
+    window.addEventListener(OPEN_HANDMADE_EVENT, opened);
+    render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A dragon who is afraid of the dark.'} />);
+    open();
+    expect(screen.queryByLabelText('Idea for the Director')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Draft page plan' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the Book bench' }));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(studio.act).not.toHaveBeenCalled();
+    window.removeEventListener(OPEN_HANDMADE_EVENT, opened);
+  });
+
+  it('never offers Draft page plan over a plan whose pages were all deleted (the server would refuse it)', () => {
+    const doc = { ...empty(), planStatus: 'draft' as const, directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } };
+    render(<DirectorDraftControl studio={makeFakeStudio({ doc })} readComposerDraft={() => ''} />);
+    open();
+    expect(screen.queryByRole('button', { name: 'Draft page plan' })).toBeNull();
+    expect(screen.getByText(/page plan has no pages left/)).toBeTruthy();
   });
 
   it('opening and reopening an already requested draft never starts it; hands-on is a distinct action', async () => {

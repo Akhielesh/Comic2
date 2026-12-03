@@ -60,6 +60,11 @@ export interface ComicDevice {
   notes?: string;
   /** DS-1b: the look the project runs in (skin / theme / motion); absent for every device project. */
   look?: ProjectLook;
+  /**
+   * An app-scene-only smoke project (`@app`) that also runs these layout.smoke tags (playwright.config.ts). smoke-320x568
+   * runs `@composer`: the composer's controls at the shortest, narrowest phone (fx-composer).
+   */
+  smokeTags?: string[];
 }
 
 const NONE: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -357,7 +362,7 @@ const comicDevice = (name: string): ComicDevice => {
  */
 export const APP_SMOKE_DEVICES: ComicDevice[] = [
   { ...REFLOW_320, name: 'smoke-320x640', notes: 'the app scenes at the WCAG reflow width (light and dark)' },
-  { ...REFLOW_320, name: 'smoke-320x568', viewport: { width: 320, height: 568 }, notes: 'iPhone SE (1st gen): the shortest phone (M2)' },
+  { ...REFLOW_320, name: 'smoke-320x568', viewport: { width: 320, height: 568 }, smokeTags: ['@composer'], notes: 'iPhone SE (1st gen): the shortest phone (M2); also the composer smoke (@composer)' },
   { ...comicDevice('fold5-dual'), name: 'smoke-fold5-dual', notes: 'Fold5 book posture: two 441 px segments with the hinge (M2)' },
   {
     ...comicDevice('iphone-15-landscape'),

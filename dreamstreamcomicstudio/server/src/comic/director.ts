@@ -240,8 +240,8 @@ export function summarizeDocForDirector(
   tail.push(
     `Settings: ${set.quality} quality (${spec.nickname}${lock ? ' (locked)' : ''} ${resolution}, ${c.approx(pageUsd)}/page, cover ${c.approx(coverUsd)}, text edits free); confirm ${set.confirm}${set.confirm === 'big' ? ` (above ${c(set.bigSpendUsd)})` : ''}; budget ${set.budgetUsd ? c(set.budgetUsd) : 'none'}`
   );
-  // Before a plan exists, the director quotes planning honestly: one writer pass, and the bound when the plan
-  // check sends it back for its one repair round (plan §7) — the same figure the "Plan the pages" chip carries.
+  // Before a plan exists, the director quotes planning honestly: one writer pass, and the bound of PLAN_WRITER_PASSES
+  // (the pass, its repair round and one targeted page-count repair) — the same figure the "Plan the pages" chip carries.
   if (doc.planStatus === 'none') tail.push(`Planning the pages: ${planPagesQuoteText(doc, c, byok, opts.prices)}`);
   tail.push(`Spend so far: ${c(doc.spend.totalUsd)}${c.governed ? ' (quote prices as a share of the user\'s usage, never in dollars)' : ''}`);
   if (doc.gate?.status === 'open') tail.push(`Waiting on approval: ${clip(doc.gate.title, 80)} ${c.approx(doc.gate.estimateUsd)} (${doc.gate.reason})`);
@@ -366,6 +366,9 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const why = card.keys?.length ? 'were all refused (out of credit or no image quota)' : card.noQuota ? 'has no image quota' : 'ran out of credit';
       return `[drawing stopped: ${key} ${why}${left}; the card offers a top-up or a key switch]`;
     }
+    case 'draft_offer':
+      // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.
+      return `[offered to draft the whole comic; ${card.answer === 'draft' ? 'the creator accepted' : card.answer === 'not_now' ? 'the creator said not now' : 'not answered'}]`;
     case 'conflict': {
       const text = conflictCardText(card);
       return tail && text.endsWith(']') ? `${text.slice(0, -1)}${tail}]` : text;

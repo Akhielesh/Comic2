@@ -26,6 +26,7 @@ import { gitWordsIn, GIT_WORDS_RE, HISTORY_COPY } from './historyModel';
 import { AUTO_BLINK_MS } from './PageCompare';
 import { Scrubber } from './Scrubber';
 import { WordDiff } from './WordDiff';
+import { ChipBtn } from './ui';
 import { HISTORY_KIT_SCENES, HistoryKitScene } from './__scenes__/HistoryScenes';
 import { parseQaParams } from '../testing/qaController';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -165,6 +166,29 @@ describe('every target is at least 44 px', () => {
     expect(timeline.className).toMatch(/(^|\s)h-7(\s|$)/);
     expect(timeline.className).toMatch(/(^|\s)coarse:h-11(\s|$)/);
     expect(timeline.className).toMatch(/(^|\s)coarse:min-w-11(\s|$)/);
+  });
+
+  // ux-studio-history-filter-chip-42px: "All" is about 16 px of text in 24 px of padding, 42 px wide on a phone, so the
+  // 44 px probe 21 px right of its centre landed in the scroller. Every chip keeps a 44 px floor both ways, words centred.
+  it('a filter chip is 44 px wide as well as tall, even a one-word "All", with its words centred', async () => {
+    const solo = render(<ChipBtn selected>All</ChipBtn>);
+    const chip = solo.getByRole('button', { name: 'All' });
+    expect(chip.className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    expect(chip.className).toMatch(/(^|\s)min-w-11(\s|$)/);
+    expect(chip.className).toMatch(/(^|\s)justify-center(\s|$)/);
+    expect(chip.className).not.toMatch(/(^|\s)min-w-0(\s|$)/);
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    solo.unmount();
+
+    const m = historySetup({ width: 320 });
+    panel(m, req());
+    await settle();
+    const filters = within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button');
+    expect(filters.map((f) => f.textContent)).toContain('All');
+    for (const f of filters) {
+      expect(f.className, f.textContent ?? '').toMatch(/(^|\s)min-w-11(\s|$)/);
+      expect(f.className, f.textContent ?? '').toMatch(/(^|\s)justify-center(\s|$)/);
+    }
   });
 });
 

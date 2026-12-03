@@ -527,8 +527,9 @@ describe('MN-2: the balance check before spending', () => {
     expect(session.doc.pages).toEqual([]);
     expect(session.doc.planStatus).toBe('none');
     const [card] = creditCards(session.doc);
-    // The need is the quote's honest bound: one writer pass, and up to one more if the plan check sends it back.
-    expect(card).toMatchObject({ reason: 'short', payer: 'own_key', provider: 'openrouter', what: 'the page plan', leftUsd: 0, needUsd: 2 * planPagesUsd(doc, true, prices) });
+    // The need is the quote's honest bound: one writer pass, one more if the plan check sends it back, and one targeted
+    // page-count repair.
+    expect(card).toMatchObject({ reason: 'short', payer: 'own_key', provider: 'openrouter', what: 'the page plan', leftUsd: 0, needUsd: expect.closeTo(3 * planPagesUsd(doc, true, prices), 6) });
     expect(card.fits).toBeUndefined();
     expect(lastText(session.doc)).toMatch(/^Not enough credit, so I haven't started the page plan: it needs ≈ \$\d+\.\d\d and your OpenRouter key has \$0\.00 left\. Nothing was charged\.$/);
   });

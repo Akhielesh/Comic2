@@ -10,7 +10,7 @@
 // W-M (M1-INSIGHTS-UI): the spend list is the shared SpendByKindList over the shared spend summary — the same
 // kinds (Translate included), order and own-key split as the header's Spending sheet and the cost card.
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Coins, FileText, Languages, NotebookPen, Plus, ScrollText, X } from 'lucide-react';
 import type { Brief, ComicDoc } from '../../../shared/comic/doc';
 import { TIER_PRESETS } from '../../../shared/comic/models';
@@ -294,9 +294,43 @@ export const SpendBreakdown: React.FC<{ doc: ComicDoc; cost?: CostFormat; caps?:
   );
 };
 
+/**
+ * The Brief's own content width at which it takes two columns: the story's words on the left, Genre · Tone · Audience
+ * and the content rating in a 17rem column beside them. Measured on the card, not the viewport, because the board's
+ * width depends on the split, the side panel and board-only mode (about 1500 px of viewport in the split, 1000 px with
+ * the board alone). Narrower, the card is the single column it always was.
+ */
+export const STORY_BRIEF_TWO_COLUMN_PX = 760;
+
+/**
+ * Whether the element is at least `px` wide. Only the answer is state, so the Story tab re-renders when the Brief's
+ * layout flips, not when the Brief grows taller as a field wraps or each time a split drag nudges its width.
+ */
+const useWidthAtLeast = <T extends HTMLElement>(px: number): [React.RefCallback<T>, boolean] => {
+  const [wide, setWide] = useState(false);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback(
+    (el: T | null) => {
+      observer.current?.disconnect();
+      observer.current = null;
+      if (!el) return;
+      const measure = () => setWide(el.getBoundingClientRect().width >= px);
+      measure();
+      if (typeof ResizeObserver !== 'undefined') {
+        observer.current = new ResizeObserver(measure);
+        observer.current.observe(el);
+      }
+    },
+    [px]
+  );
+  useEffect(() => () => observer.current?.disconnect(), []);
+  return [ref, wide];
+};
+
 export const StoryTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const brief = doc.brief;
   const cost = useCostFormat(studio.caps);
+  const [briefBodyRef, twoColumn] = useWidthAtLeast<HTMLDivElement>(STORY_BRIEF_TWO_COLUMN_PX);
   const setBrief = (patch: Partial<Brief>) => void studio.patch([{ op: 'brief', patch }]);
   let showLanguages = false;
   try {
@@ -305,7 +339,9 @@ export const StoryTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     showLanguages = false;
   }
   return (
-    <div className="space-y-4 p-4 sm:p-5">
+    // ux-studio-story-tab-unbounded-width: every Story card stops at 60rem, left-aligned in the board, so a 2560 px
+    // screen no longer stretches the rating control, the note field and the script edge to edge.
+    <div data-story-board className="w-full max-w-[60rem] space-y-4 p-4 sm:p-5">
       <Surface className="p-3 sm:p-4" aria-label="Brief">
         {briefIsEmpty(doc) && (
           <div className="mb-3 flex items-start gap-3 rounded-xl bg-[var(--ds-well)] px-3 py-2.5">
@@ -321,59 +357,73 @@ export const StoryTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
             </div>
           </div>
         )}
-        <InlineField
-          label="Title"
-          value={brief.title}
-          placeholder="Untitled comic"
-          onCommit={(title) => setBrief({ title })}
-          allowEmpty={false}
-          multiline
-          rows={1}
-          submitOnEnter
-          inputClassName="text-[20px] font-semibold tracking-tight"
-          maxLength={200}
-        />
-        <InlineField
-          label="Logline"
-          multiline
-          rows={1}
-          value={brief.logline || ''}
-          placeholder="One sentence: who wants what, and what stands in the way."
-          onCommit={(logline) => setBrief({ logline })}
-          inputClassName="text-[14px] text-[var(--ds-ink)]"
-          maxLength={600}
-        />
-        <div className="mt-2 grid gap-x-2 gap-y-1 sm:grid-cols-3">
-          <InlineField label="Genre" showLabel value={brief.genre || ''} placeholder="e.g. Crime drama" onCommit={(genre) => setBrief({ genre })} />
-          <InlineField label="Tone" showLabel value={brief.tone || ''} placeholder="e.g. Warm, tense" onCommit={(tone) => setBrief({ tone })} />
-          <InlineField label="Audience" showLabel value={brief.audience || ''} placeholder="e.g. Teens and up" onCommit={(audience) => setBrief({ audience })} />
-        </div>
-        <div className="mt-2 px-2" data-testid="rating-picker">
-          <StudioRatingPicker studio={studio} />
-        </div>
-        <InlineField
-          className="mt-1"
-          label="Premise"
-          showLabel
-          multiline
-          rows={2}
-          value={brief.premise || ''}
-          placeholder="The situation, the characters’ stakes, how it unfolds."
-          onCommit={(premise) => setBrief({ premise })}
-        />
-        <InlineField
-          className="mt-1"
-          label="Setting"
-          showLabel
-          multiline
-          rows={1}
-          value={brief.setting || ''}
-          placeholder="Where and when"
-          onCommit={(setting) => setBrief({ setting })}
-        />
-        <div className="mt-2">
-          <p className="mb-1 px-2 text-[11px] font-medium text-[var(--ds-muted)]">Themes</p>
-          <TagEditor label="Themes" values={brief.themes || []} placeholder="Add a theme…" onChange={(themes) => setBrief({ themes })} />
+        {/* One DOM order in both layouts (Title, Logline, Genre, Tone, Audience, rating, Premise, Setting, Themes), so the
+            tab and reading order never change with the width; two columns only place the details beside the words. */}
+        <div
+          ref={briefBodyRef}
+          data-brief-layout={twoColumn ? 'two-column' : 'stacked'}
+          className={cx('min-w-0', twoColumn && 'grid grid-cols-[minmax(0,1fr)_17rem] grid-rows-[auto_1fr] gap-x-8')}
+        >
+          <div className={cx('min-w-0', twoColumn && 'col-start-1 row-start-1')}>
+            <InlineField
+              label="Title"
+              value={brief.title}
+              placeholder="Untitled comic"
+              onCommit={(title) => setBrief({ title })}
+              allowEmpty={false}
+              multiline
+              rows={1}
+              submitOnEnter
+              inputClassName="text-[20px] font-semibold tracking-tight"
+              maxLength={200}
+            />
+            <InlineField
+              label="Logline"
+              multiline
+              rows={1}
+              value={brief.logline || ''}
+              placeholder="One sentence: who wants what, and what stands in the way."
+              onCommit={(logline) => setBrief({ logline })}
+              inputClassName="text-[14px] text-[var(--ds-ink)]"
+              maxLength={600}
+            />
+          </div>
+          <div data-brief-details className={cx('min-w-0', twoColumn && 'col-start-2 row-span-2 row-start-1 self-start')}>
+            <div className={cx('grid gap-x-2 gap-y-1', twoColumn ? 'mt-1' : 'mt-2 sm:grid-cols-3')}>
+              <InlineField label="Genre" showLabel value={brief.genre || ''} placeholder="e.g. Crime drama" onCommit={(genre) => setBrief({ genre })} />
+              <InlineField label="Tone" showLabel value={brief.tone || ''} placeholder="e.g. Warm, tense" onCommit={(tone) => setBrief({ tone })} />
+              <InlineField label="Audience" showLabel value={brief.audience || ''} placeholder="e.g. Teens and up" onCommit={(audience) => setBrief({ audience })} />
+            </div>
+            <div className="mt-2 px-2" data-testid="rating-picker">
+              <StudioRatingPicker studio={studio} />
+            </div>
+          </div>
+          <div className={cx('min-w-0', twoColumn && 'col-start-1 row-start-2 self-start')}>
+            <InlineField
+              className="mt-1"
+              label="Premise"
+              showLabel
+              multiline
+              rows={2}
+              value={brief.premise || ''}
+              placeholder="The situation, the characters’ stakes, how it unfolds."
+              onCommit={(premise) => setBrief({ premise })}
+            />
+            <InlineField
+              className="mt-1"
+              label="Setting"
+              showLabel
+              multiline
+              rows={1}
+              value={brief.setting || ''}
+              placeholder="Where and when"
+              onCommit={(setting) => setBrief({ setting })}
+            />
+            <div className="mt-2">
+              <p className="mb-1 px-2 text-[11px] font-medium text-[var(--ds-muted)]">Themes</p>
+              <TagEditor label="Themes" values={brief.themes || []} placeholder="Add a theme…" onChange={(themes) => setBrief({ themes })} />
+            </div>
+          </div>
         </div>
       </Surface>
 

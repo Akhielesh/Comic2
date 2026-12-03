@@ -204,7 +204,30 @@ test.describe('balloons on touch', () => {
     await qa.settle(300);
     const zoom = await page.evaluate(() => Number(document.querySelector('[data-zoom]')?.getAttribute('data-zoom') || '1'));
     expect(zoom, 'the page zoomed').toBeGreaterThan(1.6);
-    const hit = dialog.locator('[data-testid="balloon-hit"]').first();
+    // At 2× about the page's middle the page's top and bottom balloons are off the stage (a tap there lands on the
+    // header or the toolbar): drag one that is ON the zoomed stage, the one nearest the pinch — with a stored position
+    // (so the op's x can be compared with where it was) and room for 30 px of page to its right inside the page's safe
+    // area (a balloon at the edge is clamped there, which is not what this measures).
+    const area = (await dialog.locator('[data-testid="editor-canvas-area"]').boundingBox())!;
+    const hits = dialog.locator('[data-testid="balloon-hit"]');
+    const mid = { x: pageBox0.x + pageBox0.width / 2, y: pageBox0.y + pageBox0.height * 0.55 };
+    const stored = await page.evaluate(() => (window.__qaDoc?.()?.pages[0]?.balloons ?? []).map((x) => ({ id: x.lineId, x: x.x, w: x.w })));
+    const roomy = new Set(stored.filter((x) => typeof x.x === 'number' && x.x + (x.w ?? 0.4) + 30 / pageBox0.width <= 0.95).map((x) => x.id));
+    let pick = -1;
+    let best = Infinity;
+    for (let i = 0; i < (await hits.count()); i++) {
+      const bb = await hits.nth(i).boundingBox();
+      if (!bb || !roomy.has((await hits.nth(i).getAttribute('data-line-id')) ?? '')) continue;
+      const c = center(bb);
+      if (c.x < area.x + 24 || c.x + 60 > area.x + area.width - 24 || c.y < area.y + 24 || c.y > area.y + area.height - 24) continue;
+      const d = Math.hypot(c.x - mid.x, c.y - mid.y);
+      if (d < best) {
+        best = d;
+        pick = i;
+      }
+    }
+    expect(pick, 'a balloon shows on the zoomed stage').toBeGreaterThanOrEqual(0);
+    const hit = hits.nth(pick);
     const lineId = (await hit.getAttribute('data-line-id'))!;
     const b = (await hit.boundingBox())!;
     await touch.tap(center(b));

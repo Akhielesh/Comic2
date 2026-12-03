@@ -1246,6 +1246,14 @@ export interface ConflictCard {
   more?: number;
 }
 
+/** The chat's offer to draft the whole comic (Card `draft_offer`). */
+export interface DraftOfferCard {
+  type: 'draft_offer';
+  id: string;
+  idea: string;
+  answer?: 'draft' | 'not_now';
+}
+
 /** Interactive cards that live inside the conversation. Every card renders LIVE doc state. */
 export type Card =
   | { type: 'options'; id: string; question: string; choices: OptionChoice[]; multi?: boolean; allowCustom?: boolean; answered?: string[] }
@@ -1272,6 +1280,10 @@ export type Card =
     }
   | { type: 'share'; id: string }
   | { type: 'translation'; id: string; languages: string[] }
+  /** "Draft the whole comic for you?" (comic-studio-v4.md, Draft it for me): a bare "you decide" in chat asks first and
+   *  never starts the writer. `idea` is what the draft would plan from (the brief and the story said in chat, never the
+   *  delegating words; at most 8,000 characters). `answer` is stamped by the server once the creator chose. */
+  | DraftOfferCard
   /** Handmade Books: the verbatim storyboard landed. `pages` and `words` as planned; `arranged` 'simply' when the
    *  deterministic adapter laid it out (the model's plan could not keep every word); `tags` / `spelling` the word
    *  choices it was planned with when not the defaults (a later change asks for a re-plan). */
@@ -1310,7 +1322,7 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'approve_gate', 'decline_gate', 'pick_style', 'plan_pages', 'approve_plan', 'patch', 'restore_render',
-  'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft',
+  'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft', 'decline_draft_offer',
   'fit_render', 'show_breakdown', 'use_preset', 'ref_crop',
   'publish', 'update_publication', 'unpublish', 'regenerate_link', 'decline_publish',
   'safety_recheck', 'swap_source_language', 'accept_translation_issue',
@@ -1368,7 +1380,20 @@ export interface DirectorDraft {
   idea: string;
   pageId?: string;
   startedAt?: number;
+  /**
+   * While planning: the server process that runs it (a per-process boot id, session.ts PROCESS_BOOT_ID). A process that
+   * loads a planning draft owned by another boot knows nothing runs it here and interrupts it at once; a draft without
+   * one (claimed before owners existed) keeps the 15-minute lease.
+   */
+  ownerBoot?: string;
+  /**
+   * The idea came from the conversation (the chat's draft offer, comic-studio-v4.md): it is the writer's input, never the
+   * comic's source script, also when the draft is resumed after Stop, its deadline or a restart.
+   */
+  fromChat?: true;
 }
+/** Longest DirectorDraft.ownerBoot normalizeDoc keeps (a UUID is 36). */
+export const DIRECTOR_DRAFT_OWNER_MAX = 64;
 
 export interface ComicDoc {
   /** Private owner-selected drafting intent. Older projects start in hands-on mode. */
@@ -2430,12 +2455,16 @@ export const renumberPages = (pages: Page[]): Page[] =>
     .sort((a, b) => a.p.n - b.p.n || a.i - b.i)
     .map(({ p }, i) => (p.n === i + 1 ? p : { ...p, n: i + 1 }));
 
+/** The Director-draft actions: only their own controls send them (the draft control, the draft_offer card), never a
+ *  chip or a fix the director wrote. */
+const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set(['start_director_draft', 'take_over_director_draft', 'decline_draft_offer']);
+
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */
 export const isValidNextStep = (s: unknown): s is NextStep =>
   isObject(s) &&
   typeof s.label === 'string' &&
   !!s.label.trim() &&
-  !(isObject(s.action) && (s.action.type === 'start_director_draft' || s.action.type === 'take_over_director_draft')) &&
+  !(isObject(s.action) && typeof s.action.type === 'string' && DRAFT_CARD_ACTION_TYPES.has(s.action.type)) &&
   [s.say !== undefined, s.action !== undefined, s.client !== undefined].filter(Boolean).length <= 1;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -2475,7 +2504,7 @@ export const normalizeImageModelLock = (value: unknown): ImageModelLock | undefi
 };
 
 /** A StudioAction type name the server knows (spend or not). */
-const isStudioActionType = (type: unknown): type is string => typeof type === 'string' && type !== 'start_director_draft' && type !== 'take_over_director_draft' && (SPEND_ACTION_TYPES.has(type) || NON_SPEND_ACTION_TYPES.has(type));
+const isStudioActionType = (type: unknown): type is string => typeof type === 'string' && !DRAFT_CARD_ACTION_TYPES.has(type) && (SPEND_ACTION_TYPES.has(type) || NON_SPEND_ACTION_TYPES.has(type));
 
 /**
  * A well-formed `model_outage` card (malformed options dropped; no valid option → undefined). A `blockedAction`
@@ -2709,7 +2738,9 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
       typeof draft.idea === 'string' && draft.idea.trim() && draft.idea.length <= DIRECTOR_DRAFT_IDEA_LIMIT) {
     doc.directorDraft = { status: draft.status, idea: draft.idea,
       ...(typeof draft.pageId === 'string' ? { pageId: draft.pageId } : {}),
-      ...(typeof draft.startedAt === 'number' && Number.isFinite(draft.startedAt) ? { startedAt: draft.startedAt } : {}) };
+      ...(typeof draft.startedAt === 'number' && Number.isFinite(draft.startedAt) ? { startedAt: draft.startedAt } : {}),
+      ...(typeof draft.ownerBoot === 'string' && draft.ownerBoot && draft.ownerBoot.length <= DIRECTOR_DRAFT_OWNER_MAX ? { ownerBoot: draft.ownerBoot } : {}),
+      ...(draft.fromChat === true ? { fromChat: true as const } : {}) };
   } else {
     delete doc.directorDraft;
   }
@@ -3406,8 +3437,10 @@ const planInputTuple = (doc: ComicDoc): unknown[] => [
 ];
 
 /**
- * R5: fingerprint of everything the writer reads for a full plan (brief + notes, cast names and looks, places,
- * the source script, the format). Unchanged + no instructions ⇒ the existing plan is returned for free.
+ * R5: fingerprint of the story the writer plans from (brief + notes, cast names and looks, places, the source
+ * script, the format). Unchanged + no instructions ⇒ the existing plan is returned for free. The art style is read
+ * too (the writer stages shots for it) but is not part of it, so stamped plans keep their free re-plan: a plan
+ * re-staged for a new look is asked for with words ("plan again for the new style").
  * Key-order independent (F1), so a save and reload never turns a free re-plan into a billed one.
  */
 export const planInputHashOf = (doc: ComicDoc): string => hashString(stableStringify(planInputTuple(doc)));

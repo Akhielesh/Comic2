@@ -29,6 +29,24 @@ project saved on a removed step onto its live neighbour.
 | **2 · World** | Cast → Cover | Review auto-extracted characters/items/locations; optional cover (full trade dress: title masthead rendered in-image) | All optional |
 | **3 · Pages** | Layout → Build → Done | Pick a layout + answer "how many pages?"; click **Generate my comic**; review/retry/publish | Layout + generate |
 
+**Reference photos on a Cast card** (`components/steps/ReferenceBuilder.tsx`). Each photo is a thumbnail that
+enlarges it ("Enlarge reference 2 for MAYA", the shared `ImagePreviewModal`: a named dialog, focus on Close, Tab and
+Shift+Tab stay on its Download and Close, Esc closes, focus back to the thumbnail). A photo it cannot show enlarges
+nothing and its name and tooltip say why: "Loading reference 2 for MAYA" while its link is fetched, and "Reference 2 for
+MAYA could not be loaded" (a crossed-out picture) when no link came back or the picture itself failed to load; a link
+signed afresh later gets its own chance. Each has its own labelled X beside it
+("Remove reference 2 for MAYA", the ds `IconButton`, 44 px on touch, left out of the card's PNG/PDF). Each tooltip says
+exactly the control's name; it shows for the keyboard, a resting mouse or a long press, never after a tap (the focus the
+board moves in code opens it only when `:focus-visible` says the keyboard is in use). Removing shows a toast,
+"Reference 2 removed from MAYA · Undo", and the card keeps its own "Reference 2 removed. Undo" under its photos, right
+after the upload control in the tab order (the toast is the app's one slot and the last stop in the tab order, so it is
+never the only way back). The card's line stays until that photo is back, the card's next removal or upload replaces it,
+or the step closes. Either Undo puts the photo back at the same place (the image itself was never deleted) and ends the
+other, unless the card filled up meanwhile, which its status line then says ("Couldn't bring the photo back: MAYA
+already has 10 references."; the next removal clears it). Focus moves to the photo that took its place (or the upload
+control), and after Undo to the restored photo. Before, the whole thumbnail was a remove button with no visible cue and
+no undo.
+
 Minimum path to a finished comic: **analyze script → pick style → generate**
 (3 clicks). Everything else has a default. Page count drives the automatic
 panel plan: `pages × layout panels-per-page`, spread evenly across scenes
@@ -99,6 +117,75 @@ comic; the worst case is some flagged panels, never a blocked build.
   (`services/coverTemplates.ts`).
 - Text stages (analysis, planning, breakdown, continuity): stage-resolved via
   `server/src/ai/stageModels.ts`.
+
+## Back and the address bar (App.tsx, `services/appHistory.ts`)
+
+A comic has its own address, `/?view=studio&id=<id>`, and its own history entry, so the phone's Back behaves as in
+an app: Android Back, an iOS edge swipe or the browser's Back from a comic return to My comics (or wherever it was
+opened from), never just change the address under an open studio.
+
+- **Opening a comic adds one entry for it** (state `{ dsNav: { below: <the view it was opened from>, comic: true } }`).
+  The entry it came from keeps its own address. A deep link or a reload whose address already is the comic adds
+  nothing, and a reload keeps the comic. An older comic works the same way: its classic editor
+  (`/?view=editor&id=<id>`) or Page Studio (`/?view=pagestudio&id=<id>`) gets one entry, so Back returns to My comics,
+  Forward reopens it, and its own Back to My comics goes back over that entry. While the older comic's full state
+  loads (the loader is on screen), App writes nothing, so the entry is written once, for the view that shows.
+- **That entry is the comic's place.** Switching to another comic (the side panel, an alert) rewrites it, so Back from
+  any comic goes to where you were before the studio. A view nothing asked a new entry for (Privacy or Terms opened by
+  a link) rewrites it too, and coming back to the comic from there reuses it.
+- **A profile has its own entry** with its username in the state (`dsNav.profile`): opened from a comic, a reader or
+  another profile, Back returns there, and Back or Forward onto a profile's entry shows that profile again.
+- **Settings opened from a view has its own entry** (the account menu, the header's profile, Your API keys in a
+  comic): system Back from Settings returns to that view, exactly as Settings' own Back does. Opened by its address
+  (a reload, a link) or from inside Settings it adds nothing.
+- **Leaving any entry App pushed for the view under it goes back over it** (`dsNav.below`, with `belowId` when that
+  view is a comic): the studio's Back, the panel's My comics, New comic, Settings' Back, Images' and the chat's way
+  back to My comics. A later Back then lands on the entry before (a second Back is predictable, never a duplicate
+  My comics or Images again), and Forward reopens what was left. Settings' Back to a view with an address of its own
+  (the model catalog, a reader) goes back over Settings' entry first and shows that view once the browser has landed
+  on the view's own entry (`returnOver`), so a reader's back layer, pushed as it opens, sits on the reader's entry and
+  the reader stays open. A comic opened from a deep link has nothing of ours under it: its Back rewrites the entry as
+  My comics.
+- **App's views live at `/`.** A view reached from the catalog's `/models` or a `/share/<token>` link is written at
+  `/` (`/?view=gallery`, never `/models?view=gallery`), so a reload shows that view; App's first write leaves the
+  page's own path alone while it settles.
+- **Sheets close first.** A sheet, the page editor or the drawer is a back-stack layer (`mobile/backStack.ts`): its
+  entry keeps the comic's address, so Back over it closes it and App changes nothing. When App changes view, the
+  entries of the sheets of the view it leaves (a drawer closed by the same tap, a studio unmounting with a sheet open,
+  a view kept on screen while the next one's code loads) go in App's ONE traversal (`layerRunAbove` /
+  `releaseLayerRun`), and App writes its address once that lands; the back stack never pops them a second time. App
+  reaches the back stack through `mobile/layerHandoff.ts`, so the first load does not carry it (the back stack installs
+  itself there when it opens its first sheet, dialog or reader). The plan, the writes and the popstate routing
+  (`services/appHistory.ts` `syncAppHistory` / `followPopState`) load right after the first paint too; a step asked for
+  before that runs once they have, with the state of that moment. The first load stays under its ceiling
+  (`tests/config/platformChunks.test.ts`).
+- **Header and panel navigation push once** (My comics, the Library, Images, Chat, Sign in): Back from Images opened
+  in a comic returns to the comic. (They used to push twice: `clearReaderUrlParams` and then `pushState`.)
+- **popstate**: one listener in App follows the entry the browser landed on (`entryRoute`): a comic's entry opens it
+  through the deep-link path (sign-in, a missing comic, a classic project), a reader's entry (`?view=read&id=`)
+  reopens that comic in the reader (`navigateToReader`, closing to where the reader was opened from), the catalog's
+  `/models` and a chat share's `/share/<token>` show their view again, an entry that no longer says the open comic
+  leaves the studio for its view, a profile's entry shows that profile, and on the other app views Back and Forward
+  show the entry's view (home or a restorable view, Settings with its `?tab=`). Neither a comic (the studio, the
+  classic editor, Page Studio) nor a profile stays on screen under another address. The views that own their entries
+  (the readers, the sign-in link step, a public comic, the font lab) are left as they were. ImmersiveReader's and the
+  account panel's own listeners are unchanged.
+- **The tab names the view** (`services/pageTitle.ts`): "My comics · Comic Studio", "New comic · Comic Studio" (My
+  comics showing its New comic form, as the frame's header says), "Library · Comic Studio",
+  "Sign in · Comic Studio", "Privacy · DreamStream"… (the host's name for product views, DreamStream for account,
+  legal and suite views). An open comic ("Salt Road · Comic Studio") and the comic readers name the tab themselves and
+  put back the title they found; App names it again once the next view has committed. The names load after the first
+  paint (their own small chunk), which keeps the page's own head as the first title.
+- Settings' own params (`?tab=`, `?section=`) never follow you out of Settings, and the Library's `?sample=` never
+  follows you out of the Library. A Library sample's entry (`?view=gallery&sample=…`, PublicGallery) starts with an
+  empty state: it never carries App's record of the entry under it, so leaving the sample for My comics adds one entry
+  and Back returns to the sample.
+
+Not changed here: Privacy and Terms still rewrite the entry they open on, and the classic
+reader's close rewrites its own entry (`services/readerUrl.ts`), so a Back right after those can stay on the same
+view. Tests: `App.history.test.tsx`, `services/appHistory.test.ts`, `services/pageTitle.test.ts`,
+`components/comicstudio/mobile/backStack.closed.test.ts`, `components/comicstudio/mobile/layerHandoff.test.ts`,
+`tests/e2e/studio.back.spec.ts` (the real app).
 
 ## Persistence & sharing
 

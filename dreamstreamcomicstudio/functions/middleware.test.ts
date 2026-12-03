@@ -125,10 +125,13 @@ for (const streamHostOn of [false, true]) {
       expect(meta(html, 'og:title')).toBe('Spice Run');
       expect(meta(html, 'og:image')).toBe(`https://dreamstreamstudio.ai/og/${KEY}/og-en-0123456789ab.jpg`);
       expect(calls).toEqual([`${SUPA}/rest/v1/rpc/comic_share_card_by_project`]);
+      // Marked for the comics front door, which keeps a share head and drops the mark (comics-edge policy.ts).
+      expect(res.headers.get('x-ds-share-head')).toBe('1');
       // HEAD: the same headers, no body.
       stubRpc(publicCard);
       const head = await go(`https://dreamstreamstudio.ai/?view=read&id=${PROJECT}`, { method: 'HEAD' });
       expect(head.status).toBe(200);
+      expect(head.headers.get('x-ds-share-head')).toBe('1');
       expect(await head.text()).toBe('');
     });
 
@@ -140,17 +143,24 @@ for (const streamHostOn of [false, true]) {
       const html = await res.text();
       expect(meta(html, 'og:image')).toBe(`https://comics.dreamstreamstudio.ai/og/${KEY}/og-en-0123456789ab.jpg`);
       expect(html).not.toContain('comic2.pages.dev');
+      expect(res.headers.get('x-ds-share-head')).toBe('1');
     });
 
     it('an unlisted, unknown or malformed legacy id gets the plain app (no slug, no lookup for a bad id)', async () => {
       const { go } = setup(streamHostOn);
       stubRpc({ ...publicCard, visibility: 'unlisted' });
-      const unlisted = await (await go(`https://dreamstreamstudio.ai/?view=read&id=${PROJECT}`)).text();
-      expect(unlisted).toBe(SHELL);
+      const unlistedRes = await go(`https://dreamstreamstudio.ai/?view=read&id=${PROJECT}`);
+      expect(await unlistedRes.text()).toBe(SHELL);
+      // Not marked: on comics.* the front door gives it the Comic Studio head and manifest.
+      expect(unlistedRes.headers.has('x-ds-share-head')).toBe(false);
       stubRpc(null);
-      expect(await (await go(`https://dreamstreamstudio.ai/?view=read&id=${PROJECT}`)).text()).toBe(SHELL);
+      const unknown = await go(`https://comic2.pages.dev/?view=read&id=${PROJECT}`, { headers: { 'x-forwarded-host': 'comics.dreamstreamstudio.ai' } });
+      expect(await unknown.text()).toBe(SHELL);
+      expect(unknown.headers.has('x-ds-share-head')).toBe(false);
       const calls = stubRpc(publicCard);
-      expect(await (await go('https://dreamstreamstudio.ai/?view=read&id=not-a-uuid')).text()).toBe(SHELL);
+      const malformed = await go('https://dreamstreamstudio.ai/?view=read&id=not-a-uuid');
+      expect(await malformed.text()).toBe(SHELL);
+      expect(malformed.headers.has('x-ds-share-head')).toBe(false);
       expect(calls).toHaveLength(0);
     });
   });

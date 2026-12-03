@@ -65,3 +65,26 @@ describe('privacy policy: research and live data services', () => {
     }
   });
 });
+
+describe('privacy policy: the artwork backup', () => {
+  it('names the backup and its processor among the third parties', () => {
+    render(<PrivacyPolicy />);
+    const list = screen.getByText('Supabase:').closest('ul') as HTMLElement;
+    const li = within(list).getByText('Artwork backup (Cloudflare R2):').closest('li') as HTMLElement;
+    expect(li).toHaveTextContent(/a private backup copy of Comic Studio artwork, including your drafts and the reference photos/i);
+    // What the worker and the manifest SQL enforce: no quarantine, no Image Studio pictures.
+    expect(li).toHaveTextContent(/does not copy images while they are held for safety review, or Image Studio pictures/i);
+    expect(li).toHaveTextContent(/never public/i);
+  });
+
+  it('says how long copies of deleted artwork stay', () => {
+    render(<PrivacyPolicy />);
+    const retention = screen.getByText(/When artwork is deleted from Comic Studio/).closest('p') as HTMLElement;
+    // RETENTION_MS in artwork-backup/worker/index.mjs.
+    expect(retention).toHaveTextContent(/its backup copies are removed about 30 days later/i);
+    // A hold moves the image to q/ and deletes the original: the sweep treats the original like deleted artwork.
+    expect(retention).toHaveTextContent(/Images held for safety review are not copied; a copy made before an image was held is removed about 30 days after the hold/i);
+    // isPhoto in the worker: the ref lane (reference photos, a handmade book's photos and flats) goes at the next scan.
+    expect(retention).toHaveTextContent(/Photos you add to a comic, including the photos of a handmade book and the pages straightened from them, leave the backup sooner/i);
+  });
+});

@@ -12,9 +12,11 @@
 //    the user's terms (dollars for admins / own key, a share of usage for everyone else).
 
 import { openApiKeysLink } from '../../account/accountNav';
-import React, { useEffect, useRef, useState } from 'react';
-import { CircleCheck, Coffee, Info, PenLine, RefreshCw, Redo2, ShieldCheck, Undo2, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronDown, CircleCheck, Coffee, Info, PenLine, RefreshCw, Redo2, ShieldCheck, Undo2, X } from 'lucide-react';
 import type { ComicStudioController } from '../useStudio';
+import { useElementSize } from '../board/ui';
+import { useFormFactor } from '../mobile/useFormFactor';
 import { useCostFormat } from './cost';
 import { API_KEYS_HREF } from '../../usage/links';
 import { ACCENT_SOFT_BG, FOCUS_RING, STATUS_SURFACE, TONE_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
@@ -88,44 +90,134 @@ const SMALL_BTN =
 const CLOSE_BTN =
   `grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING} coarse:h-11 coarse:w-11`;
 
+/** Below this banner width a resync banner is one row (its message, Resync, ✕), the rest of the message a tap away. */
+export const BANNER_COMPACT_PX = 360;
+/**
+ * Below this banner width (or on touch, where Resync is a 44 px button) Resync takes its own line under the text; on
+ * touch a resync banner this narrow is the one row instead.
+ */
+export const BANNER_INLINE_PX = 480;
+
+export type BannerLayout = 'inline' | 'stacked' | 'compact';
+
+/**
+ * How the error banner lays out, by its own width (the conversation column's, never the viewport's): one row on a wide
+ * column with a mouse; the text across the row and Resync under it on a narrow column or on touch (a 44 px Resync beside
+ * the text squeezed it into a 110 px column, six lines tall, at 320 px); and a resync banner is one row, its message cut
+ * at two lines with the rest behind a disclosure, under 360 px, or under 480 px on touch: there the stacked form (the
+ * message, then a 44 px Resync on its own line) was 122 px tall in a 390 px phone's column and left the message list
+ * under the 45 % floor (P1-QA phone-content). Width 0 (not measured yet): the pointer decides between inline and stacked.
+ */
+export const bannerLayout = (width: number, coarse: boolean, resync: boolean): BannerLayout => {
+  if (resync && width > 0 && width < (coarse ? BANNER_INLINE_PX : BANNER_COMPACT_PX)) return 'compact';
+  if (coarse || (width > 0 && width < BANNER_INLINE_PX)) return 'stacked';
+  return 'inline';
+};
+
 export const StudioErrorBanner: React.FC<{ studio: Pick<ComicStudioController, 'error' | 'errorCode' | 'clearError' | 'refresh'>; className?: string }> = ({
   studio,
   className
 }) => {
-  if (!studio.error) return null;
+  const [sizeRef, size] = useElementSize<HTMLDivElement>();
+  const { coarse } = useFormFactor();
+  const [open, setOpen] = useState(false);
+  // Whether two lines cut the compact row's message (measured: only then is it a disclosure).
+  const [cut, setCut] = useState(false);
+  const wordsRef = useRef<HTMLSpanElement | null>(null);
   const p = errorPresentation(studio.errorCode);
+  const layout = bannerLayout(size.width, coarse, p.resync);
+  // A new error starts folded again (before it paints, so it never shows opened for a frame).
+  useLayoutEffect(() => setOpen(false), [studio.error]);
+  // Measured while folded (the clamp is on then); opened, it stays a disclosure so it can fold again.
+  useLayoutEffect(() => {
+    if (layout !== 'compact' || open) return;
+    const el = wordsRef.current;
+    setCut(!!el && el.scrollHeight > el.clientHeight + 1);
+  }, [layout, open, size.width, studio.error]);
+  if (!studio.error) return null;
+  const resync = p.resync && (
+    <button
+      type="button"
+      onClick={() => {
+        studio.clearError();
+        void studio.refresh();
+      }}
+      className={SMALL_BTN}
+      title="Reload the latest state of this comic"
+      data-banner-resync=""
+    >
+      <RefreshCw className="h-3 w-3" aria-hidden /> Resync
+    </button>
+  );
+  const dismiss = (
+    <button type="button" onClick={studio.clearError} aria-label="Dismiss" className={CLOSE_BTN}>
+      <X className="h-3.5 w-3.5" aria-hidden />
+    </button>
+  );
+  const words = (
+    <>
+      {p.title && <span className="font-semibold">{p.title}: </span>}
+      {studio.error}
+    </>
+  );
+  const extras = (p.accountAction || p.hint) && (
+    <>
+      {p.accountAction && <a href={API_KEYS_HREF} onClick={openApiKeysLink} className={cx(SMALL_BTN, 'mt-1 underline')}>{p.accountAction}</a>}
+      {p.hint && (
+        <p className="mt-0.5 flex items-start gap-1 text-[11.5px] text-[var(--ds-muted)]">
+          {p.tone === 'care' && <PenLine className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />}
+          {p.hint}
+        </p>
+      )}
+    </>
+  );
+  // The compact row trims its side padding so its words keep room beside a 44 px Resync and ✕ in a 296 px column.
+  const shell = (padX: 'px-3' | 'px-2.5') => cx('rounded-xl border py-2 text-[12.5px] text-[var(--ds-ink)]', padX, TONE_CLS[p.tone], className);
+
+  if (layout === 'compact') {
+    // One row: the message's own words, as many as two lines hold, then Resync and ✕. Never a guess at what happened
+    // ("Couldn't save your change. That photo is…", "Page 3 is still drawing — fit it…"). When two lines cut it the
+    // words are a disclosure that opens the whole message in place; opened, the row lays out as the stacked banner
+    // (✕ in the corner, Resync under the text). Opening and folding change only the clamp and the layout, never the
+    // text, so the alert is not read out again, and a screen reader always has the whole message.
+    const lead = 'flex min-h-[28px] min-w-0 flex-1 items-center gap-0.5 px-0.5 text-left leading-snug coarse:min-h-[44px]';
+    const text = (
+      <span ref={wordsRef} data-banner-lead="" className={cx('min-w-0 [overflow-wrap:anywhere]', !open && 'line-clamp-2')}>
+        {words}
+      </span>
+    );
+    return (
+      <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={shell('px-2.5')}>
+        <div className={cx('flex min-w-0 flex-wrap gap-x-1', open ? 'items-start gap-y-1' : 'items-center')}>
+          {/* The tone icons carry a top margin for the first of several lines; beside a centred row they sit level. */}
+          <span className={cx('flex shrink-0', !open && '[&>svg]:mt-0')}>{TONE_ICON[p.tone]}</span>
+          {cut || open ? (
+            <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cx(lead, 'rounded-lg hover:bg-[var(--ds-hover)]', FOCUS_RING)}>
+              {text}
+              <ChevronDown className={cx('h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]', open && 'rotate-180')} aria-hidden />
+            </button>
+          ) : (
+            <p className={lead}>{text}</p>
+          )}
+          {resync && <span className={open ? 'order-last flex basis-full pl-[18px]' : 'flex shrink-0'}>{resync}</span>}
+          {dismiss}
+        </div>
+        {extras && <div className="min-w-0 pl-[18px] [overflow-wrap:anywhere]">{extras}</div>}
+      </div>
+    );
+  }
+
   return (
-    <div role="alert" data-tone={p.tone} className={cx('flex items-start gap-2 rounded-xl border px-3 py-2 text-[12.5px] text-[var(--ds-ink)]', TONE_CLS[p.tone], className)}>
+    <div ref={sizeRef} role="alert" data-tone={p.tone} data-banner-layout={layout} className={cx('flex items-start gap-2', shell('px-3'))}>
       {TONE_ICON[p.tone]}
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <p>
-          {p.title && <span className="font-semibold">{p.title}: </span>}
-          {studio.error}
-        </p>
-        {p.accountAction && <a href={API_KEYS_HREF} onClick={openApiKeysLink} className={cx(SMALL_BTN, 'mt-1 underline')}>{p.accountAction}</a>}
-        {p.hint && (
-          <p className="mt-0.5 flex items-start gap-1 text-[11.5px] text-[var(--ds-muted)]">
-            {p.tone === 'care' && <PenLine className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />}
-            {p.hint}
-          </p>
-        )}
+        <p>{words}</p>
+        {extras}
+        {/* Narrow or touch: Resync under the text, so the text keeps the row (✕ stays in the corner). */}
+        {layout === 'stacked' && resync && <div className="mt-1 flex">{resync}</div>}
       </div>
-      {p.resync && (
-        <button
-          type="button"
-          onClick={() => {
-            studio.clearError();
-            void studio.refresh();
-          }}
-          className={SMALL_BTN}
-          title="Reload the latest state of this comic"
-        >
-          <RefreshCw className="h-3 w-3" aria-hidden /> Resync
-        </button>
-      )}
-      <button type="button" onClick={studio.clearError} aria-label="Dismiss" className={CLOSE_BTN}>
-        <X className="h-3.5 w-3.5" aria-hidden />
-      </button>
+      {layout === 'inline' && resync}
+      {dismiss}
     </div>
   );
 };

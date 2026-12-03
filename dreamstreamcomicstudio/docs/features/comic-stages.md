@@ -68,10 +68,13 @@ is a look choice, which reopens Style, §2), in this order:
    written for, and the draft throws that plan away (`directorDraft.ts` `assertPlanUnchanged`);
 3. an interrupted Director draft **with no pages yet**: "Resume the draft" (the draft's control, whose sheet offers the
    retry). Once a draft has pages (stopped during the book offer, "Your page plan changed", a restart) there is nothing
-   to resume: the stage's own step leads ("Review the plan", the drawing steps, publishing);
+   to resume: the stage's own step leads ("Review the plan", the drawing steps, publishing). A handmade book's draft is
+   its storyboard, which is made on the Book bench (Drafting mode only opens the bench for it), so the bench's own step
+   leads instead ("Make the storyboard");
 4. the rest of `needsYouOf` (`shared/comic/attention.ts`, the same function the summary's `attention` and the side
-   panel's "Needs you" come from): a question from the Director (an open options card, a conflict, a publish confirm, a
-   model-outage choice): "Answer the Director" (the message box, under the question); the page plan waiting for its OK:
+   panel's "Needs you" come from): a question from the Director (an open options card, a conflict, an unanswered
+   "Draft the whole comic for you?" offer, a publish confirm, a model-outage choice): "Answer the Director" (the message
+   box, under the question); the page plan waiting for its OK:
    "Review the plan" (Pages tab); a look to pick: "Pick a look" with drawn looks, "Choose a look" for a suggestion of
    free presets (Style tab). So the strip, "This comic" in the side panel, its Your comics row and My comics' card name
    one step: a drafted look with two looks drawn to compare reads "Style · 2 looks to compare · Next: pick a look"
@@ -98,7 +101,9 @@ bench (place `bench`: the strip, the stage map, the side panel and My comics, wh
 Its storyboard waiting is `needsYouOf`'s page plan (a live `handmade_plan` card, until its drawing is offered), so it
 counts as Needs you everywhere and reads "Review the storyboard" on the bench, never "Review the plan" on the Pages tab
 (whose "Approve & render all" is not how a handmade book draws). Never "Tell the Director your idea": its story is the
-child's own words.
+child's own words. The chat's offer of the storyboard ("Make the storyboard from your book?") is a question only while
+the storyboard can be made (`shared/comic/handmade/planBlock.ts storyboardBlock`, the rule the server's claim reads):
+once the words changed after Confirm, or none are left, its card offers nothing and the bench's step leads.
 
 "Publish your changes" follows `publicationBehind` (exported from `shared/comic/stage.ts`, and the same function the
 server's "Update the published version" chip uses in `jobs.ts`): a page or the cover drawn after the last publish. In

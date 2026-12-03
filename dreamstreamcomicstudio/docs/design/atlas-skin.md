@@ -431,7 +431,8 @@ token layer this way is what makes "unify" and the fun theme two values of one a
   `APP_SMOKE_DEVICES`). `smoke-360x740-atlas` (page-level skin) and `smoke-1440x900-dark` (OS dark
   scheme) run the whole smoke over the app, studio, kit and model-picker scenes; `smoke-320x640` and
   `motion-on` run the app scenes (`@app`) only, and so do the redesign plan's M2 additions
-  (`smoke-320x568`, `smoke-fold5-dual`, `smoke-852x393`; the full app-scene matrix is `APP_SCENE_MATRIX`).
+  (`smoke-320x568`, `smoke-fold5-dual`, `smoke-852x393`; the full app-scene matrix is `APP_SCENE_MATRIX`), except
+  that `smoke-320x568` also runs the composer smoke (`@composer`, its `smokeTags`).
   The studio scenes are therefore covered under the page-level skin at 360. The other studio projects
   still open the harness without `?skin=atlas` (the kill-switch-off case: roots skinned, page not).
 - **Visual proof:** `node scripts/design/atlas-skin-shots.mjs` captures the studio, board, editor,
@@ -905,7 +906,11 @@ on the header's paper in both themes. The page bodies:
   callouts on a `RADIUS_PANEL` card. On the comics host it centres in `calc(100dvh - var(--header-h))` and draws no
   brand of its own (the header carries it). App keys it per request, so a header "Sign in" / "Register interest"
   pressed elsewhere opens the form on that step; on the sign-in page itself the header shows neither (the card's
-  `Segmented` switches, and a remount would wipe what was typed). Its "Register interest" step (`WaitlistForm` kind
+  `Segmented` switches, and a remount would wipe what was typed). Finishing a Google sign-up previews the Terms and
+  the Privacy Policy in a dialog (`SignupLegalPreview`). Their text is not in the first load: it loads, from the same
+  chunks the `/?view=terms` and `/?view=privacy` pages use, when the pointer or focus reaches the link, else when the
+  dialog opens. It shows a `LoadingState` until then. A failed load is an `ErrorState` with Try again and the page in a
+  new tab, never a reload, so the half-filled form stays. Its "Register interest" step (`WaitlistForm` kind
   `access`) is on the tokens too: `Field` + `Input` for the email and first name, the "What would you like to make?"
   quick picks (native checkboxes in a `fieldset` with a `legend`, drawn as the kit's filter chips with a plus or a
   tick), the "Anything else?" `Textarea` with its visible limit, the "How did you hear about us?" `Select`, one

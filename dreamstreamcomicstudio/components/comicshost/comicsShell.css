@@ -1,9 +1,24 @@
-/* The public Comic Studio journey shares one column and one primary action palette. */
+/* The public Comic Studio journey shares one column and one primary action palette.
+   The column's side gutters are the fluid page gutter, or the device's side safe area where that is wider: index.html
+   sets viewport-fit=cover, so a phone in landscape draws under the notch and the rounded corners (59 px each side on
+   an iPhone), and the header, the hero and the footer must stay clear of them. The column is centred inside the safe
+   region (the left margin is the left gutter until the 1460 px cap leaves room to centre); with no insets this is
+   the same centred column as before. Physical sides, as the insets are. */
 .comics-shell-width {
-  width: calc(100% - 2 * clamp(20px, 4vw, 64px));
+  --comics-gutter: clamp(20px, 4vw, 64px);
+  --comics-gutter-left: max(var(--comics-gutter), var(--sa-left, 0px));
+  --comics-gutter-right: max(var(--comics-gutter), var(--sa-right, 0px));
+  width: calc(100% - var(--comics-gutter-left) - var(--comics-gutter-right));
   max-width: 1460px;
-  margin-inline: auto;
+  margin-left: max(var(--comics-gutter-left), calc((100% - 1460px + var(--comics-gutter-left) - var(--comics-gutter-right)) / 2));
+  margin-right: auto;
   padding-inline: 0;
+}
+
+/* The brand's home button hangs 4 px into the gutter so its mark lines up with the column (BrandLockup's -ml-1).
+   It never hangs into a side safe area: where the inset fills the gutter it sits on the column edge. */
+.comics-shell-width .comic-suite-lockup {
+  margin-left: max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)));
 }
 
 /* Under Atlas the primary is the skin's ink, light and dark (#0a0a0a / #fafafa, hover #2f2f2f / #d6d6d6); the label

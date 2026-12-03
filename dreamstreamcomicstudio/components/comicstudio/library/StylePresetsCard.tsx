@@ -12,7 +12,7 @@ import { CardShell } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
 import { LookArt } from './LookArt';
 
-import { FOCUS_RING } from '../../chat/studioDesign';
+import { FOCUS_RING, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 type StylePresetsData = Extract<Card, { type: 'style_presets' }>;
 
@@ -57,50 +57,59 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
       aria-label="Style presets"
     >
       {card.note && <p className="mb-3 text-[13px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{card.note}</p>}
-      <div
-        role="radiogroup"
-        aria-label="Pick a style"
-        onKeyDown={onGroupKey}
-        className={cn('grid gap-2 sm:gap-2.5', presets.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3')}
-      >
-        {presets.map((p, i) => {
-          const on = chosen === p.id;
-          const pending = isPending(`use:${p.id}`);
-          // Roving focus (one tab stop): arrows move between styles, Enter/Space picks one.
-          const tabStop = chosen && presets.some((x) => x.id === chosen) ? on : i === 0;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              aria-label={`${p.name}: ${p.tagline}`}
-              tabIndex={tabStop ? 0 : -1}
-              aria-disabled={anyPending || undefined}
-              onClick={() => {
-                if (!on && !anyPending) void run(`use:${p.id}`, { type: 'use_preset', presetId: p.id });
-              }}
-              className={cn(
-                `group relative min-w-0 overflow-hidden rounded-xl border bg-[var(--ds-surface-strong)] text-left ${FOCUS_RING} aria-disabled:cursor-wait`,
-                'motion-safe:transition-[transform,border-color,box-shadow] motion-safe:duration-200',
-                on ? 'border-ds-accent/60 ring-2 ring-ds-accent/25' : 'border-[var(--ds-hairline)] hover:border-ds-accent/35 motion-safe:hover:-translate-y-px'
-              )}
-            >
-              <span className="relative block aspect-[4/5] w-full overflow-hidden bg-[var(--ds-well)]" aria-hidden>
-                <LookArt presetId={p.id} size="tile" alt="" className="absolute inset-0" />
-                {(on || pending) && (
-                  <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--ds-accent-fill)] text-[var(--ds-on-accent)] shadow-sm">
-                    {pending ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
-                  </span>
+      {/* Sized to the card, not the viewport: an iPad's 768 px window puts this card in a ~215 px column, where the
+          old `sm:grid-cols-3` made 60 px tiles. Two columns, three once the card is 22rem wide (tiles ≥ ~110 px). */}
+      <div className="[container-type:inline-size]" data-style-grid-container="">
+        <div
+          role="radiogroup"
+          aria-label="Pick a style"
+          onKeyDown={onGroupKey}
+          className={cn('grid grid-cols-2 gap-2', presets.length > 2 && '[@container(min-width:22rem)]:grid-cols-3 [@container(min-width:22rem)]:gap-2.5')}
+        >
+          {presets.map((p, i) => {
+            const on = chosen === p.id;
+            const pending = isPending(`use:${p.id}`);
+            // Roving focus (one tab stop): arrows move between styles, Enter/Space picks one.
+            const tabStop = chosen && presets.some((x) => x.id === chosen) ? on : i === 0;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={`${p.name}: ${p.tagline}`}
+                tabIndex={tabStop ? 0 : -1}
+                aria-disabled={anyPending || undefined}
+                onClick={() => {
+                  if (!on && !anyPending) void run(`use:${p.id}`, { type: 'use_preset', presetId: p.id });
+                }}
+                className={cn(
+                  `group relative min-w-0 overflow-hidden rounded-xl border bg-[var(--ds-surface-strong)] text-left ${FOCUS_RING} aria-disabled:cursor-wait`,
+                  'motion-safe:transition-[transform,border-color,box-shadow] motion-safe:duration-200',
+                  on ? 'border-ds-accent/60 ring-2 ring-ds-accent/25' : 'border-[var(--ds-hairline)] hover:border-ds-accent/35 motion-safe:hover:-translate-y-px'
                 )}
-              </span>
-              <span className="block px-2.5 py-2">
-                <span className="block truncate text-[12.5px] font-semibold text-[var(--ds-ink)]">{p.name}</span>
-                <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-snug text-[var(--ds-muted)]">{p.tagline}</span>
-              </span>
-            </button>
-          );
-        })}
+              >
+                <span className="relative block aspect-[4/5] w-full overflow-hidden bg-[var(--ds-well)]" aria-hidden>
+                  <LookArt presetId={p.id} size="tile" alt="" className="absolute inset-0" />
+                  {(on || pending) && (
+                    <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--ds-accent-fill)] text-[var(--ds-on-accent)] shadow-sm">
+                      {pending ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
+                    </span>
+                  )}
+                </span>
+                <span className="block px-2.5 py-2">
+                  <span className="block truncate text-[12.5px] font-semibold text-[var(--ds-ink)]">{p.name}</span>
+                  {/* No `block` here: it would override the -webkit-box that line-clamp needs, so the clamp (and its ellipsis)
+                      never applied and a tagline was cut mid-word. TWO_LINE_TEXT also breaks a word wider than a narrow tile
+                      (the 768 split's ~69 px text box: "screentones,"), hyphenated where the browser can, so it never spills out. */}
+                  <span data-style-tagline="" className={`mt-0.5 ${TWO_LINE_TEXT} hyphens-auto text-[11.5px] leading-snug text-[var(--ds-muted)]`}>
+                    {p.tagline}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       <p className="mt-3 text-[11.5px] leading-snug text-[var(--ds-muted)]">
         {locked && drawn

@@ -12,7 +12,7 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('./ComicReader', () => ({ ComicReader: () => <div data-testid="comic-reader" /> }));
 
 import { get } from '../services/apiClient';
-import { SharedViewer, SharedViewerStateView, sharedViewerNoticeFor } from './SharedViewer';
+import { SHARED_PAGE, SHARED_PAGE_GUTTERS, SharedViewer, SharedViewerStateView, sharedViewerNoticeFor } from './SharedViewer';
 
 const TOKEN = 'Kq3dEf6hIj9kLm2nPx';
 const LEGACY = /border-black|shadow-comic|font-comic|(?<![\w-])font-display|brand-(?:yellow|blue|red|black)|text-white|bg-slate-900|text-red-\d/;
@@ -51,6 +51,23 @@ describe('SharedViewer state views', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Opening the shared comic…');
     expect(main.className).toContain('bg-[var(--ds-canvas)]');
     expect(main.outerHTML).not.toMatch(LEGACY);
+  });
+
+  it('the page keeps its title and actions clear of a landscape phone’s side safe areas (and the notch above)', () => {
+    vi.mocked(get).mockReturnValue(new Promise(() => undefined));
+    mount();
+    const main = screen.getByRole('main');
+    for (const c of SHARED_PAGE_GUTTERS.split(' ')) expect(main.classList.contains(c), c).toBe(true);
+    // Each side pads with the wider of its gutter and its own inset; the old fixed px-4 / sm:px-6 are gone.
+    for (const side of ['left', 'right'] as const) {
+      const p = side === 'left' ? 'pl' : 'pr';
+      expect(SHARED_PAGE_GUTTERS).toContain(`${p}-[max(1rem,var(--sa-${side},0px))]`);
+      expect(SHARED_PAGE_GUTTERS).toContain(`sm:${p}-[max(1.5rem,var(--sa-${side},0px))]`);
+    }
+    expect(SHARED_PAGE_GUTTERS).toContain('pt-[max(3rem,var(--sa-top,0px))]');
+    expect(SHARED_PAGE_GUTTERS).toContain('pb-[max(3rem,var(--sa-bottom,0px))]');
+    expect(main.className).not.toMatch(/(?:^|\s)(?:sm:)?px-\d/);
+    expect(SHARED_PAGE).toContain(SHARED_PAGE_GUTTERS);
   });
 
   it('a link that is turned off says so and offers the way home, not a retry', async () => {

@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { applyOp, type DocOp } from '../../../shared/comic/ops';
 import { pageOf } from '../../../shared/comic/__fixtures__/consistencyBooks';
 import { PageCard } from '../board/PagesTab';
@@ -168,4 +168,166 @@ it('keeps the finding visible after an unconfirmed dismissal', async () => {
   await screen.findByText(/change could not be confirmed/i);
   expect(screen.getByRole('button',{name:'Dismiss finding'})).toBeVisible();
   expect(screen.queryByRole('button',{name:'Restore finding'})).toBeNull();
+});
+
+// code-recent-dismiss-focus-loss: the pressed button moves to the other list (it unmounts), so focus fell to the page
+// body. It lands on a stable target once the save settles; the status line still says what happened.
+describe('focus after Dismiss finding / Restore finding', () => {
+  const view = (studio: ReturnType<typeof makeFakeStudio>, d: ReturnType<typeof makeSampleDoc>) => <ContinuityReview studio={studio} doc={d} page={d.pages[0]} onClose={vi.fn()} />;
+  const withIssues = (issues: string[]) => {
+    const doc = makeSampleDoc();
+    doc.pages[0].render.qc = { score: 0.8, checkedAt: 12, issues };
+    return doc;
+  };
+  const press = (button: HTMLElement) => {
+    button.focus();
+    fireEvent.click(button);
+  };
+  /** The studio applies the op optimistically: the note moves before the save resolves. */
+  const optimistic = (studio: ReturnType<typeof makeFakeStudio>, doc: ReturnType<typeof makeSampleDoc>, rerender: (ui: React.ReactElement) => void) => {
+    let current = doc;
+    let release!: () => void;
+    studio.patch.mockImplementation(async (ops: DocOp[]) => {
+      current = applyOp(current, ops[0]);
+      rerender(view(studio, current));
+      await new Promise<void>((resolve) => { release = resolve; });
+    });
+    return { finish: async () => { await act(async () => { release(); }); }, doc: () => current };
+  };
+  /**
+   * A save that is not confirmed, as the studio does it: the op applies optimistically (the note moves and its button
+   * unmounts), then the rollback hands back the doc as it was (a new button mounts) and onFailed fires before it settles.
+   */
+  const unconfirmed = (studio: ReturnType<typeof makeFakeStudio>, doc: ReturnType<typeof makeSampleDoc>, rerender: (ui: React.ReactElement) => void) => {
+    let release!: () => void;
+    studio.patch.mockImplementation(async (ops: DocOp[], options: { onFailed: (retryable: boolean) => void }) => {
+      rerender(view(studio, applyOp(doc, ops[0])));
+      await new Promise<void>((resolve) => { release = resolve; });
+      rerender(view(studio, doc));
+      options.onFailed(false);
+    });
+    return { finish: async () => { await act(async () => { release(); }); } };
+  };
+
+  it('Dismiss moves focus to the next active note, keeps every note button disabled while saving, and announces', async () => {
+    const doc = withIssues(['The scarf changes colour.', 'The tower lost a floor.', 'The cat has no tail.']);
+    const studio = makeFakeStudio({ doc });
+    const { rerender } = render(view(studio, doc));
+    const save = optimistic(studio, doc, rerender);
+    const [first] = screen.getAllByRole('button', { name: 'Dismiss finding' });
+    expect(first).toHaveAccessibleDescription('The scarf changes colour.');
+    press(first);
+    // While the save is in flight every note button is disabled (unchanged behaviour) and nothing has focus yet.
+    for (const b of screen.getAllByRole('button', { name: /(Dismiss|Restore) finding/ })) expect(b).toBeDisabled();
+    await save.finish();
+    await screen.findByText('Finding dismissed for this drawing.');
+    expect(screen.getByRole('status')).toHaveTextContent('Finding dismissed for this drawing.');
+    const next = screen.getAllByRole('button', { name: 'Dismiss finding' })[0];
+    expect(next).toHaveAccessibleDescription('The tower lost a floor.');
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(next).toBeEnabled();
+  });
+
+  it('Dismissing the last active note opens "Dismissed findings" and focuses its summary', async () => {
+    const doc = withIssues(['The tower palette is wrong.']);
+    const studio = makeFakeStudio({ doc });
+    const { rerender } = render(view(studio, doc));
+    const save = optimistic(studio, doc, rerender);
+    press(screen.getByRole('button', { name: 'Dismiss finding' }));
+    await save.finish();
+    const summary = await screen.findByText('Dismissed findings (1)');
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(summary.closest('details')).toHaveProperty('open', true);
+    expect(screen.getByRole('button', { name: 'Restore finding' })).toBeVisible();
+  });
+
+  it('works when the new doc arrives only after the save resolves (a parent that re-renders later)', async () => {
+    const doc = withIssues(['The tower palette is wrong.']);
+    const studio = makeFakeStudio({ doc });
+    const { rerender } = render(view(studio, doc));
+    press(screen.getByRole('button', { name: 'Dismiss finding' }));
+    await screen.findByText('Finding dismissed for this drawing.');
+    rerender(view(studio, applyOp(doc, studio.patch.mock.calls[0][0][0] as DocOp)));
+    const summary = screen.getByText('Dismissed findings (1)');
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(summary.closest('details')).toHaveProperty('open', true);
+  });
+
+  it('Restore moves focus to the next dismissed note, and the last one to its own Dismiss button', async () => {
+    let doc = withIssues(['The scarf changes colour.', 'The tower lost a floor.']);
+    const studio = makeFakeStudio({ doc });
+    const { rerender } = render(view(studio, doc));
+    let save = optimistic(studio, doc, rerender);
+    press(screen.getAllByRole('button', { name: 'Dismiss finding' })[0]);
+    await save.finish();
+    press(screen.getByRole('button', { name: 'Dismiss finding' }));
+    await save.finish();
+    doc = save.doc();
+    expect(screen.getAllByRole('button', { name: 'Restore finding' })).toHaveLength(2);
+    save = optimistic(studio, doc, rerender);
+    press(screen.getAllByRole('button', { name: 'Restore finding' })[0]);
+    await save.finish();
+    await screen.findByText('Finding restored for this drawing.');
+    const remaining = screen.getByRole('button', { name: 'Restore finding' });
+    expect(remaining).toHaveAccessibleDescription('The tower lost a floor.');
+    await waitFor(() => expect(remaining).toHaveFocus());
+    press(remaining);
+    await save.finish();
+    // The dismissed list is empty (its <details> is gone): focus follows the note to its Dismiss button.
+    expect(screen.queryByText(/^Dismissed findings/)).toBeNull();
+    const own = screen.getByRole('button', { name: 'Dismiss finding', description: 'The tower lost a floor.' });
+    await waitFor(() => expect(own).toHaveFocus());
+  });
+
+  it('a Dismiss that is not confirmed puts focus back on the same button, where the note still is', async () => {
+    const doc = withIssues(['The shield shape is incorrect.', 'The sky is the wrong blue.']);
+    const studio = makeFakeStudio({ doc });
+    const { rerender } = render(view(studio, doc));
+    const save = unconfirmed(studio, doc, rerender);
+    press(screen.getAllByRole('button', { name: 'Dismiss finding' })[1]);
+    // Optimistically the note went to "Dismissed findings": the pressed button is gone, and focus with it.
+    expect(screen.getAllByRole('button', { name: 'Dismiss finding' })).toHaveLength(1);
+    await save.finish();
+    await screen.findByText(/change could not be confirmed/i);
+    // Rolled back: the note's button is a new element, in its old place, and it has the focus.
+    const back = screen.getByRole('button', { name: 'Dismiss finding', description: 'The sky is the wrong blue.' });
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Restore finding' })).toBeNull();
+  });
+
+  it('a Restore of the only dismissed finding that is not confirmed reopens "Dismissed findings" with focus on Restore', async () => {
+    const doc = withIssues(['The tower palette is wrong.']);
+    const studio = makeFakeStudio({ doc });
+    const { rerender } = render(view(studio, doc));
+    const dismiss = optimistic(studio, doc, rerender);
+    press(screen.getByRole('button', { name: 'Dismiss finding' }));
+    await dismiss.finish();
+    await waitFor(() => expect(screen.getByText('Dismissed findings (1)')).toHaveFocus());
+    const save = unconfirmed(studio, dismiss.doc(), rerender);
+    press(screen.getByRole('button', { name: 'Restore finding' }));
+    // Optimistically the dismissed list is empty: its <details> unmounts.
+    expect(screen.queryByText(/^Dismissed findings/)).toBeNull();
+    await save.finish();
+    await screen.findByText(/change could not be confirmed/i);
+    // The rollback mounts a new, closed <details>; a browser focuses nothing inside a closed one, so it is opened.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Restore finding' })).toHaveFocus());
+    const back = screen.getByRole('button', { name: 'Restore finding' });
+    expect(back.closest('details')).toHaveProperty('open', true);
+    expect(back).toBeVisible();
+  });
+
+  it('never takes focus from a field the person moved to meanwhile', async () => {
+    const doc = withIssues(['The tower palette is wrong.', 'The cat has no tail.']);
+    const studio = makeFakeStudio({ doc });
+    let release!: () => void;
+    studio.patch.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+    const { rerender } = render(view(studio, doc));
+    press(screen.getAllByRole('button', { name: 'Dismiss finding' })[0]);
+    const close = screen.getByRole('button', { name: 'Close' });
+    close.focus();
+    await act(async () => { release(); });
+    rerender(view(studio, applyOp(doc, studio.patch.mock.calls[0][0][0] as DocOp)));
+    await screen.findByText('Finding dismissed for this drawing.');
+    expect(close).toHaveFocus();
+  });
 });

@@ -291,7 +291,26 @@ changing any.
 - **The director.** Once the words are confirmed, a whole plan of this comic is always the verbatim storyboard
   (`planPages(ctx, {mode: 'verbatim'})`), "Draft it for me" arranges the book's own words (never a new source, premise,
   title or page count from the idea), and rewriting some pages is refused in words: the book is arranged, never
-  rewritten.
+  rewritten. The chat's draft offer (`DraftOfferCard`, `offerDirectorDraft` in `routes/comic.ts`) follows it: for a
+  confirmed book it asks *Make the storyboard from your book?*, priced and capped with `quoteHandmadePlan` (the
+  storyboard's own quote), and its button says **Make the storyboard**. Before the words are confirmed (or after they
+  changed, or with no words left) there is no offer and no claim: "you decide" gets `HANDMADE_DRAFT_WAIT` (*Read and
+  confirm the words on the Book bench first*), `start_director_draft` refuses with it (409), an offer already in the
+  chat reads it and offers nothing (`DraftOfferCard draftOfferBlock`), and it is not a question in Needs you (the
+  bench's step leads). One rule decides all of them: `shared/comic/handmade/planBlock.ts storyboardBlock`, which the
+  storyboard's quote reads too. `runDirectorDraft` hands any handmade book to `draftHandmadeBook`, which refuses an
+  unconfirmed one (NOT_READY), so the writer never makes a story of its own for a handmade book. The Drafting mode
+  sheet asks a handmade book for no idea: it says the storyboard is made on the Book bench and opens it.
+- **The chat's Make the storyboard is the bench's.** It is the same paid step as the bench's button (`handmade_plan`, a
+  small direct ask), so it waits for Approve exactly when that button does: under confirm 'always', or past the
+  big-spend line, the tap opens the storyboard's own approval card (`startDelegatedDraft` runs `handmade_plan` through
+  `runFeatureAction`) and claims no draft; the offer stays open and reads *Answer the open approval first* meanwhile.
+  Within the line the tap starts the draft at once, at the price the offer states.
+- **A draft stops like a tap.** The draft's storyboard runs under the draft's own signal (Stop, joined to its turn):
+  its deadline and a shutdown (`drainStudioSessions` stops a running draft) stop it between parts and inside the
+  planner call, so no later part is bought or kept, and the storyboard is put back as it was. A planner reply that comes
+  back after a stop is paid for and never kept. A draft stopped before any page leads with the bench's step, never
+  *Resume the draft*.
 - **In the conversation**, the storyboard's card (`handmade_plan`) says *Storyboard · 15 pages · every one of 1,812
   words*, the first lines, and **Open the storyboard**. The result shows in the studio's Cast, Style and Pages views.
 
@@ -436,7 +455,10 @@ governs it.
 - **Never a dead end.** A sibling that can't be loaded (gone, or still held) is dropped alone: the compile falls back
   to the page itself as the previous-page reference or the edit's base (`sendable.ts withoutAssets` strips only
   `render.paperless`), every other image is kept, and an edit never fails for it (`jobs.ts loadPageArt` does the same
-  for the paste base, the panel crop and the `__page__` reference).
+  for the paste base, the panel crop and the `__page__` reference). Only a sibling that is gone falls back: a lookup
+  that hiccups before anything is spent (the panel crop, the `__page__` reference; `loadPageArt {beforeSpend: true}`)
+  stops the job as "references unavailable, nothing was spent" (`isTransientArtRead`), so a hiccup never sends the
+  page on its paper to be drawn on again. After a paid draw (the paste base) it still falls back, so the drawing is kept.
 
 The pixel passes run in row bands with a yield to the event loop between them (`paperlessArtAsync`, `paperForAsync`,
 the same pixels as the one-pass versions: a test), so a 2K page never holds the server for a whole pass.
@@ -730,13 +752,15 @@ nothing ever plans to redraw it.
 | The cover | The cover's render (the adopted flat) | The owner |
 | The masked cover (`publicFlat`, or `share.publicFlat` for a cover whose photo left the book) | The private ref lane, next to the flat | The owner; its `pub/<key>/` copy after a publish is what readers get |
 | Drawn pages and their paper-free art (`paperless`) | img lane, as every drawn page | The owner; `pub/` copies of the pages only after a publish |
+| The artwork backup (`docs/production/comic-artwork-backups.md`) | A private R2 archive of both buckets | Operators only, never public. A deleted photo, flat or masked cover (the ref lane) leaves it at the next scan that still finds it gone (`isPhoto`), so "Remove the photos of the book" empties it within about a day; drawn pages keep the 30-day window |
 
 - The comic is private from the first second (`is_public` stays false).
 - The originals and the page flats are never published; a public snapshot is an allow-list and never carries
   `doc.handmade` (a test pins it).
 - History never rewinds the book: `doc.handmade` is excluded from versions, like the composer's inbox.
 - The originals stay until the family removes them ("Remove the photos of the book") or deletes the comic (the existing
-  clean-up removes what nothing references).
+  clean-up removes what nothing references). The artwork backup lets them go at its next scan after that, not 30 days
+  later, and a recovery never brings back a photo the book no longer points at.
 - Logs carry counts and milliseconds only, never a word of the story (a test reads every log line of a read).
 - The by-line's words are never stored: a box and salted token hashes only.
 - My comics' row (private rows only) carries `coverFit: 'contain'` and `coverTone` (the paper's base colour) so the

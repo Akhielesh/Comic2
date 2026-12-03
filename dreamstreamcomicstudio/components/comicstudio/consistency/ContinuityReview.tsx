@@ -1,10 +1,10 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { continuityEditVersion, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import { resolveContinuity } from '../../../shared/comic/continuity';
 import { applyOp, type DocOp } from '../../../shared/comic/ops';
 import { inverseOps } from '../../../shared/comic/undo';
 import { canServeToOwner } from '../../../shared/comic/safety';
-import { FIELD, WRAP_TEXT } from '../../chat/studioDesign';
+import { FIELD, FOCUS_RING, WRAP_TEXT } from '../../chat/studioDesign';
 import { GhostButton, PrimaryButton } from '../board/ui';
 import { TimelineDialog } from '../timeline/ui';
 import type { StudioController } from '../types';
@@ -12,6 +12,33 @@ import { CORRECTION_FIELDS, correctionOp, detailAt, pageRanges, pagesUsing, type
 import { currentDrawingCheck, savedReviewNotes, type ReviewNote } from '../../../shared/comic/reviewNotes';
 
 const control = `${FIELD} block min-h-11 w-full min-w-0 px-3 py-2 text-sm`;
+
+/** A note's stable key (its button carries it as data-note-action): the same before and after it moves lists. */
+const noteKey = (note: ReviewNote) => `${note.issueIndex === undefined ? 'finding' : 'issue'}-${note.id}`;
+
+/** Where focus lands once a Dismiss / Restore settles: a note's button, or the "Dismissed findings" summary. */
+type FocusTarget = { kind: 'note'; key: string } | { kind: 'summary' };
+
+/**
+ * A pending focus move. It applies once nothing is saving and the note that was pressed reads `settled` (the new state
+ * after a confirmed save, the old one after a failed save): the studio applies the op optimistically and rolls it back
+ * on failure, and a parent may hand the new doc down a render later.
+ */
+interface FocusIntent { note: string; settled: boolean; target: FocusTarget }
+
+/**
+ * After Dismiss: the next active note's button (else the one before it), or, when none is left, the "Dismissed
+ * findings" summary (opened) where the note went. After Restore: the next dismissed note's button (else the one before
+ * it), or, when the dismissed list empties and its <details> goes away, the restored note's own Dismiss button.
+ * Only notes with a button (not read-only) count.
+ */
+function focusAfterToggle(note: ReviewNote, dismissing: boolean, active: readonly ReviewNote[], dismissed: readonly ReviewNote[]): FocusTarget {
+  const from = (dismissing ? active : dismissed).filter((n) => !n.readOnly);
+  const at = from.findIndex((n) => noteKey(n) === noteKey(note));
+  const neighbour = at < 0 ? undefined : from[at + 1] ?? from[at - 1];
+  if (neighbour) return { kind: 'note', key: noteKey(neighbour) };
+  return dismissing ? { kind: 'summary' } : { kind: 'note', key: noteKey(note) };
+}
 const label = 'grid min-w-0 gap-1 text-sm font-medium';
 const hint = `text-xs leading-relaxed text-[var(--ds-muted)] ${WRAP_TEXT}`;
 
@@ -48,12 +75,19 @@ export function ContinuityReview({ studio, doc, page, onClose }: { studio: Studi
   const check = currentDrawingCheck(page);
   const active = checks.filter(note => !note.dismissed);
   const dismissed = checks.filter(note => note.dismissed);
+  // code-recent-dismiss-focus-loss: the pressed button unmounts (its note moves to the other list), so focus would
+  // fall to the page body. It moves to a stable target instead, once the save settles (focusAfterToggle).
+  const notesRef = useRef<HTMLElement>(null);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [focusIntent, setFocusIntent] = useState<FocusIntent | null>(null);
   async function setDismissed(note: ReviewNote, value: boolean) {
     if (!check || saving.current) return;
     const op: DocOp = { op: 'finding', pageId: page.id, id: note.id, check, ...(note.issueIndex !== undefined ? { issueIndex: note.issueIndex } : {}), patch: { dismissed: value } };
+    const target = focusAfterToggle(note, value, active, dismissed);
     saving.current = true;
     setPending(true);
     setNotice('');
+    setFocusIntent(null);
     let failed = false;
     try {
       await studio.patch([op], { label: `${value ? 'dismiss' : 'restore'} page ${page.n} finding`, onFailed: () => { failed = true; } });
@@ -61,14 +95,40 @@ export function ContinuityReview({ studio, doc, page, onClose }: { studio: Studi
     finally {
       setNotice(failed ? 'The change could not be confirmed. Review the current drawing before trying again.' :
         value ? 'Finding dismissed for this drawing.' : 'Finding restored for this drawing.');
+      // A failed save leaves the note where it was: focus goes back to its own button.
+      setFocusIntent(failed ? { note: noteKey(note), settled: !value, target: { kind: 'note', key: noteKey(note) } } : { note: noteKey(note), settled: value, target });
       saving.current = false;
       setPending(false);
     }
   }
+  useEffect(() => {
+    if (!focusIntent || pending) return;
+    const pressed = checks.find(n => noteKey(n) === focusIntent.note);
+    // The drawing changed under the review (the note is gone): nothing to come back to.
+    if (!pressed) { setFocusIntent(null); return; }
+    if (pressed.dismissed !== focusIntent.settled) return; // the new doc has not arrived yet
+    setFocusIntent(null);
+    const section = notesRef.current;
+    const current = typeof document === 'undefined' ? null : document.activeElement;
+    // Never take focus from somewhere the person went meanwhile: only from the body or from inside these notes.
+    if (!section || (current && current !== document.body && !section.contains(current))) return;
+    const button = (key: string) => Array.from(section.querySelectorAll<HTMLButtonElement>('button[data-note-action]')).find(b => b.dataset.noteAction === key && !b.disabled);
+    if (focusIntent.target.kind === 'summary' && detailsRef.current) {
+      detailsRef.current.open = true;
+      detailsRef.current.querySelector<HTMLElement>('summary')?.focus();
+      return;
+    }
+    const el = (focusIntent.target.kind === 'note' ? button(focusIntent.target.key) : undefined) ?? button(focusIntent.note);
+    // A Restore button lives in "Dismissed findings". When a failed Restore of the only dismissed finding rolls back,
+    // that <details> mounts again, closed, and a browser will not focus a control inside a closed <details>: open it.
+    const box = el?.closest('details');
+    if (box && !box.open) box.open = true;
+    el?.focus();
+  }, [focusIntent, pending, checks]);
   function noteRow(note: ReviewNote) {
-    const noteId = `${id}-note-${note.issueIndex === undefined ? 'finding' : 'issue'}-${note.id}`;
+    const noteId = `${id}-note-${noteKey(note)}`;
     return <li key={noteId} className="space-y-1"><span id={noteId}>{note.text}</span>
-      {check && !note.readOnly && <GhostButton size="sm" aria-describedby={noteId} disabled={pending} onClick={() => void setDismissed(note, !note.dismissed)}>
+      {check && !note.readOnly && <GhostButton size="sm" aria-describedby={noteId} data-note-action={noteKey(note)} disabled={pending} onClick={() => void setDismissed(note, !note.dismissed)}>
         {note.dismissed ? 'Restore finding' : 'Dismiss finding'}
       </GhostButton>}</li>;
   }
@@ -111,10 +171,10 @@ export function ContinuityReview({ studio, doc, page, onClose }: { studio: Studi
           {showImage && <GhostButton size="xs" aria-expanded={inspect} onClick={() => setInspect(value => !value)}>{inspect ? 'Reduce artwork' : 'Inspect artwork'}</GhostButton>}
           {asset && image && !showImage && <p className={hint}>Artwork preview unavailable.</p>}</div>
       </div>}
-      {!!checks.length && <section aria-labelledby={`${id}-checks`}>
+      {!!checks.length && <section ref={notesRef} aria-labelledby={`${id}-checks`}>
         <h3 id={`${id}-checks`} className="text-sm font-semibold">Review notes on this drawing</h3>
         {!!active.length && <ul aria-labelledby={`${id}-checks`} className={`list-disc space-y-2 pl-4 ${hint}`}>{active.map(noteRow)}</ul>}
-        {!!dismissed.length && <details className={hint}><summary className="cursor-pointer py-2">Dismissed findings ({dismissed.length})</summary>
+        {!!dismissed.length && <details ref={detailsRef} className={hint}><summary className={`cursor-pointer py-2 ${FOCUS_RING}`}>Dismissed findings ({dismissed.length})</summary>
           <ul aria-label="Dismissed findings" className="list-disc space-y-2 pl-4">{dismissed.map(noteRow)}</ul></details>}
       </section>}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">

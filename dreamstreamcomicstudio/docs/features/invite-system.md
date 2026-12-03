@@ -56,9 +56,12 @@ optional questions and the email switch are in [register-interest.md](./register
   `listInvites` (`recipients` + `redeemedBy` arrays). Per-user usage analytics live in
   the existing admin **user usage** dashboard (`GET /api/admin/usage/users`) — join on
   the redemption's `user_id`.
-- **Inviter** (`InviteFriends`): `GET /api/invites/referral` now returns `invited[]`
-  (per emailed friend: invited / joined + dates) and `joinedViaLink`. Deliberately
-  accepted-or-not only — an inviter never sees another user's usage analytics.
+- **Inviter** (`InviteFriends`, Settings → Profile → Invite friends): the member's own link from
+  `GET /api/referrals/me` (`services/memberReferrals.ts`: the link and how many verified accounts it
+  brought), with Copy and Share, and one plain line under it: "No one has joined with your link yet." /
+  "1 friend joined with your link." / "3 friends joined with your link." Referrals grant no role,
+  credit or reward, so the card promises none (no "coming soon"; `InviteFriends.test.tsx` holds it).
+  Deliberately a count only: an inviter never sees who joined or anyone's usage.
 
 ## Files
 

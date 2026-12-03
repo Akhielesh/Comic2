@@ -1090,7 +1090,7 @@ const codeReviewDemo: CodeReviewArtifact = {
 };
 
 const liveMonitorDemo: LiveMonitorArtifact = {
-  label: 'AAPL · every 5 min',
+  label: 'AAPL monitor',
   tool: 'get_stock',
   args: { symbol: 'AAPL' },
   intervalSec: 300,
@@ -1527,7 +1527,7 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Clarifying questions · settled: the chat moved on', type: 'clarify', category: 'Travel & life', node: <ClarifyCard data={clarifyDemo} turn={demoTurn({})} /> },
   { title: 'Goal tracker (/goal · milestones · saved progress)', type: 'goal_tracker', category: 'Travel & life', node: <GoalTracker data={goalDemo} /> },
   { title: 'Code review (/code-review · verdict · findings · fixes)', type: 'code_review', category: 'Agents & code', node: <CodeReviewCard data={codeReviewDemo} /> },
-  { title: 'Live monitor (/loop · auto-refreshing wrapped widget)', type: 'live_monitor', category: 'Agents & code', node: <LiveMonitorCard data={liveMonitorDemo} renderEmbedded={renderArtifactNode} /> },
+  { title: 'Live monitor (/loop · reads again when you come back after its cadence, or on Refresh)', type: 'live_monitor', category: 'Agents & code', node: <LiveMonitorCard data={liveMonitorDemo} renderEmbedded={renderArtifactNode} refreshOnReturn={false} /> },
   { title: 'Macro tiles (FRED-live indicators · release countdowns)', type: 'macro_tiles', category: 'Finance', node: <MacroTiles data={macroTilesDemo} /> },
   { title: 'Economic calendar (timeline · importance · beat/miss)', type: 'econ_calendar', category: 'Finance', node: <EconCalendar data={econCalendarDemo} /> },
   { title: 'Earnings countdown (carousel · implied move · previews)', type: 'earnings_calendar', category: 'Finance', node: <EarningsCountdown data={earningsDemo} /> },

@@ -33,7 +33,7 @@ describe('AuthPage — password sign-in', () => {
     markSignInStarted('recovery'); // "Forgot password" → email sent; then the password came back to mind
     const onLoginSuccess = vi.fn();
     render(<AuthPage onLoginSuccess={onLoginSuccess} onOpenPrivacy={() => undefined} onOpenTerms={() => undefined} />);
-    fireEvent.change(screen.getByPlaceholderText('user@example.com or username'), { target: { value: 'ada@example.com' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Email or username/ }), { target: { value: 'ada@example.com' } });
     fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'wrong' } });
 
     auth.signInWithPassword.mockResolvedValueOnce({ data: {}, error: { message: 'Invalid login credentials' } });

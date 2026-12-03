@@ -29,16 +29,6 @@ const MODULE_ROOTS = ['components', 'services', 'contexts', 'hooks', 'lib', 'App
 /** Today's chains to /api, per file: how many, and why it still runs. Only shrinks. */
 export const ALLOWLIST: Record<string, { count: number; reason: string }> = {
   'components/admin/AdminConsole.tsx': { count: 1, reason: 'Admin console: re-reads the user list every 20 s while an admin has it open and visible (admin only).' },
-  'components/admin/costs/PlatformBalances.tsx': {
-    count: 1,
-    reason: 'One follow-up read 12 s after a load that says balances are refreshing; the follow-up never re-arms (admin only).'
-  },
-  'components/chat/artifacts/LiveMonitorCard.tsx': {
-    count: 1,
-    reason: 'A chat live monitor the person asked for: re-runs its tool every intervalSec (30 s to 1 h) while visible and not paused.'
-  },
-  'components/chat/DashboardsView.tsx': { count: 1, reason: 'Chat dashboards: refresh every tile every 5 min while a dashboard is open and the tab is visible.' },
-  'components/chat/ToolsDashboard.tsx': { count: 1, reason: 'Admin tools dashboard: provider usage every 30 s while it is open (admin only).' },
   'components/comicstudio/useStudio.ts': {
     count: 1,
     reason:

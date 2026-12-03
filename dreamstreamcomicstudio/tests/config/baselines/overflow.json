@@ -2,7 +2,7 @@
   "guard": "overflow",
   "test": "tests/config/overflowGuard.test.ts",
   "note": "Ratchet baseline: per-file, per-token counts of the uses that predate the guard. A file or token not listed must count 0; a count above its entry fails; a count below fails until the entry is lowered. Generated, never typed: UPDATE_BASELINES=1 npx vitest run tests/config/overflowGuard.test.ts lowers it (see README.md).",
-  "totals": { "breakWords": 66, "maxHNoOverflow": 21, "nowrapNoClip": 38, "rawErrorSink": 40, "rawErrorText": 110 },
+  "totals": { "breakWords": 64, "maxHNoOverflow": 21, "nowrapNoClip": 38, "rawErrorSink": 40, "rawErrorText": 110 },
   "files": {
     "App.tsx": { "rawErrorText": 5 },
     "components/AccountSettings.tsx": { "rawErrorText": 10 },
@@ -90,7 +90,7 @@
     "components/comicstudio/refs/useRefUpload.ts": { "rawErrorText": 5 },
     "components/comicstudio/safety/RatingBadge.tsx": { "nowrapNoClip": 1 },
     "components/comicstudio/safety/RatingPicker.tsx": { "breakWords": 2 },
-    "components/comicstudio/safety/ReportDialog.tsx": { "breakWords": 2, "rawErrorText": 2 },
+    "components/comicstudio/safety/ReportDialog.tsx": { "rawErrorText": 2 },
     "components/comicstudio/safety/SafetyCasesSection.tsx": { "breakWords": 4, "rawErrorSink": 1 },
     "components/comicstudio/safety/SafetyVeil.tsx": { "breakWords": 2 },
     "components/comicstudio/share/ShareSheet.tsx": { "maxHNoOverflow": 1, "rawErrorSink": 1 },

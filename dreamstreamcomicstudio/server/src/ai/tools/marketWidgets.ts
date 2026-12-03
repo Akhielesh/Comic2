@@ -2,7 +2,7 @@
 // tape, fear & greed, yield curve, live-priced portfolio, currency converter).
 // Every figure comes from a live, keyless source at call time, so all of these are
 // refresh-whitelisted (REFRESHABLE_TOOLS): the client can re-run the exact call to
-// update the widget in place, and a live_monitor can loop it on an interval.
+// update the widget in place, and a live_monitor reads it again on Refresh or a return.
 //
 // Sources (all public, no key):
 //  - quotes:      Yahoo Finance / Stooq via getLightQuote (stocks.ts)

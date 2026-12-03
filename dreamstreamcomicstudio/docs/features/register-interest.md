@@ -129,7 +129,12 @@ Off unless the backend variable is exactly `on`. Leave it unset; it is deliberat
   it is, so the confirm link in older emails still confirms (without the welcome email).
 - When enabled, a newly recorded access request triggers a receipt. For updates, the backend attempts a confirmation
   email using the stored live token. It uses the configured public origin for the link. Only the first valid click
-  consumes that token and triggers a welcome. An expired, consumed or unsubscribed link opens the invalid-link page.
+  consumes that token and triggers a welcome. An expired, consumed or unsubscribed link opens the invalid-link page
+  (`components/NewsletterLinkResult.tsx`). It says the link may have expired or been used, to use the newest
+  confirmation email, or to add the email to the list again on the home page, and links there ("Add my email again",
+  `/?home=1#stay-updated`, which the home page scrolls to on load; the `?home=1` escape hatch keeps the edge from
+  sending a reader without the member hint to Comic Studio, whose landing has no list card). It offers no resend button: the list mails a new
+  confirmation only while this switch is on, and its neutral reply never says whether one went out.
   Registration success records the database write. Delivery outcomes are logged separately in `email_log`.
   The database queues optional messages in the same transaction as registration or confirmation. The API returns after that write. A background runner retries temporary failures and checks the stored consent state before sending. Apply `server/sql/email_lifecycle.sql` after `email_system.sql`. See the lifecycle delivery section of the [email setup guide](../email/SETUP.md#lifecycle-delivery).
 - Never governed by it: admin invites (`beta-invite`), auth emails, member notifications.

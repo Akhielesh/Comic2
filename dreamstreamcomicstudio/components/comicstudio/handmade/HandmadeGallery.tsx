@@ -1,5 +1,6 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for a handmade book: a cast card drawn by the artist, one only in
-// the words, the look card, the storyboard's conversation card, the Style check (page 1 beside the cover), the Comes
+// the words, the look card, the storyboard's conversation card, the chat's draft offer for a book (Make the storyboard),
+// the Style check (page 1 beside the cover), the Comes
 // Alive stage (handwriting becoming the drawing) and the artist's name hidden on shared copies (the by-line card with
 // its live paper preview, and the state that asks for a box). Synthetic only: the "drawings" are SVG stick figures made
 // here, the "handwriting" is invented squiggles on ruled lines, the by-line a scribble and the words an invented line;
@@ -20,6 +21,7 @@ import { StyleCheckCard } from './StyleCheckCard';
 import type { StyleCheckView } from './drawModel';
 import { BylineControls } from './BylineCard';
 import type { BylineView } from './bylineModel';
+import { DraftOfferCard } from '../conversation/cards/DraftOfferCard';
 
 /** A marker-and-crayon stick figure as an SVG data URL (round head, dot eyes, a crayon dress). */
 const figure = (dress: string, hair: string): string =>
@@ -146,9 +148,33 @@ const storyboardDoc = (): ComicDoc => {
   };
 };
 
+/**
+ * A confirmed book with no storyboard yet: the chat's draft offer makes the storyboard (never a new story). It has one
+ * read page of invented words, since the offer, like the storyboard, offers nothing for a book with no words.
+ */
+const offerStudio = () => {
+  const base = createEmptyDoc('gallery_handmade_offer', 'The Kite Day', 0);
+  const line = (id: string, text: string, i: number) => ({ id, text, box: [80, 100 + i * 90, 840, 70], conf: 0.95, kind: 'text' });
+  const read = {
+    key: 'gallery',
+    status: 'ready',
+    model: 'gallery',
+    kind: 'story',
+    startsMid: false,
+    endsMid: false,
+    lines: [line('l1', 'Once there was a fox called Pip.', 0), line('l2', '“Can we fly the kite?” asked Pip.', 1), line('l3', '“Yes please,” said Tam.', 2)]
+  };
+  const page = { id: 'gl_hm_page1', role: 'page', captureRank: 0, cleanup: { confidence: 0.9, flags: [] }, read };
+  const handmade = { v: 1, status: 'confirmed', photos: [page], order: [{ photoId: page.id }], share: { hideByline: true }, text: { confirmedAt: 1, spelling: 'as_written', tags: 'keep', words: 18 } };
+  const doc = { ...base, handmade } as unknown as ComicDoc;
+  return { doc, act: async () => undefined, busy: false, messageBusy: false, renderingTotal: 0 };
+};
+const OFFER = { type: 'draft_offer' as const, id: 'gl_hm_offer', idea: 'Pip and Tam fly a kite.' };
+
 export function HandmadeGallery() {
   const doc = React.useMemo(storyboardDoc, []);
   const studio = React.useMemo(() => ({ doc }) as unknown as StudioController, [doc]);
+  const offer = React.useMemo(offerStudio, []);
   const card = doc.conversation[0].cards![0] as Extract<Card, { type: 'handmade_plan' }>;
   return (
     <div className="grid gap-4 sm:grid-cols-2" data-slot="handmade-gallery">
@@ -167,6 +193,10 @@ export function HandmadeGallery() {
       <figure className="m-0 space-y-1.5">
         <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">The storyboard card · every word kept</figcaption>
         <HandmadePlanCard card={card} message={doc.conversation[0]} studio={studio} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">The chat’s draft offer · makes the storyboard, never a new story</figcaption>
+        <DraftOfferCard card={OFFER} studio={offer} />
       </figure>
       <DrawDemos />
       <figure className="m-0 space-y-1.5">

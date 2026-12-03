@@ -9,7 +9,7 @@ const auth = vi.hoisted(() => ({ user: null as null | { id: string; email: strin
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../services/db', () => ({ getUserProfile: vi.fn(async () => ({ avatar_url: 'https://cdn.example/me.png' })) }));
 
-import { UserAvatar } from './UserAvatar';
+import { AVATAR_SIZE, UserAvatar } from './UserAvatar';
 
 const LEGACY = /^(?:[\w-]+:)*(?:border-black|shadow-comic|font-comic|font-display|(?:bg|text|border)-slate-\d+|bg-green-\d+|border-white)/;
 const classesIn = (root: Element) => [root, ...root.querySelectorAll('*')].flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/)).filter(Boolean);
@@ -43,5 +43,17 @@ describe('UserAvatar', () => {
     const dot = container.querySelector('[aria-hidden].bg-\\[var\\(--ds-success\\)\\]');
     expect(dot).not.toBeNull();
     expect(classesIn(container.firstElementChild!).filter((c) => LEGACY.test(c))).toEqual([]);
+  });
+
+  it('xl is a 128 px face with a 4xl initial, and the wrapper hugs the face (no 64 px face in a 128 px box)', () => {
+    expect(AVATAR_SIZE.xl).toBe('h-32 w-32 text-4xl');
+    const { container } = render(<UserAvatar url={null} name="mira" size="xl" />);
+    const wrapper = container.firstElementChild as HTMLElement;
+    const face = wrapper.firstElementChild as HTMLElement;
+    for (const c of AVATAR_SIZE.xl.split(' ')) expect(face.classList.contains(c)).toBe(true);
+    expect(face.classList.contains('h-16')).toBe(false);
+    expect(wrapper.classList.contains('w-fit')).toBe(true);
+    // The size is the face's, never the wrapper's.
+    expect(wrapper.className).not.toMatch(/\b(?:h|w)-32\b|text-4xl/);
   });
 });

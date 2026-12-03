@@ -77,7 +77,8 @@ const NOT_CENTRED: Record<string, string> = {
   'components/comicstudio/conversation/PopSheet.tsx': 'popover / side sheet (15 px header)',
   'components/comicstudio/mobile/sheets/BottomSheet.tsx': 'bottom sheet (15 px header)',
   'components/comicstudio/mobile/sheets/SideSheet.tsx': 'side sheet (15 px header)',
-  'components/admin/AdminAnalytics.tsx': 'admin session-flow viewer: a data panel whose header bar carries a compact one-line title (the truncated session id), not a dialog title'
+  'components/admin/AdminAnalytics.tsx': 'admin session-flow viewer: a data panel whose header bar carries a compact one-line title (the truncated session id), not a dialog title',
+  'components/modals/ImagePreviewModal.tsx': "the classic editor's full-screen picture viewer: the picture, its caption pill and Download / Close, named by aria-label; no dialog title to style"
 };
 const SHEET_HEADERS = ['components/comicstudio/mobile/sheets/BottomSheet.tsx', 'components/comicstudio/mobile/sheets/SideSheet.tsx', 'components/comicstudio/conversation/PopSheet.tsx'];
 

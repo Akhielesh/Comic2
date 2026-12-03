@@ -6,11 +6,14 @@ import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import {
   PAGE_PLAN_SCHEMA,
+  PLAN_TITLE_TASK,
+  TITLED_PLAN_SCHEMA,
   WRITER_SOURCE_LIMIT,
   analyzeSource,
   completeStructured,
   enforcePageCount,
   estimatePageCount,
+  fitOutline,
   mergeRevisedPages,
   normalizePlan,
   parseJsonText,
@@ -138,6 +141,22 @@ describe('writer prompts', () => {
     expect(msg).toContain('TASK: Write the complete plan: exactly 2 pages, n = 1 to 2.');
     expect(msg).not.toContain('"logline":""');
   });
+
+  it('sends the whole style (name and spec) to the writer, clipped only at the stored spec limit', () => {
+    const spec = `Loose brush ink on warm paper, ${'flat saffron and indigo washes with hard rim light, '.repeat(36)}no gradients.`;
+    expect(spec.length).toBeGreaterThan(1_900);
+    const doc = baseDoc((d) => {
+      d.style.name = 'Monsoon Ink';
+      d.style.spec = spec.slice(0, 2_000);
+      d.source.script = `BEGINNING ${'word '.repeat(20_000)} THE ENDING`;
+    });
+    const msg = writerUserMessage(doc, { instructions: 'Make page 2 a splash.' });
+    expect(msg).toContain(`STYLE (keep it consistent on every page): Monsoon Ink — ${spec.slice(0, 2_000).trim()}`);
+    expect(msg.length).toBeLessThan(WRITER_SOURCE_LIMIT + 3_000);
+    // A spec alone (no name) is sent whole too; no style, no line.
+    expect(writerUserMessage(baseDoc((d) => (d.style.spec = 'Clean line, flat colour.')), {})).toContain('STYLE (keep it consistent on every page): Clean line, flat colour.');
+    expect(writerUserMessage(baseDoc(), {})).not.toContain('STYLE');
+  });
 });
 
 // ── writePagePlan ────────────────────────────────────────────────────────────
@@ -262,23 +281,124 @@ describe('writePagePlan', () => {
     expect(out.pages[0].panels.map((p) => p.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
-  it('enforces the requested page count after the repair round (splitting dense pages)', async () => {
+  it('enforces the requested page count after the repair round and the targeted repair (splitting dense pages, said in a note)', async () => {
     const doc = baseDoc((d) => (d.format.pageCount = 3));
     const six = Array.from({ length: 6 }, (_, i) => rawPanel({ n: i + 1, action: `Beat ${i + 1}.` }));
     const short = json(plan([rawPage(1, six), rawPage(2, [rawPanel(), rawPanel({ n: 2 })])]));
-    const { llm, calls } = fakeLlm([short, short]);
+    const { llm, calls } = fakeLlm([short, short, short]);
     const out = await writePagePlan({ doc, llm });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     const repair = calls[1].messages;
     expect(repair[repair.length - 2].role).toBe('assistant');
-    expect(String(repair[repair.length - 1].content)).toContain('Return exactly 3 pages (you returned 2).');
+    // The count leads the repair list, so it is never cut off by the other problems.
+    expect(String(repair[repair.length - 1].content)).toContain("Your reply can't be used as-is:\n- Return exactly 3 pages (you returned 2).");
+    // The targeted call: the brief, the latest reply and only what is still wrong; billed as a repair.
+    const targeted = calls[2].messages;
+    expect(targeted.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+    expect(String(targeted[3].content)).toContain('Almost there, but this is still wrong:\n- Return exactly 3 pages (you returned 2).');
+    expect(String(targeted[3].content)).toContain('never repeat a beat to fill a page, never leave one out');
+    expect(calls[2].repair).toBe(true);
     expect(out.pages).toHaveLength(3);
     expect(out.pages.map((p) => p.n)).toEqual([1, 2, 3]);
     expect(out.pages[0].panels.map((p) => p.action)).toEqual(['Beat 1.', 'Beat 2.', 'Beat 3.']);
     expect(out.pages[1].panels.map((p) => p.action)).toEqual(['Beat 4.', 'Beat 5.', 'Beat 6.']);
     expect(out.pages[1].summary).toBe('Summary 1 (continued)');
+    expect(out.pages.some((p) => p.summary.includes('let this beat breathe'))).toBe(false);
+    expect(out.notes).toContain('The writer wrote 2 pages, so the fullest page was split to make exactly 3.');
     expect(new Set(out.pages.map((p) => p.id)).size).toBe(3);
     for (const p of out.pages) expect(p.panels.map((panel) => panel.n)).toEqual(p.panels.map((_, i) => i + 1));
+  });
+
+  it('a short reply that the targeted repair fixes: exactly the pages asked for, the writer’s own beats, no note', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 3));
+    const page = (n: number) => rawPage(n, [rawPanel({ action: `Beat ${n}.` }), rawPanel({ n: 2, action: `After ${n}.` })]);
+    const short = json(plan([page(1), page(2)]), 0.01);
+    const { llm, calls } = fakeLlm([short, short, json(plan([page(1), page(2), page(3)]), 0.01)]);
+    const out = await writePagePlan({ doc, llm });
+    expect(calls).toHaveLength(3);
+    expect(out.pages.map((p) => p.summary)).toEqual(['Summary 1', 'Summary 2', 'Summary 3']);
+    expect(out.pages.map((p) => p.panels[0].action)).toEqual(['Beat 1.', 'Beat 2.', 'Beat 3.']);
+    expect((out.notes ?? []).some((n) => n.startsWith('The writer wrote'))).toBe(false);
+    expect(out.costUsd).toBeCloseTo(0.03);
+  });
+
+  it('a right count beats a later wrong one, and a right first reply needs no targeted call', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 2));
+    // The first reply has the right count and one fixable problem (a panel with no action); the repair loses a page.
+    const silent = rawPanel({ action: '', lines: [{ kind: 'speech', speakerId: 'ch_maya', text: 'Wait!' }] });
+    const two = json(plan([rawPage(1, [silent, rawPanel({ n: 2 })]), rawPage(2, [rawPanel(), rawPanel({ n: 2 })])]));
+    const one = json(plan([rawPage(1, [rawPanel(), rawPanel({ n: 2 }), rawPanel({ n: 3 })])]));
+    const { llm, calls } = fakeLlm([two, one]);
+    const out = await writePagePlan({ doc, llm });
+    expect(calls).toHaveLength(2);
+    expect(out.pages).toHaveLength(2);
+    expect(out.pages.map((p) => p.summary)).toEqual(['Summary 1', 'Summary 2']);
+  });
+
+  it('a long reply that no lossless merge can fix fails clearly and never drops a page', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 2));
+    const full = (n: number) => rawPage(n, Array.from({ length: 6 }, (_, i) => rawPanel({ n: i + 1, action: `Page ${n} beat ${i + 1}.` })));
+    const long = json(plan([full(1), full(2), full(3)]));
+    const { llm, calls } = fakeLlm([long, long, long]);
+    await expect(writePagePlan({ doc, llm })).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      retryable: true,
+      userMessage: "The writer couldn't pace the story into exactly 2 pages this time, so no pages were changed. Try again, or choose a different page count."
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('one page too many that fits on a neighbour is joined, and the note says so in the singular', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 2));
+    const page = (n: number) => rawPage(n, [rawPanel({ action: `Beat ${n}.` }), rawPanel({ n: 2, action: `After ${n}.` })]);
+    const three = json(plan([page(1), page(2), page(3)]));
+    const out = await writePagePlan({ doc, llm: fakeLlm([three, three, three]).llm });
+    expect(out.pages).toHaveLength(2);
+    expect(out.pages.flatMap((p) => p.panels.map((panel) => panel.action))).toEqual(['Beat 1.', 'After 1.', 'Beat 2.', 'After 2.', 'Beat 3.', 'After 3.']);
+    expect(out.notes).toContain('The writer wrote 3 pages, so two neighbouring pages were joined to make exactly 2.');
+  });
+
+  it.each([
+    ['BILLING_DENIED', "You've used this month's included generation allowance."],
+    ['BUDGET_EXCEEDED', 'The remaining project budget cannot cover the next writer call.'],
+    ['CONFLICT', 'The project changed while the draft was being prepared. Your edits were kept.']
+  ] as const)('a targeted repair refused with %s says so, never "choose a different page count"', async (code, message) => {
+    const doc = baseDoc((d) => (d.format.pageCount = 2));
+    const full = (n: number) => rawPage(n, Array.from({ length: 6 }, (_, i) => rawPanel({ n: i + 1, action: `Page ${n} beat ${i + 1}.` })));
+    const long = json(plan([full(1), full(2), full(3)]));
+    const { llm, calls } = fakeLlm([long, long, new StudioError(code, message, { status: code === 'CONFLICT' ? 409 : 402 })]);
+    await expect(writePagePlan({ doc, llm })).rejects.toMatchObject({ code, userMessage: message });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('a refused repair round keeps a reply whose count is right, and reports the refusal when the count is wrong', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 2));
+    // Right count, one fixable problem: the refused repair leaves it, as before.
+    const silent = rawPanel({ action: '', lines: [{ kind: 'speech', speakerId: 'ch_maya', text: 'Wait!' }] });
+    const right = json(plan([rawPage(1, [silent, rawPanel({ n: 2 })]), rawPage(2, [rawPanel(), rawPanel({ n: 2 })])]));
+    const refused = () => new StudioError('BUDGET_EXCEEDED', 'The remaining project budget cannot cover the next writer call.', { status: 402 });
+    const kept = await writePagePlan({ doc, llm: fakeLlm([right, refused()]).llm });
+    expect(kept.pages).toHaveLength(2);
+    // Wrong count that no lossless merge fixes: the refusal is the reason, not the pacing.
+    const full = (n: number) => rawPage(n, Array.from({ length: 6 }, (_, i) => rawPanel({ n: i + 1, action: `Page ${n} beat ${i + 1}.` })));
+    const { llm, calls } = fakeLlm([json(plan([full(1), full(2), full(3)])), refused()]);
+    await expect(writePagePlan({ doc, llm })).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED' });
+    expect(calls).toHaveLength(2);
+    // Any other failure of the repair call still leaves the best reply for the lossless fix (or the honest failure).
+    const page = (n: number) => rawPage(n, [rawPanel({ action: `Beat ${n}.` }), rawPanel({ n: 2, action: `After ${n}.` })]);
+    const flaky = await writePagePlan({ doc, llm: fakeLlm([json(plan([page(1), page(2), page(3)])), new Error('socket hang up'), new Error('socket hang up')]).llm });
+    expect(flaky.pages).toHaveLength(2);
+  });
+
+  it('orders panels by their declared n, as it orders pages', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 1));
+    const reply = plan([rawPage(1, [rawPanel({ n: 3, action: 'Third.' }), rawPanel({ n: 1, action: 'First.' }), rawPanel({ n: 2, action: 'Second.' })])]);
+    const out = await writePagePlan({ doc, llm: fakeLlm([json(reply)]).llm });
+    expect(out.pages[0].panels.map((p) => [p.n, p.action])).toEqual([[1, 'First.'], [2, 'Second.'], [3, 'Third.']]);
+    // A repeated n says nothing reliable about the order: the listed order stays.
+    const repeated = plan([rawPage(1, [rawPanel({ n: 2, action: 'A.' }), rawPanel({ n: 2, action: 'B.' }), rawPanel({ n: 1, action: 'C.' })])]);
+    const kept = await writePagePlan({ doc, llm: fakeLlm([json(repeated)]).llm });
+    expect(kept.pages[0].panels.map((p) => p.action)).toEqual(['A.', 'B.', 'C.']);
   });
 
   it('repair path: invalid JSON first, then a valid reply; costs add up', async () => {
@@ -320,10 +440,31 @@ describe('writePagePlan', () => {
     await expect(writePagePlan({ doc, llm: fakeLlm([keyError]).llm })).rejects.toBe(keyError);
 
     const firstOnly = json(plan([rawPage(1, [rawPanel(), rawPanel({ n: 2 })])]));
-    const { llm, calls } = fakeLlm([firstOnly, new Error('socket hang up')]);
+    const { llm, calls } = fakeLlm([firstOnly, new Error('socket hang up'), new Error('socket hang up')]);
     const out = await writePagePlan({ doc, llm });
-    expect(calls).toHaveLength(2);
+    // The failed repair round still leaves the count its targeted call; that fails too, so the lossless fix runs.
+    expect(calls).toHaveLength(3);
+    expect(calls[2].repair).toBe(true);
     expect(out.pages).toHaveLength(2); // 1 page split to reach the requested 2
+  });
+
+  it('a repair round that times out still gets the targeted count repair, and a failed one is the reason given', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 3));
+    const timeout = () => new StudioError('TIMEOUT', 'The writer took too long. Please try again.', { status: 504, retryable: true });
+    const page = (n: number) => rawPage(n, [rawPanel({ action: `Beat ${n}.` }), rawPanel({ n: 2, action: `After ${n}.` })]);
+    const { llm, calls } = fakeLlm([json(plan([page(1), page(2)])), timeout(), json(plan([page(1), page(2), page(3)]))]);
+    const out = await writePagePlan({ doc, llm });
+    expect(calls).toHaveLength(3);
+    expect(calls.map((c) => c.repair)).toEqual([undefined, true, true]);
+    expect(calls[2].messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+    expect(out.pages.map((p) => p.panels[0].action)).toEqual(['Beat 1.', 'Beat 2.', 'Beat 3.']);
+    expect((out.notes ?? []).some((n) => n.startsWith('The writer wrote'))).toBe(false);
+    // Both repairs fail and no lossless fix is left: the timeout is the reason, never "choose a different page count".
+    const full = (n: number) => rawPage(n, Array.from({ length: 6 }, (_, i) => rawPanel({ n: i + 1, action: `Page ${n} beat ${i + 1}.` })));
+    const twoPages = baseDoc((d) => (d.format.pageCount = 2));
+    const stuck = fakeLlm([json(plan([full(1), full(2), full(3)])), timeout(), timeout()]);
+    await expect(writePagePlan({ doc: twoPages, llm: stuck.llm })).rejects.toMatchObject({ code: 'TIMEOUT', userMessage: 'The writer took too long. Please try again.' });
+    expect(stuck.calls).toHaveLength(3);
   });
 
   it('wraps unknown errors as PROVIDER_ERROR and honors an aborted signal', async () => {
@@ -405,6 +546,41 @@ describe('writePagePlan', () => {
   });
 });
 
+// fx-draft (code-server-delegated-brief): a whole new plan names the comic when its caller asks (the Director's draft of
+// an untitled comic); every other plan, and a rewrite of some pages, asks for no title and pays for none.
+describe('writePagePlan — the comic\'s title', () => {
+  it('asked, a full plan carries a title in its schema and task, and returns it', async () => {
+    const doc = baseDoc((d) => (d.brief.title = 'Untitled comic'));
+    const { llm, calls } = fakeLlm([json({ title: '  The Ledger Run  ', ...plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]) })]);
+    const out = await writePagePlan({ doc, llm, title: true });
+    expect(out.title).toBe('The Ledger Run');
+    expect(calls[0].jsonSchema?.schema).toBe(TITLED_PLAN_SCHEMA);
+    expect((TITLED_PLAN_SCHEMA.required as string[])).toContain('title');
+    expect(String(calls[0].messages[1].content)).toContain(PLAN_TITLE_TASK);
+  });
+
+  it('not asked ("Plan the pages"), a full plan keeps the plain schema and task and returns no title', async () => {
+    const doc = baseDoc((d) => (d.brief.title = 'Untitled comic'));
+    const { llm, calls } = fakeLlm([json({ title: 'Unasked', ...plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]) })]);
+    const out = await writePagePlan({ doc, llm });
+    expect(out.title).toBeUndefined();
+    expect(calls[0].jsonSchema?.schema).toBe(PAGE_PLAN_SCHEMA);
+    expect(String(calls[0].messages[1].content)).not.toContain(PLAN_TITLE_TASK);
+  });
+
+  it('a reply without a title gives none, and a page rewrite neither asks nor returns one', async () => {
+    const doc = baseDoc();
+    const none = fakeLlm([json(plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]))]);
+    expect((await writePagePlan({ doc, llm: none.llm, title: true })).title).toBeUndefined();
+    const planned = baseDoc();
+    planned.pages = (await writePagePlan({ doc: planned, llm: fakeLlm([json(plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]))]).llm })).pages;
+    const revise = fakeLlm([json({ title: 'Ignored', ...plan([rawPage(1, [rawPanel()])]) })]);
+    const out = await writePagePlan({ doc: planned, llm: revise.llm, pageIds: [planned.pages[0].id], title: true });
+    expect(out.title).toBeUndefined();
+    expect(revise.calls[0].jsonSchema?.schema).toBe(PAGE_PLAN_SCHEMA);
+  });
+});
+
 describe('writePagePlan — long plans', () => {
   /** An LLM that answers from the request (outline vs chunk) instead of a fixed queue. */
   const scriptedLlm = (respond: (req: LlmRequest, user: string) => unknown) => {
@@ -422,9 +598,10 @@ describe('writePagePlan — long plans', () => {
 
   it('outlines first, writes pages in chunks, shares new cast across chunks', async () => {
     const doc = baseDoc((d) => (d.format.pageCount = 12));
-    const { llm, calls } = scriptedLlm((req, user) => {
+    const respond = (req: LlmRequest, user: string) => {
       if (req.jsonSchema?.name === 'comic_page_outline') {
         return {
+          title: 'Ledger of Monsoons',
           pages: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: `Hook ${i + 1}`, characters: ['Maya Rao', 'Inspector Kale'], place: 'Spice Market' })),
           newCast: [kale]
         };
@@ -441,9 +618,19 @@ describe('writePagePlan — long plans', () => {
         ),
         newCast: [kale]
       };
-    });
-    const out = await writePagePlan({ doc, llm });
+    };
+    const { llm, calls } = scriptedLlm(respond);
+    const out = await writePagePlan({ doc, llm, title: true });
     expect(calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_plan', 'comic_page_plan', 'comic_page_plan']);
+    // Asked, the outline names the comic (fx-draft): the title the draft gives an untitled comic.
+    expect(out.title).toBe('Ledger of Monsoons');
+    expect(String(calls[0].messages[1].content)).toContain(PLAN_TITLE_TASK);
+    expect((calls[0].jsonSchema?.schema as { required?: string[] }).required).toContain('title');
+    // Not asked: the outline keeps its plain schema and task, and no title comes back.
+    const plain = scriptedLlm(respond);
+    expect((await writePagePlan({ doc, llm: plain.llm })).title).toBeUndefined();
+    expect((plain.calls[0].jsonSchema?.schema as { properties: Record<string, unknown> }).properties.title).toBeUndefined();
+    expect(String(plain.calls[0].messages[1].content)).not.toContain(PLAN_TITLE_TASK);
     const chunkUser = String(calls[1].messages[1].content);
     expect(chunkUser).toContain('STORY OUTLINE (binding');
     expect(chunkUser).toContain('Page 12: Beat 12 Hook: Hook 12');
@@ -554,6 +741,124 @@ describe('writePagePlan — long plans', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('an outline short of the count gets the repair round and one targeted call; still short, no page is written or padded', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 8));
+    const short = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: '', characters: [], place: '' }));
+    const { llm, calls } = scriptedLlm((req) => {
+      if (req.jsonSchema?.name === 'comic_page_outline') return { pages: short, newCast: [] };
+      throw new Error('no page may be written against a padded outline');
+    });
+    await expect(writePagePlan({ doc, llm })).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      userMessage: "The writer couldn't pace the story into exactly 8 pages this time, so no pages were changed. Try again, or choose a different page count."
+    });
+    expect(calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_outline', 'comic_page_outline']);
+    expect(calls.map((c) => c.repair)).toEqual([undefined, true, true]);
+    expect(String(calls[2].messages.at(-1)!.content)).toContain('- The outline must have exactly 8 pages (you returned 6).');
+  });
+
+  it('an outline the targeted call fixes is written page for page, with no repeated beats', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 8));
+    const beats = (count: number) => Array.from({ length: count }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: '', characters: [], place: '' }));
+    let outlines = 0;
+    const { llm, calls } = scriptedLlm((req, user) => {
+      if (req.jsonSchema?.name === 'comic_page_outline') return { pages: beats(++outlines < 3 ? 7 : 8), newCast: [] };
+      const [, from, to] = /write pages (\d+)–(\d+)/.exec(user)!;
+      return plan(beats(8).slice(Number(from) - 1, Number(to)).map((b) => rawPage(b.n, [rawPanel({ action: b.summary }), rawPanel({ n: 2, action: `After ${b.n}.` })], { summary: b.summary })));
+    });
+    const out = await writePagePlan({ doc, llm });
+    expect(calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_outline', 'comic_page_outline', 'comic_page_plan', 'comic_page_plan']);
+    expect(out.pages.map((p) => p.summary)).toEqual(beats(8).map((b) => b.summary));
+    const chunkUser = String(calls[3].messages[1].content);
+    expect(chunkUser).not.toContain('let this beat breathe');
+    expect(chunkUser).toContain('Page 8: Beat 8');
+  });
+
+  it('a chunk page with no panels is asked for again, and never lost or covered with a split page', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 12));
+    const coat = 'Maya swaps her red kurta for an indigo coat.';
+    const beats = Array.from({ length: 12 }, (_, i) => ({
+      n: i + 1,
+      summary: i === 6 ? coat : `Maya checks the clues at stop ${i + 1}.`,
+      turnHook: '',
+      characters: ['Maya Rao'],
+      place: 'Spice Market',
+      changes: i === 6 ? [{ subject: 'Maya Rao', field: 'outfit', values: ['indigo coat'], evidence: coat }] : []
+    }));
+    const write = (fixed: boolean) =>
+      scriptedLlm((req, user) => {
+        if (req.jsonSchema?.name === 'comic_page_outline') return { pages: beats, newCast: [] };
+        const [, from, to] = /write pages (\d+)–(\d+)/.exec(String(req.messages[1].content))!;
+        const repair = /can't be used as-is/.test(user);
+        return plan(beats.slice(Number(from) - 1, Number(to)).map((b) =>
+          rawPage(b.n, b.n === 4 && !(fixed && repair) ? [] : [rawPanel({ action: b.summary, castIds: ['ch_maya'] }), rawPanel({ n: 2, action: `Maya looks around stop ${b.n}.` })], { summary: b.summary })
+        ));
+      });
+    // Still empty after the chunk's repair round: that chunk fails honestly, nothing is padded.
+    const broken = write(false);
+    await expect(writePagePlan({ doc, llm: broken.llm })).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      userMessage: "The writer couldn't produce pages 1–5 this time. Please try again."
+    });
+    const firstChunk = broken.calls.filter((c) => /write pages 1–5/.test(String(c.messages[1].content)));
+    expect(firstChunk).toHaveLength(2);
+    const chunkRepair = String(firstChunk[1].messages.at(-1)!.content);
+    expect(chunkRepair).toContain('Page 4 has no panels.');
+    // The writer did return five pages: its repair keeps each page on its own beat, never the whole plan's re-pacing.
+    expect(chunkRepair).toContain("Your reply can't be used as-is:\n- Write every page from 1 to 5 in full on its own outline beat");
+    expect(chunkRepair).not.toContain('re-pace');
+    expect(chunkRepair).not.toContain('you returned');
+    // Fixed on the repair round: twelve pages, each on its own beat, and the outline's change lands on page 7.
+    const out = await writePagePlan({ doc, llm: write(true).llm });
+    expect(out.pages.map((p) => p.summary)).toEqual(beats.map((b) => b.summary));
+    expect(out.pages.some((p) => p.summary.includes('(continued)'))).toBe(false);
+    expect((out.notes ?? []).some((n) => n.startsWith('The writer wrote'))).toBe(false);
+    expect(out.pages[6].continuity).toBeDefined();
+    expect(out.pages.filter((p) => p.continuity)).toHaveLength(1);
+  });
+
+  it('an outline whose repair round fails gets its targeted call; when that fails too, the failure is the reason', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 8));
+    const beats = (count: number) => Array.from({ length: count }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: '', characters: [], place: '' }));
+    const run = (targeted: 'fixes' | 'fails') => {
+      let outlines = 0;
+      return scriptedLlm((req, user) => {
+        if (req.jsonSchema?.name === 'comic_page_outline') {
+          outlines += 1;
+          if (outlines === 2 || (outlines === 3 && targeted === 'fails')) throw new StudioError('PROVIDER_ERROR', 'The writer is unavailable right now.', { status: 502, retryable: true });
+          return { pages: beats(outlines === 3 ? 8 : 7), newCast: [] };
+        }
+        const [, from, to] = /write pages (\d+)–(\d+)/.exec(user)!;
+        return plan(beats(8).slice(Number(from) - 1, Number(to)).map((b) => rawPage(b.n, [rawPanel({ action: b.summary }), rawPanel({ n: 2, action: `After ${b.n}.` })], { summary: b.summary })));
+      });
+    };
+    const fixed = run('fixes');
+    const out = await writePagePlan({ doc, llm: fixed.llm });
+    expect(fixed.calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_outline', 'comic_page_outline', 'comic_page_plan', 'comic_page_plan']);
+    expect(String(fixed.calls[2].messages.at(-1)!.content)).toContain('- The outline must have exactly 8 pages (you returned 7).');
+    expect(out.pages.map((p) => p.summary)).toEqual(beats(8).map((b) => b.summary));
+    const failed = run('fails');
+    await expect(writePagePlan({ doc, llm: failed.llm })).rejects.toMatchObject({ code: 'PROVIDER_ERROR', userMessage: 'The writer is unavailable right now.' });
+    expect(failed.calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_outline', 'comic_page_outline']);
+  });
+
+  it('an outline whose targeted repair is refused for credit reports that, not the pacing', async () => {
+    const doc = baseDoc((d) => (d.format.pageCount = 8));
+    const short = Array.from({ length: 7 }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: '', characters: [], place: '' }));
+    let outlines = 0;
+    const calls: LlmRequest[] = [];
+    const llm: LlmClient = {
+      complete: async (req) => {
+        calls.push(req);
+        if (++outlines === 3) throw new StudioError('BILLING_DENIED', "You've used this month's included generation allowance.", { status: 402 });
+        const value = { pages: short, newCast: [] };
+        return { json: value, text: JSON.stringify(value), model: 'anthropic/claude-sonnet-5.5', byok: false, provider: 'openrouter' };
+      }
+    };
+    await expect(writePagePlan({ doc, llm })).rejects.toMatchObject({ code: 'BILLING_DENIED' });
+    expect(calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_outline', 'comic_page_outline']);
+  });
+
   it('rewrites many pages in chunks and keeps their ids', async () => {
     const doc = baseDoc((d) => {
       d.format.pageCount = 9;
@@ -614,9 +919,27 @@ describe('enforcePageCount', () => {
     expect(enforcePageCount([page(1, 1)], 3, doc)).toHaveLength(1);
   });
 
-  it('drops the lightest middle page when nothing can merge', () => {
+  it('never drops a page when nothing can merge (the caller reports the count instead)', () => {
     const out = enforcePageCount([page(1, 6), page(2, 6, 0), page(3, 6, 2), page(4, 6)], 3, doc);
-    expect(out.map((p) => p.id)).toEqual(['pg_1', 'pg_3', 'pg_4']);
+    expect(out.map((p) => p.id)).toEqual(['pg_1', 'pg_2', 'pg_3', 'pg_4']);
+    expect(out.flatMap((p) => p.panels.map((panel) => panel.action))).toHaveLength(24);
+  });
+});
+
+describe('fitOutline', () => {
+  const beat = (n: number) => ({ n, summary: `Beat ${n}`, turnHook: '', characters: ['Maya Rao'], place: 'Market' });
+
+  it('keeps an exact outline as the writer paced it (renumbered in order)', () => {
+    const out = fitOutline([beat(4), beat(7), beat(9)], 3);
+    expect('outline' in out && out.outline.map((o) => [o.n, o.summary])).toEqual([[1, 'Beat 4'], [2, 'Beat 7'], [3, 'Beat 9']]);
+  });
+
+  it('never pads with repeated beats nor folds extras into the last page: a wrong count needs a repair', () => {
+    for (const outline of [[beat(1), beat(2)], [beat(1), beat(2), beat(3), beat(4)]]) {
+      const out = fitOutline(outline, 3);
+      expect('needsRepair' in out && out.needsRepair).toMatchObject({ code: 'PROVIDER_ERROR', retryable: true });
+      expect('needsRepair' in out && out.needsRepair.userMessage).toContain("couldn't pace the story into exactly 3 pages");
+    }
   });
 });
 

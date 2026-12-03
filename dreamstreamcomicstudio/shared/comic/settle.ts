@@ -165,7 +165,7 @@ export const runStartOf = (m: Msg | null | undefined): number | null =>
  */
 export const carriesAsk = (m: Msg | null | undefined): boolean =>
   cardsOf(m ?? undefined).some(
-    (c) => isCard(c) && ((c.type === 'options' && Array.isArray(c.choices) && c.choices.length > 0) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets')
+    (c) => isCard(c) && ((c.type === 'options' && Array.isArray(c.choices) && c.choices.length > 0) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets' || c.type === 'draft_offer')
   );
 
 /**
@@ -275,6 +275,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   options: { kind: 'question', settles: 'answered (a tap or a matching typed answer), or moved past; nothing chosen hides it' },
   conflict: { kind: 'question', settles: 'every item resolved, or moved past (the creator’s version stands)' },
   style_presets: { kind: 'question', settles: 'a look picked (stamped), a newer suggestion, or moved past; nothing picked hides it' },
+  draft_offer: { kind: 'question', settles: 'Draft or Not now chosen (stamped), or moved past; nothing chosen hides it' },
   gate: {
     kind: 'approval',
     settles: 'its gate closes, is replaced, superseded or expires (stamped); a stale Approve is never mounted',
@@ -477,6 +478,12 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       if (items.every((item) => item.resolved === 'mine' || item.resolved === 'theirs')) return settled('resolved');
       return passed ? settled('left', movedOn ? {} : { pending: true }) : OPEN;
     }
+    case 'draft_offer':
+      // Answered (stamped by the server): "You asked for a full draft" / "Not now". Passed unanswered: it disappears.
+      if (card.answer === 'draft' || card.answer === 'not_now') return settled('picked', { picked: [card.answer] });
+      if (movedOn) return settled('skipped');
+      if (ctx.pending) return settled('skipped', { pending: true });
+      return OPEN;
     case 'gate':
       // An open gate never settles on passed: it is the one live approval (the redesign's Approval bar mirrors it).
       return gateOpen(doc, card.gateId) ? OPEN : settled('closed');
@@ -742,7 +749,7 @@ export const isHiddenSettle = (card: Card | null | undefined, settle: CardSettle
   if (!settle || settle.state !== 'settled') return false;
   if (settle.outcome === 'folded') return true;
   if (!isCard(card)) return false;
-  if (card.type === 'options') return settle.outcome === 'skipped';
+  if (card.type === 'options' || card.type === 'draft_offer') return settle.outcome === 'skipped';
   if (card.type === 'style_presets') return settle.outcome !== 'picked';
   return false;
 };
@@ -935,6 +942,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       if (settle.outcome === 'answered') return { text: `You answered “${clip(picked.join(' '), 60)}”`, tone: 'done' };
       return { text: `You picked ${listWords(picked.map((id) => choiceLabel(card, id)))}`, tone: 'done' };
     }
+    case 'draft_offer':
+      if (settle.outcome === 'skipped') return HIDDEN;
+      return card.answer === 'draft' ? { text: 'You asked the Director for a full draft', tone: 'done' } : { text: 'Not now', tone: 'quiet' };
     case 'conflict': {
       const items = (Array.isArray(card.items) ? card.items : []).filter(isObject);
       const mine = items.filter((i) => i.resolved === 'mine').length;

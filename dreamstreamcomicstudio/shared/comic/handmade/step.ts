@@ -8,6 +8,14 @@ import { storyPhotos } from './reading.js';
 
 export type BenchStep = 'photos' | 'read' | 'check' | 'cast' | 'storyboard' | 'draw';
 
+/**
+ * Why a Director draft of a handmade book can't start yet: its story is the child's words, and a draft arranges only the
+ * confirmed ones (the verbatim storyboard), never writing a story over them. The server's claim and the chat's offer
+ * (routes/comic.ts draftStartBlock) and the offer card (DraftOfferCard draftOfferBlock) say these same words.
+ */
+export const HANDMADE_DRAFT_WAIT =
+  'This book’s story is the words in it, so the Director never writes a new one. Read and confirm the words on the Book bench first: its storyboard keeps every one of them.';
+
 type PageRender = { render: { status: string; asset?: { path?: string } } };
 
 /** A page of the storyboard has a drawing, or is drawing, or is waiting on its approval (the Draw step's work). */

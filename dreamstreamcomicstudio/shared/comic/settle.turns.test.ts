@@ -120,6 +120,12 @@ const KINDS: KindCase[] = [
     card: { type: 'credit', id: 'k_credit', reason: 'stopped', payer: 'own_key', provider: 'openrouter', drawn: 1, notStarted: 2 },
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  {
+    type: 'draft_offer',
+    card: { type: 'draft_offer', id: 'k_offer', idea: 'A fox carries letters across a river.' },
+    fresh: 'open',
+    tap: { card: { type: 'draft_offer', id: 'k_offer', idea: 'A fox carries letters across a river.', answer: 'not_now' }, expect: { state: 'settled', outcome: 'picked', picked: ['not_now'] } }
   }
 ];
 
@@ -393,5 +399,28 @@ describe('guard: every card type has a settle rule', () => {
 
   it('an empty doc never throws', () => {
     expect(buildSettleIndex(createEmptyDoc('p', 'T', 1)).size).toBe(0);
+  });
+});
+
+// fx-draft: the chat's offer to draft the whole comic reads its answer, and an unanswered one passed by disappears.
+describe('draft_offer', () => {
+  const offer = (answer?: 'draft' | 'not_now'): Card => ({ type: 'draft_offer', id: 'k_off', idea: 'A fox.', ...(answer ? { answer } : {}) });
+  const settled = (card: Card, after: Msg[] = []) => {
+    const doc = { ...base, conversation: [user('u0', 'U decide'), reply('a1', [card]), ...after] };
+    const settle = settleIn(doc, 'k_off');
+    return { settle, summary: summaryOf(card, doc, settle, DOLLARS), hidden: isHiddenSettle(card, settle) };
+  };
+  it('asks while it is the newest ask, and counts as an ask', () => {
+    expect(settled(offer()).settle.state).toBe('open');
+    expect(carriesAsk(reply('a1', [offer()]))).toBe(true);
+  });
+  it('reads the answer once stamped', () => {
+    expect(settled(offer('draft')).summary?.text).toBe('You asked the Director for a full draft');
+    expect(settled(offer('not_now')).summary?.text).toBe('Not now');
+  });
+  it('disappears when the chat moved past it unanswered', () => {
+    const passed = settled(offer(), [user('u1', 'cat')]);
+    expect(passed.settle).toMatchObject({ state: 'settled', outcome: 'skipped' });
+    expect(passed.hidden).toBe(true);
   });
 });

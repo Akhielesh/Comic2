@@ -73,7 +73,8 @@ export const BUILTIN_CARD_TYPES: ReadonlySet<Card['type']> = new Set<Card['type'
   'notice',
   'recap',
   'conflict',
-  'research'
+  'research',
+  'draft_offer'
 ]);
 
 /** Board tabs BoardPane renders itself, with their merge positions for registered tabs. */

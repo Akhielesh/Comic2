@@ -132,7 +132,11 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Settings' Back goes back over Settings' history entry: let that traversal land before the next test sets its address.
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 30));
+  });
   cleanup();
   vi.unstubAllGlobals();
   Object.defineProperty(window, 'location', { configurable: true, value: realLocation });

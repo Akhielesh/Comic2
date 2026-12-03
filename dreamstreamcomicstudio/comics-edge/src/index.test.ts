@@ -6,7 +6,8 @@ import { COMICS_ALIAS_HOSTS, COMICS_HOST, MAIN_ORIGIN } from '../../services/pro
 import { createHash } from 'node:crypto';
 import { BRAND, HOME_HEAD, LIBRARY_HEAD, OG_IMAGE_REV, headFor } from './brand';
 import { createEdge, type Env } from './index';
-import { ALIAS_HOSTS, DEFAULT_CONFIG, HSTS_VALUE, isEmbedPath, isLibraryShortLink, isLibraryView, libraryLocation, resolveConfig, rewriteLocation } from './policy';
+import { ALIAS_HOSTS, DEFAULT_CONFIG, HSTS_VALUE, SHARE_HEAD_HEADER, isEmbedPath, isLibraryShortLink, isLibraryView, libraryLocation, resolveConfig, rewriteLocation, shouldBrandHtml } from './policy';
+import { SHARE_HEAD_HEADER as MIDDLEWARE_SHARE_HEAD_HEADER } from '../../functions/_middleware';
 import { FakeHtmlRewriter } from './testing/fakeHtmlRewriter';
 
 const PUBLIC = 'https://comics.dreamstreamstudio.ai';
@@ -263,11 +264,47 @@ describe('Pages proxy', () => {
     for (const path of ['/embed', '/embed/', '/embed/Ab3dEf6hIj9kLm2nP', '/c/Ab3dEf6hIj9kLm2nP/title-tail']) expect(isEmbedPath(path), path).toBe(false);
   });
 
-  it('does not overwrite the preview head of a legacy reader link', async () => {
+  it('does not overwrite the preview head the middleware gave a legacy reader link, and drops its mark', async () => {
     const readerHtml = '<html><head><title>Spice Run</title><meta property="og:title" content="Spice Run"></head><body></body></html>';
-    const { call } = setup(() => html(readerHtml));
-    const body = await (await call(`${PUBLIC}/?view=read&id=11111111-2222-3333-4444-555555555555`)).text();
-    expect(body).toBe(readerHtml);
+    const { call } = setup(() => html(readerHtml, { headers: { 'x-ds-share-head': '1' } }));
+    const res = await call(`${PUBLIC}/?view=read&id=11111111-2222-3333-4444-555555555555`);
+    expect(await res.text()).toBe(readerHtml);
+    expect(res.headers.has('x-ds-share-head')).toBe(false);
+    expectSecurityHeaders(res);
+  });
+
+  it('brands a legacy reader link the middleware left alone (classic, unlisted or unpublished): Comic Studio title and manifest', async () => {
+    const { call } = setup(() => html(INDEX_HTML));
+    for (const id of ['11111111-2222-3333-4444-555555555555', 'not-a-uuid']) {
+      const res = await call(`${PUBLIC}/?view=read&id=${id}`);
+      const body = await res.text();
+      expect(body, id).toContain(`<title>${HOME_HEAD.title}</title>`);
+      expect(body, id).toContain(`href="${BRAND.manifest}"`);
+      expect(body, id).not.toContain('/app.webmanifest');
+      expect(body, id).not.toContain('DreamStream Studio — Comics');
+      expect(res.headers.has('x-ds-share-head'), id).toBe(false);
+    }
+  });
+
+  it('reads the mark only on a legacy reader link: anywhere else the page is branded and the mark dropped', async () => {
+    const { call } = setup(() => html(INDEX_HTML, { headers: { 'x-ds-share-head': '1' } }));
+    for (const path of ['/', '/?view=gallery', '/?view=read', '/?view=studio&id=11111111-2222-3333-4444-555555555555']) {
+      const res = await call(`${PUBLIC}${path}`);
+      expect(await res.text(), path).toContain(`href="${BRAND.manifest}"`);
+      expect(res.headers.has('x-ds-share-head'), path).toBe(false);
+    }
+    // A mark that is not exactly "1" is no mark.
+    const odd = setup(() => html(INDEX_HTML, { headers: { 'x-ds-share-head': 'yes' } }));
+    const res = await odd.call(`${PUBLIC}/?view=read&id=11111111-2222-3333-4444-555555555555`);
+    expect(await res.text()).toContain(`<title>${HOME_HEAD.title}</title>`);
+    expect(res.headers.has('x-ds-share-head')).toBe(false);
+  });
+
+  it('the edge reads the same header name the middleware writes', () => {
+    expect(SHARE_HEAD_HEADER).toBe(MIDDLEWARE_SHARE_HEAD_HEADER);
+    expect(shouldBrandHtml(new URL(`${PUBLIC}/?view=read&id=x`), new Headers({ 'x-ds-share-head': '1' }))).toBe(false);
+    expect(shouldBrandHtml(new URL(`${PUBLIC}/?view=read&id=x`), new Headers())).toBe(true);
+    expect(shouldBrandHtml(new URL(`${PUBLIC}/c/Ab3dEf6hIj9kLm2nP`), new Headers())).toBe(false);
   });
 
   it('adds frame-ancestors to an existing CSP instead of replacing it', async () => {

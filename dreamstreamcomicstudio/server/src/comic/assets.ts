@@ -20,7 +20,7 @@ import crypto from 'crypto';
 import sharp from 'sharp';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../services/supabase.js';
-import { legacyArtScope, migratedArtPaths } from './legacyArtLocation.js';
+import { forgetUnmigrated, isArtLocationFailure, legacyArtScope, migratedArtPaths } from './legacyArtLocation.js';
 import { logger } from '../lib/logger.js';
 import type { AspectRatio, AssetRef, AssetVariant, Box, RefAsset, RefQuality } from '../../../shared/comic/doc.js';
 import { REF_LIMITS, UPLOAD_MIME } from '../../../shared/comic/refs.js';
@@ -146,6 +146,13 @@ export const isProjectPageArt = (path: string, userId: string, projectId: string
   const prefix = 'u/' + userId + '/p/' + projectId + '/img/';
   return path.startsWith(prefix) && /^[a-zA-Z0-9_-]+\.webp$/.test(path.slice(prefix.length));
 };
+
+/**
+ * A stored image that couldn't be read right now, as opposed to one that is gone (NOT_FOUND): its location couldn't be
+ * verified (NOT_AVAILABLE) or the download failed or timed out (downloadBytes' retryable INTERNAL). A drawing stops on it.
+ */
+export const isTransientArtRead = (err: unknown): boolean =>
+  isArtLocationFailure(err) || (err instanceof StudioError && err.code === 'INTERNAL' && err.retryable);
 
 /** The owner (and project, when project-scoped) encoded in a user-lane path. */
 export const pathOwner = (path: string): { userId: string; projectId?: string } | null => {
@@ -815,8 +822,27 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     }
     return privateBucket;
   };
+  /** Where a path lives, asked of the database for a legacy key (writes, copies, removals: they see a cutover at once). */
   const bucketOf = async (path: string) => physicalBucket(path, await migratedArtPaths(admin, [path]));
-  const cacheKey = async (path: string) => `${await bucketOf(path)}:${path}`;
+  /** Where a READ goes: a legacy key may reuse a recent "not migrated" answer (legacyArtLocation `forReading`). */
+  const readBucketOf = async (path: string) => physicalBucket(path, await migratedArtPaths(admin, [path], { forReading: true }));
+  const cacheKey = async (path: string) => `${await readBucketOf(path)}:${path}`;
+  /** Every bucket a path's bytes can sit in: a cutover copies a legacy key byte for byte (SHA-256 verified), so either copy is it. */
+  const bucketsFor = (path: string): string[] =>
+    legacyArtScope(path) ? [...new Set([publicBucket, privateBucket])] : isPrivatePath(path) ? [privateBucket] : [publicBucket];
+  /** A data URL already in memory under any bucket the path can live in (and that bucket): no location lookup. */
+  const inMemoryAt = (path: string): { bucket: string; dataUrl: string } | undefined => {
+    for (const bucket of bucketsFor(path)) {
+      const dataUrl = dataUrlCache.get(`${bucket}:${path}`);
+      if (dataUrl) return { bucket, dataUrl };
+    }
+    return undefined;
+  };
+  const inMemory = (path: string): string | undefined => inMemoryAt(path)?.dataUrl;
+  /** Forget a path's cached forms (it moved or was removed) in every bucket it can live in. */
+  const forget = (bucket: string, path: string) => {
+    for (const each of new Set([bucket, ...bucketsFor(path)])) evictPath(each, path);
+  };
 
   const uploadOnce = async (bucket: string, path: string, data: Buffer, contentType: string, cacheControl: string, upsert: boolean) => {
     const { error } = await withTimeout(
@@ -941,15 +967,33 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     }
   };
 
+  /**
+   * Download for a read. A legacy key missing from the public bucket may have been cut over since its "not migrated"
+   * answer was cached: that answer is dropped, the database asked again, and a key that moved is read from the
+   * private bucket. Anything else fails as before.
+   */
+  const readStored = async (path: string, bucket: string): Promise<{ buffer: Buffer; type: string; bucket: string }> => {
+    try {
+      return { ...(await downloadBytes(path, bucket)), bucket };
+    } catch (err) {
+      const scope = bucket === publicBucket ? legacyArtScope(path) : undefined;
+      if (!scope || !(err instanceof StudioError && err.code === 'NOT_FOUND')) throw err;
+      forgetUnmigrated(admin, scope.project);
+      const now = await bucketOf(path);
+      if (now === bucket) throw err;
+      return { ...(await downloadBytes(path, now)), bucket: now };
+    }
+  };
+
   const readBytes: StorageOps['readBytes'] = async (path) => {
     if (!isSafeStoragePath(path)) throw new StudioError('BAD_REQUEST', 'Invalid image path.', { status: 400 });
-    const bucket = await bucketOf(path);
-    const cached = dataUrlCache.get(`${bucket}:${path}`);
+    const cached = inMemory(path);
     if (cached) {
       const { mimeType, buffer } = decodeImageDataUrl(cached);
       return { buffer, type: mimeType };
     }
-    return downloadBytes(path, bucket);
+    const { buffer, type } = await readStored(path, await readBucketOf(path));
+    return { buffer, type };
   };
 
   const copy: StorageOps['copy'] = async (srcPath, dstPath) => {
@@ -994,7 +1038,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
           throw new StudioError('INTERNAL', "Stored images couldn't be removed right now. Please try again.", { status: 503, retryable: true, cause: error });
         }
         count += chunk.length;
-        chunk.forEach((p) => evictPath(bucket, p));
+        chunk.forEach((p) => forget(bucket, p));
         await markDeleted(chunk);
       }
     }
@@ -1148,7 +1192,10 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
 
   const loadDataUrl: AssetStore['loadDataUrl'] = async (path) => {
     if (!isSafeStoragePath(path)) throw new StudioError('BAD_REQUEST', 'Invalid image path.', { status: 400 });
-    const bucket = await bucketOf(path);
+    // Bytes in memory answer first, under either bucket: no location lookup at all.
+    const known = inMemory(path);
+    if (known) return known;
+    const bucket = await readBucketOf(path);
     const key = `${bucket}:${path}`;
     const cached = dataUrlCache.get(key);
     if (cached) return cached;
@@ -1156,9 +1203,9 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     if (pending) return pending;
     const work = (async () => {
       try {
-        const { buffer, type } = await downloadBytes(path, bucket);
+        const { buffer, type, bucket: from } = await readStored(path, bucket);
         const dataUrl = toDataUrl(type, buffer);
-        dataUrlCache.set(key, dataUrl);
+        dataUrlCache.set(`${from}:${path}`, dataUrl);
         return dataUrl;
       } finally {
         dataUrlInflight.delete(key);
@@ -1166,6 +1213,12 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     })();
     dataUrlInflight.set(key, work);
     return work;
+  };
+
+  /** One location lookup for every stored image a drawing is about to read (images already in memory need none). */
+  const locate: NonNullable<AssetStore['locate']> = async (paths) => {
+    const unread = [...new Set(paths || [])].filter((path) => isSafeStoragePath(path) && !!legacyArtScope(path) && !inMemory(path));
+    if (unread.length) await migratedArtPaths(admin, unread, { forReading: true });
   };
 
   const signUrls: AssetStore['signUrls'] = async (paths, signOpts) => {
@@ -1240,7 +1293,13 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     if (Buffer.isBuffer(pathOrBuffer)) return previewImage(pathOrBuffer, e);
     const path = pathOrBuffer;
     if (!isSafeStoragePath(path)) throw new StudioError('BAD_REQUEST', 'Invalid image path.', { status: 400 });
-    const key = `${await cacheKey(path)}@${e}`;
+    for (const bucket of bucketsFor(path)) {
+      const hit = previewCache.get(`${bucket}:${path}@${e}`);
+      if (hit) return hit;
+    }
+    // Bytes already in memory make the preview with no location lookup (one that hiccups can't fail it).
+    const known = inMemoryAt(path);
+    const key = `${known ? `${known.bucket}:${path}` : await cacheKey(path)}@${e}`;
     const cached = previewCache.get(key);
     if (cached) return cached;
     const pending = previewInflight.get(key);
@@ -1331,7 +1390,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     const siblings = canHaveVariants(path) ? VARIANT_WIDTHS.map((w) => variantPathFor(path, w)) : [];
     await removeObjects([path, ...siblings]);
     // Log a category only — never content (safety D10).
-    logger.info('comic_asset_quarantined', { reason: String(reason || '').slice(0, 64), bucket: await bucketOf(path) });
+    logger.info('comic_asset_quarantined', { reason: String(reason || '').slice(0, 64), bucket: await readBucketOf(path) });
     return { quarantinePath };
   };
 
@@ -1413,7 +1472,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
       const held = await downloadBytes(quarantinePath);
       await upload(originalPath, held.buffer, { contentType: held.type, upsert: true });
     }
-    evictPath(bucket, originalPath);
+    forget(bucket, originalPath);
     if (outcome !== 'already') {
       // The original is back, so the hold ends. A failed delete leaves a private, never-signed copy
       // under its 90-day expiry (and a repeat finishes it) — never a reason to report the restore as failed.
@@ -1493,6 +1552,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     saveGenerated,
     saveUpload,
     loadDataUrl,
+    locate,
     signUrls,
     outlineRegion: outlineRegionDataUrl,
     encodeUploadBuffer,
