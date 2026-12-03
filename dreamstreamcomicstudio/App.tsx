@@ -675,7 +675,10 @@ const App: React.FC = () => {
     appHistory.syncAppHistory(navRef.current, {
       view: currentView,
       projectId: activeProjectId,
+      profile: viewedProfile,
       pending: pendingStudioTarget,
+      // An older comic's full state is loading (handleOpenProject): its workspace's address is written once it shows.
+      opening: isHydratingProject,
       signup: authInitialMode === 'signup',
       readerLinkWaiting: !!readerDeepLinkRef.current,
       layerMark: layerMarkRef.current,
@@ -684,7 +687,7 @@ const App: React.FC = () => {
   };
   useEffect(() => {
     syncUrlRef.current();
-  }, [currentView, activeProjectId, pendingStudioTarget, authInitialMode]);
+  }, [currentView, activeProjectId, viewedProfile, pendingStudioTarget, isHydratingProject, authInitialMode]);
 
   useEffect(() => {
     // Never from an email address (anyone can sign up with any address): only the server's
@@ -892,7 +895,10 @@ const App: React.FC = () => {
     }
 
     if (view === 'profile' && id) {
-      clearReaderUrlParams();
+      // One entry for the profile, written by the URL sync with its username (so Back and Forward onto it show it
+      // again); a reader's ?view=read&id= goes with it. Back returns to the view it was opened from.
+      if (currentView === 'profile' && viewedProfile === id) return;
+      navRef.current.pushFor = 'profile';
       setViewedProfile(id);
       setCurrentView('profile');
       return;
@@ -1014,12 +1020,19 @@ const App: React.FC = () => {
     appHistory.followPopState(navRef.current, {
       view: currentView,
       projectId: activeProjectId,
+      profile: viewedProfile,
       restorable: RESTORABLE_VIEWS,
       openWorkspace: (target) => setPendingStudioTarget({ id: target.id, view: target.view, source: target.source }),
       // A reader's entry (?view=read&id=…): that comic in the reader again, closing to where the reader was opened from.
       openReader: (id) => {
         if (currentView === 'comicstudio') void reloadProjects();
         void navigateToReader(id, returnView);
+      },
+      // A profile's entry (its username rides in the entry's state): that profile again.
+      openProfile: (username) => {
+        setViewedProfile(username);
+        if (currentView === 'comicstudio') leaveStudioTo('profile');
+        else setCurrentView('profile');
       },
       showView: (next, tab) => {
         const view = next as AppView;
@@ -1590,9 +1603,15 @@ const App: React.FC = () => {
               onClose={() => {
                 // Back returns to the place the person left: the view, the New comic form, My comics for an address.
                 const back = settingsBackTarget({ returnView: settingsReturnView, resume: settingsResume, hasActiveProject: !!activeProjectId, comicsHost: comicsHost.active, signedIn: !!user });
-                setSettingsResume(null);
-                if (back.newComic) setNewComicRequested(true);
-                setCurrentView(back.view);
+                const show = () => {
+                  setSettingsResume(null);
+                  if (back.newComic) setNewComicRequested(true);
+                  setCurrentView(back.view);
+                };
+                // A view with an address of its own (a reader, the catalog) under Settings' entry: back over Settings'
+                // entry first, so a reader's back layer goes on the reader's own entry (services/appHistory.ts returnOver).
+                if (appHistory?.returnOver(navRef.current, back.view, show)) return;
+                show();
               }}
               initialTab={settingsTab}
               initialTabRequestId={settingsTabRequestId}

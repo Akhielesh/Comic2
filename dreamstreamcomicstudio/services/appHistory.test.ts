@@ -8,8 +8,10 @@ import {
   entryRoute,
   followPopState,
   navMetaOf,
+  navPoint,
   navState,
   planNavStep,
+  returnOver,
   syncAppHistory,
   viewUrl,
   type AppNav,
@@ -69,8 +71,10 @@ describe('planNavStep: one history step per view change', () => {
     expect(step({ prev: studio('c1'), next: { view: 'images', id: null }, comicPlace: true, below: 'dashboard', pushRequested: true })).toEqual({ back: 0, write: 'push' });
     // Settings opened from the comic asks for an entry of its own.
     expect(step({ prev: studio('c1'), next: { view: 'settings', id: null }, comicPlace: true, below: 'dashboard', pushRequested: true })).toEqual({ back: 0, write: 'push' });
-    // A view nothing asked a new entry for (a profile) rewrites the comic's place.
-    expect(step({ prev: studio('c1'), next: { view: 'profile', id: null }, comicPlace: true, below: 'dashboard' })).toEqual({ back: 0, write: 'replace' });
+    // A view nothing asked a new entry for (Privacy opened by a link) rewrites the comic's place.
+    expect(step({ prev: studio('c1'), next: { view: 'privacy', id: null }, comicPlace: true, below: 'dashboard' })).toEqual({ back: 0, write: 'replace' });
+    // A profile asks for its own entry: Back returns to the comic.
+    expect(step({ prev: studio('c1'), next: { view: 'profile', id: 'ada' }, comicPlace: true, below: 'dashboard', pushRequested: true })).toEqual({ back: 0, write: 'push' });
     // A comic opened from a deep link has nothing of ours under it: My comics rewrites its entry (Back then leaves).
     expect(step({ prev: studio('c1'), next: { view: 'dashboard', id: null }, below: null })).toEqual({ back: 0, write: 'replace' });
   });
@@ -98,8 +102,27 @@ describe('planNavStep: one history step per view change', () => {
 
   it('a view that rewrote the comic’s place shares it: back to the comic reuses it, back to My comics goes over it', () => {
     const onPlace = { comicPlace: true, below: 'dashboard' };
-    expect(step({ prev: { view: 'profile', id: null }, next: studio('c1'), ...onPlace })).toEqual({ back: 0, write: 'replace' });
-    expect(step({ prev: { view: 'profile', id: null }, next: { view: 'dashboard', id: null }, ...onPlace })).toEqual({ back: 1, write: 'replace' });
+    expect(step({ prev: { view: 'privacy', id: null }, next: studio('c1'), ...onPlace })).toEqual({ back: 0, write: 'replace' });
+    expect(step({ prev: { view: 'privacy', id: null }, next: { view: 'dashboard', id: null }, ...onPlace })).toEqual({ back: 1, write: 'replace' });
+  });
+
+  it('an older comic (the classic editor, Page Studio) has a place of its own, like a studio comic', () => {
+    const editor = (id: string) => ({ view: 'editor', id });
+    expect(step({ next: editor('k1') })).toEqual({ back: 0, write: 'push' });
+    expect(step({ next: { view: 'pagestudio', id: 'k2' } })).toEqual({ back: 0, write: 'push' });
+    // Its Back (to My comics) goes back over its place.
+    expect(step({ prev: editor('k1'), next: { view: 'dashboard', id: null }, comicPlace: true, below: 'dashboard' })).toEqual({ back: 1, write: 'replace' });
+    // A studio comic opened in the classic editor moves to the studio on the same place.
+    expect(step({ prev: editor('k1'), next: studio('k1'), comicPlace: true, below: 'dashboard' })).toEqual({ back: 0, write: 'replace' });
+    // A reload of its address writes nothing.
+    expect(step({ prev: null, next: editor('k1'), atTarget: true })).toEqual({ back: 0, write: 'none' });
+  });
+
+  it('a profile is a place of its own: another profile pushes, and Settings’ Back to it goes over Settings’ entry', () => {
+    const profile = (name: string) => ({ view: 'profile', id: name });
+    expect(step({ prev: profile('ada'), next: profile('bo'), pushRequested: true })).toEqual({ back: 0, write: 'push' });
+    expect(step({ prev: { view: 'settings', id: null }, next: profile('ada'), below: 'profile', belowId: 'ada' })).toEqual({ back: 1, write: 'replace' });
+    expect(step({ prev: { view: 'settings', id: null }, next: profile('bo'), below: 'profile', belowId: 'ada' })).toEqual({ back: 0, write: 'replace' });
   });
 
   it('switching comic inside the studio rewrites the studio’s one entry', () => {
@@ -145,6 +168,11 @@ describe('viewUrl: the address App keeps for a view', () => {
     expect(addressOf(viewUrl(`${ORIGIN}/?view=settings&tab=admin&section=users`, { view: 'settings' }))).toBe('/?view=settings&tab=admin&section=users');
   });
 
+  it('the Library’s open sample stays in the Library: My comics from a sample never carries it', () => {
+    expect(addressOf(viewUrl(`${ORIGIN}/?view=gallery&sample=last-tram`, { view: 'dashboard' }))).toBe('/?view=dashboard');
+    expect(addressOf(viewUrl(`${ORIGIN}/?view=gallery&sample=last-tram`, { view: 'gallery' }))).toBe('/?view=gallery&sample=last-tram');
+  });
+
   it('the sign-up step carries ?mode=signup; every other view drops it', () => {
     expect(addressOf(viewUrl(`${ORIGIN}/`, { view: 'auth', signup: true }))).toBe('/?view=auth&mode=signup');
     expect(addressOf(viewUrl(`${ORIGIN}/?view=auth&mode=signup`, { view: 'auth' }))).toBe('/?view=auth');
@@ -153,15 +181,25 @@ describe('viewUrl: the address App keeps for a view', () => {
 });
 
 describe('nav state', () => {
+  it('a place: the project of a workspace, the username of a profile, nothing for any other view', () => {
+    expect(navPoint('comicstudio', 'c1', 'ada')).toEqual({ view: 'comicstudio', id: 'c1' });
+    expect(navPoint('editor', 'k1', null)).toEqual({ view: 'editor', id: 'k1' });
+    expect(navPoint('profile', 'c1', 'ada')).toEqual({ view: 'profile', id: 'ada' });
+    expect(navPoint('dashboard', 'c1', 'ada')).toEqual({ view: 'dashboard', id: null });
+  });
+
   it('reads what is under an entry and whether it is a comic’s place, from App’s key only, and ignores anything else', () => {
     expect(navMetaOf({ [NAV_STATE_KEY]: { below: 'dashboard' }, csLayers: ['sheet#x.1'] })).toEqual({ below: 'dashboard' });
     expect(navMetaOf({ [NAV_STATE_KEY]: { below: 'dashboard', comic: true } })).toEqual({ below: 'dashboard', comic: true });
     expect(navMetaOf({ [NAV_STATE_KEY]: { below: 'dashboard', comic: 'yes' } })).toEqual({ below: 'dashboard' });
     expect(navMetaOf({ [NAV_STATE_KEY]: { below: 'comicstudio', belowId: 'c1' } })).toEqual({ below: 'comicstudio', belowId: 'c1' });
     expect(navMetaOf({ [NAV_STATE_KEY]: { below: 'comicstudio', belowId: 3 } })).toEqual({ below: 'comicstudio' });
-    for (const state of [null, undefined, 'x', {}, { [NAV_STATE_KEY]: 'dashboard' }, { [NAV_STATE_KEY]: { below: 7 } }, { [NAV_STATE_KEY]: { below: '' } }, { [NAV_STATE_KEY]: { comic: true } }]) {
+    for (const state of [null, undefined, 'x', {}, { [NAV_STATE_KEY]: 'dashboard' }, { [NAV_STATE_KEY]: { below: 7 } }, { [NAV_STATE_KEY]: { below: '' } }, { [NAV_STATE_KEY]: { comic: true } }, { [NAV_STATE_KEY]: { profile: 4 } }]) {
       expect(navMetaOf(state)).toEqual({});
     }
+    // The profile an entry shows, with or without what is under it.
+    expect(navMetaOf({ [NAV_STATE_KEY]: { below: 'dashboard', profile: 'ada' } })).toEqual({ below: 'dashboard', profile: 'ada' });
+    expect(navMetaOf({ [NAV_STATE_KEY]: { profile: 'ada' } })).toEqual({ profile: 'ada' });
   });
 
   it('writes App’s own data only (a closed sheet’s layer ids never ride along)', () => {
@@ -169,6 +207,8 @@ describe('nav state', () => {
     expect(navState({ below: 'dashboard', comic: true })).toEqual({ [NAV_STATE_KEY]: { below: 'dashboard', comic: true } });
     expect(navState({ below: 'comicstudio', belowId: 'c1' })).toEqual({ [NAV_STATE_KEY]: { below: 'comicstudio', belowId: 'c1' } });
     expect(navState({})).toEqual({ [NAV_STATE_KEY]: {} });
+    expect(navState({ below: 'reader', profile: 'ada' })).toEqual({ [NAV_STATE_KEY]: { below: 'reader', profile: 'ada' } });
+    expect(navState({ profile: 'ada' })).toEqual({ [NAV_STATE_KEY]: { profile: 'ada' } });
   });
 });
 
@@ -215,6 +255,25 @@ describe('entryRoute: where a popstate lands App', () => {
     expect(entryRoute(at('?p=3', '/share/abc'), { view: 'shared', id: null }, RESTORABLE)).toBeNull();
   });
 
+  it('an older comic follows the entry too: My comics shows, another place reads as My comics, its own entry changes nothing', () => {
+    const editor = { view: 'editor', id: 'k1' };
+    expect(entryRoute(at('?view=dashboard'), editor, RESTORABLE)).toEqual({ kind: 'view', view: 'dashboard', tab: null });
+    expect(entryRoute(at('?view=profile'), { view: 'pagestudio', id: 'k2' }, RESTORABLE)).toEqual({ kind: 'view', view: 'dashboard', tab: null });
+    expect(entryRoute(at('?view=editor&id=k1'), editor, RESTORABLE)).toBeNull();
+    // Forward onto it from My comics opens it through the deep-link path.
+    expect(entryRoute(at('?view=editor&id=k1'), { view: 'dashboard', id: null }, RESTORABLE)).toEqual({ kind: 'workspace', target: { id: 'k1', view: 'editor', source: 'id' } });
+  });
+
+  it('a profile’s entry shows its profile again (its username rides in the state); Back out of a profile follows the entry', () => {
+    const shows = (name: string) => ({ [NAV_STATE_KEY]: { below: 'dashboard', profile: name } });
+    expect(entryRoute(at('?view=profile'), { view: 'dashboard', id: null }, RESTORABLE, shows('ada'))).toEqual({ kind: 'profile', username: 'ada' });
+    expect(entryRoute(at('?view=profile'), studio('c1'), RESTORABLE, shows('ada'))).toEqual({ kind: 'profile', username: 'ada' });
+    expect(entryRoute(at('?view=profile'), { view: 'profile', id: 'bo' }, RESTORABLE, shows('ada'))).toEqual({ kind: 'profile', username: 'ada' });
+    expect(entryRoute(at('?view=profile'), { view: 'profile', id: 'ada' }, RESTORABLE, shows('ada'))).toBeNull();
+    expect(entryRoute(at('?view=dashboard'), { view: 'profile', id: 'ada' }, RESTORABLE)).toEqual({ kind: 'view', view: 'dashboard', tab: null });
+    expect(entryRoute(at('?view=read&id=z1'), { view: 'profile', id: 'ada' }, RESTORABLE)).toEqual({ kind: 'reader', id: 'z1' });
+  });
+
   it('leaves alone what App does not route: other paths, the font lab, views that own their address', () => {
     expect(entryRoute(at('?view=dashboard', '/c/AbCdEf'), studio('c1'), RESTORABLE)).toBeNull();
     expect(entryRoute(at('?view=dashboard', '/auth/callback'), { view: 'home', id: null }, RESTORABLE)).toBeNull();
@@ -232,10 +291,23 @@ describe('syncAppHistory and followPopState (App’s writer and follower)', () =
     view: 'dashboard',
     projectId: null,
     pending: null,
+    profile: null,
+    opening: false,
     signup: false,
     readerLinkWaiting: false,
     layerMark: 0,
     again: vi.fn(),
+    ...over
+  });
+  const popInput = (over: Partial<Parameters<typeof followPopState>[1]>): Parameters<typeof followPopState>[1] => ({
+    view: 'dashboard',
+    projectId: null,
+    profile: null,
+    restorable: new Set(['dashboard']),
+    openWorkspace: vi.fn(),
+    openReader: vi.fn(),
+    openProfile: vi.fn(),
+    showView: vi.fn(),
     ...over
   });
 
@@ -258,22 +330,82 @@ describe('syncAppHistory and followPopState (App’s writer and follower)', () =
     expect(window.history.state).toEqual({ [NAV_STATE_KEY]: { below: 'comicstudio', belowId: 'c1' } });
   });
 
-  it('Settings’ Back to a view with its own address (the catalog) goes back over Settings’ entry, onto the catalog’s own', async () => {
+  it('Settings’ Back to a view with its own address (the catalog) goes back over Settings’ entry BEFORE the view shows', async () => {
     window.history.replaceState({}, '', '/models');
     const n = nav({ prev: { view: 'models', id: null }, pushFor: 'settings' });
     syncAppHistory(n, input({ view: 'settings' }));
     expect(`${window.location.pathname}${window.location.search}`).toBe('/?view=settings');
     expect(window.history.state).toEqual({ [NAV_STATE_KEY]: { below: 'models' } });
     const go = vi.spyOn(window.history, 'go');
-    syncAppHistory(n, input({ view: 'models' }));
+    const show = vi.fn();
+    expect(returnOver(n, 'models', show)).toBe(true);
     expect(go).toHaveBeenCalledWith(-1);
-    expect(n.traversal).not.toBeNull();
+    // Nothing shows until the traversal lands: the view's own entries (a reader's back layer) go on its own entry.
+    expect(show).not.toHaveBeenCalled();
     await new Promise((r) => window.addEventListener('popstate', r, { once: true }));
     n.traversal?.land();
+    expect(show).toHaveBeenCalledTimes(1);
     expect(window.location.pathname).toBe('/models');
     expect(window.location.search).toBe('');
+    // The view shows as from history: the sync writes nothing for it.
+    syncAppHistory(n, input({ view: 'models' }));
     expect(n.prev).toEqual({ view: 'models', id: null });
+    expect(n.fromHistory).toBeNull();
+    expect(go).toHaveBeenCalledTimes(1);
     go.mockRestore();
+  });
+
+  it('returnOver only goes back over an entry App pushed over that view, with no sheet still open on it', async () => {
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+    const n = nav({ prev: { view: 'settings', id: null } });
+    window.history.replaceState({ [NAV_STATE_KEY]: { below: 'dashboard' } }, '', '/?view=settings');
+    expect(returnOver(n, 'reader', vi.fn())).toBe(false);
+    // My comics is no view with an address of its own: the URL sync goes back over Settings' entry for it.
+    expect(returnOver(n, 'dashboard', vi.fn())).toBe(false);
+    expect(go).not.toHaveBeenCalled();
+    // A sheet still open on Settings' entry stays: nothing is popped under it.
+    const stack = await import('../components/comicstudio/mobile/backStack');
+    stack.resetBackStack();
+    window.history.replaceState({ [NAV_STATE_KEY]: { below: 'reader' } }, '', '/?view=settings');
+    stack.pushLayer('ds-dialog', vi.fn());
+    expect(returnOver(n, 'reader', vi.fn())).toBe(false);
+    expect(go).not.toHaveBeenCalled();
+    stack.resetBackStack();
+    // A sheet that closed on it (an entry nothing owns) goes in the same traversal.
+    window.history.replaceState({ [NAV_STATE_KEY]: { below: 'reader' }, csLayers: ['ds-dialog#elsewhere.1'] }, '', '/?view=settings');
+    expect(returnOver(n, 'reader', vi.fn())).toBe(true);
+    expect(go).toHaveBeenCalledWith(-2);
+    n.traversal?.land();
+    // (The mocked traversal never lands: the back stack forgets the entries it handed over.)
+    stack.resetBackStack();
+    go.mockRestore();
+  });
+
+  it('a comic being opened (its full state loading) writes nothing until it shows, and a popstate’s place is kept for it', () => {
+    window.history.replaceState({ [NAV_STATE_KEY]: { below: 'dashboard', comic: true } }, '', '/?view=editor&id=k1');
+    const n = nav({ prev: { view: 'dashboard', id: null }, fromHistory: { view: 'editor', id: 'k1' } });
+    syncAppHistory(n, input({ view: 'dashboard', opening: true }));
+    expect(window.location.search).toBe('?view=editor&id=k1');
+    expect(n.fromHistory).toEqual({ view: 'editor', id: 'k1' });
+    const length = window.history.length;
+    syncAppHistory(n, input({ view: 'editor', projectId: 'k1' }));
+    expect(window.location.search).toBe('?view=editor&id=k1');
+    expect(window.history.length).toBe(length);
+    expect(n.prev).toEqual({ view: 'editor', id: 'k1' });
+  });
+
+  it('a profile pushes one entry carrying its username; another profile pushes its own', () => {
+    window.history.replaceState({}, '', '/?view=dashboard');
+    const length = window.history.length;
+    const n = nav({ prev: { view: 'dashboard', id: null }, pushFor: 'profile' });
+    syncAppHistory(n, input({ view: 'profile', profile: 'ada' }));
+    expect(window.location.search).toBe('?view=profile');
+    expect(window.history.length).toBe(length + 1);
+    expect(window.history.state).toEqual({ [NAV_STATE_KEY]: { below: 'dashboard', profile: 'ada' } });
+    n.pushFor = 'profile';
+    syncAppHistory(n, input({ view: 'profile', profile: 'bo' }));
+    expect(window.history.length).toBe(length + 2);
+    expect(window.history.state).toEqual({ [NAV_STATE_KEY]: { below: 'profile', belowId: 'ada', profile: 'bo' } });
   });
 
   it('a workspace link still waiting to open, or a reader link, is never rewritten; a view with its own address only moves prev', () => {
@@ -294,7 +426,7 @@ describe('syncAppHistory and followPopState (App’s writer and follower)', () =
     const openWorkspace = vi.fn();
     const showView = vi.fn();
     window.history.replaceState({}, '', '/?view=studio&id=c2');
-    followPopState(n, { view: 'dashboard', projectId: null, restorable: new Set(['dashboard']), openWorkspace, openReader: vi.fn(), showView });
+    followPopState(n, popInput({ openWorkspace, showView }));
     expect(land).not.toHaveBeenCalled();
     await new Promise((r) => setTimeout(r, 0));
     expect(land).toHaveBeenCalledTimes(1);
@@ -307,7 +439,7 @@ describe('syncAppHistory and followPopState (App’s writer and follower)', () =
     const showView = vi.fn();
     const n = nav();
     window.history.replaceState({}, '', '/?view=read&id=z1');
-    followPopState(n, { view: 'comicstudio', projectId: 'c1', restorable: new Set(['dashboard']), openWorkspace: vi.fn(), openReader, showView });
+    followPopState(n, popInput({ view: 'comicstudio', projectId: 'c1', openReader, showView }));
     expect(openReader).toHaveBeenCalledWith('z1');
     expect(showView).not.toHaveBeenCalled();
     expect(n.fromHistory).toEqual({ view: 'reader', id: null });
@@ -319,12 +451,25 @@ describe('syncAppHistory and followPopState (App’s writer and follower)', () =
     const openReader = vi.fn();
     const n = nav();
     window.history.replaceState({}, '', '/?view=studio&id=c2');
-    followPopState(n, { view: 'dashboard', projectId: null, restorable: new Set(['dashboard']), openWorkspace, openReader, showView });
+    followPopState(n, popInput({ openWorkspace, openReader, showView }));
     expect(openWorkspace).toHaveBeenCalledWith({ id: 'c2', view: 'comicstudio', source: 'id' });
     expect(n.fromHistory).toEqual({ view: 'comicstudio', id: 'c2' });
     window.history.replaceState({}, '', '/?view=settings&tab=security');
-    followPopState(n, { view: 'comicstudio', projectId: 'c2', restorable: new Set(['dashboard', 'settings']), openWorkspace, openReader, showView });
+    followPopState(n, popInput({ view: 'comicstudio', projectId: 'c2', restorable: new Set(['dashboard', 'settings']), openWorkspace, openReader, showView }));
     expect(showView).toHaveBeenCalledWith('settings', 'security');
     expect(n.fromHistory).toEqual({ view: 'settings', id: null });
+  });
+
+  it('a popstate onto a profile’s entry shows that profile; out of a profile it follows the entry', () => {
+    const openProfile = vi.fn();
+    const showView = vi.fn();
+    const n = nav();
+    window.history.replaceState({ [NAV_STATE_KEY]: { below: 'dashboard', profile: 'ada' } }, '', '/?view=profile');
+    followPopState(n, popInput({ openProfile, showView }));
+    expect(openProfile).toHaveBeenCalledWith('ada');
+    expect(n.fromHistory).toEqual({ view: 'profile', id: 'ada' });
+    window.history.replaceState({}, '', '/?view=dashboard');
+    followPopState(n, popInput({ view: 'profile', profile: 'ada', openProfile, showView }));
+    expect(showView).toHaveBeenCalledWith('dashboard', null);
   });
 });

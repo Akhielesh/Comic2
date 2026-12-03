@@ -47,7 +47,7 @@ vi.mock('./hooks/useProjectManager', () => ({
     getProject: (id: string) => projectsState.list.find((p) => p.id === id),
     startGeneration: vi.fn(),
     stopGeneration: vi.fn(),
-    hydrateProjectAssets: vi.fn(),
+    hydrateProjectAssets: vi.fn(async (id: string) => projectsState.list.find((p) => p.id === id)),
     reloadProjects: vi.fn()
   })
 }));
@@ -138,16 +138,46 @@ vi.mock('./components/comicstudio/ComicStudio', async () => {
   };
   return { ComicStudio: Studio };
 });
-// The reader: a stand-in with its way into the studio (an alert's Open, the reader's Edit).
-vi.mock('./components/ComicReader', () => ({
-  ComicReader: ({ project, onNavigate }: { project: Project; onNavigate: (view: string, id?: string) => void }) => (
-    <div data-testid="reader">
-      <p>Reading {project.id}</p>
-      <button type="button" onClick={() => onNavigate('comicstudio', 'p1')}>
-        Edit Salt Road
+// The reader: a stand-in that, as the real readers, pushes a back layer as it mounts (Back closes the comic) and leaves
+// that layer before it navigates (the reader's Edit, its header's account link, a comment author's profile).
+vi.mock('./components/ComicReader', async () => {
+  const { useBackLayer } = await import('./components/comicstudio/mobile/backStack');
+  const Reader = ({ project, onClose, onNavigate }: { project: Project; onClose: () => void; onNavigate: (view: string, id?: string) => void }) => {
+    const leave = useBackLayer(true, onClose, `reader:${project.id}`);
+    const navigate = (view: string, id?: string) => leave(() => (id === undefined ? onNavigate(view) : onNavigate(view, id)), { final: false });
+    return (
+      <div data-testid="reader">
+        <p>Reading {project.id}</p>
+        <button type="button" onClick={() => navigate('comicstudio', 'p1')}>
+          Edit Salt Road
+        </button>
+        <button type="button" onClick={() => navigate('settings')}>
+          Your account
+        </button>
+        <button type="button" onClick={() => navigate('profile', 'mara')}>
+          Mara’s profile
+        </button>
+      </div>
+    );
+  };
+  return { ComicReader: Reader };
+});
+// An older comic's workspaces (the classic editor, Page Studio) and a profile: stand-ins with their ways out.
+vi.mock('./components/ComicEditor', () => ({
+  ComicEditor: ({ project, onBack }: { project: Project; onBack: () => void }) => (
+    <div data-testid="classic-editor">
+      <p>Editing {project.id}</p>
+      <button type="button" onClick={onBack}>
+        Back to My comics
       </button>
     </div>
   )
+}));
+vi.mock('./components/pagestudio/PageStudio', () => ({
+  PageStudio: ({ project }: { project: Project }) => <div data-testid="page-studio">Page Studio on {project.id}</div>
+}));
+vi.mock('./components/PublicProfile', () => ({
+  PublicProfile: ({ username }: { username: string }) => <div data-testid="profile">Profile of {username}</div>
 }));
 vi.mock('./services/standaloneImages', async (original) => ({
   ...(await original<object>()),
@@ -172,6 +202,11 @@ const goTo = (search: string) => window.history.pushState({}, '', `/${search}`);
 const search = () => window.location.search;
 const SLOW = { timeout: 15_000 };
 const project = (id: string, name: string, at: number): Project => ({ id, name, createdAt: at - 86_400_000, updatedAt: at, state: state() });
+/** An older comic: made in the classic editor or Page Studio (no studio version). */
+const olderComic = (id: string, name: string, at: number, pipelineMode: 'classic' | 'pagestudio'): Project => ({
+  ...project(id, name, at),
+  state: { ...state(), studioVersion: undefined, studioPages: undefined, pipelineMode } as ComicState
+});
 
 /** System Back / Forward: the browser moves, then tells the page (popstate), then App and the back stack follow. */
 const systemBack = async () => {
@@ -511,5 +546,121 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
     expect(search()).toBe('?view=privacy');
     await waitFor(() => expect(document.title).toBe('Privacy · DreamStream'));
+  });
+
+  it('Settings opened in a reader: Settings’ Back reopens the reader on its own entry, and it stays open', async () => {
+    goTo('?view=read&id=p2');
+    render(<App />);
+    expect(await screen.findByTestId('reader', undefined, SLOW)).toHaveTextContent('Reading p2');
+    // The reader's back layer sits on its own entry.
+    await waitFor(() => expect(historyLayers()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Your account' }));
+    await screen.findByTestId('settings', undefined, SLOW);
+    await waitFor(() => expect(search()).toBe('?view=settings'));
+    expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'reader' });
+    const length = window.history.length;
+
+    fireEvent.click(within(screen.getByTestId('settings')).getByRole('button', { name: 'Back' }));
+    expect(await screen.findByTestId('reader', undefined, SLOW)).toHaveTextContent('Reading p2');
+    await waitFor(() => expect(search()).toBe('?view=read&id=p2'));
+    // Settings' entry was gone back over BEFORE the reader showed: its layer is on the reader's own entry, and the reader
+    // is still open once everything has settled.
+    await waitFor(() => expect(historyLayers()).toHaveLength(1));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 900));
+    });
+    expect(screen.getByTestId('reader')).toHaveTextContent('Reading p2');
+    expect(window.history.length).toBe(length);
+
+    // Back then closes the reader, as it always does.
+    await systemBack();
+    await waitFor(() => expect(screen.queryByTestId('reader')).toBeNull());
+  });
+
+  it('a profile opened from a reader has an entry of its own: system Back returns to the reader', async () => {
+    goTo('?view=read&id=p2');
+    render(<App />);
+    expect(await screen.findByTestId('reader', undefined, SLOW)).toHaveTextContent('Reading p2');
+    fireEvent.click(screen.getByRole('button', { name: 'Mara’s profile' }));
+    expect(await screen.findByTestId('profile', undefined, SLOW)).toHaveTextContent('Profile of mara');
+    await waitFor(() => expect(search()).toBe('?view=profile'));
+    // Its username rides in its entry, so Back or Forward onto it shows that profile again.
+    expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'reader', profile: 'mara' });
+
+    await systemBack();
+    expect(await screen.findByTestId('reader', undefined, SLOW)).toHaveTextContent('Reading p2');
+    expect(screen.queryByTestId('profile')).toBeNull();
+    expect(search()).toBe('?view=read&id=p2');
+  });
+
+  it('a Library sample keeps the Library’s entry its own: My comics from it adds one entry, and Back returns to the sample', async () => {
+    goTo('?view=dashboard');
+    render(<App />);
+    await findMyComics();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Library' })[0]);
+    const sample = await screen.findByRole('link', { name: 'Read The Last Tram' }, SLOW);
+    await waitFor(() => expect(search()).toBe('?view=gallery'));
+    expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'dashboard' });
+    fireEvent.click(sample);
+    await waitFor(() => expect(search()).toBe('?view=gallery&sample=last-tram'));
+    // The sample's entry is the Library's own: it carries nothing of App's.
+    expect(window.history.state?.[NAV_STATE_KEY]).toBeUndefined();
+    const length = window.history.length;
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'My comics' })[0]);
+    await findMyComics();
+    await waitFor(() => expect(search()).toBe('?view=dashboard'));
+    expect(window.history.length).toBe(length + 1);
+
+    // Back is never a no-op: it returns to the sample on the Library.
+    await systemBack();
+    await waitFor(() => expect(search()).toBe('?view=gallery&sample=last-tram'));
+    expect(await screen.findByRole('link', { name: /Back to Library/ }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByTestId('studio')).toBeNull();
+  });
+
+  it('an older comic (the classic editor) has an entry of its own: Back returns to My comics, Forward reopens it', async () => {
+    projectsState.list = [...projectsState.list, olderComic('k1', 'Old Lantern', NOW - 7_200_000, 'classic')];
+    goTo('?view=dashboard');
+    render(<App />);
+    await findMyComics();
+    const start = window.history.length;
+    fireEvent.click(screen.getAllByRole('button', { name: /^Old Lantern/ })[0]);
+    expect(await screen.findByTestId('classic-editor', undefined, SLOW)).toHaveTextContent('Editing k1');
+    await waitFor(() => expect(search()).toBe('?view=editor&id=k1'));
+    expect(window.history.length).toBe(start + 1);
+    expect(window.history.state?.[NAV_STATE_KEY]).toEqual({ below: 'dashboard', comic: true });
+
+    await systemBack();
+    await waitFor(() => expect(screen.queryByTestId('classic-editor')).toBeNull());
+    await findMyComics();
+    expect(search()).toBe('?view=dashboard');
+
+    await systemForward();
+    expect(await screen.findByTestId('classic-editor', undefined, SLOW)).toHaveTextContent('Editing k1');
+    await waitFor(() => expect(search()).toBe('?view=editor&id=k1'));
+    expect(window.history.length).toBe(start + 1);
+
+    // The editor's own Back goes back over its entry: no duplicate My comics.
+    fireEvent.click(within(screen.getByTestId('classic-editor')).getByRole('button', { name: 'Back to My comics' }));
+    await findMyComics();
+    await waitFor(() => expect(search()).toBe('?view=dashboard'));
+    expect(window.history.length).toBe(start + 1);
+    expect(window.history.state?.[NAV_STATE_KEY]?.below).toBeUndefined();
+  });
+
+  it('an older comic in Page Studio: Back returns to My comics', async () => {
+    projectsState.list = [...projectsState.list, olderComic('k2', 'Paper Kites', NOW - 7_200_000, 'pagestudio')];
+    goTo('?view=dashboard');
+    render(<App />);
+    await findMyComics();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Paper Kites/ })[0]);
+    expect(await screen.findByTestId('page-studio', undefined, SLOW)).toHaveTextContent('Page Studio on k2');
+    await waitFor(() => expect(search()).toBe('?view=pagestudio&id=k2'));
+
+    await systemBack();
+    await waitFor(() => expect(screen.queryByTestId('page-studio')).toBeNull());
+    await findMyComics();
+    expect(search()).toBe('?view=dashboard');
   });
 });

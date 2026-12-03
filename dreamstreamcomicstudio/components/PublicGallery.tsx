@@ -306,7 +306,9 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
             sampleTrigger.current = event.currentTarget;
             sampleReturnScroll.current = window.scrollY;
         }
-        window.history.pushState(window.history.state, '', libraryHref(story ?? undefined));
+        // A new entry of the Library's own, starting empty: it never carries App's record of what lies under the
+        // Library's entry (services/appHistory.ts), so App's My comics never takes it for that entry.
+        window.history.pushState({}, '', libraryHref(story ?? undefined));
         setSample(story);
         if (story) window.scrollTo({ top: 0, behavior: 'instant' });
     };

@@ -21,7 +21,8 @@ export const provideLayerHandoff = (h: LayerHandoff): void => {
   handoff = h;
 };
 
-const staleLayers = (): number => {
+/** How many layer entries sit on top of the entry App wrote (the layer ids the current entry records). */
+export const layersOnEntry = (): number => {
   try {
     const ids = (window.history.state as Record<string, unknown> | null)?.[HISTORY_LAYERS_KEY];
     return Array.isArray(ids) ? ids.length : 0;
@@ -32,7 +33,7 @@ const staleLayers = (): number => {
 
 /** backStack.ts layerRunAbove: the layer entries on top that App may pop in its traversal (null: wait). */
 export const layerRunAbove = (opts: { before?: number; force?: boolean } = {}): number | null =>
-  handoff ? handoff.runAbove(opts) : typeof window === 'undefined' ? 0 : staleLayers();
+  handoff ? handoff.runAbove(opts) : typeof window === 'undefined' ? 0 : layersOnEntry();
 
 /** backStack.ts releaseLayerRun: hand those entries over before App pops them. */
 export const releaseLayerRun = (n: number): void => handoff?.release(n);
