@@ -30,6 +30,7 @@ import {
 } from '../../../shared/comic/models';
 import type { PriceBook } from '../../../shared/comic/modelLock';
 import { estimateDocJobs, missingSheetsFor, pageTargets, quoteLockOf } from '../../../shared/comic/plan';
+import { styleDirectionsQuoteUsd } from '../../../shared/comic/priceBook';
 import type { StylePreset } from '../../../shared/comic/stylePresets';
 
 // ── Render states ────────────────────────────────────────────────────────────
@@ -125,6 +126,18 @@ export const estimateDraw = (doc: ComicDoc, pages: Page[], byok: boolean, prices
 /** Estimate for one image job of a kind (edit, cover, a sheet, style options), on the comic's locked model if any. */
 export const estimateOne = (doc: ComicDoc, kind: ImageJobKind, byok: boolean, count = 1, prices?: PriceBook): SpendEstimate =>
   estimateDocJobs(doc, [{ kind, count, label: kind }], { byok, ...(prices ? { prices } : {}) });
+
+/**
+ * The same quote the server gate makes for `render_style_options` (jobs.ts estimateSpendAction): the style boards on
+ * the comic's locked model (else its tier/override), plus the writer call that proposes directions when none are
+ * passed — both at the person's PriceBook when given (the studio's price sheet). Shown on the buttons (the Style tab's
+ * Explore and Retry, the style panel, the style card) and sent as quotedUsd.
+ */
+export const quoteStyleOptions = (doc: ComicDoc, count: number, byok: boolean, withDirections = false, prices?: PriceBook): number => {
+  const est = estimateDocJobs(doc, [{ kind: 'style_option', count, label: 'style options' }], { byok, ...(prices ? { prices } : {}) });
+  const text = withDirections ? 0 : styleDirectionsQuoteUsd(byok, prices);
+  return Math.round((est.usd + text) * 10000) / 10000;
+};
 
 // ── Models ───────────────────────────────────────────────────────────────────
 

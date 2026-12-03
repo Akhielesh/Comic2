@@ -29,7 +29,7 @@ import { presetOps as letteringPresetOps } from '../lettering/styleOps';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { RefStrip } from '../refs/RefStrip';
 import { EmptyIllustration, ImageFrame, VIEW_MAX_W, VersionsButton, frameSources } from './ImageFrame';
-import { byokFromDoc, estimateOne, hasImage, isBusy, jobModel, presetOps, sheetVisualStatus } from './boardModel';
+import { byokFromDoc, hasImage, isBusy, jobModel, presetOps, quoteStyleOptions, sheetVisualStatus } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { Chip, ConfirmStrip, EmptyHint, GhostButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Surface, cx, useClickGuard } from './ui';
@@ -162,7 +162,9 @@ const OptionCard: React.FC<{ studio: StudioController; doc: ComicDoc; option: St
   const status = sheetVisualStatus(option.render);
   const src = frameSources(studio.urlFor, option.render.asset, { sizes: '(max-width: 640px) 45vw, 200px' });
   const ready = option.render.status === 'ready' && hasImage(option.render);
-  const retry = () => fire('retry', () => studio.act({ type: 'render_style_options', directions: [{ name: option.name, spec: option.spec }] }));
+  // One look drawn again from its own direction (no writer call): the price its Retry shows is the quote.
+  const retryUsd = quoteStyleOptions(doc, 1, byok, true, prices);
+  const retry = () => fire('retry', () => studio.act({ type: 'render_style_options', directions: [{ name: option.name, spec: option.spec }], quotedUsd: retryUsd }));
   const pick = () => {
     if (!ready || chosen) return;
     fire('pick', () => studio.act({ type: 'pick_style', optionId: option.id }));
@@ -181,7 +183,7 @@ const OptionCard: React.FC<{ studio: StudioController; doc: ComicDoc; option: St
       model={jobModel(doc, 'style_option').nickname}
       error={option.render.error}
       onRetry={retry}
-      retryLabel={`Retry · ${cost.quote(estimateOne(doc, 'style_option', byok, 1, prices).usd)}`}
+      retryLabel={`Retry · ${cost.quote(retryUsd)}`}
       compact
     />
   );
@@ -244,7 +246,8 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const [confirming, setConfirming] = useState<StylePreset | null>(null);
   const locked = style.status === 'locked';
   const exploring = style.options.some((o) => isBusy(o.render));
-  const explorePrice = estimateOne(doc, 'style_option', byok, STYLE_DIRECTIONS, prices).usd;
+  // The boards and the writer call that proposes their directions: the server's estimate for this action.
+  const explorePrice = quoteStyleOptions(doc, STYLE_DIRECTIONS, byok, false, prices);
   const preset = getStylePreset(style.presetId);
   const board = frameSources(studio.urlFor, style.board, { maxW: VIEW_MAX_W, sizes: '(max-width: 768px) 90vw, 420px' });
   const styleRefs = style.refs?.length ?? 0;
@@ -266,7 +269,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       size: 'xs' as const,
       busy: busyKey === 'explore',
       disabled: exploring,
-      onClick: () => fire('explore', () => studio.act({ type: 'render_style_options' })),
+      onClick: () => fire('explore', () => studio.act({ type: 'render_style_options', quotedUsd: explorePrice })),
       'aria-describedby': exploring ? undefined : 'style-explore-price'
     };
     const content = (

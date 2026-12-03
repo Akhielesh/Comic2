@@ -73,7 +73,7 @@ export const RefsCard: React.FC<CardProps<RefsCardType>> = ({ card, studio }) =>
           <PrimaryButton
             className="min-h-[44px]"
             disabled={studio.isRendering({ kind: 'sheet', id: character.id })}
-            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}) })}
+            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}), quotedUsd: hint.usd })}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden />
             {hint.changed ? `Redraw ${name}'s sheet` : `Draw ${name}'s sheet`}

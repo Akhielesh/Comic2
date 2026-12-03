@@ -50,7 +50,7 @@ import { TONE_TEXT } from '../../chat/studioDesign';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { proEditorV2On } from '../../../shared/comic/capabilities';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
-import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, useClickGuard } from './ui';
+import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
 
@@ -146,9 +146,6 @@ const pageGateTargets = (doc: ComicDoc): { pageIds: ReadonlySet<string>; cover: 
   return { pageIds: new Set(q.pageIds), cover: q.cover };
 };
 
-/** While any approval is open its Approve is the screen's one primary action, so a card's own draw button steps back. */
-const drawButtonFor = (doc: ComicDoc) => (doc.gate?.status === 'open' ? GhostButton : PrimaryButton);
-
 /** A free re-shape of art drawn at the wrong aspect (software, never billed). */
 const FitButton: React.FC<{ studio: StudioController; target: RenderTarget; want: string; disabled?: boolean; short?: boolean }> = ({ studio, target, want, disabled, short }) => {
   const { busyKey, fire } = useClickGuard(3000);
@@ -206,9 +203,12 @@ export const PageCard: React.FC<{
   const spec = jobModel(doc, 'page');
   const price = estimateDraw(doc, pagesForIds(doc, [page.id]), byok, prices).estimate.usd;
   // "Redraw safer" is one forced page render, priced for THIS user (governed users read usage, never dollars).
-  const saferPrice = cost.quote(redrawPrice(doc, 'page', byok, prices));
+  const saferUsd = redrawPrice(doc, 'page', byok, prices);
+  const saferPrice = cost.quote(saferUsd);
   const target: RenderTarget = { kind: 'page', id: page.id };
-  const render = (safe = false) => fire('render', () => studio.act({ type: 'render_pages', pageIds: [page.id], force: true, ...(safe ? { safe: true } : {}) }));
+  // Each draw carries the price its button shows: a fresh price past it opens Approve instead of spending.
+  const render = (safe = false) =>
+    fire('render', () => studio.act({ type: 'render_pages', pageIds: [page.id], force: true, ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
   const open = () => studio.openPage(page.id);
   // Pro editor flag on (PE-SHELL; master plan §2.2 Entry): "Edit lettering" opens the same editor on the lettering, with
   // the first balloon in reading order selected so its lettering panel is open (Select tool). Overlay lettering only.
@@ -417,7 +417,8 @@ export const CoverCard: React.FC<{
   const aspect = a?.w && a?.h ? a.w / a.h : aspectNumber(doc.format.pageAspect);
   const price = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const spec = jobModel(doc, 'cover');
-  const design = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}) }));
+  const saferUsd = redrawPrice(doc, 'cover', byok, prices);
+  const design = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
   const drawn = hasImage(render);
   const title = doc.cover.title || doc.brief.title;
   const mismatch = drawn && a && canServeToOwner(a) ? aspectMismatch(doc, a) : null;
@@ -457,7 +458,7 @@ export const CoverCard: React.FC<{
         safety={{
           rating,
           onRedrawSafer: () => design(true),
-          redrawPrice: cost.quote(redrawPrice(doc, 'cover', byok, prices)),
+          redrawPrice: cost.quote(saferUsd),
           onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'cover' } }),
           onChangeRating: () => studio.setTab('story')
         }}
@@ -627,7 +628,7 @@ const PlanHeader: React.FC<{
             <DrawButton
               size="sm"
               busy={busyKey === 'all'}
-              onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}) }))}
+              onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
               title={what}
               aria-describedby="pages-draw-all-price"
             >
@@ -680,7 +681,7 @@ const PlanHeader: React.FC<{
                 aria-describedby="pages-selected-price"
                 onClick={() => {
                   const ids = chosen.pages.map((p) => p.id);
-                  fire('selected', () => studio.act({ type: 'render_pages', pageIds: ids, force: true }));
+                  fire('selected', () => studio.act({ type: 'render_pages', pageIds: ids, force: true, quotedUsd: chosen.estimate.usd }));
                   clearSelection();
                 }}
               >
@@ -869,7 +870,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         return setVersions({ target: clip.target, title: `${clip.label} · versions`, compare: action === 'compare' });
       case 'redraw':
         if (!page) return;
-        return void studio.act({ type: 'render_pages', pageIds: [page.id], ...(clip.drawn ? { force: true } : {}) });
+        // The price the menu row showed (menuItems' redrawUsd) is the quote: a stale one opens Approve.
+        return void studio.act({ type: 'render_pages', pageIds: [page.id], ...(clip.drawn ? { force: true } : {}), quotedUsd: redrawPrice(doc, 'page', byok, prices) });
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target, mode: 'auto' });
@@ -909,7 +911,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         edit.commit(deleteOps(page.id), `Page ${page.n} deleted`, { label: 'Delete page' });
         return;
       case 'cover_redesign':
-        return void studio.act({ type: 'render_cover' });
+        return void studio.act({ type: 'render_cover', quotedUsd: redrawPrice(doc, 'cover', byok, prices) });
       case 'cover_text':
         return setCoverText(true);
       default:

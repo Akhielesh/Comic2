@@ -151,7 +151,10 @@ describe('RefsDrawer', () => {
     expect(sentence.className).toMatch(/\bbasis-56\b/);
     expect(sentence.className).not.toMatch(/\bflex-1\b/);
     fireEvent.click(cta);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'] });
+    // The click binds the price on the button (docs/features/cost-optimization.md § Every spend binds its quote).
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], quotedUsd: expect.any(Number) });
+    const bound = (vi.mocked(studio.act).mock.calls[0][0] as { quotedUsd: number }).quotedUsd;
+    expect(cta.textContent).toContain(`$${bound.toFixed(2)}`);
     fireEvent.click(screen.getByRole('radio', { name: 'Sheet only' }));
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_maya', patch: { likeness: 'sheet_only' } }], { label: 'Likeness' });
   });
@@ -272,7 +275,8 @@ describe('RefsCard (live doc state)', () => {
     expect(screen.getByText('1 photo on MAYA')).toBeInTheDocument();
     expect(screen.getAllByRole('img')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Draw MAYA's sheet/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'] });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], quotedUsd: expect.any(Number) });
+    expect((vi.mocked(studio.act).mock.calls[0][0] as { quotedUsd: number }).quotedUsd).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Manage photos' }));
     expect(screen.getByRole('dialog', { name: 'Maya — photos' })).toBeInTheDocument();
   });

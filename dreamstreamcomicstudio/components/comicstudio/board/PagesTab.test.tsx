@@ -43,6 +43,12 @@ const cardPrices = () => Array.from(document.querySelectorAll('[data-pages-grid]
 const WAITING = 'Waiting for your OK above';
 /** A primary (accent-filled) button: while an approval is open its Approve is the screen's only one. */
 const isPrimary = (el: Element) => el.className.split(/\s+/).includes(ACCENT_FILL);
+const Q = expect.any(Number);
+/** The price the last spend click bound (docs/features/cost-optimization.md § Every spend binds its quote). */
+const boundQuote = (studio: { act: unknown }) => {
+  const calls = vi.mocked(studio.act as (a: unknown) => unknown).mock.calls;
+  return (calls[calls.length - 1][0] as { quotedUsd?: number }).quotedUsd;
+};
 
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
@@ -132,7 +138,8 @@ describe('PagesTab', () => {
     const price = estimateDraw(studio.doc!, pagesForIds(studio.doc!, ['pg_5']), true).estimate.usd;
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(`≈ ${formatUsd(price)}`);
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_5'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_5'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(price, 6);
   });
 
   it('failed pages are calm: when and why, the exact words under Details, and Retry (2026-10-22 incident)', () => {
@@ -145,7 +152,8 @@ describe('PagesTab', () => {
     fireEvent.click(within(status).getByRole('button', { name: 'Details' }));
     expect(status).toHaveTextContent('The image model timed out.');
     fireEvent.click(within(failed).getByRole('button', { name: /Retry/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_6'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_6'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeGreaterThan(0);
   });
 
   it('a failure with provider facts shows them under Details', () => {
@@ -170,7 +178,8 @@ describe('PagesTab', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     fireEvent.click(within(card(2)).getByRole('button', { name: /^Render/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeGreaterThan(0);
   });
 
   it('asks for review while the plan is a draft and prices "render all" honestly', () => {
@@ -182,7 +191,8 @@ describe('PagesTab', () => {
     const button = screen.getByRole('button', { name: 'Approve & render all' });
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(`≈ ${formatUsd(expected)}`);
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages' });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(expected, 6);
     fireEvent.click(screen.getByRole('button', { name: 'Approve plan only' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'approve_plan' });
   });
@@ -215,7 +225,8 @@ describe('PagesTab', () => {
       expect(within(header()).queryByRole('button', { name: /remaining/ })).toBeNull();
       // The run is the server's Render all (it holds the same page back and offers the free fixes).
       fireEvent.click(button);
-      expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages' });
+      expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: Q });
+      expect(boundQuote(studio)).toBeCloseTo(quote.usd, 6);
     });
 
     it('in a draft the approval counts the pages too', () => {
@@ -293,7 +304,8 @@ describe('PagesTab', () => {
     expect(note).toHaveTextContent(`≈ ${formatUsd(quote.usd)}`);
     expect(note).toHaveTextContent('the cover');
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', includeCover: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', includeCover: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(quote.usd, 6);
   });
 
   it('while a page-render approval is open, the banner above holds its one price: no Draw-all, no second price, one muted line', () => {
@@ -454,7 +466,8 @@ describe('PagesTab', () => {
     const price = estimateDraw(doc, pagesForIds(doc, ['pg_1', 'pg_5']), byokFromDoc(doc)).estimate.usd;
     expect(region).toHaveTextContent(formatUsd(price));
     fireEvent.click(within(region).getByRole('button', { name: /Render selected/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1', 'pg_5'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1', 'pg_5'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(price, 6);
     expect(screen.queryByRole('region', { name: 'Selected pages' })).toBeNull();
   });
 
@@ -476,7 +489,8 @@ describe('PagesTab', () => {
     const price = estimateOne(doc, 'cover', byokFromDoc(doc)).usd;
     expect(cover).toHaveTextContent(`≈ ${formatUsd(price)}`);
     fireEvent.click(within(cover).getByRole('button', { name: /Design cover/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover' });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover', quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(price, 6);
   });
 
   it('a textless cover shows its typed title on the art, and the empty card says how the title is made', () => {
@@ -535,7 +549,8 @@ describe('PagesTab', () => {
     expect(within(card(1)).getByRole('img', { name: 'Image withheld' })).toBeInTheDocument();
     expect(studio.urlFor).not.toHaveBeenCalledWith(expect.objectContaining({ path: 'u/proj/pages/p1.png' }), expect.anything());
     fireEvent.click(within(card(1)).getByRole('button', { name: /^Redraw safer/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeGreaterThan(0);
     fireEvent.click(within(card(1)).getByRole('button', { name: 'Check again' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'safety_recheck', target: { kind: 'page', id: 'pg_1' } });
   });
@@ -632,7 +647,9 @@ describe('PagesTab', () => {
     expect(redraw).toHaveTextContent(/% of your usage/);
     expect(redraw).not.toHaveTextContent('$');
     fireEvent.click(redraw);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, quotedUsd: Q });
+    // Governed people read a share, but the click still binds the dollar quote the server re-checks.
+    expect(boundQuote(studio)).toBeGreaterThan(0);
   });
 
   it('density: compact cards fit two columns on a phone and the choice is remembered', () => {

@@ -358,7 +358,7 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
             type="button"
             className={PRIMARY}
             disabled={studio.isRendering({ kind: 'sheet', id: character.id })}
-            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}) })}
+            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}), quotedUsd: hint.usd })}
           >
             <Sparkles className="h-4 w-4" aria-hidden />
             {hint.changed ? 'Redraw sheet' : 'Make the sheet'}

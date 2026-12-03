@@ -38,7 +38,7 @@ const ROOT = resolve(__dirname, '../..');
 const SURFACES: Record<string, string[]> = {
   'comicstudio/board/PagesTab.tsx': ['quoteRenderPages', 'estimateDraw', 'estimateOne', 'redrawPrice', 'planUsd'],
   'comicstudio/board/CastTab.tsx': ['estimateOne', 'estimateDraw', 'sheetHint'],
-  'comicstudio/board/StyleTab.tsx': ['estimateOne'],
+  'comicstudio/board/StyleTab.tsx': ['quoteStyleOptions'],
   'comicstudio/board/PageEditor.tsx': ['estimateOne', 'estimateDraw', 'recheckQuoteUsd'],
   'comicstudio/breakdown/BreakdownCard.tsx': ['quoteRenderPages', 'summarizeBook', 'unitPrice'],
   'comicstudio/conversation/cards/RendersCard.tsx': ['quoteRenderPages', 'estimateDocJobs', 'retryAllFailed'],

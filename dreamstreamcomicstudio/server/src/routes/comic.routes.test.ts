@@ -35,7 +35,7 @@ import {
   type FakeImages,
   type ScriptedLlm
 } from '../comic/orchestrator.fakes.js';
-import { JOB_TIMINGS, MAX_STYLE_DIRECTIONS, noticeCard, planPagesUsd, spendIsByok } from '../comic/jobs.js';
+import { JOB_TIMINGS, MAX_STYLE_DIRECTIONS, estimateSpendAction, noticeCard, planPagesUsd, spendIsByok } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { textRatesOf } from '../../../shared/comic/priceBook.js';
 import { actionHandlerFor } from '../comic/actions/index.js';
@@ -819,6 +819,30 @@ describe('POST /projects/:id/stream', () => {
     expect(urls).toBeTruthy();
     const done = events[events.length - 1] as Extract<StudioEvent, { type: 'done' }>;
     expect(done.spentUsd).toBeGreaterThan(0);
+    expect(store.docs.get('proj-1')!.doc.cover.render.status).toBe('ready');
+  });
+
+  it('a click whose bound price went stale opens Approve at the fresh price and starts nothing; the right price starts', async () => {
+    // docs/features/cost-optimization.md § Every spend binds its quote: the button sends the price it showed.
+    const doc = seed();
+    doc.settings.confirm = 'never';
+    const fresh = estimateSpendAction(doc, { type: 'render_cover' }, false, registryPriceBook()).usd;
+    const stale = 0.001;
+    expect(fresh).toBeGreaterThan(stale * 1.15 + 0.01);
+    const { events } = await stream('proj-1', { kind: 'action', action: { type: 'render_cover', quotedUsd: stale } });
+    expect(images.calls).toHaveLength(0);
+    const gated = store.docs.get('proj-1')!.doc;
+    expect(gated.gate).toMatchObject({ status: 'open', reason: 'policy', action: { type: 'render_cover' } });
+    expect(gated.gate!.estimateUsd).toBeCloseTo(fresh, 4);
+    expect(gated.cover.render.status).not.toBe('ready');
+    expect(gated.conversation.some((m) => /The price changed since that button was shown/.test(m.text))).toBe(true);
+    expect((events[events.length - 1] as Extract<StudioEvent, { type: 'done' }>).spentUsd ?? 0).toBe(0);
+
+    // The same click carrying the price that holds runs at once.
+    store.docs.set('proj-1', { userId: 'user-1', doc: { ...plannedDoc(), settings: { ...plannedDoc().settings, confirm: 'never' } } });
+    await stream('proj-1', { kind: 'action', action: { type: 'render_cover', quotedUsd: fresh } });
+    expect(images.calls).toHaveLength(1);
+    expect(store.docs.get('proj-1')!.doc.gate?.status).not.toBe('open');
     expect(store.docs.get('proj-1')!.doc.cover.render.status).toBe('ready');
   });
 
