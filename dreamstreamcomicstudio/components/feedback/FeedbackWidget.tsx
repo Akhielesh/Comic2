@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Megaphone, X, Check, ImagePlus } from 'lucide-react';
 import { FEEDBACK_CATEGORIES, type FeedbackSentiment } from '../../apiTypes';
 import {
@@ -54,8 +54,13 @@ export const REPORT_KINDS: readonly { value: ReportKind; label: string }[] = [
   { value: 'feedback', label: 'Feedback' },
   { value: 'bug', label: 'Report a bug' }
 ];
-/** A screenshot's thumbnail: the image on the well, inside a hairline tile (the remove control sits on its corner). */
-export const SCREENSHOT_TILE = `relative min-w-0 overflow-hidden ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-well)]`;
+/**
+ * A screenshot's thumbnail: the image on the well, inside a hairline tile (the remove control sits on its corner). The
+ * tile never clips: the remove control's focus ring is drawn outside its edge, and an overflow clip here cut it to an L.
+ */
+export const SCREENSHOT_TILE = `relative min-w-0 ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-well)]`;
+/** The picture and its caption, clipped to the tile's inner corners (the radius less the 1 px hairline). */
+export const SCREENSHOT_FRAME = 'overflow-hidden rounded-[calc(var(--ds-radius-control)-1px)]';
 /**
  * The visible "Screenshot n" under the image, on its own row across the whole tile: at 320 px a tile is about 121 px
  * wide, and a caption sharing its row with the 44 px remove control was cut to "Screensh…".
@@ -73,6 +78,7 @@ export const SCREENSHOT_REMOVE_MARK = `flex size-7 items-center justify-center r
  */
 export const pastedImages = (data: DataTransfer | null): File[] =>
   data && !data.getData('text/plain') ? Array.from(data.files ?? []).filter((file) => /^image\/(?:png|jpeg|webp)$/.test(file.type)) : [];
+const OVER_LIMIT = 'Attach up to 10 screenshots. Remove one before adding more.';
 
 /**
  * The global "Send feedback" pill and its panel (Atlas: the overlay surface over the scrim, a plain title,
@@ -93,6 +99,8 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
   const request = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const preparingRef = useRef(false);
+  // Screenshots pasted while others prepare wait here; the batch that is running takes them in when it reaches them.
+  const queued = useRef<File[]>([]);
   const attempt = useRef<{ input: string; id: string } | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   useEffect(
@@ -113,6 +121,17 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const countId = useId();
+  const removeRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  // Where focus goes once a removed thumbnail is gone: the remove control at that index, or -1 for Add screenshots.
+  const focusAfterRemove = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = focusAfterRemove.current;
+    if (at === null) return;
+    focusAfterRemove.current = null;
+    (at >= 0 ? removeRefs.current[at] : addRef.current)?.focus();
+  }, [images]);
   const receiptRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (status === 'sent') receiptRef.current?.focus();
@@ -128,6 +147,8 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
     setImages([]);
     setPreparing(false);
     preparingRef.current = false;
+    queued.current = [];
+    focusAfterRemove.current = null;
     setIncludeArea(false);
     setFailure('');
     setReceipt('');
@@ -226,9 +247,14 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
   const full = images.length >= REPORT_LIMITS.images;
 
   const addFiles = async (list: File[]) => {
-    if (preparingRef.current || request.current || !list.length) return;
+    if (request.current || !list.length) return;
+    if (preparingRef.current) {
+      // Only a paste gets here (the picker is shut while screenshots prepare): it joins the running batch.
+      queued.current.push(...list);
+      return;
+    }
     if (list.length + images.length > REPORT_LIMITS.images) {
-      setFailure('Attach up to 10 screenshots. Remove one before adding more.');
+      setFailure(OVER_LIMIT);
       return;
     }
     const token = generation.current;
@@ -237,19 +263,33 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
     setFailure('');
     const accepted: PreparedScreenshot[] = [];
     const errors: string[] = [];
-    for (const file of list) {
-      if (generation.current !== token) return;
-      try {
-        accepted.push(await prepareReportScreenshot(file));
-      } catch (error) {
-        errors.push(file.name + ': ' + feedbackReportHelp(error, 'Choose another image.'));
+    for (let batch = list; batch.length; batch = queued.current.splice(0)) {
+      if (images.length + accepted.length + batch.length > REPORT_LIMITS.images) {
+        errors.push(OVER_LIMIT);
+        break;
+      }
+      for (const file of batch) {
+        if (generation.current !== token) return;
+        try {
+          accepted.push(await prepareReportScreenshot(file));
+        } catch (error) {
+          errors.push(file.name + ': ' + feedbackReportHelp(error, 'Choose another image.'));
+        }
       }
     }
+    queued.current = [];
     if (generation.current !== token) return;
     setImages((previous) => [...previous, ...accepted]);
     setFailure(errors.join(' '));
     preparingRef.current = false;
     setPreparing(false);
+  };
+
+  // The press removes its own tile, so focus moves on, never to the page: to the control that takes this place, else the
+  // one before it, else Add screenshots.
+  const removeScreenshot = (index: number) => {
+    focusAfterRemove.current = Math.min(index, images.length - 2);
+    setImages((v) => v.filter((_, i) => i !== index));
   };
 
   const handleSubmit = async () => {
@@ -427,12 +467,15 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {/* Busy and full never disable it: a disabled button drops the keyboard user's focus to the page.
                         While screenshots prepare it is `loading` (aria-disabled, presses ignored); at the limit it is
-                        aria-disabled and the "10 of 10" beside it says why. */}
+                        aria-disabled and the "10 of 10" beside it says why, to a screen reader too (its description).
+                        The count is polite live text, so an added or removed screenshot is heard. */}
                     <Button
+                      ref={addRef}
                       variant="outline"
                       size="sm"
                       loading={preparing}
                       aria-disabled={full || undefined}
+                      aria-describedby={countId}
                       onClick={() => {
                         if (!full) fileRef.current?.click();
                       }}
@@ -440,7 +483,7 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                       {preparing ? null : <ImagePlus aria-hidden />}
                       Add screenshots
                     </Button>
-                    <span className="text-xs tabular-nums text-[var(--ds-muted)]">
+                    <span id={countId} aria-live="polite" className="text-xs tabular-nums text-[var(--ds-muted)]">
                       {images.length} of {REPORT_LIMITS.images}
                     </span>
                   </div>
@@ -468,20 +511,25 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
                   <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3" aria-label="Screenshots">
                     {images.map((img, index) => (
                       <li key={index} className={SCREENSHOT_TILE}>
-                        {/* The file name is the picture's tooltip, never the remove control's. */}
-                        <img
-                          className="block h-20 w-full object-contain"
-                          src={'data:' + img.mime + ';base64,' + img.image}
-                          alt={'Screenshot ' + (index + 1)}
-                          title={img.name}
-                        />
-                        <p aria-hidden="true" className={SCREENSHOT_CAPTION}>
-                          Screenshot {index + 1}
-                        </p>
+                        <div className={SCREENSHOT_FRAME}>
+                          {/* The file name is the picture's tooltip, never the remove control's. */}
+                          <img
+                            className="block h-20 w-full object-contain"
+                            src={'data:' + img.mime + ';base64,' + img.image}
+                            alt={'Screenshot ' + (index + 1)}
+                            title={img.name}
+                          />
+                          <p aria-hidden="true" className={SCREENSHOT_CAPTION}>
+                            Screenshot {index + 1}
+                          </p>
+                        </div>
                         <IconButton
+                          ref={(el) => {
+                            removeRefs.current[index] = el;
+                          }}
                           label={'Remove screenshot ' + (index + 1)}
                           className={SCREENSHOT_REMOVE}
-                          onClick={() => setImages((v) => v.filter((_, i) => i !== index))}
+                          onClick={() => removeScreenshot(index)}
                         >
                           <span className={SCREENSHOT_REMOVE_MARK}>
                             <X className="size-3.5" />

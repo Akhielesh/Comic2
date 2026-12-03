@@ -21,7 +21,15 @@ import { prepareReportScreenshot, sendFeedbackReport } from '../../services/feed
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { OVERLAY, SCRIM, Z } from '../chat/studioDesign';
 import { expectClasses } from '../ds/ds.testkit';
-import { FEEDBACK_LAUNCHER, FeedbackWidget, SCREENSHOT_CAPTION, SCREENSHOT_REMOVE, SCREENSHOT_TILE, pastedImages } from './FeedbackWidget';
+import {
+  FEEDBACK_LAUNCHER,
+  FeedbackWidget,
+  SCREENSHOT_CAPTION,
+  SCREENSHOT_FRAME,
+  SCREENSHOT_REMOVE,
+  SCREENSHOT_TILE,
+  pastedImages
+} from './FeedbackWidget';
 
 const classesIn = (root: Element): string[] =>
   [root, ...root.querySelectorAll('*')]
@@ -152,9 +160,12 @@ describe('FeedbackWidget', () => {
     await act(async () => fireEvent.change(choose, { target: { files: files.slice(0, 10) } }));
     expect(screen.getAllByRole('img')).toHaveLength(10);
     expect(screen.getByText('10 of 10')).toBeInTheDocument();
-    // Full: unavailable but still focusable (a disabled button would drop a keyboard user's focus to the page).
+    // Full: unavailable but still focusable (a disabled button would drop a keyboard user's focus to the page), and a
+    // screen reader hears why: the count is its description, and polite live text as it changes.
     expect(add).toHaveAttribute('aria-disabled', 'true');
     expect(add).not.toBeDisabled();
+    expect(add).toHaveAccessibleDescription('10 of 10');
+    expect(screen.getByText('10 of 10')).toHaveAttribute('aria-live', 'polite');
     fireEvent.click(add);
     expect(pick).toHaveBeenCalledTimes(1);
     expect(choose).toBeDisabled();
@@ -172,11 +183,17 @@ describe('FeedbackWidget', () => {
     // it is its own row, and the control sits on the picture's corner.
     const caption = within(tile).getByText('Screenshot 1');
     expectClasses(caption, SCREENSHOT_CAPTION);
-    expect(caption.parentElement).toBe(tile);
-    expect(caption.contains(remove)).toBe(false);
+    const frame = caption.parentElement!;
+    expectClasses(frame, SCREENSHOT_FRAME);
+    expect(frame.parentElement).toBe(tile);
+    expect(frame.contains(remove)).toBe(false);
     expect(remove.parentElement).toBe(tile);
     expect(SCREENSHOT_REMOVE).toMatch(/(?:^|\s)absolute(?:\s|$)/);
     expect(SCREENSHOT_TILE).toMatch(/(?:^|\s)relative(?:\s|$)/);
+    // The remove control's focus ring is drawn outside its edge, on the tile's corner: the tile must not clip it (it was
+    // cut to an L). Only the picture and caption inside are clipped to the rounded corners.
+    expect(SCREENSHOT_TILE).not.toMatch(/(?:^|\s)overflow-(?:hidden|clip|auto|scroll)(?:\s|$)/);
+    expect(SCREENSHOT_FRAME).toMatch(/(?:^|\s)overflow-hidden(?:\s|$)/);
     // Hover names what the control does; the file name belongs to the picture.
     expect(remove).toHaveAttribute('title', 'Remove screenshot 1');
     expect(tile).not.toHaveAttribute('title');
@@ -242,6 +259,82 @@ describe('FeedbackWidget', () => {
     expect(screen.getAllByRole('img')).toHaveLength(1);
     expect(add).not.toHaveAttribute('aria-busy');
     expect(add).toHaveFocus();
+  });
+
+  it('removing a screenshot moves focus to the next remove control, never to the page', async () => {
+    const { container } = render(<FeedbackWidget />);
+    act(() => openFeedbackReport('bug'));
+    const choose = container.ownerDocument.querySelector<HTMLInputElement>('[data-slot="screenshot-input"]')!;
+    const files = Array.from({ length: 3 }, (_, i) => new File(['synthetic'], 'shot-' + i + '.png', { type: 'image/png' }));
+    await act(async () => fireEvent.change(choose, { target: { files } }));
+    const removeButton = (n: number) => screen.getByRole('button', { name: 'Remove screenshot ' + n });
+    // A middle one: the control that takes its place (it now names the next picture) keeps focus.
+    removeButton(2).focus();
+    fireEvent.click(removeButton(2));
+    expect(screen.getAllByRole('img')).toHaveLength(2);
+    expect(removeButton(2)).toHaveFocus();
+    // The last one: focus steps back to the one before it.
+    fireEvent.click(removeButton(2));
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(removeButton(1)).toHaveFocus();
+    // The only one: the list is gone, and focus lands on Add screenshots.
+    fireEvent.click(removeButton(1));
+    expect(screen.queryAllByRole('img')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Add screenshots' })).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('a screenshot pasted while others prepare waits its turn and is attached too', async () => {
+    let finish: (value: { name: string; image: string; mime: string }) => void = () => undefined;
+    vi.mocked(prepareReportScreenshot)
+      .mockClear()
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+    render(<FeedbackWidget />);
+    act(() => openFeedbackReport('bug'));
+    const box = screen.getByRole('textbox', { name: 'What happened?' });
+    const clipboard = (name: string) => ({
+      files: [new File(['synthetic'], name, { type: 'image/png' })],
+      getData: () => ''
+    });
+    await act(async () => fireEvent.paste(box, { clipboardData: clipboard('first.png') }));
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing screenshots…');
+    // The second paste lands while the first is still preparing: it is taken, not dropped.
+    let landed = true;
+    await act(async () => {
+      landed = fireEvent.paste(box, { clipboardData: clipboard('second.png') });
+    });
+    expect(landed).toBe(false);
+    expect(screen.queryAllByRole('img')).toHaveLength(0);
+    await act(async () => finish({ name: 'first.png', image: 'dGVzdA==', mime: 'image/webp' }));
+    expect(screen.getAllByRole('img')).toHaveLength(2);
+    expect(screen.getByText('2 of 10')).toBeInTheDocument();
+    expect(vi.mocked(prepareReportScreenshot).mock.calls.map(([file]) => file.name)).toEqual(['first.png', 'second.png']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Preparing screenshots…')).toBeNull();
+  });
+
+  it('a paste that would pass ten while others prepare says so instead of vanishing', async () => {
+    let finish: (value: { name: string; image: string; mime: string }) => void = () => undefined;
+    vi.mocked(prepareReportScreenshot).mockImplementationOnce(
+      () => new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { container } = render(<FeedbackWidget />);
+    act(() => openFeedbackReport('bug'));
+    const choose = container.ownerDocument.querySelector<HTMLInputElement>('[data-slot="screenshot-input"]')!;
+    const shots = (n: number, prefix: string) =>
+      Array.from({ length: n }, (_, i) => new File(['synthetic'], prefix + i + '.png', { type: 'image/png' }));
+    await act(async () => fireEvent.change(choose, { target: { files: shots(9, 'pick-') } }));
+    const box = screen.getByRole('textbox', { name: 'What happened?' });
+    await act(async () => fireEvent.paste(box, { clipboardData: { files: shots(2, 'paste-'), getData: () => '' } }));
+    await act(async () => finish({ name: 'pick-0.png', image: 'dGVzdA==', mime: 'image/webp' }));
+    expect(screen.getAllByRole('img')).toHaveLength(9);
+    expect(screen.getByRole('alert')).toHaveTextContent('Attach up to 10 screenshots.');
   });
 
   it('a pasted screenshot joins the report; a text paste stays text', async () => {
