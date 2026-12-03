@@ -505,7 +505,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                                 autoComplete={mode === 'signin' ? 'username' : 'email'}
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                placeholder={mode === 'signin' ? 'Email or username' : 'user@example.com'}
+                                // Sign-in has no placeholder: the label already says "Email or username", and the
+                                // same words again in the box were read twice. (The long "user@example.com or
+                                // username" was cut at 320 px.)
+                                placeholder={mode === 'signin' ? undefined : 'user@example.com'}
                             />
                         </Field>
 

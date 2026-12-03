@@ -33,8 +33,9 @@ describe('AuthPage on Atlas', () => {
     const { container } = render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
     const main = screen.getByRole('main');
     expect(within(main).getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
-    // Short enough to show whole in the 320 px field (it read "user@example.com or userna").
-    expect(screen.getByLabelText(/Email or username/)).toHaveAttribute('placeholder', 'Email or username');
+    // The label says "Email or username"; the box repeats nothing (the same words twice were read twice), and the long
+    // "user@example.com or username" that was cut to "user@example.com or userna" in the 320 px field is gone.
+    expect(screen.getByLabelText(/Email or username/)).not.toHaveAttribute('placeholder');
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute('type', 'password');
     expect(container.innerHTML).not.toMatch(LEGACY);
     // The two choices are one radio group (the DS Segmented), not two loose buttons.
