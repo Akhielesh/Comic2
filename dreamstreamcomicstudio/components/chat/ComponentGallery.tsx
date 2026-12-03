@@ -1712,6 +1712,8 @@ const ComicStudioShowcase = React.lazy(async () => {
 
 /** Handmade Books' cast and look cards, the storyboard card, the Style check, the Comes Alive stage and the by-line card (synthetic drawings and invented words only). */
 const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/HandmadeGallery'));
+/** The plan of work: its card offered (own key and allowance), running, paused and closed, and the run under the ActivityLine (synthetic plans only). */
+const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/cards/WorkPlanGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1749,6 +1751,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the handmade book showcase" />}>
         <HandmadeShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      The plan of work: everything left, priced row by row and approved once, then run step by step.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the plan of work showcase" />}>
+        <WorkPlanShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>

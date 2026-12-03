@@ -1,0 +1,129 @@
+// Gallery demos (Settings → Gallery → Comic Studio) for the plan of work (docs/features/live-agent.md § Plan of work):
+// the card as offered on an own key (dollars, the key's balance left) and on DreamStream's allowance (shares of the
+// usage, never dollars), the run under the ActivityLine (the stepper on tablets and desktops, the slim bar on phones),
+// the fresh card a checkpoint the creator ticked posts (the rest, priced now), a plan paused with Stop, and the closed
+// one-liners. Synthetic only: an invented six-page
+// comic, invented prices; nothing reaches the server (Approve and Not now do nothing here).
+
+import React from 'react';
+import type { ComicDoc, WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
+import { stepLabel } from '../../../../shared/comic/workPlan';
+import type { ComicStudioController } from '../../useStudio';
+import { PlanRunProgress, planRunLabel } from '../ActivityLine';
+import { WorkPlanCard } from './WorkPlanCard';
+
+const step = (id: string, kind: WorkStep['kind'], usd: number, extra: Partial<WorkStep> = {}): WorkStep => ({
+  id,
+  kind,
+  label: stepLabel(kind, extra.count),
+  usd,
+  status: 'todo',
+  ...extra
+});
+
+/** An invented six-page comic's plan: the plan (free), three cast sheets, six pages (repair passes may cost more), the cover. */
+const STEPS: WorkStep[] = [
+  step('gl_wp_plan', 'plan', 0, { count: 6 }),
+  step('gl_wp_sheets', 'sheets', 0.12, { count: 3 }),
+  step('gl_wp_pages', 'pages', 0.48, { count: 6, maxUsd: 0.6 }),
+  step('gl_wp_cover', 'cover', 0.08)
+];
+
+const plan = (id: string, over: Partial<WorkPlan>): WorkPlan => ({ id, kind: 'run', status: 'proposed', steps: STEPS, createdAt: 1, ...over });
+
+const cardFor = (p: WorkPlan, closed?: WorkPlanCardData['closed']): WorkPlanCardData => ({
+  type: 'work_plan',
+  id: `${p.id}_card`,
+  planId: p.id,
+  kind: p.kind,
+  steps: p.steps,
+  ...(closed ? { closed } : {})
+});
+
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps'>;
+const studioFor = (workPlan: WorkPlan | undefined, who: 'own-key' | 'allowance'): Studio =>
+  ({
+    doc: { workPlan } as unknown as ComicDoc,
+    act: async () => undefined,
+    byok: who === 'own-key',
+    caps: who === 'allowance' ? { usage: { governed: true, pctPerStandardPage: 2 } } : null
+  }) as unknown as Studio;
+
+const OFFERED_KEY = plan('gl_wp_key', { left: { usd: 4.2 } });
+const OFFERED_ALLOWANCE = plan('gl_wp_allowance', { left: { pct: 63 } });
+const RUNNING = plan('gl_wp_running', {
+  status: 'running',
+  approvedUsd: 0.68,
+  approvedAt: 2,
+  steps: STEPS.map((s, i) => ({ ...s, status: i < 2 ? 'done' : i === 2 ? 'running' : 'todo' }))
+});
+const CHECKPOINT = plan('gl_wp_checkpoint', {
+  stop: { reason: 'checkpoint', stepId: 'gl_wp_pages', at: 3 },
+  left: { usd: 4.08 },
+  steps: STEPS.slice(2)
+});
+const PAUSED = plan('gl_wp_paused', {
+  status: 'paused',
+  approvedUsd: 0.68,
+  approvedAt: 2,
+  stop: { reason: 'stopped', at: 3 },
+  steps: STEPS.map((s, i) => ({ ...s, status: i < 2 ? 'done' : 'todo' }))
+});
+
+const Caption: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">{children}</figcaption>
+);
+
+export function WorkPlanGallery() {
+  const demos = React.useMemo(
+    () => ({
+      key: studioFor(OFFERED_KEY, 'own-key'),
+      allowance: studioFor(OFFERED_ALLOWANCE, 'allowance'),
+      running: studioFor(RUNNING, 'own-key'),
+      checkpoint: studioFor(CHECKPOINT, 'own-key'),
+      paused: studioFor(PAUSED, 'own-key'),
+      gone: studioFor(undefined, 'own-key')
+    }),
+    []
+  );
+  return (
+    <div className="grid gap-4 sm:grid-cols-2" data-slot="work-plan-gallery">
+      <figure className="m-0 space-y-1.5">
+        <Caption>Plan of work · offered on an own key (one Approve runs every step)</Caption>
+        <WorkPlanCard card={cardFor(OFFERED_KEY)} studio={demos.key} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>On DreamStream’s allowance · shares of the usage, never dollars</Caption>
+        <WorkPlanCard card={cardFor(OFFERED_ALLOWANCE)} studio={demos.allowance} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>Running · the card ticks off its rows</Caption>
+        <WorkPlanCard card={cardFor(RUNNING)} studio={demos.running} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>{`The ActivityLine while it runs · “${planRunLabel(RUNNING)}”`}</Caption>
+        <div className="space-y-3">
+          <PlanRunProgress plan={RUNNING} slim={false} />
+          <PlanRunProgress plan={RUNNING} slim />
+        </div>
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>At a checkpoint the creator ticked · a fresh card with the rest, priced now</Caption>
+        <WorkPlanCard card={cardFor(CHECKPOINT)} studio={demos.checkpoint} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>Paused with Stop · the Resume chip carries on under the same approval</Caption>
+        <WorkPlanCard card={cardFor(PAUSED)} studio={demos.paused} />
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>Closed · replaced by a fresh card, or done</Caption>
+        <div className="space-y-2">
+          <WorkPlanCard card={cardFor(OFFERED_KEY, 'replaced')} studio={demos.gone} />
+          <WorkPlanCard card={cardFor(RUNNING, 'done')} studio={demos.gone} />
+        </div>
+      </figure>
+    </div>
+  );
+}
+
+export default WorkPlanGallery;
