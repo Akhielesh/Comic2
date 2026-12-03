@@ -101,4 +101,32 @@ describe('provider account activity and limits', () => {
     expect(screen.queryByText(/6 on your keys/)).toBeNull();
     expect(fetchUsage.mock.calls[0][1].aborted).toBe(true);
   });
+
+  it('saved readings still refreshing: nothing asks again on a timer, and Check again reads once per tap', async () => {
+    // The backend sleeps when nobody uses it, so no follow-up read may be scheduled (CLAUDE.md § Keep it sleepable).
+    vi.useFakeTimers();
+    try {
+      fetchUsage.mockResolvedValue({ ...report, balancesRefreshing: true });
+      const Harness = () => <ProviderActivityPanel {...useProviderActivity('alice', 'keys')} />;
+      render(<Harness />);
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('status')).toHaveTextContent('Your saved provider readings are being refreshed.');
+      await act(async () => { vi.advanceTimersByTime(5 * 60_000); });
+      expect(fetchUsage).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await act(async () => { await Promise.resolve(); });
+      expect(fetchUsage).toHaveBeenCalledTimes(2);
+      await act(async () => { vi.advanceTimersByTime(5 * 60_000); });
+      expect(fetchUsage).toHaveBeenCalledTimes(2);
+      // Once the readings are in, the line and its button go.
+      fetchUsage.mockResolvedValue(report);
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await act(async () => { await Promise.resolve(); });
+      expect(fetchUsage).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+      expect(screen.queryByText(/being refreshed/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
