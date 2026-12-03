@@ -396,10 +396,11 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         </button>
 
         {showModelSelector !== false && (
-          // Below 360 px the chip's name/status lines truncate a little sooner, so the one-line
-          // header (toggle · model · usage meter · chat-ID menu) fits a 320 px phone with no
-          // overlap even for a long pinned model name.
-          <div className="flex min-w-0 [@media(max-width:359px)]:[&_span]:max-w-[76px]">
+          // The chip shrinks into whatever the one-line header (toggle · model · context meter and
+          // chat-ID menu) leaves on a 320 px phone: its name and status lines stretch to the chip's
+          // width, so a name that fits is never cut, and a long pinned model name ends in an ellipsis
+          // with no overlap.
+          <div className="flex min-w-0">
             <ChatModelChip
               modelId={session.modelId}
               modelName={session.modelName}

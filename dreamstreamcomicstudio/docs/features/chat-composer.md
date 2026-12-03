@@ -41,7 +41,11 @@ mount the real sidebar, conversation and composer on synthetic data, so the layo
   shorter then, and the welcome scrolls by the same rule.
 - The header's model chip drops Auto's descriptive second line ("Auto · best per message") below 360 px instead of
   cutting it mid-word; a pinned model keeps its line, which can carry the no-key warning, and so does a model locked
-  in Settings ("Locked · <service>", "Locked · no key").
+  in Settings ("Locked · <service>", "Locked · no key"). The chip takes the room the one-line header really leaves (on
+  a 320 px phone the toggle, the chip, and the context meter and chat-ID menu): its two lines stretch to its width, up
+  to 120 px (170 px from `sm`), so "Steady Model" over "Locked · OpenRouter" is never cut there, and a longer name ends
+  in an ellipsis without reaching the meter (QA scene `chat-voice`, held to no cut label at 320 px by the overflow
+  probe).
 - **Send** is the row's one filled control: the ds `IconButton` in its `default` variant (the ink primary under the
   skin, as in StudioComposer), round. With nothing to send it sinks into the well (`--ds-well-strong`, muted icon), like
   StudioComposer's. Attach and Improve are outlined squares; Stop keeps its danger fill.

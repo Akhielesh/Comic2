@@ -103,7 +103,9 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
       ) : (
         <Cpu className={`w-4 h-4 shrink-0 ${ACCENT_TEXT}`} />
       )}
-      <span className="flex flex-col items-start leading-tight min-w-0">
+      {/* The two lines stretch to the chip's own width (capped at 120 / 170 px), so on a narrow header they take the room
+          that is really there and an ellipsis appears only when a name does not fit it. */}
+      <span className="flex flex-col items-stretch text-left leading-tight min-w-0">
         <span className={`font-semibold text-sm truncate max-w-[120px] sm:max-w-[170px] ${INK}`}>{name}</span>
         {/* Below 360 px the header has room for the name only: Auto's descriptive line ("Auto · best per message") is
             dropped there rather than cut mid-word; a pinned model keeps its line (it can carry the no-key warning). */}
