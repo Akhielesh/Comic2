@@ -102,7 +102,7 @@ approves. It starts three ways, and **only an explicit tap ever starts the write
 - **The Drafting mode sheet** (`conversation/DirectorDraftControl.tsx`) → Draft page plan.
 - **Typing "you decide" in chat** (`delegatesComic`: "U decide", "you pick", "take it from here", "make the whole comic
   for me"…). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
-  whole comic for you? … Planning uses ≈2% of your usage for 6 pages (up to … if the plan needs its one writer repair)."
+  whole comic for you? … Planning uses ≈2% of your usage for 6 pages (up to … if the writer has to repair the plan)."
   — priced by the server's cost formatter (governed people read a share of their usage, never $) — with a
   `draft_offer` card: **Draft the whole comic** (ink) and **Not now**. The tap sends `start_director_draft` with the
   card's idea and `offerId` through the normal stream path (screen, cooldown, restriction, the revision-guarded claim);
@@ -116,8 +116,9 @@ approves. It starts three ways, and **only an explicit tap ever starts the write
   cannot start a draft: the studio answers, free, "Tap Draft the whole comic below to start…" with a fresh card. Where
   the claim would refuse a draft (`routes/comic.ts draftStartBlock`: a draft planning, an open approval, pages, a
   reviewed draft or a plan whose pages were all deleted, a drawing in progress) the reply says so in plain words and
-  offers nothing. The same goes for the comic's **budget cap** (Settings): when spend so far, held spend and twice the
-  planning quote (one pass and its one repair: the check `planPages` makes before a draft's writer) are over it, the
+  offers nothing. The same goes for the comic's **budget cap** (Settings): when spend so far, held spend and
+  `PLAN_WRITER_PASSES` times the planning quote (the pass, its repair round and the targeted page-count repair: the
+  bound the quote names and the check `planPages` makes before a draft's writer) are over it, the
   reply says "Planning this draft can use …, more than this comic's budget has left. Raise the budget in Settings, or ask
   for fewer pages, to draft it." and offers nothing; a tap on an older offer is refused the same way before the claim
   (`routes/comic.ts draftPlanQuote`), so its card stays open and no draft reads paused. With pages, "you decide" still

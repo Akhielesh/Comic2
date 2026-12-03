@@ -32,7 +32,9 @@ import {
   type FakeImages,
   type ScriptedLlm
 } from '../comic/orchestrator.fakes.js';
-import { JOB_TIMINGS, MAX_STYLE_DIRECTIONS, noticeCard } from '../comic/jobs.js';
+import { JOB_TIMINGS, MAX_STYLE_DIRECTIONS, noticeCard, planPagesUsd, spendIsByok } from '../comic/jobs.js';
+import { PLAN_WRITER_PASSES } from '../comic/writer.js';
+import { textRatesOf } from '../../../shared/comic/priceBook.js';
 import { actionHandlerFor } from '../comic/actions/index.js';
 import type { ActionHandler } from '../comic/extensions.js';
 import { CONSISTENCY_NOT_AVAILABLE } from '../comic/actions/consistency.js';
@@ -417,7 +419,7 @@ describe('owner-selected private director drafts', () => {
     doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
     await stream(doc.id, { kind: 'message', text: 'you decide' });
     const older = offerOf(doc.id).card!;
-    // The creator lowers the comic's budget below the planning estimate (one pass and its one repair).
+    // The creator lowers the comic's budget below the planning estimate (the pass and its repairs, PLAN_WRITER_PASSES).
     peekStudioSession(doc.id)!.commit([{ op: 'settings', patch: { budgetUsd: 0.0001 } }]);
     const asked = await stream(doc.id, { kind: 'message', text: 'U decide the rest.' });
     expect(asked.events.filter(e => e.type === 'error')).toEqual([]);
@@ -434,6 +436,26 @@ describe('owner-selected private director drafts', () => {
     expect(peekStudioSession(doc.id)!.doc.spend.totalUsd).toBe(0);
     expect(draftExecutor).not.toHaveBeenCalled();
     expect(llm.calls).toHaveLength(0);
+  });
+
+  it('offers a draft only within the bound its claim checks: the pass, its repair round and the page-count repair', async () => {
+    const onePass = (doc: ComicDoc) =>
+      planPagesUsd({ ...doc, format: { ...doc.format, pageCount: 6 } }, spendIsByok(KEYS), { text: textRatesOf(registryPriceBook()) });
+    // Room for two writer passes but not PLAN_WRITER_PASSES: the claim would refuse this budget, so no offer is made.
+    const tight = seed(createEmptyDoc('delegated-bound-tight'));
+    tight.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    tight.settings = { ...tight.settings, budgetUsd: (PLAN_WRITER_PASSES - 0.5) * onePass(tight) };
+    await stream(tight.id, { kind: 'message', text: 'you decide' });
+    expect(offerOf(tight.id).card).toBeUndefined();
+    expect(peekStudioSession(tight.id)!.doc.conversation.at(-1)!.text).toMatch(/more than this comic’s budget has left\./);
+    // Room for every pass: the offer is made, and its tap reaches the claim's own check without a budget refusal.
+    const roomy = seed(createEmptyDoc('delegated-bound-roomy'));
+    roomy.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    roomy.settings = { ...roomy.settings, budgetUsd: (PLAN_WRITER_PASSES + 0.2) * onePass(roomy) };
+    await stream(roomy.id, { kind: 'message', text: 'you decide' });
+    expect(offerOf(roomy.id).card).toMatchObject({ type: 'draft_offer', idea });
+    expect(llm.calls).toHaveLength(0);
+    expect(draftExecutor).not.toHaveBeenCalled();
   });
 
   it('a deploy stops a running draft at once: the draining process saves it interrupted, never a plan written after', async () => {

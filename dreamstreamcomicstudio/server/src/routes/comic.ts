@@ -73,6 +73,7 @@ import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../co
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
 import { ASPECT_RATIOS, budgetOf, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
 import { loadPublicByProjectId } from '../comic/publication/index.js';
 import { applyAttachmentTargets, takeInbox } from '../comic/refs/index.js';
@@ -558,7 +559,9 @@ async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, 
   const prices = { text: await textRatesWithin(ctx) };
   const doc = { ...session.doc, format: { ...session.doc.format, pageCount: pages } };
   const cap = budgetOf(doc.settings);
-  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + 2 * planPagesUsd(doc, byok, prices) > cap + 1e-9;
+  // The same bound the draft's claim checks (runAction's plan_pages): the pass, its repair round and the targeted
+  // page-count repair. An offer the claim would refuse for budget is never made.
+  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + PLAN_WRITER_PASSES * planPagesUsd(doc, byok, prices) > cap + 1e-9;
   const cost = costFormatterFor(ctx);
   return { pages, overBudget, cost, price: planPagesQuoteText(doc, cost, byok, prices) };
 }
