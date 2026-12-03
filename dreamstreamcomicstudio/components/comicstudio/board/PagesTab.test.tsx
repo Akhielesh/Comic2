@@ -665,6 +665,45 @@ describe('PagesTab', () => {
     expect(within(card(2)).queryByText('“You owe me an explanation, Maya.”')).toBeNull();
   });
 
+  it('compact cards: an overline title read as "Page n", the select box over the art corner, a lone ⋯ with a 44 px ::after', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].render.asset = asset('u/proj/pages/p1.png', { w: 1024, h: 1024 });
+    });
+    const studio = makeStudio(doc);
+    render(<PagesTab studio={studio} doc={doc} />);
+    // Large cards first: the select box sits in the header and the ⋯ is a real 44 px box on touch.
+    const largeMenu = within(card(1)).getByRole('button', { name: 'Page 1 actions' });
+    expect(card(1).querySelector('header')!.contains(within(card(1)).getByRole('checkbox', { name: 'Select page 1' }))).toBe(true);
+    expect(largeMenu.className).toContain('coarse:h-11');
+    fireEvent.click(screen.getByRole('radio', { name: 'Compact' }));
+    const c1 = card(1);
+    // The title is the overline recipe; it reads "Page 1" and shows "P1" where the card has no room for more.
+    const title = within(c1).getByRole('heading', { name: 'Page 1' });
+    expect(title.className).toContain('uppercase');
+    expect(within(c1).getByTestId('page-short-title')).toHaveTextContent(/^P1$/);
+    expect(within(c1).getByTestId('page-short-title')).toHaveAttribute('aria-hidden', 'true');
+    // The select box left the header for the art's top corner, beside the art (never inside its open-the-editor tap).
+    const box = within(c1).getByRole('checkbox', { name: 'Select page 1' });
+    expect(c1.querySelector('header')!.contains(box)).toBe(false);
+    const art = within(c1).getByTestId('page-art');
+    expect(art.contains(box)).toBe(false);
+    expect(art.parentElement!.contains(box)).toBe(true);
+    expect(within(c1).getByTestId('page-select').className).toMatch(/\babsolute\b.*\btop-1\b|\btop-1\b.*\babsolute\b/);
+    expect(within(c1).getByTestId('page-select').className).toContain('coarse:after:h-[var(--ds-density-touch)]');
+    fireEvent.click(box);
+    expect(studio.openPage).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Selected pages' })).toHaveTextContent('1 page selected');
+    // The wrong-shape note moves to the other corner, clear of the box.
+    expect(within(c1).getByText(/book is/).closest('span.pointer-events-none')!.className).toContain('right-1.5');
+    // The ⋯ is the header's only button: a small box whose ::after takes a 44 px tap, not a 44 px box.
+    const menu = within(c1).getByRole('button', { name: 'Page 1 actions' });
+    expect(within(c1.querySelector('header')!).getAllByRole('button')).toEqual([menu]);
+    expect(menu.className).not.toContain('coarse:h-11');
+    expect(menu.className).toContain('coarse:after:w-[var(--ds-density-touch)]');
+    fireEvent.click(menu);
+    expect(screen.getByRole('menu', { name: 'Page 1 actions' })).toBeInTheDocument();
+  });
+
   it('the Book section toggles free software pages with an undo', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
