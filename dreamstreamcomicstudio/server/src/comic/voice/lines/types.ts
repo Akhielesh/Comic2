@@ -1,0 +1,46 @@
+// The keys of the studio's own lines (simple-creation.md § Studio lines). A pool maps each key to 2-4 variants; a
+// variant is a template whose {placeholders} the caller fills (prices come worded by costText.ts, never raw dollars).
+
+export type LineKey =
+  | 'heard'
+  | 'voice_simple'
+  | 'voice_detailed'
+  | 'voice_balanced'
+  | 'voice_auto'
+  | 'gate_budget'
+  | 'gate_first_render'
+  | 'gate_plan_review'
+  | 'gate_plan_review_handmade'
+  | 'gate_redraw'
+  | 'gate_no_intent'
+  | 'gate_stale'
+  | 'gate_ready'
+  | 'plan_ready'
+  | 'plan_next'
+  | 'plan_next_draft'
+  | 'plan_next_step'
+  | 'style_locked'
+  | 'style_set'
+  | 'estimate_ready'
+  | 'recap'
+  | 'style_is'
+  | 'cast_is'
+  | 'plan_is'
+  | 'companions'
+  | 'drawing_now'
+  | 'approve_price'
+  | 'done'
+  | 'couldnt_err'
+  | 'couldnt'
+  | 'phase_story'
+  | 'phase_style'
+  | 'phase_plan'
+  | 'phase_draw'
+  | 'phase_cover'
+  | 'phase_done'
+  | 'refusal'
+  | 'run_out'
+  | 'source';
+
+export type LinePool = Partial<Record<LineKey, readonly string[]>>;
+export type LineVars = Readonly<Record<string, string | number | undefined>>;

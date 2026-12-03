@@ -1,0 +1,108 @@
+// The same request in each voice, on a phone and on a desktop (docs/features/simple-creation.md): how much of the reply
+// shows, what waits behind More, how many chips it offers, and the VOICE block the model read. No paid call: the model
+// is scripted.
+
+import { describe, expect, it } from 'vitest';
+import { createEmptyDoc, type ComicDoc } from '../../../shared/comic/doc.js';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import type { HintInput } from '../../../shared/comic/events.js';
+import { CHIP_CAPS } from '../../../shared/comic/chipPolicy.js';
+import { fullReplyText, sentencesOf, voiceProfile, type Surface, type VoiceChoice } from '../../../shared/comic/voice.js';
+import { runDirectorTurn } from './director.js';
+import { newSession, scriptedLlm, testContext } from './orchestrator.fakes.js';
+import { LOOK_UP_FACT } from './tools/facts.js';
+
+const LONG_REPLY =
+  'Love it, Mia is in. Her cape is red now. The dog gets a tiny hat. I kept the lake from your first idea. Next we can plan the pages. Or we can pick a style first.';
+const ON: StudioCaps = { ...DEFAULT_CAPS, simple: true };
+
+const docIn = (voice?: VoiceChoice): ComicDoc => {
+  const doc = createEmptyDoc('proj-golden');
+  return voice ? { ...doc, settings: { ...doc.settings, voice } } : doc;
+};
+
+async function turn(opts: { voice?: VoiceChoice; surface: Surface; caps?: StudioCaps; reply?: string; text?: string; input?: HintInput }) {
+  const session = newSession(docIn(opts.voice));
+  const llm = scriptedLlm({ director: [{ text: opts.reply ?? LONG_REPLY }] });
+  const ctx = testContext(session, { llm, caps: opts.caps ?? ON });
+  ctx.hint = { surface: opts.surface, input: opts.input ?? (opts.surface === 'phone' ? 'touch' : 'mouse'), viewing: 'chat' };
+  await runDirectorTurn(ctx, { text: opts.text ?? 'Mia wears a red cape and her dog wears a hat.', attachments: [] });
+  const reply = session.doc.conversation.find((m) => m.role === 'assistant')!;
+  const system = llm.calls[0].messages[0].content as string;
+  return { reply, system, llm, ctx };
+}
+
+describe('the same request in three voices', () => {
+  const cases: Array<{ voice: VoiceChoice; surface: Surface }> = (['simple', 'balanced', 'detailed'] as const).flatMap((voice) =>
+    (['phone', 'desktop'] as const).map((surface) => ({ voice, surface }))
+  );
+
+  for (const { voice, surface } of cases) {
+    it(`${voice} on a ${surface}: the first sentences show, the rest waits behind More, chips within the cap`, async () => {
+      const { reply, system } = await turn({ voice, surface });
+      const shown = voiceProfile(voice, surface).shown;
+      expect(sentencesOf(reply.text)).toHaveLength(shown);
+      expect(reply.more).toBeTruthy();
+      // Nothing is lost: what shows and what waits make the whole reply, in order.
+      expect(fullReplyText(reply)).toBe(LONG_REPLY);
+      expect((reply.suggestions || []).length).toBeLessThanOrEqual(CHIP_CAPS[voice]);
+      expect(system).toContain(`VOICE (${voice}):`);
+    });
+  }
+
+  it('shows fewer sentences on a phone than on a desktop for the balanced voice', async () => {
+    const phone = await turn({ voice: 'balanced', surface: 'phone' });
+    const desktop = await turn({ voice: 'balanced', surface: 'desktop' });
+    expect(sentencesOf(phone.reply.text).length).toBeLessThan(sentencesOf(desktop.reply.text).length);
+  });
+
+  it('never folds a price behind More', async () => {
+    const reply = 'Love it. Mia is in. The dog gets a hat. Drawing both pages is ≈ $0.24. Tap Approve when ready.';
+    const { reply: msg } = await turn({ voice: 'simple', surface: 'phone', reply });
+    // The price sentence shows (in this person's terms: the test account is on the allowance, so no dollars at all).
+    expect(msg.text).toMatch(/Drawing both pages is /);
+    expect(msg.text).not.toContain('$');
+    expect(msg.more || '').not.toMatch(/Drawing both pages/);
+  });
+
+  it('talks young to an under-13 account: no recap card, a short shown part, two chips at most', async () => {
+    const { reply, system } = await turn({ surface: 'desktop', caps: { ...ON, youngCreator: true } });
+    expect(system).toContain('VOICE (young):');
+    expect(system).toContain('friendly art buddy');
+    expect(sentencesOf(reply.text)).toHaveLength(2);
+    expect((reply.cards || []).some((c) => c.type === 'recap')).toBe(false);
+    expect((reply.suggestions || []).length).toBeLessThanOrEqual(2);
+  });
+
+  it('with the voices off reads balanced, still folds the rest behind More, and keeps the original lines', async () => {
+    const { reply, system } = await turn({ surface: 'desktop', caps: { ...DEFAULT_CAPS }, voice: 'simple' });
+    expect(system).toContain('VOICE (balanced):');
+    expect(sentencesOf(reply.text)).toHaveLength(3);
+    expect(fullReplyText(reply)).toBe(LONG_REPLY);
+  });
+});
+
+describe('the hint', () => {
+  it('reads words that came in by voice back first, before the reply streams', async () => {
+    const { reply, ctx } = await turn({ surface: 'phone', input: 'voice', reply: 'Done — the cape is red.', caps: { ...DEFAULT_CAPS } });
+    expect(reply.text).toBe('I heard: “Mia wears a red cape and her dog wears a hat.”.\n\nDone — the cape is red.');
+    const deltas = ctx.events.filter((e) => e.type === 'delta').map((e) => (e as { text: string }).text);
+    expect(deltas[0]).toBe('I heard: “Mia wears a red cape and her dog wears a hat.”.');
+    expect(deltas[1]).toBe('\n\n');
+  });
+});
+
+describe('a side question', () => {
+  it('gets look_up_fact as its only tool, nothing in the comic changes, and the source stays shown', async () => {
+    const answer = 'A giraffe can grow to about 5.5 metres tall. That is taller than a bus. Its neck alone is about 2 metres. Want Mia to ride one in the story?\nSource: https://en.wikipedia.org/wiki/Giraffe';
+    const { reply, llm } = await turn({ surface: 'phone', voice: 'simple', text: 'How tall is a giraffe?', reply: answer });
+    expect(llm.calls[0].tools!.map((t) => t.function.name)).toEqual([LOOK_UP_FACT]);
+    expect(llm.calls[0].messages[0].content).toContain('SIDE QUESTION');
+    expect(reply.text.endsWith('Source: https://en.wikipedia.org/wiki/Giraffe')).toBe(true);
+  });
+
+  it('is never a question about the comic or one of its names', async () => {
+    const { llm } = await turn({ surface: 'desktop', text: 'How tall is the giraffe on page 2?', reply: 'Quite tall.' });
+    expect(llm.calls[0].tools!.map((t) => t.function.name)).not.toEqual([LOOK_UP_FACT]);
+  });
+});

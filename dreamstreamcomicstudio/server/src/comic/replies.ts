@@ -39,6 +39,8 @@ import { formatUsd, type ImageJobKind } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/comic/plan.js';
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
+import type { Voice } from '../../../shared/comic/voice.js';
+import { studioLine, type LineKey, type LineVars } from './voice/lines/index.js';
 
 // ── Text helpers ─────────────────────────────────────────────────────────────
 
@@ -873,14 +875,24 @@ export function retryNextSteps(doc: ComicDoc, failed: RenderTarget[], byok = fal
   return steps;
 }
 
-/** The single most useful next step for a "Done." reply, by phase. */
-export function phaseHint(doc: ComicDoc): string {
-  if (!clean(doc.brief.premise) && !clean(doc.brief.logline) && !doc.cast.length && !clean(doc.source.script)) return 'Tell me about your story — who is in it and what happens?';
-  if (doc.style.status === 'empty') return 'Next: pick a style?';
-  if (!doc.pages.length) return 'Next: plan the pages?';
-  if (pageTargets(doc).length) return 'Next: draw the pages?';
-  if (coverNeedsDraw(doc)) return 'Want the cover next?';
-  return 'Read it, or tell me what to change.';
+/**
+ * The single most useful next step for a "Done." reply, by phase, in a voice (simple-creation.md § Studio lines; no
+ * voice or seed: the studio's original wording).
+ */
+export function phaseHint(doc: ComicDoc, voice: Voice = 'balanced', seed?: string): string {
+  const key: LineKey =
+    !clean(doc.brief.premise) && !clean(doc.brief.logline) && !doc.cast.length && !clean(doc.source.script)
+      ? 'phase_story'
+      : doc.style.status === 'empty'
+        ? 'phase_style'
+        : !doc.pages.length
+          ? 'phase_plan'
+          : pageTargets(doc).length
+            ? 'phase_draw'
+            : coverNeedsDraw(doc)
+              ? 'phase_cover'
+              : 'phase_done';
+  return studioLine(key, voice, {}, seed);
 }
 
 /**
@@ -917,6 +929,12 @@ export interface ComposeInput {
   after: ComicDoc;
   turn: DirectorTurn;
   userText: string;
+  /** The voice the lines read in (absent: balanced, the studio's original wording). */
+  voice?: Voice;
+  /** Which variant each line reads (absent: the original wording). */
+  seed?: string;
+  /** The word budget (absent: 60, or 48 with a question); young and simple pass their profile's. */
+  words?: number;
 }
 
 const BRIEF_KEYS = ['title', 'audience', 'genre', 'tone', 'setting', 'premise', 'logline'] as const;
@@ -963,6 +981,8 @@ const approxPrice = (p: string): string => (/\$/.test(p) ? `≈ ${p.replace(/^[�
  */
 export function composeTurnReply(i: ComposeInput): string {
   const { before, after, turn } = i;
+  const voice: Voice = i.voice ?? 'balanced';
+  const say = (key: LineKey, vars: LineVars = {}) => studioLine(key, voice, vars, i.seed);
   // Each clause has a drop priority for the word budget: 0 = never dropped (money, failures,
   // the IP homage, errors — honesty beats brevity), higher numbers are dropped first.
   const clauses: Array<{ text: string; drop: number }> = [];
@@ -975,7 +995,7 @@ export function composeTurnReply(i: ComposeInput): string {
   const changes = understandingChanges(before, after);
   const early = userTurnCount(after) <= 3;
   const recapped = !!recap && ((early && changes >= 1) || changes >= 2);
-  if (recapped) add(`Got it — ${recap}.`, 2);
+  if (recapped) add(say('recap', { recap }), 2);
 
   // 2) IP homage, said once (never dropped: doc.safety.ipNoted marks it as said).
   if (turn.ipNames?.length) {
@@ -986,46 +1006,47 @@ export function composeTurnReply(i: ComposeInput): string {
   }
 
   // 3) Style and cast changes not already covered by the recap.
-  if (!recapped && clean(before.style.name) !== clean(after.style.name) && clean(after.style.name)) add(`Style: ${clean(after.style.name)}.`, 3);
+  if (!recapped && clean(before.style.name) !== clean(after.style.name) && clean(after.style.name)) add(say('style_is', { name: clean(after.style.name) }), 3);
   const added = after.cast.filter((c) => !before.cast.some((b) => b.id === c.id));
-  if (!recapped && added.length) add(`Cast: ${joinList(added.slice(0, 5).map((c) => castNoun(c)))}${added.length > 5 ? ` and ${added.length - 5} more` : ''}.`, 3);
+  if (!recapped && added.length) add(say('cast_is', { list: `${joinList(added.slice(0, 5).map((c) => castNoun(c)))}${added.length > 5 ? ` and ${added.length - 5} more` : ''}` }), 3);
   else if (recapped && added.some((c) => castKindOf(c) !== 'person') && /\b(other|some|few|several|animals|creatures|friends|critters)\b/i.test(i.userText)) {
-    add('I picked those companions — change them any time.', 3);
+    add(say('companions'), 3);
   }
 
   // 4) The plan.
   const planned = turn.plannedThisTurn && after.pages.length;
   if (planned) {
     const p1 = [...after.pages].sort((a, b) => a.n - b.n)[0];
-    add(`Here's the plan — ${plural(after.pages.length, 'page')}, ${plural(totalPanels(after), 'panel')}${p1?.summary ? `: ${clip(clean(p1.summary), 90)}` : ''}.`, 1);
+    const panels = plural(totalPanels(after), 'panel');
+    add(say('plan_is', { pages: plural(after.pages.length, 'page'), panels, pictures: panels.replace(/\bpanels?\b/, (w) => (w === 'panel' ? 'picture' : 'pictures')), first: p1?.summary ? `: ${clip(clean(p1.summary), 90)}` : '' }), 1);
   }
 
   // 5) Money: failed runs, started runs, gates, nothing to draw.
   if (failure) add(failure);
   else {
     const started = turn.log.map((l) => STARTED_RE.exec(l.result)).find(Boolean);
-    if (started) add(`Drawing ${started[1]} now (${approxPrice(started[2])}) — it appears on the board as it finishes.`);
+    if (started) add(say('drawing_now', { what: started[1], price: approxPrice(started[2]) }));
     const gate = after.gate?.status === 'open' && before.gate?.id !== after.gate.id ? after.gate : null;
-    if (gate) add(`That's ≈ ${formatUsd(gate.estimateUsd)} for ${clean(gate.title).replace(/^Draw |\?$/g, '') || 'the drawing'} — tap Approve when you're ready.`);
+    if (gate) add(say('approve_price', { price: `≈ ${formatUsd(gate.estimateUsd)}`, what: clean(gate.title).replace(/^Draw |\?$/g, '') || 'the drawing' }));
     else if (!started) {
       const gatedLog = turn.log.map((l) => GATED_RE.exec(l.result)).find(Boolean);
-      if (gatedLog) add(`That's ${approxPrice(gatedLog[1])} for ${gatedLog[2]} — tap Approve when you're ready.`);
+      if (gatedLog) add(say('approve_price', { price: approxPrice(gatedLog[1]), what: gatedLog[2] }));
     }
     if (turn.outcome === 'nothing' && !started) add(nothingLine(after, turn));
   }
 
   // 6) Small free edits.
-  if (!clauses.length && turn.captured.length) add(`Done — ${joinList(turn.captured.slice(0, 4))}.`);
+  if (!clauses.length && turn.captured.length) add(say('done', { list: joinList(turn.captured.slice(0, 4)) }));
 
   // 7) Errors only.
   if (!clauses.length && turn.log.length && turn.log.every((l) => !l.ok)) {
     const err = firstErrorLine(turn);
-    add(err ? `I couldn't do that: ${err}` : "I couldn't do that one — could you say it another way?");
+    add(err ? say('couldnt_err', { err }) : say('couldnt'));
   }
 
   // 8) Fit the budget by dropping the least important clauses first (never the money/failure lines).
   const question = clean(turn.question);
-  const budget = question ? 48 : 60;
+  const budget = i.words ? (question ? Math.round(i.words * 0.8) : i.words) : question ? 48 : 60;
   const kept = [...clauses];
   const total = () => kept.reduce((n, c) => n + words(c.text), 0);
   while (total() > budget) {
@@ -1035,7 +1056,7 @@ export function composeTurnReply(i: ComposeInput): string {
   }
   let body = kept.map((c) => c.text).join(' ').trim();
   if (question) body = body ? `${body} ${/[?]$/.test(question) ? question : `${question}?`}` : question;
-  if (!body) body = turn.log.length ? `Done. ${phaseHint(after)}` : phaseHint(after);
+  if (!body) body = turn.log.length ? `${voice === 'young' ? 'Done!' : 'Done.'} ${phaseHint(after, voice, i.seed)}` : phaseHint(after, voice, i.seed);
   return body.trim();
 }
 

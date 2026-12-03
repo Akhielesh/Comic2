@@ -227,6 +227,9 @@ import { MODEL_LOCKED_CODE, assertSettingsPatchAllowed, modelLockedError, modelN
 import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
+import { sayLine } from './voice.js';
+import { VOICE_CHOICES } from '../../../shared/comic/voice.js';
+import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
 
 // ── Limits & constants ───────────────────────────────────────────────────────
@@ -1938,25 +1941,25 @@ function createGate(
   // The new gate takes the one gate slot: an open gate it replaces is stamped 'replaced' on its card.
   commitGate(ctx, gate, originOf(opts), { kind: 'open' });
   const onModel = textSpend ? '' : ` on ${nickname}`;
+  // In this person's voice (simple-creation.md § Studio lines): a young creator never reads the model's name; the voices
+  // off, every gate reads its original wording. The same facts in every variant: what, the price, the model.
+  const lineVars = { what: plan.what, price, on: onModel, ...(extra.staleFrom !== undefined ? { was: cost(extra.staleFrom) } : {}) };
+  const gateLine = (key: LineKey) => sayLine(ctx, doc, key, lineVars, gate.id);
   const text = (() => {
     switch (reason) {
       case 'budget':
-        return `This would go over your budget: ${price} for ${plan.what}. Approve to go over, or raise the budget.`;
+        return gateLine('gate_budget');
       case 'first_render':
-        return `Before the first drawing, here's exactly what I'll draw: ${plan.what}${onModel}, ${price}. Approve to start, or change anything first.`;
+        return gateLine('gate_first_render');
       case 'plan_review':
         // A handmade book's drawing after page 1: the storyboard isn't new, the pages still to draw wait for Approve.
-        return handmadeGate
-          ? `Here's what's still to draw: ${plan.what}${onModel}, ${price}. The pages drawn so far stay as they are; nothing more is drawn until you approve.`
-          : `Here's the plan I'd draw: ${plan.what}${onModel}, ${price}. Approve to draw it, or edit any page first.`;
+        return gateLine(handmadeGate ? 'gate_plan_review_handmade' : 'gate_plan_review');
       case 'redraw':
-        return `That's already drawn and up to date — a new take of ${plan.what} costs ${price}. Approve to redraw.`;
+        return gateLine('gate_redraw');
       case 'no_intent':
-        return `I can draw ${plan.what} for ${price}${onModel} — tap Approve if you want it.`;
+        return gateLine('gate_no_intent');
       default:
-        return extra.staleFrom !== undefined
-          ? `The price changed since that button was shown: ${plan.what} is now ${price} (was ${cost(extra.staleFrom)}). Approve to go ahead.`
-          : `Ready when you are: ${price} for ${plan.what}${onModel}.`;
+        return gateLine(extra.staleFrom !== undefined ? 'gate_stale' : 'gate_ready');
     }
   })();
   const heldText = heldCard && held?.notice ? ` ${held.notice}` : '';
@@ -5550,7 +5553,7 @@ function pickStyle(ctx: StudioContext, optionId: string, opts: RunActionOptions,
   const origin = originOf(opts);
   commitAs(ctx, [{ op: 'style', patch: { status: 'locked', name: option.name, spec: option.spec, board, presetId: undefined, palette: undefined, linework: undefined } }], origin, 'Pick style');
   const steps = nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices });
-  deliver(ctx, opts, `Locked “${option.name}”. Every sheet and page now follows it.`, [], steps);
+  deliver(ctx, opts, sayLine(ctx, ctx.session.doc, 'style_locked', { name: option.name }, option.id), [], steps);
   return { status: 'done', message: `Locked the style “${option.name}”.`, nextSteps: steps };
 }
 
@@ -5774,14 +5777,15 @@ export async function planPages(
   const fitNote = fitNotes.length ? ` ${fitNotes.join(' ')}` : '';
   const abbreviatedSource = opts.draft && (opts.draft.writerSource ?? before.source.script ?? '').trim().length > WRITER_SOURCE_LIMIT;
   const sourceNote = abbreviatedSource ? ' Your full source is saved. For this draft the writer used the beginning and end of the script and omitted part of the middle.' : '';
+  // In this person's voice (simple-creation.md § Studio lines; the voices off: the original wording).
+  const planSeed = card.id;
   const planReview = opts.draft
-    ? `I’ve chosen the look, cast and page layouts. Review the drawing estimate to start the illustrations.${sourceNote}`
-    : opts.planStep
-      ? 'Read it here; your plan of work carries on with the next step.'
-      : 'Read it here — edit anything, then draw the pages.';
+    ? `${sayLine(ctx, after, 'plan_next_draft', {}, planSeed)}${sourceNote}`
+    : sayLine(ctx, after, opts.planStep ? 'plan_next_step' : 'plan_next', {}, planSeed);
+  const planReady = sayLine(ctx, after, 'plan_ready', { pages: plural(after.pages.length, 'page'), cast: result.newCast.length ? `, plus ${plural(result.newCast.length, 'new character')}` : '' }, planSeed);
   const text = revising && !rewroteAll
     ? `Rewrote ${plural(result.pages.length, 'page')}.${fitNote}${drawnNote}${castNote}`
-    : `Here's the plan: ${plural(after.pages.length, 'page')}${result.newCast.length ? `, plus ${plural(result.newCast.length, 'new character')}` : ''}. ${planReview}${fitNote}${drawnNote}${castNote}`;
+    : `${planReady} ${planReview}${fitNote}${drawnNote}${castNote}`;
   const steps = opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices: await priceBookWithin(ctx) });
   opts.draft?.assertActive();
   deliver(ctx, runOpts, text, [card], steps);
@@ -5998,13 +6002,16 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
       budgetUsd: (v) => (v === null ? null : num(v, 0, 100_000)),
       imageModelOverride: (v) =>
         v === null || v === '' ? null : typeof v === 'string' && IMAGE_MODELS.some((m) => m.id === v && m.lifecycle !== 'deprecated') ? v : undefined,
-      reviewFirstRender: (v) => (typeof v === 'boolean' ? v : undefined)
+      reviewFirstRender: (v) => (typeof v === 'boolean' ? v : undefined),
+      // How the Director talks in this comic (simple-creation.md); null = Automatic again.
+      voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES))
     },
     'settings'
   );
   // null clears an optional setting.
   if (out.budgetUsd === null || out.budgetUsd === 0) out.budgetUsd = undefined;
   if (out.imageModelOverride === null) out.imageModelOverride = undefined;
+  if (out.voice === null) out.voice = undefined;
   return out as Partial<Settings>;
 };
 

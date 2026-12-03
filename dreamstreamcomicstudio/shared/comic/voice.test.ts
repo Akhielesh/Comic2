@@ -167,7 +167,7 @@ describe('readingGrade', () => {
 
 describe('sentencesOf and shapeReply', () => {
   const reply =
-    'Done — Maya now wears a red scarf. The harbour scene opens page 2. I kept the dawn light from your notes. Next, the gulls get a beat of their own. Want me to plan the rest?';
+    'Done — Maya now wears a red scarf. The harbour scene opens page 2. I kept the dawn light from your notes. Next, the gulls get a beat of their own. The cover can wait.';
 
   it('splits sentences, keeping prices together', () => {
     expect(sentencesOf('That costs $0.12. Approve to start!')).toEqual(['That costs $0.12.', 'Approve to start!']);
@@ -177,7 +177,7 @@ describe('sentencesOf and shapeReply', () => {
   it('shows the first N sentences and folds the rest; shown + more is the reply', () => {
     const shaped = shapeReply(reply, 2);
     expect(shaped.text).toBe('Done — Maya now wears a red scarf. The harbour scene opens page 2.');
-    expect(shaped.more).toBe('I kept the dawn light from your notes. Next, the gulls get a beat of their own. Want me to plan the rest?');
+    expect(shaped.more).toBe('I kept the dawn light from your notes. Next, the gulls get a beat of their own. The cover can wait.');
     expect(fullReplyText(shaped).replace(/\s+/g, ' ')).toBe(reply);
   });
 
@@ -196,6 +196,13 @@ describe('sentencesOf and shapeReply', () => {
     expect(usage.text).toContain('of your usage');
   });
 
+  it('never folds a question the person has to answer', () => {
+    const asked = shapeReply('Done. Maya is in. The dog gets a hat. Want me to plan the pages? The cover can wait.', 2);
+    expect(asked.text).toBe('Done. Maya is in. The dog gets a hat. Want me to plan the pages?');
+    expect(asked.more).toBe('The cover can wait.');
+    expect(shapeReply('Done. Maya is in. The dog gets a hat. Should the dog say “woof?”', 1).more).toBeUndefined();
+  });
+
   it('leaves short replies whole', () => {
     expect(shapeReply('One. Two.', 3)).toEqual({ text: 'One. Two.' });
     expect(shapeReply('', 2)).toEqual({ text: '' });
@@ -211,11 +218,12 @@ describe('sentencesOf and shapeReply', () => {
     }
   });
 
-  it('mustShow reads prices, failures and safety changes', () => {
+  it('mustShow reads prices, failures, safety changes and questions', () => {
     expect(mustShow('That is $0.12.')).toBe(true);
     expect(mustShow('It uses a little of your usage.')).toBe(true);
     expect(mustShow("The cover couldn't draw.")).toBe(true);
     expect(mustShow('I kept it gentle for young readers.')).toBe(true);
+    expect(mustShow('Want to see the options?')).toBe(true);
     expect(mustShow('Maya waves.')).toBe(false);
   });
 });

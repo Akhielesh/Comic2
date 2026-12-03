@@ -17,7 +17,7 @@ import type {
   SpendKind
 } from '../../../shared/comic/doc.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
-import type { OpsOrigin, StudioEvent } from '../../../shared/comic/events.js';
+import type { OpsOrigin, StudioEvent, StudioHint } from '../../../shared/comic/events.js';
 import type { StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { ContentRating } from '../../../shared/comic/safety.js';
 import type { ImageModelSpec, ImageRoute } from '../../../shared/comic/models.js';
@@ -385,6 +385,11 @@ export interface StudioContext {
    * balance is unknown and paid steps start as before (the allowance check needs only `caps.usage`).
    */
   credit?: CreditPort;
+  /**
+   * This request's hint from the client (simple-creation.md § Hint): its surface, how the words came in, what is on
+   * screen, the account's voice preference. For this turn only: never stored, never logged. Absent ⇒ desktop, typed.
+   */
+  hint?: StudioHint;
 }
 
 /** How a paid step learns what the owner's OWN key has left (never anyone else's, never a platform key). */

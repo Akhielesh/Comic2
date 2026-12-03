@@ -49,7 +49,8 @@ describe('runDirectorTurn', () => {
     expect(reply.text).toBe('Love it — Maya is in.');
     // Early turn that learned something: a live recap card leads, then the question.
     expect(reply.cards).toEqual([expect.objectContaining({ type: 'recap' }), expect.objectContaining({ type: 'options', question: 'What tone?' })]);
-    expect(reply.suggestions!.length).toBeGreaterThanOrEqual(2);
+    // The open question is the one thing to answer: no chips stack under it (shared/comic/chipPolicy.ts).
+    expect(reply.suggestions).toEqual([]);
     // ask_user ended the turn: one model call only.
     expect(llm.calls).toHaveLength(1);
     expect(llm.calls[0].tools!.map((t) => t.function.name)).toContain('upsert_character');

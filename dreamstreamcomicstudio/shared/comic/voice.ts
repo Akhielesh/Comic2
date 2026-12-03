@@ -271,8 +271,12 @@ const FAILURE_RE =
 const SAFETY_RE =
   /\b(?:safety|safer|kept (?:it|this|them) (?:gentle|kind|friendly|safe)|toned (?:it |this )?down|softened|PG(?:-13)?|rating|not allowed|for (?:all|young) (?:ages|readers))\b/i;
 
-/** A sentence that must stay in the shown part. */
-export const mustShow = (sentence: string): boolean => MONEY_RE.test(sentence) || FAILURE_RE.test(sentence) || SAFETY_RE.test(sentence);
+/** A question put to the person: they cannot answer what they cannot see. */
+const ASK_RE = /\?[\s"”’')\]]*$/;
+
+/** A sentence that must stay in the shown part: a price, a failure, a safety change or a question to the person. */
+export const mustShow = (sentence: string): boolean =>
+  MONEY_RE.test(sentence) || FAILURE_RE.test(sentence) || SAFETY_RE.test(sentence) || ASK_RE.test(sentence.trim());
 
 export interface ShapedReply {
   /** What the reply shows. */
@@ -282,9 +286,9 @@ export interface ShapedReply {
 }
 
 /**
- * Fold a reply after its first `shown` sentences. Every sentence that holds a price, a failure or a safety change stays
- * shown (the shown part runs through the last of them), so `text + ' ' + more` is the reply, in order. Short replies
- * (and a fold that would hide less than one sentence) are left whole.
+ * Fold a reply after its first `shown` sentences. Every sentence that holds a price, a failure, a safety change or a
+ * question to the person stays shown (the shown part runs through the last of them), so `text + ' ' + more` is the
+ * reply, in order. Short replies (and a fold that would hide less than one sentence) are left whole.
  */
 export const shapeReply = (reply: string, shown: number): ShapedReply => {
   const text = typeof reply === 'string' ? reply : '';

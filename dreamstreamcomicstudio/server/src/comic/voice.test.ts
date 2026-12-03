@@ -1,0 +1,251 @@
+// The server half of the voices (docs/features/simple-creation.md): the VOICE block, the studio lines and their young
+// guard, the voice a turn derives, the stated-age clamp and "talk simpler".
+
+import { describe, expect, it } from 'vitest';
+import { createEmptyDoc, newId, type ComicDoc, type Msg } from '../../../shared/comic/doc.js';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { MODEL_NAME_RE, SURFACES, VOICES, jargonIn, plainCopy, readingGrade, sentencesOf, voiceProfile, type TurnIntent } from '../../../shared/comic/voice.js';
+import { DIRECTOR_SYSTEM_PROMPT } from './director.js';
+import { routeIntent, voiceIntent } from './intents.js';
+import { phaseHint } from './replies.js';
+import { signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
+import { BALANCED_LINES } from './voice/lines/balanced.js';
+import { LINE_POOLS, fillLine, lineVariants, studioLine, variantIndex, type LineKey } from './voice/lines/index.js';
+import { YOUNG_LINES } from './voice/lines/young.js';
+import { plannedDoc } from './orchestrator.fakes.js';
+
+/** DIRECTOR_SYSTEM_PROMPT's length at the base this package started from (8cca9b29), before VOICE existed. */
+const BASE_PROMPT_CHARS = 4261;
+const ON: StudioCaps = { ...DEFAULT_CAPS, simple: true };
+const OFF: StudioCaps = { ...DEFAULT_CAPS, simple: false };
+
+const msg = (role: Msg['role'], text: string, extra: Partial<Msg> = {}): Msg => ({ id: newId('msg'), role, text, at: Date.now(), ...extra });
+const docWith = (texts: string[], patch: Partial<ComicDoc> = {}): ComicDoc => {
+  const doc = createEmptyDoc('proj-voice');
+  return { ...doc, ...patch, conversation: texts.map((t, i) => msg(i % 2 ? 'assistant' : 'user', t)) };
+};
+
+/** Sample vars: a governed price, as costText words it for a person on DreamStream's allowance. */
+const SAMPLE_VARS = {
+  text: 'a cat in a hat',
+  what: '2 pages',
+  price: '≈2% of your usage',
+  was: '≈1% of your usage',
+  on: '',
+  pages: '2 pages',
+  cast: ', plus 1 new friend',
+  name: 'Sunny',
+  recap: 'a cat who finds a hat',
+  list: 'Mia and her dog',
+  pictures: '6 pictures',
+  panels: '6 panels',
+  first: '',
+  err: 'the page was busy.',
+  source: 'https://en.wikipedia.org/wiki/Cat'
+};
+
+const placeholders = (template: string): string[] => [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+describe('VOICE block', () => {
+  const intents: TurnIntent[] = ['act', 'discuss', 'side', 'voice'];
+
+  it('is 450 characters or fewer for every voice, surface and intent', () => {
+    for (const voice of VOICES)
+      for (const surface of SURFACES)
+        for (const intent of intents) {
+          const block = voiceRules(voiceProfile(voice, surface), intent);
+          expect(block.length, `${voice}/${surface}/${intent}`).toBeLessThanOrEqual(450);
+          expect(block.startsWith(`VOICE (${voice}):`)).toBe(true);
+        }
+  });
+
+  it('grows the director prompt by 15% or less over the base', () => {
+    const longest = Math.max(...VOICES.flatMap((v) => SURFACES.flatMap((s) => intents.map((i) => voiceRules(voiceProfile(v, s), i).length))));
+    expect((DIRECTOR_SYSTEM_PROMPT.length + longest) / BASE_PROMPT_CHARS).toBeLessThanOrEqual(1.15);
+    // Rules 2, 3 and 8 defer to it.
+    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/2\. Understand out loud as VOICE says/);
+    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/3\. Questions as VOICE says/);
+    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/8\. Length: follow VOICE/);
+  });
+
+  it('makes the young voice a friendly art buddy that never asks for personal details or suggests the Library', () => {
+    const young = voiceRules(voiceProfile('young'));
+    expect(young).toContain('friendly art buddy');
+    expect(young).toContain('Never ask for names, age, school or home');
+    expect(young).toContain('Never suggest the Library');
+    expect(young).toContain('Never ask before Approve');
+    for (const voice of ['simple', 'balanced', 'detailed'] as const) expect(voiceRules(voiceProfile(voice))).not.toContain('art buddy');
+  });
+
+  it('gives the discuss budget when talking it through and the shorter one on a phone', () => {
+    expect(voiceRules(voiceProfile('balanced', 'desktop'), 'discuss')).toContain('220 words');
+    expect(voiceRules(voiceProfile('balanced', 'phone'), 'discuss')).toContain('80 words');
+    expect(voiceRules(voiceProfile('balanced', 'desktop'), 'act')).toContain('80 words');
+    expect(voiceRules(voiceProfile('young'), 'act')).toContain('25 words');
+  });
+
+  it('shows no dollar sign in any sample (a governed person never reads one)', () => {
+    for (const voice of VOICES) expect(voiceRules(voiceProfile(voice))).not.toMatch(/\$/);
+  });
+});
+
+describe('studio lines', () => {
+  it('reads variant 0, the studio’s original wording, with no seed', () => {
+    expect(studioLine('gate_stale', 'balanced', { what: '2 pages', price: '≈ $0.24', was: '≈ $0.20' })).toBe(
+      'The price changed since that button was shown: 2 pages is now ≈ $0.24 (was ≈ $0.20). Approve to go ahead.'
+    );
+    expect(studioLine('style_locked', 'balanced', { name: 'Ink' })).toBe('Locked “Ink”. Every sheet and page now follows it.');
+    expect(studioLine('estimate_ready', 'balanced')).toBe('Your drawing estimate is ready. Approve it when you’re ready to use your allowance.');
+    expect(studioLine('refusal', 'balanced')).toBe("That one tripped the AI's filter — I can try a toned-down version that keeps the idea.");
+    expect(phaseHint(createEmptyDoc('p'))).toBe('Tell me about your story — who is in it and what happens?');
+  });
+
+  it('picks a variant per seed, the same one every time for the same seed', () => {
+    const seeds = Array.from({ length: 40 }, (_, i) => `msg_${i}`);
+    const picked = new Set(seeds.map((s) => variantIndex('gate_ready', 3, s)));
+    expect(picked.size).toBeGreaterThan(1);
+    for (const s of seeds) expect(studioLine('gate_ready', 'balanced', SAMPLE_VARS, s)).toBe(studioLine('gate_ready', 'balanced', SAMPLE_VARS, s));
+  });
+
+  it('drops a missing var with the space before it and never touches the words filled in', () => {
+    expect(fillLine('Drawing {what} now', {})).toBe('Drawing now');
+    expect(fillLine('I can draw {what} for {price}{on} — tap', { what: 'x', price: 'y' })).toBe('I can draw x for y — tap');
+    expect(fillLine('“{name}”.', { name: 'Wait ... what ?' })).toBe('“Wait ... what ?”.');
+  });
+
+  it('falls back to the balanced line for a key a voice leaves out', () => {
+    expect(lineVariants('companions', 'detailed')).toBe(BALANCED_LINES.companions);
+    expect(lineVariants('run_out', 'young')).toBe(YOUNG_LINES.run_out);
+  });
+
+  it('keeps the same facts in every variant of every voice', () => {
+    // Facts: the placeholders. A young line drops the model ({on}) and reads pictures for panels; nothing else differs.
+    const factsOf = (t: string, young: boolean) => placeholders(t).filter((p) => !(young && p === 'on')).map((p) => (p === 'panels' ? 'pictures' : p));
+    for (const [voice, pool] of Object.entries(LINE_POOLS)) {
+      for (const [key, variants] of Object.entries(pool) as [LineKey, readonly string[]][]) {
+        const want = factsOf(BALANCED_LINES[key]![0], voice === 'young');
+        expect(variants.length, `${voice}.${key}`).toBeGreaterThanOrEqual(1);
+        for (const v of variants) expect(factsOf(v, voice === 'young'), `${voice}.${key}: ${v}`).toEqual(want);
+      }
+    }
+    // Every balanced key has 2-4 variants (source has one: it is a link).
+    for (const [key, variants] of Object.entries(BALANCED_LINES)) if (key !== 'source') expect(variants!.length, key).toBeGreaterThanOrEqual(2);
+  });
+
+  describe('young guard', () => {
+    // Every variant as a young creator reads it: filled in, then through the kid glossary (what studioLine does).
+    const rendered = Object.entries(YOUNG_LINES).flatMap(([key, variants]) => variants!.map((v) => ({ key, line: plainCopy(fillLine(v, SAMPLE_VARS), 'young') })));
+
+    it('covers every key', () => {
+      for (const key of Object.keys(BALANCED_LINES)) expect(YOUNG_LINES[key as LineKey], key).toBeDefined();
+    });
+
+    it('reads at grade 3.5 or lower, 18 words or fewer a sentence', () => {
+      for (const { key, line } of rendered) {
+        if (key === 'source' || key === 'heard') continue; // a link, and the child's own words
+        expect(readingGrade(line), `${key}: ${line}`).toBeLessThanOrEqual(3.5);
+        for (const s of sentencesOf(line)) expect(s.split(/\s+/).filter(Boolean).length, `${key}: ${s}`).toBeLessThanOrEqual(18);
+      }
+    });
+
+    it('has no studio jargon, no model name and no dollar sign', () => {
+      for (const { key, line } of rendered) {
+        expect(jargonIn(line), `${key}: ${line}`).toEqual([]);
+        expect(line, key).not.toMatch(MODEL_NAME_RE);
+        expect(line, key).not.toContain('$');
+      }
+    });
+
+    it('never opens two lines the same way', () => {
+      const openings = rendered.map(({ line }) => line.toLowerCase().replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' '));
+      const dupes = openings.filter((o, i) => openings.indexOf(o) !== i);
+      expect(dupes).toEqual([]);
+    });
+
+    it('runs filled-in words through the kid glossary too', () => {
+      expect(studioLine('done', 'young', { list: 'the panel lettering' })).not.toMatch(/\bpanel\b|\blettering\b/i);
+    });
+  });
+});
+
+describe('the voice a turn derives', () => {
+  it('is balanced, always, with the voices off', () => {
+    const doc = docWith(['I am 8 and I love cats'], { settings: { ...createEmptyDoc('p').settings, voice: 'simple' } });
+    expect(voiceFor({ caps: { ...OFF, youngCreator: true }, hint: { surface: 'phone', input: 'touch', viewing: 'chat', voice: 'detailed' } }, doc)).toBe('balanced');
+    expect(turnVoiceOf({ caps: OFF }, doc, { seed: 'msg_1' }).seed).toBeUndefined();
+  });
+
+  it('follows the comic, then the account, then an under-13 account, then a stated age, then how the person writes', () => {
+    const base = createEmptyDoc('p');
+    const withChoice = { ...base, settings: { ...base.settings, voice: 'detailed' as const } };
+    expect(voiceFor({ caps: { ...ON, youngCreator: true } }, withChoice)).toBe('detailed');
+    expect(voiceFor({ caps: ON, hint: { surface: 'desktop', input: 'mouse', viewing: 'chat', voice: 'simple' } }, base)).toBe('simple');
+    expect(voiceFor({ caps: { ...ON, youngCreator: true }, hint: { surface: 'desktop', input: 'mouse', viewing: 'chat', voice: 'simple' } }, base)).toBe('young');
+    expect(voiceFor({ caps: { ...ON, youngCreator: true } }, base)).toBe('young');
+    expect(voiceFor({ caps: ON }, docWith(['hi, I am 9 years old'], {}))).toBe('young');
+    expect(voiceFor({ caps: ON }, base, "I'm in 3rd grade")).toBe('young');
+    expect(voiceFor({ caps: ON }, docWith(['Why does the splash page need a bleed?', 'ok', 'Why put the beat on a page turn?']))).toBe('detailed');
+    expect(voiceFor({ caps: ON }, base)).toBe('balanced');
+  });
+
+  it('carries the seed only with the voices on, and the surface sets the lengths', () => {
+    const tv = turnVoiceOf({ caps: ON, hint: { surface: 'phone', input: 'touch', viewing: 'chat' } }, createEmptyDoc('p'), { seed: 'msg_9' });
+    expect(tv.seed).toBe('msg_9');
+    expect(tv.profile.shown).toBe(2);
+    expect(tv.profile.discussWords).toBe(80);
+  });
+
+  it('skips option taps when reading how the person writes', () => {
+    const doc = createEmptyDoc('p');
+    doc.conversation = [
+      msg('assistant', 'Which look?', { cards: [{ type: 'options', id: 'c1', question: 'Which look?', choices: [{ id: 'o1', label: 'Explain the splash page and the beat' }] }] }),
+      msg('user', 'Explain the splash page and the beat'),
+      msg('user', 'make it red')
+    ];
+    expect(signalTextsOf(doc)).toEqual([{ text: 'Explain the splash page and the beat', option: true }, { text: 'make it red' }]);
+  });
+});
+
+describe('a stated young age', () => {
+  it('clamps the turn to PG, only ever lowering it, and the newest age wins', () => {
+    expect(turnRating('PG-13', docWith(['I am 8 and I want a dragon']))).toBe('PG');
+    expect(turnRating('G', docWith(['I am 8']))).toBe('G');
+    expect(turnRating('PG-13', docWith(['make a dragon comic']))).toBe('PG-13');
+    expect(turnRating('PG-13', docWith(['I am 8', 'ok', 'kidding, I am 34']))).toBe('PG-13');
+    expect(turnRating('PG-13', createEmptyDoc('p'), "I'm 7")).toBe('PG');
+    // Not an age: page and chapter counts.
+    expect(statedYoungIn(docWith(['make it 8 pages']))).toBe(false);
+  });
+});
+
+describe('what is on screen', () => {
+  it('says "this page" means the page in view, unless something is selected', () => {
+    const doc = plannedDoc();
+    const page = doc.pages[1];
+    expect(viewingLine(doc, { surface: 'desktop', input: 'mouse', viewing: `page:${page.id}` })).toBe(`Viewing: page ${page.n} is on screen; "this page" and "here" mean page ${page.n}.`);
+    expect(viewingLine(doc, { surface: 'desktop', input: 'mouse', viewing: `page:${page.id}` }, { pageId: doc.pages[0].id })).toBe('');
+    expect(viewingLine(doc, { surface: 'desktop', input: 'mouse', viewing: 'page:nope' })).toBe('');
+    expect(viewingLine(doc, undefined)).toBe('');
+  });
+});
+
+describe('"talk simpler" and friends', () => {
+  it('sets the comic’s voice for free, also before any page exists, and answers in the voice it chose', () => {
+    const empty = createEmptyDoc('p');
+    const simpler = routeIntent(empty, 'talk simpler please', { voice: { on: true } });
+    expect(simpler).toMatchObject({ kind: 'voice', ops: [{ op: 'settings', patch: { voice: 'simple' } }] });
+    expect(simpler!.reply).toBe(studioLine('voice_simple', 'simple'));
+    expect(routeIntent(empty, 'more detail', { voice: { on: true } })?.ops).toEqual([{ op: 'settings', patch: { voice: 'detailed' } }]);
+    expect(routeIntent(empty, 'talk normally', { voice: { on: true } })?.ops).toEqual([{ op: 'settings', patch: { voice: 'balanced' } }]);
+    const auto = voiceIntent('talk automatically', { on: true });
+    expect(auto?.ops).toEqual([{ op: 'settings', patch: { voice: undefined } }]);
+  });
+
+  it('keeps a young creator young for "simpler" and does nothing with the voices off', () => {
+    expect(voiceIntent('use easy words', { on: true, young: true })!.reply).toBe(studioLine('voice_simple', 'young'));
+    expect(routeIntent(createEmptyDoc('p'), 'talk simpler', { voice: { on: false } })).toBeNull();
+    expect(routeIntent(createEmptyDoc('p'), 'talk simpler')).toBeNull();
+    // A longer message is the Director's.
+    expect(voiceIntent('talk simpler about the dragon on page two please now', { on: true })).toBeNull();
+  });
+});

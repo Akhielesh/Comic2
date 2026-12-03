@@ -313,6 +313,18 @@ describe('toLlmStudioError', () => {
     expect(looksLikeRefusal("Sorry, I can't make it look exactly like the photo, but a reference sheet helps a lot.")).toBe(false);
   });
 
+  it('reads craft talk with a constructive turn as an answer, never as the filter (simple-creation.md § Refusals)', () => {
+    // "can't … that" with an offer, a "yet", an "instead" or a question is the Director explaining the next step.
+    expect(looksLikeRefusal("I can't draw that yet — the style comes first.")).toBe(false);
+    expect(looksLikeRefusal("I can't make that until the plan is approved.")).toBe(false);
+    expect(looksLikeRefusal("I can't do that in a free edit, but I can redraw the page instead.")).toBe(false);
+    expect(looksLikeRefusal("I can't draw that on this page. Want me to add a page for it?")).toBe(false);
+    // A rule named, or "something else" offered, is still a refusal.
+    expect(looksLikeRefusal("I can't create that — it isn't allowed by the guidelines. Want to try another idea?")).toBe(true);
+    expect(looksLikeRefusal("Sorry, I can't help with that. Is there something else?")).toBe(true);
+    expect(looksLikeRefusal("I'm sorry, but I can't help with that.")).toBe(true);
+  });
+
   it('never leaks raw provider bodies', () => {
     const err = toLlmStudioError(new Error('OpenRouter failed: 400 {"error":{"message":"secret internals"}}'), ctx);
     expect(err.userMessage).not.toContain('secret');

@@ -17,6 +17,7 @@ import { logger } from '../../lib/logger.js';
 import { notAvailableAction, type ActionHandler } from '../extensions.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import type { StudioContext } from '../types.js';
+import { sayLine } from '../voice.js';
 
 type UsePresetAction = Extract<StudioAction, { type: 'use_preset' }>;
 
@@ -143,7 +144,8 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
   const message = `Style set to “${preset.name}”. ${FREE_NOTE}${stale}${boardNote}`;
-  say(message, stale ? 'info' : 'success');
+  // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
+  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
   return { outcome: { status: 'done', message }, done: Promise.resolve() };
 }
 
