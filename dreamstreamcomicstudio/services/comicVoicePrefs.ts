@@ -1,0 +1,136 @@
+// How the Director talks to this account (docs/features/simple-creation.md § Preferences): the account's voice
+// preference (Automatic, Simple, Balanced or Detailed), "Start new comics the simple way" (KID-4's SimpleStart reads
+// it; this package only stores it) and typing help (KID-5's). Per account: kept in this browser under the account's id (every read and write in
+// try/catch: a private window or blocked storage keeps the choice for this page only) and synced to the account through
+// services/cloudSync.ts as `studios.comic`, so every device the account signs in on talks the same way.
+//
+// `voice: 'auto'` is an explicit Automatic, kept so a device that chose Automatic is not outvoted by another device's
+// older Simple when the two merge. The hint (useStudio) sends only a real choice; Automatic sends none.
+
+import { useCallback, useSyncExternalStore } from 'react';
+import { isVoiceChoice, type VoiceChoice } from '../shared/comic/voice';
+
+export type VoicePreference = VoiceChoice | 'auto';
+
+export interface ComicVoicePrefs {
+  /** Absent: never chosen on any device (reads as Automatic). */
+  voice?: VoicePreference;
+  /** "Start new comics the simple way" (KID-4 reads it). */
+  startSimple?: boolean;
+  /** Typing help (KID-5 owns it; kept here so the account's copy round-trips through every build). */
+  typingHelp?: boolean;
+}
+
+/** Fired on window when a preference changes on this page (cloudSync pushes it; open studios re-read it). */
+export const COMIC_VOICE_PREFS_CHANGED = 'dreamstream:comic-voice-prefs:changed';
+
+const KEY_PREFIX = 'ds.comic-voice.v1:';
+const keyFor = (userId: string | null | undefined): string => `${KEY_PREFIX}${(userId || 'guest').toLowerCase()}`;
+
+/** Only the fields this build knows, each valid (junk from storage or the cloud is dropped, never thrown). */
+export const normalizeComicVoicePrefs = (raw: unknown): ComicVoicePrefs => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const v = raw as Record<string, unknown>;
+  const out: ComicVoicePrefs = {};
+  if (v.voice === 'auto' || isVoiceChoice(v.voice)) out.voice = v.voice;
+  if (typeof v.startSimple === 'boolean') out.startSimple = v.startSimple;
+  if (typeof v.typingHelp === 'boolean') out.typingHelp = v.typingHelp;
+  return out;
+};
+
+const EMPTY: ComicVoicePrefs = Object.freeze({}) as ComicVoicePrefs;
+/** In-memory copy per key: the snapshot useSyncExternalStore reads must stay the same object until it changes. */
+const memory = new Map<string, { raw: string | null; prefs: ComicVoicePrefs }>();
+
+/** The stored text, and whether storage could be read at all (blocked, or no storage: `ok` false). */
+const readRaw = (key: string): { ok: boolean; raw: string | null } => {
+  try {
+    return typeof localStorage === 'undefined' ? { ok: false, raw: null } : { ok: true, raw: localStorage.getItem(key) };
+  } catch {
+    return { ok: false, raw: null };
+  }
+};
+
+/** This account's preferences on this device ({} when none). */
+export const loadComicVoicePrefs = (userId: string | null | undefined): ComicVoicePrefs => {
+  const key = keyFor(userId);
+  const { ok, raw } = readRaw(key);
+  const cached = memory.get(key);
+  // Storage that cannot be read keeps what this page set; readable storage is the truth (cleared site data reads as none).
+  if (cached && (!ok || cached.raw === raw)) return cached.prefs;
+  let prefs = EMPTY;
+  if (raw) {
+    try {
+      const parsed = normalizeComicVoicePrefs(JSON.parse(raw));
+      prefs = Object.keys(parsed).length ? parsed : EMPTY;
+    } catch {
+      prefs = EMPTY;
+    }
+  }
+  memory.set(key, { raw, prefs });
+  return prefs;
+};
+
+const notify = (): void => {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(COMIC_VOICE_PREFS_CHANGED));
+  } catch {
+    /* no window (tests, SSR) */
+  }
+};
+
+const write = (userId: string | null | undefined, prefs: ComicVoicePrefs): void => {
+  const key = keyFor(userId);
+  const clean = normalizeComicVoicePrefs(prefs);
+  const raw = JSON.stringify(clean);
+  let stored = false;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, raw);
+      stored = true;
+    }
+  } catch {
+    /* storage full or blocked: this page still holds the choice */
+  }
+  // Not stored: remember it against what storage still holds, so the next read keeps this page's choice.
+  memory.set(key, { raw: stored ? raw : readRaw(key).raw, prefs: Object.keys(clean).length ? clean : EMPTY });
+  notify();
+};
+
+/** Change some of this account's preferences (the rest stay). */
+export const setComicVoicePrefs = (userId: string | null | undefined, patch: ComicVoicePrefs): void => {
+  write(userId, { ...loadComicVoicePrefs(userId), ...normalizeComicVoicePrefs(patch) });
+};
+
+/** Replace them all (cloudSync applying the account's copy). */
+export const replaceComicVoicePrefs = (userId: string | null | undefined, prefs: unknown): void => {
+  write(userId, normalizeComicVoicePrefs(prefs));
+};
+
+/** The choice the hint carries: a real voice, never Automatic. */
+export const voicePreferenceOf = (prefs: ComicVoicePrefs | null | undefined): VoiceChoice | undefined =>
+  isVoiceChoice(prefs?.voice) ? prefs!.voice : undefined;
+
+const subscribe = (onChange: () => void): (() => void) => {
+  if (typeof window === 'undefined') return () => undefined;
+  const onStorage = (e: StorageEvent) => {
+    if (!e.key || e.key.startsWith(KEY_PREFIX)) onChange();
+  };
+  window.addEventListener(COMIC_VOICE_PREFS_CHANGED, onChange);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(COMIC_VOICE_PREFS_CHANGED, onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+};
+
+/** This account's preferences and a setter, following changes from anywhere on the page and from other tabs. */
+export function useComicVoicePrefs(userId: string | null | undefined): [ComicVoicePrefs, (patch: ComicVoicePrefs) => void] {
+  const prefs = useSyncExternalStore(
+    subscribe,
+    () => loadComicVoicePrefs(userId),
+    () => EMPTY
+  );
+  const set = useCallback((patch: ComicVoicePrefs) => setComicVoicePrefs(userId, patch), [userId]);
+  return [prefs, set];
+}

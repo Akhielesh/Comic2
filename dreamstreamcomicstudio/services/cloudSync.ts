@@ -57,6 +57,7 @@ import { getChatMemory, setChatMemory, isChatMemoryConnected, markChatMemoryConn
 import { listCustomAgents, replaceCustomAgents, parseMemoryItems, formatMemoryItems } from './chatAgents';
 import type { CustomAgentDef } from '../apiTypes';
 import { isLocalOwner } from './localOwner';
+import { loadComicVoicePrefs, normalizeComicVoicePrefs, replaceComicVoicePrefs, type ComicVoicePrefs } from './comicVoicePrefs';
 
 interface CloudSnapshot {
   version: 1 | 2;
@@ -84,6 +85,8 @@ interface CloudSnapshot {
   studios?: {
     /** Legacy: Code Studio's pinned coding model (retired, ADR 0005). Ignored on read. */
     code?: unknown;
+    /** Comic Studio: how the Director talks to this account (services/comicVoicePrefs.ts; simple-creation.md). */
+    comic?: ComicVoicePrefs;
   };
 }
 
@@ -103,6 +106,7 @@ const buildLocalSnapshot = (userId: string): CloudSnapshot => ({
     ...(isChatMemoryConnected(userId) ? { memoryConnected: true } : {}),
   },
   sourceGovernance: getGovernanceMap(),
+  studios: { comic: loadComicVoicePrefs(userId) },
 });
 
 /** Union two key lists, de-duplicating by the secret value (keeps the first seen). */
@@ -178,6 +182,7 @@ const applySnapshot = (snap: CloudSnapshot, userId: string) => {
     if (snap.chat?.memoryConnected === true) markChatMemoryConnected(userId);
     if (Array.isArray(snap.chat?.agents)) replaceCustomAgents(snap.chat.agents, userId);
     if (snap.sourceGovernance) applyGovernanceMap(snap.sourceGovernance);
+    if (snap.studios?.comic && typeof snap.studios.comic === 'object') replaceComicVoicePrefs(userId, snap.studios.comic);
   } finally {
     suspendKeysSync(false);
     suspendSettingsSync(false);
@@ -309,6 +314,8 @@ export const reconcileOnLogin = async (userId: string): Promise<LoginSyncOutcome
       },
       // Cloud wins per-provider; local explicit choices not yet synced fill the gaps.
       sourceGovernance: { ...local.sourceGovernance, ...cloud.sourceGovernance },
+      // The account's copy wins field by field; a field only this device has fills the gap.
+      studios: { comic: { ...normalizeComicVoicePrefs(local.studios?.comic), ...normalizeComicVoicePrefs(cloud.studios?.comic) } },
     };
 
     applySnapshot(merged, userId);

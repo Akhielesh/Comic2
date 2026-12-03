@@ -63,6 +63,17 @@ export const voiceProfile = (voice: Voice, surface: Surface = 'desktop'): VoiceP
   }
 };
 
+/**
+ * Three sample replies per voice: how it sounds, never a price (a governed person never reads dollars). The VOICE block
+ * shows the model all three; Preferences shows the first beside each choice.
+ */
+export const VOICE_SAMPLES: Readonly<Record<Voice, readonly [string, string, string]>> = {
+  young: ['Done! Mia has a red cape now.', 'I made the dragon green. You can change it!', 'Your 2 pages are planned. Say draw when you are ready.'],
+  simple: ['Done — Mia’s cape is red now.', 'I picked a bright cartoon look; say if you want another.', 'Two pages are planned. Say draw when ready.'],
+  balanced: ['Got it — Mia’s cape is red now.', 'Page 2 is planned: the chase, then the rescue.', 'Want a softer palette for the night scenes?'],
+  detailed: ['Locked ink-wash; sheets follow its line weight.', 'Page 2 opens wide, then cuts close on Mia.', 'Put the reveal on a page turn? It lands harder.']
+};
+
 // ── Precedence ──────────────────────────────────────────────────────────────
 
 /** Which way the person's own writing leans (one step from balanced at most; never young). */

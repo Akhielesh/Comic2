@@ -9,6 +9,7 @@ import { setChatDataChangeListener, setChatSessionUser } from '../services/chatS
 import { appStatus } from '../services/appStatus';
 import { clearModelSelection, MODEL_SELECTION_CHANGED } from '../services/modelSelection';
 import { SOURCE_GOVERNANCE_CHANGED, clearGovernanceMap } from '../services/sourceGovernance';
+import { COMIC_VOICE_PREFS_CHANGED } from '../services/comicVoicePrefs';
 import { registerDevice } from '../services/deviceSessions';
 import { cancelScheduledPush, reconcileOnLogin, schedulePush } from '../services/cloudSync';
 import { purgeLiveAccountData, takeOverDevice } from '../live/accountPurge';
@@ -139,6 +140,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         // Allowed-sources governance: an explicit OFF must follow the account (the
         // restore path fires this event under the applyingSnapshot guard, so no loop).
         window.addEventListener(SOURCE_GOVERNANCE_CHANGED, pushIfSignedIn);
+        // How the Director talks (Preferences): follows the account like the model choices.
+        window.addEventListener(COMIC_VOICE_PREFS_CHANGED, pushIfSignedIn);
 
         // The login sync reads the account's snapshot before anything is written to it. When that
         // read fails (a backend still waking up, a network blip, a row the server can't read) it
@@ -300,6 +303,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             setChatDataChangeListener(null);
             window.removeEventListener(MODEL_SELECTION_CHANGED, pushIfSignedIn);
             window.removeEventListener(SOURCE_GOVERNANCE_CHANGED, pushIfSignedIn);
+            window.removeEventListener(COMIC_VOICE_PREFS_CHANGED, pushIfSignedIn);
         };
     }, []);
 
