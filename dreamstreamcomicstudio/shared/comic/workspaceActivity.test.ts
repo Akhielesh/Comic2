@@ -36,4 +36,22 @@ describe('private comic summaries', () => {
     ];
     expect(summarizeComicWork(doc).attention).toBe('credit');
   });
+  it('a draft started from Drafting mode while the chat’s offer waits reads as working, never as a question', () => {
+    // My comics and the side panel agree with the stage strip ("The Director is planning", then "Resume draft").
+    const doc = makeSampleDoc();
+    doc.pages = [];
+    doc.planStatus = 'none';
+    doc.gate = undefined;
+    doc.conversation = [
+      { id: 'u1', role: 'user', text: 'you decide', at: 10 },
+      { id: 'a1', role: 'assistant', text: 'Draft the whole comic for you?', at: 11, cards: [{ type: 'draft_offer', id: 'do', idea: 'A fox carries letters.' }] }
+    ];
+    expect(summarizeComicWork(doc).attention).toBe('question');
+    doc.directorDraft = { status: 'planning', idea: 'A fox carries letters.', startedAt: 12 };
+    const planning = summarizeComicWork(doc);
+    expect(planning.attention).not.toBe('question');
+    expect(planning.working).toBe(true);
+    doc.directorDraft = { status: 'interrupted', idea: 'A fox carries letters.' };
+    expect(summarizeComicWork(doc).attention).toBe('interrupted');
+  });
 });

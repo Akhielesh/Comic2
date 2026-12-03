@@ -54,9 +54,9 @@
 //  - A selection in the page editor shows as a focus chip ("Page 3 · 2 balloons ×"); the next
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
-import React, { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
-import { actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
+import { SHORT_PHONE_PX, actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal, type ComposerFit } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
 import { deriveLock } from '../../../shared/comic/modelLock';
@@ -72,7 +72,7 @@ import { AssignMenu, targetLabel } from './AssignMenu';
 import { DictationButton } from '../../chat/DictationButton';
 import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type DictationEngine, type FinalInfo } from '../../../hooks/useDictation';
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
-import { CONTROL_BTN, FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, PRESS, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
+import { CONTROL_BTN, FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, OVERLINE, PRESS, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { sendOutcomeOf } from '../messageQueue';
 import { QueuedMessages } from './QueuedMessages';
@@ -91,6 +91,20 @@ import { edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { importScriptFile, scriptKindOf, ScriptImportError, SCRIPT_ACCEPT } from './scriptImport';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
+
+/** The + button's name: everything its menu holds, so neither a screen reader nor a hover hides a moved control. */
+export const plusName = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>): string =>
+  `${fit.researchInMenu ? 'Add images, a script or research' : 'Add images or a script'}${fit.optionsInMenu ? ', or change format and style' : ''}`;
+/** Its tip when the menu holds more than attachments. */
+export const plusTitle = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>): string =>
+  fit.optionsInMenu
+    ? `Attach an image or script${fit.researchInMenu ? ', research your comic' : ''}, or change its format and style`
+    : 'Attach an image or script, or research your comic';
+/** The Format row's detail in +: the page shape and the length, as the chip shows them. */
+const formatSummary = (format: { pageAspect?: string; pageCount?: number } | undefined): string => {
+  const pages = format?.pageCount ?? 6;
+  return `${format?.pageAspect || '2:3'} · ${pages} ${pages === 1 ? 'page' : 'pages'}`;
+};
 /** Largest upload body after the in-browser shrink (originals may be up to 40 MB). */
 export const MAX_IMAGE_BYTES = REF_LIMITS.maxUploadBytes;
 /** Files that travel INSIDE the message (scripts, and photos that couldn't upload) — server cap. */
@@ -412,6 +426,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const inSheet = variant === 'sheet';
   const [text, setText] = useState('');
   const consumedIdeas = useRef(new Set<string>());
+  const optionsHeadingId = useId();
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [panel, setPanel] = useState<ComposerPanel | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -452,8 +467,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const [rootSizeRef, rootSize] = useElementSize<HTMLDivElement>();
   // Short windows (phones in landscape, `single-rail`): the box and the controls share one row.
   const inlineRow = ff.layout === 'single-rail';
+  // A phone in portrait under SHORT_PHONE_PX tall (the iPhone SE, most phones in a browser): the docked composer never
+  // gives Format and Style a row of their own; they are rows of + instead, so the message list keeps its 45 %. The
+  // height is the keyboard-less one (useFormFactor), so the layout never flips while you type.
+  const shortPhone = !inSheet && phone && !inlineRow && ff.height > 0 && ff.height < SHORT_PHONE_PX;
   const [natural, setNatural] = useState<{ row: number; tools: number; chips: number }>({ row: 0, tools: 0, chips: 0 });
-  const fit = composerFit({ width: rootSize.width, phone, inlineRow, ...natural });
+  const fit = composerFit({ width: rootSize.width, phone, inlineRow, shortPhone, ...natural });
+  // While the chips live in + their strip is hidden and measures 0: their last width is kept (else they would read as
+  // fitting, come back, and leave again on the next measure).
+  const optionsInMenuRef = useRef(fit.optionsInMenu);
+  optionsInMenuRef.current = fit.optionsInMenu;
   const roomy = fit.roomy;
   // From 1024 px the header has no quality chip: this composer's chip is quality's one on-screen home (DC-1 #3, D10),
   // so it never hides, even in a composer narrower than ROOMY_PX (a compact "{Tier}" + lock there).
@@ -461,7 +484,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // On touch, under ROOMY_PX (400: the voice toggle lives in it), under STACK_PX (420: Research lives in it) or with
   // saved photos to offer, + opens the attach sheet; a mouse on a wider composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
-  const attachSheet = coarse || fit.researchInMenu || !roomy || savedPhotos.length > 0;
+  const attachSheet = coarse || fit.researchInMenu || fit.optionsInMenu || !roomy || savedPhotos.length > 0;
   // The chip row scrolls sideways when even its own row is too narrow — fade the clipped edge so it reads as "more"
   // (the board's edge-clip hook and fade: one implementation for every sideways strip).
   const { clip: chipsClipped, measure: measureClip } = useEdgeClip(chipsRef, []);
@@ -475,14 +498,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     const tools = toolsRef.current;
     const actions = actionsRef.current;
     if (!row || !tools || !actions) return;
-    const next = {
+    const hidden = optionsInMenuRef.current;
+    const measured = {
       row: row.clientWidth,
       tools: tools.getBoundingClientRect().width + Math.max(actions.getBoundingClientRect().width, actionsReserve),
-      chips: contentWidthOf(chipsRef.current)
+      chips: hidden ? null : contentWidthOf(chipsRef.current)
     };
-    setNatural((prev) =>
-      Math.abs(prev.row - next.row) < 0.5 && Math.abs(prev.tools - next.tools) < 0.5 && Math.abs(prev.chips - next.chips) < 0.5 ? prev : next
-    );
+    setNatural((prev) => {
+      const next = { ...measured, chips: measured.chips ?? prev.chips };
+      return Math.abs(prev.row - next.row) < 0.5 && Math.abs(prev.tools - next.tools) < 0.5 && Math.abs(prev.chips - next.chips) < 0.5 ? prev : next;
+    });
   }, [actionsReserve]);
   const measureLayout = useCallback(() => {
     measureClip();
@@ -499,7 +524,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     return () => ro.disconnect();
   }, [measureLayout]);
   // Chip labels change width (style name, page count, tier) and the row moves when the chips stack or unstack.
-  useLayoutEffect(measureLayout, [measureLayout, roomy, fit.stackChips, fit.researchInMenu, doc?.style.name, doc?.style.status, doc?.settings.quality, doc?.format.pageAspect, doc?.format.pageCount]);
+  useLayoutEffect(measureLayout, [measureLayout, roomy, fit.stackChips, fit.researchInMenu, fit.optionsInMenu, doc?.style.name, doc?.style.status, doc?.settings.quality, doc?.format.pageAspect, doc?.format.pageCount]);
   // A mouse wheel turned over the chips scrolls them sideways while they overflow (a trackpad swipe and Shift+wheel
   // already do); at either end the wheel goes back to the page, and Ctrl/⌘ + wheel or a pinch still zooms it.
   // Non-passive, so the page does not scroll as well.
@@ -1384,7 +1409,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           onClose={() => setPanel(null)}
           label={panelLabel}
           title={panelLabel}
-          anchorRef={chipsRef}
+          // Format and Style in + (a short phone): their sheet opens from + and gives focus back to it.
+          anchorRef={fit.optionsInMenu ? plusRef : chipsRef}
           // Inside the phone sheet the panels stack as their own bottom sheet; elsewhere they pop above
           // the composer as before (popover), or become a bottom sheet on phones / with the keyboard up.
           presentation={inSheet ? 'bottom' : 'auto'}
@@ -1428,6 +1454,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
           {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
+          {/* A short phone keeps the toolbar to one row: the option chips are rows here, under the same name. */}
+          {fit.optionsInMenu && doc && (
+            <div role="group" aria-labelledby={optionsHeadingId} className="mt-1 border-t border-[var(--ds-hairline-soft)] pt-1" data-composer-options-menu>
+              <p id={optionsHeadingId} className={`px-3 pb-0.5 pt-1.5 ${OVERLINE}`}>
+                Comic options
+              </p>
+              {attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, 'Format', formatSummary(format), () => setPanel('format'))}
+              {attachRow('style', <Palette className="h-4 w-4" />, 'Art style', styleName || 'Not chosen yet', () => setPanel('style'))}
+            </div>
+          )}
           {voiceOk && voiceSendOk && !showVoiceToggleInline && (
             <button
               type="button"
@@ -1531,9 +1567,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         data-composer-box
         className={cx(
           `${GLASS_STRONG} ${HAIRLINE} ${inSheet ? '' : SHADOW_SOFT} ${RADIUS_PANEL} px-3 transition-shadow duration-[var(--ds-motion-slow)] focus-within:border-[var(--ds-focus)] focus-within:shadow-[shadow:var(--ds-shadow-panel)]`,
-          // Two rows of controls (the chips stacked): a little less padding above the box and below the tools, so the
-          // composer gives back on a phone the height its chips row takes (P1-QA phone-content, 45 %).
-          fit.stackChips ? 'pb-1.5 pt-1.5' : 'pb-2.5 pt-2',
+          // Two rows of controls (the chips stacked), or a short phone: a little less padding above the box and below
+          // the tools, so the composer gives the message list all it can (P1-QA phone-content, 45 %).
+          fit.stackChips || fit.optionsInMenu ? 'pb-1.5 pt-1.5' : 'pb-2.5 pt-2',
           dragOver && 'border-ds-accent/60 ring-2 ring-ds-accent/30'
         )}
       >
@@ -1741,8 +1777,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
             />
             <input ref={scriptInputRef} type="file" accept={SCRIPT_ACCEPT} hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-script-input" />
             <div
-              data-composer-chips={fit.stackChips ? 'stacked' : 'inline'}
-              className={cx('relative min-w-0', fit.stackChips ? 'basis-full' : 'flex-1 basis-0')}
+              data-composer-chips={fit.optionsInMenu ? 'menu' : fit.stackChips ? 'stacked' : 'inline'}
+              // In + (a short phone): hidden, not unmounted, so the wheel and size observers stay attached.
+              className={cx('relative min-w-0', fit.optionsInMenu ? 'hidden' : fit.stackChips ? 'basis-full' : 'flex-1 basis-0')}
             >
               <div
                 ref={chipsRef}
@@ -1832,13 +1869,14 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                 type="button"
                 onClick={() => (attachSheet ? setAttachOpen((o) => !o) : fileInputRef.current?.click())}
                 disabled={!ready}
-                // Research lives in this menu on a narrow composer: the name says so, or nothing on the toolbar would.
-                aria-label={fit.researchInMenu ? 'Add images, a script or research' : 'Add images or a script'}
+                // Research lives in this menu on a narrow composer, Format and Style on a short phone: the name says so,
+                // or nothing on the toolbar would.
+                aria-label={plusName(fit)}
                 aria-haspopup={attachSheet ? 'menu' : undefined}
                 aria-expanded={attachSheet ? attachOpen : undefined}
                 title={
-                  fit.researchInMenu
-                    ? 'Attach an image or script, or research your comic'
+                  fit.researchInMenu || fit.optionsInMenu
+                    ? plusTitle(fit)
                     : attachSheet
                       ? 'Attach an image or script'
                       : 'Add character photos, style references or a script (.txt, .md)'

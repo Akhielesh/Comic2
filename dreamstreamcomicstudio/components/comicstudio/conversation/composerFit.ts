@@ -10,11 +10,20 @@
 //                         chip without a hidden scroller.
 //   short windows         phones in landscape keep the box and every control on one row (height is what is scarce
 //                         there); the chips scroll, with edge chevrons and the wheel on fine pointers.
+//   short phones          a phone in portrait under SHORT_PHONE_PX tall never gives the chips a row of their own:
+//                         Format and Style become rows of the + menu ("Comic options"), so the toolbar is one row and
+//                         the message list keeps its 45 % of the height.
 
 /** From this composer width: the long placeholder, "{Tier} · {Model}" and the voice toggle beside the mic. */
 export const ROOMY_PX = 400;
 /** Below this composer width the chips take their own row and Research moves into the + menu. */
 export const STACK_PX = 420;
+/**
+ * A phone's window under this tall keeps Format and Style in the + menu rather than on a row of their own. Measured at
+ * 360 x 740 with the chips' own row, the message list keeps exactly the 45 % floor with notes queued (52 % idle), so in
+ * any shorter window that row would push it under (at 320 x 568: 37 % idle, 29 % queued).
+ */
+export const SHORT_PHONE_PX = 740;
 /** The toolbar's gap (gap-1.5). */
 export const TOOLBAR_GAP_PX = 6;
 /** Send, Stop and the icon-only Queue: 36 px with a mouse, 44 on touch (h-9 / coarse:h-11). */
@@ -32,6 +41,8 @@ export interface ComposerFitInput {
   phone: boolean;
   /** Short windows: the box and its controls share one row. */
   inlineRow?: boolean;
+  /** A phone's docked composer in a window under SHORT_PHONE_PX tall: chips that would need their own row go into +. */
+  shortPhone?: boolean;
   /** The toolbar row's inner width (0 = not measured). */
   row?: number;
   /** The tools (+, Research, mic, voice toggle) and the action group (Stop, Queue, Send) at their natural widths. */
@@ -47,6 +58,8 @@ export interface ComposerFit {
   researchInMenu: boolean;
   /** The chips take their own row under the box. */
   stackChips: boolean;
+  /** Format and Style are rows of the + menu instead (a short phone): the toolbar keeps one row. */
+  optionsInMenu: boolean;
 }
 
 /**
@@ -63,12 +76,13 @@ export const actionGroupReserve = ({ queueMode, coarse, roomy }: { queueMode: bo
 /** Whether the chips fit on the toolbar row beside the tools and the actions (unknown sizes: they are taken to fit). */
 export const chipsFitInline = (row: number, tools: number, chips: number): boolean => !(row > 0 && tools > 0 && chips > 0) || tools + 2 * TOOLBAR_GAP_PX + chips <= row;
 
-export const composerFit = ({ width, phone, inlineRow = false, row = 0, tools = 0, chips = 0 }: ComposerFitInput): ComposerFit => {
+export const composerFit = ({ width, phone, inlineRow = false, shortPhone = false, row = 0, tools = 0, chips = 0 }: ComposerFitInput): ComposerFit => {
   const measured = width > 0;
   const roomy = measured ? width >= ROOMY_PX : !phone;
   const narrow = measured ? width < STACK_PX : phone;
-  const stackChips = !inlineRow && (narrow || !chipsFitInline(row, tools, chips));
-  return { roomy, narrow, researchInMenu: narrow, stackChips };
+  const ownRow = !inlineRow && (narrow || !chipsFitInline(row, tools, chips));
+  const optionsInMenu = ownRow && shortPhone;
+  return { roomy, narrow, researchInMenu: narrow, stackChips: ownRow && !optionsInMenu, optionsInMenu };
 };
 
 /**

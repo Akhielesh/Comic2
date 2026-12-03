@@ -1706,8 +1706,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // device or not), or resumes a chat-born draft unchanged (the Drafting mode sheet after Stop, the deadline or a
     // restart). A chat idea is the writer's input, never the source script.
     const offer = opts.offerId ? findDraftOffer(session, opts.offerId) : undefined;
+    // Started some other way (the Drafting mode sheet) while the chat's offer still waits: this start answers it too, so
+    // the offer is never an open question while the draft plans. Its idea counts as the chat's only when it is unchanged.
+    const pending = offer ? undefined : pendingDraftOffer(session);
+    const answers = offer ?? pending;
     const stored = session.doc.directorDraft;
-    const fromChat = !!offer || (stored?.fromChat === true && stored.idea.trim() === idea.trim());
+    const fromChat = !!offer || (!!pending && pending.card.idea.trim() === idea.trim()) || (stored?.fromChat === true && stored.idea.trim() === idea.trim());
     const origin = fromChat ? { fromChat: true as const } : {};
     // The budget cap, before anything is claimed or stamped (free): a refused tap leaves the offer open and no draft paused.
     const quote = await draftPlanQuote(turnCtx, session, idea);
@@ -1724,7 +1728,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const deadline = setTimeout(abort, DIRECTOR_DRAFT_LEASE_MS - 60_000);
     deadline.unref?.();
     try {
-      if (offer) stampDraftOffer(session, offer.card.id, 'draft');
+      if (answers) stampDraftOffer(session, answers.card.id, 'draft');
       if (turnCtx.signal.aborted) throw new StudioError('CANCELLED', 'Draft stopped.');
       const result = await (deps.draftExecutor ?? runDirectorDraft)(turnCtx, idea, screenNote, fromChat ? { fromChat: true } : {});
       if (session.doc.directorDraft?.status === 'planning') {

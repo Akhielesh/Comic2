@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_BTN_PX, QUEUE_LABELLED_PX, ROOMY_PX, STACK_PX, TOOLBAR_GAP_PX, actionGroupReserve, chipsFitInline, composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
+import { ACTION_BTN_PX, QUEUE_LABELLED_PX, ROOMY_PX, SHORT_PHONE_PX, STACK_PX, TOOLBAR_GAP_PX, actionGroupReserve, chipsFitInline, composerFit, contentWidthOf, wheelToHorizontal } from './composerFit';
 
 // Widths measured on the QA harness at the base of fx-composer (the composer's own width, not the viewport's):
 // 320 → 296, 360 → 336, 390 → 366, 768 split → 287 (mouse) / 280 (touch), 1024 → 352, 1180 touch → 386, 1280 → 387,
@@ -7,8 +7,8 @@ import { ACTION_BTN_PX, QUEUE_LABELLED_PX, ROOMY_PX, STACK_PX, TOOLBAR_GAP_PX, a
 
 describe('composerFit: the composer lays out by its own width', () => {
   it('before the first measure, a phone stands in for narrow and anything else for roomy', () => {
-    expect(composerFit({ width: 0, phone: true })).toEqual({ roomy: false, narrow: true, researchInMenu: true, stackChips: true });
-    expect(composerFit({ width: 0, phone: false })).toEqual({ roomy: true, narrow: false, researchInMenu: false, stackChips: false });
+    expect(composerFit({ width: 0, phone: true })).toEqual({ roomy: false, narrow: true, researchInMenu: true, stackChips: true, optionsInMenu: false });
+    expect(composerFit({ width: 0, phone: false })).toEqual({ roomy: true, narrow: false, researchInMenu: false, stackChips: false, optionsInMenu: false });
   });
 
   it.each([296, 336, 366, 280, 287, 352, 386, 387])('a %i px composer is narrow: Research in +, the chips on their own row', (width) => {
@@ -41,8 +41,22 @@ describe('composerFit: the composer lays out by its own width', () => {
   });
 
   it('short windows keep one row (height is what is scarce); Research still folds in when narrow', () => {
-    expect(composerFit({ width: 380, phone: true, inlineRow: true })).toEqual({ roomy: false, narrow: true, researchInMenu: true, stackChips: false });
+    expect(composerFit({ width: 380, phone: true, inlineRow: true })).toEqual({ roomy: false, narrow: true, researchInMenu: true, stackChips: false, optionsInMenu: false });
     expect(composerFit({ width: 600, phone: true, inlineRow: true, row: 360, tools: 220, chips: 300 }).stackChips).toBe(false);
+  });
+
+  it('a short phone (under 740 px tall) folds Format and Style into + instead of giving them a row', () => {
+    expect(SHORT_PHONE_PX).toBe(740);
+    // 320 x 568: the 296 px composer would stack; it keeps one toolbar row instead.
+    expect(composerFit({ width: 296, phone: true, shortPhone: true })).toEqual({ roomy: false, narrow: true, researchInMenu: true, stackChips: false, optionsInMenu: true });
+    // Before the first measure too (no flash of a second row).
+    expect(composerFit({ width: 0, phone: true, shortPhone: true })).toMatchObject({ stackChips: false, optionsInMenu: true });
+    // Wider, chips that fit beside the tools stay there; chips that do not go into + rather than a row.
+    expect(composerFit({ width: 460, phone: true, shortPhone: true, row: 436, tools: 140, chips: 120 })).toMatchObject({ stackChips: false, optionsInMenu: false });
+    expect(composerFit({ width: 460, phone: true, shortPhone: true, row: 436, tools: 220, chips: 300 })).toMatchObject({ stackChips: false, optionsInMenu: true });
+    // Landscape keeps its one row with the chips in it; a taller phone keeps the chips' own row.
+    expect(composerFit({ width: 380, phone: true, inlineRow: true, shortPhone: true })).toMatchObject({ stackChips: false, optionsInMenu: false });
+    expect(composerFit({ width: 336, phone: true })).toMatchObject({ stackChips: true, optionsInMenu: false });
   });
 });
 

@@ -73,7 +73,8 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
 
 ### The flow (nothing is a mandatory step)
 1. **Empty state**: "What's your comic about?" + starter chips, "Paste a script",
-   "Add character photos". The composer's option chips are visible from the start.
+   "Add character photos". The composer's option chips are visible from the start (on a phone under 740 px tall,
+   Format and Style are rows of + under "Comic options", see "The composer fits its own width").
 2. User talks. The director **immediately writes what it understood** into the doc
    (brief, cast, places, format, style direction) and replies briefly with what it
    captured + the single most useful next question, as tappable option chips.
@@ -112,7 +113,10 @@ approves. It starts three ways, and **only an explicit tap ever starts the write
   answered card reads its answer with no buttons even where settled cards are off (`SETTLED_CARDS`, the kill switch), so
   a declined offer, or one taken for a draft since paused, never starts the writer from earlier in the chat.
   While it is open it waits on the creator (`attention.ts needsYouOf`: the stage strip and My comics read "Answer the
-  Director"). A **typed yes** to it ("yes please", "go ahead": `acceptsDraftOffer`) is not sent to the Director, who
+  Director"). A draft started another way while it waits (the Drafting mode sheet's Draft page plan) answers it too:
+  the claim stamps the open offer `draft` (`startDelegatedDraft`; its idea, unchanged, still counts as the chat's), and
+  an offer never asks anything while a draft plans, is paused or has made a plan (`attention.ts draftUnderway`), so the
+  stage strip ("The Director is planning", "Resume draft"), the side panel and My comics say the same thing. A **typed yes** to it ("yes please", "go ahead": `acceptsDraftOffer`) is not sent to the Director, who
   cannot start a draft: the studio answers, free, "Tap Draft the whole comic below to start…" with a fresh card. Where
   the claim would refuse a draft (`routes/comic.ts draftStartBlock`: a draft planning, an open approval, pages, a
   reviewed draft or a plan whose pages were all deleted, a drawing in progress) the reply says so in plain words and
@@ -183,7 +187,7 @@ ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 7
 - **Under 420 px (narrow):** Research is a row of the **+** menu ("Research for your comic", "Wikipedia and Wikimedia
   Commons"), so + always opens the menu there and says so: its name is "Add images, a script or research" and its tip
   "Attach an image or script, or research your comic". The option chips (Quality, Format, Style) take **their own row
-  under the box**; with two rows of controls the box keeps a little less padding above and below and the rows sit 4 px
+  under the box** (on a short phone they are rows of + instead, below); with two rows of controls the box keeps a little less padding above and below and the rows sit 4 px
   apart, so on a phone the chips' row costs the message list as little as it can.
 - **From 420 px:** the chips share the toolbar row only when their natural width fits beside the tools and the action
   group (both measured; the action group counts at its widest for the mode, Stop + Queue with the queue on, so a turn
@@ -199,6 +203,15 @@ ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 7
   vertical wheel over the row scrolls it sideways until an end, where the wheel goes back to the page (Ctrl/⌘ + wheel
   and a trackpad pinch still zoom the page). The fade and the clipped-edge measure are the board's (`useEdgeClip`,
   `edgeFadeMask` in `board/ui.tsx`).
+- **Short phones** (portrait, a window under `SHORT_PHONE_PX` = 740 px tall: the iPhone SE and most phones inside a
+  browser's own bars) never give the chips a row of their own: Format and Style are rows of the **+** menu under a
+  "Comic options" heading ("Format · 2:3 · 12 pages", "Art style · {style}"), each opening its usual sheet from +, which
+  gets focus back. + says so: its name is "Add images, a script or research, or change format and style" and its tip
+  "Attach an image or script, research your comic, or change its format and style". The toolbar is one row, so the
+  message list keeps its 45 % (at 360 x 740 the chips' own row leaves exactly 45 % with notes queued, so any shorter
+  window would fall under it). The height is the keyboard-less one (`useFormFactor`), so the layout never flips while
+  you type; the Ask sheet's composer keeps the stacked row (its sheet has the height). Quality is the header's chip on
+  a phone, as before.
 - Phones in landscape (`single-rail`) keep the box and every control on one row (height is the scarce thing there).
 - Touch keeps 44 px targets for every control and chip.
 - Cards in the conversation size to the column as well: the "Styles that fit" tiles are two across, three once the
@@ -217,7 +230,10 @@ ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 7
   reader is not read the alert again and always has the whole message.
 Checked by `composerFit.test.ts`, the composer, banner and card tests, and `tests/e2e/layout.smoke.spec.ts` `@composer`
 (idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks on every smoke viewport and
-smoke-320x568; the states still under the 45 % message-list floor are named in `tests/e2e/allowlist.json`).
+smoke-320x568, where Format and Style must be rows of + and open their sheet from it; the states still under the
+45 % message-list floor are named in `tests/e2e/allowlist.json`, each above where production left it: at 320 x 568
+idle keeps 47 % and passes, queued 38 % (36 % before) and the error banner 34 % (18 %); at 360 x 740 the error banner
+43 % (39 %)).
 
 ### Voice
 Mic in the composer reuses `hooks/useDictation` (private on-device Whisper, or the browser's online dictation).

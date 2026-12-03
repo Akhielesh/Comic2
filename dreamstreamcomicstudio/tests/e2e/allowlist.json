@@ -608,10 +608,10 @@
         "studio"
       ],
       "scenes": [
-        "composer-*",
-        "style-picker"
+        "composer-queued",
+        "composer-error"
       ],
-      "reason": "fx-composer: on the shortest phone (iPhone SE 1st gen, 320 x 568) the composer's own chips row (Format and Style under the box, so Send / Queue / Stop are never cut) leaves the message list 213 px = 37 % idle, 163 px = 29 % queued and 143 px = 25 % with the error banner; before the package it was 45 % idle, 36 % queued and 18 % with the banner. Nothing measured this size for the studio before the @composer smoke. A further cut (chips beside the tools when they fit, or a shorter header on this height) is for the lead to pick.",
+      "reason": "Under the floor before this release, now less so: on the shortest phone (iPhone SE 1st gen, 320 x 568) Format and Style are rows of + (composerFit.ts SHORT_PHONE_PX), so idle, the style picker and the Ask sheet pass (idle 265 px = 47 %, 45 % at production). With notes queued, the activity line and the Up next chip (44 px touch rows each) leave the message list 215 px = 38 % (36 % at production); with the error banner 195 px = 34 % (18 % at production). Closing the rest means moving the Drafting bar, the header or the Up next chip on this height, a layout call for the lead.",
       "removeBy": "wave3"
     },
     {

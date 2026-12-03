@@ -742,6 +742,42 @@ describe('StudioComposer — fits its own width (composerFit)', () => {
     expect(await screen.findByRole('dialog', { name: 'Research for your comic' })).toBeInTheDocument();
   });
 
+  it('a short phone (320 × 568) keeps one toolbar row: Format and Style are rows of + under "Comic options"', async () => {
+    const SHORT = formFactorFor({ w: 320, h: 568, coarse: true });
+    renderAt(SHORT, makeFakeStudio({ queue: [], queueHold: null, messageBusy: true, busy: true, turnLocked: true }));
+    // No chips row: the strip is hidden (still mounted), and the box keeps the tight padding.
+    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'menu');
+    expect(chipsRow().className.split(/\s+/)).toContain('hidden');
+    expect(chipsRow().className.split(/\s+/)).not.toContain('basis-full');
+    expect(document.querySelector('[data-composer-box]')!.className.split(/\s+/)).toEqual(expect.arrayContaining(['pt-1.5', 'pb-1.5']));
+    // Stop and Queue keep their group while the director works.
+    const actions = document.querySelector('[data-composer-actions]') as HTMLElement;
+    expect(within(actions).getByRole('button', { name: 'Queue' })).toBeInTheDocument();
+    // + names everything it holds.
+    const plus = screen.getByRole('button', { name: 'Add images, a script or research, or change format and style' });
+    expect(plus).toHaveAttribute('title', 'Attach an image or script, research your comic, or change its format and style');
+    expect(plus).toHaveAttribute('aria-haspopup', 'menu');
+    fireEvent.click(plus);
+    const options = within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('group', { name: 'Comic options' });
+    const format = within(options).getByRole('menuitem', { name: /^Format/ });
+    expect(format).toHaveTextContent(/2:3 · \d+ pages?/);
+    expect(within(options).getByRole('menuitem', { name: /^Art style/ })).toBeInTheDocument();
+    fireEvent.click(format);
+    expect(await screen.findByRole('dialog', { name: 'Format' })).toBeInTheDocument();
+    expect(screen.queryByRole('menu', { name: 'Add to your message' })).toBeNull();
+    cleanup();
+    // The Ask sheet and a taller phone keep the chips' own row; a phone in landscape keeps its one inline row.
+    renderAt(SHORT, makeFakeStudio(), { variant: 'sheet' });
+    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
+    cleanup();
+    renderAt(formFactorFor({ w: 360, h: 740, coarse: true }), makeFakeStudio());
+    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
+    expect(screen.getByRole('button', { name: 'Add images, a script or research' })).toBeInTheDocument();
+    cleanup();
+    renderAt(formFactorFor({ w: 568, h: 320, coarse: true }), makeFakeStudio());
+    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'inline');
+  });
+
   it('the Ask sheet composer (a phone sheet) stacks too', () => {
     renderAt(PHONE, makeFakeStudio(), { variant: 'sheet' });
     expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');

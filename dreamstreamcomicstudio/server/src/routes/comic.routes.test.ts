@@ -345,6 +345,49 @@ describe('owner-selected private director drafts', () => {
     expect(llm.calls).toHaveLength(0);
   });
 
+  it('a draft started from the Drafting mode sheet answers the chat’s open offer, so it is never an open question while planning', async () => {
+    const doc = seed(createEmptyDoc('delegated-sheet'));
+    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(doc.id, { kind: 'message', text: 'you decide' });
+    const offered = offerOf(doc.id).card!;
+    expect(offered.answer).toBeUndefined();
+    // The sheet's Draft page plan sends no offer id. The offer's idea unchanged is still the chat's idea.
+    draftExecutor.mockImplementationOnce(async (ctx, _source, _note, opts) => {
+      expect(opts).toEqual({ fromChat: true });
+      const live = ctx.session.doc;
+      expect(live.directorDraft?.status).toBe('planning');
+      const card = live.conversation.flatMap(m => m.cards ?? []).find(c => c.type === 'draft_offer') as Extract<Card, { type: 'draft_offer' }> | undefined;
+      expect(card?.answer).toBe('draft');
+      expect(needsYouOf(live)).toBeNull();
+      return {};
+    });
+    const started = await start(doc.id, offered.idea, peekStudioSession(doc.id)!.doc.rev);
+    expect(started.events.filter(e => e.type === 'error')).toEqual([]);
+    expect(draftExecutor).toHaveBeenCalledTimes(1);
+    expect(offerOf(doc.id).card?.answer).toBe('draft');
+
+    // An idea the creator typed in the sheet answers the offer too, as an ordinary (not chat-born) draft.
+    const typed = seed(createEmptyDoc('delegated-sheet-typed'));
+    typed.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(typed.id, { kind: 'message', text: 'you decide' });
+    draftExecutor.mockImplementationOnce(async (_ctx, _source, _note, opts) => {
+      expect(opts).toEqual({});
+      return {};
+    });
+    await start(typed.id, 'A lighthouse keeper befriends a storm.', peekStudioSession(typed.id)!.doc.rev);
+    expect(draftExecutor).toHaveBeenCalledTimes(2);
+    expect(offerOf(typed.id).card?.answer).toBe('draft');
+
+    // A refused start (a stale revision) leaves the offer open.
+    const stale = seed(createEmptyDoc('delegated-sheet-stale'));
+    stale.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(stale.id, { kind: 'message', text: 'you decide' });
+    const refused = await start(stale.id, idea, peekStudioSession(stale.id)!.doc.rev - 1);
+    expect(refused.res.status).toBe(409);
+    expect(offerOf(stale.id).card?.answer).toBeUndefined();
+    expect(draftExecutor).toHaveBeenCalledTimes(2);
+  });
+
   it('a hands-on comic is never handed back without the creator confirming the switch', async () => {
     const doc = seed(createEmptyDoc('hands-on'));
     doc.directorDraft = { status: 'hands_on', idea };

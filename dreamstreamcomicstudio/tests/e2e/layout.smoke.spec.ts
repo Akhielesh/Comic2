@@ -43,6 +43,7 @@ import { deviceByName, type ComicDevice } from './devices';
 import { setSafeAreas } from './helpers/safeArea';
 import type { CheckId } from './helpers/allowlist';
 import { markConversationScroller, openComposerOptions, openMoreMenu, openQuality, openSettings, openSpend, closeTopLayer, scrollEditorTools } from './helpers/scenes';
+import { SHORT_PHONE_PX } from '../../components/comicstudio/conversation/composerFit';
 
 const SMOKE_CHECKS: CheckId[] = [
   'overflow',
@@ -287,10 +288,11 @@ test.describe('layout smoke @smoke', () => {
 // smoke-320x568 (devices.ts smokeTags), with `clip` on top of the smoke checks: before fx-composer, Queue was cut 5 px
 // at 320 and the sheet's Send in half. On top of the page checks, every tool and action button must be whole inside the
 // composer box and the viewport, and on touch at least 44 px. The 45 % message-list floor (`phone-content`, phones
-// only) holds in every state too: the chips' own row costs about 46 px, which the stacked composer's tighter padding
-// and the one-line banner on touch give back at 360 × 740 (idle, queued). What stays under the floor is named in
-// allowlist.json with its numbers: the error state at 360 (39 % before this package) and every state at 320 × 568,
-// the shortest phone (45 % idle and 36 % queued before it).
+// only) holds in every state too: the chips' own row costs about 50 px, which the stacked composer's tighter padding
+// and the one-line banner on touch give back at 360 × 740 (idle, queued); under 740 px tall (composerFit.ts
+// SHORT_PHONE_PX) Format and Style are rows of + instead, so at 320 × 568 idle keeps 47 % (45 % at production). What
+// stays under the floor is named in allowlist.json with its numbers, each above where production left it: the error
+// state at 360 (39 % before), and queued and error at 320 × 568 (36 % and 18 % before).
 
 const COMPOSER_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'popover', 'spill', 'collision', 'input-clip', 'textarea-clip', 'phone-content', 'landmarks'];
 /** The banner's detail opened on purpose: the person chose to read it, so the list may give it room. */
@@ -366,6 +368,25 @@ test.describe('composer fits @smoke @composer', () => {
       await qa.check('studio', `composer-${state}`, { checks: COMPOSER_CHECKS });
     });
   }
+
+  // A short phone in portrait never gives the chips a row of their own: Format and Style are rows of + ("Comic
+  // options"), + says so, and each still opens its sheet.
+  test('Format and Style live in + on a short phone', async ({ qa, page, device }) => {
+    const vp = page.viewportSize();
+    test.skip(device.kind !== 'phone' || !vp || vp.height >= SHORT_PHONE_PX || vp.width > vp.height, 'phones in portrait under 740 px tall');
+    await qa.open({ surface: 'studio', fixture: 'heist-12p' });
+    await qa.toChat();
+    const composer = page.locator('[data-composer="docked"]');
+    await expect(composer.locator('[data-composer-chips]'), 'the chips have no row of their own').toHaveAttribute('data-composer-chips', 'menu');
+    await composer.getByRole('button', { name: /, or change format and style$/ }).click();
+    const options = page.getByRole('group', { name: 'Comic options' });
+    const format = options.getByRole('menuitem', { name: /^Format/ });
+    await expect(format, '+ holds Format').toBeVisible();
+    await expect(options.getByRole('menuitem', { name: /^Art style/ }), '+ holds Art style').toBeVisible();
+    await qa.check('studio', 'composer-options-menu', { checks: DETAIL_CHECKS });
+    await format.click();
+    await expect(page.getByRole('dialog', { name: 'Format' }), 'Format opens its sheet from +').toBeVisible();
+  });
 
   test('the Ask the Director sheet (phones)', async ({ qa, page, device }) => {
     test.skip(device.kind !== 'phone', 'the Ask sheet is the phone board’s');

@@ -105,6 +105,24 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ conversation: [msg('u1', 'user'), msg('a1', 'assistant', [offer()]), msg('u2', 'user')] }))).toBeNull();
   });
 
+  it('an unanswered draft offer asks nothing once a draft is under way (planning, paused, a plan made)', () => {
+    // Started from the Drafting mode sheet while the offer was still open: the strip follows the draft, and so does this.
+    const offer: Card = { type: 'draft_offer', id: 'do', idea: 'A fox carries letters.' };
+    const conversation = [msg('u1', 'user'), msg('a1', 'assistant', [offer])];
+    const idea = 'A fox carries letters.';
+    const planning = doc({ conversation, directorDraft: { status: 'planning', idea, startedAt: NOW } });
+    expect(needsYouOf(planning)).toBeNull();
+    expect(stageFacts(planning).next).toBe('follow_planning');
+    const paused = doc({ conversation, directorDraft: { status: 'interrupted', idea } });
+    expect(needsYouOf(paused)).toBeNull();
+    expect(stageFacts(paused).next).toBe('resume_draft');
+    expect(needsYouOf(doc({ conversation, directorDraft: { status: 'review', idea } }))).toBeNull();
+    expect(needsYouOf(doc({ conversation, planStatus: 'draft', pages: [page('pg_1', 1)] }))?.why).not.toBe('question');
+    // A saved brief (ready) or a hands-on comic still waits on the offer.
+    expect(needsYouOf(doc({ conversation, directorDraft: { status: 'ready', idea } }))).toEqual({ why: 'question', key: 'card:a1:do' });
+    expect(needsYouOf(doc({ conversation, directorDraft: { status: 'hands_on', idea } }))).toEqual({ why: 'question', key: 'card:a1:do' });
+  });
+
   it('a credit card (a run stopped on an empty key, a step that did not fit) waits on the person until they move past it', () => {
     // Its own reason: it waits on a top-up or a key switch, not on an answer to the Director.
     const stopped: Card = { type: 'credit', id: 'cr', reason: 'stopped', payer: 'own_key', provider: 'openrouter', drawn: 2, notStarted: 4 };
