@@ -6,7 +6,10 @@
 //    pictures (`u/<id>/standalone/…`). The manifest SQL leaves them out; this filter holds until that SQL is applied,
 //    and the sweep removes copies made before it.
 //  - Retention: a source object that disappears gets a `gone-<ms>.json` marker beside its manifests; the first scan
-//    RETENTION_MS after the marker deletes every archived version. An object seen again drops its marker.
+//    RETENTION_MS after the marker deletes every archived version. An object seen again drops its marker. A photo
+//    someone added to a comic (the ref lane: reference photos, a handmade book's photos and the pages cut from them)
+//    gets a `gone-<ms>-photo.json` marker and goes at the next scan that still finds it gone, not 30 days later:
+//    "Remove the photos of the book" means the family's photos leave the archive too.
 //  - Failures: an object whose source read keeps failing no longer stalls every later backup. From a page's
 //    SKIP_AFTER_ATTEMPTS-th delivery it is recorded in the scan's failures and the checkpoint moves past it; status
 //    reads 'failed' once one object has failed PERSISTENT_SCANS scans in a row, and a scan still running reads no
@@ -30,7 +33,11 @@ const ITEM_ERRORS = new Set(['source_read','source_changed','size','source_trans
 const itemErrorCode = error => error instanceof BackupError && ITEM_ERRORS.has(error.message) ? error.message : null;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VERSION_LEAF = /^[0-9a-f]{64}\.json$/;
-const GONE_LEAF = /^gone-(\d{1,15})\.json$/;
+const GONE_LEAF = /^gone-(\d{1,15})(-photo)?\.json$/;
+/** The ref lane: photos people add to a comic and what is cut from them (a handmade book's photos and page flats). */
+const PHOTO_LANE = /^u\/[^/]+\/p\/[^/]+\/ref\//;
+/** True for an archived name whose copies go at the next scan that still finds it gone. */
+export const isPhoto = name => typeof name === 'string' && PHOTO_LANE.test(name);
 const STATE = 'control/state.json';
 const STATUS = 'control/status.json';
 const CHECKSUM = /^[0-9a-f]{64}$/;
@@ -253,7 +260,7 @@ async function archivedIn(r2,prefix,afterId,upperId) {
       if (upperId && id>upperId) { beyond=true; break; }
       const group=groups.get(id) ?? {versions:[],markers:[]};
       const gone=GONE_LEAF.exec(leaf);
-      if (gone) group.markers.push({key,at:Number(gone[1])});
+      if (gone) group.markers.push({key,at:Number(gone[1]),photo:!!gone[2]});
       else if (VERSION_LEAF.test(leaf)) group.versions.push(key);
       else continue;
       groups.set(id,group);
@@ -292,7 +299,8 @@ async function archivedName(r2,key) {
 /**
  * Retention for the page's id range. `listed` is everything the source returned for the page (out-of-scope objects
  * too, until the manifest SQL drops them). Archived ids the source no longer lists get a marker, or are deleted RETENTION_MS
- * after it; out-of-scope copies are deleted now. Idempotent: a retried page repeats nothing it already did.
+ * after it; a photo's (isPhoto) are deleted by the first later scan that still finds it gone, so two scans agree before
+ * anything goes; out-of-scope copies are deleted now. Idempotent: a retried page repeats nothing it already did.
  */
 async function sweep(env,state,bucket,listed,lastPage) {
   const r2=env.BACKUP;
@@ -314,20 +322,25 @@ async function sweep(env,state,bucket,listed,lastPage) {
       continue;
     }
     let outOfScope=excluded.has(id);
+    let name=null;
     if (!outOfScope && !group.markers.length && group.versions.length) {
-      const name=await archivedName(r2,group.versions[0]);
+      name=await archivedName(r2,group.versions[0]);
       budget--;
       outOfScope=name!==null && !inScope(name);
     }
     if (outOfScope) { doomed.push(...await archiveKeys(r2,bucket,id,group)); budget--; tally.removed++; continue; }
     if (!group.markers.length) {
       const goneAt=Date.now();
-      await stage('r2_write',()=>r2.put(prefix+id+'/gone-'+goneAt+'.json',JSON.stringify({schema:1,goneAt:new Date(goneAt).toISOString()}),jsonOptions));
+      const photo=isPhoto(name);
+      await stage('r2_write',()=>r2.put(prefix+id+'/gone-'+goneAt+(photo ? '-photo' : '')+'.json',JSON.stringify({schema:1,goneAt:new Date(goneAt).toISOString()}),jsonOptions));
       budget--;
       tally.marked++;
       continue;
     }
-    if (mayPurge && Date.now()-Math.min(...group.markers.map(m=>m.at))>=RETENTION_MS) {
+    const since=Math.min(...group.markers.map(m=>m.at));
+    // A photo: marked by an earlier scan and still gone. Anything else: RETENTION_MS after its marker.
+    const due=group.markers.some(m=>m.photo) ? since<state.startedAt : Date.now()-since>=RETENTION_MS;
+    if (mayPurge && due) {
       doomed.push(...await archiveKeys(r2,bucket,id,group));
       budget--;
       tally.purged++;

@@ -674,6 +674,10 @@ export interface ComicState {
   isFeatured?: boolean;
   coverImageId?: string;
   coverImageUrl?: string;
+  /** Comic Studio (server-written, private rows): 'contain' = a handmade book's cover, shown whole on its paper. */
+  coverFit?: 'contain';
+  /** The measured paper tone behind a contained cover (#rrggbb). */
+  coverTone?: string;
   coverPrompt?: string;
   coverTemplateId?: string;
   coverTemplateImageId?: string;

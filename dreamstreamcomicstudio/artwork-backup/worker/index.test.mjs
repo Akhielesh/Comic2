@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash, webcrypto } from 'node:crypto';
-import worker, { backupBatch, inScope, RETENTION_MS, scanHealth, SKIP_AFTER_ATTEMPTS } from './index.mjs';
+import worker, { backupBatch, inScope, isPhoto, RETENTION_MS, scanHealth, SKIP_AFTER_ATTEMPTS } from './index.mjs';
 
 const publicBucket='comic-assets', privateBucket='comic-private';
 const base='https://bdjfmxfmhqhzvgrhbbzm.supabase.co';
@@ -295,6 +295,44 @@ describe('retention: copies of deleted artwork go 30 days after the source does'
     expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1)+'/')).toEqual([]);
   });
 
+  // Handmade Books: "Remove the photos of the book" deletes the family's photos; the archive must not keep them for 30 days.
+  it('a deleted photo (the ref lane) goes at the next scan that still finds it gone; drawn art keeps 30 days',async()=>{
+    expect(isPhoto('u/owner/p/project/ref/page.webp')).toBe(true);
+    expect(isPhoto('u/owner/p/project/img/draft-v1-x.webp')).toBe(false);
+    expect(isPhoto(null)).toBe(false);
+    items=[publicItem(9)];
+    privateItems=[privateItem(1,'u/owner/p/project/ref/page.webp'),privateItem(2,'u/owner/p/project/img/draft-v1-x.webp'),privateItem(3,'u/owner/p/project/ref/cover.webp')];
+    await scan(T0);
+    // The family removes the photo of a page; a drawing is deleted too. The cover's photo stays.
+    privateItems=[privateItem(3,'u/owner/p/project/ref/cover.webp')];
+    await scan(T0+7*60*60_000);
+    expect(keysUnder(state.BACKUP,'manifests/comic-private/'+idOf(1)+'/').filter(k=>/gone-\d+-photo\.json$/.test(k))).toHaveLength(1);
+    expect(keysUnder(state.BACKUP,'manifests/comic-private/'+idOf(2)+'/').filter(k=>/gone-\d+\.json$/.test(k))).toHaveLength(1);
+    // The scan that marks it keeps it (two scans agree before anything goes).
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(1))).toHaveLength(1);
+    await scan(T0+14*60*60_000);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(1)+'/')).toEqual([]);
+    expect(keysUnder(state.BACKUP,'manifests/comic-private/'+idOf(1)+'/')).toEqual([]);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(2))).toHaveLength(1);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(3))).toHaveLength(1);
+    expect((await status()).sweep[privateBucket]).toMatchObject({purged:1});
+    await scan(T0+7*60*60_000+RETENTION_MS);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(2)+'/')).toEqual([]);
+  });
+
+  it('a photo listed again before the next scan keeps its copy',async()=>{
+    items=[publicItem(9)];
+    privateItems=[privateItem(1,'u/owner/p/project/ref/page.webp'),privateItem(3,'u/owner/p/project/ref/cover.webp')];
+    await scan(T0);
+    privateItems=[privateItem(3,'u/owner/p/project/ref/cover.webp')];
+    await scan(T0+7*60*60_000);
+    privateItems=[privateItem(1,'u/owner/p/project/ref/page.webp'),privateItem(3,'u/owner/p/project/ref/cover.webp')];
+    await scan(T0+14*60*60_000);
+    await scan(T0+21*60*60_000);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(1))).toHaveLength(1);
+    expect(keysUnder(state.BACKUP,'manifests/comic-private/'+idOf(1)+'/').some(k=>k.includes('/gone-'))).toBe(false);
+  });
+
   it('a bucket that reads empty marks its ids but deletes nothing for being gone',async()=>{
     items=[publicItem(1)];
     await scan(T0);
@@ -303,6 +341,13 @@ describe('retention: copies of deleted artwork go 30 days after the source does'
     await scan(T0+RETENTION_MS+DAY);
     expect(keysUnder(state.BACKUP,'art/comic-assets/'+idOf(1))).toHaveLength(1);
     expect((await status()).sweep[publicBucket].purged).toBe(0);
+    // A photo too: an empty answer never deletes it.
+    privateItems=[privateItem(1,'u/owner/p/project/ref/page.webp')];
+    await scan(T0+RETENTION_MS+2*DAY);
+    privateItems=[];
+    await scan(T0+RETENTION_MS+3*DAY);
+    await scan(T0+RETENTION_MS+4*DAY);
+    expect(keysUnder(state.BACKUP,'art/comic-private/'+idOf(1))).toHaveLength(1);
   });
 });
 

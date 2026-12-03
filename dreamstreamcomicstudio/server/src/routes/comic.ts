@@ -13,6 +13,9 @@
 // (codes and ids only — never user text, file names or secrets), so "it still fails"
 // reports can be checked against the server log.
 
+import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
+import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
+import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
 import { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 export { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +30,7 @@ import {
   LAYER_ID_RE,
   newId,
   pageSourcePaths,
+  paperlessPaths,
   type AssetRef,
   type CastKind,
   type CastTier,
@@ -74,6 +78,7 @@ import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
 import { ASPECT_RATIOS, budgetOf, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
+import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
 import { loadPublicByProjectId } from '../comic/publication/index.js';
 import { applyAttachmentTargets, takeInbox } from '../comic/refs/index.js';
@@ -536,6 +541,10 @@ export function draftStartBlock(doc: ComicDoc): string | null {
   if (listRenderTargets(doc).some(({ render }) => render.status === 'queued' || render.status === 'rendering')) {
     return 'Something is still drawing. Ask again once it finishes.';
   }
+  // Handmade Books: a draft of a book arranges its confirmed words (runDirectorDraft: the verbatim storyboard). Until they
+  // are confirmed and unchanged since, a draft would write a new story over the child's words, so none is offered or
+  // claimed (the storyboard's own gate, quoteHandmadePlan, decides).
+  if (doc.handmade && quoteHandmadePlan(doc, { byok: false }).blocked) return HANDMADE_DRAFT_WAIT;
   return null;
 }
 
@@ -554,6 +563,16 @@ function ensureDraftCanStart(doc: ComicDoc, expectedRev: number, confirmSwitch =
  * before the claim, so its card stays unanswered and no draft reads paused.
  */
 async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, idea: string) {
+  // Handmade Books: the draft is the book's verbatim storyboard (its own length, its own words), so it is quoted and
+  // capped exactly as the storyboard is (handmade/planRun.ts planGuarded: the quote against the budget), never as a writer
+  // plan of the idea.
+  if (session.doc.handmade) {
+    const quote = quoteHandmadePlan(session.doc, { byok: resolveTextRoute('writer', ctx.keys)?.key.byok ?? spendIsByok(ctx.keys) });
+    const cap = budgetOf(session.doc.settings);
+    const overBudget = cap !== undefined && round4(session.doc.spend.totalUsd + pendingUsdOf(session) + quote.estimate.usd) > cap + 1e-9;
+    const cost = costFormatterFor(ctx);
+    return { pages: quote.pages, overBudget, cost, price: `${cost.approx(quote.estimate.usd)} for ${quote.pages === 1 ? '1 page' : `${quote.pages} pages`}`, handmade: true as const };
+  }
   const pages = draftPageCount(session.doc, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
   const byok = spendIsByok(ctx.keys);
   const prices = { text: await textRatesWithin(ctx) };
@@ -563,12 +582,15 @@ async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, 
   // page-count repair. An offer the claim would refuse for budget is never made.
   const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + PLAN_WRITER_PASSES * planPagesUsd(doc, byok, prices) > cap + 1e-9;
   const cost = costFormatterFor(ctx);
-  return { pages, overBudget, cost, price: planPagesQuoteText(doc, cost, byok, prices) };
+  return { pages, overBudget, cost, price: planPagesQuoteText(doc, cost, byok, prices), handmade: false as const };
 }
 
-/** The plain words for a draft the comic's budget cap refuses (the price in this person's terms). */
-const draftOverBudgetText = (price: string): string =>
-  `Planning this draft can use ${price}, more than this comic’s budget has left. Raise the budget in Settings, or ask for fewer pages, to draft it. Nothing was spent.`;
+/** The plain words for a draft the comic's budget cap refuses (the price in this person's terms). A handmade book's length
+ *  comes from its words, so it is never asked for fewer pages. */
+const draftOverBudgetText = (price: string, handmade = false): string =>
+  handmade
+    ? `The storyboard can use ${price}, more than this comic’s budget has left. Raise the budget in Settings to make it. Nothing was spent.`
+    : `Planning this draft can use ${price}, more than this comic’s budget has left. Raise the budget in Settings, or ask for fewer pages, to draft it. Nothing was spent.`;
 
 /** Validate the body of POST /stream. Throws BAD_REQUEST with a user-safe message. */
 export function parseStreamRequest(body: unknown): StreamRequest {
@@ -1268,6 +1290,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           importingUsers.delete(userId);
         }
       }
+      // "From a handmade book" (New comic's third start): a private, 3:4, overlay-lettered kids comic collecting photos.
+      if (body.start !== undefined) {
+        if (body.start !== 'handmade' || idea || importFrom) throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
+        doc = applyOps(doc, handmadeStartOps(doc));
+      }
       // A storybook starts with its free title and "The End" plates (timeline §2: create only).
       const kind = typeof body.kind === 'string' && (COMIC_KINDS as readonly string[]).includes(body.kind) ? (body.kind as ComicKind) : undefined;
       if (kind) {
@@ -1292,7 +1319,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const [caps] = await Promise.all([capsFor(req, byok), created]);
       // Comic History: the new comic's "Brought into the new studio" moment links its classic project (H6). Never throws.
       if (importFrom) notifyImported({ projectId, userId, doc, fromProjectId: importFrom, ...(fromVersionId ? { fromVersionId } : {}) });
-      logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}) });
+      logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}), ...(doc.handmade ? { start: 'handmade' } : {}) });
       res.set('Cache-Control', 'private, no-store');
       res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps });
     })
@@ -1421,8 +1448,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const raw = isObject(req.body) && Array.isArray(req.body.paths) ? req.body.paths : null;
       if (!raw) throw new StudioError('BAD_REQUEST', 'Send the paths to sign.', { status: 400 });
       // Allow-list: every path the doc references (history, archive and trash included), minus
-      // anything with a blocked verdict. Foreign paths are silently absent from the answer.
-      const allowed = new Set(servablePaths(session.doc, collectAssetPaths(session.doc)));
+      // anything with a blocked verdict and a handmade page's paper-free sibling (a server-only working
+      // copy). Foreign paths are silently absent from the answer.
+      const serverOnly = paperlessPaths(session.doc);
+      const allowed = new Set(servablePaths(session.doc, collectAssetPaths(session.doc)).filter((p) => !serverOnly.has(p)));
       const paths = [...new Set(raw.slice(0, MAX_URL_PATHS * 4).filter((p): p is string => typeof p === 'string' && allowed.has(p)))].slice(0, MAX_URL_PATHS);
       res.set('Cache-Control', 'private, no-store');
       res.json({ urls: await signAssetPaths(assets(), paths, { projectId: session.projectId, userId: session.userId, via: 'urls' }) });
@@ -1717,7 +1746,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const quote = await draftPlanQuote(turnCtx, session, idea);
     if (quote.overBudget) {
       logger.info('comic_draft_over_budget', { projectId: turnCtx.projectId, pages: quote.pages, offer: !!offer });
-      throw new StudioError('BUDGET_EXCEEDED', governDollars(draftOverBudgetText(quote.price), quote.cost.view), { status: 402 });
+      throw new StudioError('BUDGET_EXCEEDED', governDollars(draftOverBudgetText(quote.price, quote.handmade), quote.cost.view), { status: 402 });
     }
     if (turnCtx.signal.aborted) return;
     await session.claimDirectorDraft(expectedRev, idea, { fromChat });
@@ -1767,22 +1796,31 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const offerIdea = idea.trim() || (hasScript ? ADAPT_SOURCE_IDEA : FROM_SCRATCH_IDEA);
     const fromScratch = offerIdea === FROM_SCRATCH_IDEA;
     // Quoted for the book the draft will plan; a draft the budget cap refuses is not offered (the reply says why).
-    const { pages: planned, overBudget, cost, price } = await draftPlanQuote(ctx, session, offerIdea);
+    const { pages: planned, overBudget, cost, price, handmade } = await draftPlanQuote(ctx, session, offerIdea);
     if (overBudget) {
-      session.commit([said, { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: governDollars(draftOverBudgetText(price), cost.view), at: at + 1 } }]);
+      session.commit([said, { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: governDollars(draftOverBudgetText(price, handmade), cost.view), at: at + 1 } }]);
       logger.info('comic_draft_offer_over_budget', { projectId: ctx.projectId, pages: planned });
       return;
     }
     const handsOn = session.doc.directorDraft?.status === 'hands_on';
-    const button = handsOn ? 'Switch and draft' : 'Draft the whole comic';
+    // Handmade Books: the draft is the book's storyboard, every word kept in order (the cast and look are the child's).
+    const button = handsOn ? 'Switch and draft' : handmade ? 'Make the storyboard' : 'Draft the whole comic';
     const ask = handsOn
-      ? 'You’re drafting this comic hands-on. Want to hand it to the Director and have the whole comic drafted for you?'
-      : fromScratch
-        ? 'Draft a whole comic for you from scratch?'
-        : 'Draft the whole comic for you?';
-    const reply = opts.again
-      ? `Tap ${button} below to start. Nothing is planned until you do. Planning uses ${price}.`
-      : `${ask} I’ll choose the cast, the look and every page, then show you the plan and the drawing estimate before anything is drawn. Planning uses ${price}. Tap ${button} to start.`;
+      ? handmade
+        ? 'You’re making this book hands-on. Want to hand it to the Director and have its storyboard made for you?'
+        : 'You’re drafting this comic hands-on. Want to hand it to the Director and have the whole comic drafted for you?'
+      : handmade
+        ? 'Make the storyboard from your book?'
+        : fromScratch
+          ? 'Draft a whole comic for you from scratch?'
+          : 'Draft the whole comic for you?';
+    const reply = handmade
+      ? opts.again
+        ? `Tap ${button} below to start. Nothing is made until you do. The storyboard uses ${price}.`
+        : `${ask} I’ll lay out every word of the book, in order, on its pages, then show you the drawing estimate before anything is drawn. The storyboard uses ${price}. Tap ${button} to start.`
+      : opts.again
+        ? `Tap ${button} below to start. Nothing is planned until you do. Planning uses ${price}.`
+        : `${ask} I’ll choose the cast, the look and every page, then show you the plan and the drawing estimate before anything is drawn. Planning uses ${price}. Tap ${button} to start.`;
     session.commit([
       said,
       { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: governDollars(reply, cost.view), at: at + 1, cards: [{ type: 'draft_offer', id: newId('card'), idea: offerIdea }] } }

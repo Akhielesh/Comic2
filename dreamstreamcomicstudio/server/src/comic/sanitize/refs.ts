@@ -18,7 +18,7 @@
 // A batch keeps a running count, so two adds in one patch cannot squeeze past a cap together.
 // Free text (notes) is then screened by the safety patch screen with every other op's text.
 
-import { collectAssetPaths, mapAssetRefs, type AssetRef, type ComicDoc, type RefAsset, type RefOwner } from '../../../../shared/comic/doc.js';
+import { collectAssetPaths, mapAssetRefs, paperlessPaths, type AssetRef, type ComicDoc, type RefAsset, type RefOwner } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { SAFE_ID_RE } from '../../../../shared/comic/ops.js';
 import { REF_LABELS_FOR, REF_LIMITS, capFor, findRefOwners, isRefLabel, refOwnerKey, refsOf, totalRefs } from '../../../../shared/comic/refs.js';
@@ -37,6 +37,7 @@ const ownerArg = (raw: unknown, what = 'owner'): RefOwner => {
   if (!isObject(raw)) throw bad(`Invalid photo ${what}.`);
   if (raw.kind === 'style') return { kind: 'style' };
   if (raw.kind === 'inbox') return { kind: 'inbox' };
+  if (raw.kind === 'handmade') return { kind: 'handmade' };
   if ((raw.kind === 'character' || raw.kind === 'place') && typeof raw.id === 'string' && SAFE_ID_RE.test(raw.id)) {
     return { kind: raw.kind, id: raw.id };
   }
@@ -60,7 +61,10 @@ const pathArg = (v: unknown): string => {
 
 /** A label this owner can carry (character views for a character, place views for a place, …). */
 const labelFits = (owner: RefOwner, v: unknown): v is NonNullable<RefAsset['label']> =>
-  isRefLabel(v) && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(v));
+  isRefLabel(v) && owner.kind !== 'handmade' && (owner.kind === 'inbox' || REF_LABELS_FOR[owner.kind].includes(v));
+
+/** The photos of a handmade book carry their own cleanup: a client may only remove one (the book's ops do the rest). */
+const HANDMADE_ONLY_REMOVE = 'Photos of the book are added by sending them to the book, and changed from their own menu.';
 
 const indexArg = (v: unknown): number | undefined => {
   if (v === undefined || v === null) return undefined;
@@ -145,6 +149,7 @@ const refAdd: OpSanitizer<Op<'ref_add'>> = {
   sanitize(doc, op, ctx) {
     const owner = ownerArg(op.owner);
     if (owner.kind === 'inbox') throw bad('Photos reach the inbox by uploading them.');
+    if (owner.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     const refs = listOf(doc, owner);
     if (!isObject(op.ref)) throw bad('Invalid photo.');
     const path = pathArg(op.ref.path);
@@ -156,6 +161,9 @@ const refAdd: OpSanitizer<Op<'ref_add'>> = {
     const known = new Set(collectAssetPaths(doc));
     const source = refElsewhere(doc, path) ?? assetAt(doc, path);
     if (!known.has(path) && !isOwnRefLane(path, ctx, doc)) throw bad("That image isn't part of this comic.");
+    // Handmade Books: a page's paper-free sibling is the server's working copy of that page, never a photo of its own
+    // (it carries no verdict of its own: the page's verdict, blocked included, is its verdict).
+    if (paperlessPaths(doc).has(path)) throw bad("That image isn't part of this comic.");
     // The doc's copy decides; for a restore (the doc no longer holds it) the client's own copy saying
     // "blocked" is honoured too — that claim can only keep an image out, never let one in.
     const reported = !source && isObject(op.ref.safety) ? { safety: op.ref.safety as RefAsset['safety'] } : undefined;
@@ -189,6 +197,7 @@ const refPatch: OpSanitizer<Op<'ref_patch'>> = {
   op: 'ref_patch',
   sanitize(doc, op) {
     const owner = ownerArg(op.owner);
+    if (owner.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     const path = pathArg(op.path);
     if (!listOf(doc, owner).some((r) => r.path === path)) throw bad(`That photo is no longer on ${ownerName(doc, owner) || 'it'}.`);
     if (!isObject(op.patch)) throw bad('Nothing to change.');
@@ -220,6 +229,7 @@ const refMove: OpSanitizer<Op<'ref_move'>> = {
   op: 'ref_move',
   sanitize(doc, op) {
     const owner = ownerArg(op.owner);
+    if (owner.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     const path = pathArg(op.path);
     const refs = listOf(doc, owner);
     if (!refs.some((r) => r.path === path)) throw bad(`That photo is no longer on ${ownerName(doc, owner) || 'it'}.`);
@@ -247,6 +257,7 @@ const refTransfer: OpSanitizer<Op<'ref_transfer'>> = {
     const from = ownerArg(op.from, 'source');
     const to = ownerArg(op.to, 'destination');
     if (to.kind === 'inbox') throw bad('Photos reach the inbox by uploading them.');
+    if (to.kind === 'handmade' || from.kind === 'handmade') throw bad(HANDMADE_ONLY_REMOVE);
     if (refOwnerKey(from) === refOwnerKey(to)) throw bad('That photo is already there.');
     const path = pathArg(op.path);
     if (!listOf(doc, from).some((r) => r.path === path)) throw bad(`That photo is no longer on ${ownerName(doc, from) || 'it'}.`);

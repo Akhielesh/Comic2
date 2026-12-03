@@ -16,6 +16,10 @@ import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/ind
 import { HISTORY_ON, historySetup, overflowProblems, settle, type Mounted } from './history/history.testkit';
 import { resetBackStack } from './mobile/backStack';
 import { resetUsageStatus, showDollarPrices, showUsagePrices } from './conversation/testing/fixtures';
+import { createEmptyDoc, type ComicDoc } from '../../shared/comic/doc';
+import { applyOps } from '../../shared/comic/ops';
+import { handmadeStartOps } from '../../shared/comic/handmade/start';
+import { HANDMADE_HEADER_ICON_MIN_WIDTH, OPEN_HANDMADE_EVENT } from './handmade/HandmadeSlot';
 
 // Declutter C5 (DC-1): no price word on a free navigation row (nothing beside it costs).
 const HINT = 'Look back and restore';
@@ -125,5 +129,40 @@ describe('with Comic History off nothing changes', () => {
     expect(menu.textContent).not.toContain(HINT);
     expect(requestOpenHistory({ view: 'list' })).toBe(false);
     expect(m.api.calls).toEqual([]);
+  });
+});
+
+describe('a handmade book on the same header budget', () => {
+  // A started book whose photos are all straight (nothing for the bench to do with its sheet closed).
+  const handmadeDoc = (): ComicDoc => {
+    let doc = createEmptyDoc('hm1');
+    doc = applyOps(doc, [...handmadeStartOps(doc), { op: 'ref_add', owner: { kind: 'handmade' }, ref: { path: 'u/u1/p/hm1/ref/photo-1.webp', source: 'upload', at: 1 } }]);
+    const p = doc.handmade!.photos[0];
+    return applyOps(doc, [{ op: 'handmade_flat', photoId: p.id, recipeHash: p.recipeHash, flat: { path: 'u/u1/p/hm1/ref/flat-1.webp', source: 'derived', at: 2 } }]);
+  };
+  const mountBook = (width: number) => {
+    const m = historySetup({ width, height: 740, caps: HISTORY_ON, studio: { doc: handmadeDoc() } });
+    return render(m.wrap(<ComicStudioShell studio={m.studio as unknown as ComicStudioController} onBack={vi.fn()} />));
+  };
+
+  it('needs one more 44 px control of room than History', () => {
+    expect(HANDMADE_HEADER_ICON_MIN_WIDTH).toBe(HISTORY_HEADER_ICON_MIN_WIDTH + 44);
+  });
+
+  it.each([320, 360, 390, 430])('at %i px: no "Handmade book" icon in the header, a row in the ⋯ menu that opens the bench', (width) => {
+    mountBook(width);
+    expect(within(studioHeader()).queryByRole('button', { name: 'Handmade book' })).toBeNull();
+    const heard = vi.fn();
+    window.addEventListener(OPEN_HANDMADE_EVENT, heard);
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: /Handmade book/ }));
+    expect(heard).toHaveBeenCalled();
+    window.removeEventListener(OPEN_HANDMADE_EVENT, heard);
+    expect(overflowProblems(studioHeader(), width)).toEqual([]);
+  });
+
+  it('on a tablet the header has room: the icon, and no menu row', () => {
+    mountBook(820);
+    expect(within(studioHeader()).getByRole('button', { name: 'Handmade book' })).toBeTruthy();
+    expect(within(openMenu()).queryByRole('menuitem', { name: /Handmade book/ })).toBeNull();
   });
 });

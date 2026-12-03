@@ -244,9 +244,10 @@ export const roomiestPanel = (props: Pick<LetteringPanelProps, 'doc' | 'page' | 
 
 /**
  * The paid page re-check's quote: one vision pass at the book's QC figure (what page checks really cost, never under
- * the constant; shared/comic/priceBook.ts), × markup unless the user's own key — the figure the server gate uses.
+ * the constant; shared/comic/priceBook.ts), plus what the comic's own check adds (`extraUsd`: a handmade book's check
+ * reads its cover, plan.ts handmadeQcExtraUsd), × markup unless the user's own key — the figure the server gate uses.
  */
-export const recheckQuoteUsd = (byok: boolean, prices?: Pick<PriceBook, 'qcUsd'>): number => sharedRecheckQuoteUsd(byok, prices);
+export const recheckQuoteUsd = (byok: boolean, prices?: Pick<PriceBook, 'qcUsd'>, extraUsd = 0): number => sharedRecheckQuoteUsd(byok, prices, extraUsd);
 
 const CHIP_WARN = `tap-target inline-flex min-w-0 items-center gap-1 ${RADIUS_PILL} border ${TONE_CHIP.warning} px-2 py-0.5 text-[11.5px] font-medium hover:bg-[var(--ds-hover)]`;
 const CHIP_PLAIN = `tap-target inline-flex min-w-0 items-center gap-1 ${RADIUS_PILL} border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]`;

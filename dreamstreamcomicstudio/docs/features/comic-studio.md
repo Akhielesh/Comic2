@@ -211,3 +211,64 @@ Project info shows governed users their usage as shares, never dollars (the tota
   the step machine is the same.
 - `FEATURE_FLAGS.ENABLE_CHAR_SHEETS` (`services/modelPolicy.ts`) turns Phase 0b
   off if reference-sheet spend ever needs a kill switch.
+
+## Handmade Books in the v4 studio
+
+A family can start a comic from photos of a child's handmade book (New comic's **From a handmade book**, the empty
+conversation's **Bring a handmade book**, or the composer's **Use these photos**). The **Book bench** (a feature
+module, `components/comicstudio/handmade/`, header slot "Handmade book") takes the photos: one prepared at a time in a
+worker, always re-encoded on the phone, sent three at a time, each cleaned by software into a straight page (here for
+the preview, on the server for good). The child's cover becomes the comic's cover as it is and is never redrawn.
+
+- Ops: `handmade_order`, `handmade_role`, `handmade_recipe`, `handmade_line`, `handmade_choices`, `handmade_gap`,
+  `handmade_figure`, `handmade_pick`, `handmade_pilot` (its verdict only), `handmade_share` (client, free, all undoable);
+  `handmade_status`, `handmade_photo`, `handmade_flat`, `handmade_page_read`, `handmade_cover_read`, `handmade_story`,
+  `handmade_built`, `handmade_public_flat`, `handmade_forget` (server). Photos are the `handmade` ref owner (24 per
+  book). A retake is one
+  upload with `replaces=<photoId>` (the server swaps it in, in its story place and role).
+- Actions: `handmade_flatten`, `handmade_cover`, `handmade_take_inbox`, `handmade_confirm` (free; a refusal is a stream
+  error in words; `secondLook` asks another model about stopped words, `noTitle` leaves a stopped cover title out) and
+  `handmade_read` (SpendKind `read`: a small text step asked for directly, `ActionHandler.directAsk`;
+  it shows the approval card past the big-spend line, a budget or confirm 'always'); `handmade_draw` (free: the drawing's
+  approval card, `jobs.ts offerHandmadeBook`, always waiting for Approve) and `handmade_redraw` (one page again closer to
+  the cover, a direct ask on the core `render_pages`); `handmade_mask` (the cover with the artist's name hidden) and
+  `handmade_forget_photos` ("Remove the photos of the book", Comic settings) are free.
+- Sharing a handmade book: every shared copy (the snapshot, the link's preview image, the publish gate's cover check)
+  takes `publicCoverOf(doc)`, the child's cover with the by-line box filled with its own paper, unless the family shows
+  the name; the share sheet opens on the **Family link** with "Names in this story", and the chat's publish card runs
+  the same check and holds (docs/features/handmade-books.md § Privacy and sharing). A box over the name counts only for
+  the cover image it was made on: a turned or re-cropped cover is withheld until the box is drawn again.
+- The rail is Photos · Read · Check · Cast & look · Storyboard · Draw: Read states its price and reads every page and the
+  cover (words type in as each page lands, the order comes from the writing, a missing page is flagged); Check puts
+  every line beside its handwriting and confirms the words (free) as the comic's source after the platform text check;
+  Cast & look (free, `handmade_build`) adopts the child's figures as their sheets (`Character.artSource: 'artwork'`, no
+  sheet is ever drawn or quoted for them), sets the drawing-only style board and the measured, locked `handmade` look
+  (`StyleBible.paperGround: 'ruled'`); Storyboard (`handmade_plan`, SpendKind `plan`, a direct ask like Read) makes the
+  verbatim plan; Draw draws page 1 first on one approval card, shows it beside the cover (the Style check), draws the
+  rest after a second Approve on the child's measured notebook paper (`handmade/paper.ts`, the paper-free art kept as
+  `VersionMeta.paperless`), checks every page against the cover's hand (style meter + page check, `QcReport.handmade`;
+  a drift offers a priced redraw, never an automatic one) and plays the Comes Alive reveal from the run's own stream.
+- **Verbatim mode.** `planPages(ctx, {mode: 'verbatim'})` (and any whole plan of a book whose words are confirmed) is
+  the storyboard of `server/src/comic/handmade/planRun.ts`: the writer's VERBATIM section replaces FAITHFULNESS, the
+  planner returns spans and code fills the exact words (`shared/comic/handmade/verbatim.ts`), every scene starts a page
+  (`pagePlanCheck.ts sceneBreakIssues`), and a deterministic adapter keeps every word when the planner cannot. Each
+  lettered line carries `Line.src {segmentId, from, to}` (never hashed): the storyboard's badge counts every word
+  against it (in reading order), and a word fixed in Check reaches the lettering for free once the words are confirmed
+  again (they pass the text check first; a line re-lettered by hand keeps its text). Rewriting some pages of such a
+  book is refused in words; "Draft it for me" arranges the book's own words and never rewrites its source, premise or
+  title. On every path the storyboard plans only confirmed words and runs the balance check first (room for one repair
+  round a part); Plan the pages on a confirmed book opens the storyboard on the bench, where its price is stated. An
+  artist's own drawing (`artSource: 'artwork'`) is never redrawn as a sheet, even on a forced redraw.
+- **Notebook lettering.** A free `notebook` lettering look (base faces only, so no Pro lock): wobbly `shantell-sans`
+  balloons whose outline matches the artist's measured marker (1.2-3.2), cloud thoughts, dashed whispers, jagged
+  `permanent-marker` shouts, and `kalam` captions in pencil on the new `note` shape (a lined strip with a margin rule,
+  drawn by the vector renderer like every shape). Handmade books get it from the build (`HANDMADE_LETTERING_PRESET_IDS`);
+  the picker does not list it, and shows it first and chosen on a comic that carries it.
+- The slot keeps the bench mounted after Done, and mounts it hidden while a page waits for its flat: photos on their
+  way are sent and pages straightened (the cover first, one at a time, on events only), and the comic's cover follows
+  the Cover tile. Narrow compact headers (under 524 px) move "Handmade book" into the ⋯ menu.
+- `render_cover` and a forced cover redraw are refused on a handmade cover, and while a cover photo's flat is on its
+  way, in words.
+
+The whole feature: [`handmade-books.md`](handmade-books.md).
+

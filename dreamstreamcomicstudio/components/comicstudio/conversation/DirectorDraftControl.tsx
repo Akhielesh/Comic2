@@ -3,6 +3,7 @@ import { BookOpen, ChevronDown, Feather } from 'lucide-react';
 import { DIRECTOR_DRAFT_IDEA_LIMIT } from '../../../shared/comic/doc';
 import { stageFacts } from '../../../shared/comic/stage';
 import { FOCUS_RING } from '../../chat/studioDesign';
+import { openHandmadeBench } from '../handmade/openBench';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { ComicStudioController } from '../useStudio';
 import { GhostButton, PrimaryButton } from './ui';
@@ -47,6 +48,8 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
     setOpen(!open);
   };
   const review = () => { setOpen(false); studio.setTab('pages'); };
+  // A handmade book is never asked for an idea: its story is the child's words, made into the storyboard on the bench.
+  const openBench = () => { setOpen(false); openHandmadeBench(); };
   const run = async (kind: 'start' | 'takeover') => {
     if (active.current.has(kind)) return;
     active.current.add(kind);
@@ -95,7 +98,10 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
       <AdaptiveSheet open={open} onClose={() => setOpen(false)} anchorRef={anchor} label="Drafting mode" title="Drafting mode" placement="below" align="start" className="w-[min(25rem,calc(100vw-24px))]">
         <div className="space-y-3 p-4 text-[14px] leading-relaxed text-[var(--ds-ink)]">
           <h3 className="text-base font-semibold">{planning ? 'The Director is planning' : directorLed ? 'Your Director draft' : 'Draft with the Director'}</h3>
-          {canStart ? <>
+          {canStart && doc.handmade ? <>
+            <p className="text-[var(--ds-muted)]">This book’s story is the words in it. Its storyboard is made on the Book bench, from every one of them, in order.</p>
+            <GhostButton onClick={openBench}>Open the Book bench</GhostButton>
+          </> : canStart ? <>
             <p className="text-[var(--ds-muted)]">The Director turns your idea into a page plan using a text model. This uses model allowance. Approve one estimate for the pages, character sheets and cover. Then the Director draws your comic.</p>
             <label htmlFor={field} className="block font-medium">Idea for the Director</label>
             <textarea id={field} value={value} rows={3} onChange={e => setIdea(e.target.value)}

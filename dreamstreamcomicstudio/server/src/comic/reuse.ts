@@ -126,6 +126,8 @@ const metaOf = (v: VersionMeta): VersionMeta => {
   if (v.jobHash) out.jobHash = v.jobHash;
   if (v.continuityPath) out.continuityPath = v.continuityPath;
   if (v.refPaths?.length) out.refPaths = [...v.refPaths];
+  // Handmade Books: the same drawing's paper-free sibling comes back with it (edits start from it, never twice the lines).
+  if (v.paperless) out.paperless = v.paperless;
   return out;
 };
 

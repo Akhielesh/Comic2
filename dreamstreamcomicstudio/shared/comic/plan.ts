@@ -29,8 +29,10 @@ import {
   type ShotType
 } from './doc.js';
 import { needMeter, type FitState, type NeedMeter } from './density.js';
+import { handmadeCheckReadsCover } from './handmade/measured.js';
 import { letteringAspect } from './lettering/layout.js';
 import {
+  HANDMADE_QC_EXTRA_USD,
   PLATFORM_MARKUP,
   aspectMatches,
   estimateJobs,
@@ -80,7 +82,9 @@ export function pageTargets(doc: ComicDoc, opts: { pageIds?: string[]; force?: b
     .sort((a, b) => a.n - b.n);
 }
 
-const sheetWanted = (c: Character, force?: boolean) => c.tier !== 'extra' && !isBusy(c.sheet) && (force || c.sheet.status !== 'ready');
+/** A sheet to draw: never an extra's, never the artist's own drawing (Handmade Books, artSource 'artwork': adopted as it
+ *  is and never generated, even on a forced redraw). */
+const sheetWanted = (c: Character, force?: boolean) => c.tier !== 'extra' && c.artSource !== 'artwork' && !isBusy(c.sheet) && (force || c.sheet.status !== 'ready');
 
 /** Lead/support/companions whose sheet should be drawn; never extras. */
 export function sheetTargets(doc: ComicDoc, opts: { characterIds?: string[]; force?: boolean } = {}): Character[] {
@@ -115,6 +119,13 @@ const lockFor = (doc: ComicDoc, lock: ImageModelLock | null | undefined): ImageM
   lock === null ? undefined : (lock ?? quoteLockOf(doc));
 
 /**
+ * A handmade book measured against its cover: each page check also reads the child's cover (HANDMADE_QC_EXTRA_USD), so
+ * every quote of a checked image says so — by the same rule the server attaches the cover and bills the check
+ * (handmade/measured.ts handmadeCheckReadsCover). 0 for every other comic (their quotes are byte for byte unchanged).
+ */
+export const handmadeQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number => (handmadeCheckReadsCover(doc) ? HANDMADE_QC_EXTRA_USD : 0);
+
+/**
  * The estimate for image jobs on THIS comic's model (the user's PriceBook when given, else the registry list): with a
  * lock every kind (style swatches included) prices
  * on the locked model and the tier only picks the resolution — exactly what the server draws (jobs.ts
@@ -127,11 +138,13 @@ export function estimateDocJobs(
   opts: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; prices?: PriceBook }
 ): SpendEstimate {
   const lock = lockFor(doc, opts.lock);
+  const qcExtraUsd = handmadeQcExtraUsd(doc);
   return estimateJobs(jobs, opts.tier ?? doc.settings.quality, {
     override: opts.modelOverride ?? doc.settings.imageModelOverride,
     byok: opts.byok,
     ...(lock ? { lock } : {}),
-    ...(opts.prices ? { prices: opts.prices } : {})
+    ...(opts.prices ? { prices: opts.prices } : {}),
+    ...(qcExtraUsd ? { qcExtraUsd } : {})
   });
 }
 
@@ -225,7 +238,7 @@ export function quoteRenderPages(
       { kind: 'cover', count: cover ? 1 : 0, label: 'cover' }
     ],
     opts.tier,
-    { override: opts.modelOverride, byok: opts.byok, ...(lock ? { lock } : {}), ...(opts.prices ? { prices: opts.prices } : {}) }
+    { override: opts.modelOverride, byok: opts.byok, ...(lock ? { lock } : {}), ...(opts.prices ? { prices: opts.prices } : {}), ...(handmadeQcExtraUsd(doc) ? { qcExtraUsd: handmadeQcExtraUsd(doc) } : {}) }
   );
   const base: RenderQuote = {
     ...est,

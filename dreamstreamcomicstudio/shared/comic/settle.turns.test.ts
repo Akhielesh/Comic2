@@ -100,6 +100,7 @@ const KINDS: KindCase[] = [
   { type: 'translation', card: { type: 'translation', id: 'k_tr', languages: ['te'] }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
   { type: 'history', card: { type: 'history', id: 'k_h', view: 'list' } as Card, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
   { type: 'share', card: { type: 'share', id: 'k_share' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
+  { type: 'handmade_plan', card: { type: 'handmade_plan', id: 'k_hp', pages: 12, words: 640 }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
   { type: 'publish', card: { type: 'publish', id: 'k_pub', mode: 'publish', status: 'pending' }, fresh: 'live', tap: { card: { type: 'publish', id: 'k_pub', mode: 'publish', status: 'done' }, expect: { state: 'settled', outcome: 'done' } } },
   {
     type: 'model_outage',

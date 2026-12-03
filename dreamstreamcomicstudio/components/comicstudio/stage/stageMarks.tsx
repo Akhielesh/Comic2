@@ -18,7 +18,8 @@ export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   approval: 'Shows the approval in the conversation',
   draft: 'Shows the Director’s draft in the conversation',
   composer: 'Opens the message box',
-  share: 'Opens the Share sheet'
+  share: 'Opens the Share sheet',
+  bench: 'Opens the handmade book'
 };
 
 /** One stage as a mark: a check when done, a filled dot when current, a ring otherwise. */

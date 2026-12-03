@@ -126,7 +126,12 @@ approves. It starts three ways, and **only an explicit tap ever starts the write
   reply says "Planning this draft can use …, more than this comic's budget has left. Raise the budget in Settings, or ask
   for fewer pages, to draft it." and offers nothing; a tap on an older offer is refused the same way before the claim
   (`routes/comic.ts draftPlanQuote`), so its card stays open and no draft reads paused. With pages, "you decide" still
-  offers the drawing estimate (an approval) and never re-plans.
+  offers the drawing estimate (an approval) and never re-plans. A **handmade book** (docs/features/handmade-books.md)
+  is never offered a draft that writes its story: once its words are confirmed the offer is *Make the storyboard from
+  your book?* with a **Make the storyboard** button, priced and capped with the storyboard's own quote
+  (`quoteHandmadePlan`, the budget check `planHandmadeBook` makes); before that (or after the words changed) "you decide" gets
+  `HANDMADE_DRAFT_WAIT` and no card, the claim refuses with the same words, and the Drafting mode sheet opens the Book
+  bench instead of asking for an idea.
 
 **The idea** a chat offer drafts from (`directorDraft.ts delegatedIdea`): the brief's premise and logline first, then
 the story said in the last 12 user messages and this one — without the delegating sentence, greetings and thanks,

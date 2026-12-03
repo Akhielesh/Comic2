@@ -88,7 +88,7 @@ import {
   softenAction,
   type ContentRating
 } from '../../../shared/comic/safety.js';
-import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
+import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { StudioError, type CompiledImageJob } from './types.js';
 
 /**
@@ -348,6 +348,8 @@ export interface ResolvedStyle {
   palette: string[];
   linework?: string;
   avoid: string[];
+  /** The doc's preset (Handmade Books: 'handmade', the child's own medium). */
+  presetId?: string;
 }
 
 // ── Content rating (safety.md §3.2) ──────────────────────────────────────────
@@ -438,7 +440,8 @@ export const resolveStyle = (doc: ComicDoc, rating?: ContentRating): ResolvedSty
     spec: sentence(doc.style.spec) || sentence(base?.spec) || DEFAULT_STYLE_SPEC,
     palette: doc.style.palette?.length ? doc.style.palette : base?.palette || [],
     linework: clean(doc.style.linework) || clean(base?.linework) || undefined,
-    avoid
+    avoid,
+    ...(doc.style.presetId ? { presetId: doc.style.presetId } : {})
   };
 };
 
@@ -457,7 +460,7 @@ export const colorSentence = (doc: ComicDoc, opts: { storyFixes?: boolean } = {}
 };
 
 /** How a style's pages are made, read from its words ($0): what the page header and the Linework line may claim. */
-export type StyleMedium = 'drawn' | 'painted' | 'rendered' | 'photographed';
+export type StyleMedium = 'drawn' | 'painted' | 'rendered' | 'photographed' | 'handmade';
 
 // "photorealism" is not a medium (it is in most avoid lists), and "rendered"/"rendering" are common words for ink and
 // paint, so neither is read.
@@ -466,10 +469,12 @@ const RENDERED = /\b(?:3d|3-d|cgi|octane|unreal engine|blender)\b/i;
 const PAINTED = /\b(?:painted|painterly|watercolou?rs?|gouache|oil paint(?:ing)?|acrylics?|digital painting)\b/i;
 
 /**
- * The medium of the doc's resolved style: a photographed toy diorama is 'photographed', a CGI look 'rendered', a
- * watercolour 'painted', anything else 'drawn' (today's header). Spec words only; the avoid list never counts.
+ * The medium of the doc's resolved style: a handmade book's own look (presetId 'handmade') is 'handmade', a photographed
+ * toy diorama is 'photographed', a CGI look 'rendered', a watercolour 'painted', anything else 'drawn' (today's
+ * header). Spec words only; the avoid list never counts.
  */
-export const mediumOf = (style: Pick<ResolvedStyle, 'spec'>): StyleMedium => {
+export const mediumOf = (style: Pick<ResolvedStyle, 'spec'> & { presetId?: string }): StyleMedium => {
+  if (style.presetId === HANDMADE_PRESET_ID) return 'handmade';
   const spec = style.spec || '';
   if (PHOTOGRAPHED.test(spec)) return 'photographed';
   if (RENDERED.test(spec)) return 'rendered';
@@ -480,6 +485,9 @@ export const mediumOf = (style: Pick<ResolvedStyle, 'spec'>): StyleMedium => {
 /** The page header's craft sentence for a medium (drawn = today's words). */
 const craftSentence = (medium: StyleMedium, bw: boolean): string => {
   switch (medium) {
+    // Handmade Books: the medium, never who made it (no age words: they invite refusals and say nothing to draw).
+    case 'handmade':
+      return HANDMADE_CRAFT;
     case 'photographed':
       return 'It must look like a professionally photographed published page: a lit miniature set shot through a real lens, not a drawing.';
     case 'rendered':
@@ -490,6 +498,22 @@ const craftSentence = (medium: StyleMedium, bw: boolean): string => {
       return `It must look like a professionally drawn and ${bw ? 'inked' : 'colored'} published page.`;
   }
 };
+
+/** The page header's craft sentence for a handmade book (with or without COMIC_STORY_FIXES). */
+export const HANDMADE_CRAFT = 'It must look like a page from the same hand as the STYLE BOARD: a naive marker-and-crayon drawing, never a professional illustration.';
+
+/**
+ * Handmade Books: how the page is laid out for the child's notebook. The model draws on white; software lays the
+ * measured paper under it (handmade/paper.ts), and the words are lettered over the empty top band.
+ */
+export const HANDMADE_PAGE_LINES = [
+  'Panel borders: thick black marker lines drawn by hand without a ruler, slightly wobbly.',
+  'Background: plain white everywhere outside the drawing; no lined paper, paper texture, edges or shadows; the paper is added afterwards.',
+  'Keep the top fifth of every panel empty white: the words are written there afterwards.'
+] as const;
+
+/** A handmade book (the child's own look, on notebook paper). */
+export const isHandmadeLook = (doc: Pick<ComicDoc, 'style' | 'handmade'>): boolean => !!doc.handmade && doc.style.presetId === HANDMADE_PRESET_ID;
 
 /** The words before a sheet's palette (COMIC_STORY_FIXES): the book colours are accents, never the subject's own. */
 const ACCENT_PREFIX = {
@@ -948,9 +972,15 @@ const styleDetail = (ref: RefAsset): string => {
 const BASE_COLOURS_LINE = "Match its design and base colours; this page's light changes brightness, never hue.";
 
 const sheetInstruction = (c: Character, fixes = false): string => {
+  // Handmade Books: the sheet IS the artist's own drawing (the figure cut from the cover): copied, never improved.
+  if (c.artSource === 'artwork') return artworkSheetInstruction(c);
   const base = sheetInstructionToday(c);
   return fixes ? `${base} ${BASE_COLOURS_LINE}` : base;
 };
+
+/** The legend line of a character whose sheet is the artist's own drawing. */
+export const artworkSheetInstruction = (c: Pick<Character, 'name'>): string =>
+  `This is the artist's own drawing of ${upperName(c.name)}: copy the exact design: head shape, dot eyes, smile, hair strokes, outfit shapes, crayon colours and proportions. Never refine, shade or beautify.`;
 
 const sheetInstructionToday = (c: Character): string => {
   const pos = possessive(c);
@@ -1133,6 +1163,28 @@ const styleReferences = (doc: ComicDoc, spec: ImageModelSpec, budget: { total: n
   return out;
 };
 
+/** How the artist's own figures are attached to a drawn handmade sheet: their way of drawing, never their person. */
+export const ARTIST_FIGURE_INSTRUCTION = "How the artist draws people (not who): copy the way of drawing, never this person's face, hair, outfit or colours.";
+
+/**
+ * Handmade Books: up to two of the artist's own figures (the cover crops adopted as sheets), for a sheet drawn for
+ * someone who appears only in the words. Style slots when the model has them, else object slots, within the budget.
+ */
+const artistFigureReferences = (doc: ComicDoc, character: Character, spec: ImageModelSpec, budget: { total: number; objects: number }): PlannedReference[] => {
+  const out: PlannedReference[] = [];
+  const slot: 'style' | 'object' = spec.refs.style > 0 ? 'style' : 'object';
+  for (const c of doc.cast) {
+    if (out.length >= 2 || budget.total <= 0 || (slot === 'object' && budget.objects <= 0)) break;
+    if (c.id === character.id || c.artSource !== 'artwork') continue;
+    const path = usableAsset(c.sheet);
+    if (!path) continue;
+    out.push({ kind: 'style', slot, label: `HOW THE ARTIST DRAWS PEOPLE ${out.length + 1}`, path, instruction: ARTIST_FIGURE_INSTRUCTION });
+    budget.total -= 1;
+    if (slot === 'object') budget.objects -= 1;
+  }
+  return out;
+};
+
 /** Page-render options beyond CompileOptions. */
 export interface PageCompileOptions extends CompileOptions {
   /** Bound to the authenticated project by the job runner. Earlier page art needs positive ownership. */
@@ -1203,7 +1255,8 @@ export const planPageReferences = (
       kind: 'previous_page',
       slot: 'object',
       label: 'PREVIOUS PAGE',
-      path: previousAsset.path,
+      // Handmade Books: the drawing without the notebook paper (the model draws on white; the paper is laid after).
+      path: previousPage.render.paperless || previousAsset.path,
       instruction: (continues
         ? "Use the last panel's established designs, geography and lighting where the script continues them. The current page's actions and changes control the story. Ignore the reference page's panel layout and lettering."
         : 'Match the rendering style and recurring designs only. This reference does not establish the current scene, action, prop state, layout, or lettering.') + earlierIdentity
@@ -1883,7 +1936,10 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   const bw = doc.format.colorMode === 'bw';
   const fixes = opts.storyFixes === true;
   // COMIC_STORY_FIXES: the craft sentence fits the style's medium (a photographed toy diorama is not "drawn and colored").
-  const craft = fixes ? craftSentence(mediumOf(resolveStyle(doc, rating)), bw) : `It must look like a professionally drawn and ${bw ? 'inked' : 'colored'} published page.`;
+  // A handmade book's medium holds with or without the fixes: its page is never a "professionally drawn" one.
+  const medium = mediumOf(resolveStyle(doc, rating));
+  const craft = fixes || medium === 'handmade' ? craftSentence(medium, bw) : `It must look like a professionally drawn and ${bw ? 'inked' : 'colored'} published page.`;
+  const handmadeBlock = medium === 'handmade' ? `HANDMADE PAGE:\n${HANDMADE_PAGE_LINES.join('\n')}` : '';
   const header =
     `Create one finished comic page as a single image: ${withArticle(KIND_TEXT[doc.format.kind] || 'comic book')} page, ` +
     `${colorSentence(doc, { storyFixes: fixes })}. ${craft}\n` +
@@ -1911,6 +1967,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
     return [
       header,
       `ART STYLE — apply identically in every panel:\n${styleParagraph(doc, { rating, storyFixes: fixes })}`,
+      handmadeBlock,
       contentParagraph(doc, opts),
       referenceLegend(refs),
       ...castBlocks(cast, names, index, bw, fixes),
@@ -1978,6 +2035,10 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   budget.total -= refs.length;
   if (spec.refs.characters <= 0) budget.objects -= refs.length;
   refs.push(...styleReferences(doc, spec, budget, { effectiveRating: rating }));
+  // Handmade Books (only people who appear only in the words get a drawn sheet): the artist's own figures show how
+  // they draw people, never who this one is.
+  const handmade = isHandmadeLook(doc);
+  if (handmade) refs.push(...artistFigureReferences(doc, character, spec, budget));
 
   const kids = isKidsAudience(doc);
   const expressions = kids ? 'neutral, smiling, surprised' : 'neutral, smiling, angry';
@@ -2014,7 +2075,13 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   const personality = clean(character.personality) ? `Let the expressions show the personality: ${sentence(clip(character.personality!, 140))}` : '';
   const propSheet = kind === 'object' || kind === 'vehicle';
   const tone = `Even studio lighting, clean edges${bw ? ', black and white with grey tones only' : ''}.`;
-  const opening = propSheet
+  const opening = handmade
+    ? propSheet
+      ? `Drawing of a thing for a hand-drawn picture book, one image on plain white, no text, no labels: ${name}. ` +
+        `One front view, drawn flat like an icon, and below it one close-up of its key detail. No other views. Flat crayon colour, no lighting or shading.`
+      : `Character drawing for a hand-drawn picture book, one image on plain white, no text, no labels: ${name}. ` +
+        `One front-facing full figure, standing, and below it three head close-ups (neutral, smiling, surprised). No turnaround, no side or back views. Flat crayon colour, no lighting or shading.`
+    : propSheet
     ? `Prop model sheet for a comic, one image on a plain light-grey background, no text, no labels: ${name}. ` +
       `Left to right: front view, three-quarter view, side view — identical design in each. Bottom-right: two close-ups of its key details. ${tone}`
     : `Character model sheet for a comic, one image on a plain light-grey background, no text, no labels: ${name}. ` +
@@ -2196,7 +2263,9 @@ export const compileEdit = (
   page: Page,
   args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box } & CompileOptions
 ): CompiledRenderJob => {
-  const current = page.render.asset?.path;
+  // Handmade Books: an edit starts from the drawing without the notebook paper (it is laid under the result again),
+  // so the lines never double.
+  const current = page.render.asset?.path ? page.render.paperless || page.render.asset.path : undefined;
   if (!current) throw new StudioError('BAD_REQUEST', `Page ${page.n} has no image to edit yet — render it first.`, { status: 400 });
   // Reference gate (safety.md §3.2): a blocked or quarantined take is never sent to a model, not even to fix it.
   if (!servable(page.render.asset)) {
@@ -2279,6 +2348,7 @@ export const compileEdit = (
       `Identity and current look for ${castLabel(c)} wherever redrawn, subject to the requested edit: ${describeLook(c, { colors: doc.format.colorMode !== 'bw', storyFixes: args.storyFixes })}`
     ).join('\n'),
     editContinuity && `For the edited area only, keep the following story state except where this specific change overrides it.\n${editContinuity}`,
+    isHandmadeLook(doc) ? `${HANDMADE_CRAFT} ${HANDMADE_PAGE_LINES[1]}` : '',
     contentParagraph(doc, args),
     referenceLegend(refs)
   ]

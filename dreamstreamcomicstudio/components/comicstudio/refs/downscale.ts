@@ -54,7 +54,87 @@ export interface PreparedImage {
   name: string;
   bytes: number;
   sourceBytes: number;
+  /** `captureTime` only: when the photo was taken (EXIF DateTimeOriginal, ms), for ordering on THIS device. It is
+   *  never sent: the upload carries a rank among the photos instead. */
+  takenAt?: number;
 }
+
+/**
+ * How a photo is prepared. A handmade book's photos keep more pixels (a page must still read after its warp) and are
+ * always re-encoded, so a small original is never sent as it is: EXIF, GPS and the time never leave the phone.
+ */
+export interface PrepareOptions {
+  /** Long edge (default MAX_EDGE; a handmade book uses HANDMADE_EDGE). */
+  maxEdge?: number;
+  /** Never send the original bytes, however small (strips every byte of metadata). */
+  alwaysReencode?: boolean;
+  /** Read the local capture time (kept on this device; see PreparedImage.takenAt). */
+  captureTime?: boolean;
+}
+
+/** A handmade book's long edge (the server keeps the same). */
+export const HANDMADE_EDGE = 3072;
+const HANDMADE_QUALITY = 0.92;
+
+/**
+ * DateTimeOriginal (EXIF 0x9003) of a JPEG, in ms (local clock, no zone), or undefined. Reads the first 128 KB only;
+ * any malformed structure is simply "no time".
+ */
+export async function exifTakenAt(file: Blob): Promise<number | undefined> {
+  try {
+    const buf = new DataView(await readAll(file.slice(0, 128 * 1024)));
+    if (buf.byteLength < 4 || buf.getUint16(0) !== 0xffd8) return undefined;
+    let off = 2;
+    while (off + 4 <= buf.byteLength) {
+      if (buf.getUint8(off) !== 0xff) return undefined;
+      const marker = buf.getUint8(off + 1);
+      const len = buf.getUint16(off + 2);
+      if (marker === 0xe1 && off + 10 <= buf.byteLength && buf.getUint32(off + 4) === 0x45786966) {
+        const tiff = off + 10;
+        const little = buf.getUint16(tiff) === 0x4949;
+        const u16 = (o: number) => buf.getUint16(o, little);
+        const u32 = (o: number) => buf.getUint32(o, little);
+        const findTag = (ifd: number, tag: number): number | undefined => {
+          if (ifd + 2 > buf.byteLength) return undefined;
+          const n = u16(ifd);
+          for (let i = 0; i < n; i += 1) {
+            const e = ifd + 2 + i * 12;
+            if (e + 12 > buf.byteLength) return undefined;
+            if (u16(e) === tag) return e;
+          }
+          return undefined;
+        };
+        const ifd0 = tiff + u32(tiff + 4);
+        const exifPtr = findTag(ifd0, 0x8769);
+        if (exifPtr === undefined) return undefined;
+        const exifIfd = tiff + u32(exifPtr + 8);
+        const dt = findTag(exifIfd, 0x9003);
+        if (dt === undefined) return undefined;
+        const at = tiff + u32(dt + 8);
+        if (at + 19 > buf.byteLength) return undefined;
+        let text = '';
+        for (let i = 0; i < 19; i += 1) text += String.fromCharCode(buf.getUint8(at + i));
+        const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(text);
+        if (!m) return undefined;
+        const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+        return Number.isFinite(t) ? t : undefined;
+      }
+      if (marker === 0xda || len < 2) return undefined;
+      off += 2 + len;
+    }
+  } catch {
+    /* no time */
+  }
+  return undefined;
+}
+
+/** Ranks photos by when they were taken (then by the order they were picked): 0 = the first taken. */
+export const captureRanks = (photos: { takenAt?: number }[]): number[] => {
+  const order = photos.map((p, i) => ({ t: p.takenAt, i })).sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity) || a.i - b.i);
+  const ranks = new Array<number>(photos.length);
+  order.forEach((o, r) => (ranks[o.i] = r));
+  return ranks;
+};
 
 export interface DecodedImage {
   width: number;
@@ -173,7 +253,9 @@ export const fitEdge = (w: number, h: number, max = MAX_EDGE): { w: number; h: n
  * Validate, hash and downscale one picked/dropped/pasted image for upload. Throws PrepareError
  * with user-facing copy. HEIC works when the browser can decode it (converted to WebP).
  */
-export async function prepareImageFile(file: Blob & { name?: string }, deps: PrepareDeps = {}): Promise<PreparedImage> {
+export async function prepareImageFile(file: Blob & { name?: string }, deps: PrepareDeps = {}, opts: PrepareOptions = {}): Promise<PreparedImage> {
+  const maxEdge = opts.maxEdge === HANDMADE_EDGE ? HANDMADE_EDGE : MAX_EDGE;
+  const quality = maxEdge === HANDMADE_EDGE ? HANDMADE_QUALITY : QUALITY;
   const name = nameOf(file);
   if (!file || !file.size) throw new PrepareError('empty', PREPARE_COPY.empty);
   const type = typeOf(file);
@@ -185,9 +267,11 @@ export async function prepareImageFile(file: Blob & { name?: string }, deps: Pre
   if (file.size > REF_LIMITS.maxSourceBytes) throw new PrepareError('too_big', PREPARE_COPY.too_big);
 
   const hash = await sha256Hex16(file, deps.digest);
+  const takenAt = opts.captureTime && !svg ? await exifTakenAt(file) : undefined;
+  const timed = takenAt !== undefined ? { takenAt } : {};
   let img: DecodedImage;
   try {
-    const source = svg ? staticSvgImage(new Uint8Array(await readAll(file)), MAX_EDGE) : file;
+    const source = svg ? staticSvgImage(new Uint8Array(await readAll(file)), maxEdge) : file;
     img = await (deps.decode || defaultDecode)(source);
   } catch {
     if (svg) throw new PrepareError('svg', PREPARE_COPY.svg);
@@ -199,23 +283,24 @@ export async function prepareImageFile(file: Blob & { name?: string }, deps: Pre
     const { width, height } = img;
     if (!width || !height) throw new PrepareError('decode', PREPARE_COPY.decode);
     if (Math.min(width, height) < REF_LIMITS.minEdgePx) throw new PrepareError('too_small', PREPARE_COPY.too_small);
-    const target = fitEdge(width, height);
+    const target = fitEdge(width, height, maxEdge);
     const resized = target.w !== width || target.h !== height;
-    const sendable = !svg && !heic && ALLOWED.has(type) && file.size <= REF_LIMITS.maxUploadBytes;
+    // A handmade book's photo is always re-encoded: the original's bytes (EXIF, GPS, the time) never leave the phone.
+    const sendable = !opts.alwaysReencode && !svg && !heic && ALLOWED.has(type) && file.size <= REF_LIMITS.maxUploadBytes;
     // Small and already the right size: send the original (the server re-encodes anyway).
     if (!resized && sendable && file.size <= SEND_AS_IS_BYTES) {
-      return { blob: file, mimeType: type, w: width, h: height, ...(hash ? { hash } : {}), name, bytes: file.size, sourceBytes: file.size };
+      return { blob: file, mimeType: type, w: width, h: height, ...(hash ? { hash } : {}), name, bytes: file.size, sourceBytes: file.size, ...timed };
     }
     const encode = deps.encode || defaultEncode;
-    let blob = await encode(img, target.w, target.h, 'image/webp', QUALITY);
+    let blob = await encode(img, target.w, target.h, 'image/webp', quality);
     if (!blob || blob.type !== 'image/webp') {
       const fallback = svg ? 'image/png' : 'image/jpeg';
-      blob = await encode(img, target.w, target.h, fallback, QUALITY);
+      blob = await encode(img, target.w, target.h, fallback, quality);
       if (blob?.type !== fallback) blob = null;
     }
     // Never larger than the original when the original could be sent as it is.
     if ((!blob || blob.size >= file.size) && sendable && !resized) {
-      return { blob: file, mimeType: type, w: width, h: height, ...(hash ? { hash } : {}), name, bytes: file.size, sourceBytes: file.size };
+      return { blob: file, mimeType: type, w: width, h: height, ...(hash ? { hash } : {}), name, bytes: file.size, sourceBytes: file.size, ...timed };
     }
     if (!blob) {
       if (heic) throw new PrepareError('heic', HEIC_HELP);
@@ -227,7 +312,7 @@ export async function prepareImageFile(file: Blob & { name?: string }, deps: Pre
       if (smaller?.type !== compactType || smaller.size > REF_LIMITS.maxUploadBytes) throw new PrepareError('too_big', 'That image is still over 10 MB after shrinking — choose a smaller one.');
       blob = smaller;
     }
-    return { blob, mimeType: blob.type, w: target.w, h: target.h, ...(hash ? { hash } : {}), name, bytes: blob.size, sourceBytes: file.size };
+    return { blob, mimeType: blob.type, w: target.w, h: target.h, ...(hash ? { hash } : {}), name, bytes: blob.size, sourceBytes: file.size, ...timed };
   } finally {
     img.close?.();
   }

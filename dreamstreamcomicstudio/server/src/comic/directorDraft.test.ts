@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc } from '../../../shared/comic/doc.js';
+import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { comicTextCapacity } from './generationCapacity.js';
@@ -149,6 +150,21 @@ describe('the explicitly requested director draft', () => {
     await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED', userMessage: expect.stringContaining('including the writer’s repairs') });
     expect(writePagePlan).not.toHaveBeenCalled();
     expect(session.doc.pages).toHaveLength(0);
+  });
+
+  it('never hands a handmade book whose words are not confirmed to the writer: its story is the child\'s words', async () => {
+    const doc = createEmptyDoc('p');
+    doc.directorDraft = { status: 'planning', idea };
+    doc.settings.confirm = 'never';
+    doc.handmade = { ...goldenBook(), status: 'review', text: { spelling: 'as_written', tags: 'keep', words: 0 } };
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    await expect(runDirectorDraft(ctx, 'A dragon who is afraid of the dark.')).rejects.toMatchObject({ code: 'NOT_READY' });
+    expect(writePagePlan).not.toHaveBeenCalled();
+    expect(session.doc.pages).toHaveLength(0);
+    expect(session.doc.source.script ?? '').toBe('');
+    expect(session.doc.brief.premise ?? '').toBe('');
+    expect(ctx.callsFake.rows).toHaveLength(0);
   });
 
   it('keeps an independently edited plan and saves no late draft or quote after takeover', async () => {

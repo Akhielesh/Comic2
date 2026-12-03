@@ -173,7 +173,15 @@ const asNotes = (v: unknown): string[] =>
 /** The text classifier (role `safety`). null = unavailable or unusable. */
 export async function classifyText(
   llm: LlmClient,
-  args: { text: string; rating: ContentRating; surface: 'message' | 'script' | 'file' | 'patch' | 'publish' | 'import'; signal?: AbortSignal; timeoutMs?: number }
+  args: {
+    text: string;
+    rating: ContentRating;
+    surface: 'message' | 'script' | 'file' | 'patch' | 'publish' | 'import';
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    /** A second opinion asks another model family (`writer`); every first look is the `safety` role. */
+    role?: TextRole;
+  }
 ): Promise<ClassifierVerdict | null> {
   const text = sampleForClassifier(args.text || '');
   if (!text.trim()) return null;
@@ -181,7 +189,7 @@ export async function classifyText(
   const result = await completeWithin(
     llm,
     {
-      role: 'safety',
+      role: args.role ?? 'safety',
       messages: [
         { role: 'system', content: textSystem(args.rating, args.surface === 'publish' ? 'published comic text' : args.surface, tag) },
         { role: 'user', content: fenced('TEXT', tag, text) }

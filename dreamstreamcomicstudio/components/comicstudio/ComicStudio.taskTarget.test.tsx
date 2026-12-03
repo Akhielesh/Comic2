@@ -3,7 +3,7 @@
 // fake studio's act and send are never called.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices } from './conversation/testing/fixtures';
 import { createEmptyDoc } from '../../shared/comic/doc';
@@ -16,8 +16,13 @@ vi.mock('./board/BoardPane', () => ({
   BoardPane: ({ studio }: { studio: ComicStudioController }) => <div data-testid="board">Board · {studio.tab}</div>
 }));
 vi.mock('./features', async (importOriginal) => ({ ...(await importOriginal<typeof import('./features')>()), registeredCard: () => undefined }));
+// The Book bench itself (its own tests cover it): here only whether the header's slot opened it.
+vi.mock('./handmade/HandmadeBench', () => ({
+  HandmadeBench: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Your handmade book" /> : null)
+}));
 
 import { ComicStudioShell } from './ComicStudio';
+import { synthBook } from '../../shared/comic/handmade/__fixtures__/synthBook';
 import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import { requestTaskTarget } from './home/workspaceTaskTarget';
@@ -66,6 +71,19 @@ describe('a next step from My comics, arriving in the studio', () => {
     requestTaskTarget('author-1', 'c1', 'conversation');
     mount(studio);
     expect(pane('chat')).not.toHaveAttribute('inert');
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('a handmade book’s step (the Book bench): the bench opens on arrival, and nothing starts', async () => {
+    // Synthetic pages, read and waiting on the family's check of the words (not an empty book, which opens by itself).
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.handmade = synthBook({ docId: 'c1', pages: [['Once there was a kite.'], ['The end.']] });
+    const studio = makeFakeStudio({ doc });
+    requestTaskTarget('author-1', 'c1', 'bench');
+    mount(studio);
+    expect(await screen.findByRole('dialog', { name: 'Your handmade book' })).toBeInTheDocument();
+    expect(studio.setTab).not.toHaveBeenCalledWith('bench');
     expect(studio.act).not.toHaveBeenCalled();
     expect(studio.send).not.toHaveBeenCalled();
   });

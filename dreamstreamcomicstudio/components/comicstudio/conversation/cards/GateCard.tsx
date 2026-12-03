@@ -19,6 +19,7 @@
 import React from 'react';
 import { CheckCircle2, CircleSlash, Coins, TriangleAlert } from 'lucide-react';
 import type { Card, ComicDoc, Gate, Msg } from '../../../../shared/comic/doc';
+import type { StudioAction } from '../../../../shared/comic/ops';
 import { getImageModel } from '../../../../shared/comic/models';
 import { gateClosedOf, type GateClosed } from '../../../../shared/comic/settle';
 import { CountUp } from '../../../studio/kit/streamMotion';
@@ -46,6 +47,13 @@ const DOLLARS = costFormat(DOLLAR_CONTEXT);
  * One honest sentence: why the studio stopped to ask (contract §4.6 Gate.reason). `cost` decides
  * how amounts read (dollars by default; usage terms for governed users).
  */
+/** A handmade book's drawing card: pages only, never the cover (the child's own), never a forced redraw. */
+const handmadeDrawing = (gate: Gate, doc: ComicDoc): boolean => {
+  if (!doc.handmade || gate.action.type !== 'render_pages') return false;
+  const action = gate.action as { includeCover?: unknown; force?: unknown };
+  return action.includeCover === false && !action.force;
+};
+
 export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOLLARS): string => {
   switch (gate.reason) {
     case 'budget': {
@@ -60,6 +68,8 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
     case 'first_render':
       return 'Your first pages cost real money, so here is exactly what I would draw. Nothing is spent until you approve.';
     case 'plan_review':
+      // A handmade book's drawing after page 1 (never the cover): the storyboard isn't new, the pages left wait.
+      if (handmadeDrawing(gate, doc)) return 'The pages drawn so far stay as they are. Nothing more is drawn until you approve.';
       return 'The page plan is new — have a look at it first. Nothing is drawn until you approve.';
     case 'redraw':
       return 'These are already drawn. Redrawing replaces them — the current versions stay in history, so you can switch back for free.';
@@ -133,7 +143,13 @@ export const gateClosedCopy = (stamp: GateClosed, cost: CostFormat, current: boo
 
 /** "drawing now" / "translating now" — what an approved gate is doing. */
 export const approvedCopy = (gate: Gate): string =>
-  gate.action.type === 'translate' ? 'Approved — translating now.' : gate.action.type === 'edit_page' ? 'Approved — editing now.' : 'Approved — drawing now.';
+  gate.action.type === 'translate'
+    ? 'Approved — translating now.'
+    : gate.action.type === 'edit_page'
+      ? 'Approved — editing now.'
+      : gate.action.type === 'handmade_read'
+        ? 'Approved — reading now.'
+        : 'Approved — drawing now.';
 
 /**
  * The big quote. Dollars count up ("≈ $0.21"); a share of the usage reads "≈2%" large with
@@ -161,10 +177,32 @@ export const GatePrice: React.FC<{ usd: number; cost: CostFormat }> = ({ usd, co
   );
 };
 
-export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioController; message?: Msg }> = ({ card, studio, message }) => {
+/**
+ * A host that shows the card in its own place (the Book bench's Draw step) may word it for that place: its own title
+ * and reason, the Approve's label (it still approves this gate at its quote), and one alternative priced click on the
+ * same card ("Draw all 15 pages · ≈8%": an action that is its own confirmation, quoted on the button). The host's
+ * reason replaces only a first-drawing or new-plan reason: a budget stop (or a moved price) always says so itself.
+ */
+export interface GateCardHost {
+  title?: string;
+  reason?: string;
+  approveLabel?: string;
+  /** Spoken for the Approve (the price in words). */
+  approveSpoken?: string;
+  alternative?: { label: string; spoken?: string; action: StudioAction };
+  /** The Approve takes the focus when the card appears (the default choice). */
+  focusApprove?: boolean;
+}
+
+export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioController; message?: Msg; host?: GateCardHost }> = ({ card, studio, message, host }) => {
   const doc = studio.doc;
   const { run, isPending } = useAction(studio.act);
   const cost = useCostFormat(studio);
+  const openNow = !!doc?.gate && doc.gate.id === card.gateId && doc.gate.status === 'open';
+  const approveId = `gate-approve-${card.id}`;
+  React.useEffect(() => {
+    if (host?.focusApprove && openNow && typeof document !== 'undefined') document.getElementById(approveId)?.focus({ preventScroll: true });
+  }, [host?.focusApprove, openNow, approveId]);
   if (!doc) return null;
   const gate = doc.gate && doc.gate.id === card.gateId ? doc.gate : null;
   const stamp = gateClosedOf(card);
@@ -184,7 +222,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   }
 
   const open = gate.status === 'open';
-  const deciding = isPending('approve') || isPending('decline');
+  const deciding = isPending('approve') || isPending('decline') || isPending('alternative');
   const overBudget = gate.reason === 'budget';
   const modelName = gateModelName(gate.model);
   // Embed the breakdown only when the message doesn't already carry it (older conversations had
@@ -196,7 +234,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
 
   return (
     <CardShell
-      title={gate.title || 'Approve this spend?'}
+      title={host?.title || gate.title || 'Approve this spend?'}
       icon={<Coins className="h-4 w-4" />}
       right={
         overBudget ? (
@@ -211,7 +249,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       data-approval-open={open}
       className={open ? `min-w-0 max-w-full ${FOCUS_RING}` : 'min-w-0 max-w-full'}
     >
-      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{gateReasonCopy(gate, doc, cost)}</p>}
+      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{host?.reason && (gate.reason === 'first_render' || gate.reason === 'plan_review') ? host.reason : gateReasonCopy(gate, doc, cost)}</p>}
 
       {/* Wraps: the price block drops under the summary when space is short, never squeezing it. */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -233,14 +271,27 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       {open ? (
         <div className="mt-3.5 flex flex-wrap gap-2">
           <PrimaryButton
+            id={approveId}
             // Grows (never clips) when a usage-terms price makes the label longer on a phone.
             className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
             busy={isPending('approve')}
             disabled={deciding}
+            aria-label={host?.approveSpoken}
             onClick={() => void run('approve', { type: 'approve_gate', gateId: gate.id })}
           >
-            Approve · {cost.governed ? cost.approx(gate.estimateUsd) : cost.exact(gate.estimateUsd)}
+            {host?.approveLabel ?? `Approve · ${cost.governed ? cost.approx(gate.estimateUsd) : cost.exact(gate.estimateUsd)}`}
           </PrimaryButton>
+          {host?.alternative && (
+            <GhostButton
+              className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
+              busy={isPending('alternative')}
+              disabled={deciding}
+              aria-label={host.alternative.spoken}
+              onClick={() => void run('alternative', host.alternative!.action)}
+            >
+              {host.alternative.label}
+            </GhostButton>
+          )}
           <GhostButton className="tap-target" busy={isPending('decline')} disabled={deciding} onClick={() => void run('decline', { type: 'decline_gate', gateId: gate.id })}>
             Not now
           </GhostButton>

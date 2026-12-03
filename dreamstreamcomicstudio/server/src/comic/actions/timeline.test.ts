@@ -107,6 +107,24 @@ describe('fit_render action (UI tap)', () => {
     expect(session.doc.spend.totalUsd).toBe(0);
   });
 
+  it('fits a handmade page’s paper-free sibling with the same frame, so the next edit starts from the art without the paper', async () => {
+    const doc = squarePageDoc();
+    doc.pages[0] = { ...doc.pages[0], render: { ...doc.pages[0].render, paperless: 'u/user-1/p/proj-1/img/p1-art.webp' } };
+    const { session, ctx, fit } = ui(doc);
+    const started = await fit({ target: { kind: 'page', id: 'pg_1' } });
+    expect(started.outcome).toMatchObject({ status: 'done' });
+    const fits = (ctx.assets as unknown as { fits: { path: string; aspect: string; mode: string }[] }).fits;
+    expect(fits).toEqual([
+      { path: 'u/user-1/p/proj-1/img/p1.webp', aspect: '4:5', mode: 'pad' },
+      { path: 'u/user-1/p/proj-1/img/p1-art.webp', aspect: '4:5', mode: 'pad' }
+    ]);
+    const render = session.doc.pages[0].render;
+    expect(render.paperless).toMatch(/\/fit-\d+\.webp$/);
+    expect(render.paperless).not.toBe(render.asset?.path);
+    // The square original keeps its own sibling in its version.
+    expect(render.history[0]).toMatchObject({ path: 'u/user-1/p/proj-1/img/p1.webp', paperless: 'u/user-1/p/proj-1/img/p1-art.webp' });
+  });
+
   it('a page that already fits is a $0 no-op', async () => {
     const { session, fit } = ui(squarePageDoc(1024, 1280));
     const started = await fit({ target: { kind: 'page', id: 'pg_1' } });

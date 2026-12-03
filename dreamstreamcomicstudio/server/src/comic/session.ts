@@ -354,6 +354,11 @@ const interruptDraftOp = (draft: DirectorDraft): DocOp => {
 export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boolean }): DocOp[] => {
   const ops: DocOp[] = [];
   if (draftAbandoned(doc.directorDraft, opts.now) && doc.directorDraft) ops.push(interruptDraftOp(doc.directorDraft));
+  // Handmade Books: a read whose lease ran out was interrupted (its finished pages stay; "Pick up where it stopped"
+  // reads only the rest). A live lease may belong to another process finishing the read, so it is left alone.
+  if (doc.handmade?.status === 'reading' && (doc.handmade.read?.leaseUntil ?? 0) <= opts.now) {
+    ops.push({ op: 'handmade_status', status: 'interrupted', read: null });
+  }
   for (const { target, render } of listRenderTargets(doc)) {
     if (render.status !== 'queued' && render.status !== 'rendering') continue;
     const age = opts.now - (render.updatedAt || 0);

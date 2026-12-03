@@ -3,6 +3,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, type DraftOfferCard as DraftOfferCardData } from '../../../../shared/comic/doc';
+import { goldenBook } from '../../../../shared/comic/handmade/__fixtures__/synthStory';
+import { HANDMADE_DRAFT_WAIT } from '../../../../shared/comic/handmade/step';
 import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
 import { DraftOfferCard } from './DraftOfferCard';
 import { CardRenderer } from './CardRenderer';
@@ -34,6 +36,21 @@ describe('DraftOfferCard', () => {
     expect(screen.getByText(/You switched to hands-on/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Switch and draft' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'start_director_draft', confirmSwitch: true })));
+  });
+
+  // Handmade Books: the draft of a book is its storyboard (every word kept, in order), and only of confirmed words.
+  it('on a handmade book it offers the storyboard once the words are confirmed, and nothing before', async () => {
+    const confirmed = makeFakeStudio({ doc: empty({ handmade: goldenBook() }) });
+    const { unmount } = render(<DraftOfferCard card={card} studio={confirmed} />);
+    expect(screen.queryByRole('button', { name: 'Draft the whole comic' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Make the storyboard' }));
+    await waitFor(() => expect(confirmed.act).toHaveBeenCalledWith({ type: 'start_director_draft', idea: card.idea, expectedRev: 4, offerId: 'card_offer' }));
+    unmount();
+    const unconfirmed = makeFakeStudio({ doc: empty({ handmade: { ...goldenBook(), text: { spelling: 'as_written', tags: 'keep', words: 0 } } }) });
+    render(<DraftOfferCard card={card} studio={unconfirmed} />);
+    expect(screen.queryByRole('button', { name: 'Make the storyboard' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(HANDMADE_DRAFT_WAIT);
+    expect(unconfirmed.act).not.toHaveBeenCalled();
   });
 
   it('a card with no idea of its own drafts the saved script', async () => {

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { COMIC_SAFETY_CLASSIFIER, COMIC_SAFETY_ENABLED } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { recordAudit, type AuditInput } from '../../observability/auditLog.js';
-import { mapAssetRefs, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
+import { mapAssetRefs, paperlessSiblingOf, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { effectiveRating, type ContentRating, type SafetyCategory } from '../../../../shared/comic/safety.js';
 import { createLlmClient } from '../llm.js';
 import { platformStudioKeys } from '../keys.js';
@@ -181,6 +181,11 @@ export const takeSlot = (key: string, max: number, windowMs: number): boolean =>
   windows.set(key, list);
   if (windows.size > MAX_CACHE) windows.delete(windows.keys().next().value as string);
   return true;
+};
+
+/** Give back the slot `takeSlot` just counted (the work it allowed never ran). */
+export const giveBackSlot = (key: string): void => {
+  windows.get(key)?.pop();
 };
 
 export function clearSafetyCaches(): void {
@@ -378,6 +383,32 @@ export async function restoreFromQuarantine(assets: AssetStore, quarantinePath: 
     logger.warn('comic_safety_restore_failed', { projectId: projectId ?? null, ...errorFacts(err) });
     return false;
   }
+}
+
+/**
+ * Handmade Books: a held page's paper-free sibling (VersionMeta.paperless) is the same drawing without the paper, so it
+ * goes into the vault beside the page — same categories, its own quarantine record. null = no sibling, or the move
+ * failed (the page's verdict still hides it: ownerAssetVisibility.blockedAssetPaths).
+ */
+export async function quarantineSibling(
+  assets: AssetStore,
+  doc: ComicDoc,
+  path: string,
+  args: { projectId?: string | null; userId?: string | null; categories: SafetyCategory[] }
+): Promise<string | null> {
+  const sibling = paperlessSiblingOf(doc, path);
+  return sibling ? quarantineAsset(assets, { ...args, path: sibling }) : null;
+}
+
+/**
+ * Handmade Books: the sibling comes back with its page (an appeal cleared it, or a moderator restored it). Best effort:
+ * a sibling still held only means edits and references start from the page itself (jobs.ts loadPageArt).
+ */
+export async function restoreSibling(assets: AssetStore, doc: ComicDoc, path: string, projectId?: string | null): Promise<void> {
+  const sibling = paperlessSiblingOf(doc, path);
+  if (!sibling) return;
+  const held = await current.store.quarantineFor(sibling).catch(() => null);
+  if (held) await restoreFromQuarantine(assets, held, sibling, projectId);
 }
 
 /** Sniff an image buffer's MIME for a data URL (previews are WebP; tolerate PNG/JPEG/GIF). */

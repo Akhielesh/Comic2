@@ -9,12 +9,15 @@
 //     and offers nothing (a stale card never starts a second plan);
 //   - once answered (the server's stamp) it reads the answer in one line and offers nothing, even where settled cards
 //     are off (SETTLED_CARDS, the kill switch): an offer the creator declined, or took for a draft since paused, never
-//     starts the writer from earlier in the chat.
+//     starts the writer from earlier in the chat;
+//   - a handmade book's offer is its storyboard ("Make the storyboard": every word kept, in order), and it waits, offering
+//     nothing, until the book's words are confirmed (the server checks they haven't changed since).
 // Ink only: the button spends (the writer), so no colour sits on it or beside it.
 
 import React, { useState } from 'react';
 import type { DraftOfferCard as DraftOfferCardData } from '../../../../shared/comic/doc';
 import { DIRECTOR_DRAFT_IDEA_LIMIT } from '../../../../shared/comic/doc';
+import { HANDMADE_DRAFT_WAIT } from '../../../../shared/comic/handmade/step';
 import type { StudioAction } from '../../../../shared/comic/ops';
 import { cn } from '../../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../../chat/studioDesign';
@@ -38,6 +41,8 @@ export const draftOfferBlock = (studio: Pick<Studio, 'doc' | 'renderingTotal'>):
   if (status === 'review') return 'The saved draft no longer has pages. Switch to hands-on in Drafting mode to start again.';
   if (doc.planStatus !== 'none') return 'This comic’s page plan has no pages left. Add a page on the board to carry on.';
   if (studio.renderingTotal > 0) return 'Something is still drawing. You can draft once it finishes.';
+  // A handmade book's draft arranges its confirmed words, never a story written over them.
+  if (doc.handmade && !doc.handmade.text?.confirmedAt) return HANDMADE_DRAFT_WAIT;
   return null;
 };
 
@@ -64,6 +69,7 @@ export const DraftOfferCard: React.FC<{ card: DraftOfferCardData; studio: Studio
   const doc = studio.doc;
   if (!doc || !card || typeof card.id !== 'string') return null;
   const handsOn = doc.directorDraft?.status === 'hands_on';
+  const label = handsOn ? 'Switch and draft' : doc.handmade ? 'Make the storyboard' : 'Draft the whole comic';
   const answered = draftOfferAnswerText(card.answer);
   const blocked = answered ?? draftOfferBlock(studio);
   const action = draftOfferAction(card, doc);
@@ -86,7 +92,7 @@ export const DraftOfferCard: React.FC<{ card: DraftOfferCardData; studio: Studio
 
   return (
     // The reply above says what the Director will do and what planning uses; the card is only the choice.
-    <CardShell aria-label={handsOn ? 'Hand the comic to the Director' : 'Draft the whole comic'} className="min-w-0 max-w-full">
+    <CardShell aria-label={handsOn ? 'Hand the comic to the Director' : label} className="min-w-0 max-w-full">
       {blocked ? (
         <p role="status" className={cn('text-[13px] leading-snug', MUTED, WRAP_TEXT)}>
           {blocked}
@@ -98,7 +104,7 @@ export const DraftOfferCard: React.FC<{ card: DraftOfferCardData; studio: Studio
           )}
           <div className="flex min-w-0 flex-wrap gap-2">
             <PrimaryButton size="sm" disabled={!action || !!request || studio.busy} busy={request === 'draft'} onClick={() => void send('draft')}>
-              {handsOn ? 'Switch and draft' : 'Draft the whole comic'}
+              {label}
             </PrimaryButton>
             <GhostButton size="sm" disabled={!!request} busy={request === 'not_now'} onClick={() => void send('not_now')}>
               Not now

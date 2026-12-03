@@ -144,7 +144,7 @@ interface ProjectDashboardProps {
   comicWorkspace?: boolean;
   accountId?: string;
   /** May return a promise: the dashboard shows progress and an inline error if it rejects. */
-  onCreateProject: (name: string, mode: NewComicMode, initialIdea?: string, directorCreationId?: string) => void | Promise<void>;
+  onCreateProject: (name: string, mode: NewComicMode, initialIdea?: string, directorCreationId?: string, start?: 'handmade') => void | Promise<void>;
   onOpenProject: (id: string) => void;
   onOpenStudioWork?: (id: string) => void;
   onDeleteProject: (id: string) => void;
@@ -393,6 +393,23 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       }
       // Start blank leaves an unfinished idea available when the author returns.
       if (!blank) draft.clear();
+      setIsCreating(false);
+    } catch (err) {
+      setCreateError(friendlyCreateError(err));
+    } finally {
+      createInFlightRef.current = false;
+      setCreatePending(null);
+    }
+  };
+
+  // "From a handmade book": a private comic that opens on its Book bench; nothing is spent.
+  const startHandmade = async () => {
+    if (createInFlightRef.current) return;
+    createInFlightRef.current = true;
+    setCreateError(null);
+    setCreatePending('studio');
+    try {
+      await onCreateProject(newProjectName.trim().slice(0, PROJECT_NAME_MAX), 'studio', undefined, undefined, 'handmade');
       setIsCreating(false);
     } catch (err) {
       setCreateError(friendlyCreateError(err));
@@ -752,6 +769,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       onLibrary: () => onNavigate?.('gallery'), onOpenProject }}>
     {isCreating && !classicForm ? <ComicIdeaForm name={newProjectName} idea={draft.idea} pending={!!createPending} error={createError}
       onName={setNewProjectName} onIdea={draft.setIdea} onStart={() => void startIdea()} onDraft={() => void startIdea('director')} onStartBlank={() => void startIdea('blank')}
-      onImages={onNavigate && (() => onNavigate('images'))} onClassic={() => setClassicForm(true)} onLibrary={() => onNavigate?.('gallery')} /> : dashboard}
+      onImages={onNavigate && (() => onNavigate('images'))} onClassic={() => setClassicForm(true)} onLibrary={() => onNavigate?.('gallery')}
+      onHandmade={() => void startHandmade()} /> : dashboard}
   </ComicWorkspaceFrame>;
 };

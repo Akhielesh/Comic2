@@ -415,12 +415,9 @@ const skippedOutcome = (error?: string): StudioActOutcome => ({
 });
 const localOutcome: StudioActOutcome = { ok: true, aborted: false, retryable: false, gated: false };
 
-/** A StudioActOutcome from whatever `studio.act()` resolved to (null for a controller that resolves void). */
-export const actOutcomeOf = (result: unknown): StudioActOutcome | null => {
-  if (!result || typeof result !== 'object') return null;
-  const r = result as Partial<StudioActOutcome>;
-  return typeof r.ok === 'boolean' && typeof r.gated === 'boolean' ? (r as StudioActOutcome) : null;
-};
+// A StudioActOutcome from whatever `studio.act()` resolved to (null for a controller that resolves void): a leaf module,
+// so a part that loads on its own reads it without importing this file and the whole studio behind it.
+export { actOutcomeOf } from './actOutcome';
 
 /** The stream event committed an open approval gate. */
 const opensGate = (event: StudioEvent): boolean =>
@@ -1601,7 +1598,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         case 'open_reader':
           setTab('read');
           // The Read tab host opens the immersive reader (or Guided View) on a new request.
-          setReaderRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, immersive: !!action.immersive, guided: !!action.guided }));
+          setReaderRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, immersive: !!action.immersive, guided: !!action.guided, ...(action.intro ? { intro: true } : {}) }));
           return;
         case 'open_page':
           if (typeof action.pageId === 'string' && action.pageId) openPage(action.pageId);
@@ -1683,7 +1680,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           ...(opts.label ? { label: opts.label } : {}),
           ...(opts.name ? { name: opts.name } : {}),
           ...(typeof opts.index === 'number' ? { index: opts.index } : {}),
-          ...(opts.hash ? { hash: opts.hash } : {})
+          ...(opts.hash ? { hash: opts.hash } : {}),
+          ...(opts.handmade ? { handmade: opts.handmade } : {})
         },
         { signal: opts.signal, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) }
       );
@@ -1698,7 +1696,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       return {
         ...(res.ref ? { ref: res.ref } : {}),
         ...(res.duplicateOf ? { duplicateOf: res.duplicateOf } : {}),
-        ...(res.notice ? { notice: res.notice } : {})
+        ...(res.notice ? { notice: res.notice } : {}),
+        ...(res.photoId ? { photoId: res.photoId } : {})
       };
     },
     [refresh]

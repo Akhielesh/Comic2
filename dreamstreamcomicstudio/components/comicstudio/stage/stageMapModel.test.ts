@@ -120,4 +120,15 @@ describe('the stage map', () => {
     expect(current.target).toEqual({ label: view.next.label, place: view.next.place });
     expect(rows.filter((r) => r.leads)).toEqual([current]);
   });
+
+  it('a handmade book: the current row says where its words are and opens the Book bench at its step', () => {
+    const checking = facts({ next: 'check_words' });
+    expect(table(checking)[0]).toEqual(['Story', 'Now', 'Words to check', 'Check the words', 'bench']);
+    expect(stageMapRows(checking)[0].sentence).toBe('Story, now. Words to check.');
+    const cast = facts({ stage: 'style', done: ['story'], next: 'see_cast' });
+    expect(table(cast)[1]).toEqual(['Style', 'Now', 'Words checked', 'See the cast and look', 'bench']);
+    // Planning: the storyboard is reviewed on the bench; what is left reads as for any comic.
+    const storyboard = facts({ stage: 'plan', done: ['story', 'style'], pages: 3, planned: 3, next: 'review_storyboard' });
+    expect(table(storyboard)[2]).toEqual(['Plan', 'Now', 'The plan is ready to review', 'Review the storyboard', 'bench']);
+  });
 });

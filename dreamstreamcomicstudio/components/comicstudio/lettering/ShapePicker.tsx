@@ -22,7 +22,8 @@ export const SHAPE_LABEL: Record<BubbleShape, string> = {
   jagged: 'Jagged',
   wavy: 'Wavy',
   electronic: 'Electronic',
-  none: 'No bubble'
+  none: 'No bubble',
+  note: 'Notebook strip'
 };
 /** The 6 Pro shapes (PE-LETTER draws them; the unions stay separate in S2, collisions B-4). */
 export const PRO_SHAPE_LABEL: Record<ProBubbleShape, string> = {

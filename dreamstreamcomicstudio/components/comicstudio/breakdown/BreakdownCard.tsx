@@ -36,6 +36,7 @@
 // held-back notice posted beside the gate carries "Draw page N anyway (with the rest)", which extends that run.
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { openHandmadeBench } from '../handmade/openBench';
 import { StoryMap } from './StoryMap';
 import {
   BookOpen,
@@ -610,9 +611,16 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         <p className="text-[13px] text-[var(--ds-muted)]">There are no pages yet. Tell me about the story and I’ll plan them — you’ll see every page here before anything is drawn.</p>
         {!inGate && (
           <div className="mt-3">
-            <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages' })}>
-              Plan the pages
-            </GhostButton>
+            {doc.handmade?.text?.confirmedAt ? (
+              // A handmade book's storyboard is made on the Book bench (its own words, its own stated price).
+              <GhostButton size="sm" className="tap-target" onClick={openHandmadeBench}>
+                Open the storyboard
+              </GhostButton>
+            ) : (
+              <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages' })}>
+                Plan the pages
+              </GhostButton>
+            )}
           </div>
         )}
       </CardShell>

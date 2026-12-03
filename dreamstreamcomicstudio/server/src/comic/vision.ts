@@ -357,6 +357,56 @@ export const VISION_SCHEMA_V2 = strict({
   inscriptions: { type: 'array', items: strict({ text: { type: 'string' }, script: { type: 'string' } }) }
 });
 
+// ── Handmade Books: the page beside the artist's own drawing ────────────────
+//
+// One more image in the same call (the style board: the child's cover with its writing removed), labelled THE ARTIST'S
+// OWN DRAWING, and one more answer: how surely the page is the same hand, at most 3 concrete drifts, and whether each
+// named figure matches its drawing. The free style meter (fingerprint.ts styleMeter) is the other half; the job merges
+// both into QcReport.handmade.
+
+export const HANDMADE_VISION_ITEM = strict({
+  sameHand: num,
+  drift: { type: 'array', items: { type: 'string' } },
+  cast: { type: 'array', items: strict({ name: { type: 'string' }, matches: { type: 'boolean' }, note: { type: 'string' } }) }
+});
+
+/** The schema with the handmade answer added (absent for every other comic: the request is byte for byte today's). */
+export const withHandmadeItem = (schema: Record<string, unknown>): Record<string, unknown> =>
+  strict({ ...(schema as { properties: Record<string, unknown> }).properties, handmade: HANDMADE_VISION_ITEM });
+
+/**
+ * The handmade rubric item, numbered after the last item the prompt really lists: 9 after items 1–8, 11 under v2
+ * (acting and inscriptions are items 9 and 10).
+ */
+export const handmadeItemNumber = (v2: boolean): number => (v2 ? 11 : 9);
+
+export const handmadeVisionRubric = (v2: boolean): string =>
+  `${handmadeItemNumber(v2)}. handmade: compare the page with THE ARTIST'S OWN DRAWING (the second image: the style to keep, never part of the page). ` +
+  'sameHand: 0–1, how surely the page reads as drawn by the same hand in the same medium (marker thickness and wobble, flat crayon fill with white showing, how people are drawn). ' +
+  'drift: at most 3 short, concrete notes where the page departs from that drawing\'s style ("lines thinner than the drawing", "shading the drawing doesn\'t have"); [] when none. ' +
+  'cast: for each named character drawn on the page, {name: as written in the script, matches: whether they look like their figure in the drawing, note: a few words when they do not, else ""}.';
+
+/** The handmade answer of a reply, names resolved to cast ids (unknown names are dropped). */
+export const readHandmadeAnswer = (json: unknown, cast: { id: string; name: string }[]): { sameHand?: number; drift: string[]; cast: { characterId: string; matches: boolean; note?: string }[] } | undefined => {
+  if (!isObject(json) || !isObject(json.handmade)) return undefined;
+  const h = json.handmade;
+  const key = (n: unknown) => (typeof n === 'string' ? n.trim().toLowerCase() : '');
+  const byName = new Map(cast.map((c) => [key(c.name), c.id]));
+  const sameHand = typeof h.sameHand === 'number' && Number.isFinite(h.sameHand) ? Math.max(0, Math.min(1, h.sameHand > 1 && h.sameHand <= 100 ? h.sameHand / 100 : h.sameHand)) : undefined;
+  const drift = (Array.isArray(h.drift) ? h.drift : []).map((d) => (typeof d === 'string' ? clean(d).slice(0, 160) : '')).filter(Boolean).slice(0, 3);
+  const seen = new Set<string>();
+  const out: { characterId: string; matches: boolean; note?: string }[] = [];
+  for (const c of Array.isArray(h.cast) ? h.cast : []) {
+    if (!isObject(c) || typeof c.matches !== 'boolean') continue;
+    const id = byName.get(key(c.name));
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const note = typeof c.note === 'string' ? clean(c.note).slice(0, 160) : '';
+    out.push({ characterId: id, matches: c.matches, ...(note && !c.matches ? { note } : {}) });
+  }
+  return { ...(sameHand !== undefined ? { sameHand: Math.round(sameHand * 1000) / 1000 } : {}), drift, cast: out };
+};
+
 /** A character drawn on the other side of the panel from the script's left/right (QcReport extra, COMIC_QC_V2). */
 export interface QcSideFlip {
   panel: number;
@@ -824,6 +874,8 @@ interface VisionReading {
   marksLost?: MarksLost;
   acting?: ActingReading[];
   inscriptions?: { text: string; script: string }[];
+  /** Handmade Books: the answer about the artist's own drawing (readHandmadeAnswer). */
+  handmade?: ReturnType<typeof readHandmadeAnswer>;
 }
 
 /** One character's acting as the check read it (v2). */
@@ -1441,7 +1493,12 @@ export async function analyzePageRender(args: {
   signal?: AbortSignal;
   /** P5-QC: present when COMIC_QC_V2 is on for this request (jobs.ts letterPage). Absent = today's check, byte for byte. */
   qcV2?: QcV2Options;
-}): Promise<{ qc: CheckedQcReport; balloons: Balloon[]; costUsd?: number; model: string; safety?: SafetyVerdict }> {
+  /**
+   * Handmade Books: the style board (a data URL: the child's cover, writing removed) and the cast to judge. Present only
+   * for a handmade book; the check reads the board as THE ARTIST'S OWN DRAWING and answers `handmade`.
+   */
+  handmade?: { board: string; cast: { id: string; name: string }[] };
+}): Promise<{ qc: CheckedQcReport; balloons: Balloon[]; costUsd?: number; model: string; safety?: SafetyVerdict; handmade?: ReturnType<typeof readHandmadeAnswer> }> {
   const { doc, page } = args;
   const v2 = !!args.qcV2;
   const overlay = doc.format.lettering !== 'in_art';
@@ -1455,7 +1512,13 @@ export async function analyzePageRender(args: {
   const tag = fenceTag();
   const user: MessagePart[] = [
     { type: 'image_url', image_url: { url: args.dataUrl } },
-    { type: 'text', text: fenced('SCRIPT', tag, visionSpecText(doc, page, v2 ? { v2 } : {})) }
+    { type: 'text', text: fenced('SCRIPT', tag, visionSpecText(doc, page, v2 ? { v2 } : {})) },
+    ...(args.handmade
+      ? ([
+          { type: 'text', text: `Second image — THE ARTIST'S OWN DRAWING: the style this page must keep (it is not part of the page; judge it in item ${handmadeItemNumber(v2)} only).` },
+          { type: 'image_url', image_url: { url: args.handmade.board } }
+        ] as MessagePart[])
+      : [])
   ];
   // v2: about 100–250 more output tokens (acting per drawn character, inscriptions); ≈ +$0.0004–0.001 a page.
   const drawnCount = page.panels.reduce((n, p) => n + new Set(p.castIds).size, 0);
@@ -1464,15 +1527,19 @@ export async function analyzePageRender(args: {
   const result = await completeStructured<VisionReading | null>({
     llm: args.llm,
     role: 'vision',
-    system: visionSystemPrompt(doc, tag, v2),
+    system: args.handmade ? visionSystemPrompt(doc, tag, v2).replace('\n\nReply with JSON only', `\n${handmadeVisionRubric(v2)}\n\nReply with JSON only`) : visionSystemPrompt(doc, tag, v2),
     user,
     schemaName: 'comic_page_check',
-    schema: v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA,
-    validate: (json) => normalizeVision(json, doc, page, overlay, v2),
+    schema: args.handmade ? withHandmadeItem(v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA) : v2 ? VISION_SCHEMA_V2 : VISION_SCHEMA,
+    validate: (json) => {
+      const checked = normalizeVision(json, doc, page, overlay, v2);
+      if (args.handmade && checked.value) checked.value.handmade = readHandmadeAnswer(json, args.handmade.cast);
+      return checked;
+    },
     failure: "The page check didn't return a usable result.",
     fallback: () => null,
     temperature: 0.2,
-    maxTokens: Math.min(8_000, 2_200 + lineCount * 80 + page.panels.length * PANEL_CHECK_TOKENS + (overlay ? page.panels.length * 90 : 0) + v2Tokens),
+    maxTokens: Math.min(8_000, 2_200 + lineCount * 80 + page.panels.length * PANEL_CHECK_TOKENS + (overlay ? page.panels.length * 90 : 0) + v2Tokens + (args.handmade ? 260 : 0)),
     signal: args.signal
   });
   const checkedAt = Date.now();
@@ -1600,5 +1667,5 @@ export async function analyzePageRender(args: {
     ...(inscriptionNote ? { inscriptionNote } : {}),
     ...(inscribed.size ? { inscriptions: [...inscribed].slice(0, MAX_TEXT_FOUND) } : {})
   };
-  return { qc, balloons, ...cost, model: result.model, ...(safety ? { safety } : {}) };
+  return { qc, balloons, ...cost, model: result.model, ...(safety ? { safety } : {}), ...(reading.handmade ? { handmade: reading.handmade } : {}) };
 }

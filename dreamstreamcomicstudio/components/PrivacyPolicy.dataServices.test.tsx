@@ -84,5 +84,7 @@ describe('privacy policy: the artwork backup', () => {
     expect(retention).toHaveTextContent(/its backup copies are removed about 30 days later/i);
     // A hold moves the image to q/ and deletes the original: the sweep treats the original like deleted artwork.
     expect(retention).toHaveTextContent(/Images held for safety review are not copied; a copy made before an image was held is removed about 30 days after the hold/i);
+    // isPhoto in the worker: the ref lane (reference photos, a handmade book's photos and flats) goes at the next scan.
+    expect(retention).toHaveTextContent(/Photos you add to a comic, including the photos of a handmade book and the pages straightened from them, leave the backup sooner/i);
   });
 });

@@ -5,7 +5,10 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_CONFIRMED_AGO_MS, type StudioEvent } from '../../../shared/comic/events.js';
 import { needsYouOf } from '../../../shared/comic/attention.js';
-import { createEmptyDoc, DIRECTOR_DRAFT_IDEA_LIMIT, emptyRender, type Card, type ComicDoc, type RefAsset } from '../../../shared/comic/doc.js';
+import { createEmptyDoc, DIRECTOR_DRAFT_IDEA_LIMIT, emptyRender, normalizeDoc, type Card, type ComicDoc, type RefAsset } from '../../../shared/comic/doc.js';
+import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
+import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
+import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
 import { NON_SPEND_ACTION_TYPES, SPEND_ACTION_TYPES } from '../../../shared/comic/ops.js';
 import type { PublicComicPayload, PublicPublicationInfo } from '../../../shared/comic/publication.js';
 import type { StudioUsage } from '../../../shared/comic/capabilities.js';
@@ -312,6 +315,47 @@ describe('owner-selected private director drafts', () => {
     const text = offerOf(doc.id).msg?.text ?? '';
     expect(text).toMatch(/of your usage/);
     expect(text).not.toMatch(/\$/);
+  });
+
+  // Handmade Books: a book's draft arranges its confirmed words (the verbatim storyboard); before they are confirmed, a
+  // draft would write a new story over the child's, so nothing is offered and the claim is refused.
+  const handmadeDoc = (id: string, confirmed: boolean) => {
+    const book = goldenBook();
+    if (!confirmed) book.text = { spelling: 'as_written', tags: 'keep', words: 0 };
+    const base = createEmptyDoc(id);
+    return seed(normalizeDoc({ ...base, handmade: book, format: { ...base.format, pageAspect: '3:4', lettering: 'overlay' } }));
+  };
+
+  it('a handmade book whose words are not confirmed is never offered, or given, a draft that writes over them', async () => {
+    const doc = handmadeDoc('handmade-unconfirmed', false);
+    const asked = await stream(doc.id, { kind: 'message', text: 'you decide' });
+    expect(asked.events.filter(e => e.type === 'error')).toEqual([]);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+    expect(offerOf(doc.id).card).toBeUndefined();
+    const saved = peekStudioSession(doc.id)!.doc;
+    expect(saved.conversation.at(-1)).toMatchObject({ role: 'assistant', text: HANDMADE_DRAFT_WAIT });
+    expect(saved.spend.totalUsd).toBe(0);
+    // The Drafting mode sheet's (or any) claim is refused in the same words, before anything is claimed.
+    const refused = await start(doc.id, 'A dragon who is afraid of the dark.', saved.rev);
+    expect(refused.res.status).toBe(409);
+    expect((await refused.res.json()).error.message).toBe(HANDMADE_DRAFT_WAIT);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(peekStudioSession(doc.id)!.doc.directorDraft).toBeUndefined();
+  });
+
+  it('a confirmed handmade book is offered its storyboard, every word kept, at the storyboard’s own price', async () => {
+    const doc = handmadeDoc('handmade-confirmed', true);
+    await stream(doc.id, { kind: 'message', text: 'you decide' });
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+    const { msg, card } = offerOf(doc.id);
+    expect(card).toMatchObject({ type: 'draft_offer' });
+    const quote = quoteHandmadePlan(peekStudioSession(doc.id)!.doc, { byok: false });
+    expect(msg?.text).toMatch(/^Make the storyboard from your book\?/);
+    expect(msg?.text).toMatch(new RegExp(`The storyboard uses .+ for ${quote.pages} pages\\. Tap Make the storyboard to start\\.$`));
+    // Never the writer's promise to choose a cast, a look and every page: those are the child's.
+    expect(msg?.text).not.toMatch(/choose the cast/);
   });
 
   it('accepting the offer runs the draft once through the normal path and stamps the card; Not now spends nothing', async () => {
@@ -1389,6 +1433,16 @@ describe('caps (GET/POST projects)', () => {
     expect(plain.doc.book?.titlePage ?? false).toBe(false);
   });
 
+  it('"From a handmade book" starts a private, 3:4, overlay-lettered kids comic collecting photos', async () => {
+    const made = await (await api('/api/comic/projects', { user: 'user-1', body: { start: 'handmade' } })).json();
+    expect(made.doc.handmade).toEqual({ v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } });
+    expect(made.doc.format).toMatchObject({ pageAspect: '3:4', lettering: 'overlay' });
+    expect(made.doc.brief.audience).toBe('kids');
+    expect(made.doc.publication).toBeUndefined();
+    const bad = await api('/api/comic/projects', { user: 'user-1', body: { start: 'hologram' } });
+    expect(bad.status).toBe(400);
+  });
+
   it('the stream context carries caps and the effective rating', async () => {
     seed();
     plans.set('user-1', 'studio');
@@ -1419,6 +1473,27 @@ describe('POST /projects/:id/urls', () => {
     const publicCall = assets.signed.findIndex((paths) => paths.includes('u/user-1/p/proj-1/img/p1.webp'));
     expect(assets.signedTtl[publicCall]).toBeUndefined();
     expect((await api('/api/comic/projects/proj-1/urls', { user: 'user-1', body: {} })).status).toBe(400);
+  });
+
+  it("never signs a handmade page's paper-free sibling (server-only), and hides a blocked version's sibling", async () => {
+    const doc = plannedDoc();
+    doc.pages[0].render = { ...emptyRender(), status: 'ready', asset: { path: 'u/user-1/p/proj-1/img/p1.webp', source: 'generated', at: 2 }, paperless: 'u/user-1/p/proj-1/img/p1-art.webp' };
+    doc.pages[1].render = {
+      ...emptyRender(),
+      status: 'ready',
+      asset: { path: 'u/user-1/p/proj-1/img/p2.webp', source: 'generated', at: 2 },
+      history: [{ path: 'u/user-1/p/proj-1/img/p2-old.webp', source: 'generated', at: 1, safety: BLOCKED, paperless: 'u/user-1/p/proj-1/img/p2-old-art.webp' } as never]
+    };
+    doc.cover.render = { ...emptyRender(), status: 'ready', asset: { path: 'u/user-1/p/proj-1/img/cover.webp', source: 'generated', at: 2, safety: BLOCKED }, paperless: 'u/user-1/p/proj-1/img/cover-art.webp' };
+    seed(doc);
+    const res = await api('/api/comic/projects/proj-1/urls', {
+      user: 'user-1',
+      body: { paths: ['u/user-1/p/proj-1/img/p1.webp', 'u/user-1/p/proj-1/img/p1-art.webp', 'u/user-1/p/proj-1/img/p2-old-art.webp', 'u/user-1/p/proj-1/img/cover-art.webp'] }
+    });
+    expect(Object.keys((await res.json()).urls)).toEqual(['u/user-1/p/proj-1/img/p1.webp']);
+    const blocked = blockedAssetPaths(doc);
+    for (const path of ['u/user-1/p/proj-1/img/p2-old.webp', 'u/user-1/p/proj-1/img/p2-old-art.webp', 'u/user-1/p/proj-1/img/cover.webp', 'u/user-1/p/proj-1/img/cover-art.webp']) expect(blocked.has(path)).toBe(true);
+    expect(blocked.has('u/user-1/p/proj-1/img/p1-art.webp')).toBe(false);
   });
 
   it('checks an owned comic revision without signing art or loading model capabilities', async () => {

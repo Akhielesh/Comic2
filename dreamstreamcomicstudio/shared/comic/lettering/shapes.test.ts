@@ -135,8 +135,8 @@ const opts = (extra: Partial<Parameters<typeof bubbleGeometry>[3]> = {}) => ({ i
 const BODY_SHAPES = BUBBLE_SHAPES.filter((s) => s !== 'none');
 
 describe('bubble library: every shape × 3 boxes', () => {
-  it('covers the 13 drawn shapes plus none', () => {
-    expect(BUBBLE_SHAPES).toHaveLength(14);
+  it('covers the 14 drawn shapes (the notebook strip among them) plus none', () => {
+    expect(BUBBLE_SHAPES).toHaveLength(15);
     expect(bubbleGeometry('none', 100, 40, opts())).toEqual({ bubbles: [], bounds: { x: 0, y: 0, w: 100, h: 40 } });
   });
   for (const shape of BODY_SHAPES)

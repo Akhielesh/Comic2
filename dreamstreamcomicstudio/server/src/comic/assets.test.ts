@@ -692,6 +692,17 @@ describe('v5: size variants (480/1080, inline, best-effort)', () => {
     expect(small.variants).toBeUndefined();
   });
 
+  it('a lean save (a handmade page’s paper-free sibling, only ever read whole) writes no display sizes', async () => {
+    const { fake, store } = v5Store();
+    const ref = await store.saveGenerated({ userId: USER, projectId: PROJECT, dataUrl: `data:image/png;base64,${(await solidPng(2000, 1000)).toString('base64')}`, variants: false });
+    expect(fake.bucket(PRIV).has(ref.path)).toBe(true);
+    expect(ref.variants).toBeUndefined();
+    expect([...fake.bucket(PRIV).keys()].filter((p) => p.includes('_w'))).toEqual([]);
+    expect(fake.rows.filter((r) => r.source === 'variant')).toEqual([]);
+    // Its registry row is still written (ownership and GC know it).
+    expect(fake.rows.some((r) => r.path === ref.path)).toBe(true);
+  });
+
   it('a variant failure never fails the save (the render is kept, variants omitted)', async () => {
     const { fake, store } = v5Store();
     fake.fail.upload = (path) => path.includes('_w');

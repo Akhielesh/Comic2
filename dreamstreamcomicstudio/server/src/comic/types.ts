@@ -123,6 +123,11 @@ export interface LlmRequest {
    * its problems. Billing marks the call so the observed text rates leave repairs out of a pass's cost.
    */
   repair?: boolean;
+  /**
+   * The input tokens this request's images cost on its model (shared/comic/models.ts imageTokensFor), for the billing
+   * hold; absent ⇒ the flat 1100 per image. Settling still uses the tokens the provider reports.
+   */
+  imageTokens?: number;
 }
 
 export interface LlmResult {
@@ -226,8 +231,11 @@ export interface EncodedImage {
  * in-memory fakes (orchestrator.fakes.ts) implement every method so feature tests run offline.
  */
 export interface AssetStore {
-  /** Store a generated image under the project. Lossless is only for a server-composited WebP. */
-  saveGenerated(args: { userId: string; projectId: string; dataUrl: string; model?: string; lossless?: boolean }): Promise<AssetRef>;
+  /**
+   * Store a generated image under the project. Lossless is only for a server-composited WebP. `variants: false` skips
+   * the display sizes (an image only ever read whole by the server: a handmade page's paper-free sibling).
+   */
+  saveGenerated(args: { userId: string; projectId: string; dataUrl: string; model?: string; lossless?: boolean; variants?: false }): Promise<AssetRef>;
   /** Store a user upload (image data URL) under the project. */
   saveUpload(args: { userId: string; projectId: string; dataUrl: string }): Promise<AssetRef>;
   /** Load a stored asset as a data URL (for references). Implementations cache. */
@@ -246,8 +254,8 @@ export interface AssetStore {
   outlineRegion(dataUrl: string, box: { x: number; y: number; w: number; h: number }, shape?: 'ellipse'): Promise<string>;
 
   // ── v5 (contract §12.5) ──
-  /** Magic-byte sniff + pixel limits + AVIF + min edge 128 → WebP. */
-  encodeUploadBuffer(buffer: Buffer, mime: string): Promise<EncodedImage>;
+  /** Magic-byte sniff + pixel limits + AVIF + min edge 128 → WebP (long edge 2048, or 3072 for a handmade book). */
+  encodeUploadBuffer(buffer: Buffer, mime: string, opts?: { maxEdge?: number }): Promise<EncodedImage>;
   /** Store a reference photo in the PRIVATE bucket under u/<user>/p/<project>/ref/. */
   saveRef(args: { userId: string; projectId: string; encoded: EncodedImage }): Promise<RefAsset>;
   /** ≤ 768 px WebP data URL for the safety check and the director's eyes. */

@@ -14,6 +14,8 @@ import { READER_SANITIZERS } from './reader.js';
 import { REFS_SANITIZERS } from './refs.js';
 import { SAFETY_SANITIZERS, safetyPatchScreen } from './safety.js';
 import { TIMELINE_SANITIZERS } from './timeline.js';
+// --- Handmade Books: the Book bench's free edits (order, role, cleanup recipe) ---
+import { HANDMADE_SANITIZERS } from './handmade.js';
 // --- Ship 2 (K2b; pro plan §5.3): panels as objects and consistency data (PRO_PAGE_OPS_PATCHABLE is on with them) ---
 import { CONSISTENCY_SANITIZERS } from './consistency.js';
 import { PANELS_SANITIZERS } from './panels.js';
@@ -41,6 +43,7 @@ const registry = createKeyedRegistry<OpSanitizer>({
     MODELS_SANITIZERS,
     PANELS_SANITIZERS,
     CONSISTENCY_SANITIZERS,
+    HANDMADE_SANITIZERS,
     // Every registered op must be client-patchable (extensions.test.ts), so the motion ops join with the switch: the S2
     // integration's flip of PRO_EDIT_OPS_PATCHABLE (shared/comic/ops.ts) registers them and their batch screen at once.
     ...(PRO_EDIT_OPS_PATCHABLE ? [MOTION_SANITIZERS] : [])

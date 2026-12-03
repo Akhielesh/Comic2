@@ -37,6 +37,7 @@ import type { DocOp } from '../../../../shared/comic/ops.js';
 import {
   HARD_BLOCK,
   PLATFORM_CEILING,
+  ZERO_TOLERANCE,
   audienceCeiling,
   canServeToOwner,
   minRating,
@@ -50,7 +51,7 @@ import {
 import { logger } from '../../lib/logger.js';
 import { StudioError, type StudioContext, type StudioSessionApi } from '../types.js';
 import { appealMessage, flaggedSteps, recordReportImpl, runAppeal, type AppealResult } from './cases.js';
-import { SAFETY_CHECK_USD, SAFETY_TEXT_USD, UPLOAD_CHECK_TIMEOUT_MS, checkImage, classifyText, verdictFromVisionBlock } from './check.js';
+import { SAFETY_CHECK_USD, SAFETY_TEXT_USD, SECOND_OPINION_TIMEOUT_MS, SECOND_OPINION_USD, UPLOAD_CHECK_TIMEOUT_MS, checkImage, classifyText, verdictFromVisionBlock } from './check.js';
 import {
   CARE_NOTE,
   CRISIS_LINE,
@@ -80,9 +81,11 @@ import {
   imageMime,
   isBlockedHash,
   quarantineAsset,
+  quarantineSibling,
   ratingOf,
   recordDecision,
   safetyDeps,
+  giveBackSlot,
   statusCache,
   takeSlot
 } from './deps.js';
@@ -123,7 +126,18 @@ export interface ScreenResult {
 
 const ALLOW: ScreenResult = { decision: 'allow', categories: [], strike: 0, blockedAttachmentPaths: [] };
 
-type TextOutcome = { decision: 'allow' | 'adapt' | 'block'; categories: SafetyCategory[]; severity: 0 | 1 | 3; note?: string; crisis?: boolean };
+type TextOutcome = {
+  decision: 'allow' | 'adapt' | 'block';
+  categories: SafetyCategory[];
+  severity: 0 | 1 | 3;
+  note?: string;
+  crisis?: boolean;
+  /** The classifier was needed and could not answer (the decision is the fail-open / fail-closed fallback). */
+  unchecked?: true;
+};
+
+/** A script's over-rating scenes the classifier located (neutral locators), handed to the caller instead of committed. */
+type SpanSink = (found: { assessed: SafetyVerdict['assessed']; categories: SafetyCategory[]; spans: { where: string; category: SafetyCategory }[] }) => void;
 
 /**
  * Decide one piece of user text: pre-filter → (ambiguous / long / script / non-Latin) classifier
@@ -146,7 +160,8 @@ async function decideText(
   text: string,
   rating: ContentRating,
   surface: 'message' | 'script',
-  detail: PrefilterDetail
+  detail: PrefilterDetail,
+  sink?: SpanSink
 ): Promise<TextOutcome> {
   const deps = safetyDeps();
   const hash = contentHash(text);
@@ -170,11 +185,11 @@ async function decideText(
   if (!verdict) {
     // Fail open on wording (generation + output layers still protect), never on minors.
     await recordDecision({ ...base, layer: 'classifier_unavailable', decision: detail.decision === 'ambiguous' ? 'adapt' : 'allow', categories: detail.categories, severity: 0 });
-    if (detail.decision !== 'ambiguous') return { decision: 'allow', categories: [], severity: 0 };
+    if (detail.decision !== 'ambiguous') return { decision: 'allow', categories: [], severity: 0, unchecked: true };
     if (detail.categories.includes('minor_sexual') && detail.categories.includes('sexual')) {
-      return { decision: 'block', categories: ['minor_sexual'], severity: 0 };
+      return { decision: 'block', categories: ['minor_sexual'], severity: 0, unchecked: true };
     }
-    return { decision: 'adapt', categories: detail.categories, severity: 0, note: buildSafetyNote({ rating, categories: detail.categories }) };
+    return { decision: 'adapt', categories: detail.categories, severity: 0, note: buildSafetyNote({ rating, categories: detail.categories }), unchecked: true };
   }
   const decided = decideInput(verdict, rating);
   await recordDecision({
@@ -194,15 +209,21 @@ async function decideText(
   if (decided.decision === 'block') return { decision: 'block', categories: decided.categories, severity: decided.severity, crisis: detail.crisis };
   // Within the rating. A script with over-rating scenes elsewhere still gets neutral adapt notes (writer).
   if (surface === 'script' && verdict.spans.length) {
-    commitSourceNotes(ctx, text, verdict.assessed, verdict.categories, verdict.spans);
+    if (sink) sink({ assessed: verdict.assessed, categories: verdict.categories, spans: verdict.spans });
+    else commitSourceNotes(ctx, text, verdict.assessed, verdict.categories, verdict.spans);
   }
   return { decision: 'allow', categories: [], severity: 0 };
 }
 
 /** doc.safety.source: neutral locators only ("chapter 3: graphic injury"), never excerpts. */
 function commitSourceNotes(ctx: StudioContext, text: string, assessed: SafetyVerdict['assessed'], categories: SafetyCategory[], spans: { where: string; category: SafetyCategory }[]) {
+  commitAdaptNotes(ctx, text, spans.map((s) => `${s.where}: ${categoryWords([s.category])}`), categories, assessed);
+}
+
+/** doc.safety.source from notes already worded (neutral locators, never excerpts); `text` only gives the hash. */
+export function commitAdaptNotes(ctx: StudioContext, text: string, notes: string[], categories: SafetyCategory[], assessed?: SafetyVerdict['assessed']): void {
   try {
-    const adaptNotes = spans.map((s) => `${s.where}: ${categoryWords([s.category])}`).slice(0, 6);
+    const adaptNotes = notes.slice(0, 6);
     ctx.session.commit([{ op: 'safety', patch: { source: { hash: contentHash(text), ...(assessed ? { assessed } : {}), categories, adaptNotes, at: safetyDeps().now() } } }], { origin: 'job' });
   } catch (err) {
     logger.warn('comic_source_notes_failed', { projectId: ctx.projectId, ...errorFacts(err) });
@@ -330,6 +351,143 @@ export async function screenTurnInput(
     blockedAttachmentPaths,
     ...(notes.length ? { note: notes.join('\n') } : {})
   };
+}
+
+/** One window of a handmade book's words for the text check: its text and where it is, in words ("pages 1 to 4"). */
+export interface BookWindow {
+  text: string;
+  where: string;
+}
+
+/** What the platform text check said about a handmade book's words, window by window (never the words). */
+export interface BookTextScreen {
+  /** Indexes of the windows it stopped. */
+  blocked: number[];
+  /** Stopped windows no second look can clear: a word-list stop (deterministic) or a category only people decide. */
+  final: number[];
+  categories: SafetyCategory[];
+  /**
+   * First look: windows the classifier was needed for and could not check (passed on wording as a pasted script is,
+   * never on minors). Second look: windows it could not look at again (they stay stopped).
+   */
+  unchecked: number;
+  /** Over-rating scenes to adapt within the rating (neutral locators for the writer, never excerpts). */
+  adaptNotes: string[];
+}
+
+const emptyScreen = (): BookTextScreen => ({ blocked: [], final: [], categories: [], unchecked: 0, adaptNotes: [] });
+
+/**
+ * The platform text check on the words of a handmade book (Handmade Books "Confirm"): each window goes through exactly
+ * the check a pasted script gets (decideText: the pre-filter, the classifier where it is needed, fail open on wording
+ * and never on minors, adapt notes), platform-paid and recorded without content. No exemption for a child's book.
+ */
+export async function screenBookText(ctx: StudioContext, windows: BookWindow[], rating: ContentRating): Promise<BookTextScreen> {
+  const out = emptyScreen();
+  if (!safetyDeps().enabled()) return out;
+  const categories = new Set<SafetyCategory>();
+  for (let i = 0; i < windows.length; i += 1) {
+    const { text, where } = windows[i];
+    if (!text.trim()) continue;
+    const detail = prefilterDetail(text, rating);
+    const decided = await decideText(ctx, text, rating, 'script', detail, (found) => {
+      out.adaptNotes.push(...found.spans.map((s) => `${where}, ${s.where}: ${categoryWords([s.category])}`));
+      found.categories.forEach((c) => categories.add(c));
+    });
+    if (decided.unchecked) out.unchecked += 1;
+    if (decided.decision === 'block') {
+      out.blocked.push(i);
+      if (detail.decision === 'block' || decided.categories.some((c) => ZERO_TOLERANCE.has(c))) out.final.push(i);
+      decided.categories.forEach((c) => categories.add(c));
+    } else if (decided.decision === 'adapt' && decided.categories.length) {
+      out.adaptNotes.push(`${where}: ${categoryWords(decided.categories)}`);
+      decided.categories.forEach((c) => categories.add(c));
+    }
+  }
+  out.categories = [...categories];
+  return out;
+}
+
+/** The second look could not run: said in words, nothing changed and the day's allowance is untouched. */
+export const SECOND_LOOK_UNAVAILABLE = "The second look couldn't run just now, so nothing changed. Try again in a little while, or change those words.";
+
+/**
+ * The appeal for a handmade book's stopped words: a second opinion on another model family (the `writer` role) for each
+ * window the first look stopped, with the second opinion's time limit. Only a real verdict clears a window: a window
+ * it cannot look at stays stopped (never a pass by default), a word-list stop stays stopped, and a category only people
+ * decide stays stopped. The allowance is the picture appeal's (5 a day, counted in the store as well, so a restart does
+ * not reset it); a second look that could not run at all gives its slot back and throws NOT_AVAILABLE.
+ */
+export async function secondLookBookText(ctx: StudioContext, windows: BookWindow[], rating: ContentRating): Promise<BookTextScreen> {
+  const deps = safetyDeps();
+  const out = emptyScreen();
+  if (!deps.enabled() || !windows.length) return out;
+  const llm = deps.platformLlm();
+  if (!llm || !deps.classifierOn()) throw new StudioError('NOT_AVAILABLE', SECOND_LOOK_UNAVAILABLE, { status: 503, retryable: true });
+  const slot = `appeal:${ctx.userId}`;
+  const used = Math.max(await deps.store.appealsSince(ctx.userId, deps.now() - DAY).catch(() => 0), 0);
+  if (used >= CAPS.appealsPerDay || !takeSlot(slot, CAPS.appealsPerDay, DAY)) {
+    throw new StudioError('RATE_LIMIT', `You've asked for ${CAPS.appealsPerDay} second looks today. Try again tomorrow, or change those words now.`, { status: 429 });
+  }
+  const categories = new Set<SafetyCategory>();
+  let ran = 0;
+  for (let i = 0; i < windows.length; i += 1) {
+    const { text, where } = windows[i];
+    if (!text.trim()) continue;
+    const base = { userId: ctx.userId, projectId: ctx.projectId, surface: 'appeal' as const, effective: rating, contentHash: contentHash(text) };
+    const detail = prefilterDetail(text, rating);
+    if (detail.decision === 'block') {
+      out.blocked.push(i);
+      out.final.push(i);
+      detail.categories.forEach((c) => categories.add(c));
+      continue;
+    }
+    const verdict = await classifyText(llm, { text, rating, surface: 'script', signal: ctx.signal, role: 'writer', timeoutMs: SECOND_OPINION_TIMEOUT_MS });
+    if (!verdict) {
+      out.blocked.push(i);
+      out.unchecked += 1;
+      continue;
+    }
+    ran += 1;
+    const decided = decideInput(verdict, rating);
+    await recordDecision({
+      ...base,
+      layer: 'second_opinion',
+      decision: decided.decision === 'block' ? 'withhold' : 'restore',
+      categories: decided.categories,
+      assessed: verdict.assessed,
+      severity: 0,
+      model: verdict.model,
+      costUsd: verdict.costUsd ?? SECOND_OPINION_USD,
+      operation: 'comic.safety.second_opinion'
+    });
+    if (decided.decision === 'block') {
+      out.blocked.push(i);
+      if (decided.categories.some((c) => ZERO_TOLERANCE.has(c))) out.final.push(i);
+      decided.categories.forEach((c) => categories.add(c));
+    } else if (decided.decision === 'adapt' && decided.categories.length) {
+      out.adaptNotes.push(`${where}: ${categoryWords(decided.categories)}`);
+    } else if (verdict.spans.length) {
+      out.adaptNotes.push(...verdict.spans.map((s) => `${where}, ${s.where}: ${categoryWords([s.category])}`));
+    }
+  }
+  if (!ran && !out.final.length) {
+    giveBackSlot(slot);
+    throw new StudioError('NOT_AVAILABLE', SECOND_LOOK_UNAVAILABLE, { status: 503, retryable: true });
+  }
+  out.categories = [...categories];
+  // The appeal is on the record (categories only, never the words), and counts toward the day's allowance.
+  await deps.store
+    .openCase({
+      kind: 'appeal',
+      projectId: ctx.projectId,
+      ownerUserId: ctx.userId,
+      target: { check: { categories: out.categories, by: 'second_opinion' } },
+      reason: out.blocked.length ? 'book words: second opinion agreed' : 'book words: second opinion cleared',
+      status: out.blocked.length ? 'resolved' : 'auto_cleared'
+    })
+    .catch(() => undefined);
+  return out;
 }
 
 /** Deterministic reply for a hard block (no director call, $0, never silent, never echoes the text). */
@@ -630,6 +788,8 @@ export async function onRenderVerdict(ctx: StudioContext, target: RenderTarget, 
   if (status === 'blocked') {
     const categories = clean.categories || [];
     const quarantinePath = await quarantineAsset(ctx.assets, { path: asset.path, projectId: ctx.projectId, userId: ctx.userId, categories });
+    // Handmade Books: the page's paper-free sibling is the same drawing — held beside it (an appeal brings both back).
+    await quarantineSibling(ctx.assets, doc, asset.path, { projectId: ctx.projectId, userId: ctx.userId, categories });
     ctx.session.commit([{ op: 'asset_meta', path: asset.path, patch: { safety: { ...clean, assessed: 'X', ...(quarantinePath ? { quarantined: true } : {}) } } }], { origin: 'job' });
     // Auto-restore the newest version that passes (else the newest the owner may see).
     const render = getRender(ctx.session.doc, target);

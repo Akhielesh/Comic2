@@ -59,6 +59,7 @@ import { ReaderShortcuts } from './ReaderShortcuts';
 import { readerEntryOnTop, useImmersive } from './useImmersive';
 import { IOS_FULLSCREEN_NOTE, markIosFullscreenNoteSeen, shouldShowIosFullscreenNote } from '../../../services/fullscreen';
 import { useLowPower } from './useLowPower';
+import { theirPagesHere } from '../handmade/theirHere';
 import { WebtoonStage, type WebtoonStageHandle } from './WebtoonStage';
 
 export type ImmersiveReaderEndCard = EndCardActions;
@@ -91,6 +92,11 @@ export interface ImmersiveReaderProps {
   onPageChange?(n: number): void;
   onCopyPageLink?(n: number): Promise<boolean>;
   onPublicShare?(channel: 'native' | 'copy'): void;
+  /**
+   * Handmade Books, the owner's reader only: page id → the cleaned handwritten pages its words came from. A page with
+   * any shows "Their page" in the HUD. Never passed by a shared or public reader.
+   */
+  theirPages?: Record<string, string[]>;
 }
 
 // Reader tokens (ink on paper, the room's accent and focus, motion) live in readerDesigns.css on
@@ -320,6 +326,21 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const hudTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Handmade Books (owner only): "Their page" is open over the page on screen. Opening moves the focus onto it (a screen
+  // reader lands on the handwritten page); Escape closes it before anything else, and the focus goes back to the HUD's
+  // toggle (or the reader) so the keys keep working.
+  const [theirOpen, setTheirOpen] = useState(false);
+  const theirRef = useRef<HTMLDivElement>(null);
+  const closeTheirPage = useCallback(() => {
+    const inside = typeof document !== 'undefined' && !!theirRef.current?.contains(document.activeElement);
+    setTheirOpen(false);
+    if (!inside) return;
+    const toggle = rootRef.current?.querySelector<HTMLElement>('[data-testid="reader-hud-their-page"]');
+    (toggle ?? rootRef.current)?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (theirOpen) theirRef.current?.focus({ preventScroll: true });
+  }, [theirOpen]);
   const pokeHud = useCallback(
     (show = true) => {
       if (hudTimer.current) clearTimeout(hudTimer.current);
@@ -494,12 +515,13 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         case 'escape':
           if (shortcutsOpen) setShortcutsOpen(false);
           else if (settingsOpen) setSettingsOpen(false);
+          else if (theirOpen) closeTheirPage();
           else if (escapeTarget(state) === 'exit') immersive.exit();
           else dispatch({ type: 'ESCAPE' });
           break;
       }
     },
-    [state, views.length, immersive, shortcutsOpen, settingsOpen, pokeHud, dispatch]
+    [state, views.length, immersive, shortcutsOpen, settingsOpen, theirOpen, closeTheirPage, pokeHud, dispatch]
   );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -543,6 +565,15 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     [views, items]
   );
   const counter = isEnd && !current?.items.length ? 'The End' : `${labelOf(view)}${labelOf(view).startsWith('Page') ? ` of ${totalPages}` : ''}`;
+  // Handmade Books (owner only): the handwritten page(s) of the page(s) on screen — both pages of a spread — flipped to
+  // from the HUD.
+  const herePageKey = (current?.items ?? [])
+    .map((i) => items[i]?.page?.id)
+    .filter((id): id is string => !!id)
+    .join(',');
+  const theirHere = useMemo(() => theirPagesHere(props.theirPages, herePageKey ? herePageKey.split(',') : []), [props.theirPages, herePageKey]);
+  // A turn closes it (it belonged to the page before), keeping the focus in the reader.
+  useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
   const chapter = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
 
   const [announce, setAnnounce] = useState('');
@@ -901,6 +932,25 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
+      {/* Under the HUD (same layer, earlier): its "Their page" turns back to the comic page. */}
+      {theirOpen && theirHere.length ? (
+        <div
+          ref={theirRef}
+          id="immersive-their-page"
+          role="region"
+          aria-label="Their page: the handwritten page this page came from. Press Escape to go back to the comic page."
+          tabIndex={-1}
+          data-testid="immersive-their-page"
+          data-no-turn
+          className={`ds-rise-in absolute inset-0 ${Z.chrome} flex items-center justify-center gap-4 bg-[var(--ds-reader-panel)] p-[max(16px,var(--sa-top))] pb-[max(72px,var(--sa-bottom))] pt-[max(72px,var(--sa-top))] outline-none`}
+          onClick={closeTheirPage}
+        >
+          {theirHere.map((path, i) => (
+            <img key={path} src={urlFor(path, { width: 1440 })} alt={theirHere.length > 1 ? `The handwritten page ${i + 1} of ${theirHere.length}` : 'The handwritten page'} className="max-h-full min-w-0 max-w-full overflow-hidden object-contain" />
+          ))}
+        </div>
+      ) : null}
+
       {state.phase !== 'intro' && items.length > 0 && (
         <ReaderHud
           visible={state.hud || settingsOpen}
@@ -920,6 +970,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           onDownload={download}
           downloadBusy={downloading}
           onFocusWithin={() => pokeHud(true)}
+          {...(theirHere.length ? { theirPage: { on: theirOpen, onToggle: () => (theirOpen ? closeTheirPage() : setTheirOpen(true)) } } : {})}
           scrubber={
             state.layout === 'scroll' ? null : (
               <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
@@ -927,6 +978,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           }
         />
       )}
+
 
       {resume && state.phase !== 'intro' && (
         <div className="absolute inset-x-0 top-[calc(var(--sa-top)+68px)] z-[45] flex justify-center px-4" data-no-turn>

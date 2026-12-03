@@ -190,12 +190,14 @@ export const STAGE_PLACE_DESTINATION: Readonly<Record<StagePlace, TaskDestinatio
   approval: 'conversation',
   draft: 'conversation',
   composer: 'conversation',
-  share: 'share'
+  share: 'share',
+  bench: 'bench'
 };
 
 const DESTINATION_HINT: Readonly<Record<TaskDestination, string>> = {
   conversation: 'Opens the comic at the conversation',
   share: 'Opens the comic’s Share sheet',
+  bench: 'Opens the comic’s handmade book',
   story: 'Opens the comic’s Story tab',
   style: 'Opens the comic’s Style tab',
   pages: 'Opens the comic’s Pages tab',
