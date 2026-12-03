@@ -11,7 +11,7 @@
 // visual is a crop of the page around that balloon (or the line's words in a bubble while the page is not drawn), and a
 // `spot` visual is a page thumbnail with one of the nine cells of the page or of a panel highlighted.
 
-import React, { useState } from 'react';
+import React, { useContext, useMemo, useState } from 'react';
 import { Check, CornerDownLeft } from 'lucide-react';
 import { POS9, findCharacter, type Box, type Card, type ComicDoc, type OptionChoice, type OptionVisual, type Pos9 } from '../../../../shared/comic/doc';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../../shared/comic/lettering/style';
@@ -23,6 +23,7 @@ import { BubblePreview } from '../../library/procedural/BubblePreview';
 import { LayoutGlyph } from '../../library/procedural/LayoutGlyph';
 import type { ComicStudioController } from '../../useStudio';
 import { sendOutcomeOf } from '../../messageQueue';
+import { DraftOwnerContext, useComposerDraft } from '../../../../services/composerDrafts';
 import { CardShell, ChipButton, PrimaryButton, cx } from '../ui';
 import { CastAvatar, KindIcon } from './castVisual';
 
@@ -215,7 +216,17 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
 export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioController }> = ({ card, studio }) => {
   const [picked, setPicked] = useState<string[]>([]);
   const [localAnswer, setLocalAnswer] = useState<string[] | null>(null);
-  const [custom, setCustom] = useState('');
+  // The typed answer is a draft like the message box's (G20; services/composerDrafts.ts): it outlives the card, so
+  // leaving the comic or a reload keeps it until it is sent.
+  const draftOwner = useContext(DraftOwnerContext);
+  const projectId = studio.doc?.id;
+  const draftScope = useMemo(
+    () => (draftOwner && projectId && typeof card.id === 'string' && card.id ? { owner: draftOwner, surface: 'director-answer' as const, id: `${projectId}:${card.id}` } : null),
+    [draftOwner, projectId, card.id]
+  );
+  const customDraft = useComposerDraft(draftScope);
+  const custom = customDraft.draft.text;
+  const setCustom = customDraft.setText;
   const choices = Array.isArray(card.choices) ? card.choices.filter((c) => c && typeof c.label === 'string') : [];
   const visual = choices.some((c) => isVisual(c.visual));
 
@@ -241,7 +252,11 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
     void Promise.resolve(sent)
       .then(sendOutcomeOf, () => 'refused' as const)
       .then((outcome) => {
-        if (outcome !== 'refused') return;
+        // A choice answered the card: words typed in its own-answer box have nowhere to go now.
+        if (outcome !== 'refused') {
+          if (ids.length) setCustom('');
+          return;
+        }
         setLocalAnswer(null);
         if (!ids.length) setCustom((prev) => (prev.trim() ? prev : reply));
       });

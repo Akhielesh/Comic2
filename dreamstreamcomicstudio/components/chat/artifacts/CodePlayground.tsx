@@ -3,6 +3,10 @@ import { Terminal, Play, Loader2, AlertTriangle, RotateCcw, Copy, Check } from '
 import { runJavaScript, type JsRunResult } from '../../../services/jsRunner';
 import { runPython, isPythonRuntimeLoaded } from '../../../services/pyRunner';
 import type { CodeExerciseArtifact } from '../../../apiTypes';
+import { Button } from '../../ds/Button';
+import { IconButton } from '../../ds/IconButton';
+import { toast } from '../../ds/Toast';
+import { TONE_TEXT } from '../studioDesign';
 import { Surface, SurfaceTitle, Badge } from './kit';
 
 // An interactive code playground the AI generates for learning. The user writes code and
@@ -26,6 +30,20 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
   const starter = data.starterCode || defaultStarter;
   const copy = async () => {
     try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
+  };
+
+  // Reset is one tap away from the person's own edits, so it is never silent: the starter comes back with an Undo
+  // that puts their code back (the app's one toast slot). Nothing to reset → the button is off.
+  const edited = code !== starter;
+  const reset = () => {
+    if (!edited) return;
+    const before = code;
+    setCode(starter);
+    toast({
+      title: 'Code reset to the starter',
+      tone: 'active',
+      action: { label: 'Undo', onClick: () => setCode(before) }
+    });
   };
 
   const run = async () => {
@@ -62,7 +80,7 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
         {data.instructions && <p className="text-sm text-[var(--ds-muted)]">{data.instructions}</p>}
         {data.task && (
           <div className="text-sm text-[var(--ds-ink)] rounded-xl bg-[var(--ds-well)] p-2.5">
-            <span className="font-semibold text-emerald-800 dark:text-emerald-300">Task:</span> {data.task}
+            <span className="font-semibold">Task:</span> {data.task}
           </div>
         )}
 
@@ -78,25 +96,23 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
         />
 
         {canRun ? (
+          // Every control is 44 px on touch (the ds Button and IconButton); the keyboard shortcut is only offered
+          // where there is a keyboard to press it.
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => void run()}
-              disabled={running || !code.trim()}
-              className="flex items-center gap-1.5 text-sm font-semibold rounded-lg px-4 py-1.5 bg-[var(--ds-accent)] text-white transition-colors duration-200 hover:bg-[var(--ds-accent-hover)] disabled:opacity-40"
-            >
-              {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Run
-            </button>
+            <Button size="sm" onClick={() => void run()} disabled={running || !code.trim()}>
+              {running ? <Loader2 className="animate-spin" /> : <Play />} Run
+            </Button>
             {running && isPython && !isPythonRuntimeLoaded() ? (
-              <span className="text-[11px] text-[var(--ds-muted)]">Downloading Python runtime (first run, ~6MB)…</span>
+              <span className="min-w-0 text-[11px] text-[var(--ds-muted)]">Downloading Python runtime (first run, ~6MB)…</span>
             ) : (
-              <span className="text-[11px] text-[var(--ds-muted)]">⌘/Ctrl + Enter</span>
+              <span className="text-[11px] text-[var(--ds-muted)] coarse:hidden" data-run-shortcut="">⌘/Ctrl + Enter</span>
             )}
-            <button onClick={copy} title="Copy code" className="ml-auto flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]">
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            </button>
-            <button onClick={() => setCode(starter)} title="Reset to starter code" className="flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]">
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            <IconButton label={copied ? 'Copied' : 'Copy code'} variant="outline" size="sm" onClick={copy} className="ml-auto text-[var(--ds-muted)]">
+              {copied ? <Check className={`size-3.5 ${TONE_TEXT.success}`} /> : <Copy className="size-3.5" />}
+            </IconButton>
+            <IconButton label="Reset to starter code" variant="outline" size="sm" onClick={reset} disabled={!edited} className="text-[var(--ds-muted)]">
+              <RotateCcw className="size-3.5" />
+            </IconButton>
           </div>
         ) : (
           <p className="text-[12px] text-[var(--ds-muted)]">Live run currently supports JavaScript. This {data.language} snippet is shown as a reference.</p>

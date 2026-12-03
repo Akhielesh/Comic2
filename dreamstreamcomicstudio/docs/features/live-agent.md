@@ -606,3 +606,27 @@ activity keeps the task's tab), `server/src/routes/comic.attach.test.ts` (`live`
 closes at once or on settle and after the closing notice, the backstop's `live`, the gates) and
 `tests/config/sleepabilityGuard.test.ts` (timer chains, including the React poll: a timer in an effect that its own
 answer runs again).
+
+## 12. Never lose a draft (G20)
+
+The message box's words and files are the comic's draft for the account, kept outside the box
+(`services/composerDrafts.ts`; the whole rule and every surface: `docs/features/composer-drafts.md`).
+
+- **What survives:** leaving the comic (All comics, Library, Images, a recent comic), the API keys page's page load, a
+  reload, and the phone Ask sheet closing (the sheet keeps a draft of its own). Words come back as typed; a photo
+  already in the inbox comes back by path and shows the inbox copy; a photo still uploading when the box closed, or a
+  file after a reload, is named once ("… was still uploading when you left. Add it again.").
+- **Sends:** the outcomes above still decide when the box clears (a free turn at once, a queued note once `send()` says
+  `queued`, a `refused` one never). They now write the draft, not the box: a note queued or refused after the person
+  left the comic lands in the draft the next box shows, and nothing that went can come back.
+- **Prefills never replace the draft:** `composeInStudio({ text })` (Breakdown, Recap, the empty state's starters) puts
+  the words after the draft on a new line, and replaces only an earlier prefill nobody typed into. `append: true` marks
+  the person's own words coming back (`keepFailedWords`, `keepRefusedInComposer`): after the draft, never replaced.
+- **Edit on a failed message** puts its words after the draft and its photos and files back as chips through
+  `StudioComposerHandle.restore`, each photo still assigned to who it was, before the failed bubble goes.
+- **Seeds** (a new comic's idea, the assistant's notes for the Director) go into a draft once; a draft that already
+  holds them never gets them again, and a note saved since goes in on its own (never the earlier notes a second time).
+- **Photos back from a draft** remember whether this box uploaded their inbox copy: taking one out deletes that copy, a
+  reused copy never.
+- Tests: `conversation/StudioComposer.drafts.test.tsx`, `conversation/cards/OptionsCard.drafts.test.tsx`,
+  `services/composerDrafts.test.tsx`.

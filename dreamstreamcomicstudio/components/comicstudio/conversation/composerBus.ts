@@ -8,9 +8,12 @@ import type { ComicResearchResult } from '../../../shared/comic/research';
 export const COMPOSE_EVENT = 'comicstudio:compose';
 
 export interface ComposeRequest {
-  /** Replace the draft with this text (focus + caret at end). */
+  /**
+   * Put this text in the box (focus + caret at end). Never over a draft (G20): it goes after the person's words on a
+   * new line, and takes the place only of an earlier prefill nobody has typed into.
+   */
   text?: string;
-  /** Append to the existing draft instead of replacing it. */
+  /** The person's own words coming back (a message that was refused or failed): after the draft, never replaced. */
   append?: boolean;
   /** Temporary placeholder hint ("Paste your script…"), cleared on the next send. */
   hint?: string;

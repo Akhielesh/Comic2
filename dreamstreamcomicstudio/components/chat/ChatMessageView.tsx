@@ -13,6 +13,7 @@ import { MessageBody } from '../MessageBody';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
 import { SourceCard } from './SourceCard';
 import { useChatPanel } from './panelContext';
+import { CHAT_COLUMN_REPLY } from './chatColumn';
 import type { ChatTurn } from '../../services/chatStorage';
 import { prettyModelLabel } from '../../services/modelCatalog';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
@@ -205,8 +206,9 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
       </div>
 
       {/* On phones the bubble takes nearly the full width (assistant turns especially,
-          so artifacts/tables/code get room); the 80% cap only applies from sm up. */}
-      <div className={`min-w-0 ${isUser ? 'max-w-[88%]' : 'max-w-[92%]'} sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+          so artifacts/tables/code get room); the 80% cap only applies from sm up, and from 1440 px a reply
+          fills the shared reading column (CHAT_COLUMN_REPLY). */}
+      <div className={`min-w-0 ${isUser ? 'max-w-[88%]' : `max-w-[92%] ${CHAT_COLUMN_REPLY}`} sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
         <div
           className={`w-full ${
             isUser

@@ -4,7 +4,7 @@ import { recommendModels, type ModelSuggestion } from '../../services/chatSugges
 import { sourceLabel, providerOrigin, costLabel, type CatalogModel } from '../../services/modelCatalog';
 import {
   GLASS, HAIRLINE, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT
+  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, FOCUS_RING
 } from './studioDesign';
 
 interface ChatModelSuggesterProps {
@@ -27,7 +27,7 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
     return (
       <button
         onClick={() => setOpen(true)}
-        className={`flex items-center gap-2 text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
+        className={`flex items-center gap-2 text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
       >
         <Wand2 className="w-4 h-4" /> Not sure which model? Describe your goal
       </button>
@@ -44,14 +44,24 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) suggest(); }}
         rows={2}
         placeholder="e.g. debug a React component / research the latest on a topic / read a screenshot"
-        className={`w-full resize-none ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-3 py-2 text-sm outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)] ${TRANSITION}`}
+        aria-label="Describe your goal"
+        // 16 px on phones and on every touch device, so iOS never zooms into the field as it takes focus.
+        className={`w-full resize-none ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-3 py-2 text-base sm:text-sm coarse:text-base outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)] ${TRANSITION}`}
       />
       <div className="flex justify-between items-center mt-2">
-        <button onClick={() => { setOpen(false); setSuggestions(null); }} className={`text-[11px] font-semibold ${MUTED} hover:text-[var(--ds-ink)]`}>Cancel</button>
+        {/* Every control here is 44 px under a coarse pointer, like the rest of Chat. */}
         <button
+          type="button"
+          onClick={() => { setOpen(false); setSuggestions(null); }}
+          className={`-ml-2 rounded-lg px-2 py-1 ${DENSITY.coarse} text-[11px] coarse:text-xs font-semibold ${MUTED} hover:text-[var(--ds-ink)] ${FOCUS_RING}`}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
           onClick={suggest}
           disabled={!goal.trim() || models.length === 0}
-          className={`flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION} disabled:opacity-40`}
+          className={`flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${DENSITY.coarse} coarse:px-4 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION} disabled:opacity-40`}
         >
           <Sparkles className="w-3.5 h-3.5" /> Suggest models
         </button>
@@ -77,8 +87,9 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
                 </div>
                 <p className={`text-[11px] ${MUTED} mt-1`}>{reasons.slice(0, 3).join(' · ')}</p>
                 <button
+                  type="button"
                   onClick={() => onStart(model, goal.trim())}
-                  className={`mt-2 w-full flex items-center justify-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION}`}
+                  className={`mt-2 w-full flex items-center justify-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 ${DENSITY.coarse} ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION}`}
                 >
                   Start chat with this model <ArrowRight className="w-3.5 h-3.5" />
                 </button>

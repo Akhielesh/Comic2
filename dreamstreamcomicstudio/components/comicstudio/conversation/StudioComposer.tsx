@@ -46,6 +46,10 @@
 //    the turn is locked the box stays open and Send becomes "Queue" beside Stop; Enter queues the note into Up next.
 //    The draft clears only once studio.send() says the message was sent or queued — a 'refused' outcome keeps it in
 //    the box (the controller says why). The phone ask sheet shows Up next itself and stays open on a queued note.
+//  - Never lose a draft (G20; services/composerDrafts.ts, docs/features/composer-drafts.md): the box's words and files
+//    are this comic's draft, kept per account outside the box, so leaving the comic, a reload or the sheet closing
+//    bring them back. A prefill (a card's "Change page 3: ", a starter idea) goes after the words, never over them;
+//    Edit on a failed message puts its words, photos and files back through the handle's restore().
 //  - A selection in the page editor shows as a focus chip ("Page 3 · 2 balloons ×"); the next
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
@@ -69,6 +73,7 @@ import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
 import { CONTROL_BTN, FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, PRESS, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { sendOutcomeOf } from '../messageQueue';
+import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type DraftLoss, type PlacedPrefill } from '../../../services/composerDrafts';
 import { QueuedMessages } from './QueuedMessages';
 import type { PendingAttachment, SendOptions } from '../types';
 import type { ComicStudioController } from '../useStudio';
@@ -137,6 +142,11 @@ interface ComposerAttachment extends PendingAttachment {
   error?: string;
   /** The server stored it but it looks like a photo already in the inbox. */
   near?: boolean;
+  /**
+   * This box stored that inbox copy itself (kept on the photo, so it still holds once the photo is back from a draft
+   * and the upload pipeline that knew it has gone): taking the photo out deletes the copy. A reused copy never is.
+   */
+  owned?: boolean;
   /** Quick-assign: who/what this photo is (undefined = the director decides). */
   target?: AttachmentTarget;
   /** Its row (failed / looks-the-same) was dismissed; the photo stays in the message. */
@@ -190,12 +200,59 @@ export const selectionLabel = (
   return `Page ${page.n}${detail}`;
 };
 
+/** A message that didn't go, handed back to the box ("Edit" on a failed message): its words, files and photos. */
+export interface ComposerRestore {
+  text: string;
+  /** What travelled inside the message: scripts, and photos that couldn't upload. */
+  attachments?: PendingAttachment[];
+  /** Photos already in the comic's inbox. */
+  inboxPaths?: string[];
+  /** Who each photo was (aligned with the photos as sent: inline ones first, then inbox ones). */
+  attachmentTargets?: AttachmentTarget[];
+}
+
 export interface StudioComposerHandle {
   readDraft?(): string;
   focus(): void;
   addFiles(files: FileList | File[]): void;
   openPanel(panel: ComposerPanel | null): void;
+  /** Put a message back in the box, after any draft already there (never over it). */
+  restore?(message: ComposerRestore): void;
 }
+
+/** A text attachment's length in characters (for its chip), from its data: URL. */
+const textCharsOf = (dataUrl: string): number | undefined => {
+  const blob = /^data:[^,]*;base64,(.*)$/s.exec(dataUrl);
+  try {
+    if (!blob) return undefined;
+    const bin = atob(blob[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes).length;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What a photo keeps once its box has gone (the box's upload pipeline and its blob: previews go with it): a photo
+ * still on its way in can't finish, so it leaves the draft and is named; the rest drop a preview that no longer
+ * loads (the chip shows the inbox copy, or the photo's own data).
+ */
+export const settleLeftAttachments = <T extends { kind: string; name: string; upload?: ComposerUploadState; previewUrl?: string }>(
+  list: readonly T[]
+): { kept: T[]; lost: DraftLoss[] } => {
+  const kept: T[] = [];
+  const lost: DraftLoss[] = [];
+  for (const a of list) {
+    if (a.kind === 'image' && isUploadBusy(a.upload)) {
+      lost.push({ name: a.name, why: 'upload' });
+      continue;
+    }
+    kept.push(a.previewUrl?.startsWith('blob:') ? { ...a, previewUrl: undefined } : a);
+  }
+  return { kept, lost };
+};
 
 /**
  * "Send when I tap Done": off unless the person turned it on. Only the toggle writes `'true'`, so a stored
@@ -393,8 +450,26 @@ export interface StudioComposerProps {
   /** Placeholder override (the sheet: "Ask the director about this board…"). */
   placeholder?: string;
   /** An App-owned, project-scoped first draft. This prefills only; sending remains explicit. */
-  initialIdea?: { id: string; text: string };
+  initialIdea?: ComposerSeed;
   onInitialIdeaConsumed?: (id: string) => void;
+}
+
+/**
+ * A project-scoped first draft for the message box: a new comic's first idea, or the notes the assistant saved for this
+ * comic's Director (services/assistantStory.ts). `hint` is the box's prompt (its placeholder once the words are cleared);
+ * `keepUntilSent` holds the consume call back until a message goes from this box, so a comic opened and left without
+ * Send gets the draft again.
+ */
+export interface ComposerSeed {
+  id: string;
+  text: string;
+  hint?: string;
+  keepUntilSent?: boolean;
+  /**
+   * A seed made of parts (the assistant's notes, one per reply, the last one's id the seed's): a draft that already
+   * holds some of them gets only the new ones, after its words.
+   */
+  parts?: ReadonlyArray<{ id: string; text: string }>;
 }
 
 export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, className, variant = 'docked', onSent, placeholder: placeholderProp, initialIdea, onInitialIdeaConsumed }) => {
@@ -403,9 +478,61 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const coarse = ff.coarse;
   const phone = isPhoneLayout(ff.layout);
   const inSheet = variant === 'sheet';
-  const [text, setText] = useState('');
+  // Never lose a draft (G20; services/composerDrafts.ts): the words and files in this box are the comic's draft for
+  // this account, kept outside the box. Leaving the comic, a reload or the phone sheet closing bring them back; the
+  // docked box and the phone Ask sheet keep one each (each has its own upload pipeline). A photo already in the
+  // comic's inbox comes back after a reload by its path, if the inbox still has it.
+  const draftOwner = React.useContext(DraftOwnerContext);
+  const draftScope = React.useMemo(
+    () => (draftOwner && doc?.id ? { owner: draftOwner, surface: inSheet ? ('director-ask' as const) : ('director' as const), id: doc.id } : null),
+    [draftOwner, doc?.id, inSheet]
+  );
+  // The comic on screen, for a reload's first read of the draft (which photos the inbox still has). The store keeps this
+  // codec after the box goes (a late save still needs its inbox paths), so the box lets go of the comic when it
+  // unmounts: a session that opens many comics never holds on to each one's last doc.
+  const draftDocRef = useRef<typeof doc | null>(doc);
+  draftDocRef.current = doc;
+  const draftCodec = React.useMemo<DraftCodec<ComposerAttachment>>(
+    () => ({
+      toRef: (a) => ({
+        id: a.id,
+        name: a.name,
+        ...(a.kind === 'image' && a.upload === 'done' && a.inboxPath ? { inboxPath: a.inboxPath, ...(a.owned ? { owned: true as const } : {}) } : {})
+      }),
+      fromRef: (ref) => {
+        // Only a box on screen reads a reload's draft, with its comic loaded (the draft is keyed by the comic's id).
+        const d = draftDocRef.current;
+        if (!ref.inboxPath || !d) return null;
+        const photo = refInboxOf(d).find((r) => r.path === ref.inboxPath);
+        if (!photo) return null;
+        return {
+          id: ref.id,
+          kind: 'image',
+          name: photo.name || ref.name,
+          mimeType: 'image/webp',
+          dataUrl: '',
+          inboxPath: ref.inboxPath,
+          upload: 'done',
+          ...(ref.owned ? { owned: true } : {})
+        };
+      }
+    }),
+    []
+  );
+  const boxDraft = useComposerDraft<ComposerAttachment>(draftScope, draftCodec);
+  const text = boxDraft.draft.text;
+  const setText = boxDraft.setText;
+  const boxDraftRef = useRef(boxDraft);
+  boxDraftRef.current = boxDraft;
+  /** The last prefill and the box's text right after it: a new prefill takes its place while nobody has typed. */
+  const lastPrefill = useRef<PlacedPrefill | null>(null);
   const consumedIdeas = useRef(new Set<string>());
-  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  /** A keepUntilSent seed now in the box: consumed once a message from this box is sent or queued. */
+  const seedInBox = useRef<string | null>(null);
+  const onSeedConsumed = useRef(onInitialIdeaConsumed);
+  onSeedConsumed.current = onInitialIdeaConsumed;
+  const attachments = boxDraft.draft.attachments;
+  const setAttachments = boxDraft.setAttachments;
   const [panel, setPanel] = useState<ComposerPanel | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [savedPhotosOpen, setSavedPhotosOpen] = useState(false);
@@ -541,10 +668,25 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     const key = `${doc.id}:${initialIdea.id}`;
     if (consumedIdeas.current.has(key)) return;
     consumedIdeas.current.add(key);
-    // A person may have started typing while the project loaded. Keep that draft too.
-    setText((draft) => draft.trim() ? `${draft.trimEnd()}\n\n${initialIdea.text}` : initialIdea.text);
-    setHint('Your idea is ready. Review it, then Send to the Director.');
-    onInitialIdeaConsumed?.(initialIdea.id);
+    // A person may have started typing while the project loaded, or come back to a draft: keep it, and put a seed in
+    // a draft only once (the notes the assistant saved stay until a message goes, so a draft that already holds them,
+    // even edited or cleared by hand, never gets them again). Notes saved since the draft took the earlier ones go in
+    // on their own, after the words: never the heading or an earlier note a second time.
+    const seedId = initialIdea.id;
+    const seedText = initialIdea.text;
+    const parts = initialIdea.parts ?? [];
+    boxDraftRef.current.update((d) => {
+      if (d.seeds.includes(seedId)) return d;
+      const fresh = parts.filter((p) => !d.seeds.includes(p.id));
+      if (parts.length && !fresh.length) return { ...d, seeds: [...d.seeds, seedId] };
+      const add = fresh.length < parts.length ? fresh.map((p) => p.text).join('\n\n') : seedText;
+      const ids = [seedId, ...fresh.map((p) => p.id).filter((id) => id !== seedId)];
+      return { ...d, text: withPrefill(d.text, add), seeds: [...d.seeds, ...ids] };
+    });
+    lastPrefill.current = null;
+    setHint(initialIdea.hint ?? 'Your idea is ready. Review it, then Send to the Director.');
+    if (initialIdea.keepUntilSent) seedInBox.current = initialIdea.id;
+    else onInitialIdeaConsumed?.(initialIdea.id);
     focusEnd();
   }, [doc?.id, initialIdea, inSheet, onInitialIdeaConsumed, focusEnd]);
 
@@ -560,6 +702,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     },
     []
   );
+
+  // Files that could not come back with the draft (the page reloaded, or a photo was still uploading when the box
+  // closed) are named once, so nothing goes missing without a word.
+  const lostFiles = boxDraft.draft.lost;
+  useEffect(() => {
+    const words = draftLostNotice(lostFiles);
+    if (!words) return;
+    showNotice(words);
+    boxDraftRef.current.clearLost();
+  }, [lostFiles, showNotice]);
 
   // ── Files ──────────────────────────────────────────────────────────────────
 
@@ -637,9 +789,11 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     return rt;
   }, []);
 
-  // Abort in-flight uploads and free previews when the composer goes away.
+  // Abort in-flight uploads and free previews when the composer goes away. The draft stays (G20): what it can keep
+  // without this box's pipeline stays in it, and a photo that was still on its way in is named for next time.
   useEffect(() => {
     mountedRef.current = true;
+    draftDocRef.current = docRef.current;
     const map = runtime.current;
     return () => {
       mountedRef.current = false;
@@ -648,6 +802,13 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         revokeUrl(rt.preview);
       });
       map.clear();
+      boxDraftRef.current.update((d) => {
+        const { kept, lost } = settleLeftAttachments(d.attachments);
+        if (!lost.length && kept.every((a, i) => a === d.attachments[i])) return d;
+        return { ...d, attachments: kept, lost: lost.length ? [...d.lost, ...lost] : d.lost };
+      });
+      // The store keeps this box's codec for a late save; it must not keep the comic too.
+      draftDocRef.current = null;
     };
   }, []);
 
@@ -727,7 +888,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         }
         rt.inboxPath = path;
         rt.owned = !!stored && !res?.duplicateOf;
-        patchAtt(id, { upload: 'done', inboxPath: path, progress: 1, near: !!stored && res?.notice?.kind === 'near_duplicate' });
+        patchAtt(id, { upload: 'done', inboxPath: path, progress: 1, near: !!stored && res?.notice?.kind === 'near_duplicate', owned: rt.owned });
       } catch (err) {
         if (!runtime.current.has(id)) return;
         const e = errorInfo(err);
@@ -915,9 +1076,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   }, [stageFiles]);
 
   const removeAttachment = (id: string) => {
+    const att = attachmentsRef.current.find((a) => a.id === id);
     const rt = forget(id);
-    // Only the copy this composer uploaded: a reused inbox copy is someone else's to keep.
-    if (rt?.owned) dropInboxCopy(rt.inboxPath);
+    // Only the copy this composer uploaded: a reused inbox copy is someone else's to keep. A photo back from a draft
+    // (the pipeline that uploaded it went with the old box) carries that on itself, unless another photo of this
+    // message still uses the same copy.
+    if (rt) {
+      if (rt.owned) dropInboxCopy(rt.inboxPath);
+    } else if (att?.owned && att.inboxPath && !attachmentsRef.current.some((a) => a.id !== id && a.inboxPath === att.inboxPath)) {
+      dropInboxCopy(att.inboxPath);
+    }
     // Its "Who's this?" menu (or "Assign all" over fewer than two photos) has nothing left to point at.
     setAssigning((cur) => (cur === id || (cur === 'all' && attachmentsRef.current.filter((a) => a.kind === 'image' && a.id !== id).length < 2) ? null : cur));
   };
@@ -1020,9 +1188,13 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       // to Up next, and the box clears only once send() says it was queued — 'refused' leaves it all where it was
       // (the controller says why).
       const sentNow = !queueing;
+      // The words and photos that went leave the draft, also when the answer comes after this box closed (a note
+      // queued from a comic the person then left): the draft is the one copy, so the next box never shows them again.
       const clearSent = () => {
         setText((prev) => (prev === rawText ? '' : prev));
         setAttachments((prev) => prev.filter((a) => !list.some((x) => x.id === a.id)));
+        lastPrefill.current = null;
+        if (!mountedRef.current) return;
         setRows([]);
         setHint(null);
         setPanel(null);
@@ -1039,6 +1211,12 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       void Promise.resolve(studio.send(sendText, opts))
         .then(sendOutcomeOf, () => 'refused' as const)
         .then((outcome) => {
+          if (outcome !== 'refused' && seedInBox.current) {
+            // The box's draft went out (both send paths send the whole box): its seed has done its job.
+            const seed = seedInBox.current;
+            seedInBox.current = null;
+            onSeedConsumed.current?.(seed);
+          }
           if (outcome !== 'refused') {
             // Sent photos leave the pipeline (their inbox copies now belong to the message).
             for (const a of list) {
@@ -1047,22 +1225,24 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
               revokeUrl(rt?.preview);
             }
           }
-          if (!mountedRef.current) return;
           if (outcome === 'refused') {
+            // Every word and photo comes back into the draft, even if this box has gone meanwhile (the next one shows
+            // them; a photo keeps its inbox copy or its own data, not this box's preview).
             if (sentNow) {
               setText((prev) => (prev.trim() ? prev : rawText));
-              setAttachments((prev) => (prev.length ? prev : list));
+              setAttachments((prev) => (prev.length ? prev : mountedRef.current ? list : settleLeftAttachments(list).kept));
             }
             return;
           }
           if (sentNow) return;
           clearSent();
+          if (!mountedRef.current) return;
           // The phone ask sheet stays open on a queued note, so its Up next shows where it went.
           if (outcome === 'sent' || !inSheet) onSent?.();
         });
       return true;
     },
-    [locked, queueMode, queueing, ready, studio, focusActive, onSent, showNotice, inSheet]
+    [locked, queueMode, queueing, ready, studio, focusActive, onSent, showNotice, inSheet, setText, setAttachments]
   );
 
   const submit = () => {
@@ -1164,15 +1344,73 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     setResearchOpen(false);
   }, [addFiles]);
 
+  /**
+   * A message that didn't go comes back to the box (Edit on a failed message): its words after any draft, and its
+   * photos and files as chips again — inbox photos by path, the rest with their own data — with who each photo was.
+   * The box's caps still hold; what doesn't fit is named.
+   */
+  const restoreMessage = useCallback(
+    (message: ComposerRestore) => {
+      const words = (message.text || '').trim();
+      if (words) setText((prev) => withPrefill(prev, words));
+      lastPrefill.current = null;
+      const targets = message.attachmentTargets ?? [];
+      const inbox = doc ? refInboxOf(doc) : [];
+      const back: ComposerAttachment[] = [];
+      let photo = 0;
+      for (const a of message.attachments ?? []) {
+        if (!a || typeof a.dataUrl !== 'string' || !a.dataUrl) continue;
+        if ((a.mimeType || '').startsWith('image/')) {
+          const target = targets[photo];
+          photo += 1;
+          back.push({ id: attachId(), kind: 'image', name: a.name || 'photo.jpg', mimeType: a.mimeType, dataUrl: a.dataUrl, ...(target ? { target } : {}) });
+        } else {
+          const chars = textCharsOf(a.dataUrl);
+          back.push({ id: attachId(), kind: 'text', name: a.name || 'script.txt', mimeType: a.mimeType || 'text/plain', dataUrl: a.dataUrl, ...(chars !== undefined ? { chars } : {}) });
+        }
+      }
+      for (const path of message.inboxPaths ?? []) {
+        if (typeof path !== 'string' || !path) continue;
+        const target = targets[photo];
+        photo += 1;
+        const known = inbox.find((r) => r.path === path);
+        back.push({ id: attachId(), kind: 'image', name: known?.name || `Photo ${photo}`, mimeType: 'image/webp', dataUrl: '', inboxPath: path, upload: 'done', ...(target ? { target } : {}) });
+      }
+      if (back.length) {
+        let dropped = 0;
+        setAttachments((prev) => {
+          let images = prev.filter((a) => a.kind === 'image').length;
+          let texts = prev.filter((a) => a.kind === 'text').length;
+          const next = [...prev];
+          for (const a of back) {
+            if (a.inboxPath && next.some((x) => x.inboxPath === a.inboxPath)) continue;
+            if (a.kind === 'image' ? images >= MAX_IMAGES : texts >= MAX_ATTACHMENTS) {
+              dropped += 1;
+              continue;
+            }
+            if (a.kind === 'image') images += 1;
+            else texts += 1;
+            next.push(a);
+          }
+          return next;
+        });
+        if (dropped) showNotice(`${dropped === 1 ? 'One file' : `${dropped} files`} from that message didn’t fit — a message carries up to ${MAX_IMAGES} photos and ${MAX_ATTACHMENTS} files.`);
+      }
+      focusEnd();
+    },
+    [doc, setText, setAttachments, showNotice, focusEnd]
+  );
+
   useImperativeHandle(
     apiRef,
     () => ({
       focus: focusEnd,
       readDraft: () => textareaRef.current?.value ?? '',
       addFiles: (files) => void addFiles(files),
-      openPanel: (p) => setPanel(p)
+      openPanel: (p) => setPanel(p),
+      restore: restoreMessage
     }),
-    [addFiles, focusEnd]
+    [addFiles, focusEnd, restoreMessage]
   );
 
   useEffect(() => {
@@ -1184,7 +1422,15 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         if (req.research.projectId !== doc?.id) return;
         addResearch(req.research.result, req.research.file);
       }
-      if (typeof req.text === 'string') setText((prev) => (req.append && prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${req.text}` : req.text!));
+      // Never over a draft (G20): a prefill goes after the person's words on a new line, and takes the place only of an
+      // earlier prefill nobody has touched; words of theirs coming back (`append`) always go after, and stay.
+      if (typeof req.text === 'string' && req.text) {
+        const add = req.text;
+        const last = req.append ? null : lastPrefill.current;
+        let placed = '';
+        setText((prev) => (placed = withPrefill(prev, add, last)));
+        lastPrefill.current = req.append ? null : placedPrefill(placed, add);
+      }
       if (req.hint !== undefined) setHint(req.hint || null);
       if (req.openPanel === 'format' || req.openPanel === 'style' || req.openPanel === 'quality') setPanel(req.openPanel);
       if (req.pickFiles) fileInputRef.current?.click();
@@ -1546,6 +1792,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                 }
                 const busy = isUploadBusy(a.upload);
                 const who = doc ? targetLabel(doc, a.target) : null;
+                // A photo back from a draft (or a failed message) has no local preview: it shows the inbox copy.
+                const src = a.previewUrl || a.dataUrl || (a.inboxPath ? studio.urlFor(a.inboxPath, { width: 96 }) : undefined);
                 return (
                   <li key={a.id} className="relative w-14" data-upload={a.upload || 'inline'}>
                     {/* Tapping the photo asks who it is (quick-assign, free). */}
@@ -1565,8 +1813,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                         who && 'ring-2 ring-ds-accent/45'
                       )}
                     >
-                      {a.previewUrl || a.dataUrl ? (
-                        <img src={a.previewUrl || a.dataUrl} alt={a.name} className={cx('h-full w-full object-cover', busy && 'opacity-75')} draggable={false} />
+                      {src ? (
+                        <img src={src} alt={a.name} className={cx('h-full w-full object-cover', busy && 'opacity-75')} draggable={false} />
                       ) : (
                         <span className="studio-shimmer block h-full w-full" aria-hidden />
                       )}

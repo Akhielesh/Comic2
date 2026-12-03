@@ -7,6 +7,8 @@ import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } fr
 import { applyLockedChatModel } from '../../services/chatModelResolve';
 import { ChatSidebar } from './ChatSidebar';
 import { ChatConversation } from './ChatConversation';
+import { DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
+import { identityKey } from '../../services/sessionIdentity';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ChatProjectModal } from './ChatProjectModal';
 import { ChatSettingsModal } from './ChatSettingsModal';
@@ -19,6 +21,7 @@ import { MediaPanel, type MediaPanelData } from './MediaPanel';
 import type { PlaygroundData } from './MultiFilePlayground';
 import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, ACCENT_TEXT, CONTROL_BTN, TRANSITION } from './studioDesign';
+import { IconButton } from '../ds/IconButton';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { getAdminAccess } from '../../services/billing';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
@@ -456,6 +459,17 @@ const settleLiveTrace = <T extends { type: string; data: unknown }>(artifacts?: 
 
 export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects }) => {
   const { user } = useAuth();
+  // Whose drafts the chats' message boxes keep (services/composerDrafts.ts): this account's, or a guest's.
+  const draftOwner = identityKey(user?.id);
+  /**
+   * Whether something is being written in a chat: words, files, or a note about files a reload didn't keep. A new chat
+   * lives only in memory until its first message (handleNew), so a chat with a draft counts as in use: it is kept when
+   * synced history arrives, and the chat that was open comes back with its words after a reload or a visit elsewhere.
+   */
+  const hasChatDraft = (id: string): boolean => {
+    const d = readComposerDraft({ owner: draftOwner, surface: 'chat', id });
+    return !!(d.text.trim() || d.attachments.length || d.lost.length);
+  };
   // Apply the persisted light/dark theme to <html> as soon as the studio mounts,
   // and take it off again when leaving so the rest of the app stays light.
   useEffect(() => {
@@ -698,6 +712,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         setCustomAgents(listCustomAgents(user?.id));
         setProjectsList(storedProjects);
 
+        // The chat the user was last in. A new chat that never got its first message isn't stored (see below), so
+        // when it still has a draft (Never lose a draft, G20) it opens again, blank, under the same id: its words and
+        // files are kept under that id, and come back with it.
+        const lastId = getLastActiveChatSessionId();
+        const unsent =
+          lastId && !stored.some((s) => s.id === lastId) && !wasDeletedThisSession(lastId) && hasChatDraft(lastId)
+            ? createEmptySession({ id: lastId })
+            : null;
         const pending = consumePendingChatModel();
         if (pending) {
           const session = createEmptySession({
@@ -706,13 +728,15 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             source: pending.source
           });
           void saveChatSession(session).catch(() => {});
-          commitSessions(() => [session, ...stored]);
+          commitSessions(() => [session, ...(unsent ? [unsent] : []), ...stored]);
           setActiveId(session.id);
+        } else if (unsent) {
+          commitSessions(() => [unsent, ...stored]);
+          setActiveId(unsent.id);
         } else if (stored.length > 0) {
           commitSessions(() => stored);
           // Reopen the chat the user was last in (reload/tab-discard continuity);
           // fall back to the most recent session only when that one no longer exists.
-          const lastId = getLastActiveChatSessionId();
           const restored = lastId && stored.some((s) => s.id === lastId) ? lastId : stored[0].id;
           setActiveId(restored);
         } else {
@@ -768,7 +792,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               if (loadedRowsRef.current.has(local)) return remote;
               return local.updatedAt >= remote.updatedAt ? local : remote;
             });
-            const localOnly = prev.filter((s) => !mergedIds.has(s.id) && s.turns.length > 0);
+            // A new chat with a draft in its box is in use too (its words are kept under its id).
+            const localOnly = prev.filter((s) => !mergedIds.has(s.id) && (s.turns.length > 0 || hasChatDraft(s.id)));
             return [...localOnly, ...reconciled];
           });
         }
@@ -1017,8 +1042,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   };
 
   const handleDelete = (id: string) => {
-    // Stop any in-flight generation for the chat being removed.
+    // Stop any in-flight generation for the chat being removed, and forget what was being written in it.
     abortStream(id);
+    dropComposerDraft({ owner: draftOwner, surface: 'chat', id });
     void deleteChatSession(id);
     dropHotSession(id);
     const next = sessionsRef.current.filter((s) => s.id !== id);
@@ -1114,7 +1140,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // the first message (override avoids a state-flush race).
   const handleStartWithModel = (model: CatalogModel, goal: string) => {
     handleSelectModel(model);
-    if (goal) void handleSend(goal, [], model);
+    if (goal) void handleSend(goal, [], { model });
   };
 
   const handleBranch = (turnId: string, chooseNewModel: boolean) => {
@@ -1548,23 +1574,28 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     }
   };
 
-  const handleSend = async (text: string, attachments: ChatAttachment[], overrideModel?: CatalogModel) => {
-    if (!activeSession || busy) return;
-    if (!text && attachments.length === 0) return;
+  /**
+   * Send a message: `model` overrides the chat's model for this turn, `turnId` is the id the composer gave it (so a
+   * late answer can be matched to the turn). `false` when nothing was sent (the composer gets its draft back).
+   */
+  const handleSend = async (text: string, attachments: ChatAttachment[], opts: { model?: CatalogModel; turnId?: string } = {}): Promise<boolean> => {
+    const overrideModel = opts.model;
+    if (!activeSession || busy) return false;
+    if (!text && attachments.length === 0) return false;
 
     const sessionId = activeSession.id;
     // `busy` is React state and flips a tick late, so a mobile double-tap (touchend +
     // click) can fire two sends before it updates — which is how a chat ends up with two
     // identical user turns. The stream registry is set synchronously when a generation starts
     // (and outlives this view), so it's the reliable guard against a duplicate in-flight send.
-    if (isStreaming(sessionId)) return;
+    if (isStreaming(sessionId)) return false;
     // The newest turns, not this render's: a card may have just recorded its outcome on its turn
     // (the clarify card records "sent" and then posts its answers in the same tick).
     const current = latestSession(sessionId) ?? activeSession;
     const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel);
 
     const userTurn: ChatTurn = {
-      id: crypto.randomUUID(),
+      id: typeof opts.turnId === 'string' && opts.turnId ? opts.turnId : crypto.randomUUID(),
       role: 'user',
       content: text,
       attachments: attachments.length ? attachments : undefined,
@@ -1587,6 +1618,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (isFirst && text) void autoTitleSession(sessionId, text, reqSource);
 
     await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
+    return true;
   };
 
   // Library → "Use in a new chat": open a fresh chat and hand the composer the picked
@@ -1781,19 +1813,21 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         <div className="flex items-center gap-1 shrink-0">
           {/* Phones always show the panel full screen; on desktop it can expand. */}
           {isDesktop && (
-            <button
+            <IconButton
+              label={panelFullscreen ? 'Exit full screen' : 'Full screen'}
+              size="sm"
+              variant="outline"
               onClick={() => setPanelFullscreen((v) => !v)}
-              title={panelFullscreen ? 'Exit full screen' : 'Full screen'}
-              className={`${CONTROL_BTN} p-1`}
             >
               {panelFullscreen
-                ? <Minimize2 className="w-3.5 h-3.5" />
-                : <Maximize2 className="w-3.5 h-3.5" />}
-            </button>
+                ? <Minimize2 className="size-3.5" />
+                : <Maximize2 className="size-3.5" />}
+            </IconButton>
           )}
-          <button onClick={closePanel} className={`${CONTROL_BTN} p-1`}>
-            <X className="w-4 h-4" />
-          </button>
+          {/* A named close (it had none), 44 px on touch like every chat control. */}
+          <IconButton label={`Close ${panelTitle}`} size="sm" variant="outline" onClick={closePanel}>
+            <X className="size-4" />
+          </IconButton>
         </div>
       </div>
       <div className={`flex-1 min-h-0 ${CANVAS_BG}`}>
@@ -1871,7 +1905,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
       {resolvedView === 'chat' && activeSession ? (
       <ArtifactTurnsContext.Provider value={artifactTurns}>
+      <DraftOwnerContext.Provider value={draftOwner}>
+      {/* One view per chat: switching chats mounts the next one fresh (its own draft, title editor and notes), so
+          nothing typed or opened in one chat can be sent to, or rename, another. */}
       <ChatConversation
+        key={activeSession.id}
         session={activeSession}
         features={features}
         busy={busy}
@@ -1909,6 +1947,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         // tablets, the pill on desktop; nothing for admins / exempt accounts / an unavailable backend.
         headerAccessory={<UsageMeter compact={!isDesktop} refreshKey={usageRefreshKey} />}
       />
+      </DraftOwnerContext.Provider>
       </ArtifactTurnsContext.Provider>
       ) : (
       <div className={`flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>

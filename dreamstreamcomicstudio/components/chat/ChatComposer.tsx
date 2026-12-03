@@ -1,6 +1,6 @@
 import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import { readAttachmentBatch } from '../../services/attachmentBatch';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server } from 'lucide-react';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatAttachment } from '../../services/chatStorage';
@@ -11,13 +11,58 @@ import { CHAT_CONNECTORS } from '../../services/chatConnectors';
 import { ComposerSlashMenu, filterSlashCommands, type SlashCommand } from './ComposerSlashMenu';
 import type { McpServerConfig } from '../../apiTypes';
 import { DictationButton } from './DictationButton';
+import { IconButton } from '../ds/IconButton';
+import { enterAction, isImeComposing } from '../ds/enterKey';
+import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
+import { CHAT_COLUMN } from './chatColumn';
+import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type PlacedPrefill } from '../../services/composerDrafts';
 import {
-  CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  RADIUS_PANEL, PILL, CONTROL_BTN, ACCENT_BG, ACCENT_BG_HOVER, ACCENT_TEXT, ACCENT_SOFT_BG, DANGER_FILL, DANGER_FILL_HOVER
+  CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, SHADOW_SOFT,
+  RADIUS_PANEL, PILL, ACCENT_TEXT, ACCENT_SOFT_BG, DENSITY, FOCUS_RING
 } from './studioDesign';
+
+// Layout (contract §13.4, the StudioComposer pattern): the composer's own width decides, through a CSS container query
+// on the box (not the viewport — the inline sidebar and the side panel narrow the pane on tablets and desktops). Under
+// 40rem of content the message box is a full-width row and Attach, Improve, the mic and Send sit on a tool row under
+// it; from 40rem they share one row and the box keeps at least 60 % of it (the row wraps rather than squeeze it).
+// The DOM order is the visual order in both: box, tools, Send. On a coarse pointer every control is 44 px.
+
+/** A toggle pill (DreamStream, an MCP server): 44 px tall on touch, the soft accent when on. */
+const togglePill = (on: boolean) =>
+  `flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${DENSITY.coarse} coarse:px-3 coarse:text-[12px] ${FOCUS_RING} ${
+    on ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`
+  }`;
+
+/**
+ * A toggle's visible on/off word. The state is `aria-pressed`'s to say, so the word is hidden from assistive tech and
+ * the button's name stays the same whichever way it is set ("DreamStream, toggle button, pressed"), as the toggle-button
+ * pattern asks; the name is still the start of the visible label, so a voice command for it works.
+ */
+const OnOffWord: React.FC<{ on: boolean }> = ({ on }) => <span aria-hidden="true">{on ? 'on' : 'off'}</span>;
+
+/** Attach and Improve: quiet outlined squares, 36 px with a mouse and 44 px on touch. */
+const TOOL_BTN = `${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`;
+
+/** What a send from the box carries besides its words and files: the id the chat gives its user turn. */
+export interface ChatSendOptions {
+  turnId?: string;
+}
+
+/**
+ * The chat accepted a send (`true`, or nothing for a caller that never refuses) or refused it (`false`: nothing reached
+ * the chat, so the box gets its words and files back).
+ */
+export type ChatSendResult = void | boolean | Promise<void | boolean>;
 
 interface ChatComposerProps {
   busy: boolean;
+  /**
+   * The chat this box writes for (its draft is kept per chat and account: services/composerDrafts.ts). Without it, or
+   * without a draft owner above, the draft lives only as long as the box.
+   */
+  draftId?: string;
+  /** Whether the chat holds a turn with this id (a send that went, whatever its promise says later). */
+  hasTurn?: (turnId: string) => boolean;
   features: ChatModelFeatures;
   reasoningLevel: ChatReasoningLevel;
   webSearch: boolean;
@@ -31,7 +76,7 @@ interface ChatComposerProps {
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
   onToggleMcpServer: (id: string, on: boolean) => void;
-  onSend: (text: string, attachments: ChatAttachment[]) => void;
+  onSend: (text: string, attachments: ChatAttachment[], opts?: ChatSendOptions) => ChatSendResult;
   /** When set, prefill the composer with this text (e.g. a suggested follow-up). */
   seedText?: string;
   onSeedConsumed?: () => void;
@@ -59,6 +104,18 @@ const fileToAttachment = (file: File): Promise<ChatAttachment> =>
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+
+/** The chip's name for a long paste (and how a reload names one that wasn't kept). */
+const PASTED_TEXT_LABEL = 'Pasted text';
+
+/**
+ * A chat attachment in storage is its id and name only: its bytes stay on this page, so a reload names it instead, by
+ * the name its chip showed (a pasted text is "Pasted text", never its internal file name).
+ */
+const CHAT_DRAFT_CODEC: DraftCodec<ChatAttachment> = {
+  toRef: (a) => ({ id: a.id, name: a.kind === 'text' ? PASTED_TEXT_LABEL : a.name }),
+  fromRef: () => null
+};
 
 // Pasting a wall of text shouldn't bury the composer (and degrades quality). Past this
 // many characters we stash it as a "Pasted text" chip instead; it's inlined back into
@@ -89,6 +146,8 @@ const textAttachment = (text: string): ChatAttachment => ({
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
   busy,
+  draftId,
+  hasTurn,
   features,
   reasoningLevel,
   webSearch,
@@ -107,9 +166,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSeedConsumed,
   onStop
 }) => {
-  const [text, setText] = useState('');
+  // Never lose a draft (G20; services/composerDrafts.ts): the words and files in the box are this chat's draft for this
+  // account, kept outside the box. Switching chats, a visit to another page or a reload bring each chat's own draft
+  // back (the files' bytes stay on this page: after a reload they are named, not restored). A seed (a suggested
+  // follow-up, a handoff) goes after any draft, so the box and Send render filled from the first frame.
+  const draftOwner = React.useContext(DraftOwnerContext);
+  const draftScope = React.useMemo(() => (draftOwner && draftId ? { owner: draftOwner, surface: 'chat' as const, id: draftId } : null), [draftOwner, draftId]);
+  const chatDraft = useComposerDraft<ChatAttachment>(draftScope, CHAT_DRAFT_CODEC, { initialText: seedText });
+  const text = chatDraft.draft.text;
+  const setText = chatDraft.setText;
+  const attachments = chatDraft.draft.attachments;
+  const setAttachments = chatDraft.setAttachments;
   const [slashIndex, setSlashIndex] = useState(0);
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [fileNote, setFileNote] = useState('');
   const [readingFiles, setReadingFiles] = useState(false);
   const readLock = useRef(false);
@@ -120,9 +188,38 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [enhanceNote, setEnhanceNote] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // The whole box: the voice boxes open above it, so the words being dictated stay in view.
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Touch (phones AND tablets): Enter is a newline and the Send button sends (contract §13.4).
+  const coarse = useFormFactor().coarse;
   // Draft snapshot taken when a dictation take starts, so streamed partials replace
   // only the dictated segment instead of clobbering typed text.
   const dictationBaseRef = useRef('');
+  // Whether this box is still on screen (a polish that answers after a chat switch leaves the chat it was for alone).
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // The words autoGrow last measured. Words that arrive any other way than a keystroke (a draft back from the store
+  // when the chat opens or the page reloads, a refused send put back, a prefill) are measured before the frame paints,
+  // so a restored draft never opens as one line with a scrollbar.
+  const grownFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el || grownFor.current === el.value) return;
+    // An empty box is its one natural line (a send, the slash menu's Escape): no measured height to keep.
+    if (!el.value) {
+      grownFor.current = '';
+      el.style.height = 'auto';
+      return;
+    }
+    // Nothing to measure while the box is not laid out (it would read 0 and collapse).
+    if (!el.scrollHeight) return;
+    autoGrow(el);
+  }, [text]);
 
   const applyDictation = (spoken: string) => {
     if (!spoken) return;
@@ -138,10 +235,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     });
   };
 
-  // Prefill from a suggested follow-up, then focus the box.
-  useEffect(() => {
+  // Prefill from a suggested follow-up, then focus the box. A layout effect: the box (and Send) appear already filled,
+  // never empty for a frame first.
+  const firstSeed = useRef(seedText);
+  useLayoutEffect(() => {
     if (!seedText) return;
-    setText(seedText);
+    // The first seed went into the draft with the box's first frame (useComposerDraft's initialText); a later one goes
+    // after the words in the box, never over them.
+    if (firstSeed.current === seedText) firstSeed.current = undefined;
+    else setText((prev) => withPrefill(prev, seedText));
     onSeedConsumed?.();
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -154,14 +256,21 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedText]);
 
-  // Widgets deep in the artifact tree (learning steps, follow-up actions) can hand the
-  // composer a ready-to-send draft without prop drilling: they dispatch
-  // `dreamstream:compose` with { detail: { text } } and the box fills + focuses.
+  // Widgets deep in the artifact tree (learning steps, follow-up actions) and Chat home's starters can hand the
+  // composer a ready-to-send draft without prop drilling: they dispatch `dreamstream:compose` with { detail: { text } }
+  // and the box fills + focuses. Never over a draft (G20): the words go after what is in the box, on a new line, and
+  // take the place only of an earlier prefill nobody has touched since; `append` (a handoff) always goes after, and
+  // stays.
+  const lastPrefill = useRef<PlacedPrefill | null>(null);
   useEffect(() => {
     const onCompose = (e: Event) => {
-      const draft = (e as CustomEvent<{ text?: string }>).detail?.text;
+      const detail = (e as CustomEvent<{ text?: string; append?: boolean }>).detail;
+      const draft = detail?.text;
       if (!draft) return;
-      setText(draft);
+      const last = detail?.append ? null : lastPrefill.current;
+      let placed = '';
+      setText((prev) => (placed = withPrefill(prev, draft, last)));
+      lastPrefill.current = detail?.append ? null : placedPrefill(placed, draft);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
         if (el) {
@@ -231,10 +340,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       const { enhanced, skipped } = (await enhancePrompt(prev)) as { enhanced: string; skipped?: string };
       if (skipped === 'usage') {
         setEnhanceNote(ENHANCE_PAUSED_NOTE);
-      } else if (enhanced && enhanced.trim() && enhanced.trim() !== prev.trim()) {
-        setText(enhanced.trim());
-        setBeforeEnhance(prev);
-        requestAnimationFrame(() => textareaRef.current && autoGrow(textareaRef.current));
+      } else if (enhanced && enhanced.trim() && enhanced.trim() !== prev.trim() && mountedRef.current) {
+        // Only over the words it polished: a draft that moved on while it worked (more typing, a send) keeps its own,
+        // and so does a chat the person left meanwhile (its box, and the Undo for this polish, went with the switch:
+        // the draft is theirs as they wrote it).
+        let applied = false;
+        setText((current) => {
+          if (current !== prev) return current;
+          applied = true;
+          return enhanced.trim();
+        });
+        if (applied) {
+          setBeforeEnhance(prev);
+          requestAnimationFrame(() => textareaRef.current && autoGrow(textareaRef.current));
+        }
       }
     } catch {
       // The draft is left untouched; say so calmly instead of failing silently.
@@ -252,21 +371,65 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const resetInput = () => {
-    setText('');
-    setAttachments([]);
     setFileNote('');
     setBeforeEnhance(null);
     setEnhanceNote(null);
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 
+  /**
+   * Send from the box. What goes leaves the draft at once (the message is in the chat now), by the box's text and the
+   * files' ids, so a box that mounts again, here or after a switch, can never offer it a second time. If the chat
+   * refuses the send, it comes back (after anything typed since), unless the chat already holds the turn this send
+   * made: a late answer about a send that went never brings its words or files back.
+   */
+  const sendFromBox = (message: string, files: ChatAttachment[], boxText: string, keepOnRefusal: string) => {
+    const turnId = crypto.randomUUID();
+    const sentIds = new Set(files.map((f) => f.id));
+    const { update } = chatDraft;
+    update((d) => {
+      const textLeft = d.text === boxText ? '' : d.text;
+      const left = d.attachments.filter((a) => !sentIds.has(a.id));
+      return textLeft === d.text && left.length === d.attachments.length ? d : { ...d, text: textLeft, attachments: left };
+    });
+    lastPrefill.current = null;
+    resetInput();
+    const putBack = () => {
+      if (hasTurn?.(turnId)) return;
+      update((d) => ({
+        ...d,
+        text: keepOnRefusal ? withPrefill(d.text, keepOnRefusal) : d.text,
+        attachments: [...d.attachments, ...files.filter((f) => !d.attachments.some((a) => a.id === f.id))].slice(0, MAX_ATTACHMENTS)
+      }));
+    };
+    let result: ChatSendResult;
+    try {
+      result = onSend(message, files, { turnId });
+    } catch {
+      putBack();
+      return;
+    }
+    void Promise.resolve(result).then((accepted) => {
+      if (accepted === false) putBack();
+    }, putBack);
+  };
+
   const submit = () => {
     if (busy) return;
     if (!canSend || readLock.current) return;
     if (!features.vision && attachments.some(a => a.kind === 'image')) { setFileNote('Choose an image-capable model or remove the pictures.'); return; }
-    onSend(text.trim(), attachments);
-    resetInput();
+    sendFromBox(text.trim(), attachments, text, text);
   };
+
+  // Files that could not come back with the draft (their bytes stay on the page they were added on) are named once.
+  const lostFiles = chatDraft.draft.lost;
+  useEffect(() => {
+    const words = draftLostNotice(lostFiles);
+    if (!words) return;
+    setFileNote(words);
+    chatDraft.clearLost();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lostFiles]);
 
   // "/" launcher: when the whole draft is "/word" (no space yet), offer connector/tool
   // commands. Picking one either runs a ready prompt or seeds the box, and enables the
@@ -287,8 +450,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       if (conn) onToggleConnector(conn, true);
     }
     if (cmd.send && !busy) {
-      onSend(cmd.prompt, []);
-      resetInput();
+      // The "/word" leaves the box; a refused ready prompt is the launcher's, not the person's words, so none come back.
+      sendFromBox(cmd.prompt, [], text, '');
       return;
     }
     setText(cmd.prompt);
@@ -303,6 +466,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // An open IME composition (Japanese, Chinese, Korean…) owns every key: its Enter picks a candidate, its
+    // arrows move through them and Escape cancels it — never a send, a slash pick or a cleared draft.
+    if (isImeComposing(e)) return;
     if (slashOpen) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -325,10 +491,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      submit();
-    }
+    // A newline is the textarea's own default; only a send is ours.
+    if (enterAction(e, coarse) !== 'send') return;
+    e.preventDefault();
+    submit();
   };
 
   const handleFiles = async (files: FileList | null) => {
@@ -360,6 +526,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const autoGrow = (el: HTMLTextAreaElement) => {
+    grownFor.current = el.value;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   };
@@ -389,16 +556,24 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   return (
     <div className={`${CANVAS_BG} px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}>
-      <div className={`${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}>
-      {/* Feature toggles */}
-      <div className="flex flex-wrap items-center gap-2 mb-2">
+      <div
+        ref={boxRef}
+        data-chat-composer=""
+        className={`${CHAT_COLUMN} [container-type:inline-size] ${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}
+      >
+      {/* Feature toggles: what this chat may use. Each is a real toggle (aria-pressed) and 44 px on touch. On a phone
+          they are one row that scrolls sideways (44 px pills would otherwise stack three rows deep and leave the thread
+          a sliver above the keyboard); from 40rem, or with a mouse, they wrap. */}
+      <div className="flex flex-wrap items-center gap-2 mb-2 coarse:[@container(max-width:39.99rem)]:-mx-1 coarse:[@container(max-width:39.99rem)]:flex-nowrap coarse:[@container(max-width:39.99rem)]:overflow-x-auto coarse:[@container(max-width:39.99rem)]:px-1 coarse:[@container(max-width:39.99rem)]:py-1 coarse:[@container(max-width:39.99rem)]:[scrollbar-width:none]" data-composer-toggles="">
         {features.reasoning && (
-          <label className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${MUTED}`}>
-            <Brain className="w-3.5 h-3.5" /> Reasoning
+          <label className={`flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${PILL} pl-2.5 pr-1.5 ${DENSITY.coarse} coarse:pl-3 coarse:text-[12px] ${MUTED} focus-within:ring-2 focus-within:ring-[var(--ds-focus)]`}>
+            <Brain className="w-3.5 h-3.5" aria-hidden /> Reasoning
             <select
               value={reasoningLevel}
               onChange={(e) => onReasoningChange(e.target.value as ChatReasoningLevel)}
-              className="bg-transparent outline-none font-medium cursor-pointer"
+              aria-label="Reasoning"
+              // The select fills the pill's height (24 px with a mouse, 44 on touch), so the whole pill is its target.
+              className={`self-stretch min-h-6 bg-transparent outline-none font-medium cursor-pointer ${DENSITY.coarse}`}
             >
               {REASONING_LEVELS.map((lvl) => (
                 <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
@@ -406,12 +581,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </select>
           </label>
         )}
+        {/* No Web toggle: live web grounding is the server's own default for OpenRouter turns (server/src/routes/chat.ts
+            ignores a client webSearch flag), so a switch here would not change what the model does. */}
         <button
+          type="button"
           onClick={() => onDreamstreamToggle(!dreamstreamAccess)}
-          className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${dreamstreamAccess ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`}`}
+          aria-pressed={dreamstreamAccess}
+          className={togglePill(dreamstreamAccess)}
           title="DreamStream connector: let this chat see your own projects, account and usage (read-only, sanitized). Off by default."
         >
-          <LayoutGrid className="w-3.5 h-3.5" /> DreamStream {dreamstreamAccess ? 'on' : 'off'}
+          <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> DreamStream <OnOffWord on={dreamstreamAccess} />
         </button>
 
         {toolsSupported &&
@@ -419,28 +598,31 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             const on = enabledMcpServers.includes(server.id);
             return (
               <button
+                type="button"
                 key={server.id}
                 onClick={() => onToggleMcpServer(server.id, !on)}
-                className={`flex items-center gap-1.5 text-[11px] font-medium ${PILL} px-2.5 py-1 ${on ? `${ACCENT_SOFT_BG} ${ACCENT_TEXT} border-[color:color-mix(in_srgb,var(--ds-accent)_30%,transparent)]` : `${MUTED} hover:bg-[var(--ds-hover)]`}`}
+                aria-pressed={on}
+                className={`${togglePill(on)} min-w-0 max-w-full`}
                 title={`Custom MCP server: ${server.url}`}
               >
-                <Server className="w-3.5 h-3.5" /> {server.name} {on ? 'on' : 'off'}
+                <Server className="w-3.5 h-3.5 shrink-0" aria-hidden /> <span className="min-w-0 truncate">{server.name}</span> <OnOffWord on={on} />
               </button>
             );
           })}
       </div>
 
       {fileNote && <p role="status" className={`mb-2 text-xs ${MUTED}`}>{fileNote}</p>}
-      {/* Attachment previews */}
+      {/* Attachment previews. On touch each ✕ is a 44 px target centred near its corner, so the chips space out
+          (and the row clears the pills above) far enough that no ✕ reaches a neighbour. */}
       {attachments.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-2">
+        <div role="group" aria-label="Attachments" className="flex flex-wrap gap-2 mb-2 coarse:gap-5 coarse:pt-2.5">
           {attachments.map((att) => (
             <div key={att.id} className="relative">
               {att.kind === 'text' ? (
                 <div className={`h-14 max-w-[180px] rounded-xl ${HAIRLINE} bg-[var(--ds-surface-soft)] flex items-center gap-2 pl-2.5 pr-3`}>
                   <FileText className={`w-5 h-5 shrink-0 ${ACCENT_TEXT}`} />
                   <span className="min-w-0">
-                    <span className={`block text-[11px] font-medium ${INK} truncate`}>Pasted text</span>
+                    <span className={`block text-[11px] font-medium ${INK} truncate`}>{PASTED_TEXT_LABEL}</span>
                     <span className={`block text-[10px] ${MUTED}`}>{pastedChars(att.dataUrl)}</span>
                   </span>
                 </div>
@@ -452,13 +634,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ) : (
                 <img src={att.dataUrl} alt={att.name} className={`w-14 h-14 object-cover rounded-xl ${HAIRLINE}`} />
               )}
-              <button
-                aria-label={`Remove ${att.name}`}
-                onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
-                className={`absolute -top-1.5 -right-1.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white rounded-full ${SHADOW_SOFT} w-5 h-5 flex items-center justify-center ${TRANSITION}`}
-              >
-                <X className="w-3 h-3" />
-              </button>
+              {/* The visible ✕ stays a small ink dot; the button around it is the target (28 px, 44 on touch). */}
+              <span className="absolute -right-2.5 -top-2.5 flex coarse:-right-[18px] coarse:-top-[18px]">
+                <IconButton
+                  label={`Remove ${att.name}`}
+                  size="sm"
+                  onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                  className="rounded-full hover:bg-transparent"
+                >
+                  <span className={`grid size-5 place-items-center rounded-full bg-[var(--ds-ink)] text-[var(--ds-canvas)] ${SHADOW_SOFT}`}>
+                    <X className="size-3" />
+                  </span>
+                </IconButton>
+              </span>
             </div>
           ))}
         </div>
@@ -473,59 +661,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       )}
 
       {beforeEnhance !== null && (
-        <div className={`flex items-center gap-1.5 mb-1.5 text-[11px] ${ACCENT_TEXT}`}>
-          <Wand2 className="w-3.5 h-3.5" />
+        <div className={`flex flex-wrap items-center gap-x-1.5 mb-1.5 text-[11px] ${ACCENT_TEXT}`}>
+          <Wand2 className="w-3.5 h-3.5" aria-hidden />
           <span className="font-semibold">Prompt enhanced.</span>
           <span className={MUTED}>Review it, then send — or</span>
-          <button onClick={undoEnhance} className="flex items-center gap-0.5 font-semibold hover:text-[var(--ds-ink)] underline">
-            <Undo2 className="w-3 h-3" /> undo
+          <button type="button" onClick={undoEnhance} className={`flex items-center gap-0.5 font-semibold hover:text-[var(--ds-ink)] underline ${DENSITY.coarse} ${FOCUS_RING}`}>
+            <Undo2 className="w-3 h-3" aria-hidden /> undo
           </button>
         </div>
       )}
 
-      <div className="relative flex items-end gap-2">
+      {/* The box, then its tools, then Send — stacked under 40rem of composer, one row from 40rem. */}
+      <div className="relative flex flex-wrap items-end gap-2" data-composer-row="">
         {slashOpen && (
           <ComposerSlashMenu items={slashItems} activeIndex={slashIndex} onPick={pickSlash} onHover={setSlashIndex} />
-        )}
-        {(
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={`${features.vision ? 'image/*,' : ''}application/pdf,text/csv,application/json,text/plain,.csv,.tsv,.json,.txt`}
-              multiple
-              className="hidden"
-              onChange={(e) => handleFiles(e.target.files)}
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={readingFiles || attachments.length >= MAX_ATTACHMENTS}
-              className={`shrink-0 ${CONTROL_BTN} p-2.5 ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
-              title={features.vision ? 'Attach up to 10 images or files (6 MB total)' : 'Attach a PDF'}
-            >
-              <Paperclip className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handleEnhance}
-              disabled={!canEnhance}
-              className={`hidden sm:block shrink-0 ${CONTROL_BTN} p-2.5 ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
-              title="Improve my prompt (keeps your intent — review before sending)"
-            >
-              {enhancing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-            </button>
-            <DictationButton
-              focusOnEntry={new URLSearchParams(window.location.search).get('voice') === '1'}
-              disabled={busy}
-              onStart={() => {
-                dictationBaseRef.current = text;
-              }}
-              onPartial={applyDictation}
-              onFinal={(spoken) => {
-                applyDictation(spoken);
-                textareaRef.current?.focus();
-              }}
-            />
-          </>
         )}
 
         <textarea
@@ -541,24 +690,82 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}
-          placeholder="Message the model…  (Enter to send)"
-          className="flex-1 resize-none bg-transparent rounded-xl px-3 py-2.5 text-base sm:text-sm text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] outline-none max-h-[200px]"
+          aria-label="Message the model"
+          // Touch: Enter is a newline (the Send button sends), and the keyboard's key says so.
+          enterKeyHint={coarse ? 'enter' : 'send'}
+          placeholder={coarse ? 'Message the model…' : 'Message the model…  (Enter to send)'}
+          // 16 px on every touch device (iOS never zooms into the field); 14 px with a mouse from sm.
+          className={`min-w-0 basis-full [@container(min-width:40rem)]:min-w-[60%] [@container(min-width:40rem)]:flex-1 [@container(min-width:40rem)]:basis-0 resize-none bg-transparent rounded-xl px-3 py-2.5 text-base sm:text-sm coarse:text-base ${DENSITY.coarse} text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] outline-none max-h-[200px]`}
         />
 
-        {busy ? (
-          <button onClick={onStop} className={`shrink-0 rounded-full p-2.5 ${DANGER_FILL} ${DANGER_FILL_HOVER} ${TRANSITION}`} title="Stop">
-            <Square className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            onClick={submit}
-            disabled={!canSend}
-            className={`shrink-0 rounded-full p-2.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white disabled:opacity-40 ${TRANSITION} hover:-translate-y-px`}
-            title="Send"
+        <div className="flex shrink-0 items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={`${features.vision ? 'image/*,' : ''}application/pdf,text/csv,application/json,text/plain,.csv,.tsv,.json,.txt`}
+            multiple
+            className="hidden"
+            onChange={(e) => handleFiles(e.target.files)}
+          />
+          <IconButton
+            label="Attach files"
+            title={features.vision ? 'Attach up to 10 images or files (6 MB total)' : 'Attach a PDF or a data file (CSV, JSON, text)'}
+            variant="outline"
+            size="lg"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={readingFiles || attachments.length >= MAX_ATTACHMENTS}
+            className={TOOL_BTN}
           >
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          </button>
-        )}
+            <Paperclip className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Improve my prompt"
+            title="Improve my prompt (keeps your intent — review before sending)"
+            variant="outline"
+            size="lg"
+            onClick={handleEnhance}
+            disabled={!canEnhance}
+            className={`hidden sm:inline-flex ${TOOL_BTN}`}
+          >
+            {enhancing ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
+          </IconButton>
+          <DictationButton
+            focusOnEntry={new URLSearchParams(window.location.search).get('voice') === '1'}
+            disabled={busy}
+            stackAboveRef={boxRef}
+            onStart={() => {
+              dictationBaseRef.current = text;
+            }}
+            onPartial={applyDictation}
+            onFinal={(spoken) => {
+              applyDictation(spoken);
+              textareaRef.current?.focus();
+            }}
+          />
+        </div>
+
+        {/* Send sits at the end of the tool row (stacked) or of the one row (wide). */}
+        <div className="ml-auto flex shrink-0 items-center">
+          {busy ? (
+            <IconButton label="Stop" variant="destructive" size="lg" onClick={onStop} className="rounded-full">
+              <Square className="size-4" />
+            </IconButton>
+          ) : (
+            // The one primary action, so the one filled control on the row (the ink primary under the skin, as in
+            // StudioComposer); with nothing to send it sinks into the well like StudioComposer's.
+            <IconButton
+              label="Send"
+              title={coarse ? 'Send' : 'Send (Enter)'}
+              variant="default"
+              size="lg"
+              onClick={submit}
+              disabled={!canSend}
+              className="rounded-full disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)] disabled:opacity-100 disabled:shadow-none motion-safe:hover:-translate-y-px"
+            >
+              <Send className="size-4" />
+            </IconButton>
+          )}
+        </div>
       </div>
       </div>
     </div>

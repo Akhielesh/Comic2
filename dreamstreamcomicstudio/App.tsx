@@ -59,6 +59,7 @@ import {
   type StudioDeepLinkView
 } from './services/studioDeepLink';
 import { clearOtherComicIdeaDrafts } from './components/comicstudio/comicIdeaDraft';
+import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import { StudioErrorBoundary } from './components/studio/kit/ErrorBoundary';
 import { Project } from './types';
@@ -276,6 +277,8 @@ const App: React.FC = () => {
   useEffect(() => {
     if (authLoading) return;
     clearOtherComicIdeaDrafts(user?.id ?? null);
+    // The assistant's thread and its notes for a Director belong to this identity only (a sign-out drops them).
+    forgetOtherIdentities(identityKey(user?.id));
     setFirstIdea((idea) => idea?.accountId === user?.id ? idea : null);
   }, [user?.id, authLoading]);
   const consumeFirstIdea = useCallback((id: string) => setFirstIdea((idea) => idea?.id === id ? null : idea), []);
@@ -1516,9 +1519,8 @@ const App: React.FC = () => {
               hideLauncher={assistant.hideLauncher}
               activeProject={activeProject}
               projects={projects}
-              onSaveCreativeDirection={activeProject ? (text) => updateProject(activeProject.id, (prev) => ({
-                state: { ...prev.state, creativeDirection: [prev.state.creativeDirection, text].filter(Boolean).join('\n\n') }
-              })) : undefined}
+              onUpdateProject={updateProject}
+              onSignIn={() => goToAuth('signin')}
             />
           </Suspense>
         )}

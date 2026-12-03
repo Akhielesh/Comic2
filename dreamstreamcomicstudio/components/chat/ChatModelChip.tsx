@@ -78,7 +78,7 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
   }
 
   return (
-    <button onClick={onClick} className={`flex items-center gap-2 ${CONTROL_BTN} px-3 py-1.5 min-w-0`} title={titleHint}>
+    <button onClick={onClick} className={`flex items-center gap-2 ${CONTROL_BTN} px-3 py-1.5 min-w-0 coarse:min-h-[var(--ds-density-touch)]`} title={titleHint}>
       {effSource && hasProviderLogo(effSource) ? (
         <ProviderLogo provider={effSource} className="w-4 h-4 shrink-0" style={{ color: def?.accent }} />
       ) : (
@@ -86,7 +86,9 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
       )}
       <span className="flex flex-col items-start leading-tight min-w-0">
         <span className={`font-semibold text-sm truncate max-w-[120px] sm:max-w-[170px] ${INK}`}>{name}</span>
-        {status && <span className="text-[10px] truncate max-w-[120px] sm:max-w-[170px]">{status}</span>}
+        {/* Below 360 px the header has room for the name only: Auto's descriptive line ("Auto · best per message") is
+            dropped there rather than cut mid-word; a pinned model keeps its line (it can carry the no-key warning). */}
+        {status && <span className={`text-[10px] truncate max-w-[120px] sm:max-w-[170px] ${auto ? '[@media(max-width:359px)]:hidden' : ''}`}>{status}</span>}
       </span>
       <ChevronDown className="w-4 h-4 shrink-0 text-[var(--ds-muted)]" />
     </button>
