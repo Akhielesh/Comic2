@@ -1,0 +1,411 @@
+// The Director's voice (docs/features/simple-creation.md). Pure, shared by the server (the VOICE block, the studio's
+// own lines, how a reply folds behind More) and the client (useVoice mirrors the same derivation; the live draft folds
+// the same way). Nothing here is stored: the voice is derived every turn, except the per-comic choice a person makes
+// (doc.settings.voice), and the rating is never touched here (statedYoungAge feeds a separate clamp).
+
+/** What a person can choose (Settings, ⋯ menu, "talk simpler"). Young is never a choice: it is who the creator is. */
+export type VoiceChoice = 'simple' | 'balanced' | 'detailed';
+export const VOICE_CHOICES: readonly VoiceChoice[] = ['simple', 'balanced', 'detailed'];
+export type Voice = 'young' | VoiceChoice;
+export const VOICES: readonly Voice[] = ['young', 'simple', 'balanced', 'detailed'];
+export type Surface = 'phone' | 'tablet' | 'desktop';
+export const SURFACES: readonly Surface[] = ['phone', 'tablet', 'desktop'];
+
+export const isVoiceChoice = (v: unknown): v is VoiceChoice => typeof v === 'string' && (VOICE_CHOICES as readonly string[]).includes(v);
+export const isVoice = (v: unknown): v is Voice => typeof v === 'string' && (VOICES as readonly string[]).includes(v);
+
+// ── Profile ─────────────────────────────────────────────────────────────────
+
+export interface VoiceProfile {
+  voice: Voice;
+  surface: Surface;
+  /** Sentences a reply shows before More (prices, failures and safety changes always show). */
+  shown: number;
+  /** Word budget when the turn acts (edits, draws, plans). */
+  actWords: number;
+  /** Word budget when the person asked to talk something through. */
+  discussWords: number;
+  /** Next-step chips under a reply (chipPolicy). */
+  chips: number;
+  /** Options a question may offer. */
+  options: number;
+  /** Questions before an Approve: 0 = the Director chooses and says so. */
+  questions: 0 | 1;
+  /** "Got it — …" recap line and the recap card. */
+  recap: boolean;
+  /** The words the Director may use. */
+  words: 'kid' | 'plain' | 'craft';
+}
+
+/** Lengths by voice and screen (ag-ask's surface lengths are the balanced row). */
+export const voiceProfile = (voice: Voice, surface: Surface = 'desktop'): VoiceProfile => {
+  const phone = surface === 'phone';
+  switch (voice) {
+    case 'young':
+      return { voice, surface, shown: 2, actWords: 25, discussWords: 40, chips: 2, options: 3, questions: 0, recap: false, words: 'kid' };
+    case 'simple':
+      return { voice, surface, shown: 2, actWords: 35, discussWords: 60, chips: 2, options: 3, questions: 0, recap: false, words: 'plain' };
+    case 'detailed':
+      return { voice, surface, shown: phone ? 2 : 3, actWords: 100, discussWords: phone ? 120 : 220, chips: 4, options: 5, questions: 1, recap: true, words: 'craft' };
+    default:
+      return {
+        voice: 'balanced',
+        surface,
+        shown: phone ? 2 : 3,
+        actWords: 80,
+        discussWords: phone ? 80 : surface === 'tablet' ? 150 : 220,
+        chips: 3,
+        options: phone ? 4 : 5,
+        questions: 1,
+        recap: true,
+        words: 'plain'
+      };
+  }
+};
+
+// ── Precedence ──────────────────────────────────────────────────────────────
+
+/** Which way the person's own writing leans (one step from balanced at most; never young). */
+export type SignalLean = 'simple' | 'detailed' | null;
+
+export interface VoiceInputs {
+  /** COMIC_SIMPLE admits this person (caps.simple). Off: balanced, always. */
+  simpleOn: boolean;
+  /** The comic's own choice (doc.settings.voice). */
+  choice?: VoiceChoice;
+  /** The account preference (Preferences, sent as hint.voice). */
+  preference?: VoiceChoice;
+  /** An under-13 account (caps.youngCreator). */
+  youngCreator?: boolean;
+  /** A young age said in this comic ("I'm 8", "3rd grade"). */
+  statedYoung?: boolean;
+  /** writingSignals over this comic's typed messages. */
+  lean?: SignalLean;
+}
+
+/**
+ * The voice this turn speaks in:
+ *  1. the comic's choice — balanced / detailed win outright; simple stays young for a young creator;
+ *  2. the account preference, the same way;
+ *  3. an under-13 account → young (owner decision #1);
+ *  4. a young age said in this comic → young (owner decision #2);
+ *  5. the person's writing, one step from balanced (never young);
+ *  6. balanced.
+ * The kill switch off means balanced.
+ */
+export const deriveVoice = (i: VoiceInputs): Voice => {
+  if (!i.simpleOn) return 'balanced';
+  const young = i.youngCreator === true || i.statedYoung === true;
+  for (const pick of [i.choice, i.preference]) {
+    if (!isVoiceChoice(pick)) continue;
+    if (pick === 'simple') return young ? 'young' : 'simple';
+    return pick;
+  }
+  if (young) return 'young';
+  return i.lean ?? 'balanced';
+};
+
+// ── Writing signals ─────────────────────────────────────────────────────────
+
+export interface SignalText {
+  text: string;
+  /** The message answered a question's option (its words are the studio's, not the person's). */
+  option?: boolean;
+}
+
+/** Past this a message is a paste (a script, notes): its words are not how the person talks. */
+const PASTE_CHARS = 600;
+const isPaste = (text: string) => text.length > PASTE_CHARS || (text.match(/\n/g)?.length ?? 0) >= 4;
+
+const CRAFT_RE =
+  /\b(?:splash(?: page)?|gutters?|establishing shot|close[- ]?ups?|beats?|pacing|tiers?|inks?|inking|inker|colou?rists?|letterers?|thumbnails?|captions?|bleed|double[- ]page|spreads?|foreshadow\w*|arcs?|subtext|dutch angle|over[- ]the[- ]shoulder|page[- ]turns?|crosshatch\w*|halftones?|silhouettes?|framing|composition|staging|blocking|negative space|line weight|panel flow|reading flow)\b/gi;
+const WHY_RE = /(?:^|[.!?]\s*)why\b[^.!?]*\?|\bwhy (?:did|do|does|is|are|would|not|this|that)\b/gi;
+const EASY_RE =
+  /\b(?:easy words|simple words|simpler|plain words|keep it simple|too long|too many words|shorter please|i don['’]?t understand|confus(?:ed|ing)|what does (?:that|this|\w+) mean)\b/i;
+
+/** How the person's own typing leans, from their recent messages (pastes and option replies skipped). */
+export const writingSignals = (msgs: readonly SignalText[], recent = 8): SignalLean => {
+  const own = msgs.filter((m) => !m.option && typeof m.text === 'string' && m.text.trim() && !isPaste(m.text)).slice(-recent);
+  let craft = 0;
+  let why = 0;
+  let easy = 0;
+  for (const m of own) {
+    craft += m.text.match(CRAFT_RE)?.length ?? 0;
+    why += m.text.match(WHY_RE)?.length ?? 0;
+    if (EASY_RE.test(m.text)) easy += 1;
+  }
+  const detailed = craft >= 2 || why >= 2;
+  const simple = easy >= 1;
+  if (detailed === simple) return null;
+  return detailed ? 'detailed' : 'simple';
+};
+
+// ── Stated age ──────────────────────────────────────────────────────────────
+
+const NUMBER_WORDS: Record<string, number> = {
+  three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18
+};
+const ORDINALS: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8 };
+/** "I'm 8 pages in", "I'm 3 chapters deep": a number that counts something is not an age. */
+const NOT_AGE_AFTER =
+  /^\s*(?:pages?|panels?|chapters?|issues?|episodes?|scenes?|books?|comics?|characters?|words?|lines?|drafts?|tries|times|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|steps?|%|percent|x\b|dollars?|cents?|bucks|in\b|out\b|of\b|on\b|into\b|deep|ft|feet|foot|inches|cm|kg|lbs?|am\b|pm\b|o['’]clock|th\b|st\b|nd\b|rd\b|\.\d|,\d|:\d)/i;
+const AGE_RE = /\b(?:i['’]?m|i am|im|my age is|age)\s+(\d{1,2}|[a-z]+)\b(\s*(?:years?|yrs?)(?:\s*old)?)?/gi;
+const GRADE_RE = /\b(?:(\d{1,2})(?:st|nd|rd|th)|(first|second|third|fourth|fifth|sixth|seventh|eighth))\s+grade(?:r)?\b|\bgrade\s+(\d{1,2})\b(?!\s*(?:paper|pencil|level|reading))|\b(kindergarten)\b/gi;
+
+/** The age a message states, if any (any age: an older age said later replaces a younger one). */
+export const statedAge = (text: string): number | null => {
+  if (typeof text !== 'string' || !text) return null;
+  let found: number | null = null;
+  for (const m of text.matchAll(AGE_RE)) {
+    const raw = m[1].toLowerCase();
+    const n = /^\d+$/.test(raw) ? Number(raw) : NUMBER_WORDS[raw];
+    if (n === undefined || n < 3 || n > 99) continue;
+    const rest = text.slice((m.index ?? 0) + m[0].length);
+    if (!m[2] && NOT_AGE_AFTER.test(rest)) continue;
+    // "I'm 8 and…", "I'm 8." or "I am eight years old": an age.
+    found = n;
+  }
+  for (const m of text.matchAll(GRADE_RE)) {
+    const grade = m[4] ? 0 : m[1] ? Number(m[1]) : m[2] ? ORDINALS[m[2].toLowerCase()] : Number(m[3]);
+    if (!Number.isFinite(grade) || grade < 0 || grade > 12) continue;
+    found = grade + 5;
+  }
+  return found;
+};
+
+/** A young age (under 13) a message states, else null. "I'm 8" and "3rd grade" match; "I'm 8 pages in" and
+ *  "chapter 3" do not. */
+export const statedYoungAge = (text: string): number | null => {
+  const age = statedAge(text);
+  return age !== null && age < 13 ? age : null;
+};
+
+/** The latest age said across a comic's messages (newest wins), young or not. */
+export const latestStatedAge = (texts: readonly string[]): number | null => {
+  for (let i = texts.length - 1; i >= 0; i -= 1) {
+    const age = statedAge(texts[i]);
+    if (age !== null) return age;
+  }
+  return null;
+};
+
+// ── Reading grade (English only) ────────────────────────────────────────────
+
+const syllables = (word: string): number => {
+  const w = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (!w) return 0;
+  if (w.length <= 3) return 1;
+  const trimmed = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+  const groups = trimmed.match(/[aeiouy]{1,2}/g);
+  return Math.max(1, groups ? groups.length : 1);
+};
+
+/** Flesch-Kincaid grade of English text (≥ 0). Other languages are not graded (callers skip them). */
+export const readingGrade = (text: string): number => {
+  const sentences = sentencesOf(text).filter((s) => /[A-Za-z]/.test(s));
+  const words = (text.match(/[A-Za-z][A-Za-z'’-]*/g) || []).map((w) => w.replace(/['’].*$/, ''));
+  if (!words.length || !sentences.length) return 0;
+  const syl = words.reduce((n, w) => n + syllables(w), 0);
+  const grade = 0.39 * (words.length / sentences.length) + 11.8 * (syl / words.length) - 15.59;
+  return Math.max(0, Math.round(grade * 10) / 10);
+};
+
+// ── Sentences and More ──────────────────────────────────────────────────────
+
+/** [start, end) of each sentence, the end taking the space after it, so slices rebuild the text exactly. */
+const sentenceEnds = (text: string): number[] => {
+  const ends: number[] = [];
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    const c = text[i];
+    if (c === '\n') {
+      let j = i;
+      while (j < n && /\s/.test(text[j])) j += 1;
+      ends.push(j);
+      i = j;
+      continue;
+    }
+    if (c === '.' || c === '!' || c === '?' || c === '…') {
+      let j = i + 1;
+      while (j < n && /[.!?…"”’')\]]/.test(text[j])) j += 1;
+      if (j >= n || /\s/.test(text[j])) {
+        while (j < n && /[ \t]/.test(text[j])) j += 1;
+        if (j < n && text[j] === '\n') {
+          while (j < n && /\s/.test(text[j])) j += 1;
+        }
+        ends.push(j);
+        i = j;
+        continue;
+      }
+      i = j;
+      continue;
+    }
+    i += 1;
+  }
+  if (!ends.length || ends[ends.length - 1] < n) ends.push(n);
+  return ends;
+};
+
+/** The sentences of a text, trimmed (empty ones dropped). */
+export const sentencesOf = (text: string): string[] => {
+  if (typeof text !== 'string' || !text.trim()) return [];
+  const out: string[] = [];
+  let start = 0;
+  for (const end of sentenceEnds(text)) {
+    const s = text.slice(start, end).trim();
+    if (s) out.push(s);
+    start = end;
+  }
+  return out;
+};
+
+/** A price, a share of usage, a charge — never folded behind More. */
+const MONEY_RE =
+  /[$€£¥]\s?\d|\d\s?¢|\b\d+(?:\.\d+)?\s?(?:cents?|%)|\bcosts?\b|\bcharged?\b|\bspen[dt]\b|\bprice\b|\bbudget\b|\busage\b|\ballowance\b|\bnothing was (?:spent|charged)\b|\bfor free\b|\bis free\b|\bApprove\b/i;
+/** Something did not work. */
+const FAILURE_RE =
+  /\b(?:fail(?:ed|s|ure)?|couldn['’]t|could not|didn['’]t (?:work|finish|start)|did not (?:work|finish|start)|unable|error|went wrong|stopped|paused|(?:is|are)n['’]t available|not available|unavailable|ran out|run out|blocked)\b/i;
+/** The studio changed or kept something for safety. */
+const SAFETY_RE =
+  /\b(?:safety|safer|kept (?:it|this|them) (?:gentle|kind|friendly|safe)|toned (?:it |this )?down|softened|PG(?:-13)?|rating|not allowed|for (?:all|young) (?:ages|readers))\b/i;
+
+/** A sentence that must stay in the shown part. */
+export const mustShow = (sentence: string): boolean => MONEY_RE.test(sentence) || FAILURE_RE.test(sentence) || SAFETY_RE.test(sentence);
+
+export interface ShapedReply {
+  /** What the reply shows. */
+  text: string;
+  /** The rest, behind More (absent: nothing folded). */
+  more?: string;
+}
+
+/**
+ * Fold a reply after its first `shown` sentences. Every sentence that holds a price, a failure or a safety change stays
+ * shown (the shown part runs through the last of them), so `text + ' ' + more` is the reply, in order. Short replies
+ * (and a fold that would hide less than one sentence) are left whole.
+ */
+export const shapeReply = (reply: string, shown: number): ShapedReply => {
+  const text = typeof reply === 'string' ? reply : '';
+  if (!text.trim()) return { text: text.trim() };
+  const ends = sentenceEnds(text);
+  const spans: Array<[number, number]> = [];
+  let start = 0;
+  for (const end of ends) {
+    if (text.slice(start, end).trim()) spans.push([start, end]);
+    start = end;
+  }
+  const keep = Math.max(1, Math.floor(shown));
+  if (spans.length <= keep) return { text: text.trim() };
+  let last = keep - 1;
+  for (let i = keep; i < spans.length; i += 1) if (mustShow(text.slice(spans[i][0], spans[i][1]))) last = i;
+  if (last >= spans.length - 1) return { text: text.trim() };
+  const cut = spans[last][1];
+  const head = text.slice(0, cut).trim();
+  const tail = text.slice(cut).trim();
+  return tail ? { text: head, more: tail } : { text: head };
+};
+
+/** The whole reply a message holds (shown + More). */
+export const fullReplyText = (m: { text?: string; more?: string }): string => [m.text || '', m.more || ''].filter((s) => s.trim()).join(' ');
+
+// ── Words ───────────────────────────────────────────────────────────────────
+
+/** Words a young creator never reads from the studio (the young-line guard checks them too). */
+export const KID_BANNED: readonly string[] = ['render', 'panel', 'preset', 'model', 'spec', 'aspect', 'lettering', 'queue'];
+const BANNED_RE = /\b(?:render(?:s|ed|ing)?|panels?|presets?|models?|specs?|aspect(?: ratios?)?|lettering|queue[ds]?)\b/gi;
+/** Model and provider names a young creator never reads. */
+export const MODEL_NAME_RE = /\b(?:gpt[-\s]?\w*|gemini|claude|flux|imagen|dall[-·\s]?e|nano banana|sdxl|stable diffusion|midjourney|seedream|ideogram|recraft|openai|openrouter|anthropic|google ai)\b/i;
+
+/** The banned words a text uses (lower case, in order, once each). */
+export const jargonIn = (text: string): string[] => {
+  const seen = new Set<string>();
+  for (const m of (typeof text === 'string' ? text : '').matchAll(BANNED_RE)) seen.add(m[0].toLowerCase());
+  return [...seen];
+};
+
+/** The glossary for a young creator (studio text only: the model is told the same in VOICE). Longest first. */
+export const KID_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bcharacter sheets\b/gi, 'character pictures'],
+  [/\bcharacter sheet\b/gi, 'character picture'],
+  [/\baspect ratios?\b/gi, 'shape'],
+  [/\baspects?\b/gi, 'shape'],
+  [/\brendering\b/gi, 'drawing'],
+  [/\brendered\b/gi, 'drawn'],
+  [/\brenders\b/gi, 'drawings'],
+  [/\brender\b/gi, 'draw'],
+  [/\bpanels\b/gi, 'pictures'],
+  [/\bpanel\b/gi, 'picture'],
+  [/\bpresets\b/gi, 'styles'],
+  [/\bpreset\b/gi, 'style'],
+  [/\bimage models\b/gi, 'art helpers'],
+  [/\bimage model\b/gi, 'art helper'],
+  [/\bmodels\b/gi, 'art helpers'],
+  [/\bmodel\b/gi, 'art helper'],
+  [/\bspecs\b/gi, 'plans'],
+  [/\bspec\b/gi, 'plan'],
+  [/\blettering\b/gi, 'words'],
+  [/\bqueued\b/gi, 'waiting'],
+  [/\bqueues?\b/gi, 'line']
+];
+
+const keepCase = (from: string, to: string) => (from[0] && from[0] === from[0].toUpperCase() && from[0] !== from[0].toLowerCase() ? to[0].toUpperCase() + to.slice(1) : to);
+
+/**
+ * Studio-written text in the voice's words: a young creator reads everyday words (KID_WORDS); everyone else reads it
+ * as written. Prices, names and numbers are never touched (only whole glossary words change).
+ */
+export const plainCopy = (text: string, voice: Voice): string => {
+  if (voice !== 'young' || typeof text !== 'string' || !text) return text;
+  let out = text;
+  for (const [re, to] of KID_WORDS) out = out.replace(re, (m) => keepCase(m, to));
+  return out;
+};
+
+// ── What a turn is ──────────────────────────────────────────────────────────
+
+/** "talk simpler" and friends: the choice a short message asks for ('auto' clears it), else null. */
+export const voicePhraseChoice = (text: string): VoiceChoice | 'auto' | null => {
+  const t = (typeof text === 'string' ? text : '')
+    .toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/[^a-z' ]+/g, ' ')
+    .replace(/\b(?:please|pls|can you|could you|would you|just|now|ok|okay|hey|director)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!t || t.split(' ').length > 6) return null;
+  if (/^(?:talk|speak|write|explain|say it|answer)(?: to me)? (?:simpler|more simply|simply|in (?:easy|simple|plain) words|like i'm (?:a kid|five|5))$|^(?:use )?(?:easy|easier|simple|simpler|plain) words$|^(?:keep it|make it) simple$|^simpler$/.test(t)) return 'simple';
+  if (/^(?:explain|tell me|say) more$|^more detail(?:s)?$|^(?:give me )?(?:more )?details$|^(?:talk|speak|write) like a pro$|^be more detailed$|^go deeper$/.test(t)) return 'detailed';
+  if (/^(?:talk|speak|write) normally$|^(?:use )?normal words$|^(?:talk|speak) like (?:a )?grown ?ups?$/.test(t)) return 'balanced';
+  if (/^(?:talk |voice )?(?:automatic(?:ally)?|auto)$|^(?:talk|speak) (?:the )?usual way$/.test(t)) return 'auto';
+  return null;
+};
+
+export type TurnIntent = 'voice' | 'side' | 'discuss' | 'act';
+
+/** Words that make a question about this comic (never a side question). */
+const STUDIO_RE =
+  /\b(?:comic|comics|page|pages|panel|panels|cover|story|stories|character|characters|cast|draw|drawing|drawn|style|chapter|scene|plan|book|art|picture|pictures|colou?r|colou?rs|dialogue|bubble|title|font|make|change|add|remove|delete|redraw|my|our|we|us|you|your|this|that|these|those|here|it|him|her|them|they|he|she|publish|share|price|cost)\b/i;
+const QUESTION_START = /^(?:who|what|when|where|which|how|is|are|was|were|do|does|did|can|could|why)\b/i;
+const DISCUSS_RE =
+  /\b(?:explain|why|what do you think|your thoughts|thoughts on|ideas? for|suggest|tell me (?:about|more)|how (?:does|do|should|would|can|could) (?:i|we|it|this)|what if|discuss|talk (?:about|through|me through)|brainstorm|compare|difference between|advice|help me (?:think|decide|understand|choose)|which (?:is|would be) better|pros and cons)\b/i;
+
+/**
+ * What a message asks for: 'voice' (talk simpler…), 'side' (a real-world question with nothing about this comic in
+ * it: answered in place, the doc untouched), 'discuss' (talk it through: the longer budget), else 'act'.
+ */
+export const turnIntentOf = (text: string, opts: { names?: readonly string[] } = {}): TurnIntent => {
+  const t = (typeof text === 'string' ? text : '').trim();
+  if (!t) return 'act';
+  if (voicePhraseChoice(t)) return 'voice';
+  const words = t.split(/\s+/).length;
+  const question = /\?\s*$/.test(t) || QUESTION_START.test(t);
+  const named = (opts.names || []).some((n) => {
+    const name = typeof n === 'string' ? n.trim() : '';
+    return name.length >= 2 && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(t);
+  });
+  if (question && words >= 3 && words <= 30 && !t.includes('\n') && !STUDIO_RE.test(t) && !named && !DISCUSS_RE.test(t)) return 'side';
+  if (DISCUSS_RE.test(t)) return 'discuss';
+  return 'act';
+};

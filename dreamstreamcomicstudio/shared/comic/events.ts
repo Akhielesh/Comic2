@@ -8,6 +8,7 @@
 
 import type { DocOp, StudioAction } from './ops.js';
 import type { CastKind, RefOwner } from './doc.js';
+import { isVoiceChoice, type Surface, type VoiceChoice } from './voice.js';
 // --- history (versions plan §3.3; H0) ---
 import type { VersionRow } from './history/types.js';
 
@@ -52,6 +53,56 @@ export interface SteerResponse {
  *  longest note (characters; a longer one goes to Up next as an ordinary message, server LONG_MESSAGE_CHARS). */
 export const STEER_LIMITS = { inbox: 3, extraRounds: 2, whereLines: 20, noteChars: 6000 } as const;
 
+// --- the per-message hint (docs/features/live-agent.md § The hint; simple-creation.md) ---
+
+/** How the person typed or spoke this message. 'voice' = the words came from dictation. */
+export type HintInput = 'touch' | 'pen' | 'mouse' | 'voice';
+export const HINT_INPUTS: readonly HintInput[] = ['touch', 'pen', 'mouse', 'voice'];
+/** What the person was looking at: the chat, the board, one page ('page:<id>') or the reader. */
+export type HintViewing = 'chat' | 'board' | 'reader' | `page:${string}`;
+/** The most typing help a message may carry (KID-5 fills it: words it fixed while typing). */
+export const HINT_FIXED_MAX = 200;
+/**
+ * What the sender's screen is like right now. It shapes how the Director talks this turn (lengths by screen, the read-
+ * back after dictation, "this page") and is never stored past the turn, never logged, never sent with a user agent.
+ * `voice` is the account preference (Preferences, "How the Director talks"); absent = Automatic.
+ */
+export interface StudioHint {
+  surface: Surface;
+  input: HintInput;
+  viewing: HintViewing;
+  voice?: VoiceChoice;
+  fixed?: number;
+}
+
+const PAGE_VIEW_RE = /^page:([A-Za-z0-9_-]{1,64})$/;
+
+/** A well-formed hint, else undefined (junk is dropped, never a 400: a hint only shapes words). Optional fields that do
+ *  not read are dropped on their own. */
+export const normalizeStudioHint = (raw: unknown): StudioHint | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  const surface = v.surface === 'phone' || v.surface === 'tablet' || v.surface === 'desktop' ? v.surface : undefined;
+  const input = typeof v.input === 'string' && (HINT_INPUTS as readonly string[]).includes(v.input) ? (v.input as HintInput) : undefined;
+  const viewing =
+    v.viewing === 'chat' || v.viewing === 'board' || v.viewing === 'reader'
+      ? v.viewing
+      : typeof v.viewing === 'string' && PAGE_VIEW_RE.test(v.viewing)
+        ? (v.viewing as HintViewing)
+        : undefined;
+  if (!surface || !input || !viewing) return undefined;
+  const hint: StudioHint = { surface, input, viewing };
+  if (isVoiceChoice(v.voice)) hint.voice = v.voice;
+  if (typeof v.fixed === 'number' && Number.isInteger(v.fixed) && v.fixed >= 0 && v.fixed <= HINT_FIXED_MAX) hint.fixed = v.fixed;
+  return hint;
+};
+
+/** The page a hint says the person is looking at ('page:<id>'), else undefined. */
+export const hintPageId = (hint: StudioHint | null | undefined): string | undefined => {
+  const m = typeof hint?.viewing === 'string' ? PAGE_VIEW_RE.exec(hint.viewing) : null;
+  return m ? m[1] : undefined;
+};
+
 /** Optional quick-assign of one image attachment. */
 export type AttachmentTarget = RefOwner | { kind: 'new_character'; name: string; castKind?: CastKind } | null;
 
@@ -91,11 +142,15 @@ export type StreamRequest =
       focus?: StudioFocus;
       /** The sender's IANA time zone (history: "this morning", "yesterday"); validated with Intl (normalizeTimeZone). */
       tz?: string;
+      /** The sender's screen, input and view (normalizeStudioHint); this turn only. */
+      hint?: StudioHint;
     }
   | {
       kind: 'action';
       action: StudioAction;
       tz?: string;
+      /** The sender's screen and voice preference, so the studio's own lines for this action speak the same way. */
+      hint?: StudioHint;
       /**
        * How long ago (ms) the person confirmed this action, when it is sent later than that: a "wait and retry" the
        * client re-sends once the model is back. A duration, so a device clock that is off changes nothing. The server

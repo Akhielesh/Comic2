@@ -20,6 +20,7 @@ import type { LetteringStyle, LetterStylePatch } from './lettering/style.js';
 import type { AssessedRating, ContentRating, SafetyCategory, SafetyStatus, SafetyVerdict } from './safety.js';
 import type { PublishRequest, PublicationMirror } from './publication.js';
 import type { StudioMode } from './capabilities.js';
+import { isVoiceChoice, type VoiceChoice } from './voice.js';
 import { DEFAULT_LETTERING, sanitizeLetteringStyle, sanitizeLetterStylePatch } from './lettering/style.js';
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
@@ -1071,6 +1072,11 @@ export interface Settings {
   rating?: ContentRating;
   /** Gate the first page render of a project (director-initiated spends only). Director may only tighten. */
   reviewFirstRender?: boolean;
+  /**
+   * How the Director talks in this comic (simple-creation.md): set only by an explicit choice (the ⋯ menu, "talk
+   * simpler", Settings); absent = Automatic. Balanced and Detailed win over a young creator's voice; Simple stays young.
+   */
+  voice?: VoiceChoice;
 }
 
 export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read';
@@ -1435,6 +1441,9 @@ export interface Msg {
   at: number;
   attachments?: RefAsset[];
   cards?: Card[];
+  /** The rest of a director reply, behind More (simple-creation.md § More): `text` is what shows (2-3 sentences, every
+   *  price, failure and safety change among them), `text + ' ' + more` the whole reply. Absent: nothing folded. */
+  more?: string;
   /** Suggested next prompts shown as chips under the latest assistant message (old clients). */
   suggestions?: string[];
   /** Acting chips (≤ DOC_LIMITS.nextSteps). `suggestions: string[]` stays for old clients. */
@@ -2825,6 +2834,7 @@ const normalizeMsg = (m: Msg): Msg => {
     if (steps.length) msg.nextSteps = steps;
     else delete msg.nextSteps;
   }
+  if (m.more !== undefined && (typeof m.more !== 'string' || !m.more.trim())) delete msg.more;
   return msg;
 };
 
@@ -2949,6 +2959,7 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   doc.planStatus = input.planStatus || (doc.pages.length ? 'draft' : 'none');
   doc.settings = { ...DEFAULT_SETTINGS, ...(input.settings || {}) }; // old docs get reviewFirstRender: true (intended)
   if (doc.settings.rating !== undefined && !CONTENT_RATING_SET.has(doc.settings.rating)) delete doc.settings.rating;
+  if (doc.settings.voice !== undefined && !isVoiceChoice(doc.settings.voice)) delete doc.settings.voice;
   const spend = (input.spend || {}) as Partial<Spend>;
   doc.spend = {
     totalUsd: typeof spend.totalUsd === 'number' ? spend.totalUsd : 0,

@@ -61,6 +61,14 @@ export interface StudioCaps {
   proStickers?: boolean;
   /** Readers play the creator's motion (COMIC_READER_MOTION; stages off | all only: readers are not signed in). */
   readerMotion?: boolean;
+  // --- the Director's voice (simple-creation.md; KID-1). Optional: absent = off (an older server) ---
+  /** The simple and young voices, the per-comic voice choice and More (COMIC_SIMPLE, off | admins | all). */
+  simple?: boolean;
+  /**
+   * An under-13 account: the account-age ceiling lookup succeeded AND it said PG. A failed lookup (PG by default) and a
+   * missing birth date never set it. Caps only: never in the doc, the logs or a snapshot.
+   */
+  youngCreator?: true;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -246,3 +254,20 @@ type ProCapsView = Pick<StudioCaps, 'proMotion' | 'proStickers' | 'readerMotion'
 export const proMotionOn = (caps: ProCapsView): boolean => caps?.proMotion === true;
 export const proStickersOn = (caps: ProCapsView): boolean => caps?.proStickers === true;
 export const readerMotionOn = (caps: ProCapsView): boolean => caps?.readerMotion === true;
+
+// --- the Director's voice (simple-creation.md; KID-1) ---
+
+/** The server env var behind the simple and young voices (the kill switch; shipped as 'all'). */
+export const SIMPLE_ENV = 'COMIC_SIMPLE';
+/** Unset = everyone (owner decision #22: on for all from merge, kept as a kill switch). */
+export const SIMPLE_FLAG_DEFAULT: FlagStage = 'all';
+
+/** caps.simple for one user, from the server env (access.ts studioCapsFor). */
+export const simpleCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'simple'>> => ({
+  simple: stageAllows(parseFlagStage(env[SIMPLE_ENV], SIMPLE_FLAG_DEFAULT), isAdmin)
+});
+
+/** The voices are on for these caps (absent = off: an older server talks as it always did). */
+export const simpleOn = (caps: Pick<StudioCaps, 'simple'> | null | undefined): boolean => caps?.simple === true;
+/** An under-13 account (absent = not known to be one). */
+export const youngCreatorOf = (caps: Pick<StudioCaps, 'youngCreator'> | null | undefined): boolean => caps?.youngCreator === true;
