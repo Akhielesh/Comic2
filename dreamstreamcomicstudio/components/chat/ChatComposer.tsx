@@ -15,7 +15,7 @@ import { IconButton } from '../ds/IconButton';
 import { enterAction, isImeComposing } from '../ds/enterKey';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
 import { CHAT_COLUMN } from './chatColumn';
-import { DraftOwnerContext, draftLostNotice, useComposerDraft, withPrefill, type DraftCodec } from '../../services/composerDrafts';
+import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type PlacedPrefill } from '../../services/composerDrafts';
 import {
   CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, SHADOW_SOFT,
   RADIUS_PANEL, PILL, ACCENT_TEXT, ACCENT_SOFT_BG, DENSITY, FOCUS_RING
@@ -105,9 +105,15 @@ const fileToAttachment = (file: File): Promise<ChatAttachment> =>
     reader.readAsDataURL(file);
   });
 
-/** A chat attachment in storage is its id and name only: its bytes stay on this page, so a reload names it instead. */
+/** The chip's name for a long paste (and how a reload names one that wasn't kept). */
+const PASTED_TEXT_LABEL = 'Pasted text';
+
+/**
+ * A chat attachment in storage is its id and name only: its bytes stay on this page, so a reload names it instead, by
+ * the name its chip showed (a pasted text is "Pasted text", never its internal file name).
+ */
 const CHAT_DRAFT_CODEC: DraftCodec<ChatAttachment> = {
-  toRef: (a) => ({ id: a.id, name: a.name }),
+  toRef: (a) => ({ id: a.id, name: a.kind === 'text' ? PASTED_TEXT_LABEL : a.name }),
   fromRef: () => null
 };
 
@@ -189,6 +195,31 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   // Draft snapshot taken when a dictation take starts, so streamed partials replace
   // only the dictated segment instead of clobbering typed text.
   const dictationBaseRef = useRef('');
+  // Whether this box is still on screen (a polish that answers after a chat switch leaves the chat it was for alone).
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // The words autoGrow last measured. Words that arrive any other way than a keystroke (a draft back from the store
+  // when the chat opens or the page reloads, a refused send put back, a prefill) are measured before the frame paints,
+  // so a restored draft never opens as one line with a scrollbar.
+  const grownFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el || grownFor.current === el.value) return;
+    // An empty box is its one natural line (a send, the slash menu's Escape): no measured height to keep.
+    if (!el.value) {
+      grownFor.current = '';
+      el.style.height = 'auto';
+      return;
+    }
+    // Nothing to measure while the box is not laid out (it would read 0 and collapse).
+    if (!el.scrollHeight) return;
+    autoGrow(el);
+  }, [text]);
 
   const applyDictation = (spoken: string) => {
     if (!spoken) return;
@@ -225,14 +256,21 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedText]);
 
-  // Widgets deep in the artifact tree (learning steps, follow-up actions) can hand the
-  // composer a ready-to-send draft without prop drilling: they dispatch
-  // `dreamstream:compose` with { detail: { text } } and the box fills + focuses.
+  // Widgets deep in the artifact tree (learning steps, follow-up actions) and Chat home's starters can hand the
+  // composer a ready-to-send draft without prop drilling: they dispatch `dreamstream:compose` with { detail: { text } }
+  // and the box fills + focuses. Never over a draft (G20): the words go after what is in the box, on a new line, and
+  // take the place only of an earlier prefill nobody has touched since; `append` (a handoff) always goes after, and
+  // stays.
+  const lastPrefill = useRef<PlacedPrefill | null>(null);
   useEffect(() => {
     const onCompose = (e: Event) => {
-      const draft = (e as CustomEvent<{ text?: string }>).detail?.text;
+      const detail = (e as CustomEvent<{ text?: string; append?: boolean }>).detail;
+      const draft = detail?.text;
       if (!draft) return;
-      setText(draft);
+      const last = detail?.append ? null : lastPrefill.current;
+      let placed = '';
+      setText((prev) => (placed = withPrefill(prev, draft, last)));
+      lastPrefill.current = detail?.append ? null : placedPrefill(placed, draft);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
         if (el) {
@@ -302,8 +340,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       const { enhanced, skipped } = (await enhancePrompt(prev)) as { enhanced: string; skipped?: string };
       if (skipped === 'usage') {
         setEnhanceNote(ENHANCE_PAUSED_NOTE);
-      } else if (enhanced && enhanced.trim() && enhanced.trim() !== prev.trim()) {
-        // Only over the words it polished: a draft that moved on while it worked (more typing, a send) keeps its own.
+      } else if (enhanced && enhanced.trim() && enhanced.trim() !== prev.trim() && mountedRef.current) {
+        // Only over the words it polished: a draft that moved on while it worked (more typing, a send) keeps its own,
+        // and so does a chat the person left meanwhile (its box, and the Undo for this polish, went with the switch:
+        // the draft is theirs as they wrote it).
         let applied = false;
         setText((current) => {
           if (current !== prev) return current;
@@ -352,6 +392,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       const left = d.attachments.filter((a) => !sentIds.has(a.id));
       return textLeft === d.text && left.length === d.attachments.length ? d : { ...d, text: textLeft, attachments: left };
     });
+    lastPrefill.current = null;
     resetInput();
     const putBack = () => {
       if (hasTurn?.(turnId)) return;
@@ -485,6 +526,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const autoGrow = (el: HTMLTextAreaElement) => {
+    grownFor.current = el.value;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   };
@@ -580,7 +622,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 <div className={`h-14 max-w-[180px] rounded-xl ${HAIRLINE} bg-[var(--ds-surface-soft)] flex items-center gap-2 pl-2.5 pr-3`}>
                   <FileText className={`w-5 h-5 shrink-0 ${ACCENT_TEXT}`} />
                   <span className="min-w-0">
-                    <span className={`block text-[11px] font-medium ${INK} truncate`}>Pasted text</span>
+                    <span className={`block text-[11px] font-medium ${INK} truncate`}>{PASTED_TEXT_LABEL}</span>
                     <span className={`block text-[10px] ${MUTED}`}>{pastedChars(att.dataUrl)}</span>
                   </span>
                 </div>

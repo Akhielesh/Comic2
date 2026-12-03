@@ -70,7 +70,7 @@ import { AIChatPlatform } from './AIChatPlatform';
 import { createEmptySession, listChatSessions, saveChatSession, setChatSessionUser } from '../../services/chatStorage';
 import { __resetChatStreamsForTests } from '../../services/chatStreams';
 import { setLocalOwner } from '../../services/localOwner';
-import { readComposerDraft } from '../../services/composerDrafts';
+import { __reloadComposerDraftsForTests, readComposerDraft, useComposerDraft } from '../../services/composerDrafts';
 
 const chat = (id: string, title: string, updatedAt: number): ChatSession =>
   createEmptySession({ id, title, updatedAt, turns: [{ id: `${id}-q`, role: 'user', content: title, createdAt: updatedAt }] });
@@ -121,5 +121,57 @@ describe('switching chats', () => {
     fireEvent.click(screen.getByRole('button', { name: /options for birthday ideas/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(readComposerDraft({ owner: U, surface: 'chat', id: 'chat-b' }).text).toBe(''));
+  });
+});
+
+/** What the person types in a chat's box (the real box writes the same draft: ChatComposer.drafts.test.tsx). */
+const typeInChat = (id: string, text: string) => {
+  const Writer: React.FC = () => {
+    const d = useComposerDraft({ owner: U, surface: 'chat', id });
+    React.useEffect(() => d.setText(text), []); // eslint-disable-line react-hooks/exhaustive-deps
+    return null;
+  };
+  render(<Writer />).unmount();
+};
+const showing = () => screen.getByTestId('showing').textContent ?? '';
+/** Long enough for the background sync (a no-op signed out here) to merge the stored chats into the open list. */
+const settle = () => act(async () => new Promise<void>((r) => setTimeout(r, 50)));
+
+describe('a new chat’s draft', () => {
+  it('comes back with its chat after a visit elsewhere and after a reload (a new chat is not stored before its first message)', async () => {
+    const first = render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await waitFor(() => expect(showing()).toBe('chat-a'));
+    openSidebar();
+    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0]);
+    await waitFor(() => expect(showing()).not.toBe('chat-a'));
+    const fresh = showing();
+    typeInChat(fresh, 'a long question for the new chat');
+    await settle();
+    expect(showing()).toBe(fresh);
+    first.unmount(); // My comics: Chat goes away
+
+    const second = render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await waitFor(() => expect(showing()).toBe(fresh));
+    await settle(); // the stored chats arrive: a new chat with words in its box is kept, and stays open
+    expect(showing()).toBe(fresh);
+    second.unmount();
+
+    __reloadComposerDraftsForTests();
+    render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await waitFor(() => expect(showing()).toBe(fresh));
+    await settle();
+    expect(showing()).toBe(fresh);
+    expect(readComposerDraft({ owner: U, surface: 'chat', id: fresh }).text).toBe('a long question for the new chat');
+  });
+
+  it('a new chat left empty is not brought back: Chat opens the last stored chat', async () => {
+    const first = render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await waitFor(() => expect(showing()).toBe('chat-a'));
+    openSidebar();
+    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0]);
+    await waitFor(() => expect(showing()).not.toBe('chat-a'));
+    first.unmount();
+    render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await waitFor(() => expect(showing()).toBe('chat-a'));
   });
 });

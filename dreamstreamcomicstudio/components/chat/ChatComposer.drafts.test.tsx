@@ -13,6 +13,7 @@ vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 
 import { ChatConversation } from './ChatConversation';
 import type { ChatSendResult } from './ChatComposer';
+import { enhancePrompt } from '../../services/chatApi';
 import { createEmptySession, type ChatAttachment, type ChatSession, type ChatTurn } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
 import { DraftOwnerContext, __reloadComposerDraftsForTests, COMPOSER_DRAFTS_PREFIX } from '../../services/composerDrafts';
@@ -102,7 +103,71 @@ describe('each chat keeps its own draft', () => {
     render(<Chat session={A} />);
     expect(box().value).toBe('before the reload');
     expect(screen.queryByText('Pasted text')).not.toBeInTheDocument();
-    expect(screen.getByText(/wasn’t kept when the page reloaded\. Add it again\./)).toBeInTheDocument();
+    // Named as its chip was, never by the file name the box gave it inside.
+    expect(screen.getByText('“Pasted text” wasn’t kept when the page reloaded. Add it again.')).toBeInTheDocument();
+  });
+
+  it('a draft that comes back opens as tall as its words, not one line with a scrollbar', () => {
+    // jsdom has no layout: a textarea's scrollHeight here is 20 px a line plus 20 px of padding.
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get(this: HTMLTextAreaElement) {
+        return this.value.split('\n').length * 20 + 20;
+      }
+    });
+    try {
+      const view = render(<Chat session={A} />);
+      fireEvent.change(box(), { target: { value: 'one\ntwo\nthree\nfour\nfive\nsix' } });
+      expect(box().style.height).toBe('140px');
+      view.rerender(<Chat session={B} />);
+      view.rerender(<Chat session={A} />);
+      expect(box().style.height).toBe('140px');
+      view.unmount();
+      __reloadComposerDraftsForTests();
+      render(<Chat session={A} />);
+      expect(box().style.height).toBe('140px');
+    } finally {
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight');
+    }
+  });
+
+  it('a polish that answers after the person switched chats leaves the chat they left as they wrote it', async () => {
+    let answer: (v: { enhanced: string }) => void = () => undefined;
+    vi.mocked(enhancePrompt).mockImplementation(() => new Promise((r) => (answer = r)) as never);
+    const view = render(<Chat session={A} />);
+    fireEvent.change(box(), { target: { value: 'draw a cat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Improve my prompt' }));
+    view.rerender(<Chat session={B} />);
+    await act(async () => answer({ enhanced: 'Draw a fluffy cat in soft watercolour.' }));
+    view.rerender(<Chat session={A} />);
+    expect(box().value).toBe('draw a cat');
+    expect(screen.queryByText('Prompt enhanced.')).not.toBeInTheDocument();
+  });
+});
+
+describe('a prefill never replaces the chat draft', () => {
+  const compose = (detail: { text: string; append?: boolean }) =>
+    act(() => {
+      window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail }));
+    });
+
+  it('a starter or a card’s step goes after what was typed; a later one takes only an untouched prefill’s place', () => {
+    render(<Chat session={A} />);
+    fireEvent.change(box(), { target: { value: 'my long question about the trip' } });
+    compose({ text: 'Explain step 2 of the plan' });
+    expect(box().value).toBe('my long question about the trip\n\nExplain step 2 of the plan');
+    compose({ text: 'Explain step 3 of the plan' });
+    expect(box().value).toBe('my long question about the trip\n\nExplain step 3 of the plan');
+    // A handoff (`append`) is never replaced by the next prefill.
+    compose({ text: 'Ask the chat about this', append: true });
+    compose({ text: 'Explain step 4 of the plan' });
+    expect(box().value).toBe('my long question about the trip\n\nExplain step 3 of the plan\n\nAsk the chat about this\n\nExplain step 4 of the plan');
+  });
+
+  it('an empty box simply fills', () => {
+    render(<Chat session={A} />);
+    compose({ text: 'Plan a weekend in Lisbon' });
+    expect(box().value).toBe('Plan a weekend in Lisbon');
   });
 });
 

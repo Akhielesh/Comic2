@@ -7,7 +7,7 @@ import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } fr
 import { applyLockedChatModel } from '../../services/chatModelResolve';
 import { ChatSidebar } from './ChatSidebar';
 import { ChatConversation } from './ChatConversation';
-import { DraftOwnerContext, dropComposerDraft } from '../../services/composerDrafts';
+import { DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
 import { identityKey } from '../../services/sessionIdentity';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ChatProjectModal } from './ChatProjectModal';
@@ -461,6 +461,15 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const { user } = useAuth();
   // Whose drafts the chats' message boxes keep (services/composerDrafts.ts): this account's, or a guest's.
   const draftOwner = identityKey(user?.id);
+  /**
+   * Whether something is being written in a chat: words, files, or a note about files a reload didn't keep. A new chat
+   * lives only in memory until its first message (handleNew), so a chat with a draft counts as in use: it is kept when
+   * synced history arrives, and the chat that was open comes back with its words after a reload or a visit elsewhere.
+   */
+  const hasChatDraft = (id: string): boolean => {
+    const d = readComposerDraft({ owner: draftOwner, surface: 'chat', id });
+    return !!(d.text.trim() || d.attachments.length || d.lost.length);
+  };
   // Apply the persisted light/dark theme to <html> as soon as the studio mounts,
   // and take it off again when leaving so the rest of the app stays light.
   useEffect(() => {
@@ -703,6 +712,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         setCustomAgents(listCustomAgents(user?.id));
         setProjectsList(storedProjects);
 
+        // The chat the user was last in. A new chat that never got its first message isn't stored (see below), so
+        // when it still has a draft (Never lose a draft, G20) it opens again, blank, under the same id: its words and
+        // files are kept under that id, and come back with it.
+        const lastId = getLastActiveChatSessionId();
+        const unsent =
+          lastId && !stored.some((s) => s.id === lastId) && !wasDeletedThisSession(lastId) && hasChatDraft(lastId)
+            ? createEmptySession({ id: lastId })
+            : null;
         const pending = consumePendingChatModel();
         if (pending) {
           const session = createEmptySession({
@@ -711,13 +728,15 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             source: pending.source
           });
           void saveChatSession(session).catch(() => {});
-          commitSessions(() => [session, ...stored]);
+          commitSessions(() => [session, ...(unsent ? [unsent] : []), ...stored]);
           setActiveId(session.id);
+        } else if (unsent) {
+          commitSessions(() => [unsent, ...stored]);
+          setActiveId(unsent.id);
         } else if (stored.length > 0) {
           commitSessions(() => stored);
           // Reopen the chat the user was last in (reload/tab-discard continuity);
           // fall back to the most recent session only when that one no longer exists.
-          const lastId = getLastActiveChatSessionId();
           const restored = lastId && stored.some((s) => s.id === lastId) ? lastId : stored[0].id;
           setActiveId(restored);
         } else {
@@ -773,7 +792,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               if (loadedRowsRef.current.has(local)) return remote;
               return local.updatedAt >= remote.updatedAt ? local : remote;
             });
-            const localOnly = prev.filter((s) => !mergedIds.has(s.id) && s.turns.length > 0);
+            // A new chat with a draft in its box is in use too (its words are kept under its id).
+            const localOnly = prev.filter((s) => !mergedIds.has(s.id) && (s.turns.length > 0 || hasChatDraft(s.id)));
             return [...localOnly, ...reconciled];
           });
         }
