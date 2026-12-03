@@ -482,11 +482,11 @@ describe('the Listen/Stop row', () => {
     const css = await compile(row.className.split(/\s+/).filter(Boolean));
     expect(opacityWithMouse(css, row)).toBe('0');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Read reply aloud' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
     expect(speak).toHaveBeenCalled();
     expect(opacityWithMouse(css, row)).toBe('1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop reading reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(opacityWithMouse(css, row)).toBe('0');
   });
 });

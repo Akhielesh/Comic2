@@ -25,6 +25,7 @@ vi.mock('../services/feedback', () => ({ detectSentiment: vi.fn(() => null), sub
 
 const { UniversalAssistant } = await import('./UniversalAssistant');
 const { queryUniversalAssistant } = await import('../services/geminiService');
+const { resetAssistantThreadsForTests } = await import('../services/assistantThread');
 
 const status = (governed: boolean): AllowanceStatus => ({
   enabled: true, governed, pctUsed: 40, pctLeft: 60, exhausted: false, crossed: [30], resetsAt: null,
@@ -43,9 +44,12 @@ const studio: Project = {
   state: { studioVersion: 4, step: 0, scenes: [], panels: [], characters: [], items: [], locations: [], styleVariants: [], overview: 'A storm.', studioPages: 8, studioRendered: 3 } as unknown as ComicState
 };
 
+// The assistant sees a comic only while it is on screen (services/assistantChrome.ts): a classic comic in its editor,
+// a Comic Studio comic in its reader (the studio itself unmounts the assistant).
 const send = async (activeProject: Project) => {
   Element.prototype.scrollIntoView = vi.fn();
-  render(<UniversalAssistant currentView="dashboard" activeProject={activeProject} projects={[studio, classic]} />);
+  const view = activeProject === studio ? 'reader' : 'editor';
+  render(<UniversalAssistant currentView={view} activeProject={activeProject} projects={[studio, classic]} />);
   fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
   fireEvent.click(screen.getByRole('checkbox', { name: /Include my workspace summaries/ }));
   const box = screen.getByPlaceholderText('Ask a question…');
@@ -57,7 +61,12 @@ const send = async (activeProject: Project) => {
 };
 
 beforeEach(() => { usage.status = null; });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  // The thread outlives the panel (services/assistantThread.ts): each test starts with none.
+  window.sessionStorage.clear();
+  resetAssistantThreadsForTests();
+  vi.clearAllMocks();
+});
 
 describe('the assistant’s workspace context and money', () => {
   it('a governed person sends no cost, and no dollar figure anywhere', async () => {
