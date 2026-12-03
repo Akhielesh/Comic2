@@ -35,6 +35,15 @@ describe('assistant product knowledge', () => {
     expect(block).toContain('How to make a comic');
   });
 
+  it('says chatting uses none of the usage, and that the assistant pauses while the usage is used up', () => {
+    // "No. The assistant runs on a free model." was the whole answer, but the usage gate still stops an account with
+    // none left (routes/assistant.money.test.ts): the answer says both.
+    const chatting = PUBLIC_FAQ_ENTRIES.find((e) => e.question === 'Does chatting with this assistant use my usage?')!.answer;
+    expect(chatting).toMatch(/free model/);
+    expect(chatting).toMatch(/use none of your usage/);
+    expect(chatting).toMatch(/pause while your usage is used up/);
+  });
+
   it("sends an owner to the download their own reader has (Share & export → PDF), and a link's readers to its Download menu", () => {
     const download = PUBLIC_FAQ_ENTRIES.find((e) => /download/i.test(e.question))!.answer;
     expect(download).toContain('Share & export');

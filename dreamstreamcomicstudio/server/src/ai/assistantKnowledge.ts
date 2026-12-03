@@ -32,7 +32,10 @@ export const PUBLIC_FAQ_ENTRIES = [
   },
   {
     question: 'Does chatting with this assistant use my usage?',
-    answer: 'No. The assistant runs on a free model.'
+    // The usage gate still stops a signed-in account with too little left (server/src/middleware/assistantLimits.ts,
+    // reserveForOperation), so "No" alone told someone with none left they could keep chatting, and their next
+    // question was refused (routes/assistant.money.test.ts pins the two together).
+    answer: 'No. Its answers run on a free model and use none of your usage. It does pause while your usage is used up, and answers again once you have usage left.'
   },
   {
     question: 'Do I own the comics I make?',

@@ -25,7 +25,10 @@ It has no tools and takes no actions.
 included usage (percent left and a plain estimate in the usage meter), the share a step shows before you approve it
 ("≈2% of your usage"), Approve before drawing (a small step you ask for directly starts at once and says what it
 uses; the usage check still stops it), what happens when usage runs out (a top-up by replying to the welcome email,
-or your own API key in Settings → API keys), own keys never using the included usage, the assistant itself using none,
+or your own API key in Settings → API keys), own keys never using the included usage, the assistant itself using none
+but pausing while the usage is used up (the assistant minimum and the usage gate still stop a signed-in account with too
+little left, and the panel says so in one of the 402 sentences under Errors; `routes/assistant.money.test.ts` pins the
+answer to the gate),
 ownership, and downloads (the owner's Reader tab: Share & export → PDF, or Download while reading full screen; a shared
 link's readers use its Download menu). Its setup steps are the **Comic Director flow**: idea or script ("Draft it for
 me" or "Work step by step"), the Director conversation, the page plan, Approve the drawing estimate, read, share or
@@ -64,7 +67,9 @@ exempt budget row, or metering off. Everyone else is governed, an unreadable usa
   stay on the request for the route; the `X-Assistant-Limit` / `X-Assistant-Remaining` headers carry only a guest's
   request count (5 an hour), the response's `limitInfo` keeps them only for an ungoverned account, and the 402 for an
   account below the assistant minimum says "The assistant has reached its limit on your account for now. Try again
-  later." with no CT figure. The footer shows "{n}/{limit} left" for a guest only.
+  later." with no CT figure. The footer shows "{n}/{limit} left" for a guest only, in muted ink: a guest's five
+  questions are an allowance, not a warning. Danger ink comes only with its words, at the last question ("1/5 left ·
+  Last question this hour") and at none ("0/5 left · Sign in to keep going").
 
 Tested by `server/src/routes/assistant.money.test.ts` (the real route behind the real assistant limits: a governed
 "Tokens & limits" question sends no `$`, `USD` or CT balance to the model, and the body, headers and 402 carry no CT

@@ -76,9 +76,12 @@ feature that is not one.
   Escape: the composition keeps its Enter (pick a candidate, never rename) and its Escape (cancel the composition, not
   the rename). The sidebar rename also stops a composing key there, and the phone drawer's own Escape listener
   ignores one, so cancelling a candidate never closes the drawer around a half-typed name.
-- Used by ChatComposer, the ChatConversation title field, ChatSidebar's rename and the Universal Assistant's question box
-  (a single-line box: `isImeComposing` first, then Enter sends; `docs/features/universal-assistant.md`). StudioComposer
-  keeps its own copy of the same rule for now.
+- Used by ChatComposer, the ChatConversation title field, ChatSidebar's rename, the Universal Assistant's question box
+  (a single-line box: `isImeComposing` first, then Enter sends; `docs/features/universal-assistant.md`), Comic Studio's
+  Director's box (StudioComposer calls `enterAction` with the React event, so Safari's keyCode 229 is a composition
+  there too) and the Up next note editor (QueuedMessages: `isImeComposing` first, so an IME keeps its Enter and its
+  Escape, then `enterAction` saves). Tests: `components/ds/enterKey.test.ts`, `components/chat/ChatComposer.keys.test.tsx`,
+  `components/comicstudio/conversation/StudioComposer.test.tsx`, `components/comicstudio/conversation/QueuedMessages.test.tsx`.
 
 Text in the box is 16 px on every coarse pointer, so iOS never zooms into it.
 

@@ -63,7 +63,7 @@ save), `components/ComicReader.contact.test.tsx` (reader Info), `server/src/rout
 
 ## What a public row carries
 
-Anyone can read a `projects` row with `is_public = true` (the select policy is public or owner), so:
+A public read asks only for what a reader is shown, and a row that is public again keeps nothing from a hold:
 
 - `getPublicProject` asks for `PUBLIC_PROJECT_SELECT` (id, user_id, name, cover_image_url, is_public, content_rating,
   likes_count, views_count, created_at, updated_at, state), never `*`: the hold and republish bookkeeping never reaches a
@@ -83,9 +83,6 @@ Anyone can read a `projects` row with `is_public = true` (the select policy is p
   (a key the row never held stays absent), so a later edit of the live draft reaches the row only with the next update
   publish, or once it is private again (`server/src/comic/store.ts` `mergeLegacyProjectState`, `store.test.ts`,
   `publication/store.test.ts`, `publication.test.ts`).
-
-Column privileges or a view for anonymous reads would narrow this in the database; that is a schema change, not part
-of this release.
 
 ## Discover and reading progress
 

@@ -72,6 +72,7 @@ import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type Di
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
 import { CONTROL_BTN, FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, PRESS, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
+import { enterAction } from '../../ds/enterKey';
 import { sendOutcomeOf } from '../messageQueue';
 import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type DraftLoss, type PlacedPrefill } from '../../../services/composerDrafts';
 import { QueuedMessages } from './QueuedMessages';
@@ -155,21 +156,6 @@ interface ComposerAttachment extends PendingAttachment {
 
 /** Photos still on their way in (Send waits for them). */
 export const isUploadBusy = (state: ComposerUploadState | undefined): boolean => state === 'preparing' || state === 'queued' || state === 'uploading';
-
-/**
- * What Enter does in the composer (contract §13.4): coarse pointers insert a newline (the Send
- * button sends); fine pointers send, Shift+Enter is a newline; ⌘/Ctrl+Enter always sends; IME
- * composition is never interrupted.
- */
-export const enterAction = (
-  e: { key: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; isComposing?: boolean },
-  coarse: boolean
-): 'send' | 'newline' | 'none' => {
-  if (e.key !== 'Enter' || e.isComposing) return 'none';
-  if (e.metaKey || e.ctrlKey) return 'send';
-  if (coarse || e.shiftKey) return 'newline';
-  return 'send';
-};
 
 /** A data: URL as a Blob (the downscaled photo is what goes to the inbox, not the 12 MB original). */
 export const dataUrlToBlob = (dataUrl: string): Blob | null => {
@@ -1250,11 +1236,11 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     sendNow(text, attachments);
   };
 
+  // What Enter does is the one rule every composer shares (components/ds/enterKey.ts, contract §13.4): coarse pointers
+  // insert a newline (the Send button sends), fine pointers send and Shift+Enter is a newline, ⌘/Ctrl+Enter always
+  // sends, and an IME composition keeps its Enter (Safari's candidate Enter is keyCode 229 with isComposing false).
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    const action = enterAction(
-      { key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, isComposing: e.nativeEvent.isComposing },
-      coarse
-    );
+    const action = enterAction(e, coarse);
     if (action !== 'send') return; // a newline (or any other key) is the textarea's own default
     e.preventDefault();
     submit();

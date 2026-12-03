@@ -61,6 +61,7 @@ const allowance = await import('../services/platformAllowance.js');
 const { assistantRouter, resolveSafeAccountSummary } = await import('./assistant.js');
 const { assistantLimits, clearAssistantLimitBuckets } = await import('../middleware/assistantLimits.js');
 const { buildAssistantMessages, ASSISTANT_MONEY_RULE } = await import('../ai/assistant.js');
+const { PUBLIC_FAQ_ENTRIES } = await import('../ai/assistantKnowledge.js');
 
 /** The budget database: governed with $4 of $10 used, unless a test changes it. */
 const budget = { row: { governed: true, budget_usd: 10, spent_usd: 4.5, inflight_usd: 0, period: 'lifetime' } as Record<string, unknown> | Error };
@@ -230,6 +231,19 @@ describe('what the browser receives about the assistant limit', () => {
     expect(JSON.stringify(body)).not.toMatch(/\b(80|120|50000)\b/);
     expect(limitHeaders(res)).toEqual({ limit: null, remaining: null });
     expect(db.calls).toHaveLength(0);
+  });
+
+  // The FAQ the assistant answers from said "No. The assistant runs on a free model." to "Does chatting with this
+  // assistant use my usage?", while this gate refuses an account whose usage is used up: someone with none left was
+  // told they could keep chatting, and their next question was refused. The answer now says what the gate does.
+  it('an account whose usage is used up gets no answer, and the FAQ says the assistant pauses then', async () => {
+    db.billing = { ...WALLET, wallet: { availableCt: 0 } };
+    const res = await post(nextUser());
+    expect(res.status).toBe(402);
+    expect(db.calls).toHaveLength(0);
+    const chatting = PUBLIC_FAQ_ENTRIES.find((entry) => entry.question === 'Does chatting with this assistant use my usage?');
+    expect(chatting?.answer).toMatch(/use none of your usage/);
+    expect(chatting?.answer).toMatch(/pause while your usage is used up/);
   });
 
   it('an account no usage limit applies to keeps its figures in the body (never in a header)', async () => {

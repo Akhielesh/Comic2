@@ -58,7 +58,8 @@ import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } fro
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { labelInName } from '../mobile/testing/labelInName';
-import { enterAction, selectionLabel, sendArgs } from './StudioComposer';
+import { selectionLabel, sendArgs } from './StudioComposer';
+import { enterAction, IME_KEY_CODE } from '../../ds/enterKey';
 import type { ComicStudioController } from '../useStudio';
 
 const textarea = () => screen.getByLabelText('Message the Comic Director') as HTMLTextAreaElement;
@@ -721,7 +722,28 @@ describe('StudioComposer — the Enter rule by pointer', () => {
     expect(enterAction({ key: 'Enter', metaKey: true }, true)).toBe('send');
     expect(enterAction({ key: 'Enter', ctrlKey: true }, true)).toBe('send');
     expect(enterAction({ key: 'Enter', isComposing: true }, false)).toBe('none');
+    expect(enterAction({ key: 'Enter', keyCode: IME_KEY_CODE }, false)).toBe('none');
     expect(enterAction({ key: 'a' }, false)).toBe('none');
+  });
+
+  // The Director's box kept its own copy of the rule that read only isComposing. Safari reports the Enter that picks
+  // an IME candidate with isComposing false and keyCode 229, so on a desktop Safari with a Japanese or Chinese IME
+  // that Enter sent the half-typed message and started a director turn. The box now uses the shared rule.
+  it.each([
+    ['Safari’s keyCode 229', { key: 'Enter', keyCode: 229 }],
+    ['isComposing', { key: 'Enter', isComposing: true }],
+    ['⌘+Enter inside a composition', { key: 'Enter', metaKey: true, keyCode: 229 }]
+  ])('with a mouse, an IME commit (%s) never sends', (_label, init) => {
+    const studio = makeFakeStudio();
+    renderAt(DESKTOP, studio);
+    const box = textarea();
+    fireEvent.change(box, { target: { value: 'ねこがすき' } });
+    const notPrevented = fireEvent.keyDown(box, init);
+    expect(notPrevented).toBe(true); // the IME keeps its Enter
+    expect(studio.send).not.toHaveBeenCalled();
+    expect(box.value).toBe('ねこがすき');
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 13 });
+    expect(studio.send).toHaveBeenCalledWith('ねこがすき', []);
   });
 
   it.each([

@@ -26,6 +26,7 @@ vi.mock('../services/feedback', () => ({ detectSentiment: vi.fn(() => null), sub
 const { UniversalAssistant } = await import('./UniversalAssistant');
 const { queryUniversalAssistant } = await import('../services/geminiService');
 const { resetAssistantThreadsForTests } = await import('../services/assistantThread');
+const { MUTED, TONE_TEXT } = await import('./chat/studioDesign');
 
 const status = (governed: boolean): AllowanceStatus => ({
   enabled: true, governed, pctUsed: 40, pctLeft: 60, exhausted: false, crossed: [30], resetsAt: null,
@@ -146,6 +147,41 @@ describe('the limit line under the composer', () => {
     } finally {
       auth.user = { id: 'synthetic-account' };
     }
+  });
+
+  // The guest limit is 5, and the counter turned danger at "remaining <= 5" (the account wallet's threshold, kept when
+  // the counter became guests only): every guest saw a red counter from the first answer. A neutral allowance reads
+  // muted; danger ink, with its words, comes only at the last question.
+  const guestCounter = async (remaining: number) => {
+    auth.user = null;
+    try {
+      vi.mocked(queryUniversalAssistant).mockResolvedValueOnce({
+        text: 'ok', model: 'fixture', policy: { scope: 'conversation', offTopicBlocked: false },
+        limitInfo: { scope: 'guest', by: 'ip', limit: 5, remaining }
+      });
+      await ask();
+      return document.querySelector<HTMLElement>('[data-guest-counter]');
+    } finally {
+      auth.user = { id: 'synthetic-account' };
+    }
+  };
+
+  it.each([5, 4, 2])('a guest with %i of 5 questions left sees a muted counter, not a warning', async (remaining) => {
+    const counter = await guestCounter(remaining);
+    expect(counter?.textContent).toBe(`${remaining}/5 left`);
+    expect(counter?.className).toContain(MUTED);
+    expect(counter?.className).not.toContain(TONE_TEXT.danger);
+    expect(counter?.dataset.guestCounter).toBe('neutral');
+  });
+
+  it.each([
+    [1, '1/5 left · Last question this hour'],
+    [0, '0/5 left · Sign in to keep going']
+  ])('a guest with %i left sees danger ink with its words', async (remaining, words) => {
+    const counter = await guestCounter(remaining);
+    expect(counter?.textContent).toBe(words);
+    expect(counter?.className).toContain(TONE_TEXT.danger);
+    expect(counter?.dataset.guestCounter).toBe('last');
   });
 });
 

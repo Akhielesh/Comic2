@@ -678,11 +678,18 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
                 )}
               </div>
 
-              {/* The server's sentences live in the thread's own bubbles; this line is only a guest's request counter. */}
+              {/* The server's sentences live in the thread's own bubbles; this line is only a guest's request counter. A
+                  guest's allowance is neutral: muted while questions remain, danger ink (with its words) only at the
+                  last one or none, never from the first view (the limit is 5, so "≤ 5" was always red). */}
               {guestRequestsLeft && (
                 <div className="mt-1.5 flex items-center justify-end gap-3 text-[11px]">
-                  <span className={cn('shrink-0 tabular-nums', guestRequestsLeft.remaining <= 5 ? `font-semibold ${TONE_TEXT.danger}` : MUTED)}>
+                  <span
+                    data-guest-counter={guestRequestsLeft.remaining <= 1 ? 'last' : 'neutral'}
+                    className={cn('min-w-0 text-right tabular-nums', guestRequestsLeft.remaining <= 1 ? `font-semibold ${TONE_TEXT.danger}` : MUTED)}
+                  >
                     {guestRequestsLeft.remaining}/{guestRequestsLeft.limit} left
+                    {guestRequestsLeft.remaining === 1 && ' · Last question this hour'}
+                    {guestRequestsLeft.remaining <= 0 && ' · Sign in to keep going'}
                   </span>
                 </div>
               )}
