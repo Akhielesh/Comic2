@@ -20,6 +20,7 @@ import type { PlaygroundData } from './MultiFilePlayground';
 import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, ACCENT_TEXT, CONTROL_BTN, TRANSITION } from './studioDesign';
 import { IconButton } from '../ds/IconButton';
+import { isImeComposing } from '../ds/enterKey';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { getAdminAccess } from '../../services/billing';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
@@ -600,13 +601,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   }, [overlayOpen]);
 
   // Escape closes the phone drawer — unless a menu inside it (which marks the key handled) or a
-  // dialog over it takes the key first.
+  // dialog over it takes the key first, or an IME composition owns it (a rename's Escape that cancels
+  // a half-typed candidate, components/ds/enterKey.ts).
   const drawerOpen = sidebarOpen && !isDesktop;
   const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen;
   useEffect(() => {
     if (!drawerOpen || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
       setSidebarOpen(false);
     };
     window.addEventListener('keydown', onKey);
@@ -1893,9 +1895,6 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         onNoticeAction={handleNoticeAction}
         onReasoningChange={(level) =>
           activeId && updateSession(activeId, (s) => ({ ...s, reasoningLevel: level, updatedAt: Date.now() }))
-        }
-        onWebToggle={(on) =>
-          activeId && updateSession(activeId, (s) => ({ ...s, webSearch: on, updatedAt: Date.now() }))
         }
         onDreamstreamToggle={(on) =>
           activeId && updateSession(activeId, (s) => ({ ...s, dreamstreamAccess: on, updatedAt: Date.now() }))

@@ -318,7 +318,7 @@ describe('the phone drawer and Escape', () => {
   const drawerOpen = () => screen.queryByTitle('Account, theme & exit') !== null;
   const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
-  it('Escape closes the drawer; a menu or the rename field inside it takes Escape first', async () => {
+  it('Escape closes the drawer; a menu, the rename field or an IME composition inside it takes Escape first', async () => {
     expect(window.matchMedia('(min-width: 768px)').matches).toBe(false); // a phone
     await mountChat();
     await startReply();
@@ -345,6 +345,15 @@ describe('the phone drawer and Escape', () => {
     fireEvent.click(screen.getByRole('button', { name: /options for plan my week/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     const field = screen.getByDisplayValue('Plan my week');
+    // An IME's Escape cancels its half-typed candidate (Safari: key 'Escape', keyCode 229; Firefox: isComposing): the
+    // rename stays open and so does the drawer.
+    fireEvent.keyDown(field, { key: 'Escape', keyCode: 229 });
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+    expect(screen.getByDisplayValue('Plan my week')).toBe(field);
+    expect(drawerOpen()).toBe(true);
+    // The drawer itself never takes a composing key, whoever has focus.
+    fireEvent.keyDown(document.body, { key: 'Escape', keyCode: 229 });
+    expect(drawerOpen()).toBe(true);
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByDisplayValue('Plan my week')).toBeNull();
     expect(drawerOpen()).toBe(true);

@@ -78,15 +78,24 @@ describe('ChatSidebar on touch', () => {
     }
   });
 
-  it('rename: an IME commit never renames; a plain Enter does', () => {
+  it('rename: an IME commit never renames, and its keys go no further (the phone drawer closes on an Escape at the window); a plain Enter renames', () => {
     const { onRename } = sidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Options for Trip plan' }));
     fireEvent.click(screen.getByRole('button', { name: /rename/i }));
     const input = screen.getByDisplayValue('Trip plan');
     fireEvent.change(input, { target: { value: 'たび' } });
-    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
-    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+    const atWindow: string[] = [];
+    const listen = (e: KeyboardEvent) => atWindow.push(e.key);
+    window.addEventListener('keydown', listen);
+    try {
+      fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+      fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+      fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    } finally {
+      window.removeEventListener('keydown', listen);
+    }
+    expect(atWindow).toEqual([]);
     expect(onRename).not.toHaveBeenCalled();
     expect(screen.getByDisplayValue('たび')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Enter' });

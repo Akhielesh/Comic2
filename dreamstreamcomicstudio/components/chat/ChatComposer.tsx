@@ -46,14 +46,12 @@ interface ChatComposerProps {
   busy: boolean;
   features: ChatModelFeatures;
   reasoningLevel: ChatReasoningLevel;
-  webSearch: boolean;
   dreamstreamAccess: boolean;
   enabledTools: string[];
   toolsSupported: boolean;
   mcpServers: McpServerConfig[];
   enabledMcpServers: string[];
   onReasoningChange: (level: ChatReasoningLevel) => void;
-  onWebToggle: (on: boolean) => void;
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
   onToggleMcpServer: (id: string, on: boolean) => void;
@@ -117,14 +115,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   busy,
   features,
   reasoningLevel,
-  webSearch,
   dreamstreamAccess,
   enabledTools,
   toolsSupported,
   mcpServers,
   enabledMcpServers,
   onReasoningChange,
-  onWebToggle,
   onDreamstreamToggle,
   onToggleConnector,
   onToggleMcpServer,
@@ -133,7 +129,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSeedConsumed,
   onStop
 }) => {
-  // A seed (a suggested follow-up, a handoff) is the first draft, so the box and Send render filled from the first frame.
+  // A seed passed as `seedText` is the first draft, so the box and Send render filled from the first frame. (Text sent
+  // with a `dreamstream:compose` event, below, lands once the composer has mounted and is listening.)
   const [text, setText] = useState(() => seedText || '');
   const [slashIndex, setSlashIndex] = useState(0);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -449,8 +446,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </select>
           </label>
         )}
-        {/* No Web toggle: live web grounding is the server's own default for OpenRouter turns (server/src/routes/chat.ts
-            ignores a client webSearch flag), so a switch here would not change what the model does. */}
+        {/* No Web toggle, and no Web props: live web grounding is the server's own default for OpenRouter turns
+            (server/src/routes/chat.ts never reads a client webSearch flag), so a switch here would not change what the
+            model does. A real switch needs that server and cost change first (docs/features/chat-composer.md). */}
         <button
           type="button"
           onClick={() => onDreamstreamToggle(!dreamstreamAccess)}

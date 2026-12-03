@@ -4,7 +4,7 @@ import { getProviderDef } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
 import { sourceShortLabel } from '../../services/modelCatalog';
 import { getActiveKey, usageFraction, usageColor, isModelSourceUsable, API_KEYS_CHANGED, type ApiKeyProvider } from '../../services/apiKeys';
-import { CONTROL_BTN, INK, ACCENT_TEXT, STATUS_INK } from './studioDesign';
+import { CONTROL_BTN, INK, ACCENT_TEXT, STATUS_INK, DENSITY } from './studioDesign';
 
 interface ChatModelChipProps {
   modelId: string | null;
@@ -78,7 +78,7 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
   }
 
   return (
-    <button onClick={onClick} className={`flex items-center gap-2 ${CONTROL_BTN} px-3 py-1.5 min-w-0 coarse:min-h-[var(--ds-density-touch)]`} title={titleHint}>
+    <button onClick={onClick} className={`flex items-center gap-2 ${CONTROL_BTN} px-3 py-1.5 min-w-0 ${DENSITY.coarse}`} title={titleHint}>
       {effSource && hasProviderLogo(effSource) ? (
         <ProviderLogo provider={effSource} className="w-4 h-4 shrink-0" style={{ color: def?.accent }} />
       ) : (

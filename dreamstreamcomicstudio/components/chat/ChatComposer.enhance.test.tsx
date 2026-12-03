@@ -19,14 +19,12 @@ const setup = (vision = false) => {
       busy={false}
       features={{ ...features, vision }}
       reasoningLevel={'medium' as never}
-      webSearch={false}
       dreamstreamAccess={false}
       enabledTools={[]}
       toolsSupported={false}
       mcpServers={[]}
       enabledMcpServers={[]}
       onReasoningChange={() => undefined}
-      onWebToggle={() => undefined}
       onDreamstreamToggle={() => undefined}
       onToggleConnector={() => undefined}
       onToggleMcpServer={() => undefined}
