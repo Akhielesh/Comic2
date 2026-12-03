@@ -58,6 +58,19 @@ describe('DraftOfferCard', () => {
     expect(screen.getByRole('status')).toHaveTextContent(line);
   });
 
+  // With settled cards off (SETTLED_CARDS, the kill switch) every card renders live: an answered offer must still offer
+  // nothing, or one tap from earlier in the chat would start a paid writer run the creator had declined.
+  it.each([
+    ['draft', 'You asked the Director for a full draft'],
+    ['not_now', 'Not now']
+  ] as const)('an offer answered %s reads its answer and offers no button, even with settled cards off', (answer, line) => {
+    const studio = makeFakeStudio({ doc: empty() });
+    render(<CardRenderer card={{ ...card, answer }} studio={studio} />);
+    expect(screen.getByRole('status')).toHaveTextContent(line);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+
   it('shows a refusal in words and stays answerable', async () => {
     const studio = makeFakeStudio({ doc: empty() });
     vi.mocked(studio.act).mockResolvedValueOnce({ ok: false, aborted: false, retryable: false, error: 'This comic changed. Reopen it before starting a draft.' } as never);

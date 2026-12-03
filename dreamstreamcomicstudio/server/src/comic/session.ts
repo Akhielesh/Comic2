@@ -531,6 +531,8 @@ export class StudioSession implements StudioSessionApi {
   private activeWork = 0;
   /** This session is running its claimed director draft (holdDirectorDraft). */
   private draftRunning = false;
+  /** Stops the draft this session is running (its turn's abort), for shutdown (stopDirectorDraft). */
+  private draftStop: (() => void) | null = null;
   private lastActiveAt: number;
 
   constructor(opts: StudioSessionOptions) {
@@ -701,16 +703,32 @@ export class StudioSession implements StudioSessionApi {
 
   /**
    * While this session plans the draft it claimed: mark it running here, so the sweeper and Take over can tell a live draft
-   * from one a restart left 'planning'. In memory only (no commit, no save, no timer). Returns the release (idempotent).
+   * from one a restart left 'planning'. In memory only (no commit, no save, no timer). `stop` ends the run (the draft's
+   * turn abort): shutdown calls it (stopDirectorDraft). Returns the release (idempotent).
    */
-  holdDirectorDraft(): () => void {
+  holdDirectorDraft(stop?: () => void): () => void {
     this.draftRunning = true;
+    this.draftStop = stop ?? null;
     let released = false;
     return () => {
       if (released) return;
       released = true;
       this.draftRunning = false;
+      this.draftStop = null;
     };
+  }
+
+  /**
+   * Shutdown: stop the director draft this session is running (true the first time, for each run). The draft commits
+   * 'interrupted' and its turn ends at once, so the final flush carries that, never a plan written after another process
+   * may own the comic (a new process interrupts a draft another boot owned as soon as it loads the comic).
+   */
+  stopDirectorDraft(): boolean {
+    const stop = this.draftRunning ? this.draftStop : null;
+    if (!stop) return false;
+    this.draftStop = null;
+    stop();
+    return true;
   }
 
   resetAbort(): AbortController {
@@ -1002,6 +1020,9 @@ export const sweepIdleSessions = async (now = Date.now()): Promise<number> => {
  * Shutdown (SIGTERM/SIGINT): wait, bounded, for running turns/renders to settle — an image
  * call is paid for once started, so it is drained rather than aborted — then persist every
  * cached session. flush() never throws; the outer race keeps a hung store from blocking exit.
+ * A running Director draft is the exception: it is stopped first (it reads 'interrupted', resumable), because the next
+ * process interrupts it on load and may hand the comic to the creator or a new draft while this one drains; a plan
+ * written here after that would save over the newer state.
  */
 export const hasActiveStudioWork = (): boolean => [...sessions.values()].some(session => session.busy);
 /** A completed render still needs its final database save before a planned replacement. */
@@ -1010,8 +1031,16 @@ export const studioSessionsReadyForRelease = (): boolean =>
 
 export const drainStudioSessions = async (timeoutMs = 25_000): Promise<void> => {
   const deadline = Date.now() + timeoutMs;
+  const stopDrafts = () => {
+    for (const [projectId, session] of sessions) {
+      if (session.stopDirectorDraft()) logger.info('comic_draft_stopped_for_shutdown', { projectId });
+    }
+  };
+  stopDrafts();
   while (hasActiveStudioWork() && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 250));
+    // A draft claimed by a request already in flight when the drain began is stopped as well.
+    stopDrafts();
   }
   await Promise.race([
     Promise.allSettled([...sessions.values()].map((s) => s.flush({ final: true }))),

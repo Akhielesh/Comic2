@@ -339,7 +339,10 @@ export const PAGE_PLAN_SCHEMA = obj({
   }
 });
 
-/** A whole new plan (one call) also names the comic: the Director's draft titles an untitled comic with it. */
+/**
+ * A whole new plan (one call) that also names the comic, asked only when the caller uses the title (writePagePlan
+ * `title`: the Director's draft of an untitled comic). Every other plan keeps PAGE_PLAN_SCHEMA and pays for no title.
+ */
 export const TITLED_PLAN_SCHEMA = obj({ title: str, ...(PAGE_PLAN_SCHEMA.properties as Record<string, unknown>) });
 
 /** The task sentence that asks for that title (a full plan and the long plan's outline). */
@@ -592,6 +595,8 @@ export const writerUserMessage = (
     sourcePages?: number[];
     /** Replaces the default TASK line. */
     task?: string;
+    /** A whole new plan whose caller names the comic with it: the default TASK line also asks for the title. */
+    title?: boolean;
   }
 ): string => {
   const b = doc.brief;
@@ -714,7 +719,7 @@ export const writerUserMessage = (
       ? `TASK: ${opts.task}`
       : targets
       ? `TASK: Rewrite only page${targets.length > 1 ? 's' : ''} ${targets.map((t) => t.n).join(', ')}, applying the author's instructions and keeping everything else that works. Return exactly ${targets.length} page${targets.length > 1 ? 's' : ''} in "pages", each with its original n (${targets.map((t) => t.n).join(', ')}).`
-      : `TASK: Write the complete plan: exactly ${pageCount} page${pageCount > 1 ? 's' : ''}, n = 1 to ${pageCount}. ${PLAN_TITLE_TASK}`
+      : `TASK: Write the complete plan: exactly ${pageCount} page${pageCount > 1 ? 's' : ''}, n = 1 to ${pageCount}.${opts.title ? ` ${PLAN_TITLE_TASK}` : ''}`
   );
   return parts.join('\n\n');
 };
@@ -1370,7 +1375,6 @@ export const CHUNK_PAGES = 5;
 const CHUNK_CONCURRENCY = 3;
 
 const OUTLINE_SCHEMA = obj({
-  title: str,
   pages: {
     type: 'array',
     items: obj({
@@ -1380,6 +1384,8 @@ const OUTLINE_SCHEMA = obj({
   },
   newCast: (PAGE_PLAN_SCHEMA.properties as Record<string, unknown>).newCast
 });
+/** The outline of a long plan whose caller names the comic (writePagePlan `title`). */
+const TITLED_OUTLINE_SCHEMA = obj({ title: str, ...(OUTLINE_SCHEMA.properties as Record<string, unknown>) });
 
 interface RawPlan {
   pages: Record<string, unknown>[];
@@ -1473,6 +1479,11 @@ export async function writePagePlan(args: {
   rating?: ContentRating;
   /** P5-TRUTH (COMIC_STORY_FIXES, read per request by the caller): crowd lines stay crowd lines. */
   storyFixes?: boolean;
+  /**
+   * A whole new plan only: also ask the writer for the comic's title (the schema and one task sentence). Only a caller
+   * that uses it asks (the Director's draft of an untitled comic); every other plan pays for no title.
+   */
+  title?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1481,7 +1492,7 @@ export async function writePagePlan(args: {
   /** Plain notes for the plan card (present only when there is something to say): layouts the validator
    *  re-chose so the words fit, and the storybook panel clamp. */
   notes?: string[];
-  /** A whole new plan: the title the writer gave the comic (absent when it gave none). */
+  /** A whole new plan asked for `title`: the title the writer gave the comic (absent when it gave none). */
   title?: string;
 }> {
   const { doc } = args;
@@ -1502,7 +1513,8 @@ export async function writePagePlan(args: {
 
   let normalized: NormalizedPlan;
   let acceptedOutline: OutlinePage[] | undefined;
-  // A whole new plan names the comic (the latest usable reply's title wins).
+  // A whole new plan asked for a title names the comic (the latest usable reply's title wins).
+  const titled = args.title === true && !revising;
   let planTitle = '';
   const keepTitle = (json: unknown) => {
     planTitle = replyTitle(json) || planTitle;
@@ -1513,12 +1525,12 @@ export async function writePagePlan(args: {
       llm: args.llm,
       role: 'writer',
       system,
-      user: writerUserMessage(doc, { instructions: args.instructions, targets }),
+      user: writerUserMessage(doc, { instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
       schemaName: 'comic_page_plan',
-      schema: targets ? PAGE_PLAN_SCHEMA : TITLED_PLAN_SCHEMA,
+      schema: titled ? TITLED_PLAN_SCHEMA : PAGE_PLAN_SCHEMA,
       validate: (json) => {
         const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes });
-        if (!targets && check.value) keepTitle(json);
+        if (titled && check.value) keepTitle(json);
         return check;
       },
       failure,
@@ -1572,14 +1584,14 @@ export async function writePagePlan(args: {
           'Introduce any new named character in newCast with a full look. ' +
           'For changes, record only a visible, lasting change on this page (up to four). Use the exact character name for outfit, holding or marks, or a prop name for prop. ' +
           'values is the resulting outfit, held items, distinguishing marks or prop state. Use [] to explicitly clear a prior state. Include a short verbatim evidence quote from the summary or source. ' +
-          'If nothing changes, return changes: []. Do not reveal a future change early. Panels and dialogue are written in step 2. ' +
-          PLAN_TITLE_TASK
+          'If nothing changes, return changes: []. Do not reveal a future change early. Panels and dialogue are written in step 2.' +
+          (titled ? ` ${PLAN_TITLE_TASK}` : '')
       }),
       schemaName: 'comic_page_outline',
-      schema: OUTLINE_SCHEMA,
+      schema: titled ? TITLED_OUTLINE_SCHEMA : OUTLINE_SCHEMA,
       validate: (json) => {
         const check = normalizeOutline(json, pageCount, sourceForEvidence);
-        if (check.value) keepTitle(json);
+        if (titled && check.value) keepTitle(json);
         return check;
       },
       failure,
@@ -1692,7 +1704,7 @@ export async function writePagePlan(args: {
     ...(costUsd !== undefined ? { costUsd } : {}),
     model,
     ...(notes.length ? { notes } : {}),
-    ...(!revising && planTitle ? { title: planTitle } : {})
+    ...(titled && planTitle ? { title: planTitle } : {})
   };
 }
 

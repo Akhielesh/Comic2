@@ -1133,7 +1133,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   return est;
 }
 
-const budgetOf = (settings: Settings): number | undefined =>
+export const budgetOf = (settings: Settings): number | undefined =>
   typeof settings.budgetUsd === 'number' && Number.isFinite(settings.budgetUsd) && settings.budgetUsd > 0 ? settings.budgetUsd : undefined;
 
 /** No page of the project has ever been drawn (first_render guard). */
@@ -5291,6 +5291,8 @@ export async function planPages(
       // The account-clamped rating: a kids comic (or a young account) is never written above its ceiling.
       rating: ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating,
       ...(p5FlagOn('storyFixes', ctx.caps?.admin === true) ? { storyFixes: true } : {}),
+      // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
+      ...(opts.draft?.written ? { title: true } : {}),
       signal
     });
     end(true);

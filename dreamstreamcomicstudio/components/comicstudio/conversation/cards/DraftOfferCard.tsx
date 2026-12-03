@@ -6,7 +6,10 @@
 //     idea and id, through the normal stream path (screen, cooldown, the claim); the server then stamps the card;
 //   - "Not now" sends the free decline_draft_offer, which stamps the card and starts nothing;
 //   - while a draft plans, once a plan exists, while an approval is open or something draws, it reads one plain line
-//     and offers nothing (a stale card never starts a second plan).
+//     and offers nothing (a stale card never starts a second plan);
+//   - once answered (the server's stamp) it reads the answer in one line and offers nothing, even where settled cards
+//     are off (SETTLED_CARDS, the kill switch): an offer the creator declined, or took for a draft since paused, never
+//     starts the writer from earlier in the chat.
 // Ink only: the button spends (the writer), so no colour sits on it or beside it.
 
 import React, { useState } from 'react';
@@ -38,6 +41,10 @@ export const draftOfferBlock = (studio: Pick<Studio, 'doc' | 'renderingTotal'>):
   return null;
 };
 
+/** An answered offer in one line: the same words as its settled summary (shared/comic/settle.ts summaryOf). */
+export const draftOfferAnswerText = (answer: DraftOfferCardData['answer']): string | null =>
+  answer === 'draft' ? 'You asked the Director for a full draft' : answer === 'not_now' ? 'Not now' : null;
+
 /** The action "Draft the whole comic" sends: the card's idea (the saved script when the card has none). */
 export const draftOfferAction = (card: DraftOfferCardData, doc: NonNullable<Studio['doc']>): Extract<StudioAction, { type: 'start_director_draft' }> | null => {
   const idea = (typeof card.idea === 'string' && card.idea.trim() ? card.idea : doc.source.script || '').trim();
@@ -57,7 +64,8 @@ export const DraftOfferCard: React.FC<{ card: DraftOfferCardData; studio: Studio
   const doc = studio.doc;
   if (!doc || !card || typeof card.id !== 'string') return null;
   const handsOn = doc.directorDraft?.status === 'hands_on';
-  const blocked = draftOfferBlock(studio);
+  const answered = draftOfferAnswerText(card.answer);
+  const blocked = answered ?? draftOfferBlock(studio);
   const action = draftOfferAction(card, doc);
 
   const send = async (kind: 'draft' | 'not_now') => {

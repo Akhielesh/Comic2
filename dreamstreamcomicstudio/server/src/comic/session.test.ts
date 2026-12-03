@@ -623,6 +623,28 @@ describe('getStudioSession', () => {
     expect(store.saves.length).toBe(before + 1);
   });
 
+  it('drainStudioSessions stops a director draft claimed while it waits, and keeps waiting for the turn to end', async () => {
+    const store = fakeDocStore();
+    store.docs.set('p1', { userId: 'u1', doc: createEmptyDoc('p1') });
+    const session = await getStudioSession('p1', 'u1', store);
+    // A request already in flight when the drain begins: its turn is reserved, and it claims the draft after that.
+    const endTurn = session.reserveTurn()!;
+    const drained = drainStudioSessions(3_000);
+    await session.claimDirectorDraft(0, 'A fox carries letters.');
+    let release: () => void = () => undefined;
+    const stop = vi.fn(() => {
+      session.commit([{ op: 'director_draft', draft: { status: 'interrupted', idea: 'A fox carries letters.' } }], { origin: 'job' });
+      release();
+      endTurn();
+    });
+    release = session.holdDirectorDraft(stop);
+    const began = Date.now();
+    await drained;
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(Date.now() - began).toBeLessThan(2_500);
+    expect(store.docs.get('p1')!.doc.directorDraft).toMatchObject({ status: 'interrupted' });
+  });
+
   it('retires a session on a terminal save failure: notifies, aborts, and reports persisted', async () => {
     const store = fakeDocStore();
     store.docs.set('p1', { userId: 'u1', doc: plannedDoc('p1') });
@@ -849,13 +871,21 @@ describe('a director draft that was planning when its process went away', () => 
     const saves = store.saves.length;
     const rev = session.doc.rev;
     expect(session.directorDraftRunning).toBe(false);
-    const release = session.holdDirectorDraft();
+    expect(session.stopDirectorDraft()).toBe(false);
+    const stop = vi.fn();
+    const release = session.holdDirectorDraft(stop);
     expect(session.directorDraftRunning).toBe(true);
     expect(store.saves.length).toBe(saves);
     expect(session.doc.rev).toBe(rev);
+    // Shutdown stops the running draft through the hold's stop (the draft's turn abort), once.
+    expect(session.stopDirectorDraft()).toBe(true);
+    expect(session.stopDirectorDraft()).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
     release();
     release();
     expect(session.directorDraftRunning).toBe(false);
+    expect(session.stopDirectorDraft()).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
     session.dispose();
   });
 
