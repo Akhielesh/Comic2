@@ -112,6 +112,9 @@ import { StageStrip } from './stage/StageStrip';
 import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
+import { buildStudioHint, lastPointerType, viewingOf, type StudioHintSource } from './voice/studioHint';
+import { voiceChoiceOp, voiceMenuRows } from './voice/voiceMenu';
+import { loadComicVoicePrefs, voicePreferenceOf } from '../../services/comicVoicePrefs';
 
 export { SPLIT_STORAGE_KEY };
 
@@ -440,6 +443,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   rows.push({ id: 'settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, opensSheet: true, onSelect: onOpenSettings });
   rows.push({ id: 'resync', label: 'Resync', icon: <RefreshCw className="h-4 w-4" />, hint: 'Reload the latest saved state', onSelect: () => void studio.refresh() });
   if (install.canInstall) rows.push({ id: 'install', label: 'Install the app', icon: <Download className="h-4 w-4" />, hint: 'Open the studio from your home screen', onSelect: install.install });
+  // "How I talk" (simple-creation.md): this comic's own voice, one group of menuitemradio rows (free; not an undo step).
+  rows.push(...voiceMenuRows({ caps: studio.caps, choice: doc.settings.voice, set: (voice) => void studio.patch([voiceChoiceOp(voice)], { undo: false }) }));
 
   const spendSheet = (
     <div className="mx-auto w-fit max-w-full">
@@ -991,7 +996,13 @@ interface WorkspaceProps {
   onInitialIdeaConsumed?: (id: string) => void;
 }
 
-export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioController }> = ({ studio, onBack, panel, initialIdea, onInitialIdeaConsumed }) => {
+export const ComicStudioShell: React.FC<
+  WorkspaceProps & {
+    studio: ComicStudioController;
+    /** Filled with the per-message hint source (voice/studioHint.ts) for useStudio; absent (fixtures, QA): no hint. */
+    hintSource?: React.MutableRefObject<StudioHintSource | null>;
+  }
+> = ({ studio, onBack, panel, initialIdea, onInitialIdeaConsumed, hintSource }) => {
   const ff = useFormFactor();
   useComicThemeScope(!isComicsHost());
   useThemeColor();
@@ -1037,6 +1048,37 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   // The pane switcher remembers its choice per window class (an iPad portrait and landscape can differ).
   useEffect(() => setPaneModeState(readPaneMode(ff.widthClass)), [ff.widthClass]);
   const paneMode: PaneMode = showsPaneSwitcher(ff) ? paneModeState : 'both';
+
+  // The per-message hint (simple-creation.md § The hint): what is on screen when a message or an action goes, read at
+  // that moment from the latest layout (no re-render, nothing sent on its own).
+  const hintView = useRef({ ff, readerOpen, boardShown: false, editorPage: null as string | null, userId: user?.id ?? null });
+  hintView.current = {
+    ff,
+    readerOpen,
+    boardShown: phone ? view === 'board' : paneMode !== 'chat',
+    editorPage: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
+    userId: user?.id ?? null
+  };
+  useEffect(() => {
+    if (!hintSource) return;
+    lastPointerType();
+    const source: StudioHintSource = (input) => {
+      const v = hintView.current;
+      const part = partStore.get();
+      const pageId = v.editorPage ?? (part?.kind === 'page' ? part.id : null);
+      return buildStudioHint({
+        ff: v.ff,
+        viewing: viewingOf({ readerOpen: v.readerOpen, boardShown: v.boardShown, pageId }),
+        voice: voicePreferenceOf(loadComicVoicePrefs(v.userId)),
+        said: input === 'voice',
+        lastPointer: lastPointerType()
+      });
+    };
+    hintSource.current = source;
+    return () => {
+      if (hintSource.current === source) hintSource.current = null;
+    };
+  }, [hintSource, partStore]);
   const setPaneMode = useCallback(
     (mode: PaneMode) => {
       setPaneModeState(mode);
@@ -1468,7 +1510,9 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
 };
 
 export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ projectId, onBack, panel, initialIdea, onInitialIdeaConsumed }) => {
-  const studio = useStudio(projectId);
+  // The shell fills this with the per-message hint source; useStudio reads it when a message or an action starts.
+  const hintSource = useRef<StudioHintSource | null>(null);
+  const studio = useStudio(projectId, { hint: (input) => hintSource.current?.(input) });
   // The message box opens with a new comic's first idea (App's), else the notes the assistant saved for this comic's
   // Director (services/assistantStory.ts). Both only prefill; the notes are forgotten once a message from the box goes.
   const { user } = useAuth();
@@ -1483,7 +1527,7 @@ export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ 
   // this account (services/composerDrafts.ts): empty for a new comic, the words left behind for one opened before.
   return (
     <DraftOwnerContext.Provider value={identityKey(user?.id)}>
-      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} />
+      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} hintSource={hintSource} />
     </DraftOwnerContext.Provider>
   );
 };

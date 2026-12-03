@@ -75,8 +75,10 @@ import {
   type StreamRequest,
   type StudioEvent,
   type StudioFocus,
+  type StudioHint,
   type StudioLive
 } from '../../shared/comic/events';
+import type { StudioHintSource } from './voice/studioHint';
 import {
   mapAssetRefs,
   variantFor,
@@ -231,6 +233,8 @@ interface OutgoingMessage {
   card?: OptionCardAnswer;
   /** The notes it carries, put back in Up next if the server answers BUSY (plan §3 A1). */
   requeue?: { notes: QueuedNote[]; at: 'head' | 'tail' };
+  /** The words came from dictation. */
+  input?: 'voice';
 }
 
 /** Extra state the conversation pane uses on top of the shared StudioController contract. */
@@ -284,6 +288,11 @@ export interface UseStudioDeps {
   steerStudio?: SteerStudioFn;
   /** Overrides some backend calls (the QA `live-turn` scene streams a scripted turn); absent = studioApi's. */
   transport?: Partial<StudioTransport>;
+  /**
+   * The per-message hint (voice/studioHint.ts): the shell builds it from its layout and the account's voice preference.
+   * Read when a message or an action starts; absent = no hint (the server reads a desktop and the comic's own voice).
+   */
+  hint?: StudioHintSource;
 }
 
 /** The transport in use: each call read at call time, so a test's module mock of studioApi still answers. */
@@ -479,6 +488,22 @@ export const withTimeZone = (request: StreamRequest, caps: StudioCaps): StreamRe
   return tz ? { ...request, tz } : request;
 };
 
+
+/** The hint for a message or an action (UseStudioDeps.hint); a source that throws sends none (a hint only shapes words). */
+const hintFrom = (deps: UseStudioDeps, input?: 'voice'): StudioHint | undefined => {
+  try {
+    return deps.hint?.(input);
+  } catch {
+    return undefined;
+  }
+};
+
+/** An action's stream carries the hint too, so the studio's own lines for it speak the same way (patches excluded). */
+export const withActionHint = (request: StreamRequest, deps: UseStudioDeps): StreamRequest => {
+  if (request.kind !== 'action' || request.hint || request.action?.type === 'patch') return request;
+  const hint = hintFrom(deps);
+  return hint ? { ...request, hint } : request;
+};
 
 export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStudioController {
   const [state, dispatch] = useReducer(studioReducer, undefined, initialStudioState);
@@ -789,7 +814,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       try {
         await transportOf(depsRef.current).streamStudio(
           projectRef.current,
-          request.kind === 'attach' ? request : withTimeZone(request, capsRef.current),
+          request.kind === 'attach' ? request : withTimeZone(withActionHint(request, depsRef.current), capsRef.current),
           (raw) => {
             let event = raw;
             // The server can refuse inside the stream (an `error` event, then close). Its text is
@@ -1123,6 +1148,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(m.focus ? { focus: m.focus } : {}),
         ...(m.card ? { card: m.card } : {}),
         ...(m.requeue ? { requeue: m.requeue } : {}),
+        ...(m.input ? { input: m.input } : {}),
         at: Date.now(),
         status: 'sending',
         streamId
@@ -1130,13 +1156,15 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       dispatch({ type: 'message_pending', message: pending });
       const attachments = [...m.files, ...m.inbox.map((inboxPath) => ({ inboxPath }))];
       const generation = generationRef.current;
+      const hint = hintFrom(depsRef.current, m.input);
       const request: StreamRequest & { card?: OptionCardAnswer } = {
         kind: 'message',
         text: m.text,
         ...(attachments.length ? { attachments } : {}),
         ...(targets ? { attachmentTargets: targets } : {}),
         ...(m.focus ? { focus: m.focus } : {}),
-        ...(m.card ? { card: m.card } : {})
+        ...(m.card ? { card: m.card } : {}),
+        ...(hint ? { hint } : {})
       };
       // The bubble travels with the stream: a studio that opens this comic before the server records the message
       // still shows it (or its failure).
@@ -1212,7 +1240,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const targets = Array.isArray(o.attachmentTargets) && o.attachmentTargets.length ? o.attachmentTargets : undefined;
       const focus = o.focus === 'selection' ? focusFromSelection(selectionRef.current) : o.focus;
       const card = o.card && typeof o.card.id === 'string' && o.card.id ? o.card : undefined;
-      const message: OutgoingMessage = { text: clean, files, inbox, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}), ...(card ? { card } : {}) };
+      const input = o.input === 'voice' ? o.input : undefined;
+      const message: OutgoingMessage = { text: clean, files, inbox, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}), ...(card ? { card } : {}), ...(input ? { input } : {}) };
 
       if (!liveQueueOn(capsRef.current)) {
         // Queue off: one turn at a time, as before — but say so ('refused'), so the composer keeps the draft, and tell
@@ -1268,7 +1297,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(pending.inboxPaths?.length ? { inboxPaths: pending.inboxPaths } : {}),
       ...(pending.attachmentTargets?.length ? { attachmentTargets: pending.attachmentTargets } : {}),
       ...(pending.focus ? { focus: pending.focus } : {}),
-      ...(pending.card ? { card: pending.card } : {})
+      ...(pending.card ? { card: pending.card } : {}),
+      ...(pending.input ? { input: pending.input } : {})
     });
   }, [send]);
 

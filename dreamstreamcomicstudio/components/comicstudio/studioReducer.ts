@@ -83,6 +83,8 @@ export interface PendingUserMessage {
   focus?: StudioFocus;
   /** The option card the message answers (OptionCardAnswer in useStudio), re-sent by "Try again". */
   card?: { id: string; choiceIds?: string[]; custom?: string };
+  /** The words came from dictation (SendOptions.input), kept for "Try again". */
+  input?: 'voice';
   /**
    * Live queue (plan §3 A1): the notes this message carries. If the server answers BUSY (another tab or device holds
    * the turn) they go back to Up next — drained notes at the head, a message sent straight from the composer at the

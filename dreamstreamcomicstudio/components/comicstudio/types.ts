@@ -156,6 +156,8 @@ export interface SendOptions {
   attachmentTargets?: AttachmentTarget[];
   /** 'selection' ⇒ derived from `selection`. */
   focus?: StudioFocus | 'selection';
+  /** 'voice': the words came from dictation (the Director reads them back first; simple-creation.md § The hint). */
+  input?: 'voice';
 }
 
 export interface RefUploadResult {
