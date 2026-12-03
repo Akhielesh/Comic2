@@ -218,6 +218,8 @@ function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicD
 /** Overlay lettering is required for translated editions; a painted cover gets a one-time textless redraw. */
 function LetteringNotices({ studio, doc }: { studio: StudioController; doc: ComicDoc }) {
   const [confirming, setConfirming] = useState<'pages' | 'cover' | null>(null);
+  // The lettering switch did not save, so the paid redraw was not started (it would have redrawn with words painted in).
+  const [unsaved, setUnsaved] = useState(false);
   const byok = !!studio.caps?.byok;
   // Prices in the viewer's terms: governed users read a share of their usage, never dollars.
   const cost = useCostFormat(studio);
@@ -250,7 +252,14 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
                 className="coarse:h-11"
                 onClick={async () => {
                   setConfirming(null);
-                  await studio.patch([{ op: 'format', patch: { lettering: 'overlay' } }], { label: 'Overlay lettering' });
+                  setUnsaved(false);
+                  // The redraw is paid and only worth it once the lettering is overlay: a save that fails stops here.
+                  let failed = false;
+                  await studio.patch([{ op: 'format', patch: { lettering: 'overlay' } }], { label: 'Overlay lettering', onFailed: () => { failed = true; } });
+                  if (failed) {
+                    setUnsaved(true);
+                    return;
+                  }
                   await studio.act({ type: 'render_pages', pageIds: pages.map((p) => p.id), quotedUsd: usd });
                 }}
               >
@@ -261,10 +270,11 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
               </GhostButton>
             </div>
           ) : (
-            <GhostButton size="sm" className="coarse:h-11" onClick={() => setConfirming('pages')}>
+            <GhostButton size="sm" className="coarse:h-11" onClick={() => { setUnsaved(false); setConfirming('pages'); }}>
               Convert to overlay lettering…
             </GhostButton>
           )}
+          {unsaved && <p role="status">Lettering wasn’t saved, so nothing was redrawn. Nothing was charged; try again in a moment.</p>}
         </div>
       );
     }
