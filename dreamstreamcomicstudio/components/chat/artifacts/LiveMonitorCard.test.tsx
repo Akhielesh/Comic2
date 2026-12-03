@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({ refreshArtifact: vi.fn() }));
 vi.mock('../../../services/chatApi', () => api);
 
 import { LiveMonitorCard, cadenceLabel } from './LiveMonitorCard';
+import { DensityProvider } from './kit';
 
 const NOW = Date.parse('2026-11-26T12:00:00Z');
 const quote = (price: number): ChatArtifact => ({ type: 'stock_quote', data: { symbol: 'TEST', price } });
@@ -101,19 +102,69 @@ describe('LiveMonitorCard: sleepable', () => {
     expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed read keeps the last snapshot and offers Try again', async () => {
+  it('a failed read keeps the last snapshot, says how old it is and offers Try again', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     api.refreshArtifact.mockRejectedValueOnce(new Error('upstream down'));
     render(<LiveMonitorCard data={monitor()} renderEmbedded={embedded} />);
+    vi.setSystemTime(NOW + 40 * 60_000);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh TEST monitor' }));
     await flush();
     expect(screen.getByTestId('embedded')).toHaveTextContent('price 1');
-    expect(screen.getByText('Couldn’t refresh')).toBeInTheDocument();
-    expect(screen.getByText('Couldn’t refresh. Showing the last snapshot.')).toBeInTheDocument();
+    // The age is on screen, not only in a title a phone cannot reach, and the screen reader hears it once.
+    expect(screen.getByText('Couldn’t refresh · from 40m ago')).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t refresh. Showing the snapshot read 40m ago.')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(screen.getByText('Couldn’t refresh · from 45m ago')).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t refresh. Showing the snapshot read 40m ago.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again: TEST monitor' }));
     await flush();
     expect(screen.getByTestId('embedded')).toHaveTextContent('price 2');
     expect(screen.getByText('Updated just now')).toBeInTheDocument();
+  });
+
+  it('a compact monitor keeps the age beside a failed read', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    api.refreshArtifact.mockRejectedValueOnce(new Error('upstream down'));
+    render(
+      <DensityProvider value="compact">
+        <LiveMonitorCard data={monitor()} renderEmbedded={embedded} />
+      </DensityProvider>
+    );
+    vi.setSystemTime(NOW + 40 * 60_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh TEST monitor' }));
+    await flush();
+    expect(screen.getByText('Couldn’t refresh · 40m ago')).toBeInTheDocument();
+  });
+
+  it('a failed first snapshot says so, not that an old one is showing', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    api.refreshArtifact.mockRejectedValueOnce(new Error('upstream down'));
+    render(<LiveMonitorCard data={monitor({ artifact: undefined, asOf: undefined })} renderEmbedded={embedded} />);
+    await flush();
+    expect(screen.getByText('Couldn’t load the first snapshot.')).toBeInTheDocument();
+    expect(screen.getByText('The first snapshot didn’t load. Try again.')).toBeInTheDocument();
+  });
+
+  it('a monitor whose source keeps failing asks again only once per cadence, however often you come back', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    api.refreshArtifact.mockRejectedValue(new Error('upstream down'));
+    render(<LiveMonitorCard data={monitor({ asOf: new Date(NOW - 10 * 60_000).toISOString() })} renderEmbedded={embedded} />);
+    await focus();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 4; i += 1) {
+      vi.setSystemTime(Date.now() + 60_000);
+      await focus();
+    }
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 60_000);
+    await focus();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(2);
+    // Try again is never held back.
+    fireEvent.click(screen.getByRole('button', { name: 'Try again: TEST monitor' }));
+    await flush();
+    expect(api.refreshArtifact).toHaveBeenCalledTimes(3);
   });
 
   it('with no snapshot it loads once on screen; the Gallery demo (refreshOnReturn off) reads only on Refresh', async () => {

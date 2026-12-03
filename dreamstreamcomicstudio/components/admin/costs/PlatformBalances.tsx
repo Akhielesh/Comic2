@@ -4,13 +4,16 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { getPlatformBalances, refreshPlatformBalance, type PlatformBalanceHistory } from '../../../services/adminProviderBalances';
 import { PROVIDER_BALANCE_CAPABILITIES, type BalanceProvider, type ProviderBalanceReport } from '../../../shared/providerBalances';
 import { providerShortLabel } from '../../../shared/providers';
-import { DENSITY, FOCUS_RING } from '../../chat/studioDesign';
+import { DENSITY, FOCUS_RING, RADIUS_CONTROL } from '../../chat/studioDesign';
+import { Button } from '../../ds';
 import { ProviderReading } from '../../usage/ProviderReading';
 
 const SOURCES = (Object.keys(PROVIDER_BALANCE_CAPABILITIES) as BalanceProvider[])
   .filter(provider => PROVIDER_BALANCE_CAPABILITIES[provider] !== 'dashboard');
 const control = `rounded-lg border border-[var(--ds-hairline)] px-3 py-1.5 text-sm font-medium ${DENSITY.coarse} ${FOCUS_RING}`;
 interface Check { report?: ProviderBalanceReport; notice?: string; }
+/** What the last Check again found: still refreshing, or saved readings that are current. */
+type Recheck = 'idle' | 'still' | 'current';
 
 function Readings({ ownerId }: { ownerId: string }) {
   const [provider, setProvider] = useState<BalanceProvider>('openrouter');
@@ -18,24 +21,46 @@ function Readings({ ownerId }: { ownerId: string }) {
   const [checks, setChecks] = useState<Partial<Record<BalanceProvider, Check>>>({});
   const [pending, setPending] = useState<BalanceProvider | null>(null);
   const [rechecking, setRechecking] = useState(false);
+  const [recheck, setRecheck] = useState<Recheck>('idle');
+  const [rechecked, setRechecked] = useState(0);
   const request = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
+  const region = useRef<HTMLDivElement>(null);
   // Saved readings load on opening and on "Check again". Keep it sleepable (CLAUDE.md): when the server says it is
   // refreshing them in the background, the panel says so and offers Check again; nothing re-reads on a clock.
-  const load = useCallback(async () => {
-    if (reading.current) return;
+  // Resolves with what the read found (null when another read was in flight or this one was dropped).
+  const load = useCallback(async (): Promise<{ available: boolean; refreshing: boolean } | null> => {
+    if (reading.current) return null;
     const controller = new AbortController();
     reading.current = controller;
     setRechecking(true);
     try {
       const response = await getPlatformBalances(ownerId, controller.signal);
-      if (!controller.signal.aborted) setHistory(response);
+      if (controller.signal.aborted) return null;
+      setHistory(response);
+      return { available: response.available, refreshing: !!response.balancesRefreshing };
     } catch {
-      if (!controller.signal.aborted) setHistory(prev => ({ available: false, balanceReports: prev?.balanceReports ?? [] }));
+      if (controller.signal.aborted) return null;
+      setHistory(prev => ({ available: false, balanceReports: prev?.balanceReports ?? [] }));
+      return { available: false, refreshing: false };
     } finally {
       if (reading.current === controller) { reading.current = null; setRechecking(false); }
     }
   }, [ownerId]);
+  const checkAgain = async () => {
+    const found = await load();
+    if (!found) return;
+    setRecheck(!found.available ? 'idle' : found.refreshing ? 'still' : 'current');
+    setRechecked(n => n + 1);
+  };
+  // Once the readings are current (or could not load) the notice and its Check again button go. A keyboard or screen
+  // reader user who pressed it keeps their place in the panel instead of falling back to the top of the page; focus
+  // that has moved on elsewhere is left alone.
+  useEffect(() => {
+    if (!rechecked) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) region.current?.focus();
+  }, [rechecked]);
   useEffect(() => {
     void load();
     return () => { reading.current?.abort(); reading.current = null; request.current?.abort(); };
@@ -81,16 +106,19 @@ function Readings({ ownerId }: { ownerId: string }) {
           {pending === provider ? 'Checking provider…' : 'Check provider'}
         </button>
       </div>
-      <div aria-live="polite" aria-busy={pending === provider} className="space-y-2 text-xs text-[var(--ds-muted)]">
+      <div ref={region} tabIndex={-1} role="group" aria-label="Saved platform readings" aria-live="polite"
+        aria-busy={pending === provider} className={`space-y-2 text-xs text-[var(--ds-muted)] ${RADIUS_CONTROL} ${FOCUS_RING}`}>
         {!history && !check && <p>Loading saved readings…</p>}
         {history?.balancesRefreshing && (
           <p className="flex flex-wrap items-center gap-2">
-            <span>Refreshing saved readings in the background.</span>
-            <button className={control} type="button" disabled={rechecking} onClick={() => void load()}>
-              {rechecking ? 'Checking…' : 'Check again'}
-            </button>
+            <span>{recheck === 'still' ? 'Still refreshing saved readings in the background.' : 'Refreshing saved readings in the background.'}</span>
+            {/* The ds Button: `loading` keeps focus on it and says it is busy while it reads. */}
+            <Button variant="outline" size="sm" loading={rechecking} onClick={() => void checkAgain()}>
+              Check again
+            </Button>
           </p>
         )}
+        {recheck === 'current' && history?.available && !history.balancesRefreshing && <p>Saved readings are up to date.</p>}
         {history && !history.available && <p>Saved readings could not be loaded.</p>}
         {check?.notice && <p>{check.notice}</p>}
         {current && <ProviderReading report={current} />}

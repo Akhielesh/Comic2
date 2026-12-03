@@ -69,14 +69,38 @@ describe('Cost Centre platform readings', () => {
     // Keep it sleepable: an open panel left alone reads nothing more.
     await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
     expect(api.getPlatformBalances).toHaveBeenCalledTimes(1);
-    // Still refreshing: it says so again and keeps the button.
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check again' })));
+    // Still refreshing: it says so again and keeps the button, with a keyboard user's focus on it.
+    const again = screen.getByRole('button', { name: 'Check again' });
+    expect(again).toHaveAttribute('data-slot', 'button');
+    again.focus();
+    await act(async () => fireEvent.click(again));
     expect(api.getPlatformBalances).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check again' })));
+    expect(screen.getByText('Still refreshing saved readings in the background.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBe(again);
+    expect(document.activeElement).toBe(again);
+    await act(async () => fireEvent.click(again));
     expect(api.getPlatformBalances).toHaveBeenCalledTimes(3);
     expect(screen.getByText(/USD\s+89\.00/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    // The button went with the notice: focus stays in the panel, on the readings, and the panel says they are current.
+    const readings = screen.getByRole('group', { name: 'Saved platform readings' });
+    expect(document.activeElement).toBe(readings);
+    expect(readings).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByText('Saved readings are up to date.')).toBeInTheDocument();
     expect(api.refreshPlatformBalance).not.toHaveBeenCalled();
+  });
+
+  it('Check again leaves focus alone when the person has already moved on', async () => {
+    api.getPlatformBalances
+      .mockResolvedValueOnce({ available: true, balancesRefreshing: true, balanceReports: [saved] })
+      .mockResolvedValue({ available: true, balancesRefreshing: false, balanceReports: [saved] });
+    render(<PlatformBalances />);
+    await act(async () => open());
+    const provider = screen.getByLabelText('Platform provider');
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    provider.focus();
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(document.activeElement).toBe(provider);
   });
 });

@@ -79,19 +79,54 @@ describe('ToolsDashboard: provider usage without a timer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh provider usage' }));
     await flush();
     expect(screen.getByText(/10 \/ 1,000 today/)).toBeInTheDocument();
-    expect(screen.getByText('Couldn’t refresh · showing the reading from 2m ago')).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t refresh · showing the reading from 2m ago')).not.toHaveAttribute('role');
+    // The live region was there from the start; only its words change, so a screen reader speaks them.
+    expect(screen.getByTestId('usage-announcer')).toHaveTextContent(
+      'Couldn’t refresh provider usage. Showing the reading from 2m ago.'
+    );
+    // The label keeps ageing; the announcement keeps the words it was given, so it is not spoken again.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+    });
+    expect(screen.getByText('Couldn’t refresh · showing the reading from 5m ago')).toBeInTheDocument();
+    expect(screen.getByTestId('usage-announcer')).toHaveTextContent(
+      'Couldn’t refresh provider usage. Showing the reading from 2m ago.'
+    );
+  });
+
+  it('a read that keeps failing is asked again on a return only once the 30 s window has passed', async () => {
+    render(<ToolsDashboard />);
+    await flush();
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
+    vi.setSystemTime(NOW + 2 * 60_000);
+    await focus();
+    await flush();
+    expect(usageReads()).toBe(2);
+    vi.setSystemTime(NOW + 2 * 60_000 + 20_000);
+    await focus();
+    await flush();
+    expect(usageReads()).toBe(2);
+    vi.setSystemTime(NOW + 2 * 60_000 + 30_000);
+    await focus();
+    await flush();
+    expect(usageReads()).toBe(3);
   });
 
   it('a failed first read (a backend still starting) says so and offers Refresh', async () => {
     fetchMock.mockImplementationOnce(async () => new Response('{"error":"backend_starting"}', { status: 503 }));
     render(<ToolsDashboard />);
+    // Mounted empty before the read, so the failure is a change a screen reader announces.
+    expect(screen.getByTestId('usage-announcer')).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByTestId('usage-announcer')).toBeEmptyDOMElement();
     await flush();
     expect(usageReads()).toBe(1);
-    expect(screen.getByText(/Couldn’t load provider usage/)).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('usage-announcer')).toHaveTextContent(/^Couldn’t load provider usage\./);
+    expect(screen.getByText(/Couldn’t load provider usage\. The backend/, { selector: 'p:not([data-testid])' })).not.toHaveAttribute('role');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh provider usage' }));
     await flush();
     expect(usageReads()).toBe(2);
     expect(screen.getByText(/10 \/ 1,000 today/)).toBeInTheDocument();
     expect(screen.queryByText(/Couldn’t load provider usage/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('usage-announcer')).toBeEmptyDOMElement();
   });
 });

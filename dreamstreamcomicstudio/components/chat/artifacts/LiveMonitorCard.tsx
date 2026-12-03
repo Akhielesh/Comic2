@@ -21,7 +21,8 @@ import { LiveDataContext, relativeTime, useCompact } from './kit';
 //    a compact monitor shows the wrapped card's glance layout automatically.
 //  • The monitor provides its own LiveDataContext, so the wrapped card's controls
 //    (news topic chips, etc.) refresh through it; arg patches stick for later reads.
-//  • A failed read keeps the last good snapshot and says so.
+//  • A failed read keeps the last good snapshot and says so, with its age ("Couldn't refresh ·
+//    from 40m ago"), so an old price never passes for a current one.
 
 interface LiveMonitorCardProps {
   data: LiveMonitorArtifact;
@@ -45,13 +46,18 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
   const [artifact, setArtifact] = useState<ChatArtifact | undefined>(data.artifact);
   const [asOf, setAsOf] = useState<string | undefined>(data.asOf);
   const [refreshing, setRefreshing] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What a screen reader hears when a read fails, fixed at that moment (null while the last read worked). Its age
+  // is not re-computed on the 30 s label tick, so the live region speaks once per failure, not once a minute.
+  const [failure, setFailure] = useState<string | null>(null);
+  const failed = failure !== null;
   const [, setLabelTick] = useState(0);
   // Arg patches from the embedded card (e.g. a news topic chip) persist across reads.
   const argsRef = useRef<Record<string, unknown>>(data.args ?? {});
   const refreshingRef = useRef(false);
   const artifactRef = useRef(artifact);
   artifactRef.current = artifact;
+  const asOfRef = useRef(asOf);
+  asOfRef.current = asOf;
   const rootRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(
@@ -68,10 +74,17 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
         if (!next) throw new Error('no snapshot');
         setArtifact(next);
         setAsOf(result.asOf ?? new Date().toISOString());
-        setFailed(false);
+        setFailure(null);
       } catch {
-        // Keep showing the last good snapshot; the strip says the read failed.
-        setFailed(true);
+        // Keep showing the last good snapshot; the strip says the read failed, and how old the snapshot is.
+        const age = relativeTime(asOfRef.current);
+        setFailure(
+          !artifactRef.current
+            ? 'Couldn’t load the first snapshot.'
+            : age
+              ? `Couldn’t refresh. Showing the snapshot read ${age}.`
+              : 'Couldn’t refresh. Showing the last snapshot.'
+        );
       } finally {
         refreshingRef.current = false;
         setRefreshing(false);
@@ -101,7 +114,11 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
   const status = refreshing
     ? 'Updating…'
     : failed
-      ? 'Couldn’t refresh'
+      ? age
+        ? compact
+          ? `Couldn’t refresh · ${age}`
+          : `Couldn’t refresh · from ${age}`
+        : 'Couldn’t refresh'
       : age
         ? compact
           ? age
@@ -137,9 +154,9 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
         </span>
       </div>
       <p className="sr-only">{how}</p>
-      {/* Says a failed read once, not every tick of the "Updated" line. */}
+      {/* Says a failed read once (with the snapshot's age at that moment), not every tick of the "Updated" line. */}
       <p className="sr-only" aria-live="polite">
-        {failed && !refreshing ? 'Couldn’t refresh. Showing the last snapshot.' : ''}
+        {failure && !refreshing ? failure : ''}
       </p>
 
       {/* The wrapped widget. Inherits this card's density. */}

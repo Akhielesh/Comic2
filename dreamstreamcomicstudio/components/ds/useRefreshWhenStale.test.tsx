@@ -72,15 +72,53 @@ describe('useRefreshWhenStale without an IntersectionObserver (counts as on scre
 
   it('a loaded view waits for a return, and a return reads only once the data is older than its cadence', () => {
     const refresh = vi.fn();
-    render(<Probe lastAt={Date.now()} refresh={refresh} />);
+    const read = Date.now();
+    const { rerender } = render(<Probe lastAt={read} refresh={refresh} />);
     expect(refresh).not.toHaveBeenCalled();
     focus();
     setVisibility('visible');
     expect(refresh).not.toHaveBeenCalled();
-    vi.setSystemTime(Date.now() + 60_000);
+    vi.setSystemTime(read + 60_000);
     focus();
     expect(refresh).toHaveBeenCalledTimes(1);
+    // The read landed: fresh data, so the next return reads nothing until it is old again.
+    rerender(<Probe lastAt={read + 60_000} refresh={refresh} />);
     setVisibility('visible');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(read + 120_000);
+    focus();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('a read that fails (the data stays as old) waits a full cadence before a return tries again', () => {
+    const refresh = vi.fn();
+    const read = Date.now() - 10 * 60_000;
+    render(<Probe lastAt={read} refresh={refresh} />);
+    focus();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The source is down: lastAt never moves. Tab switches and focus within the cadence ask nothing more.
+    for (let i = 0; i < 5; i += 1) {
+      vi.setSystemTime(Date.now() + 10_000);
+      setVisibility('hidden');
+      setVisibility('visible');
+      focus();
+    }
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 10_000);
+    focus();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('a first load that fails waits a cadence too, and data that goes back to none reads at once', () => {
+    const refresh = vi.fn();
+    const { rerender } = render(<Probe lastAt={null} refresh={refresh} />);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 30_000);
+    focus();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // A read lands, then the view resets (a new account): nothing loaded, so it reads straight away.
+    rerender(<Probe lastAt={Date.now()} refresh={refresh} />);
+    rerender(<Probe lastAt={null} refresh={refresh} />);
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
@@ -148,8 +186,8 @@ describe('useRefreshWhenStale with the shared IntersectionObserver', () => {
     act(() => io.report(el, true));
     expect(refresh).not.toHaveBeenCalled();
     setVisibility('visible');
-    // Both the observer's "back on screen" and the page's visibility arrive; the caller's in-flight guard dedupes.
-    expect(refresh).toHaveBeenCalled();
+    // Both the observer's "back on screen" and the page's visibility arrive: one read, not two.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
   it('a hook that joins an element already reported on screen hears that it is on screen', () => {
     const io = installInViewObserver();
