@@ -115,6 +115,8 @@ describe('Segmented — a radio group on the track with the gliding pill', () =>
     expect(group.innerHTML).not.toContain('truncate');
     const radios = () => screen.getAllByRole('radio');
     expectClasses(radios()[0], SEGMENTED_ITEM_EDGE, SEGMENTED_VERTICAL_ITEM, SEGMENTED_ACTIVE_FILL, FOCUS_RING_FLUSH);
+    // Standing up happens after a narrow card's first layout: under reduced motion the chosen row's fill lands at once.
+    expect(radios()[0].classList.contains('motion-reduce:transition-none')).toBe(true);
     expect(radios()[0].querySelector('[data-mark="on"]')).not.toBeNull();
     expect(radios()[1].querySelector('[data-mark="on"]')).toBeNull();
     expect(radios()[2]).toBeDisabled();

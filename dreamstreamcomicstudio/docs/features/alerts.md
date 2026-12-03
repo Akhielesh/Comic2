@@ -97,7 +97,8 @@ Settings → Preferences → Alerts: Play a chime (on/off), Volume (Soft · Norm
 needed), and Play (Ready, then Needs you). The card measures its own width: below 300 px (Settings' nested cards on a
 320–360 px phone) the Alert me for Segmented stands up (`orientation="vertical"`: one full-width row per choice, the
 chosen row filled and checked, the same radios and arrow keys), so neither choice is ever cut; from 300 px it lies
-side by side. It is one radio group either way, so a resize keeps the keyboard user's place. Stored per browser in `localStorage` `ds.alerts.v1`
+side by side. Under reduced motion a standing row's fill lands at once (no colour transition), since the card can stand
+the track up after its first layout. It is one radio group either way, so a resize keeps the keyboard user's place. Stored per browser in `localStorage` `ds.alerts.v1`
 (`{ sound: true, volume: 'normal', level: 'all' }` by default); never synced to the account. A change is counted as
 `alert_settings` with the new values only; an Open is counted as `alert_open` with the kind only (no titles, no ids).
 

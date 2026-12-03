@@ -49,8 +49,12 @@ export const SEGMENTED_SIZE: Record<SegmentedSize, string> = { sm: 'h-7 px-2.5',
 export const SEGMENTED_ITEM_EDGE = 'border border-transparent disabled:pointer-events-none disabled:opacity-50 forced-colors:aria-checked:border-[Highlight] forced-colors:aria-selected:border-[Highlight]';
 /** The track standing up: the full width, one row per choice. */
 export const SEGMENTED_VERTICAL_TRACK = 'flex w-full flex-col';
-/** A standing row: start-aligned, as tall as its wrapped label (32 px at least, 44 px under a coarse pointer), the check at the end. */
-export const SEGMENTED_VERTICAL_ITEM = 'h-auto min-h-8 w-full flex-none justify-between whitespace-normal py-1.5 text-start';
+/**
+ * A standing row: start-aligned, as tall as its wrapped label (32 px at least, 44 px under a coarse pointer), the check at
+ * the end. Its fill fades between rows, never under reduced motion: a card that measures itself narrow stands the track
+ * up after its first layout, and the chosen row's fill must then land at once, not start a transition.
+ */
+export const SEGMENTED_VERTICAL_ITEM = 'h-auto min-h-8 w-full flex-none justify-between whitespace-normal py-1.5 text-start motion-reduce:transition-none';
 
 export function Segmented<T extends string>({ value, onChange, options, label, size = 'default', fullWidth = false, orientation = 'horizontal', disabled = false, className }: SegmentedProps<T>) {
   const track = useRef<HTMLDivElement>(null);
