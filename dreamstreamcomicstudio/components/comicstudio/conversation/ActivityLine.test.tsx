@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { labelInName } from '../mobile/testing/labelInName';
-import { ActivityLine, PlanRunProgress, activityCost, planRunLabel, presencePlace, runningPlanOf, savedSince } from './ActivityLine';
+import { ActivityLine, PlanRunProgress, activityCost, planActivityOf, planRunLabel, presencePlace, runningPlanOf, savedSince } from './ActivityLine';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { WorkPlan, WorkStep } from '../../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from './testing/fixtures';
@@ -143,11 +143,11 @@ describe('ActivityLine: where the director is working', () => {
   });
 });
 
-// ag-plan (kids-talk KID-1): while an approved plan of work runs, the one status line leads with where the run is and
+// ag-plan (kids-talk): while an approved plan of work runs, the one status line leads with where the run is and
 // shows the run under it (a slim bar on phones, a stepper on wider screens); its Stop pauses the plan.
 describe('ActivityLine · plan of work', () => {
   const steps: WorkStep[] = [
-    { id: 'w_plan', kind: 'plan', label: 'Plan 6 pages', usd: 0, status: 'done' },
+    { id: 'w_plan', kind: 'plan', label: 'Plan 6 pages', usd: 0.03, maxUsd: 0.09, status: 'done' },
     { id: 'w_sheets', kind: 'sheets', label: 'Cast sheets (2)', usd: 0.08, status: 'done' },
     { id: 'w_pages', kind: 'pages', label: 'Draw 6 pages', usd: 0.48, status: 'running' },
     { id: 'w_cover', kind: 'cover', label: 'Cover', usd: 0.08, status: 'todo' }
@@ -199,6 +199,34 @@ describe('ActivityLine · plan of work', () => {
     const { container } = at(1280, 800, <ActivityLine studio={withPlan(running, { cancelling: true })} />);
     expect(screen.getByRole('status')).toHaveTextContent('Pausing the plan');
     expect(container.querySelector('[data-plan-run]')).toBeNull();
+  });
+
+  it('during a Director turn the line has no Stop of its own (the composer’s Stop is the turn’s, and stops only the turn)', () => {
+    const studio = withPlan(running, { busy: true, messageBusy: true, activity: [item('t', 'Editing dialogue', 'free')] });
+    at(1280, 800, <ActivityLine studio={studio} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Step 3 of 4 · Drawing pages…');
+    expect(screen.queryByRole('button', { name: /Stop|Pause/ })).toBeNull();
+  });
+
+  it('a Stop pressed during a turn reads as stopping the turn, never as pausing the plan', () => {
+    at(1280, 800, <ActivityLine studio={withPlan(running, { busy: true, messageBusy: true, cancelling: true })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopping');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Pausing the plan');
+  });
+
+  it('the line names the running row’s own work: a Director edit beside the run stays behind "+1", with its own badge', () => {
+    const activity = [item('d', 'Drawing page 4', 'image'), item('e', 'Editing dialogue', 'free')];
+    expect(planActivityOf(running, activity)?.id).toBe('d');
+    // A writer's row borrows only the writer's line; the free last row borrows nothing.
+    const planning: WorkPlan = { ...running, steps: running.steps.map((s, i) => ({ ...s, status: i === 0 ? 'running' : 'todo' })) };
+    expect(planActivityOf(planning, [item('w', 'Writing the page plan', 'text'), item('x', 'Drawing page 1', 'image')])?.id).toBe('w');
+    expect(planActivityOf(planning, [item('e', 'Editing dialogue', 'free')])).toBeUndefined();
+    at(1280, 800, <ActivityLine studio={withPlan(running, { busy: true, activity })} />);
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Step 3 of 4 · Drawing page 4…');
+    expect(status).not.toHaveTextContent('Editing dialogue');
+    fireEvent.click(screen.getByRole('button', { name: /\+1/ }));
+    expect(screen.getByText(/Editing dialogue/)).toBeInTheDocument();
   });
 
   it('a paused or proposed plan adds nothing: the line stays hidden when nothing runs', () => {

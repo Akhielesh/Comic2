@@ -1,4 +1,4 @@
-// ag-plan (kids-talk KID-1): the plan of work's card. One Approve carries the whole plan (its quoted total and the
+// ag-plan (kids-talk): the plan of work's card. One Approve carries the whole plan (its quoted total and the
 // checkpoints the creator ticked); Not now spends nothing; a governed person reads shares, never dollars; the card follows
 // the live plan while it is this card's plan and reads one line once it is closed.
 import React from 'react';
@@ -140,6 +140,40 @@ describe('WorkPlanCard', () => {
     expect(screen.getByText('Paused')).toBeInTheDocument();
     expect(screen.getByText(/Resume carries on under the same approval/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+  });
+
+  it('paused: the card is the plan’s one home, Resume (priced: what is left) and End plan', async () => {
+    showDollarPrices();
+    const half = STEPS.map((s, i) => ({ ...s, status: (i < 2 ? 'done' : 'todo') as WorkStep['status'] }));
+    const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', steps: half, approvedUsd: 0.68, stop: { reason: 'stopped', at: 2 } })), byok: true });
+    render(<WorkPlanCard card={cardOf()} studio={studio} />);
+    const resume = screen.getByRole('button', { name: /^Resume the plan of work/ });
+    // What Resume carries on with: the pages and the cover, at their approved quotes.
+    expect(resume.textContent).toMatch(/^Resume · ≈ ?\$0\.56$/);
+    fireEvent.click(resume);
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'resume_work_plan', planId: 'wp_1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End plan' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'decline_work_plan', planId: 'wp_1' }));
+    expect(studio.act).toHaveBeenCalledTimes(2);
+  });
+
+  it('paused, on the allowance: Resume reads a share of the usage, never dollars', () => {
+    showUsagePrices(2);
+    const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', stop: { reason: 'budget', at: 2 } })) });
+    const { container } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
+    const resume = screen.getByRole('button', { name: /^Resume the plan of work/ });
+    expect(container.textContent).not.toMatch(NO_DOLLARS);
+    expect(resume.getAttribute('aria-label')).not.toMatch(NO_DOLLARS);
+    // Ink like Approve: no colour on a control that spends.
+    expect(resume.className).not.toMatch(/hue|spark|success|warning|danger|STUDIO_|wash/i);
+  });
+
+  it('ended: one line that keeps what the run made (never "Nothing was spent")', () => {
+    showDollarPrices();
+    render(<WorkPlanCard card={cardOf({ closed: 'ended' })} studio={makeFakeStudio({ doc: docWith(undefined), byok: true })} />);
+    expect(screen.getByText('Ended. Anything it already made is kept.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was spent/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('a fresh card after a stop says why above its rows (the checkpoint, a grown plan, moved prices)', () => {

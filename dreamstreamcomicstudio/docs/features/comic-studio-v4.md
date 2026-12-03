@@ -188,9 +188,10 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   - a price moved by more than 15 % + $0.01;
   - the balance check fails;
   - a ticked checkpoint is reached.
-- **Pause with Resume:** Stop, the budget cap, or a failed step pause it, with a Resume chip.
+- **Pause:** Stop, the budget cap, or a failed step pause it. The paused card stays live and carries Resume (what is
+  left) and End plan (stops for good, keeps what it made); a restart pauses a running plan and says so.
 - **Live status:** the ActivityLine reads "Step 3 of 4 · Drawing pages…", with a slim bar on phones and a stepper on
-  tablets and desktops.
+  tablets and desktops. While the plan is offered, the stage strip's next step opens its card.
 - **A small direct ask** ("redraw page 3") still starts at once and states its cost.
 - **"Never ask":** on the allowance, Settings does not offer it (young creators included), and a stored one reads as
   "Ask for big spends only".

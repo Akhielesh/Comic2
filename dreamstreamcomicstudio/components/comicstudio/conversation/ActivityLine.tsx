@@ -13,8 +13,10 @@
 // Steps that name no place read exactly as before.
 //
 // Plan of work (live-agent.md § Plan of work): while an approved plan runs, this same line leads with where the run is
-// ("Step 2 of 4 · Drawing page 3…") and shows the run under it: a slim bar on phones, a stepper of the rows on tablets
-// and desktops. Its Stop pauses the plan (the server leaves a Resume chip). One status line, never a second one.
+// ("Step 2 of 4 · Drawing page 3…", borrowing only an activity of the kind the row runs, never a Director edit) and
+// shows the run under it: a slim bar on phones, a stepper of the rows on tablets and desktops. Its Stop pauses the plan
+// (the plan's card then offers Resume). While a Director turn is in flight the line offers no Stop: the composer's Stop
+// is the turn's, and it leaves the plan running. One status line, never a second one.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Square } from 'lucide-react';
@@ -114,8 +116,20 @@ export const runningPlanOf = (doc: { workPlan?: WorkPlan } | null | undefined): 
   doc?.workPlan?.status === 'running' && Array.isArray(doc.workPlan.steps) && doc.workPlan.steps.length > 0 ? doc.workPlan : null;
 
 /**
- * The line's words while a plan runs: "Step 2 of 4 · Drawing page 3…" (what is drawing right now when the server said
- * so, else the row's own words: "Step 2 of 4 · Drawing pages…").
+ * The newest live activity that can be the running row's own: a drawing for a sheets, pages or cover row, the writer for
+ * the plan row. A Director edit beside the run ("Editing dialogue", free) is never the plan's step.
+ */
+export const planActivityOf = (plan: Pick<WorkPlan, 'steps'>, active: readonly ActivityItem[]): ActivityItem | undefined => {
+  const step = progressOf(plan).step;
+  const want: ActivityCost | null = !step ? null : step.kind === 'plan' ? 'text' : step.kind === 'ready' ? null : 'image';
+  if (!want) return undefined;
+  for (let i = active.length - 1; i >= 0; i -= 1) if (activityCost(active[i]) === want) return active[i];
+  return undefined;
+};
+
+/**
+ * The line's words while a plan runs: "Step 2 of 4 · Drawing page 3…" (what the row is drawing right now when the server
+ * said so, planActivityOf, else the row's own words: "Step 2 of 4 · Drawing pages…").
  */
 export const planRunLabel = (plan: Pick<WorkPlan, 'steps'>, latest?: string): string => {
   const at = progressOf(plan);
@@ -190,9 +204,14 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
 
   if (!visible) return null;
 
-  const latest = active[active.length - 1];
+  // The line's own activity: the newest one, or while a plan runs the newest that is its running row's (the rest,
+  // a Director edit beside the run included, stay behind "+N").
+  const latest = plan ? planActivityOf(plan, active) : active[active.length - 1];
+  // A Stop pressed while a Director turn runs is the turn's (the server stops only the turn), so only a Stop with no turn
+  // in flight pauses the plan, and only then does the line say so.
+  const pausing = !!plan && !studio.messageBusy;
   const label = studio.cancelling
-    ? plan
+    ? pausing
       ? 'Pausing the plan — anything already drawing will finish and be kept…'
       : 'Stopping — anything already drawing will finish and be kept…'
     : plan
@@ -204,9 +223,11 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
           : studio.messageBusy
             ? 'Thinking…'
             : 'Working…';
-  const others = active.length - 1;
-  // A running plan can always be paused (its run is this tab's action stream, or one heard from elsewhere).
-  const canStop = (studio.busy && !studio.messageBusy) || detached || !!plan;
+  const rest = active.filter((a) => a !== latest);
+  const others = rest.length;
+  // A running plan can be paused whenever no Director turn is in flight (its run is this tab's action stream, or one
+  // heard from elsewhere); during a turn the composer's Stop is the turn's own.
+  const canStop = (studio.busy && !studio.messageBusy) || detached || pausing;
   const cost = studio.cancelling ? undefined : activityCost(latest);
   const saved = savedSince(savedUsd, baseline.current);
   // Presence: the place goes beside the line it came from (not beside a job's line that happens to be newer).
@@ -278,7 +299,7 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
             onClick={() => void studio.cancel()}
             // A real 44 px pill on touch (no ::after spill under the composer — P1-QA hit-target finding).
             className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border border-[var(--ds-hairline)] px-2.5 py-0.5 text-[11.5px] font-medium hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:min-h-[44px] coarse:px-3.5"
-            title={plan ? 'Pause the plan of work (images already drawing finish and are kept; Resume carries on)' : 'Stop queued work (images already drawing finish and are kept)'}
+            title={pausing ? 'Pause the plan of work (images already drawing finish and are kept; Resume on its card carries on)' : 'Stop queued work (images already drawing finish and are kept)'}
           >
             <Square className="h-2.5 w-2.5 fill-current" aria-hidden /> Stop
           </button>
@@ -287,8 +308,8 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
       {plan && !studio.cancelling && <PlanRunProgress plan={plan} slim={phone} />}
       {open && others > 0 && (
         <ul className="mb-1 ml-4 space-y-0.5 border-l border-[var(--ds-hairline)] pl-3 text-[12px] text-[var(--ds-muted)]">
-          {active
-            .slice(0, -1)
+          {rest
+            .slice()
             .reverse()
             .map((a) => {
               const c = activityCost(a);

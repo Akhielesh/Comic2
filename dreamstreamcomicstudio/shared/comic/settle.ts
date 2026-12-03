@@ -27,7 +27,7 @@
 // stamped shapes are typed here and read through guards; normalizeCards keeps gate, plan and breakdown cards exactly as
 // stored, so the extra fields survive a load.
 
-import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard } from './doc.js';
+import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
 import { getRender } from './doc.js';
 import type { DocOp } from './ops.js';
 import { editionProgress } from './i18n.js';
@@ -284,7 +284,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   publish: { kind: 'approval', settles: 'published, declined or failed, or moved past while pending', staysLive: 'while the publish runs' },
   work_plan: {
     kind: 'approval',
-    settles: 'replaced by a fresh card, declined or done (stamped), or no longer the comic’s plan',
+    settles: 'replaced by a fresh card, declined, ended or done (stamped), or no longer the comic’s plan',
     staysLive: 'while doc.workPlan is its plan and offered, running or paused: the one Approve, then the run’s stepper'
   },
   breakdown: { kind: 'view', settles: 'a newer plan view, or moved past; a gate’s own breakdown folds into the gate', staysLive: 'a gate’s own breakdown, while its gate is open' },
@@ -943,14 +943,14 @@ export const handmadePlanSummary = (card: { pages?: unknown; words?: unknown }):
 };
 
 /** How a plan of work ended, from its card's stamp, else the comic's plan when it is this one. */
-export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>): 'replaced' | 'declined' | 'done' => {
+export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>): WorkPlanCardClosed => {
   if (card.closed) return card.closed;
   const plan = doc.workPlan;
   if (plan && plan.id === card.planId && (plan.status === 'declined' || plan.status === 'done')) return plan.status;
   return 'replaced';
 };
 
-/** "Plan of work · done · 5 steps" / "Plan of work · not now" / "Plan of work · replaced by a fresh one". */
+/** "Plan of work · done · 5 steps" / "Plan of work · not now" / "Plan of work · ended" / "Plan of work · replaced by a fresh one". */
 const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   const steps = Array.isArray(card.steps) ? card.steps.length : 0;
   switch (workPlanEnd(card, doc)) {
@@ -958,6 +958,8 @@ const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
       return { text: `Plan of work · done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
     case 'declined':
       return { text: 'Plan of work · not now', tone: 'quiet' };
+    case 'ended':
+      return { text: 'Plan of work · ended', tone: 'quiet' };
     case 'replaced':
     default:
       return { text: 'Plan of work · replaced by a fresh one', tone: 'quiet' };
@@ -1144,7 +1146,13 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
       return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
     case 'work_plan': {
       const end = workPlanEnd(card, doc);
-      return end === 'done' ? 'plan of work finished' : end === 'declined' ? 'plan of work: not now' : 'plan of work replaced by a fresh card';
+      return end === 'done'
+        ? 'plan of work finished'
+        : end === 'declined'
+          ? 'plan of work: not now'
+          : end === 'ended'
+            ? 'plan of work ended before its last step; nothing more runs'
+            : 'plan of work replaced by a fresh card';
     }
     case 'gate': {
       const out = gateOutcome(card, doc);

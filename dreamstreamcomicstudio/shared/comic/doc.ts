@@ -1269,6 +1269,7 @@ export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run'];
 export type WorkStepKind = 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
 export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['plan', 'sheets', 'pages', 'cover', 'ready'];
 export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
+/** 'declined': Not now on the offer, or ended before its last step (its card reads "ended"); nothing more runs. */
 export type WorkPlanStatus = 'proposed' | 'running' | 'paused' | 'done' | 'declined' | 'replaced';
 /** Why a run stopped before its last step (workPlan.ts nextStep, and the run's own outcomes). */
 export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed';
@@ -1310,15 +1311,18 @@ export interface WorkPlan {
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
  *  card follows doc.workPlan while it is this plan. `closed` is stamped (message_patch) once the plan stops being the
- *  comic's current one: replaced by a fresh card, declined, or done. */
+ *  comic's current one: replaced by a fresh card, declined (Not now on the offer), ended (End plan on a paused run, or
+ *  an offer with nothing left to do), or done. */
 export interface WorkPlanCard {
   type: 'work_plan';
   id: string;
   planId: string;
   kind: WorkPlanKind;
   steps: WorkStep[];
-  closed?: 'replaced' | 'declined' | 'done';
+  closed?: WorkPlanCardClosed;
 }
+export type WorkPlanCardClosed = 'replaced' | 'declined' | 'ended' | 'done';
+const WORK_PLAN_CARD_CLOSED: readonly WorkPlanCardClosed[] = ['replaced', 'declined', 'ended', 'done'];
 
 /** Interactive cards that live inside the conversation. Every card renders LIVE doc state. */
 export type Card =
@@ -2750,7 +2754,7 @@ export const normalizeWorkPlanCard = (v: unknown): WorkPlanCard | undefined => {
   const steps = normalizeWorkSteps(v.steps);
   if (!id || !planId || !steps || !WORK_PLAN_KINDS.includes(v.kind as WorkPlanKind)) return undefined;
   const card: WorkPlanCard = { type: 'work_plan', id, planId, kind: v.kind as WorkPlanKind, steps };
-  if (v.closed === 'replaced' || v.closed === 'declined' || v.closed === 'done') card.closed = v.closed;
+  if (WORK_PLAN_CARD_CLOSED.includes(v.closed as WorkPlanCardClosed)) card.closed = v.closed as WorkPlanCardClosed;
   return card;
 };
 

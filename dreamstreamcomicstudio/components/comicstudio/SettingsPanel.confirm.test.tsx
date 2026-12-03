@@ -1,4 +1,4 @@
-// ag-plan (kids-talk KID-1, owner decision): on DreamStream's allowance approvals cannot be turned off, young creators
+// ag-plan (kids-talk, owner decision): on DreamStream's allowance approvals cannot be turned off, young creators
 // included. Settings never offers "Never ask" there, and a comic that still stores it reads as "Ask for big spends only",
 // the rule the server judges spends by (shared/comic/doc.ts confirmPolicyFor). An own key keeps all three choices.
 import React from 'react';

@@ -74,7 +74,9 @@ export const STAGE_NEXT_KEYS = [
   'see_cast',
   'make_storyboard',
   'review_storyboard',
-  'draw_book'
+  'draw_book',
+  // Added with the plan of work: a plan offered in the conversation, waiting for its one Approve (attention.ts 'approval').
+  'review_work_plan'
 ] as const;
 export type StageNextKey = (typeof STAGE_NEXT_KEYS)[number];
 
@@ -263,12 +265,15 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     // Waits come first, whatever the stage: an open approval, and the Director planning a draft (picking a look or
     // editing the brief then would void the plan it is writing, directorDraft.ts assertPlanUnchanged).
     if (doc?.gate?.status === 'open') return 'review_estimate';
+    // A plan of work waiting for its one Approve: its card in the conversation is the approval (never the Pages tab,
+    // whose buttons would spend outside the plan).
+    if (doc?.workPlan?.status === 'proposed') return 'review_work_plan';
     if (doc?.directorDraft?.status === 'planning') return 'follow_planning';
     // An interrupted draft is resumed from its own control only while it has no pages yet; with pages the person
     // carries on from the plan, so the stage's own step leads. A handmade book's draft is its storyboard, made on the
     // bench (Drafting mode only opens the bench for it): the bench's own step leads instead (below).
     if (doc?.directorDraft?.status === 'interrupted' && !pages.length && !doc.handmade) return 'resume_draft';
-    // The rest of what waits on the person, in needsYouOf's order (the approval is the gate above).
+    // The rest of what waits on the person, in needsYouOf's order (the approval is the gate or the plan of work above).
     if (waiting === 'question') return 'answer_director';
     // A drawing run stopped because a key ran out: the credit card in the conversation says what to do.
     if (waiting === 'credit') return 'top_up';
@@ -416,6 +421,8 @@ const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ?
 
 const NEXT_PLACE: Readonly<Record<StageNextKey, StagePlace>> = {
   review_estimate: 'approval',
+  // The plan of work's card carries data-approval-open while it is offered (WorkPlanCard), so reveal('approval') finds it.
+  review_work_plan: 'approval',
   // The question is the newest message in the conversation, just above the message box.
   answer_director: 'composer',
   // The credit card (top up, switch key, draw what fits) is the newest card in the conversation.
@@ -451,6 +458,8 @@ const nextLabel = (facts: StageFacts): string => {
   switch (facts.next) {
     case 'review_estimate':
       return 'Review the estimate';
+    case 'review_work_plan':
+      return 'Review the plan of work';
     case 'answer_director':
       return 'Answer the Director';
     case 'top_up':

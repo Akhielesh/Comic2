@@ -650,7 +650,7 @@ The message box's words and files are the comic's draft for the account, kept ou
 - Tests: `conversation/StudioComposer.drafts.test.tsx`, `conversation/cards/OptionsCard.drafts.test.tsx`,
   `services/composerDrafts.test.tsx`.
 
-## 13. Plan of work (kids-talk KID-1)
+## 13. Plan of work (kids-talk ag-plan)
 
 **One Approve, then the Director carries the whole run.** Work of two or more steps is offered as one `work_plan`
 card the creator approves once; the server then runs every step itself, one after another. A small direct ask
@@ -658,8 +658,9 @@ card the creator approves once; the server then runs every step itself, one afte
 
 - **Where it lives:**
   - `shared/comic/workPlan.ts` (pure): the steps a comic still needs (`runStepsFor`: plan, cast sheets, pages, cover),
-    `nextStep()` with its stop order (stopped > grew > price > budget > checkpoint > run; free steps skip the money
-    stops), `ceilingFor` (× 1.15 + $0.01), `progressOf`, the labels.
+    `nextStep()` with its stop order (stopped > grew > price > budget > checkpoint > run; a free row such as "Ready to
+    publish" skips the money stops, the ceiling included, since it spends nothing), `ceilingFor` (× 1.15 + $0.01),
+    `progressOf`, the labels.
   - `server/src/comic/workPlan.ts`: prices the steps, offers the card (`proposeWorkPlan`), runs it (`runWorkPlan`),
     approve / decline / resume; `PLAN_KINDS` is the seam a later kind fills (KID-4's `book`).
   - `server/src/comic/actions/workPlan.ts`: `approve_work_plan`, `decline_work_plan`, `resume_work_plan` (no spend of
@@ -672,38 +673,59 @@ card the creator approves once; the server then runs every step itself, one afte
   their usage, never dollars. Each paid row after the first has a "Show me first" checkpoint (off by default: the owner's
   rule is no further stop after the one Approve unless the plan grows). The footer shows the total, the at-most total
   and what is left ("62% of your usage left", or "$4.20 left on your key"). Then Approve, in ink, with Not now beside
-  it. No colour sits on or beside a price. Approve sends `{planId, quotedUsd: total, checkpoints}`.
+  it. No colour sits on or beside a price. Approve sends `{planId, quotedUsd: total, checkpoints}`. While it is
+  offered, the stage strip's next step is "Review the plan of work" and opens this card (`review_work_plan`, place
+  `approval`), never Plan or Draw on the Pages tab.
+- **Approve, checked:** the server reads the plan again after every network read it waits on (fresh quotes, the
+  balance), so a second tap, or Not now in another tab meanwhile, wins and nothing more starts. A fresh card offered at
+  Approve (an old price, a grown plan, a short balance) keeps the checkpoints ticked on this one and may have a single
+  row; when nothing is left to offer, the offer ends (its card reads "Ended") instead of refusing every Approve.
 - **The run:** an awaited chain inside the request that approved (or resumed) it. Each step starts off the previous
   one's completion, so nothing polls and the backend stays sleepable; a dropped connection is not a Stop. Every paid step
   still goes through the ordinary entry points (`startAction → decideSpend → gateDecision`, `planPages` for the writer)
   with the plan's approval as its confirmation and the step's approved quote as `quotedUsd`, so the stale-quote, budget
-  and balance checks run per step; on top of them the run never passes the approved ceiling. Every message it posts
-  carries `runAt = approvedAt`.
+  and balance checks run per step; on top of them the run never passes the approved ceiling. A row counts only its
+  own spend toward that ceiling (`rowSpendOf`: the writer's call, its sheets, pages with their checks, or the cover);
+  a Director chat or a direct ask meanwhile is the creator's own. Every message it posts carries `runAt = approvedAt`.
 - **Stops:**
   - **Fresh card** (the rest of the plan, priced now; the old card reads "Replaced by a fresh plan…"), with the reason
     as its headline:
     - the plan grew (more pages, more cast, a step it did not have);
     - a price moved past the approved quote × 1.15 + $0.01 (per step or in sum);
-    - the payer's balance check says there is not enough;
+    - the payer's balance check says there is not enough ("Not enough … for drawing 6 pages", then the payer's own ways
+      out: "Top up or switch key" on an own key, "Ask for a top-up or use your own key" on DreamStream's allowance);
     - a checkpoint the creator ticked.
-  - **Pause with a Resume chip** (Resume carries on under the same approval and checks every stop again):
+  - **Pause** (the message says why and points at the card; the budget cap adds "Raise the budget"):
     - Stop;
-    - the comic's budget cap (plus "Raise the budget");
+    - the comic's budget cap;
     - a step that failed.
-  - A restart pauses a plan that was running (`session.ts` recovery).
+  - **The paused card is the plan's one home:** it stays live under any later message and carries Resume (ink, priced
+    with what is left; it carries on under the same approval and checks every stop again) and End plan. End plan stops
+    for good and keeps what the run made; the card reads "Ended. Anything it already made is kept." There is no Resume
+    chip: a chip goes as soon as anything else is posted.
+  - A restart pauses a plan that was running (`session.ts` recovery) and says so in the conversation ("Your plan of
+    work paused when the studio restarted…"), dated to the run.
+- **Done:** "Your plan of work is done". Pages the plan-fit check held back (too many words for their panels) were never
+  drawn: the message names them and their free fixes instead of calling the comic ready to publish.
 - **Live status:** the one ActivityLine (no second line component) leads with "Step 3 of 4 · Drawing pages…" (what is
   drawing right now when the server says so). It shows the run under it: a slim ink bar on phones (`single`,
-  `single-rail`), a stepper of the rows on tablets and desktops. Its Stop pauses the plan ("Pausing the plan…"). On the
-  card the running row is a still ink dot, so the line stays the run's one live mark.
+  `single-rail`), a stepper of the rows on tablets and desktops. The line names the running row's own work (a drawing
+  for a drawing row, the writer for the plan row); a Director edit beside the run waits behind "+1". Its Stop pauses
+  the plan ("Pausing the plan…") when no Director turn is running; during a turn the composer's Stop is the turn's own
+  and stops only the turn, so the line offers none. On the card the running row is a still ink dot, so the line stays
+  the run's one live mark.
 - **"Never ask" and the allowance:** on DreamStream's allowance (young creators included) approvals cannot be turned
   off. Settings offers only "Always ask" and "Ask for big spends only"; a stored "never" reads as big spends
-  (`confirmPolicyFor`, `shared/comic/doc.ts`, which the server reads too), and the server refuses the patch.
+  (`confirmPolicyFor`, `shared/comic/doc.ts`, which the server reads too: the gate card's words, and the translation
+  tool and its Director rule, which then wait for Approve), and the server refuses the patch.
 - **Where to see it:** Settings → Gallery → Comic Studio (`WorkPlanGallery.tsx`: offered on an own key and on the
-  allowance, running with its stepper and bar, a checkpoint's fresh card, paused, closed). The QA scene `work-plan`
+  allowance, running with its stepper and bar, a checkpoint's fresh card, paused with Resume and End plan, closed). The
+  QA scene `work-plan`
   (`?surface=app&scene=work-plan`, `&who=key`, `&state=running|paused`).
 - **Tests:**
   - `shared/comic/workPlan.test.ts`: golden `nextStep` and each stop.
-  - `server/src/comic/workPlan.test.ts`: propose, approve chain, every stop, Stop and Resume, decline, recovery.
+  - `server/src/comic/workPlan.test.ts`: propose, approve chain, every stop, Stop and Resume, End plan, decline, the
+    Approve races, a one-row fresh card, own-spend counting, held-back pages at the finish, recovery.
   - `jobs.approvals.test.ts`: hold sums; the governed "never" refusal.
   - `extensions.test.ts`: the tool's seat in the 30-tool budget.
   - `WorkPlanCard.test.tsx`, `WorkPlanGallery.test.tsx`, `ActivityLine.test.tsx` (§ plan of work),

@@ -54,8 +54,9 @@ export interface ToolGroup {
   /** Lower = kept first when trimming. Core is 0 and always kept. */
   priority: number;
   tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[];
-  /** Appended to DIRECTOR_SYSTEM_PROMPT when the group is active. */
-  promptRules?(doc: ComicDoc): string | undefined;
+  /** Appended to DIRECTOR_SYSTEM_PROMPT when the group is active (`ctx`: the turn's context, for rules that depend on
+   *  who is asking, e.g. a governed person's confirm setting). */
+  promptRules?(doc: ComicDoc, ctx?: StudioContext): string | undefined;
   /** Extra DOC SUMMARY lines ("Lettering: preset storybook…", "Published: unlisted · 1 edit behind"). */
   summaryLines?(doc: ComicDoc, turn: DirectorTurn): string[];
   /** TOOL_ACTIVITY labels for the live status line. */

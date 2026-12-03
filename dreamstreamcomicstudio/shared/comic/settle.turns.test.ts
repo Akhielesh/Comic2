@@ -458,4 +458,9 @@ describe('work_plan', () => {
     expect(at({ workPlan: workPlan('done') }).summary?.text).toBe('Plan of work · done · 2 steps');
     expect(at({ workPlan: workPlan('proposed') }, { ...workPlanCard, closed: 'replaced' } as Card).summary?.text).toBe('Plan of work · replaced by a fresh one');
   });
+  it('a paused plan ended with End plan: "ended", never "not now" (what it made is kept)', () => {
+    const ended = { ...workPlanCard, closed: 'ended' } as Card;
+    expect(at({ workPlan: workPlan('declined') }, ended).summary).toEqual({ text: 'Plan of work · ended', tone: 'quiet' });
+    expect(at({ workPlan: workPlan('declined') }, ended).settle.state).toBe('settled');
+  });
 });

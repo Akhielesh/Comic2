@@ -7,17 +7,18 @@
 //             repair passes could cost more) with what is left, then Approve (ink) and Not now;
 //   running   the rows tick off as they finish (the running row is a still ink dot: the ActivityLine above the
 //             composer, "Step 2 of 4 · Drawing pages", is the run's one live mark) and its Stop pauses the run;
-//   paused    why it paused: Stop, the budget, a step that failed (the Resume chip under the run's message continues
-//             it under the same approval). A checkpoint, a grown plan, moved prices or a short balance close this card
-//             as replaced and post a fresh one with the rest, priced now, its headline saying why;
-//   closed    one line: done, replaced by a fresh card (the rest, priced now), or Not now.
+//   paused    why it paused (Stop, a restart, the budget, a step that failed), then Resume (ink, priced: what is left)
+//             and End plan. The card is the paused plan's one durable home: it stays live under any later message.
+//             A checkpoint, a grown plan, moved prices or a short balance close this card as replaced and post a
+//             fresh one with the rest, priced now, its headline saying why;
+//   closed    one line: done, replaced by a fresh card (the rest, priced now), Not now, or ended.
 //
 // Ink only: Approve spends, so no colour sits on it, on a price, or beside either (the Colour layer rule).
 
 import React, { useState } from 'react';
 import { Check, CircleSlash, ListChecks } from 'lucide-react';
 import type { WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
-import { checkpointLabel, checkpointable, isPaidStep, planMaxUsd, planTotalUsd, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
+import { checkpointLabel, checkpointable, isPaidStep, planMaxUsd, planTotalUsd, remainingSteps, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
 import { cn } from '../../../../lib/utils';
 import { Checkbox } from '../../../ds/Checkbox';
 import { FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, WRAP_TEXT } from '../../../chat/studioDesign';
@@ -55,7 +56,9 @@ export const closedText = (closed: NonNullable<WorkPlanCardData['closed']> | 'go
     ? 'Done: every step of this plan ran.'
     : closed === 'declined'
       ? 'Not now. Nothing was spent.'
-      : 'Replaced by a fresh plan with the rest, priced now.';
+      : closed === 'ended'
+        ? 'Ended. Anything it already made is kept.'
+        : 'Replaced by a fresh plan with the rest, priced now.';
 
 const RowMark: React.FC<{ step: WorkStep; index: number }> = ({ step, index }) => {
   const base = cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums', HAIRLINE);
@@ -109,7 +112,9 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
   const total = planTotalUsd(steps);
   const max = planMaxUsd(steps);
   const left = leftText(plan.left, cost);
-  const deciding = isPending('approve') || isPending('decline');
+  const deciding = isPending('approve') || isPending('decline') || isPending('resume') || isPending('end');
+  // What Resume carries on with: the rows not done yet, at their approved quotes.
+  const restUsd = planTotalUsd(remainingSteps({ steps }));
   const stopLine = plan.stop && (offered || plan.status === 'paused') ? stopHeadline(plan.stop.reason) : null;
   const approve = () =>
     void run('approve', {
@@ -206,7 +211,23 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
       ) : plan.status === 'running' ? (
         <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>Approved and running, one step after another. Stop pauses it.</p>
       ) : plan.status === 'paused' ? (
-        <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>Paused. Resume carries on under the same approval.</p>
+        <>
+          <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>Resume carries on under the same approval. End plan stops here and keeps what it made.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <PrimaryButton
+              className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
+              busy={isPending('resume')}
+              disabled={deciding}
+              aria-label={restUsd > 0 ? `Resume the plan of work, ${cost.spoken(restUsd)} left to run` : 'Resume the plan of work'}
+              onClick={() => void run('resume', { type: 'resume_work_plan', planId: plan.id })}
+            >
+              {restUsd > 0 ? `Resume · ${cost.approx(restUsd)}` : 'Resume'}
+            </PrimaryButton>
+            <GhostButton className="tap-target" busy={isPending('end')} disabled={deciding} onClick={() => void run('end', { type: 'decline_work_plan', planId: plan.id })}>
+              End plan
+            </GhostButton>
+          </div>
+        </>
       ) : null}
     </CardShell>
   );

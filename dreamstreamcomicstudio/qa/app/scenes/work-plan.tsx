@@ -1,4 +1,4 @@
-// QA scene `work-plan` (kids-talk KID-1 / ag-plan; the scene contract is in qa/app/index.tsx): the Director's plan of
+// QA scene `work-plan` (kids-talk ag-plan; the scene contract is in qa/app/index.tsx): the Director's plan of
 // work in the real reply rows (docs/features/live-agent.md § Plan of work). "Make the whole comic" gets one card: every
 // step left in order, each Free or priced, a "Show me first" checkpoint under each paid row after the first, the total
 // and what is left, then Approve (ink) and Not now.
@@ -7,7 +7,7 @@
 //                              &who=key             offered on an own key (dollars, the key's balance left)
 //                              &state=running       approved and running: the ActivityLine's "Step 3 of 4 · …" with the
 //                                                   run under it (a slim bar on phones, a stepper on wider screens)
-//                              &state=paused        paused with Stop: the run's message carries the Resume chip
+//                              &state=paused        paused with Stop: the card carries Resume and End plan
 //
 // Over the browser-safe QA controller (components/comicstudio/testing/qaController.ts): nothing reaches the network
 // and nothing spends; Approve, Not now, Stop and Resume are recorded in window.__qaOps. The allowance view reads a
@@ -48,9 +48,9 @@ const step = (id: string, kind: WorkStep['kind'], usd: number, extra: Partial<Wo
   ...extra
 });
 
-/** An invented six-page comic: the plan (free), two cast sheets, six pages (repair passes may cost more), the cover. */
+/** An invented six-page comic: the writer's plan, two cast sheets, six pages (repair passes may cost more), the cover. */
 const STEPS: WorkStep[] = [
-  step('wp_qa_plan_step', 'plan', 0, { count: 6 }),
+  step('wp_qa_plan_step', 'plan', 0.03, { count: 6, maxUsd: 0.09 }),
   step('wp_qa_sheets', 'sheets', 0.08, { count: 2 }),
   step('wp_qa_pages', 'pages', 0.48, { count: 6, maxUsd: 0.6 }),
   step('wp_qa_cover', 'cover', 0.08)
@@ -86,14 +86,12 @@ export const workPlanSceneDoc = (state: WorkPlanSceneState, who: WorkPlanSceneWh
     }
   ];
   if (state === 'paused') {
-    const left = planTotalUsd(STEPS.slice(2));
     msgs.push({
       id: 'wp_qa_a1',
       role: 'assistant',
-      text: 'Paused before step 3 of 4 (“Draw 6 pages”). Anything already drawing finishes and is kept; nothing new starts until you resume.',
+      text: 'Paused before step 3 of 4 (“Draw 6 pages”). Anything already drawing finishes and is kept; nothing new starts until you press Resume on the plan’s card.',
       at: QA_NOW + 3_000,
-      runAt: QA_NOW + 2_000,
-      nextSteps: [{ label: 'Resume', action: { type: 'resume_work_plan', planId: PLAN_ID }, usd: left }]
+      runAt: QA_NOW + 2_000
     });
   }
   return {

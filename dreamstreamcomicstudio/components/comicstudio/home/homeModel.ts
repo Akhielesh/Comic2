@@ -224,7 +224,7 @@ const ATTENTION_NEXT: Readonly<Record<WorkAttention, string>> = {
  * The stage's own waits: what waits on the person never replaces them (they are what the conversation shows first). The
  * stage names every wait needsYouOf finds (stage.ts), so the card, the strip and the panel's row give one step.
  */
-const WAIT_STEPS: ReadonlySet<string> = new Set(['review_estimate', 'answer_director', 'top_up', 'follow_planning', 'resume_draft']);
+const WAIT_STEPS: ReadonlySet<string> = new Set(['review_estimate', 'review_work_plan', 'answer_director', 'top_up', 'follow_planning', 'resume_draft']);
 
 /**
  * A page whose drawing failed, by the stage's own counts. The summary's "render_failed" means ANY render failed: a page,

@@ -2482,7 +2482,7 @@ export function buildTurnToolset(
     }
     out.groups.push(g.id);
     try {
-      const rules = g.promptRules?.(doc)?.trim();
+      const rules = g.promptRules?.(doc, ctx)?.trim();
       if (rules) out.promptRules.push(rules);
       for (const line of g.summaryLines?.(doc, turn) || []) if (typeof line === 'string' && line.trim()) out.summaryLines.push(line.trim());
     } catch (err) {

@@ -2008,7 +2008,9 @@ describe('Ship 2 contract (K2a)', () => {
       directorDraft: { status: 'ready', idea: 'Private idea' },
       scenes: [{ id: 'sc_1', name: 'Market' }],
       consistency: { maxRefs: 7 },
-      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } }
+      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
+      // A plan of work (excluded: a forward-only record of approved spending).
+      workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }
     });
     expect(unassignedKeys(doc)).toEqual([]);
     expect(Object.keys(doc).sort()).toEqual(Object.keys(TOP_LEVEL_SECTIONS).sort());

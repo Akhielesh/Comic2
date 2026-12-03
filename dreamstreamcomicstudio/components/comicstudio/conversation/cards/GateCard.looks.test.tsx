@@ -10,6 +10,7 @@ import type { Gate } from '../../../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../testing/fixtures';
 import { CardRenderer } from './CardRenderer';
 import { gateReasonCopy } from './GateCard';
+import { costFormat } from '../cost';
 
 beforeEach(showDollarPrices);
 afterEach(resetUsageStatus);
@@ -56,5 +57,18 @@ describe('GateCard reason line for a style test', () => {
     showUsagePrices();
     render(<CardRenderer card={card} studio={makeFakeStudio({ doc: { ...bigPolicy(), gate: looksGate } })} />);
     expect(screen.getByText(LOOKS_LINE)).toBeInTheDocument();
+  });
+});
+
+// ag-plan: a governed person's comic stored on "never ask" asks like "big spends only" (confirmPolicyFor), so its gate
+// over the threshold names the setting they see in Settings, not the re-quote line.
+describe('GateCard reason line under a governed stored "never"', () => {
+  it('a gate over the threshold reads as the bigger-spends check, with no dollars', () => {
+    const doc = bigPolicy({ confirm: 'never' });
+    const shares = costFormat({ governed: true, pctPerUsd: 10 });
+    const over = { ...looksGate, action: { type: 'render_cover' as const }, estimateUsd: 0.84 };
+    expect(gateReasonCopy(over, doc, shares)).toBe('You asked me to check before bigger spends.');
+    // An own key's "never ask" is the person's own choice: no threshold words (it gated for another reason).
+    expect(gateReasonCopy(over, doc)).toBe('Here’s the up-to-date price first — nothing is spent until you approve.');
   });
 });

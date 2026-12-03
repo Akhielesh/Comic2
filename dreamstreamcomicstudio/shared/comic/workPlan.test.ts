@@ -15,6 +15,7 @@ import {
   progressOf,
   runStepsFor,
   stepLabel,
+  stepNoun,
   type StepFacts
 } from './workPlan';
 
@@ -171,6 +172,17 @@ describe('nextStep: golden moves', () => {
     expect(nextStep(p, facts({ budgetFits: false }))).toMatchObject({ kind: 'run', step: { id: 'ready' } });
   });
 
+  it('a free last row finishes even when the paid rows spent past the ceiling (it spends nothing more)', () => {
+    // Approved at most 0.63 → ceiling 0.7345; retries made the paid rows cost 0.80, all of it already spent.
+    const p = { ...plan(), approvedUsd: 0.57, ceiling: ceilingFor(0.63) };
+    p.steps = p.steps.map((s) => (s.kind === 'ready' ? s : { ...s, status: 'done', spentUsd: s.kind === 'pages' ? 0.71 : 0.09 }));
+    expect(overCeiling(p, {})).toBe(true);
+    expect(nextStep(p, facts())).toMatchObject({ kind: 'run', step: { id: 'ready' } });
+    // A paid row still to run is held at the ceiling, as before.
+    p.steps = p.steps.map((s) => (s.kind === 'cover' ? { ...s, status: 'todo', spentUsd: 0 } : s));
+    expect(nextStep(p, facts())).toMatchObject({ kind: 'stop', reason: 'price', step: { id: 'cover' } });
+  });
+
   it('checkpoint: stops before a row the person ticked, and passes it once seen', () => {
     const p = plan();
     p.steps[0] = { ...p.steps[0], status: 'done' };
@@ -216,6 +228,15 @@ describe('money and words', () => {
     expect(checkpointLabel(p, p.steps[1])).toBe('Show me the plan before drawing');
     expect(checkpointLabel(p, p.steps[2])).toBe('Show me the cast before drawing');
     expect(checkpointLabel(p, p.steps[3])).toBe('Show me the pages first');
+  });
+
+  it('stepNoun: what a row draws, for a sentence ("not enough credit for drawing 3 pages")', () => {
+    expect(stepNoun({ kind: 'plan' })).toBe('the page plan');
+    expect(stepNoun({ kind: 'sheets', count: 1 })).toBe('the cast sheet');
+    expect(stepNoun({ kind: 'sheets', count: 3 })).toBe('the cast sheets');
+    expect(stepNoun({ kind: 'pages', count: 3 })).toBe('drawing 3 pages');
+    expect(stepNoun({ kind: 'pages', count: 1 })).toBe('drawing 1 page');
+    expect(stepNoun({ kind: 'cover' })).toBe('the cover');
   });
 
   it('progressOf: "Step n of N" on the row running or next', () => {

@@ -109,6 +109,26 @@ export const stepDetail = (step: Pick<WorkStep, 'kind'>): string | null => {
   return null;
 };
 
+/**
+ * What a row does, as the object of a sentence: "the page plan", "the cast sheets", "drawing 8 pages", "the cover"
+ * ("Not enough credit, so I haven't started drawing 8 pages").
+ */
+export const stepNoun = (step: Pick<WorkStep, 'kind' | 'count'>): string => {
+  switch (step.kind) {
+    case 'plan':
+      return 'the page plan';
+    case 'sheets':
+      return step.count === 1 ? 'the cast sheet' : 'the cast sheets';
+    case 'pages':
+      return `drawing ${plural(Math.max(1, step.count ?? 1), 'page')}`;
+    case 'cover':
+      return 'the cover';
+    case 'ready':
+    default:
+      return 'the last step';
+  }
+};
+
 /** The live line while a row runs: "Drawing pages". */
 export const runningLabel = (kind: WorkStepKind): string => {
   switch (kind) {
@@ -246,7 +266,9 @@ export function nextStep(plan: Pick<WorkPlan, 'steps' | 'ceiling'>, facts: StepF
   if (facts.stopped) return { kind: 'stop', reason: 'stopped', step };
   if (planGrew(plan, facts.needs)) return { kind: 'stop', reason: 'grew', step };
   const paid = isPaidStep(step) || (facts.fresh[step.id] ?? 0) > 0;
-  if (pricesMoved(plan, facts.fresh) || overCeiling(plan, facts.fresh)) return { kind: 'stop', reason: 'price', step };
+  // A free row (Ready to publish) spends nothing, so no money stop can hold it: a run that already spent past its
+  // ceiling still finishes once every paid row is done.
+  if (paid && (pricesMoved(plan, facts.fresh) || overCeiling(plan, facts.fresh))) return { kind: 'stop', reason: 'price', step };
   if (paid && facts.budgetFits === false) return { kind: 'stop', reason: 'budget', step };
   if (step.checkpoint && facts.passCheckpoint !== step.id) return { kind: 'stop', reason: 'checkpoint', step };
   return { kind: 'run', step };

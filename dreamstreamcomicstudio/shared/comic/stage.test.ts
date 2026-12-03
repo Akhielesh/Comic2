@@ -544,6 +544,17 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     });
     expect(stageFacts(doc).next).toBe('review_estimate');
   });
+
+  it('a plan of work offered is the approval: the strip opens its card, never Plan or Draw on the Pages tab', () => {
+    const plan = { id: 'wp_1', kind: 'run' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
+    const offered = planned(2, (d) => (d.workPlan = plan));
+    expect(stageFacts(offered).next).toBe('review_work_plan');
+    expect(comicStage(offered).next).toMatchObject({ key: 'review_work_plan', place: 'approval', label: 'Review the plan of work' });
+    expect(roundTrip(stageFacts(offered))).toEqual(stageFacts(offered));
+    // Running, it is the run's own: the stage reads the drawing as before.
+    const running = planned(2, (d) => (d.workPlan = { ...plan, status: 'running' }));
+    expect(stageFacts(running).next).not.toBe('review_work_plan');
+  });
 });
 
 // A handmade book (invented, synthetic pages only): made on the Book bench, so its next step is the bench's own step, in

@@ -1,8 +1,8 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for the plan of work (docs/features/live-agent.md § Plan of work):
 // the card as offered on an own key (dollars, the key's balance left) and on DreamStream's allowance (shares of the
 // usage, never dollars), the run under the ActivityLine (the stepper on tablets and desktops, the slim bar on phones),
-// the fresh card a checkpoint the creator ticked posts (the rest, priced now), a plan paused with Stop, and the closed
-// one-liners. Synthetic only: an invented six-page
+// the fresh card a checkpoint the creator ticked posts (the rest, priced now), a plan paused with Stop (its own Resume
+// and End plan), and the closed one-liners. Synthetic only: an invented six-page
 // comic, invented prices; nothing reaches the server (Approve and Not now do nothing here).
 
 import React from 'react';
@@ -21,9 +21,9 @@ const step = (id: string, kind: WorkStep['kind'], usd: number, extra: Partial<Wo
   ...extra
 });
 
-/** An invented six-page comic's plan: the plan (free), three cast sheets, six pages (repair passes may cost more), the cover. */
+/** An invented six-page comic's plan: the writer's plan, three cast sheets, six pages (repair passes may cost more), the cover. */
 const STEPS: WorkStep[] = [
-  step('gl_wp_plan', 'plan', 0, { count: 6 }),
+  step('gl_wp_plan', 'plan', 0.03, { count: 6, maxUsd: 0.09 }),
   step('gl_wp_sheets', 'sheets', 0.12, { count: 3 }),
   step('gl_wp_pages', 'pages', 0.48, { count: 6, maxUsd: 0.6 }),
   step('gl_wp_cover', 'cover', 0.08)
@@ -53,7 +53,7 @@ const OFFERED_KEY = plan('gl_wp_key', { left: { usd: 4.2 } });
 const OFFERED_ALLOWANCE = plan('gl_wp_allowance', { left: { pct: 63 } });
 const RUNNING = plan('gl_wp_running', {
   status: 'running',
-  approvedUsd: 0.68,
+  approvedUsd: 0.71,
   approvedAt: 2,
   steps: STEPS.map((s, i) => ({ ...s, status: i < 2 ? 'done' : i === 2 ? 'running' : 'todo' }))
 });
@@ -64,7 +64,7 @@ const CHECKPOINT = plan('gl_wp_checkpoint', {
 });
 const PAUSED = plan('gl_wp_paused', {
   status: 'paused',
-  approvedUsd: 0.68,
+  approvedUsd: 0.71,
   approvedAt: 2,
   stop: { reason: 'stopped', at: 3 },
   steps: STEPS.map((s, i) => ({ ...s, status: i < 2 ? 'done' : 'todo' }))
@@ -112,14 +112,15 @@ export function WorkPlanGallery() {
         <WorkPlanCard card={cardFor(CHECKPOINT)} studio={demos.checkpoint} />
       </figure>
       <figure className="m-0 space-y-1.5">
-        <Caption>Paused with Stop · the Resume chip carries on under the same approval</Caption>
+        <Caption>Paused with Stop · Resume carries on under the same approval, End plan keeps what it made</Caption>
         <WorkPlanCard card={cardFor(PAUSED)} studio={demos.paused} />
       </figure>
       <figure className="m-0 space-y-1.5">
-        <Caption>Closed · replaced by a fresh card, or done</Caption>
+        <Caption>Closed · replaced by a fresh card, done, or ended</Caption>
         <div className="space-y-2">
           <WorkPlanCard card={cardFor(OFFERED_KEY, 'replaced')} studio={demos.gone} />
           <WorkPlanCard card={cardFor(RUNNING, 'done')} studio={demos.gone} />
+          <WorkPlanCard card={cardFor(PAUSED, 'ended')} studio={demos.gone} />
         </div>
       </figure>
     </div>
