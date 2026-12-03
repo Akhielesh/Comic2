@@ -736,3 +736,29 @@ card the creator approves once; the server then runs every step itself, one afte
   - A style-read row: STY-2.
   - A multi-job Redraw tray: VIS-2.
   - Planning issue N+1: PUB-2.
+
+## 14. The voice and the hint (kids-talk KID-1)
+
+The whole feature: `docs/features/simple-creation.md`. What it changes about the live turn:
+
+- **The hint:** every message, retry, queued message and action (except a doc patch) carries a `StudioHint`:
+  - `surface`: phone, tablet or desktop;
+  - `input`: touch, pen, mouse, or `voice` when the words sent are the ones dictation just put in the box;
+  - `viewing`: chat, board, `page:<id>` or reader;
+  - `voice`: the account preference.
+
+  The server validates it (`normalizeStudioHint`; a junk hint is ignored, never a 400) and keeps it on `ctx.hint` for
+  that turn only. It is never stored or logged. A steered note (§3) rides on the running turn and its hint.
+- **The read-back:** `input: 'voice'` streams one "I heard: …" line first. The studio's More fold never counts it.
+- **Lengths:** the turn's voice and surface set its word budget (`voiceProfile`). The balanced row keeps the earlier
+  surface lengths (80 words when acting; 220 on a desktop, 150 on a tablet and 80 on a phone when talking it through).
+  Young and simple are shorter. Detailed allows 100 and 220 (120 on a phone).
+- **More:** the stored message is the shown sentences (`Msg.text`) plus the rest (`Msg.more`). Prices, failures,
+  safety changes and questions to the person always show.
+- **The draft:** a draft still streaming folds the same way before it commits, so nothing jumps when the final message
+  lands.
+- **Chips:** never under an open question, gate, proposed plan of work, draft offer or conflict card, and capped by the
+  voice (§6 of simple-creation.md). A queued note (§4) still drains as one message; it does not bring chips back under a
+  question.
+- **Side questions:** a real-world question mid-comic runs as a side turn with `look_up_fact` only, so the doc cannot
+  change during it.
