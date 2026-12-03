@@ -57,7 +57,10 @@ const SURFACES: Record<string, string[]> = {
   'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'planUsd'],
   'comicstudio/timeline/VersionStack.tsx': ['redrawPrice'],
   'comicstudio/history/HistoryPanel.tsx': ['redrawPrice'],
-  'images/ImagePrice.tsx': ['standaloneQuoteUsd']
+  'images/ImagePrice.tsx': ['standaloneQuoteUsd'],
+  // Planning states its cost: "Draft page plan" in the studio and "Draft it for me" on Home.
+  'comicstudio/conversation/DirectorDraftControl.tsx': ['planningQuote'],
+  'comicstudio/ComicCreationWorkspace.tsx': ['planningQuote']
 };
 /** Pricing straight from the registry list or the constants, which the book replaces on every surface. */
 const REGISTRY_ONLY = /\bimagePriceUsd\(|\bPLAN_USD_PER_PAGE\b|\bRELAYOUT_VISION_USD\b|\bQC_USD_PER_PAGE\b|\bstyleDirectionsUsd\(|\btierPagePrice\(/;
