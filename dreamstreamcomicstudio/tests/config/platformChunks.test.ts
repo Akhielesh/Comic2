@@ -48,7 +48,8 @@ const RENDERERS: Renderer[] = [
  * Pro code the reader and the first paint never load (master plan §2.8: the Pro chunk is lazy, never in the reader's
  * first load). Each marker is a literal that survives minification and that only this code holds; none may be in an
  * eagerly loaded chunk or in the reader's own chunk (ComicReaderView-*). PE-QA (S3) extends this list (effect
- * generators, font tables, the Pro editor); the scan below stays the same.
+ * generators, font tables, the Pro editor); the scan below stays the same. Handmade Books adds the share sheet's
+ * by-line card: the sheet loads it only for a handmade book, so the public reader's Share button never carries it.
  */
 interface ProOnly {
   name: string;
@@ -59,6 +60,8 @@ const PRO_ONLY: ProOnly[] = [
   // PE-MOTION-ENGINE wave note 8: Penner's bounce constant and the seeded hash's multiplier (0x9e3779b1, as minified),
   // the same markers shared/comic/motion/chunks.test.ts checks on an esbuild bundle.
   { name: 'motion engine', markers: ['7.5625', '2654435761'] },
+  // Handmade Books: the by-line card's own words (components/comicstudio/handmade/BylineCard.tsx), in no other module.
+  { name: 'handmade by-line card', markers: ['Draw a box over the name'] },
 ];
 
 /**

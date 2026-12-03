@@ -228,6 +228,27 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const editionName = sameLanguage(L.lang, source) ? '' : languageSpec(L.lang)?.english || L.lang;
   const switchOptions = languageSwitchOptions(doc);
   const shareUrl = liveShareUrl(studio);
+  // Handmade Books: page → the handwritten pages its words came from (none once the photos are removed). Its module
+  // loads only for a handmade book (no other comic's studio download carries the story source builder), and the map
+  // is worked out again only when the book or the pages change.
+  const handmade = doc.handmade;
+  const pages = doc.pages;
+  const [theirModule, setTheirModule] = useState<typeof import('../handmade/theirPages') | null>(null);
+  useEffect(() => {
+    if (!handmade || theirModule) return;
+    let live = true;
+    import('../handmade/theirPages')
+      .then((m) => live && setTheirModule(m))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [handmade, theirModule]);
+  const theirPages = useMemo(() => {
+    if (!handmade || !theirModule) return undefined;
+    const map = theirModule.theirPagesMap({ handmade, pages });
+    return Object.keys(map).length ? map : undefined;
+  }, [handmade, pages, theirModule]);
 
   useEffect(() => {
     // Set on every mount: StrictMode's dev re-mount runs the cleanup once, and a ref left false
@@ -245,7 +266,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   useEffect(() => {
     if (!request || answeredRequests.has(request)) return;
     answeredRequests.add(request);
-    if (request.immersive || request.guided) setImmersive({ intro: false });
+    // A handmade book just drawn opens on its cover intro: the child's real cover, then page 1.
+    if (request.immersive || request.guided) setImmersive({ intro: !!request.intro });
     else if (request.share) setShareOpen(true);
   }, [request]);
 
@@ -525,6 +547,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           overlay={overlay}
           // The owner's working status ("6 of 12 pages drawn · 1 out of date"): here only, never on a shared reader.
           showDrawnStatus
+          // Handmade Books: "Their page" (the owner's reader only, never a shared one): each page's handwritten pages.
+          {...(theirPages ? { theirPages } : {})}
         />
       </div>
 
@@ -616,6 +640,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         <ImmersiveReader
           doc={doc}
           urlFor={studio.urlFor}
+          {...(theirPages ? { theirPages } : {})}
           intro={immersive.intro}
           language={L.slot}
           endCard={shareUrl ? { shareUrl } : undefined}

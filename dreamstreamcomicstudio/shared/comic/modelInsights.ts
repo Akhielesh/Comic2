@@ -16,7 +16,7 @@ import type { PriceBook } from './modelLock.js';
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** Display order of spend kinds (Translate included — the old SPEND_ORDER left it out). */
-export const INSIGHTS_KIND_ORDER: readonly SpendKind[] = ['page', 'cover', 'sheet', 'edit', 'style', 'qc', 'plan', 'chat', 'translate'];
+export const INSIGHTS_KIND_ORDER: readonly SpendKind[] = ['page', 'cover', 'sheet', 'edit', 'style', 'qc', 'plan', 'chat', 'translate', 'read'];
 
 export interface InsightsOverview {
   totalUsd: number;

@@ -27,6 +27,7 @@ import type { ComicDoc, Line, LineKind } from '../../../../shared/comic/doc.js';
 import { PRO_LETTER_LIMITS } from '../../../../shared/comic/limits.js';
 import { PRO_EDIT_OPS_PATCHABLE, type DocOp } from '../../../../shared/comic/ops.js';
 import {
+  BASE_LETTERING_PRESET_IDS,
   LETTERING_PRESET_IDS,
   LINE_KINDS,
   PRO_LETTERING_PRESET_IDS,
@@ -164,7 +165,7 @@ const checkNamedPatch = (doc: ComicDoc, named: unknown): void => {
 
 /** A look a client may pick: a base look, or a Pro look while PRO_EDIT_OPS_PATCHABLE is on (PE-LETTER, B-3). */
 const pickableLook = (id: unknown): boolean =>
-  (LETTERING_PRESET_IDS as readonly unknown[]).includes(id) || (PRO_EDIT_OPS_PATCHABLE && isProLetteringPresetId(id));
+  (BASE_LETTERING_PRESET_IDS as readonly unknown[]).includes(id) || (PRO_EDIT_OPS_PATCHABLE && isProLetteringPresetId(id));
 
 const letterStyleSanitizer: OpSanitizer<LetterStyleOp> = {
   op: 'letter_style',

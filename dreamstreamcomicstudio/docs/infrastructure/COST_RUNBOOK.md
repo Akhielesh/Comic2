@@ -152,6 +152,21 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
   `GET /api/usage/providers`.
 - Keep `COINGECKO_API_PLAN` on the free/demo tier unless you truly need commercial crypto
   display ($35/mo Basic).
+- **Handmade Books' Read** (SpendKind `read`, operation `comic.handmade.read`): about $0.11 provider / $0.14 charged
+  for a cover and 7 dense pages; every call is reserved with a per-model image-token hint (`imageTokensFor`) and
+  settles to the provider's actuals; a book is never read twice for the same photos, corners and model (the page key).
+  The transcript's text check on Confirm is platform-paid (about $0.0002 per window of four pages). See
+  `docs/features/handmade-books.md` § Read and `docs/features/cost-optimization.md`.
+- **Handmade Books' drawing** (always behind an Approve): page 1 first is one page (≈ $0.054 provider / ≈ $0.07
+  charged on the default 2K model), the rest after a second Approve (14 pages ≈ $0.75 / ≈ $0.97); character cards only
+  for people who appear only in the words (≈ $0.07 each charged); the cover is never drawn. Each checked page's vision
+  call carries the cover as one more image (≈ $0.0005, `HANDMADE_QC_EXTRA_USD`), in every quote of a checked image and
+  in the page re-check's quote, only when the book's check really reads a cover (`handmadeCheckReadsCover`). The paper
+  composite, the paper-free sibling and the style meter are $0 (sharp, one at a time per container). A drifted page offers a priced redraw and is
+  never redrawn automatically. The dev-only eval (`server/scripts/handmadeEval.ts --spend`) spends on the developer's
+  own key and never runs in CI. One paper-free sibling per drawn version is stored in the img lane (about the size of
+  the page), as one lean object: no 480/1080 display sizes (it is only ever read whole), saved alongside the page. The
+  paper's pixel passes yield to the event loop in row bands, so drawing a book never stalls other requests.
 
 ---
 
@@ -231,4 +246,6 @@ Then run this once a month (or when a bill looks off):
 | 2026-10-22 | Stream Studio cost metering (ADR 0007 Phase A): rooms count usage in memory + WebSocket attachments and write ≤ 1 `use:YYYY-MM` row + 1 Analytics Engine point per room per hour; Admin → Costs gets a Stream Studio tab (measured DO / R2 / TURN month to date + estimated per-feature, per-path, top consumers, headroom, alerts); daily `stream-cost-watch` GitHub job (needs the read-only `CF_ANALYTICS_API_TOKEN` secret). §1 gains the DO rows, server relay and TURN lines. |
 | 2026-10-22 | Code Studio retired (ADR 0005): the `studio-worker` sandbox Containers (`standard-3`) — the old cost landmine — removed from the repo; Workers Paid stays for the backend container. Cost centre labels the sandbox line "(retired)" and keeps reading `studio_runs` as history. |
 | 2026-10-29 | ADR 0006 WS-8: the Stream Studio tab judges Phase 0 on **7-day medians** per active nursery-day (invocations / rows / GB-s vs 2,600 / 1,800 / 40 — the request budget in the unit Cloudflare's analytics count, ≈ 1,000 billed; new `request_diet` alert), reads Durable Object **storage** (`durableObjectsStorageGroups`, its own headroom row), and shows TURN GB, relay share, Glance bumps and pushes per night. The DO datasets reach back 7 days before the 1st so the medians and the hibernation check work early in a month. New **Security** tab (CSP counts, sign-in alerts, the live Worker's refusal / disconnect signals). The daily watch reads six datasets (storage added). |
+| 2026-11-26 | Handmade Books Read: a new `read` SpendKind (one spend entry per read, settled to actuals); `billedLlm` holds images with a per-model token estimate instead of the flat 1100. No new service or timer. |
+| 2026-11-27 | Handmade Books drawing: page 1 first, then the rest, each behind an Approve; the cover never drawn; the page check adds the cover image (≈ $0.0005 a page, in every quote); the paper composite and style meter are $0; one paper-free sibling stored per drawn version. No new service or timer. |
 | 2026-11-12 | S2a (CHAT-0): §1 gains the chat sync row. A Chat Studio mount reads a key manifest and fetches only changed bodies (about 10 KB when nothing changed, from 6.3 MB for the heaviest account); one upload per chat in flight, newest only. |

@@ -125,6 +125,12 @@ export interface ActionHandler<A extends StudioAction = StudioAction> {
   /** true for SPEND_ACTION_TYPES (they go through estimate → gateDecision → runner). */
   spend: boolean;
   estimate?(ctx: StudioContext, action: A): Promise<SpendEstimate>;
+  /**
+   * A small paid step asked for directly (credit-safety.md, Handmade Books' Read): the tap on a button that states
+   * its price is the confirmation only while it stays within the big-spend line with this turn's prior spend and the
+   * confirm setting is not 'always'; past that it shows the standard approval card. Budgets gate it as always.
+   */
+  directAsk?: boolean;
   run(ctx: StudioContext, action: A, opts: RunActionOptions): Promise<StartedAction>;
   /**
    * Optional: the plain refusal when this action can't run at all (an inert stub), checked BEFORE any quote, gate card

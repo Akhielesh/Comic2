@@ -15,6 +15,7 @@
 //  - every write is jsonb-safe (jsonbSafe): one \u0000 or half an emoji anywhere in the doc can
 //    never make this and every later save of the project fail.
 
+import { isHandmadeCover } from '../../../shared/comic/handmade/book.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../services/supabase.js';
 import { logger } from '../lib/logger.js';
@@ -135,6 +136,12 @@ export function buildLegacyProjectState(doc: ComicDoc, opts: { isPublic?: boolea
     studioRendered: readyPages.length
   };
   if (coverImageId) state.coverImageId = coverImageId;
+  // A handmade book's cover is the child's own page: My comics shows it whole, on its own paper (private rows only).
+  if (!opts.isPublic && coverImageId && isHandmadeCover(doc)) {
+    state.coverFit = 'contain';
+    const tone = doc.handmade?.paper?.base;
+    if (typeof tone === 'string' && /^#[0-9a-f]{6}$/i.test(tone)) state.coverTone = tone;
+  }
   // Server-written share mirror (P1-PUBLISH): re-asserted on every save so a racing listing
   // write can never drop it. Unlisted slugs stay owner-only (projects RLS hides private rows).
   const pub = doc?.publication;
@@ -165,6 +172,13 @@ export function mergeLegacyProjectState(
     else delete state.overview;
   } else if (!legacy.coverImageId) {
     delete state.coverImageId;
+  }
+  // The handmade cover's fit follows the live cover (written on private rows only; a cover that changed drops it).
+  if (isPublic || legacy.coverFit !== 'contain') {
+    delete state.coverFit;
+    delete state.coverTone;
+  } else if (!legacy.coverTone) {
+    delete state.coverTone;
   }
   return state;
 }

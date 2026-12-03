@@ -85,7 +85,8 @@ one or two pages, so its cost per page says nothing about a whole plan's. A repa
 `completeStructured` sends a reply back once with its problems) rides its operation's tag marked `repair: true` and is
 left out of the operation's cost: the rate is one pass, and the planning quote bounds the repair on top ("up to twice
 this", and twice it in the draft's budget check). Page checks and re-checks use the observed QC median
-(`comic_image_calls` kind `qc`, already recorded).
+(`comic_image_calls` kind `qc`, already recorded); a handmade book's re-check adds the cover its check reads
+(`recheckQuoteUsd(byok, prices, handmadeQcExtraUsd(doc))`, the same figure as the draw's quote).
 
 `server/src/comic/models/textRates.ts` reads the newest ≤ 1000 tagged `SETTLE` / `BYOK_SETTLED` rows of
 `token_ledger_entries` from the last 30 days, once per 10 minutes per process (single flight, 5 s bound, a failed

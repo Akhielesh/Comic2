@@ -13,6 +13,7 @@
 // (codes and ids only — never user text, file names or secrets), so "it still fails"
 // reports can be checked against the server log.
 
+import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 export { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,7 @@ import {
   LAYER_ID_RE,
   newId,
   pageSourcePaths,
+  paperlessPaths,
   type AssetRef,
   type CastKind,
   type CastTier,
@@ -1221,6 +1223,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           importingUsers.delete(userId);
         }
       }
+      // "From a handmade book" (New comic's third start): a private, 3:4, overlay-lettered kids comic collecting photos.
+      if (body.start !== undefined) {
+        if (body.start !== 'handmade' || idea || importFrom) throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
+        doc = applyOps(doc, handmadeStartOps(doc));
+      }
       // A storybook starts with its free title and "The End" plates (timeline §2: create only).
       const kind = typeof body.kind === 'string' && (COMIC_KINDS as readonly string[]).includes(body.kind) ? (body.kind as ComicKind) : undefined;
       if (kind) {
@@ -1245,7 +1252,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const [caps] = await Promise.all([capsFor(req, byok), created]);
       // Comic History: the new comic's "Brought into the new studio" moment links its classic project (H6). Never throws.
       if (importFrom) notifyImported({ projectId, userId, doc, fromProjectId: importFrom, ...(fromVersionId ? { fromVersionId } : {}) });
-      logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}) });
+      logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}), ...(doc.handmade ? { start: 'handmade' } : {}) });
       res.set('Cache-Control', 'private, no-store');
       res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps });
     })
@@ -1374,8 +1381,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const raw = isObject(req.body) && Array.isArray(req.body.paths) ? req.body.paths : null;
       if (!raw) throw new StudioError('BAD_REQUEST', 'Send the paths to sign.', { status: 400 });
       // Allow-list: every path the doc references (history, archive and trash included), minus
-      // anything with a blocked verdict. Foreign paths are silently absent from the answer.
-      const allowed = new Set(servablePaths(session.doc, collectAssetPaths(session.doc)));
+      // anything with a blocked verdict and a handmade page's paper-free sibling (a server-only working
+      // copy). Foreign paths are silently absent from the answer.
+      const serverOnly = paperlessPaths(session.doc);
+      const allowed = new Set(servablePaths(session.doc, collectAssetPaths(session.doc)).filter((p) => !serverOnly.has(p)));
       const paths = [...new Set(raw.slice(0, MAX_URL_PATHS * 4).filter((p): p is string => typeof p === 'string' && allowed.has(p)))].slice(0, MAX_URL_PATHS);
       res.set('Cache-Control', 'private, no-store');
       res.json({ urls: await signAssetPaths(assets(), paths, { projectId: session.projectId, userId: session.userId, via: 'urls' }) });

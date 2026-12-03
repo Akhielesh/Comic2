@@ -19,8 +19,13 @@ vi.mock('./board/BoardPane', () => ({
   )
 }));
 vi.mock('./features', async (importOriginal) => ({ ...(await importOriginal<typeof import('./features')>()), registeredCard: () => undefined }));
+// The Book bench itself (its own tests cover it): here only whether the header's slot opened it.
+vi.mock('./handmade/HandmadeBench', () => ({
+  HandmadeBench: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Your handmade book" /> : null)
+}));
 
 import { ComicStudioShell } from './ComicStudio';
+import { synthBook } from '../../shared/comic/handmade/__fixtures__/synthBook';
 import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
@@ -150,6 +155,22 @@ describe('the studio stage strip', () => {
     fireEvent.click(within(strip()).getByRole('button', { name: 'Next: see why it is paused' }));
     expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_share' });
     expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('a handmade book’s next step is its Book bench’s step, and opens the bench (never the composer or the Pages tab)', async () => {
+    // Synthetic pages, read and waiting on the family's check of the words.
+    const doc = createEmptyDoc('hb', 'Untitled comic', 1);
+    doc.brief.audience = 'kids';
+    doc.handmade = synthBook({ docId: 'hb', pages: [['Once there was a kite.'], ['The end.']] });
+    const studio = makeFakeStudio({ doc });
+    mountAt(DESK, studio);
+    expect(screen.queryByRole('dialog', { name: 'Your handmade book' })).toBeNull();
+    fireEvent.click(within(strip()).getByRole('button', { name: 'Next: check the words' }));
+    expect(await screen.findByRole('dialog', { name: 'Your handmade book' })).toBeInTheDocument();
+    expect(studio.setTab).not.toHaveBeenCalledWith('pages');
+    expect(screen.getByRole('textbox', { name: 'Message the Comic Director' })).not.toHaveFocus();
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
   });
 
   it('a new comic’s next step focuses the composer', () => {

@@ -88,6 +88,8 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   conversation: 'excluded',
   memory: 'excluded',
   refInbox: 'excluded',
+  // Handmade Books: private and forward-only (the family's photos and their cleanup), like the composer inbox.
+  handmade: 'excluded',
   safety: 'excluded',
   publication: 'excluded',
   imageModel: 'excluded',

@@ -4,6 +4,10 @@ import { createEmptyDoc, normalizeDoc, trashOf, type ComicDoc, type RefOwner } f
 import { applyOp, applyOps, CLIENT_PATCHABLE_OPS, type DocOp } from './ops';
 import { describeOps, inverseOps, isUndoable } from './undo';
 import { refsOf } from './refs';
+import { defaultRecipe, recipeHashOf, type RecipePatch } from './handmade/recipe';
+import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, type Quad } from './handmade/types';
+import { synthRead, SYNTH_MODEL } from './handmade/__fixtures__/synthBook';
+import { readKeyOf } from './handmade/reading';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -103,8 +107,23 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Ship 2 (K2b): the ten panels/consistency ops, client-patchable since PRO_PAGE_OPS_PATCHABLE (shapes from
     //     comic.contract.test.ts k2Op) ---
     'k2_frames', 'k2_mode', 'k2_style', 'k2_cuts', 'k2_order', 'k2_add', 'k2_remove', 'k2_layer', 'k2_continuity', 'k2_scene',
-    'k2_consistency', 'k2_finding'
+    'k2_consistency', 'k2_finding',
+    // --- Handmade Books (NB-1): story order, a photo's role, its cleanup recipe (corners, turn, half, mode) ---
+    'handmade_order', 'handmade_role', 'handmade_recipe',
+    // --- Handmade Books (NB-2): fix or check a read line, the book's word choices, a suspected missing page ---
+    'handmade_line', 'handmade_choices', 'handmade_gap',
+    // --- Handmade Books (NB-3): who a cover figure is and its box, a figure boxed on another page ---
+    'handmade_figure', 'handmade_pick',
+    // --- Handmade Books (NB-5): hide the artist's name on shared copies, the box over it ---
+    'handmade_share'
   ] as const;
+  const photos = doc.handmade?.photos || [];
+  const photoId = photos.length ? pick(photos).id : 'ghost';
+  const pageQuad = (): Quad => {
+    const a = Math.round((0.02 + r() * 0.15) * 1000) / 1000;
+    const b = Math.round((0.02 + r() * 0.15) * 1000) / 1000;
+    return [[a, b], [1 - b, a], [1 - a, 1 - b], [b, 1 - a]];
+  };
   const k2Box = () => {
     const w = 0.1 + r() * 0.5;
     const h = 0.1 + r() * 0.4;
@@ -282,13 +301,80 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
       const f = p?.render.qc?.findings?.length ? pick(p.render.qc.findings) : undefined;
       return { op: 'finding', pageId: p?.id || 'ghost', id: f?.id ?? 'ghost', patch: { dismissed: chance(0.5) ? true : null } };
     }
+    case 'handmade_order': {
+      const keys = (doc.handmade?.order || []).map((it) => ('photoId' in it ? it.photoId : `gap:${it.gapId}`));
+      return { op: 'handmade_order', order: [...keys].sort(() => r() - 0.5) };
+    }
+    case 'handmade_line': {
+      const read = photos.filter((p) => p.read?.lines.length);
+      const ph = read.length ? pick(read) : undefined;
+      const line = ph ? pick(ph.read!.lines) : undefined;
+      const text = line?.text ?? 'x';
+      return {
+        op: 'handmade_line',
+        photoId: ph?.id ?? 'ghost',
+        lineId: line?.id ?? 'ghost',
+        patch: pick([
+          { text: `${text.slice(0, Math.floor(r() * text.length))}${chance(0.5) ? ' and then' : 'x'}${text.slice(Math.floor(r() * text.length))}` },
+          { checked: chance(0.7) },
+          { kind: pick(LINE_KINDS) },
+          { breakAfter: chance(0.6) },
+          { story: chance(0.5) },
+          { resolve: Math.floor(r() * 3) },
+          { speaker: { at: Math.floor(r() * Math.max(1, text.length)), speakerId: chance(0.8) ? pick(['n_pip', 'n_tam', 'narrator']) : null, ...(chance(0.3) ? { unsure: true } : {}) } }
+        ])
+      };
+    }
+    case 'handmade_choices':
+      return { op: 'handmade_choices', patch: pick([{ spelling: chance(0.5) ? 'tidy' : 'as_written' }, { tags: chance(0.5) ? 'drop' : 'keep' }, { narratorId: chance(0.7) ? pick(['n_pip', 'n_tam']) : null }] as const) };
+    case 'handmade_gap': {
+      const gaps = (doc.handmade?.order || []).filter((it): it is { gapId: string; state: 'suspected' | 'dismissed' | 'continue' } => 'gapId' in it);
+      return { op: 'handmade_gap', gapId: gaps.length ? pick(gaps).gapId : 'ghost', state: pick(['suspected', 'dismissed', 'continue'] as const) };
+    }
+    case 'handmade_role':
+      return { op: 'handmade_role', photoId, role: pick(HANDMADE_ROLES) };
+    case 'handmade_figure': {
+      const figs = doc.handmade?.cover?.figures || [];
+      const x = Math.round(r() * 500);
+      return {
+        op: 'handmade_figure',
+        figureId: figs.length ? pick(figs).id : 'ghost',
+        patch: pick([{ characterId: doc.cast.length && chance(0.7) ? pick(doc.cast).id : null }, { box: [x, 100, 200 + Math.round(r() * 200), 300] }, { box: [x, 50, 150, 250], characterId: doc.cast.length ? pick(doc.cast).id : null }] as const) as never
+      };
+    }
+    case 'handmade_share':
+      return {
+        op: 'handmade_share',
+        patch: pick([{ hideByline: chance(0.5) }, { box: [Math.round(r() * 500), 850, 300, 100] }, { box: null }, { hideByline: chance(0.5), box: [100, 880, 400, 60] }] as const) as never
+      };
+    case 'handmade_pick': {
+      const id = pick(['p_1', 'p_2']);
+      return chance(0.25)
+        ? { op: 'handmade_pick', id, pick: null }
+        : { op: 'handmade_pick', id, pick: { id, photoId, box: [Math.round(r() * 400), 100, 300, 400], kind: chance(0.5) ? 'figure' : 'prop', ...(doc.cast.length && chance(0.6) ? { characterId: pick(doc.cast).id } : {}) } };
+    }
+    case 'handmade_recipe':
+      return {
+        op: 'handmade_recipe',
+        photoId,
+        patch: pick<RecipePatch>([
+          { quad: pageQuad() },
+          { reset: true, quad: pageQuad() },
+          { rotate: pick(ROTATIONS) },
+          { mode: chance(0.5) ? 'art' : 'text' },
+          { geometryOnly: chance(0.7) },
+          { asIs: chance(0.7) },
+          { half: pick(['left', 'right', null] as const) },
+          { quad: pageQuad(), rotate: pick(ROTATIONS), asIs: false }
+        ])
+      };
     default:
       return { op: 'note_add', text: 'x' };
   }
 }
 
 describe('inverseOps (contract §6)', () => {
-  it('property: 500 random patchable sequences on two fixtures undo exactly (wire equality)', () => {
+  it('property: 800 random patchable sequences on two fixtures undo exactly (wire equality)', () => {
     // Ship 2 (K2b): each fixture carries a check finding on its first drawn page and a scene, so `finding` and `scene`
     // ops have something to change (no client op creates a finding).
     const withShip2Seed = (doc: ComicDoc): ComicDoc => {
@@ -298,21 +384,67 @@ describe('inverseOps (contract §6)', () => {
           ? { ...p, render: { ...p.render, qc: { score: 0.8, issues: [], checkedAt: 1, ...(p.render.qc || {}), checkV: 2 as const, findings: [{ id: 'f_1', kind: 'identity' as const, panel: 1, severity: 'minor' as const, note: 'Scarf colour' }, { id: 'f_2', kind: 'beat' as const, panel: 2, severity: 'major' as const, note: 'Panel 2 shows another moment', dismissed: true as const }] } } }
           : p
       );
-      return normalizeDoc({ ...doc, pages, scenes: [{ id: 'sc_a', name: 'Market' }] });
+      return withHandmadeSeed(normalizeDoc({ ...doc, pages, scenes: [{ id: 'sc_a', name: 'Market' }] }));
+    };
+    // Handmade Books (NB-1): a book of three photos, one the cover, one straightened (its flat waits after a recipe
+    // change and is current again after the Undo), one a spread's left half.
+    const withHandmadeSeed = (doc: ComicDoc): ComicDoc => {
+      const ref = (n: number) => ({ path: `u/u1/p/${doc.id}/ref/book-${n}.webp`, source: 'upload' as const, at: n });
+      let out = applyOps(doc, [{ op: 'handmade_status', status: 'collecting' }, ...[1, 2, 3].map((n): DocOp => ({ op: 'ref_add', owner: { kind: 'handmade' }, ref: ref(n) }))], 1);
+      const [a, b, c] = out.handmade!.photos;
+      const found: Quad = [[0.08, 0.06], [0.93, 0.05], [0.95, 0.94], [0.06, 0.95]];
+      const recipe = defaultRecipe('text', found);
+      out = applyOps(out, [
+        { op: 'handmade_photo', photoId: a.id, patch: { recipe: defaultRecipe('art', found), cleanup: { confidence: 0.9, flags: [] }, role: 'cover' } },
+        { op: 'handmade_photo', photoId: b.id, patch: { recipe, cleanup: { confidence: 0.8, flags: ['cut_edge'] }, captureRank: 2 } },
+        { op: 'handmade_flat', photoId: b.id, recipeHash: recipeHashOf(recipe), flat: { path: `u/u1/p/${doc.id}/ref/flat-2.webp`, source: 'derived', at: 2, derivedFrom: ref(2).path } },
+        { op: 'handmade_photo', photoId: c.id, patch: { recipe: { ...recipe, half: 'left' } } }
+      ], 1);
+      expect(out.handmade!.photos[1].flat).toBeTruthy();
+      // NB-2: two pages read (unclear words, a cut-off edge, a quote with its speaker), the order with a suspected gap.
+      const [, rb, rc] = out.handmade!.photos;
+      const readB = synthRead(rb, ['"Can we go?" asked Pip.', 'The rocket was redy to fly over the hil']);
+      readB.lines[1] = { ...readB.lines[1], unclear: [{ start: 15, end: 19, guess: 'ready', why: 'faint', alts: ['red'] }, { start: 36, end: 39, guess: 'hill', why: 'cut_off' }], cut: 'end', tidy: 'The rocket was ready to fly over the hill' };
+      readB.lines[0] = { ...readB.lines[0], quotes: [{ start: 1, end: 11, speakerId: 'n_pip' }] };
+      out = applyOps(out, [
+        { op: 'handmade_page_read', photoId: rb.id, read: readB },
+        { op: 'handmade_page_read', photoId: rc.id, read: synthRead(rc, ['* * *', 'Tam said "yes" and they went.']) },
+        { op: 'handmade_story', order: [{ photoId: a.id }, { photoId: b.id }, { gapId: 'g_1', state: 'suspected' }, { photoId: c.id }], names: [{ id: 'n_pip', name: 'Pip' }, { id: 'n_tam', name: 'Tam' }] },
+        {
+          op: 'handmade_cover_read',
+          cover: {
+            key: readKeyOf(out.handmade!.photos[0], SYNTH_MODEL),
+            model: SYNTH_MODEL,
+            photoId: out.handmade!.photos[0].id,
+            figures: [
+              { id: 'f1', box: [100, 200, 300, 400], kind: 'person', look: {}, palette: [] },
+              { id: 'f2', box: [500, 200, 300, 400], kind: 'person', look: {}, palette: [] }
+            ],
+            objects: []
+          }
+        }
+      ], 1);
+      expect(out.handmade!.cover?.figures.length).toBe(2);
+      expect(out.handmade!.photos[1].read?.lines.length).toBe(2);
+      expect(out.handmade!.photos[2].read?.lines.length).toBe(2);
+      return out;
     };
     const fixtures = [withShip2Seed(sampleV5()), withShip2Seed(ownerV4())];
     let checked = 0;
     let effective = 0;
     const kinds = new Set<string>();
-    for (let seed = 1; seed <= 250; seed += 1) {
+    // 400 seeds × 2 fixtures: enough sequences that a page is deleted and then restored within one, for every op the pool holds.
+    for (let seed = 1; seed <= 400; seed += 1) {
       for (const fixture of fixtures) {
         const r = mulberry32(seed * 7919 + fixtures.indexOf(fixture));
         const before = fixture;
         const ops: DocOp[] = [];
         let cur = before;
         const n = 1 + Math.floor(r() * 10);
-        for (let i = 0; i < n; i += 1) {
-          const op = randomOp(cur, r, i);
+        // Handmade Books (NB-4): page 1 named and the family's verdict on it, at the end of every fifth sequence, without
+        // drawing from the generator (every other op of every sequence stays exactly as it was).
+        const pilotOps = (d: ComicDoc): DocOp[] => (seed % 5 === 0 && d.pages.length ? [{ op: 'handmade_pilot', pageId: d.pages[seed % d.pages.length].id }, { op: 'handmade_pilot', verdict: (['looks_right', 'not_quite'] as const)[seed % 2] }] : []);
+        const step = (op: DocOp) => {
           expect(CLIENT_PATCHABLE_OPS.has(op.op)).toBe(true);
           ops.push(op);
           const next = applyOps(cur, [op], 2);
@@ -321,7 +453,9 @@ describe('inverseOps (contract §6)', () => {
             kinds.add(op.op);
           }
           cur = next;
-        }
+        };
+        for (let i = 0; i < n; i += 1) step(randomOp(cur, r, i));
+        for (const op of pilotOps(cur)) step(op);
         const inv = inverseOps(before, ops);
         const undone = applyOps(cur, inv, 3);
         const want = comparable(before);
@@ -333,7 +467,7 @@ describe('inverseOps (contract §6)', () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(500);
+    expect(checked).toBe(800);
     // The generator must mostly produce ops that really change the doc, across every patchable op kind
     // except render_use (whose inverse restores the asset but not the exact history order; tested below).
     expect(effective).toBeGreaterThan(1200);

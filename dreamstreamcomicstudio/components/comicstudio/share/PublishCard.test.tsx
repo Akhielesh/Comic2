@@ -4,6 +4,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Card, Msg } from '../../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc } from '../conversation/testing/fixtures';
+import { createEmptyDoc, normalizeDoc, type ComicDoc } from '../../../shared/comic/doc';
+import { applyOps } from '../../../shared/comic/ops';
+import { bylineTokenHashes } from '../../../shared/comic/handmade/privacy';
+import { maskPlanOf } from '../../../shared/comic/handmade/publicCover';
+import { synthBook } from '../../../shared/comic/handmade/__fixtures__/synthBook';
+import type { Box1000 } from '../../../shared/comic/handmade/types';
 import { PublishCard } from './PublishCard';
 import { ShareCardView } from './ShareCardView';
 import { readShareBoot, usePublicComic } from './usePublicComic';
@@ -101,6 +107,43 @@ describe('PublishCard', () => {
     rerender(<PublishCard card={card({ status: 'done', result: { url: `https://comics.dreamstreamstudio.ai/c/${SLUG}` } })} message={msg} studio={studio} />);
     expect((screen.getByLabelText('Share link') as HTMLInputElement).value).toBe(`https://comics.dreamstreamstudio.ai/c/${SLUG}`);
     expect(screen.getByRole('button', { name: 'Open Share sheet' })).toBeInTheDocument();
+  });
+});
+
+describe('PublishCard for a handmade book', () => {
+  const HM = 'doc-card-hm';
+  /** A synthetic handmade comic, its cover the child's, its invented by-line hashed (never a real child's name). */
+  const handmade = (opts: { byline?: boolean; title?: string }): ComicDoc => {
+    const book = synthBook({ docId: HM, cover: 'The Moon Picnic' });
+    book.cover = { ...book.cover!, ...(opts.byline !== false ? { byline: { box: [300, 880, 400, 60] as Box1000, tokenHashes: bylineTokenHashes('by Ottilie Brambleby', HM) } } : {}) };
+    const base = normalizeDoc({ ...createEmptyDoc(HM, opts.title ?? 'The Moon Picnic', 1), handmade: book });
+    const doc: ComicDoc = { ...base, brief: { ...base.brief, title: opts.title ?? 'The Moon Picnic' }, cover: { ...base.cover, render: { status: 'ready', origin: 'adopted', asset: book.photos[0].flat!, history: [] } } };
+    const plan = maskPlanOf(doc);
+    return plan ? applyOps(doc, [{ op: 'handmade_public_flat', ...(plan.photo ? { photoId: plan.photo.id } : {}), key: plan.key, publicFlat: { path: `u/u1/p/${HM}/ref/cover-public.webp`, source: 'derived', at: 2 } }]) : doc;
+  };
+
+  it('runs Names in this story first: the name in the words holds Publish until the family chooses to share it', async () => {
+    const studio = makeFakeStudio({ doc: handmade({ title: 'Ottilie’s Moon Picnic' }) });
+    render(<PublishCard card={card()} message={msg} studio={studio} />);
+    expect(screen.getByText('Family link')).toBeInTheDocument();
+    expect(screen.getByText('Names in this story')).toBeInTheDocument();
+    const publish = screen.getByRole('button', { name: 'Publish' });
+    expect(publish).toBeDisabled();
+    expect(screen.getByText('The artist’s name is in the words. Change them, or share with the name in it.')).toBeInTheDocument();
+    fireEvent.click(publish);
+    expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Share with the name in it' }));
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'unlisted' } }));
+  });
+
+  it('with no box over the name, sends the family to the Share sheet instead of publishing', () => {
+    const studio = makeFakeStudio({ doc: handmade({ byline: false }) });
+    render(<PublishCard card={card()} message={msg} studio={studio} />);
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open the Share sheet' })).toBeInTheDocument();
+    expect(screen.getByText('Draw a box over the artist’s name to hide it, or choose to show the name.')).toBeInTheDocument();
   });
 });
 

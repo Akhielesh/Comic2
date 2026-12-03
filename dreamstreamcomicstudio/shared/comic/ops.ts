@@ -140,6 +140,11 @@ import type { SafetyVerdict } from './safety.js';
 // --- history (versions plan §3.3; H0) ---
 import { applyHistoryRestore, type RestoreKernel } from './history/apply.js';
 import type { HistoryRestoreOp, HistoryStudioAction } from './history/types.js';
+// --- Handmade Books: the book's ops (pure appliers) and its photos as the `handmade` ref owner ---
+import { handmadeAssets } from './handmade/book.js';
+import { HANDMADE_PRESET_ID } from './stylePresets.js';
+import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
+export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
 /** Keys a ref_patch may touch. `null` clears a key (applyOp deletes it); `path`, `w` and `h` can never be cleared
@@ -308,7 +313,9 @@ export type DocOp =
   | { op: 'motion'; pageId: string; id: string; patch: MotionClipPatch | null; index?: number }
   /** The page's camera moves (the list is replaced; null clears it) and hold (null clears it); patch null clears both.
    *  The clips stay (the `motion` op owns them). */
-  | { op: 'page_motion'; pageId: string; patch: PageMotionPatch | null };
+  | { op: 'page_motion'; pageId: string; patch: PageMotionPatch | null }
+  // --- Handmade Books (handmade/ops.ts): client handmade_order / _role / _recipe; server handmade_status / _photo / _flat ---
+  | HandmadeOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -391,6 +398,16 @@ export type SpendAction =
    *  the balloons are re-laid around it. TEXT-priced (models.ts RELAYOUT_VISION_USD); gated, budgeted and refused
    *  for restricted accounts like every spend. The free re-layout is `relayout_balloons` (stored QC, no AI). */
   | ({ type: 'recheck_page'; pageId: string } & Quoted)
+  /** Handmade Books: read the book's words (the cover and the story pages not read yet), or only `photoIds`. A small
+   *  text step asked for directly (the tap states its cost); it gates over the big-spend line, a budget or confirm
+   *  'always'. Pages already read for their photo, recipe and model cost nothing. */
+  | ({ type: 'handmade_read'; photoIds?: string[] } & Quoted)
+  /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
+   *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
+  | ({ type: 'handmade_plan'; pages?: number } & Quoted)
+  /** Handmade Books: one drawn page drawn again closer to the cover's style (the page drifted, or page 1 was "not
+   *  quite"). A small direct ask that states its cost; never automatic. */
+  | ({ type: 'handmade_redraw'; pageId: string } & Quoted)
   // --- Ship 2 (pro plan §5.3): a one-panel fix (image) and a detail pass (text) ---
   | FixPanelAction
   | EnrichPagesAction;
@@ -415,6 +432,32 @@ export type StudioAction =
   | { type: 'show_breakdown'; pageIds?: string[] }
   | { type: 'use_preset'; presetId: string; withBoard?: boolean }
   | { type: 'ref_crop'; owner: RefOwner; path: string; box?: Box; aspect?: '1:1' | '3:4' | '4:3'; reset?: boolean }
+  // --- Handmade Books: all free, never a model call ---
+  /** Clean one photo into its flat with its recipe (idempotent by recipe hash); the cover's flat becomes the cover. */
+  | { type: 'handmade_flatten'; photoId: string }
+  /** Adopt this photo's flat as the comic's cover, as it is (render_use, origin adopted). */
+  | { type: 'handmade_cover'; photoId: string }
+  /** Move composer photos into the book (no upload again); starts the book on a comic with no pages. */
+  | { type: 'handmade_take_inbox'; paths: string[] }
+  /**
+   * Free: the family's words become the comic's source (the platform text check runs first). `secondLook` asks for a
+   * second opinion on words the check stopped (the appeal's daily cap applies). `noTitle` confirms the words without the
+   * cover's title (the family's way past a cover title the check stopped, since the cover's own writing is not theirs to
+   * edit here).
+   */
+  | { type: 'handmade_confirm'; secondLook?: boolean; noTitle?: boolean }
+  /** Free: the cast, the style board and the look from the child's own drawings (crops adopted as sheets, never drawn). */
+  | { type: 'handmade_build' }
+  /**
+   * Free: offers the drawing on an approval card (it spends nothing itself; the card's Approve does). `first`: page 1
+   * first (the default while nothing is drawn); `rest`: every page still to draw. `verdict`: the family said page 1
+   * looks like the cover.
+   */
+  | { type: 'handmade_draw'; scope?: 'first' | 'rest'; verdict?: 'looks_right' }
+  /** Free: the cover with the artist's name hidden, made now for the box as it is (shared copies use it). */
+  | { type: 'handmade_mask' }
+  /** Free: "Remove the photos of the book" (the originals and the page flats; the cover, the drawings and the words stay). */
+  | { type: 'handmade_forget_photos' }
   | { type: 'publish'; request: PublishRequest; cardId?: string }
   | { type: 'update_publication'; patch: PublicationSettingsPatch; cardId?: string }
   | { type: 'unpublish'; cardId?: string }
@@ -496,6 +539,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   'render_use', 'version_star',
   'ref_add', 'ref_patch', 'ref_move', 'ref_remove', 'ref_transfer',
   'edition', 'translation', 'edition_text', 'edition_balloon', 'glossary_term',
+  // --- Handmade Books: story order, a photo's role, its cleanup recipe (server/src/comic/sanitize/handmade.ts) ---
+  ...HANDMADE_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -509,7 +554,9 @@ export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   'director_draft', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
   // --- history ---
-  'history_restore'
+  'history_restore',
+  // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
+  ...HANDMADE_SERVER_OPS
 ];
 
 /** Every op name this build applies (patchable ∪ server-only ∪ the Ship 2 ops ∪ the Pro Edit ops). A client that
@@ -607,6 +654,7 @@ const toArchived = (v: RenderVersion | AssetRef, targetKey: string, label: strin
   if (rv.origin !== undefined) out.origin = rv.origin;
   if (rv.aspect !== undefined) out.aspect = rv.aspect;
   if (rv.parentPath !== undefined) out.parentPath = rv.parentPath;
+  if (rv.paperless !== undefined) out.paperless = rv.paperless;
   if (rv.starred) out.starred = true;
   return out;
 };
@@ -722,7 +770,7 @@ const applyRenderPatch = (doc: ComicDoc, target: RenderTarget, patch: Partial<Re
 };
 
 /** Optional Character fields a patch may clear (contract R4: null — or undefined after the server's sanitizer — means unset). */
-const CLEARABLE_CHARACTER_KEYS = ['role', 'personality', 'voice', 'kind', 'count', 'likeness'] as const;
+const CLEARABLE_CHARACTER_KEYS = ['role', 'personality', 'voice', 'kind', 'count', 'likeness', 'artSource'] as const;
 
 /**
  * A character with its cleared optional fields REMOVED, not stored as null/undefined. The Undo inverse of a
@@ -854,13 +902,15 @@ const setRefs = (doc: ComicDoc, owner: RefOwner, refs: RefAsset[]): ComicDoc => 
       return { ...doc, style: { ...doc.style, refs } };
     case 'inbox':
       return { ...doc, refInbox: refs };
+    case 'handmade':
+      return setHandmadeRefs(doc, refs);
     default:
       return doc;
   }
 };
 
 const isValidOwner = (o: unknown): o is RefOwner =>
-  isObject(o) && (o.kind === 'style' || o.kind === 'inbox' || ((o.kind === 'character' || o.kind === 'place') && typeof o.id === 'string'));
+  isObject(o) && (o.kind === 'style' || o.kind === 'inbox' || o.kind === 'handmade' || ((o.kind === 'character' || o.kind === 'place') && typeof o.id === 'string'));
 
 /** First AssetRef anywhere in the doc with this path (for adoption). */
 const findAssetByPath = (doc: ComicDoc, path: string): AssetRef | undefined => {
@@ -890,6 +940,7 @@ const findAssetByPath = (doc: ComicDoc, path: string): AssetRef | undefined => {
   trashOf(doc).forEach((t) => lookRender(t.page.render));
   (doc.refInbox || []).forEach(look);
   doc.conversation.forEach((m) => m.attachments?.forEach(look));
+  handmadeAssets(doc.handmade).forEach(look);
   return found;
 };
 
@@ -2098,8 +2149,12 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return { ...doc, settings: { ...doc.settings, ...op.patch } };
     case 'source':
       return { ...doc, source: { ...doc.source, ...op.patch } };
-    case 'style':
-      return { ...doc, style: { ...doc.style, ...op.patch, options: doc.style.options } };
+    case 'style': {
+      const style: StyleBible = { ...doc.style, ...op.patch, options: doc.style.options };
+      // Handmade Books: the notebook paper belongs to the artist's own look; picking another look takes it away.
+      if (style.paperGround && style.presetId !== HANDMADE_PRESET_ID) delete style.paperGround;
+      return { ...doc, style };
+    }
     case 'style_option': {
       const existing = doc.style.options.find((o) => o.id === op.id);
       if (!existing) {
@@ -2374,6 +2429,27 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyMotion(doc, op);
     case 'page_motion':
       return applyPageMotion(doc, op);
+    // --- Handmade Books ---
+    case 'handmade_status':
+    case 'handmade_photo':
+    case 'handmade_flat':
+    case 'handmade_order':
+    case 'handmade_role':
+    case 'handmade_recipe':
+    case 'handmade_line':
+    case 'handmade_choices':
+    case 'handmade_gap':
+    case 'handmade_page_read':
+    case 'handmade_cover_read':
+    case 'handmade_story':
+    case 'handmade_figure':
+    case 'handmade_pick':
+    case 'handmade_built':
+    case 'handmade_pilot':
+    case 'handmade_share':
+    case 'handmade_public_flat':
+    case 'handmade_forget':
+      return applyHandmadeOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

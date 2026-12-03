@@ -407,7 +407,7 @@ const isHeicMime = (mime: string) => mime === 'image/heic' || mime === 'image/he
  * ≤ 50 MP / 12,000 px, min edge `minEdge`, EXIF-upright, long edge ≤ 2048. SVG, HTML and HEIC
  * are never accepted, whatever they claim to be. AVIF is accepted (decoded by sharp's libheif).
  */
-async function encodeImageBuffer(buffer: Buffer, declaredMime: string, minEdge: number): Promise<EncodedImage> {
+async function encodeImageBuffer(buffer: Buffer, declaredMime: string, minEdge: number, maxEdge = MAX_UPLOAD_EDGE): Promise<EncodedImage> {
   const mime = normalizeUploadMime(declaredMime);
   if (isHeicMime(mime)) throw new StudioError('BAD_REQUEST', HEIC_MESSAGE, { status: 415 });
   if (isMarkupMime(mime)) throw new StudioError('BAD_REQUEST', MARKUP_MESSAGE, { status: 415 });
@@ -449,7 +449,7 @@ async function encodeImageBuffer(buffer: Buffer, declaredMime: string, minEdge: 
     try {
       const { data, info } = await sharp(buffer, SHARP_INPUT)
         .rotate() // honour EXIF orientation (phone photos); also strips the metadata
-        .resize({ width: MAX_UPLOAD_EDGE, height: MAX_UPLOAD_EDGE, fit: 'inside', withoutEnlargement: true })
+        .resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: WEBP_QUALITY, effort: WEBP_EFFORT })
         .toBuffer({ resolveWithObject: true });
       return { buffer: data, mime: 'image/webp' as const, w: info.width, h: info.height, bytes: data.byteLength };
@@ -460,8 +460,13 @@ async function encodeImageBuffer(buffer: Buffer, declaredMime: string, minEdge: 
   });
 }
 
-/** Reference-photo encode (contract §12.5): magic bytes, pixel limits, AVIF, min edge 128. */
-export const encodeUploadBuffer = (buffer: Buffer, mime: string): Promise<EncodedImage> => encodeImageBuffer(buffer, mime, MIN_REF_EDGE);
+/** The long edge a handmade book's original keeps (a photographed page must still read at 2048 after its warp). */
+export const HANDMADE_UPLOAD_EDGE = 3072;
+
+/** Reference-photo encode (contract §12.5): magic bytes, pixel limits, AVIF, min edge 128. `maxEdge` is 2048 except for a
+ *  handmade book's originals (HANDMADE_UPLOAD_EDGE). */
+export const encodeUploadBuffer = (buffer: Buffer, mime: string, opts: { maxEdge?: number } = {}): Promise<EncodedImage> =>
+  encodeImageBuffer(buffer, mime, MIN_REF_EDGE, opts.maxEdge === HANDMADE_UPLOAD_EDGE ? HANDMADE_UPLOAD_EDGE : MAX_UPLOAD_EDGE);
 
 type LegacyEncoded = { data: Buffer; width?: number; height?: number };
 
@@ -1042,6 +1047,8 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     source: 'generated' | 'upload';
     registrySource: string;
     model?: string;
+    /** false: no display sizes (an image the server only ever reads whole). */
+    variants?: false;
   }): Promise<AssetRef> => {
     if (!args.userId) throw new StudioError('FORBIDDEN', 'Sign in to save images.', { status: 401 });
     const id = crypto.randomUUID();
@@ -1062,12 +1069,13 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
     if (args.encoded.width) ref.w = args.encoded.width;
     if (args.encoded.height) ref.h = args.encoded.height;
     if (args.model) ref.model = args.model;
+    if (args.variants === false) return ref;
     const variants = await withinBudget(writeVariants(path, args.encoded.data, args.encoded.width), VARIANT_BUDGET_MS, [] as AssetVariant[]);
     if (variants.length) ref.variants = variants;
     return ref;
   };
 
-  const saveGenerated: AssetStore['saveGenerated'] = async ({ userId, projectId, dataUrl, model, lossless }) => {
+  const saveGenerated: AssetStore['saveGenerated'] = async ({ userId, projectId, dataUrl, model, lossless, variants }) => {
     const { buffer } = decodeImageDataUrl(dataUrl);
     if (buffer.byteLength > MAX_GENERATED_BYTES) {
       throw new StudioError('NO_IMAGE', 'The image model returned an oversized image. Please try again.', { status: 502, retryable: true });
@@ -1098,7 +1106,8 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
       encoded,
       source: 'generated',
       registrySource: model && model.includes('/') ? 'openrouter' : 'gemini',
-      model
+      model,
+      ...(variants === false ? { variants } : {})
     });
   };
 

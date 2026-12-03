@@ -20,7 +20,29 @@ export function delegatedIdea(doc: ComicDoc, text: string): string {
   return [...previous, text].join('\n\n').slice(-DIRECTOR_DRAFT_IDEA_LIMIT);
 }
 
-/** Use an explicit format request when present; leave ordinary narrative numbers alone. */
+/** The book's words are the story: the draft is the verbatim storyboard at the book's own length, then the drawing offer. */
+async function draftHandmadeBook(ctx: StudioContext, assertActive: () => void): Promise<{ pageId?: string }> {
+  const session = ctx.session;
+  const result = await planPages(ctx, { mode: 'verbatim' }, { origin: 'director' });
+  if (result.status === 'blocked' && result.code === 'BILLING_DENIED' && session.doc.directorDraft?.status === 'planning') {
+    session.commit([{ op: 'director_draft', draft: { idea: session.doc.directorDraft.idea, status: 'interrupted' } }], { origin: 'job' });
+    return {};
+  }
+  assertActive();
+  if (result.status !== 'done') throw new StudioError(result.status === 'blocked' && result.code ? result.code : 'CONFLICT', result.message);
+  const page = [...session.doc.pages].sort((a, b) => a.n - b.n)[0];
+  if (!page) throw new StudioError('PROVIDER_ERROR', 'The storyboard came back with no pages. The book is unchanged.');
+  const planSignature = () => JSON.stringify(session.doc.pages.map(p => [p.id, p.n, p.render.status, pageSpecHash(session.doc, p)]));
+  const savedPlan = planSignature();
+  await offerDirectorDraftBook(ctx, () => {
+    assertActive();
+    if (planSignature() !== savedPlan) throw new StudioError('CONFLICT', 'Your storyboard changed. Open it for a fresh drawing estimate.', { status: 409 });
+  });
+  return { pageId: page.id };
+}
+
+/** Use an explicit format request when present; leave ordinary narrative numbers alone. A handmade book whose words are
+ *  confirmed never gets here: its length comes from its words (draftHandmadeBook). */
 function pagesForBrief(idea: string, current: number, maximum: number): number {
   const units = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
   const words = [...units, 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
@@ -57,6 +79,9 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     throw new StudioError('CONFLICT', 'This project already has a page plan. Open it to continue editing.', { status: 409 });
   }
   if (!idea.trim()) throw new StudioError('BAD_REQUEST', 'Enter an idea or script to start a draft.');
+  // Handmade Books: once the family confirmed the book's words, the draft arranges them (every word, in order, each scene
+  // a new page) and never rewrites them: no new source, premise, title, page count from the idea, or look.
+  if (before.handmade?.text?.confirmedAt) return draftHandmadeBook(ctx, assertActive);
   const ops: DocOp[] = [];
   // The Library offers these as visible, editable lines. A draft uses the text actually submitted.
   const layout = /^format:[ \t]*[0-9]{1,3}[- ]pages? (comic|manga),[ \t]*(portrait|landscape),[ \t]*(left to right|right to left)\.?[ \t]*$/im.exec(idea);

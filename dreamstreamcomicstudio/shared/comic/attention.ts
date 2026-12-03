@@ -11,7 +11,8 @@
 //     choices, an unresolved conflict card, a pending publish confirm, or a live model-outage choice; in the same place,
 //     credit: a live `credit` card (a run that stopped on an empty key, a step that did not fit), which waits on a
 //     top-up or a key switch, not on an answer;
-//  3. plan: the page plan waits for its OK (planStatus 'draft', at least one page, a live plan card or a breakdown card
+//  3. plan: the page plan waits for its OK (planStatus 'draft', at least one page, a live plan card, a handmade book's
+//     live storyboard card (handmade_plan, reviewed on the Book bench) until its drawing is offered, or a breakdown card
 //     that is not a gate's own, and nothing drawing);
 //  4. style: looks waiting to be picked (a live style_presets card with nothing picked, or a live style_choice card while
 //     the style is not locked and at least one option is drawn).
@@ -116,7 +117,8 @@ export function needsYouOf(doc: ComicDoc | null | undefined): NeedsYou | null {
       for (const m of assistant) {
         for (const c of cardsOf(m)) {
           if (!hasId(c)) continue;
-          const planCard = c.type === 'plan' || (c.type === 'breakdown' && !c.gateId);
+          // A handmade storyboard waits until its drawing is offered (page 1 first: the bench's Draw step has it then).
+          const planCard = c.type === 'plan' || (c.type === 'handmade_plan' && !doc.handmade?.pilot) || (c.type === 'breakdown' && !c.gateId);
           if (planCard && stateOf(index, m, c) === 'live') return { why: 'plan', key: `plan:${m.id}:${c.id}` };
         }
       }

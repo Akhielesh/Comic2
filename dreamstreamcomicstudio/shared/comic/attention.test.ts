@@ -134,6 +134,19 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ conversation: picked }))).toBeNull();
   });
 
+  it('a handmade book’s storyboard waits for its OK like a page plan (reviewed on the Book bench), until drawing starts', () => {
+    const conv = [msg('u1', 'user'), msg('a1', 'assistant', [{ type: 'handmade_plan', id: 'hp', pages: 1, words: 12 }])];
+    expect(needsYouOf(doc({ planStatus: 'draft', pages: [page('pg_1', 1)], conversation: conv }))).toEqual({ why: 'plan', key: 'plan:a1:hp' });
+    expect(needsYouOf(doc({ planStatus: 'draft', pages: [page('pg_1', 1, { ...emptyRender(), status: 'rendering' })], conversation: conv }))).toBeNull();
+    expect(needsYouOf(doc({ planStatus: 'approved', pages: [page('pg_1', 1, ready('u/p/pages/1.webp'))], conversation: conv }))).toBeNull();
+    // Its drawing offered (page 1 first, the bench's Draw step): the storyboard no longer waits.
+    const book = { v: 1 as const, status: 'planned' as const, photos: [], order: [], share: { hideByline: true }, pilot: { pageId: 'pg_1' } };
+    expect(needsYouOf(doc({ planStatus: 'draft', pages: [page('pg_1', 1)], conversation: conv, handmade: book }))).toBeNull();
+    // A newer storyboard replaces it: only the newest one waits.
+    const twice = [...conv, msg('u2', 'user'), msg('a2', 'assistant', [{ type: 'handmade_plan', id: 'hp2', pages: 1, words: 12 }])];
+    expect(needsYouOf(doc({ planStatus: 'draft', pages: [page('pg_1', 1)], conversation: twice }))).toEqual({ why: 'plan', key: 'plan:a2:hp2' });
+  });
+
   it('order: gate, then question, then plan, then style', () => {
     const cards: Card[] = [{ type: 'style_presets', id: 'sp', presetIds: ['noir-ink'] }, { type: 'plan', id: 'pl' }, options('o1')];
     const conv = [msg('u1', 'user'), msg('a1', 'assistant', cards)];

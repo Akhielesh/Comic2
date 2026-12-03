@@ -229,7 +229,8 @@ export const SHAPE_BLEED: Record<BubbleShape, { x: number; y: number }> = {
   jagged: { x: 0.14, y: 0.23 },
   wavy: { x: 0.19, y: 0.26 },
   electronic: { x: 0.14, y: 0.21 },
-  none: { x: 0, y: 0 }
+  none: { x: 0, y: 0 },
+  note: { x: 0, y: 0 }
 };
 
 export function outlineBounds(b: { x: number; y: number; w: number; h: number }, kind: LineKind, shape: BubbleShape): Box {

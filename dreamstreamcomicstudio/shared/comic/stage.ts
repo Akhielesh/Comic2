@@ -13,20 +13,26 @@
 // What waits on the person (attention.ts needsYouOf: an approval, a question from the Director, the page plan's OK, a
 // look to pick) is the next step whatever the stage, so the strip, the stage map, My comics' card and the side panel's
 // "Needs you" row all name the one step the Director is waiting on.
+//
+// A handmade book (docs/features/handmade-books.md) is made on the Book bench, not by telling the Director an idea or
+// planning on the Pages tab: until its pages are all drawn, its own next step is the bench's step (Photos, Read, Check,
+// Cast & look, Storyboard, Draw; handmade/step.ts benchStepOf, the step the bench opens on), in the bench's words, and it
+// opens the bench. What waits on the person still comes first, and its storyboard waiting is the bench's to review.
 
 import { isPageStale, type ComicDoc, type Page, type RenderState } from './doc.js';
 import { needsYouOf } from './attention.js';
 import { progressState } from './renderOutcome.js';
 import { canServeToOwner } from './safety.js';
+import { benchStepOf } from './handmade/step.js';
 
 export const COMIC_STAGES = ['story', 'style', 'plan', 'draw', 'publish'] as const;
 export type ComicStage = (typeof COMIC_STAGES)[number];
 
 /**
  * Where a step is worked: a board tab, the open approval or the Director's draft (both in the conversation), the
- * composer (the conversation, ready to type), or the Share sheet.
+ * composer (the conversation, ready to type), the Share sheet, or a handmade book's Book bench (it opens on its step).
  */
-export type StagePlace = 'story' | 'style' | 'pages' | 'read' | 'approval' | 'draft' | 'composer' | 'share';
+export type StagePlace = 'story' | 'style' | 'pages' | 'read' | 'approval' | 'draft' | 'composer' | 'share' | 'bench';
 
 export const STAGE_LABEL: Readonly<Record<ComicStage, string>> = { story: 'Story', style: 'Style', plan: 'Plan', draw: 'Draw', publish: 'Publish' };
 
@@ -60,7 +66,15 @@ export const STAGE_NEXT_KEYS = [
   'see_paused',
   'read',
   // Added after the first stored summaries: a key that ran out of credit (attention.ts 'credit').
-  'top_up'
+  'top_up',
+  // Added with Handmade Books: a handmade book's own steps, each on the Book bench (benchStepOf).
+  'add_photos',
+  'read_book',
+  'check_words',
+  'see_cast',
+  'make_storyboard',
+  'review_storyboard',
+  'draw_book'
 ] as const;
 export type StageNextKey = (typeof STAGE_NEXT_KEYS)[number];
 
@@ -257,7 +271,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     if (waiting === 'question') return 'answer_director';
     // A drawing run stopped because a key ran out: the credit card in the conversation says what to do.
     if (waiting === 'credit') return 'top_up';
-    if (waiting === 'plan') return 'review_plan';
+    // A handmade book's storyboard is reviewed on the bench (its Storyboard step), never approved on the Pages tab.
+    if (waiting === 'plan') return doc?.handmade ? benchNext(doc.handmade, pages) : 'review_plan';
     if (waiting === 'style') return looks > 0 ? 'pick_look' : 'choose_look';
     // A redraw running or failed over a drawn page leads in Draw and in Publish too: the book is not as drawn as it reads.
     if (stage === 'draw' || stage === 'publish') {
@@ -265,6 +280,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
       if (withheld) return 'review_withheld';
       if (failed + redrawFailed > 0) return 'review_failed';
     }
+    // A handmade book until it is all drawn: the bench's own step, where the bench opens.
+    if (doc?.handmade && stage !== 'publish') return benchNext(doc.handmade, pages);
     switch (stage) {
       case 'story':
         return 'tell_story';
@@ -284,13 +301,34 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
   return { v: 1, stage, done, pages: pages.length, planned, drawn, current, outOfDate, drawing, withheld, failed, redrawing, redrawFailed, looks, paused, next };
 }
 
+/** A handmade book's next step: the bench step it is at (benchStepOf), named for what that step asks of the family. */
+const benchNext = (book: NonNullable<ComicDoc['handmade']>, pages: Page[]): StageNextKey => {
+  switch (benchStepOf(book, pages)) {
+    case 'photos':
+      return list(book.photos).length ? 'read_book' : 'add_photos';
+    case 'read':
+      return 'read_book';
+    case 'check':
+      return 'check_words';
+    case 'cast':
+      return 'see_cast';
+    case 'storyboard':
+      return book.status === 'planned' ? 'review_storyboard' : 'make_storyboard';
+    default:
+      return 'draw_book';
+  }
+};
+
 // ── From a stored summary ────────────────────────────────────────────────────
 
 const STAGE_SET: ReadonlySet<string> = new Set(COMIC_STAGES);
 const NEXT_SET: ReadonlySet<string> = new Set(STAGE_NEXT_KEYS);
+const BEFORE_PUBLISH: readonly ComicStage[] = ['story', 'style', 'plan', 'draw'];
 /**
  * The stages each next step belongs to. What waits on the person (an approval, a question, the plan's OK, a look to pick,
- * the Director planning or its interrupted draft) belongs to any stage; a redraw running or failed leads in Publish too.
+ * the Director planning or its interrupted draft) belongs to any stage; a redraw running or failed leads in Publish too;
+ * a handmade book's bench steps lead in any stage before Publish (a premise typed to the Director, or a look, can tick a
+ * stage before the bench gets there).
  */
 const NEXT_STAGES: Readonly<Partial<Record<StageNextKey, readonly ComicStage[]>>> = {
   tell_story: ['story'],
@@ -304,7 +342,14 @@ const NEXT_STAGES: Readonly<Partial<Record<StageNextKey, readonly ComicStage[]>>
   publish: ['publish'],
   update_published: ['publish'],
   see_paused: ['publish'],
-  read: ['publish']
+  read: ['publish'],
+  add_photos: BEFORE_PUBLISH,
+  read_book: BEFORE_PUBLISH,
+  check_words: BEFORE_PUBLISH,
+  see_cast: BEFORE_PUBLISH,
+  make_storyboard: BEFORE_PUBLISH,
+  review_storyboard: BEFORE_PUBLISH,
+  draw_book: BEFORE_PUBLISH
 };
 /** Far above any book (DOC_LIMITS.pages); a larger stored count is not ours. */
 const COUNT_MAX = 10_000;
@@ -391,7 +436,14 @@ const NEXT_PLACE: Readonly<Record<StageNextKey, StagePlace>> = {
   // The Director's "Update the published version" chip opens the Share sheet too (jobs.ts nextStepsFor).
   update_published: 'share',
   see_paused: 'share',
-  read: 'read'
+  read: 'read',
+  add_photos: 'bench',
+  read_book: 'bench',
+  check_words: 'bench',
+  see_cast: 'bench',
+  make_storyboard: 'bench',
+  review_storyboard: 'bench',
+  draw_book: 'bench'
 };
 
 const nextLabel = (facts: StageFacts): string => {
@@ -437,6 +489,22 @@ const nextLabel = (facts: StageFacts): string => {
       return 'See why it is paused';
     case 'read':
       return 'Read your comic';
+    // A handmade book's bench steps, in the bench's words.
+    case 'add_photos':
+      return 'Add the book’s pages';
+    case 'read_book':
+      return 'Read the book';
+    case 'check_words':
+      return 'Check the words';
+    case 'see_cast':
+      return 'See the cast and look';
+    case 'make_storyboard':
+      return 'Make the storyboard';
+    case 'review_storyboard':
+      return 'Review the storyboard';
+    case 'draw_book':
+      // The bench draws page 1 first and offers the rest once it is drawn (handmade_draw).
+      return facts.drawn ? 'Draw the rest' : 'Draw page 1 first';
   }
 };
 
@@ -459,8 +527,18 @@ export const notCurrentWords = (facts: StageFacts): string[] =>
     facts.redrawFailed ? `${facts.redrawFailed} ${facts.redrawFailed === 1 ? 'redraw' : 'redraws'} failed` : ''
   ].filter(Boolean);
 
+/** Where a handmade book's words stand while its story is still on the bench (Story and Style read these, not "No story yet"). */
+const BENCH_PROGRESS: Readonly<Partial<Record<StageNextKey, string>>> = {
+  add_photos: 'No photos yet',
+  read_book: 'Not read yet',
+  check_words: 'Words to check',
+  see_cast: 'Words checked'
+};
+
 const progressWords = (facts: StageFacts): string => {
   if (facts.next === 'follow_planning') return 'The Director is planning';
+  const bench = BENCH_PROGRESS[facts.next];
+  if (bench && (facts.stage === 'story' || facts.stage === 'style')) return bench;
   switch (facts.stage) {
     case 'story':
       // True whatever else is done (a look picked first, a cast): only the story is missing.

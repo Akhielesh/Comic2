@@ -8,6 +8,8 @@ export const REF_LIMITS = {
   place: DOC_LIMITS.refsPerPlace,
   style: DOC_LIMITS.refsStyle,
   inbox: DOC_LIMITS.refInbox,
+  /** Photos of one handmade book (cover and pages); they count toward `project` and never expire. */
+  handmade: DOC_LIMITS.handmadePhotos,
   project: DOC_LIMITS.refsProject,
   perMessageImages: DOC_LIMITS.imagesPerMessage,
   noteChars: DOC_LIMITS.refNoteChars,
@@ -57,13 +59,14 @@ export const UPLOAD_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'
 
 export const isRefLabel = (v: unknown): v is RefLabel => typeof v === 'string' && (REF_LABELS as readonly string[]).includes(v);
 
-/** 'style' | 'inbox' | 'character:<id>' | 'place:<id>' */
+/** 'style' | 'inbox' | 'handmade' | 'character:<id>' | 'place:<id>' */
 export const refOwnerKey = (o: RefOwner): string =>
-  o.kind === 'style' || o.kind === 'inbox' ? o.kind : `${o.kind}:${o.id}`;
+  o.kind === 'style' || o.kind === 'inbox' || o.kind === 'handmade' ? o.kind : `${o.kind}:${o.id}`;
 
 export const parseRefOwnerKey = (key: string): RefOwner | null => {
   if (key === 'style') return { kind: 'style' };
   if (key === 'inbox') return { kind: 'inbox' };
+  if (key === 'handmade') return { kind: 'handmade' };
   const m = /^(character|place):(.+)$/.exec(typeof key === 'string' ? key : '');
   return m ? { kind: m[1] as 'character' | 'place', id: m[2] } : null;
 };
@@ -79,6 +82,10 @@ export const refsOf = (doc: ComicDoc, o: RefOwner): RefAsset[] | undefined => {
       return doc.style.refs;
     case 'inbox':
       return refInboxOf(doc);
+    case 'handmade':
+      // A read view: writes map back onto the photos (ops.ts setRefs). Missing until the book is started. A photo whose
+      // original was removed has no ref (it stays in the book for its words).
+      return doc.handmade ? doc.handmade.photos.flatMap((p) => (p.ref ? [p.ref] : [])) : undefined;
     default:
       return undefined;
   }
@@ -94,17 +101,20 @@ export const capFor = (o: RefOwner): number => {
       return REF_LIMITS.style;
     case 'inbox':
       return REF_LIMITS.inbox;
+    case 'handmade':
+      return REF_LIMITS.handmade;
     default:
       return 0;
   }
 };
 
-/** style + cast + places + inbox (conversation attachments excluded). */
+/** style + cast + places + inbox + handmade photos (conversation attachments excluded). */
 export const totalRefs = (doc: ComicDoc): number =>
   doc.style.refs.length +
   doc.cast.reduce((n, c) => n + c.refs.length, 0) +
   doc.places.reduce((n, p) => n + p.refs.length, 0) +
-  refInboxOf(doc).length;
+  refInboxOf(doc).length +
+  (doc.handmade?.photos.filter((p) => !!p.ref).length ?? 0);
 
 export const findRefOwners = (doc: ComicDoc, path: string): RefOwner[] => {
   const out: RefOwner[] = [];
@@ -112,6 +122,7 @@ export const findRefOwners = (doc: ComicDoc, path: string): RefOwner[] => {
   for (const c of doc.cast) if (c.refs.some((r) => r.path === path)) out.push({ kind: 'character', id: c.id });
   for (const p of doc.places) if (p.refs.some((r) => r.path === path)) out.push({ kind: 'place', id: p.id });
   if (refInboxOf(doc).some((r) => r.path === path)) out.push({ kind: 'inbox' });
+  if (doc.handmade?.photos.some((p) => p.ref?.path === path)) out.push({ kind: 'handmade' });
   return out;
 };
 

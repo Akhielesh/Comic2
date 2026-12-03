@@ -89,7 +89,7 @@ export const parseRenderTarget = (raw: unknown): RenderTarget => {
 };
 
 /** Where an image lives in the doc. `art` = page or cover art (current, history, archive or deleted pages). */
-export type AssetRole = 'art' | 'sheet' | 'place' | 'style_option' | 'board' | 'ref' | 'attachment' | 'inbox';
+export type AssetRole = 'art' | 'sheet' | 'place' | 'style_option' | 'board' | 'ref' | 'attachment' | 'inbox' | 'handmade';
 
 export interface AssetIndexEntry {
   /** First AssetRef seen with this path (its safety verdict travels with copies). */
@@ -144,6 +144,11 @@ export function assetIndex(doc: ComicDoc): Map<string, AssetIndexEntry> {
   }
   for (const r of doc.refInbox || []) add(r, 'inbox');
   for (const m of doc.conversation) for (const a of m.attachments || []) add(a, 'attachment');
+  // Handmade Books: the originals and their flats (a flat becomes the cover through an explicit adopt).
+  for (const p of doc.handmade?.photos || []) {
+    add(p.ref, 'handmade');
+    add(p.flat, 'handmade');
+  }
   return out;
 }
 

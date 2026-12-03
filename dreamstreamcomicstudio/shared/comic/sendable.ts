@@ -23,12 +23,20 @@ export const blockedPaths = (doc: ComicDoc): Set<string> => {
 /**
  * Doc copy with the given storage paths removed, so a recompile labels only images we can attach: style board and
  * refs, cast and place refs, and any sheet or page render whose image is gone (that render reads as not drawn).
- * An empty set returns the doc itself.
+ * Handmade Books: a page whose paper-free sibling is gone keeps its drawing and loses only the sibling, so the compile
+ * falls back to the page itself (as the reference or the edit's base). An empty set returns the doc itself.
  */
 export const withoutAssets = (doc: ComicDoc, missing: ReadonlySet<string>): ComicDoc => {
   if (!missing.size) return doc;
   const keep = <T extends AssetRef>(a?: T) => (a && !missing.has(a.path) ? a : undefined);
-  const render = (r: RenderState): RenderState => (r.asset && missing.has(r.asset.path) ? { ...r, asset: undefined, status: 'none' } : r);
+  const render = (r: RenderState): RenderState => {
+    if (r.asset && missing.has(r.asset.path)) return { ...r, asset: undefined, status: 'none' };
+    if (r.paperless && missing.has(r.paperless)) {
+      const { paperless: _gone, ...rest } = r;
+      return rest;
+    }
+    return r;
+  };
   return {
     ...doc,
     style: { ...doc.style, board: keep(doc.style.board), refs: doc.style.refs.filter((a) => !missing.has(a.path)) },

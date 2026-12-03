@@ -88,7 +88,10 @@ export function stageMapRows(facts: StageFacts): StageMapRow[] {
     const leads = state === 'current' || (view.complete && stage === 'publish');
     const target = leads ? { label: view.next.label, place: view.next.place } : { label: OPEN_TAB[STAGE_PLACE[stage]], place: STAGE_PLACE[stage] as StagePlace };
     const stateWord = view.complete && stage === 'publish' ? 'Published' : STATE_WORD[state];
-    const left = leftIn(stage, isDone, view.complete, facts);
+    // A handmade book's story is on its Book bench: the current Story or Style row says where its words are (the strip's
+    // own words, "Words to check"), never "No story yet".
+    const benchWords = state === 'current' && view.next.place === 'bench' && (stage === 'story' || stage === 'style');
+    const left = benchWords ? view.progress : leftIn(stage, isDone, view.complete, facts);
     const label = STAGE_LABEL[stage];
     return { stage, label, state, stateWord, left, target, leads, sentence: `${label}, ${stateWord.toLowerCase()}. ${left.split(' · ').join(', ')}.` };
   });

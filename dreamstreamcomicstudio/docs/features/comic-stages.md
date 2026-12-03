@@ -81,6 +81,25 @@ A redraw running or failed leads in Draw and in Publish too (after the waits): "
 draws or redraws, then withheld pages, then "Review N failed pages" / "Review N failed redraws". A book never reads
 "Next: read and publish" while its pages are being drawn again.
 
+**A handmade book** ([`handmade-books.md`](handmade-books.md)) is made on its Book bench, so until every page is drawn
+its own step (after the waits and the drawing steps above) is the bench's step, in the bench's words, and opens the
+bench (place `bench`: the strip, the stage map, the side panel and My comics, whose link carries `task=bench`, all call
+`openHandmadeBench()`, and the bench opens on that same step, `shared/comic/handmade/step.ts benchStepOf`):
+
+| Bench step | Next step | Progress (Story or Style) |
+| --- | --- | --- |
+| Photos, none yet | Add the book's pages | No photos yet |
+| Photos sent, or reading (or stopped) | Read the book | Not read yet |
+| Check | Check the words | Words to check |
+| Cast & look | See the cast and look | Words checked |
+| Storyboard | Make the storyboard · Review the storyboard (made) | the Plan stage's own words |
+| Draw | Draw page 1 first · Draw the rest (page 1 drawn) | the Draw stage's own words |
+
+Its storyboard waiting is `needsYouOf`'s page plan (a live `handmade_plan` card, until its drawing is offered), so it
+counts as Needs you everywhere and reads "Review the storyboard" on the bench, never "Review the plan" on the Pages tab
+(whose "Approve & render all" is not how a handmade book draws). Never "Tell the Director your idea": its story is the
+child's own words.
+
 "Publish your changes" follows `publicationBehind` (exported from `shared/comic/stage.ts`, and the same function the
 server's "Update the published version" chip uses in `jobs.ts`): a page or the cover drawn after the last publish. In
 the studio the owner's publication view (`studio.publication.behind`, which also compares lettering, text, languages

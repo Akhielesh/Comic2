@@ -34,6 +34,52 @@ analysis input.
    images); add prompt caching where the provider supports it.
 5. **Avoid redundant re-analysis** — only re-run a stage when its inputs changed.
 
+## Reading a handmade book (SpendKind `read`)
+
+Reading a photographed book is one small text step (docs/features/handmade-books.md § Read), quoted by the same
+function on the button and the server (`quoteHandmadeRead` → `estimateHandmadeRead`):
+
+- **Image tokens are estimated per model** (`imageTokensFor`: Gemini 258 per 768 px tile with the 1120 floor, Claude
+  w·h/750 after its resize, GPT 85 + 170 per 512 px tile), and `billedLlm` holds with that hint instead of the flat
+  1100 per image. A 2048 px page flat on the reading model is 1,548 tokens.
+- **Prices** are the dearest model of the vision role's chain ($0.825 in / $4.125 out per 1M tokens), locked to the
+  server's text price table by a test. Per page about $0.013 provider (2,800 output tokens on a dense page), the cover
+  about $0.007, the second look at unclear lines about $0.005, the order call about $0.003.
+- **A book is read once**: each page's reading is keyed to its original, its cleanup recipe and the model, so a
+  resume, Stop and pick up, or a second device never pays twice, and a page read again costs only that page. A
+  picture page (no words) is a finished reading, a page too blurry to read is read again only when asked for by name,
+  and the order call is skipped once the family has set the order.
+- **Held while it runs**: the quote counts as spend under way (`holdPendingSpend`) until the read's one spend entry
+  lands, so a budget is never crossed by a render started meanwhile.
+- **The owner's example** (cover plus 7 dense pages): about $0.11 provider, about $0.14 charged (×1.3), worded
+  *Read my book · ≈1% of your usage* for the allowance.
+
+## A handmade book's cast and storyboard
+
+- **The cast and the look cost nothing**: the child's figures are cropped and adopted as their sheets (`artSource:
+  'artwork'`), so no sheet is drawn or quoted for them; the board, the crops and the measured style are software only.
+- **The storyboard** (SpendKind `plan`, docs/features/handmade-books.md § Storyboard) is quoted by `quoteHandmadePlan` →
+  `estimateVerbatimPlan` on the button and the server: the writer chain's dearest prices ($2 in / $10 out per 1M
+  tokens, locked to `textModels.ts`), 2,400 tokens a part plus 5 a word in, 560 a page out. The planner writes spans,
+  never words, so the output stays small. A 1,800-word book on 15 pages in 4 parts is about $0.11 provider, about
+  $0.15 charged. A repair round is rare and settles to actuals; the balance check before it starts asks for twice the
+  quote (room for one repair a part), on the tap and on the director's and "Draft it for me" paths alike. A long scene
+  is cut into parts of about four pages, so no reply outgrows its cap (a truncated reply would pay for a repair).
+
+## Drawing a handmade book
+
+- **Never a cover, never a sheet for the child's figures.** The drawing is one `render_pages` with `includeCover: false`;
+  only people who appear only in the words get a drawn character card. The paper, the style meter and the reveal are
+  software only ($0).
+- **Page 1 first.** One Approve draws page 1 alone (≈ $0.054 provider, ≈ $0.07 charged on the default 2K model); the
+  other 14 wait for a second Approve after the Style check (≈ $0.75 provider, ≈ $0.97 charged). Two text-only
+  character cards add ≈ $0.14 charged. A whole book of about 15 pages is ≈ $1.15 provider, ≈ $1.50 charged with the read
+  and the storyboard. The quotes are `quoteHandmadeDraw` → `quoteRenderPages` on the bench and the server's gate.
+- **The page check reads the cover too**: one more image in the same vision call, `HANDMADE_QC_EXTRA_USD` ≈ $0.0005 a
+  checked page, added to every quote of a handmade book's checked images (`plan.ts handmadeQcExtraUsd`).
+- **No automatic paid retry.** A page that drifts from the cover's style says so and offers *Redraw closer to the
+  cover* (≈ $0.07 charged), a direct ask; it is never redrawn on its own.
+
 ## Status
 
 - ✅ Telemetry capture (per stage/model/provider, real OpenRouter cost).

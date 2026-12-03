@@ -174,7 +174,7 @@ export const storedFrozen = (page: Pick<Page, 'render'>): boolean => {
 
 /** Elliptical outlines fill π/4 of their box; boxy ones all of it (density.ts needMeter uses outlineFill too). The Pro
  *  sticky note and icicle box are boxy; radio, monster, telepathic and heart are round. */
-const BOXY_SHAPES: ReadonlySet<AnyBubbleShape> = new Set<AnyBubbleShape>(['rect', 'rounded_rect', 'notched', 'scroll', 'ribbon', 'electronic', 'none', 'sticky', 'icicle']);
+const BOXY_SHAPES: ReadonlySet<AnyBubbleShape> = new Set<AnyBubbleShape>(['rect', 'note', 'rounded_rect', 'notched', 'scroll', 'ribbon', 'electronic', 'none', 'sticky', 'icicle']);
 /** Share of its outline box a balloon of this shape fills (coverage). */
 export const outlineFill = (shape: AnyBubbleShape): number => (BOXY_SHAPES.has(shape) ? 1 : Math.PI / 4);
 

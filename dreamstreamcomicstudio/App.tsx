@@ -935,7 +935,7 @@ const App: React.FC = () => {
   // New comics start in the conversational studio. The server creates the projects row +
   // the comic_docs row in one call; failures reject with a user-safe message the dashboard
   // shows inline (offline, expired session, studio storage unavailable…).
-  const handleCreateProject = async (name: string, mode: NewComicMode = 'studio', initialIdea?: string, directorCreationId?: string): Promise<void> => {
+  const handleCreateProject = async (name: string, mode: NewComicMode = 'studio', initialIdea?: string, directorCreationId?: string, start?: 'handmade'): Promise<void> => {
     if (mode === 'studio') {
       const accountId = user?.id;
       // The Comic Studio API and document normalization are needed only after explicit creation.
@@ -944,7 +944,8 @@ const App: React.FC = () => {
       if (!accountId || accountRef.current !== accountId) return;
       const { projectId, doc } = await createStudioProject({
         title: name.trim() || undefined,
-        ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {})
+        ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {}),
+        ...(start === 'handmade' ? { start } : {})
       }, accountId);
       if (accountRef.current !== accountId) return;
       if (draftStart && doc.directorDraft) {

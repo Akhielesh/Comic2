@@ -310,6 +310,22 @@ describe('MyComicCard: no colour, no spark, no price', () => {
   });
 });
 
+describe('MyComicCard: a handmade book’s cover', () => {
+  it('shows the child’s whole cover, contained on its measured paper tone (art tint only there; words stay ink)', () => {
+    const { card } = renderCard(studio({ coverFit: 'contain', coverTone: '#f7f5ee' }), { stage: draw(6), attention: null });
+    const cover = card.querySelector('[data-slot="my-comic-cover"]') as HTMLElement;
+    expect(cover).toHaveAttribute('data-cover-fit', 'contain');
+    expect(tokens(cover)).toEqual(expect.arrayContaining(['ds-art-scope', 'bg-[var(--ds-art-soft)]']));
+    expect(cover.style.getPropertyValue('--ds-art')).toBe('#f7f5ee');
+    const img = cover.querySelector('img') as HTMLImageElement;
+    expect(tokens(img).join(' ')).toMatch(/object-contain/);
+    expect(tokens(img)).not.toContain('object-top');
+    // A tone that is not a colour is never written into the style.
+    const odd = renderCard({ ...studio({ coverFit: 'contain', coverTone: 'url(x)' }), id: 's2', name: 'Odd' }, { stage: draw(6), attention: null });
+    expect((odd.card.querySelector('[data-slot="my-comic-cover"]') as HTMLElement).style.getPropertyValue('--ds-art')).toBe('');
+  });
+});
+
 /** The app folder, where tailwind.config.cjs lives. */
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const req = createRequire(path.join(APP_ROOT, 'package.json'));

@@ -34,6 +34,13 @@ export interface PublishPanelProps {
   tickReady?: boolean;
   onPublish(request: PublishRequest): void;
   onCancel?(): void;
+  /**
+   * A handmade book's part of the panel (handmade/HandmadeShare.tsx: the artist's name, the dedication, the names
+   * check), shown above the readiness. Absent for any other comic.
+   */
+  handmade?: React.ReactNode;
+  /** Why Publish waits for the family, in words (a handmade book's box over the name, or the name in the words). */
+  hold?: string | null;
 }
 
 const Row: React.FC<{ ok: boolean | 'warn'; children: React.ReactNode }> = ({ ok, children }) => (
@@ -108,7 +115,7 @@ export function readinessRows(r: PublishReadiness | undefined, doc: ComicDoc): A
   return rows;
 }
 
-export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel }) => {
+export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold }) => {
   const source = doc.format?.language || 'en';
   const editions = useMemo(() => Object.keys(doc.i18n?.editions || {}), [doc.i18n]);
   const readiness = view?.readiness;
@@ -148,6 +155,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
   const drawn = readiness?.drawnPages ?? drawnPagesOf(doc);
 
   const startInId = useId();
+  const holdId = useId();
   const sent = [source, ...languages.filter((l) => l !== source)];
   const startIn = sent.includes(defaultLang) ? defaultLang : source;
   // A ticked edition that is no longer ready (changed since it was published): publishing would refuse it.
@@ -169,11 +177,18 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
         {visibility === 'public' ? <Globe2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <Link2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
         <span>
           {visibility === 'public'
-            ? 'It’s listed in the Library, and anyone with the link can read it.'
-            : 'Anyone with the link can read it. It isn’t listed or searchable.'}{' '}
+            ? handmade
+              ? 'Anyone can find it in the Library, and anyone with the link can read it.'
+              : 'It’s listed in the Library, and anyone with the link can read it.'
+            : handmade
+              ? allowDownload
+                ? 'A family link: anyone you send it to can read it and download it. It isn’t listed or searchable.'
+                : 'A family link: anyone you send it to can read it. It isn’t listed or searchable.'
+              : 'Anyone with the link can read it. It isn’t listed or searchable.'}{' '}
           Readers can never edit. Later changes stay private until you update.
         </span>
       </p>
+      {handmade}
       <ul className="m-0 list-none space-y-1.5 p-0" aria-label="Readiness">
         {readinessRows(readiness, doc).map((r, i) => (
           <Row key={i} ok={r.ok}>
@@ -277,14 +292,20 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
         )}
         <button
           type="button"
-          disabled={busy || !!check || drawn === 0 || blocked.length > 0}
+          disabled={busy || !!check || drawn === 0 || blocked.length > 0 || !!hold}
           aria-busy={busy || check === 'loading' || undefined}
+          aria-describedby={hold ? holdId : undefined}
           onClick={() => onPublish(request())}
           className="min-h-[44px] rounded-xl bg-[var(--ds-accent-fill)] px-5 text-[14px] font-semibold text-[var(--ds-on-accent)] hover:bg-[var(--ds-accent-fill-hover)] disabled:cursor-not-allowed disabled:opacity-45"
         >
           {busy ? 'Publishing…' : check === 'loading' ? 'Checking your comic…' : live ? 'Update published version' : 'Publish'}
         </button>
       </div>
+      {hold && (
+        <p id={holdId} className="text-right text-[12px] text-[var(--ds-ink)]" role="status">
+          {hold}
+        </p>
+      )}
       {/* Said only when it is known: never while the comic is still being checked, or when the check failed. */}
       {drawn === 0 && !check && <p className="text-right text-[12px] text-[var(--ds-muted)]">Draw at least one page to publish.</p>}
     </div>
