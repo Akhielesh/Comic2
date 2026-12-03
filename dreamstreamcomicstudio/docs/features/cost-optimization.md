@@ -116,3 +116,91 @@ Chat turns are held against the person's usage and settled at their real cost
 - **Follow-ups once per answer.** The "You might ask" chips (`/api/chat/followups`, a metered helper
   call) are fetched once, right after a fresh answer finishes (only the chat's latest answer), and
   stored with it; opening, switching back to or reloading a chat never pays for them again.
+
+## Honest prices on every button
+
+Every button that spends says what it costs, and the spend it starts is held to that price. Planning says what it
+uses before the tap. Nothing re-reads on a timer to keep a price fresh.
+
+### Every spend binds its quote
+
+- **The tap is the confirmation, at the price shown.** Every Comic Studio control that spends sends the figure it shows
+  as `quotedUsd` on its `StudioAction` (`shared/comic/ops.ts`): the Pages board (a card's Render, Re-render, Retry and
+  Redraw safer, the cover, the selection, draw-all, the clip menu's Redraw), the page editor, the Cast tab ("Render N
+  sheets" and each sheet), the Style tab and panel, the refs drawer and card, the conversation's render tiles, the
+  handmade gallery, the Languages tab (Translate, the overlay redraw, the textless cover) and the plan of work's Approve
+  and Resume. Governed people read a share of their usage on the button; the quote sent is still the dollar figure behind
+  it, which the server checks.
+- **A stale price opens Approve instead of spending.** The server re-quotes with its own price book (`quoteIsStale` in
+  `server/src/comic/jobs.ts`): a fresh estimate past quoted × 1.15 + $0.01 starts nothing and opens the approval at the
+  fresh price, with "The price changed since that button was shown". Resume on a paused plan of work sends the rest it
+  shows; a rest that now costs more stays paused and the card re-reads it (`server/src/comic/workPlan.ts`).
+- **The guard reads the type, not a list.** `tests/config/spendQuoteGuard.test.ts` asks the type checker for every
+  `StudioAction` member, treats each one that declares `quotedUsd` (and every `SPEND_ACTION_TYPES` member) as priced, and
+  fails on any client object literal that builds a priced action without its quote (components, `App.tsx`, `qa/`). A later
+  spend action, or a new quoted action, is covered without an edit there. Its pins are the QA fixture's stored gates: a
+  gate is the approval and stores no quote.
+- **"Render N sheets" follows the one-primary rule** (`drawButtonFor`): ink and primary on its own, a ghost while an
+  approval is open, whose Approve is then the screen's one primary action.
+
+### Planning states its cost
+
+- "Draft it for me" on Home and "Draft page plan" in the studio carry a line under the idea, in ink, that the button reads
+  as its description: "Planning 6 pages uses about 2% of your usage." for a governed person (never $ or cents; "uses a
+  little of your usage" while the share is not known yet), "Planning 6 pages uses about $0.04." on an own key, "Planning is
+  free." when it is. Home has no line while the idea is empty.
+- The pages are the ones the draft will plan: a "Format: 12-page manga…" line, else a stated length ("an 8 page comic",
+  "make it 9 pages"), else the comic's own count (Home: the default 6), never past the person's page limit (Home: the
+  document limit, 40). One reading serves both sides: `shared/comic/draftLength.ts` (`draftPageCount`), which the server's
+  draft (`server/src/comic/directorDraft.ts`) runs too.
+- The price is the shared planning rate (`planUsd` in `shared/comic/priceBook.ts`: the book's observed rate per page, the
+  platform markup unless the person's own key pays). `components/comicstudio/conversation/planningQuote.ts` turns it into
+  the line with the person's cost words (`useCostFormat`). In the studio the payer is `studio.byok`; on Home it is the
+  allowance status (the platform allowance off with a key available).
+- The Home help line no longer speaks of "model allowance": "The Director plans the story and chooses a look. Approve one
+  drawing estimate, then read your private comic." The price is on the line beside the button instead.
+
+### No surprise spend from a failed save
+
+- Languages: "Redraw N pages" switches the lettering to overlay, then redraws. When that save fails (`onFailed` on the
+  patch), the paid redraw is not started and the notice says so: "Lettering wasn't saved, so nothing was redrawn.
+  Nothing was charged; try again in a moment."
+
+### Nothing re-reads on its own
+
+- Images: a refocused window no longer asks for the route again (the `focus` refresh is gone; an API key change, a
+  settings change and Free-only still refresh). A refresh keeps the shown hint, such as "Add an image key", until the new
+  answer replaces it; a different account or quality clears it at once, since the old answer is not about them.
+- Settings, provider activity: the 12 s follow-up read is gone. While saved provider readings are refreshing, the panel
+  says so ("Your saved provider readings are being refreshed.") with Check again, one read per tap
+  (`components/usage/ProviderActivity.tsx`; the sleepability guard's pin for it is removed).
+
+### Settings speak plainly
+
+- The Generation Cost card says what Free-only does in a member's words: a step never quietly switches to a paid model;
+  if no free model can do it, the step stops and says why; some image models look free but charge per picture, so they do
+  not count. Model ids, `:free` suffixes, the NVIDIA tier and `nvapi-` keys are for admins only (`isAdmin`).
+- The model picker's fallback line reads "Live models are unavailable right now, so Auto picks for you."; the
+  "add an OpenRouter key, or set OPENROUTER_API_KEY" hint is shown to admins only (`ModelSelectionPanel admin`).
+
+### Compact page cards
+
+- A compact card (two columns on a 320 px phone) titles itself "PAGE 12" in the overline style where it has room and
+  "P12" where it has not (a container query), and is read as "Page 12" either way. The select box sits over the art's
+  top corner (beside the art, so its tap never opens the editor) with a 44 px touch zone from an `::after`; the wrong-shape
+  note takes the other corner. The ⋯ menu is the header's only button there, so it keeps its small box and a centred 44 px
+  `::after` takes the taps (`IconButton hit="overlay"` in `board/ui.tsx`). Large cards are unchanged.
+
+### Tests
+
+- `tests/config/spendQuoteGuard.test.ts`; `server/src/routes/comic.routes.test.ts` (a stale bound price opens Approve at
+  the fresh price and draws nothing; the right price draws); `server/src/comic/workPlan.test.ts` (Resume at a stale rest).
+- `components/comicstudio/conversation/planningQuote.test.ts`, `DirectorDraftControl.test.tsx`,
+  `components/comicstudio/ComicIdeaForm.planning.test.tsx` (governed: no $, and the colour guards read the line as a
+  price through `tests/config/priceDetect.ts`).
+- `components/comicstudio/i18n/LanguagesTab.test.tsx` (a failed lettering save starts no redraw),
+  `components/images/ImageWorkspace.test.tsx` (focus asks nothing; a refresh keeps the hint),
+  `components/usage/ProviderActivity.test.tsx` (no timer read; Check again reads once per tap),
+  `components/AccountSettings.costCopy.test.tsx`, `components/ModelSelectionPanel.copy.test.tsx`,
+  `components/comicstudio/board/CastTab.renderAll.test.tsx`, `components/comicstudio/board/PagesTab.test.tsx`
+  (compact card).

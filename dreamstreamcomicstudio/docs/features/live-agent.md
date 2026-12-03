@@ -700,7 +700,10 @@ card the creator approves once; the server then runs every step itself, one afte
     - the comic's budget cap;
     - a step that failed.
   - **The paused card is the plan's one home:** it stays live under any later message and carries Resume (ink, priced
-    with what is left; it carries on under the same approval and checks every stop again) and End plan. End plan stops
+    with what is left; it carries on under the same approval and checks every stop again) and End plan. Resume sends the
+    rest it shows as its quote: when the rest now costs more than that (past quoted × 1.15 + $0.01), nothing starts, the
+    plan stays paused and the card re-reads the live rest (docs/features/cost-optimization.md § Every spend binds its
+    quote). End plan stops
     for good and keeps what the run made; the card reads "Ended. Anything it already made is kept." There is no Resume
     chip: a chip goes as soon as anything else is posted.
   - A restart pauses a plan that was running (`session.ts` recovery) and says so in the conversation ("Your plan of
