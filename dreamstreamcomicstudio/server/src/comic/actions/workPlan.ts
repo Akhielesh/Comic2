@@ -2,7 +2,7 @@
 //
 // approve_work_plan is the one approval of the whole plan (from the card only: DRAFT_CARD_ACTION_TYPES keeps it off
 // chips); decline_work_plan is "Not now" on an offered plan and "End plan" on a paused one; resume_work_plan continues a
-// paused plan under the same approval (the paused card's Resume). None is a spend itself: every paid step inside goes through the ordinary entry points (startAction →
+// paused plan under the same approval (the paused card's Resume, carrying the rest it showed as its quote). None is a spend itself: every paid step inside goes through the ordinary entry points (startAction →
 // decideSpend → gateDecision, planPages) with the plan's approval as its confirmation.
 
 import type { StudioAction } from '../../../../shared/comic/ops.js';
@@ -41,7 +41,8 @@ export const WORK_PLAN_ACTIONS: ActionHandler[] = [
     type: 'resume_work_plan',
     spend: false,
     async run(ctx, action, opts) {
-      return resumeWorkPlan(ctx, planIdOf(action), opts);
+      const quotedUsd = (action as Extract<StudioAction, { type: 'resume_work_plan' }>).quotedUsd;
+      return resumeWorkPlan(ctx, planIdOf(action), opts, typeof quotedUsd === 'number' && Number.isFinite(quotedUsd) ? quotedUsd : undefined);
     }
   }
 ];

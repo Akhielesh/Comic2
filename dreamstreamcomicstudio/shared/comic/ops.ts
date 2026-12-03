@@ -425,10 +425,12 @@ export type StudioAction =
   | { type: 'decline_draft_offer'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
    *  showed (a fresh price over it by more than 15% + $0.01 posts a fresh card instead), `checkpoints` the ids of the
-   *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval. */
+   *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval;
+   *  its `quotedUsd` is the rest the paused card showed ("Resume · price"): a rest that moved past it by more than the
+   *  same tolerance keeps the plan paused, so the card shows the true rest first (an older client sends none). */
   | { type: 'approve_work_plan'; planId: string; quotedUsd: number; checkpoints?: string[] }
   | { type: 'decline_work_plan'; planId: string }
-  | { type: 'resume_work_plan'; planId: string }
+  | { type: 'resume_work_plan'; planId: string; quotedUsd?: number }
   | SpendAction
   | { type: 'approve_gate'; gateId: string }
   | { type: 'decline_gate'; gateId: string }

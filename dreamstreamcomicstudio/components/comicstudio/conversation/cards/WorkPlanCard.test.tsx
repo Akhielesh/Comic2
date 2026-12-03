@@ -2,7 +2,7 @@
 // checkpoints the creator ticked); Not now spends nothing; a governed person reads shares, never dollars; the card follows
 // the live plan while it is this card's plan and reads one line once it is closed.
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComicDoc, WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
 import { stepLabel } from '../../../../shared/comic/workPlan';
@@ -151,7 +151,9 @@ describe('WorkPlanCard', () => {
     // What Resume carries on with: the pages and the cover, at their approved quotes.
     expect(resume.textContent).toMatch(/^Resume · ≈ ?\$0\.56$/);
     fireEvent.click(resume);
-    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'resume_work_plan', planId: 'wp_1' }));
+    // Resume binds the rest it showed, so a rest that moved since does not start (server workPlan.ts resumeWorkPlan).
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'resume_work_plan', planId: 'wp_1', quotedUsd: expect.any(Number) }));
+    expect((vi.mocked(studio.act).mock.calls[0][0] as { quotedUsd: number }).quotedUsd).toBeCloseTo(0.56, 2);
     fireEvent.click(screen.getByRole('button', { name: 'End plan' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'decline_work_plan', planId: 'wp_1' }));
     expect(studio.act).toHaveBeenCalledTimes(2);
