@@ -5,6 +5,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import { initTheme, syncThemeColorMeta } from '../../services/theme';
 import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } from '../../services/appSettings';
 import { applyLockedChatModel } from '../../services/chatModelResolve';
+import { hasVoiceEntry, takeVoiceEntry } from '../../services/voiceEntry';
+import { readAloudSupported } from '../../services/readAloud';
+import { isModelSourceUsable } from '../../services/apiKeys';
+import type { IncomingAttachment } from './ChatComposer';
 import { ChatSidebar } from './ChatSidebar';
 import { ChatConversation } from './ChatConversation';
 import { DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
@@ -22,6 +26,7 @@ import type { PlaygroundData } from './MultiFilePlayground';
 import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, ACCENT_TEXT, CONTROL_BTN, TRANSITION } from './studioDesign';
 import { IconButton } from '../ds/IconButton';
+import { isImeComposing } from '../ds/enterKey';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { getAdminAccess } from '../../services/billing';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
@@ -131,7 +136,7 @@ import { FloatingVideoDock } from './FloatingVideoDock';
 const DashboardsView = lazy(() => import('./DashboardsView').then((m) => pickExport<DashboardsViewProps>(m, 'DashboardsView')));
 const GalleryStudio = lazy(() => import('./GalleryStudio').then((m) => pickExport<{ sidebarControl?: React.ReactNode; onTry?: (prompt: string) => void }>(m, 'GalleryStudio')));
 const CommandPalette = lazy(() => import('./CommandPalette').then((m) => pickExport<CommandPaletteProps>(m, 'CommandPalette')));
-import { deriveModelFeatures } from '../../services/chatFeatures';
+import { deriveAutoFeatures, deriveModelFeatures } from '../../services/chatFeatures';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } from '../../services/modelCatalog';
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
@@ -166,6 +171,8 @@ import {
   isChatOwnedBy,
   markChatMemoryConnected,
   listChatProjects,
+  onChatSeedQueued,
+  takeChatSeeds,
   listChatSessions,
   saveChatProject,
   saveChatSession,
@@ -457,6 +464,22 @@ const settleLiveTrace = <T extends { type: string; data: unknown }>(artifacts?: 
     return a;
   });
 
+/** A turn that carries a picture (Auto then picks a model that can see it). */
+const turnHasImage = (turn: ChatTurn): boolean => (turn.attachments || []).some((a) => a.kind === 'image');
+
+/** The models Auto may pick from: in scope, and from the chat's locked source when it has one. */
+export const autoCandidatesOf = (catalog: Map<string, CatalogModel>, lockedSource?: string | null): CatalogModel[] =>
+  Array.from(catalog.values()).filter((m) => {
+    if (lockedSource && m.source !== lockedSource) return false;
+    return isSourceInScope(m.source);
+  });
+
+/** Auto's pick for a message: a turn with a picture goes to a model that can see it whenever one is in scope. */
+export const pickAutoModel = (text: string, candidates: CatalogModel[], images: boolean): CatalogModel | undefined => {
+  const seeing = images ? candidates.filter((m) => !m.supportsImageOutput && getCapabilities(m).imageInput) : [];
+  return recommendModels(text || 'general question', seeing.length ? seeing : candidates, 1, images ? { vision: true } : {})[0]?.model;
+};
+
 export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects }) => {
   const { user } = useAuth();
   // Whose drafts the chats' message boxes keep (services/composerDrafts.ts): this account's, or a guest's.
@@ -509,8 +532,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Continuity: a reload restores the last view (URL ?cview= → session memory),
   // so refreshing on Dashboards no longer bounces the user back to the default.
   const isStudioView = (v: string): v is StudioView => v === 'chat' || v === 'home' || v === 'library' || v === 'dashboards' || v === 'gallery';
+  // "Talk by voice" opens on a chat; the flag is read once and leaves the address bar (services/voiceEntry.ts).
   const [view, setView] = useState<StudioView>(() =>
-    new URLSearchParams(window.location.search).get('voice') === '1' ? 'chat' : resolveInitialUiState('chat.view', 'cview', isStudioView, 'chat'));
+    hasVoiceEntry() ? 'chat' : resolveInitialUiState('chat.view', 'cview', isStudioView, 'chat'));
+  const viewRef = useRef(view);
+  viewRef.current = view;
   useEffect(() => {
     persistUiState('chat.view', 'cview', view === 'chat' ? null : view);
   }, [view]);
@@ -541,12 +567,31 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const [showModelPicker, setShowModelPicker] = useState(false);
   // The in-chat model picker can be hidden from Settings (model controlled there instead).
   const [showModelSelector, setShowModelSelector] = useState(() => getShowChatModelSelector());
-  useEffect(() => onAppSettingsChanged(() => setShowModelSelector(getShowChatModelSelector())), []);
+  // The model locked in Settings (live): it answers Auto chats, so the chip, the header pill and the features say so.
+  const [lockedModel, setLockedModel] = useState(() => getLockedChatModel());
+  useEffect(
+    () =>
+      onAppSettingsChanged(() => {
+        const show = getShowChatModelSelector();
+        setShowModelSelector(show);
+        // A hidden selector never leaves a picker flag behind (it would lock the page and pop up later).
+        if (!show) setShowModelPicker(false);
+        setLockedModel(getLockedChatModel());
+      }),
+    []
+  );
   const [initialized, setInitialized] = useState(false);
   const [memory, setMemory] = useState('');
   // Text to prefill the composer with (e.g. clicking a skill chip in the empty state).
   const [composerSeed, setComposerSeed] = useState('');
-  const [settingsTab, setSettingsTab] = useState<'memory' | 'agents' | 'tools' | 'gallery' | null>(null);
+  // A file for the composer to attach once (the Library's "Use in chat"), handed over with the chat it opens.
+  const [composerAttachment, setComposerAttachment] = useState<IncomingAttachment | null>(null);
+  // The chat a "Talk by voice" entry opened: its composer shows the "Tap to talk" sheet until it is used or closed.
+  const [voiceEntryId, setVoiceEntryId] = useState<string | null>(null);
+  // Chats the person started on purpose (New chat, a handoff): kept through the background cloud merge even while
+  // still empty (it drops untouched placeholders).
+  const keepBlankRef = useRef<Set<string>>(new Set());
+  const [settingsTab, setSettingsTab] = useState<'general' | 'memory' | 'agents' | 'tools' | 'gallery' | null>(null);
   const [customAgents, setCustomAgents] = useState(() => listCustomAgents());
   const [mcpServers, setMcpServers] = useState<McpServerConfig[]>(() => listAllMcpServers());
   const [panel, setPanel] = useState<ChatArtifact | null>(null);
@@ -613,13 +658,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   }, [overlayOpen]);
 
   // Escape closes the phone drawer — unless a menu inside it (which marks the key handled) or a
-  // dialog over it takes the key first.
+  // dialog over it takes the key first, or an IME composition owns it (a rename's Escape that cancels
+  // a half-typed candidate, components/ds/enterKey.ts).
   const drawerOpen = sidebarOpen && !isDesktop;
   const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen;
   useEffect(() => {
     if (!drawerOpen || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
       setSidebarOpen(false);
     };
     window.addEventListener('keydown', onKey);
@@ -721,23 +767,39 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             ? createEmptySession({ id: lastId })
             : null;
         const pending = consumePendingChatModel();
+        // Handoffs queued while this view loaded (QuickFinder's "Ask the chat"; a "Talk by voice" entry): each opens
+        // a NEW chat now that the chats are loaded, so nothing is dropped and no chat's draft is overwritten.
+        const seeds = takeChatSeeds();
+        const voice = takeVoiceEntry();
+        const voiceExtra: Partial<ChatSession> = voice && readAloudSupported() ? { spokenReplies: true } : {};
+        // Reopen the chat the user was last in (reload/tab-discard continuity);
+        // fall back to the most recent session only when that one no longer exists.
+        const restored = stored.length ? (lastId && stored.some((s) => s.id === lastId) ? lastId : stored[0].id) : null;
+        let handoffId: string | null = null;
         if (pending) {
           const session = createEmptySession({
             modelId: pending.id,
             modelName: pending.name,
-            source: pending.source
+            source: pending.source,
+            ...voiceExtra
           });
           void saveChatSession(session).catch(() => {});
           commitSessions(() => [session, ...(unsent ? [unsent] : []), ...stored]);
           setActiveId(session.id);
+          handoffId = session.id;
+        } else if (seeds.length || voice) {
+          // The new chat keeps the settings of the chat that would have opened (its tools, sources, model choice); an
+          // unsent chat with a draft stays in the list beside it, its words kept for when the person goes back.
+          const session = freshSessionFrom(unsent ?? stored.find((s) => s.id === restored), voiceExtra);
+          keepBlankRef.current.add(session.id);
+          commitSessions(() => [session, ...(unsent ? [unsent] : []), ...stored]);
+          setActiveId(session.id);
+          handoffId = session.id;
         } else if (unsent) {
           commitSessions(() => [unsent, ...stored]);
           setActiveId(unsent.id);
-        } else if (stored.length > 0) {
+        } else if (stored.length > 0 && restored) {
           commitSessions(() => stored);
-          // Reopen the chat the user was last in (reload/tab-discard continuity);
-          // fall back to the most recent session only when that one no longer exists.
-          const restored = lastId && stored.some((s) => s.id === lastId) ? lastId : stored[0].id;
           setActiveId(restored);
         } else {
           // In-memory placeholder ONLY — deliberately not written to storage/cloud.
@@ -748,6 +810,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           commitSessions(() => [session]);
           setActiveId(session.id);
         }
+        if (seeds.length) {
+          setComposerSeed(seeds.join('\n\n'));
+          setView('chat');
+        }
+        if (voice && handoffId) setVoiceEntryId(handoffId);
       } catch {
         // Last resort: never strand the user on the spinner — open a fresh local chat.
         if (active) {
@@ -779,7 +846,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             // least as new (covers a chat that is streaming right now), keep local-only
             // sessions the user actually USED, and add everything new from the cloud.
             // Untouched placeholders (zero turns) are dropped the moment real history
-            // arrives — the invariant-repair effect below moves the user into it.
+            // arrives — the invariant-repair effect below moves the user into it — except
+            // a chat the person started on purpose (New chat, a handoff: keepBlankRef).
             // A row this view never touched takes the synced copy as is: the sync decided which
             // side changed, and an edit from a device whose clock runs behind carries an OLDER
             // time (CHAT-0, nav V.3-a).
@@ -792,8 +860,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               if (loadedRowsRef.current.has(local)) return remote;
               return local.updatedAt >= remote.updatedAt ? local : remote;
             });
-            // A new chat with a draft in its box is in use too (its words are kept under its id).
-            const localOnly = prev.filter((s) => !mergedIds.has(s.id) && (s.turns.length > 0 || hasChatDraft(s.id)));
+            // A new chat with a draft in its box is in use too (its words are kept under its id), and so is one the
+            // person started on purpose (keepBlankRef).
+            const localOnly = prev.filter(
+              (s) => !mergedIds.has(s.id) && (s.turns.length > 0 || hasChatDraft(s.id) || keepBlankRef.current.has(s.id))
+            );
             return [...localOnly, ...reconciled];
           });
         }
@@ -891,20 +962,55 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   }, [initialized, sessions, activeId]);
 
   const resolvedModel = activeSession?.modelId ? catalog.get(activeSession.modelId) || null : null;
+  // The Settings lock when it answers THIS chat (an Auto chat, or one with no pinned model: applyLockedChatModel,
+  // the same rule resolveRequest sends by). The chip, the header pill and the features then come from it.
+  const sessionLock = activeSession
+    ? applyLockedChatModel({
+        locked: lockedModel,
+        hasOverride: false,
+        autoMode: Boolean(activeSession.autoMode),
+        sessionModelId: activeSession.modelId
+      })
+    : null;
+  const lockInfo = useMemo(
+    () =>
+      sessionLock
+        ? { id: sessionLock.id, source: sessionLock.source, name: lockedModel?.name || catalog.get(sessionLock.id)?.name || prettyModelLabel(sessionLock.id) }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessionLock?.id, sessionLock?.source, lockedModel?.name, catalog]
+  );
   // Publish the chat's REAL model to global chrome (header usage pill) — without this
   // the pill could only show the comic-generation defaults ("Auto") while in chat.
   useEffect(() => {
     const auto = !activeSession || activeSession.autoMode || !activeSession.modelId;
-    setActiveModelInfo({
-      surface: 'chat',
-      label: auto ? 'Auto · best model per message' : resolvedModel?.name || prettyModelLabel(activeSession?.modelId),
-      detail: !auto && (resolvedModel?.source || activeSession?.source)
-        ? sourceLabel(resolvedModel?.source || activeSession?.source)
-        : undefined
-    });
+    setActiveModelInfo(
+      lockInfo
+        ? {
+            surface: 'chat',
+            label: `Locked · ${lockInfo.name}`,
+            detail: isModelSourceUsable(lockInfo.source) ? sourceLabel(lockInfo.source) : `${sourceLabel(lockInfo.source)} · no key`
+          }
+        : {
+            surface: 'chat',
+            label: auto ? 'Auto · best model per message' : resolvedModel?.name || prettyModelLabel(activeSession?.modelId),
+            detail: !auto && (resolvedModel?.source || activeSession?.source)
+              ? sourceLabel(resolvedModel?.source || activeSession?.source)
+              : undefined
+          }
+    );
     return () => setActiveModelInfo(null);
-  }, [activeSession, resolvedModel]);
-  const features = useMemo(() => deriveModelFeatures(resolvedModel), [resolvedModel]);
+  }, [activeSession, resolvedModel, lockInfo]);
+  // What this chat can do: the locked model's features, the pinned model's, or Auto's (Auto takes pictures whenever a
+  // model it may pick can see them; a picture then goes to one of them).
+  const autoMode = Boolean(activeSession?.autoMode);
+  const autoLockedSource = activeSession?.lockedSource;
+  const features = useMemo(() => {
+    if (lockInfo) return deriveModelFeatures(catalog.get(lockInfo.id) ?? null);
+    if (resolvedModel) return deriveModelFeatures(resolvedModel);
+    if (autoMode) return deriveAutoFeatures(autoCandidatesOf(catalog, autoLockedSource));
+    return deriveModelFeatures(null);
+  }, [lockInfo, resolvedModel, autoMode, autoLockedSource, catalog]);
   const suggestModels = useMemo(() => Array.from(catalog.values()), [catalog]);
 
   /**
@@ -1006,40 +1112,72 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       setView('chat');
       return;
     }
-    const base = createEmptySession(
-      activeSession
-        ? {
-            modelId: activeSession.modelId,
-            modelName: activeSession.modelName,
-            source: activeSession.source,
-            reasoningLevel: activeSession.reasoningLevel,
-            webSearch: activeSession.webSearch,
-            // Preserve the Auto-vs-pinned choice so a new chat behaves like the last.
-            autoMode: activeSession.autoMode,
-            lockedSource: activeSession.lockedSource,
-            tools: [...activeSession.tools],
-            // Carry over the user's enabled MCP servers/sources too — losing them on
-            // every new chat was why source selections "never stuck".
-            mcpServers: [...(activeSession.mcpServers || [])]
-          }
-        : {}
-    );
-    commitSessions((prev) => [base, ...prev]);
-    setActiveId(base.id);
-    setView('chat');
+    startFreshChat();
   };
 
-  // Start a brand-new chat from Home (optionally with seed text for the composer).
-  // The compose event is dispatched a frame later so ChatConversation/ChatComposer
-  // have mounted and registered their `dreamstream:compose` listener.
+  /** The chat that is open now, from the newest list (safe inside a subscription made at mount). */
+  const openSession = (): ChatSession | null =>
+    (activeIdRef.current && sessionsRef.current.find((s) => s.id === activeIdRef.current)) || null;
+
+  /** A new chat (not saved until its first message) that behaves like `base` (`extra` on top). */
+  function freshSessionFrom(base: ChatSession | null | undefined, extra: Partial<ChatSession> = {}): ChatSession {
+    return createEmptySession({
+      ...(base
+        ? {
+            modelId: base.modelId,
+            modelName: base.modelName,
+            source: base.source,
+            reasoningLevel: base.reasoningLevel,
+            webSearch: base.webSearch,
+            // Preserve the Auto-vs-pinned choice so a new chat behaves like the last.
+            autoMode: base.autoMode,
+            lockedSource: base.lockedSource,
+            tools: [...base.tools],
+            // Carry over the user's enabled MCP servers/sources too — losing them on
+            // every new chat was why source selections "never stuck".
+            mcpServers: [...(base.mcpServers || [])]
+          }
+        : {}),
+      ...extra
+    });
+  }
+
+  /** Open a NEW chat with the open chat's settings (never a reused blank one) and show it. */
+  const startFreshChat = (extra: Partial<ChatSession> = {}): ChatSession => {
+    const session = freshSessionFrom(openSession(), extra);
+    keepBlankRef.current.add(session.id);
+    commitSessions((prev) => [session, ...prev]);
+    setActiveId(session.id);
+    setView('chat');
+    return session;
+  };
+
+  // Start a brand-new chat from Home (optionally with seed text for the composer). The draft travels with the chat
+  // (`composerSeed`), so it is in the box from the composer's first frame (no timed event to miss).
   const handleStartChat = (seedText?: string) => {
     handleNew();
-    if (seedText) {
-      requestAnimationFrame(() => {
-        window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text: seedText } }));
-      });
-    }
+    if (seedText) setComposerSeed(seedText);
   };
+
+  // A handoff queued while this view is open (QuickFinder's "Ask the chat"): reading a chat, it goes after that
+  // chat's draft; anywhere else (Home, Library…) it opens a new chat with it. Before the load, the load takes it.
+  useEffect(
+    () =>
+      onChatSeedQueued(() => {
+        if (!initializedRef.current) return;
+        const seeds = takeChatSeeds();
+        if (!seeds.length) return;
+        const text = seeds.join('\n\n');
+        if (viewRef.current === 'chat' && openSession()) {
+          window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text, append: true } }));
+          return;
+        }
+        startFreshChat();
+        setComposerSeed(text);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   const handleDelete = (id: string) => {
     // Stop any in-flight generation for the chat being removed, and forget what was being written in it.
@@ -1143,14 +1281,21 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (goal) void handleSend(goal, [], { model });
   };
 
+  // Choose a model: the picker, or — when Settings hides the in-chat selector — Settings → General → Model, where the
+  // model is controlled then (setting the picker flag with the picker hidden showed nothing and locked the page).
+  const openModelChoice = () => {
+    if (showModelSelector) setShowModelPicker(true);
+    else setSettingsTab('general');
+  };
+
   const handleBranch = (turnId: string, chooseNewModel: boolean) => {
     if (!activeSession) return;
     const branched = branchSession(latestSession(activeSession.id) ?? activeSession, turnId);
     void saveChatSession(branched);
     commitSessions((prev) => [branched, ...prev]);
     setActiveId(branched.id);
-    // "Branch + new model" opens the picker on the freshly-branched session.
-    if (chooseNewModel) setShowModelPicker(true);
+    // "Branch + new model" opens the model choice on the freshly-branched session.
+    if (chooseNewModel) openModelChoice();
   };
 
   // Open the full settings panel (Memory / Agents / Tools) on the Memory tab.
@@ -1165,22 +1310,19 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // picks the best model + the right tools per message; otherwise it uses the
   // session's pinned model (or a suggester override).
   // The models Auto may pick from: in scope, and from the chat's locked source when it has one.
-  const autoCandidates = (): CatalogModel[] =>
-    Array.from(catalog.values()).filter((m) => {
-      if (activeSession?.lockedSource && m.source !== activeSession.lockedSource) return false;
-      return isSourceInScope(m.source);
-    });
+  const autoCandidates = (): CatalogModel[] => autoCandidatesOf(catalog, activeSession?.lockedSource);
 
   const resolveRequest = (
     text: string,
-    overrideModel?: CatalogModel
+    overrideModel?: CatalogModel,
+    /** `images`: the request carries a picture (this turn's or one in the history sent with it). */
+    opts: { images?: boolean } = {}
   ): { reqModel?: string; reqSource?: ModelSourceId; reqTools: string[] } => {
     let reqModel = overrideModel ? overrideModel.id : activeSession?.modelId || undefined;
     let reqSource: ModelSourceId | undefined = overrideModel ? overrideModel.source : activeSession?.source || undefined;
     let reqTools = activeSession?.tools || [];
     if (activeSession?.autoMode && !overrideModel) {
-      const candidates = autoCandidates();
-      const best = recommendModels(text || 'general question', candidates, 1)[0]?.model;
+      const best = pickAutoModel(text, autoCandidates(), Boolean(opts.images));
       if (best) {
         reqModel = best.id;
         reqSource = best.source;
@@ -1592,7 +1734,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The newest turns, not this render's: a card may have just recorded its outcome on its turn
     // (the clarify card records "sent" and then posts its answers in the same tick).
     const current = latestSession(sessionId) ?? activeSession;
-    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel);
+    const images = attachments.some((a) => a.kind === 'image') || current.turns.some(turnHasImage);
+    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel, { images });
 
     const userTurn: ChatTurn = {
       id: typeof opts.turnId === 'string' && opts.turnId ? opts.turnId : crypto.randomUUID(),
@@ -1625,20 +1768,29 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // file as an attachment. The composer listens for `dreamstream:attach` and adds it to
   // the draft so the user can ask about it. Works for both uploaded files (data URLs) and
   // generated/searched images (remote URLs — vision models accept those too).
+  //
+  // Always a NEW chat with the open chat's settings (a reused blank chat could carry any model). A picture into a chat
+  // that could not see it (pinned to a model that cannot, or Auto limited to a source with no model that can) starts on
+  // Auto over every source instead, which picks one that can. The file travels with the chat (`composerAttachment`),
+  // so it is attached as the composer opens.
   const handleUseLibraryItem = (item: LibraryItem) => {
-    handleNew();
-    setView('chat');
-    requestAnimationFrame(() => {
-      window.dispatchEvent(
-        new CustomEvent('dreamstream:attach', {
-          detail: {
-            name: item.name,
-            mimeType: item.mimeType || (item.kind === 'image' ? 'image/*' : 'application/octet-stream'),
-            dataUrl: item.url,
-            kind: item.kind === 'file' ? 'document' : 'image'
-          }
-        })
-      );
+    const image = item.kind !== 'file';
+    const base = openSession();
+    const pinned = base && !base.autoMode && base.modelId ? catalog.get(base.modelId) : undefined;
+    // What the new chat would see with these settings (the features rule above): a chat with no model of its own and
+    // no Auto sees nothing.
+    const sees = pinned
+      ? getCapabilities(pinned).imageInput
+      : base && !base.autoMode
+        ? false
+        : deriveAutoFeatures(autoCandidatesOf(catalog, base?.lockedSource)).vision;
+    const blind = image && !sees;
+    startFreshChat(blind ? { autoMode: true, lockedSource: null, modelId: null, modelName: 'Auto', source: null } : {});
+    setComposerAttachment({
+      name: item.name,
+      mimeType: item.mimeType || (image ? 'image/*' : 'application/octet-stream'),
+      dataUrl: item.url,
+      kind: image ? 'image' : 'document'
     });
   };
 
@@ -1679,7 +1831,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The conversation up to (but excluding) this assistant turn is the prompt context.
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
-    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel);
+    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, { images: baseTurns.some(turnHasImage) });
     await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId });
   };
 
@@ -1717,7 +1869,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       autoMode: Boolean(activeSession.autoMode),
       sessionModelId: activeSession.modelId
     });
-    const { reqModel, reqSource } = resolveRequest(text);
+    const { reqModel, reqSource } = resolveRequest(text, undefined, { images: activeSession.turns.slice(0, idx).some(turnHasImage) });
     const plan = standardModelAction({
       freeOnly: isFreeOnly(),
       auto: Boolean(activeSession.autoMode) && !lock,
@@ -1728,7 +1880,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       candidates: autoCandidates()
     });
     if (plan.kind === 'pick-model') {
-      setShowModelPicker(true);
+      openModelChoice();
       return;
     }
     if (plan.freeOnlyOff) setFreeOnly(false);
@@ -1750,7 +1902,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const baseTurns = [...turns.slice(0, idx), editedTurn];
     updateSession(sessionId, (s) => ({ ...s, turns: baseTurns, updatedAt: Date.now() }));
 
-    const { reqModel, reqSource, reqTools } = resolveRequest(text);
+    const { reqModel, reqSource, reqTools } = resolveRequest(text, undefined, { images: baseTurns.some(turnHasImage) });
     await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
   };
 
@@ -1916,11 +2068,19 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         showModelSelector={showModelSelector}
-        onOpenModelPicker={() => setShowModelPicker(true)}
+        onOpenModelPicker={openModelChoice}
+        lockedModel={lockInfo}
         onSend={handleSend}
         seedText={composerSeed}
         onSeedConsumed={() => setComposerSeed('')}
+        seedAttachment={composerAttachment}
+        onSeedAttachmentConsumed={() => setComposerAttachment(null)}
         onStop={handleStop}
+        voiceEntry={voiceEntryId === activeSession.id}
+        onVoiceEntryDone={() => setVoiceEntryId(null)}
+        onSpokenRepliesChange={(on) =>
+          activeId && updateSession(activeId, (s) => ({ ...s, spokenReplies: on, updatedAt: Date.now() }))
+        }
         onBranch={handleBranch}
         onRegenerate={handleRegenerate}
         onEditUserMessage={handleEditUserMessage}
@@ -1928,9 +2088,6 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         onNoticeAction={handleNoticeAction}
         onReasoningChange={(level) =>
           activeId && updateSession(activeId, (s) => ({ ...s, reasoningLevel: level, updatedAt: Date.now() }))
-        }
-        onWebToggle={(on) =>
-          activeId && updateSession(activeId, (s) => ({ ...s, webSearch: on, updatedAt: Date.now() }))
         }
         onDreamstreamToggle={(on) =>
           activeId && updateSession(activeId, (s) => ({ ...s, dreamstreamAccess: on, updatedAt: Date.now() }))

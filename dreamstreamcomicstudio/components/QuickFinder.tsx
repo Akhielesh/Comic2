@@ -9,6 +9,7 @@ import type { ChatClientContext } from '../apiTypes';
 import { DetailPopover, type PopoverAnchor } from './chat/artifacts/kit';
 import { cn } from '../lib/utils';
 import { ACCENT_SOFT_BG, DENSITY, FOCUS_RING, MUTED, OVERLAY, RADIUS_CONTROL, TONE_TEXT, WRAP_TEXT, Z } from './chat/studioDesign';
+import { composeInStudio } from './comicstudio/conversation/composerBus';
 
 /** A quiet text button inside the finder: ink on hover, the 44 px floor under a coarse pointer, the ink focus ring. */
 const QF_BUTTON = cn('inline-flex items-center transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] hover:bg-[var(--ds-hover)] disabled:opacity-40', RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING);
@@ -23,6 +24,12 @@ const QF_BUTTON = cn('inline-flex items-center transition-colors duration-[var(-
 // "Open in full chat" escalation. "Add to calendar" routes into chat so the calendar
 // tools (with confirmation) take over. Smooth, fast, and non-intrusive: the auto pill
 // stays out of the way while you're typing in a field; right-click still offers it.
+//
+// The right-click menu never covers another one: a surface that answered the right-click itself (a timeline clip, a
+// page card, an Android long-press) prevented the default, and comic art (board pages, timeline, reader pages) opts out
+// with [data-no-quickfinder], so the browser's own menu (Save image, Copy image) comes back there. A text selection
+// still gets the slim pill everywhere. In Comic Studio "Ask the Director" writes into the Director's composer, after
+// its draft, instead of leaving the comic.
 // ============================================================================
 
 interface QFAction {
@@ -48,6 +55,10 @@ const ACTIONS: QFAction[] = [
   { id: 'ask', label: 'Ask the chat', Icon: MessageSquare, chat: true, build: (t) => `About this:\n\n${Q(t)}\n\n` }
 ];
 
+/** In Comic Studio "Ask the chat" asks the Director instead (the comic stays open; the words join its composer). */
+const STUDIO_ASK: QFAction = { id: 'ask', label: 'Ask the Director', Icon: MessageSquare, build: (t) => `About this:\n\n${Q(t)}\n\n` };
+const actionsFor = (inStudio?: boolean): QFAction[] => (inStudio ? ACTIONS.map((a) => (a.id === 'ask' ? STUDIO_ASK : a)) : ACTIONS);
+
 const isEditable = (node: EventTarget | null): boolean => {
   let el = node as HTMLElement | null;
   while (el) {
@@ -63,6 +74,9 @@ const isEditable = (node: EventTarget | null): boolean => {
 // <body>, so a wrapping element can't contain it; the role check is what actually works.
 const inQuickFinder = (node: EventTarget | null): boolean =>
   Boolean((node as HTMLElement | null)?.closest?.('[data-quickfinder], [role="dialog"]'));
+
+/** Comic art and studio surfaces that keep the browser's own menu (Save image) or their own. */
+const optedOut = (node: EventTarget | null): boolean => Boolean((node as HTMLElement | null)?.closest?.('[data-no-quickfinder]'));
 
 const selectionText = (): string => {
   try {
@@ -141,9 +155,9 @@ const ResultPanel: React.FC<{ prompt: string; onAskInChat: () => void }> = ({ pr
 };
 
 // ------------------------------------------------------------------- menu list --
-const MenuList: React.FC<{ onPick: (a: QFAction) => void }> = ({ onPick }) => (
+const MenuList: React.FC<{ onPick: (a: QFAction) => void; inStudio?: boolean }> = ({ onPick, inStudio }) => (
   <div className="w-52">
-    {ACTIONS.map((a) => (
+    {actionsFor(inStudio).map((a) => (
       <button
         key={a.id}
         onClick={() => onPick(a)}
@@ -158,7 +172,12 @@ const MenuList: React.FC<{ onPick: (a: QFAction) => void }> = ({ onPick }) => (
 );
 
 // --------------------------------------------------------------------- widget ---
-export const QuickFinder: React.FC<{ onAskInChat: (prompt: string) => void }> = ({ onAskInChat }) => {
+export const QuickFinder: React.FC<{
+  /** Open the prompt in Chat (queued for Chat: services/chatStorage.ts queueChatSeed). */
+  onAskInChat: (prompt: string) => void;
+  /** Comic Studio is open: "Ask the Director" goes to its composer. */
+  inStudio?: boolean;
+}> = ({ onAskInChat, inStudio = false }) => {
   const [pill, setPill] = useState<{ anchor: PopoverAnchor; text: string } | null>(null);
   const [menu, setMenu] = useState<{ anchor: PopoverAnchor; text: string } | null>(null);
   const [panel, setPanel] = useState<{ anchor: PopoverAnchor; title: string; prompt: string } | null>(null);
@@ -169,13 +188,18 @@ export const QuickFinder: React.FC<{ onAskInChat: (prompt: string) => void }> = 
   const run = useCallback((a: QFAction, text: string, anchor: PopoverAnchor) => {
     setPill(null);
     setMenu(null);
+    if (inStudio && a.id === 'ask') {
+      composeInStudio({ text: a.build(text), append: true, focus: true });
+      setPanel(null);
+      return;
+    }
     if (a.chat) {
       onAskInChat(a.build(text));
       setPanel(null);
       return;
     }
     setPanel({ anchor, title: a.label, prompt: a.build(text) });
-  }, [onAskInChat]);
+  }, [onAskInChat, inStudio]);
 
   useEffect(() => {
     // Show the slim pill after a text selection (but not while editing a field, and not
@@ -201,6 +225,8 @@ export const QuickFinder: React.FC<{ onAskInChat: (prompt: string) => void }> = 
 
     // Right-click → our smart menu (preserve the native menu inside empty editable fields).
     const onContextMenu = (e: MouseEvent) => {
+      // Someone else's menu answered it (a timeline clip, a page card, a long-press), or comic art keeps the browser's.
+      if (e.defaultPrevented || optedOut(e.target)) return;
       if (inQuickFinder(e.target)) return;
       const text = selectionText();
       if (isEditable(e.target) && !text) return; // let paste/spellcheck work in inputs
@@ -271,7 +297,7 @@ export const QuickFinder: React.FC<{ onAskInChat: (prompt: string) => void }> = 
       {/* Right-click / "more" menu (DetailPopover sets role="dialog" → self-exempt) */}
       {menu && (
         <DetailPopover anchor={menu.anchor} onClose={() => setMenu(null)} width={224}>
-          <MenuList onPick={(a) => run(a, menu.text, menu.anchor)} />
+          <MenuList inStudio={inStudio} onPick={(a) => run(a, menu.text, menu.anchor)} />
         </DetailPopover>
       )}
 

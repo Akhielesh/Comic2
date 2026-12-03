@@ -1,7 +1,7 @@
 import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import { readAttachmentBatch } from '../../services/attachmentBatch';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server } from 'lucide-react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Send, Paperclip, X, Brain, Square, Loader2, LayoutGrid, FileText, Wand2, Undo2, Server, Mic, Volume2 } from 'lucide-react';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatAttachment } from '../../services/chatStorage';
 import { enhancePrompt } from '../../services/chatApi';
@@ -10,7 +10,10 @@ import type { ChatConnector } from '../../services/chatConnectors';
 import { CHAT_CONNECTORS } from '../../services/chatConnectors';
 import { ComposerSlashMenu, filterSlashCommands, type SlashCommand } from './ComposerSlashMenu';
 import type { McpServerConfig } from '../../apiTypes';
-import { DictationButton } from './DictationButton';
+import { DictationButton, type DictationControl } from './DictationButton';
+import { voiceInputSupported } from '../../hooks/useDictation';
+import { stopReadingAloud } from './ReadReplyAloud';
+import { readAloudSupported } from '../../services/readAloud';
 import { IconButton } from '../ds/IconButton';
 import { enterAction, isImeComposing } from '../ds/enterKey';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
@@ -18,7 +21,7 @@ import { CHAT_COLUMN } from './chatColumn';
 import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type PlacedPrefill } from '../../services/composerDrafts';
 import {
   CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, SHADOW_SOFT,
-  RADIUS_PANEL, PILL, ACCENT_TEXT, ACCENT_SOFT_BG, DENSITY, FOCUS_RING
+  RADIUS_PANEL, PILL, ACCENT_TEXT, ACCENT_SOFT_BG, DENSITY, FOCUS_RING, PRIMARY_BTN, RISE_IN
 } from './studioDesign';
 
 // Layout (contract §13.4, the StudioComposer pattern): the composer's own width decides, through a CSS container query
@@ -65,14 +68,12 @@ interface ChatComposerProps {
   hasTurn?: (turnId: string) => boolean;
   features: ChatModelFeatures;
   reasoningLevel: ChatReasoningLevel;
-  webSearch: boolean;
   dreamstreamAccess: boolean;
   enabledTools: string[];
   toolsSupported: boolean;
   mcpServers: McpServerConfig[];
   enabledMcpServers: string[];
   onReasoningChange: (level: ChatReasoningLevel) => void;
-  onWebToggle: (on: boolean) => void;
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
   onToggleMcpServer: (id: string, on: boolean) => void;
@@ -80,10 +81,27 @@ interface ChatComposerProps {
   /** When set, prefill the composer with this text (e.g. a suggested follow-up). */
   seedText?: string;
   onSeedConsumed?: () => void;
+  /** A file to attach once, as the composer opens (the Library's "Use in chat"); then `onSeedAttachmentConsumed`. */
+  seedAttachment?: IncomingAttachment | null;
+  onSeedAttachmentConsumed?: () => void;
   onStop: () => void;
+  /** A voice entry ("Talk by voice"): open on the "Tap to talk" sheet. `onVoiceEntryDone` when it closes. */
+  voiceEntry?: boolean;
+  onVoiceEntryDone?: () => void;
+  /** This chat reads its answers aloud (undefined: the chat never asked, so no switch is shown). */
+  spokenReplies?: boolean;
+  onSpokenRepliesChange?: (on: boolean) => void;
 }
 
 const MAX_ATTACHMENTS = MAX_IMAGE_ATTACHMENTS;
+
+/** A file handed to the composer from elsewhere (the Library's "Use in chat", a `dreamstream:attach` event). */
+export interface IncomingAttachment {
+  name?: string;
+  mimeType?: string;
+  dataUrl?: string;
+  kind?: 'image' | 'document';
+}
 
 /** Shown when /api/chat/enhance answers `skipped: 'usage'`: nothing was spent and the draft is unchanged. */
 export const ENHANCE_PAUSED_NOTE = 'Prompt polish is paused while your usage is used up — your draft is unchanged, and you can still send it.';
@@ -150,21 +168,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   hasTurn,
   features,
   reasoningLevel,
-  webSearch,
   dreamstreamAccess,
   enabledTools,
   toolsSupported,
   mcpServers,
   enabledMcpServers,
   onReasoningChange,
-  onWebToggle,
   onDreamstreamToggle,
   onToggleConnector,
   onToggleMcpServer,
   onSend,
   seedText,
   onSeedConsumed,
-  onStop
+  seedAttachment,
+  onSeedAttachmentConsumed,
+  onStop,
+  voiceEntry = false,
+  onVoiceEntryDone,
+  spokenReplies,
+  onSpokenRepliesChange
 }) => {
   // Never lose a draft (G20; services/composerDrafts.ts): the words and files in the box are this chat's draft for this
   // account, kept outside the box. Switching chats, a visit to another page or a reload bring each chat's own draft
@@ -220,6 +242,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     if (!el.scrollHeight) return;
     autoGrow(el);
   }, [text]);
+  // The composer's own mic, so the "Tap to talk" sheet can start its take inside the sheet's tap.
+  const dictation = useRef<DictationControl | null>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const talkRef = useRef<HTMLButtonElement>(null);
+  const voiceSheetId = useId();
+  // The voice entry's sheet shows only where the browser can listen (the mic is hidden elsewhere too).
+  const voiceSheet = voiceEntry && voiceInputSupported();
+  const speaks = readAloudSupported();
+  useEffect(() => {
+    if (voiceSheet) talkRef.current?.focus();
+  }, [voiceSheet]);
+  const tapToTalk = () => {
+    // In this tap: the browser opens the microphone only from a gesture.
+    dictation.current?.start();
+    onVoiceEntryDone?.();
+  };
+  const typeInstead = () => {
+    onVoiceEntryDone?.();
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
 
   const applyDictation = (spoken: string) => {
     if (!spoken) return;
@@ -299,32 +341,40 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   // Attach a file handed in from elsewhere (e.g. the Library's "Use in chat"): drop it
   // into the draft as an attachment and focus the box so the user can ask about it.
-  useEffect(() => {
-    const onAttach = (e: Event) => {
-      const d = (e as CustomEvent<{ name?: string; mimeType?: string; dataUrl?: string; kind?: 'image' | 'document' }>).detail;
-      if (!d?.dataUrl) return;
-      if (readLock.current) { setFileNote('Wait for the selected files to finish attaching.'); return; }
-      if ((d.kind === 'image' || d.mimeType?.startsWith('image/')) && !features.vision) { setFileNote('Choose an image-capable model before attaching pictures.'); return; }
-      setAttachments((prev) => {
-        if (prev.length >= MAX_ATTACHMENTS || prev.reduce((n, a) => n + a.dataUrl.length, d.dataUrl!.length) > MAX_INLINE_ATTACHMENT_CHARS) {
-          setFileNote('This attachment exceeds the ten-file or 6 MB total limit.'); return prev;
+  const attachIncoming = (d: IncomingAttachment | undefined) => {
+    if (!d?.dataUrl) return;
+    if (readLock.current) { setFileNote('Wait for the selected files to finish attaching.'); return; }
+    if ((d.kind === 'image' || d.mimeType?.startsWith('image/')) && !features.vision) { setFileNote('Choose an image-capable model before attaching pictures.'); return; }
+    setAttachments((prev) => {
+      if (prev.length >= MAX_ATTACHMENTS || prev.reduce((n, a) => n + a.dataUrl.length, d.dataUrl!.length) > MAX_INLINE_ATTACHMENT_CHARS) {
+        setFileNote('This attachment exceeds the ten-file or 6 MB total limit.'); return prev;
+      }
+      return [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          name: d.name || 'attachment',
+          mimeType: d.mimeType || 'application/octet-stream',
+          kind: d.kind || (d.mimeType?.startsWith('image/') ? 'image' : 'document'),
+          dataUrl: d.dataUrl as string
         }
-        return [
-          ...prev,
-          {
-            id: crypto.randomUUID(),
-            name: d.name || 'attachment',
-            mimeType: d.mimeType || 'application/octet-stream',
-            kind: d.kind || (d.mimeType?.startsWith('image/') ? 'image' : 'document'),
-            dataUrl: d.dataUrl as string
-          }
-        ];
-      });
-      requestAnimationFrame(() => textareaRef.current?.focus());
-    };
+      ];
+    });
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+  useEffect(() => {
+    const onAttach = (e: Event) => attachIncoming((e as CustomEvent<IncomingAttachment>).detail);
     window.addEventListener('dreamstream:attach', onAttach);
     return () => window.removeEventListener('dreamstream:attach', onAttach);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [features.vision]);
+  // The Library's "Use in chat": the file arrives with the chat it opened, so it can never miss the composer.
+  useEffect(() => {
+    if (!seedAttachment) return;
+    attachIncoming(seedAttachment);
+    onSeedAttachmentConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedAttachment]);
 
   const canSend = !readingFiles && (text.trim().length > 0 || attachments.length > 0) && !busy;
   const canEnhance = text.trim().length > 2 && !busy && !enhancing;
@@ -561,6 +611,44 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         data-chat-composer=""
         className={`${CHAT_COLUMN} [container-type:inline-size] ${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}
       >
+      {/* "Talk by voice": one big, obvious way to start talking (the browser opens the mic only from a tap). On a short
+          screen (under 600 px tall: a 320×568 phone, any phone on its side) the 96 px mic, its help and "Type instead"
+          stacked would take most of the height, or more than the screen below the header on its side, so the sheet is
+          one row there: a 44 px mic with "Tap to talk", and "Type instead". The help stays the mic's description. */}
+      {voiceSheet && (
+        <section
+          aria-label="Talk by voice"
+          data-voice-entry=""
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            typeInstead();
+          }}
+          className={`${RISE_IN} mb-3 flex flex-col items-center gap-2 px-2 pb-1 pt-3 text-center [@media(max-height:599px)]:mb-2 [@media(max-height:599px)]:flex-row [@media(max-height:599px)]:flex-wrap [@media(max-height:599px)]:justify-center [@media(max-height:599px)]:gap-x-3 [@media(max-height:599px)]:p-0`}
+        >
+          <button
+            ref={talkRef}
+            type="button"
+            onClick={tapToTalk}
+            disabled={busy}
+            aria-describedby={voiceSheetId}
+            className={`group flex flex-col items-center gap-2 ${RADIUS_PANEL} p-1 [@media(max-height:599px)]:flex-row [@media(max-height:599px)]:p-0 [@media(max-height:599px)]:pr-2 ${FOCUS_RING} disabled:opacity-40`}
+          >
+            <span className={`grid size-24 place-items-center rounded-full ${PRIMARY_BTN} ${SHADOW_SOFT} motion-safe:group-active:scale-95 [@media(max-height:599px)]:size-11`}>
+              <Mic className="size-9 [@media(max-height:599px)]:size-5" aria-hidden />
+            </span>
+            <span className={`text-base font-semibold ${INK}`}>Tap to talk</span>
+          </button>
+          <p id={voiceSheetId} className={`max-w-xs text-xs ${MUTED} [@media(max-height:599px)]:hidden`}>
+            Say your message, then tap Done. Your words go in the box for you to send.
+            {speaks && spokenReplies ? ' Answers in this chat are read aloud.' : ''}
+          </p>
+          <button type="button" onClick={typeInstead} className={`${PILL} px-3 py-1 text-xs font-medium ${MUTED} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${DENSITY.coarse} ${FOCUS_RING}`}>
+            Type instead
+          </button>
+        </section>
+      )}
+
       {/* Feature toggles: what this chat may use. Each is a real toggle (aria-pressed) and 44 px on touch. On a phone
           they are one row that scrolls sideways (44 px pills would otherwise stack three rows deep and leave the thread
           a sliver above the keyboard); from 40rem, or with a mouse, they wrap. */}
@@ -581,8 +669,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </select>
           </label>
         )}
-        {/* No Web toggle: live web grounding is the server's own default for OpenRouter turns (server/src/routes/chat.ts
-            ignores a client webSearch flag), so a switch here would not change what the model does. */}
+        {/* No Web toggle, and no Web props: live web grounding is the server's own default for OpenRouter turns
+            (server/src/routes/chat.ts never reads a client webSearch flag), so a switch here would not change what the
+            model does. A real switch needs that server and cost change first (docs/features/chat-composer.md). */}
         <button
           type="button"
           onClick={() => onDreamstreamToggle(!dreamstreamAccess)}
@@ -592,6 +681,21 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         >
           <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> DreamStream <OnOffWord on={dreamstreamAccess} />
         </button>
+        {/* A chat opened by voice reads its answers aloud; this is its switch (other chats never asked, so none). */}
+        {spokenReplies !== undefined && speaks && onSpokenRepliesChange && (
+          <button
+            type="button"
+            onClick={() => {
+              if (spokenReplies) stopReadingAloud();
+              onSpokenRepliesChange(!spokenReplies);
+            }}
+            aria-pressed={spokenReplies}
+            className={togglePill(spokenReplies)}
+            title="Read each new answer in this chat aloud, with a voice on this device."
+          >
+            <Volume2 className="w-3.5 h-3.5" aria-hidden /> Speak replies <OnOffWord on={spokenReplies} />
+          </button>
+        )}
 
         {toolsSupported &&
           mcpServers.map((server) => {
@@ -730,16 +834,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             {enhancing ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
           </IconButton>
           <DictationButton
-            focusOnEntry={new URLSearchParams(window.location.search).get('voice') === '1'}
+            controlRef={dictation}
             disabled={busy}
             stackAboveRef={boxRef}
             onStart={() => {
               dictationBaseRef.current = text;
+              // The mic must not hear an answer being read aloud.
+              stopReadingAloud();
             }}
             onPartial={applyDictation}
             onFinal={(spoken) => {
               applyDictation(spoken);
-              textareaRef.current?.focus();
+              // A chat by voice moves on to Send (no phone keyboard springs up); otherwise back to the box to edit.
+              if (spokenReplies && spoken.trim()) requestAnimationFrame(() => sendRef.current?.focus());
+              else textareaRef.current?.focus();
             }}
           />
         </div>
@@ -754,6 +862,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             // The one primary action, so the one filled control on the row (the ink primary under the skin, as in
             // StudioComposer); with nothing to send it sinks into the well like StudioComposer's.
             <IconButton
+              ref={sendRef}
               label="Send"
               title={coarse ? 'Send' : 'Send (Enter)'}
               variant="default"

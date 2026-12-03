@@ -45,7 +45,6 @@ const Chat: React.FC<{ session: ChatSession; onSend?: Send; onRenameTitle?: (t: 
       onEditUserMessage={noop}
       onSelectVariant={noop}
       onReasoningChange={noop}
-      onWebToggle={noop}
       onDreamstreamToggle={noop}
       onToggleConnector={noop}
       mcpServers={[]}

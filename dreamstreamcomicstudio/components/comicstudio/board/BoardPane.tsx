@@ -347,7 +347,9 @@ export const BoardPane: React.FC<{
   const externalNavigation = navigation === 'external';
 
   return (
-    <div ref={rootRef} className="flex h-full min-h-0 min-w-0 flex-col" data-board data-board-frozen={focused ? 'true' : undefined}>
+    // data-no-quickfinder: a right-click on the board's pages keeps the board's own menu or the browser's (Save image),
+    // never QuickFinder's on top of it (components/QuickFinder.tsx).
+    <div ref={rootRef} className="flex h-full min-h-0 min-w-0 flex-col" data-board data-no-quickfinder="" data-board-frozen={focused ? 'true' : undefined}>
       <FrozenWhileEditing frozen={!!focused}>
         {!externalNavigation && <div className={cx('flex shrink-0 items-center gap-2 border-x-0 border-t-0 px-2 sm:px-4', denseChrome ? 'py-0.5' : 'py-1.5 sm:py-2', HAIRLINE)} data-board-tabs={denseChrome ? 'dense' : undefined}>
           <span className={cx('hidden md:inline', OVERLINE)}>Board</span>

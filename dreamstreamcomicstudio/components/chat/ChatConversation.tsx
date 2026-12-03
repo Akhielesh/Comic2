@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PanelLeftOpen, PanelLeftClose, ChevronDown, Sparkles, Pencil, Check, X, Hash, Braces } from 'lucide-react';
-import type { ChatSession, ChatAttachment } from '../../services/chatStorage';
+import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatModelFeatures } from '../../services/chatFeatures';
@@ -9,7 +9,7 @@ import type { CatalogModel } from '../../services/modelCatalog';
 import type { McpServerConfig } from '../../apiTypes';
 import { estimateTokens } from '../../services/chatUtils';
 import { ChatMessageView } from './ChatMessageView';
-import { ChatComposer } from './ChatComposer';
+import { ChatComposer, type IncomingAttachment } from './ChatComposer';
 import { ChatContextMeter } from './ChatContextMeter';
 import { ChatModelSuggester } from './ChatModelSuggester';
 import { ChatModelChip } from './ChatModelChip';
@@ -33,11 +33,21 @@ interface ChatConversationProps {
   /** Show the model picker button (Settings can hide it; default true). */
   showModelSelector?: boolean;
   onOpenModelPicker: () => void;
+  /** The model locked in Settings when it answers this chat (the chip and the empty state name it, never "Auto"). */
+  lockedModel?: { id: string; name: string; source: string } | null;
   /** A send from the box carries the id the chat gives its turn, and says `false` when the chat refused it. */
   onSend: (text: string, attachments: ChatAttachment[], opts?: ChatSendOptions) => ChatSendResult;
   seedText?: string;
   onSeedConsumed?: () => void;
+  /** A file for the composer to attach once (the Library's "Use in chat"). */
+  seedAttachment?: IncomingAttachment | null;
+  onSeedAttachmentConsumed?: () => void;
   onStop: () => void;
+  /** This chat was opened by "Talk by voice": the composer opens on its "Tap to talk" sheet. */
+  voiceEntry?: boolean;
+  onVoiceEntryDone?: () => void;
+  /** Turn reading answers aloud on or off for this chat (its switch shows once the chat has the setting). */
+  onSpokenRepliesChange?: (on: boolean) => void;
   onBranch: (turnId: string, chooseNewModel: boolean) => void;
   onRegenerate: (turnId: string) => void;
   onEditUserMessage: (turnId: string, newText: string) => void;
@@ -45,7 +55,6 @@ interface ChatConversationProps {
   /** An action on a calm connected-data notice turn (components/chat/connectorPrivacy.ts). */
   onNoticeAction?: (turnId: string, action: ConnectedDataAction) => void;
   onReasoningChange: (level: ChatReasoningLevel) => void;
-  onWebToggle: (on: boolean) => void;
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
   mcpServers: McpServerConfig[];
@@ -70,7 +79,15 @@ const SUGGESTIONS = [
   'Summarize the latest on a topic'
 ];
 
-/** Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message). */
+/**
+ * Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message).
+ *
+ * Why not components/ds/useScrollRestore: that hook remembers a number and waits for a list to grow into it. A chat's
+ * position is mostly "the latest message", which no number can hold (the thread grows while the person is away, and a
+ * stored offset would reopen above the new replies), and the 'bottom' it stores also drives "Jump to latest" and keeps
+ * a reader on the newest reply as the pane changes height. The two share the rules that matter: restore in a layout
+ * effect before anything listens, save only from real scroll events, at most once a frame, and flush on close.
+ */
 export const CHAT_SCROLL_KEY = 'ds.chat.scroll.v1';
 type SavedScroll = number | 'bottom';
 const readScrollStore = (): Record<string, SavedScroll> => {
@@ -167,6 +184,28 @@ const ChatDebugMenu: React.FC<{ session: ChatSession }> = ({ session }) => {
   );
 };
 
+/**
+ * The assistant turn a running generation is writing: the one it started last (runGeneration stamps `startedAt` on a
+ * new answer and on one it regenerates in place, always after the person's newest message), while it has no response
+ * time yet. Null when that turn is already finished (the answer landed a moment before the stream closed) or has not
+ * been added yet (an earlier answer, stopped before the newest message, is never mistaken for it).
+ */
+export const generatingTurnOf = (turns: readonly ChatTurn[]): string | null => {
+  let asked = -Infinity;
+  let newest: ChatTurn | null = null;
+  for (const t of turns) {
+    if (t.role === 'user') asked = Math.max(asked, t.createdAt || 0);
+    if (t.role !== 'assistant' || typeof t.startedAt !== 'number') continue;
+    if (!newest || t.startedAt >= (newest.startedAt as number)) newest = t;
+  }
+  if (!newest || typeof newest.durationMs === 'number' || (newest.startedAt as number) < asked) return null;
+  return newest.id;
+};
+
+/** An answer that finished normally (withAnswer gave it its response time): not stopped, cut off, failed or a notice. */
+const finishedAnswer = (t: ChatTurn): boolean =>
+  t.role === 'assistant' && !t.error && !t.notice && typeof t.durationMs === 'number' && Boolean(t.content.trim());
+
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   session,
   features,
@@ -175,17 +214,22 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onToggleSidebar,
   showModelSelector,
   onOpenModelPicker,
+  lockedModel,
   onSend,
   seedText,
   onSeedConsumed,
+  seedAttachment,
+  onSeedAttachmentConsumed,
   onStop,
+  voiceEntry,
+  onVoiceEntryDone,
+  onSpokenRepliesChange,
   onBranch,
   onRegenerate,
   onEditUserMessage,
   onSelectVariant,
   onNoticeAction,
   onReasoningChange,
-  onWebToggle,
   onDreamstreamToggle,
   onToggleConnector,
   mcpServers,
@@ -290,7 +334,38 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     return () => vv.removeEventListener('resize', onResize);
   }, []);
 
-  const modelLabel = session.modelName || session.modelId || 'Auto (free)';
+  const modelLabel = lockedModel?.name || session.modelName || session.modelId || 'Auto (free)';
+
+  // The answer this chat is writing now: the assistant turn the running generation started last (a new answer at the
+  // end, or an earlier one being regenerated in place), while it has no response time yet. Only that answer hides
+  // Listen; every other answer keeps it (and a reading of it) while this one streams.
+  const generatingTurnId = useMemo(() => (busy ? generatingTurnOf(session.turns) : null), [busy, session.turns]);
+
+  // A chat with spoken replies reads its new answer once, the moment it lands: when this chat's generation ends (busy
+  // goes true -> false for the SAME chat; a switch to an idle chat is not an answer landing), the answer that was
+  // generating is read if it finished normally (it has its response time). A reply the person stopped, a cut-off or
+  // failed one, and a notice are never read by themselves.
+  const [speakTurnId, setSpeakTurnId] = useState<string | null>(null);
+  const answering = useRef<{ chat: string; turn: string | null }>({ chat: session.id, turn: null });
+  useEffect(() => {
+    // Another chat: its answers were read (or not) where they landed; coming back never reads one again.
+    if (answering.current.chat !== session.id) {
+      answering.current = { chat: session.id, turn: null };
+      setSpeakTurnId(null);
+    }
+    if (busy) {
+      // A new generation: the last answer read is no longer the newest, and this one is remembered for its end.
+      setSpeakTurnId(null);
+      if (generatingTurnId) answering.current.turn = generatingTurnId;
+      return;
+    }
+    const turnId = answering.current.turn;
+    answering.current.turn = null;
+    if (!turnId || !session.spokenReplies) return;
+    const done = session.turns.find((t) => t.id === turnId);
+    if (done && finishedAnswer(done)) setSpeakTurnId(done.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, session.id, generatingTurnId]);
 
   const usedTokens = useMemo(
     () => session.turns.reduce((sum, t) => sum + estimateTokens(t.content) + (t.attachments?.length || 0) * 800, 0),
@@ -331,6 +406,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               source={session.source}
               autoMode={session.autoMode}
               lockedSource={session.lockedSource}
+              locked={lockedModel}
               onClick={onOpenModelPicker}
             />
           </div>
@@ -390,10 +466,14 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         ref={scrollRef}
         className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 ${CANVAS_BG}`}
       >
-        {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. */}
-        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'h-full' : ''}`}>
+        {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. An empty chat's
+            column is at least the thread's height and its welcome sits in the middle on auto margins: when the welcome
+            is taller than the thread (a 320×568 phone, a phone on its side) the column grows and it starts at the top,
+            reachable by scrolling, instead of a centred box spilling its top above the scroller where nothing can reach
+            it. */}
+        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
         {session.turns.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
+          <div data-chat-empty="" className="m-auto flex w-full max-w-md flex-col items-center text-center">
             <div className={`w-16 h-16 ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl flex items-center justify-center mb-4`}>
               <Sparkles className={`w-8 h-8 ${ACCENT_TEXT}`} />
             </div>
@@ -431,6 +511,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               onSelectVariant={(index) => onSelectVariant(turn.id, index)}
               onNoticeAction={turn.notice && onNoticeAction ? (action) => onNoticeAction(turn.id, action) : undefined}
               isLast={i === session.turns.length - 1}
+              generating={turn.id === generatingTurnId}
+              autoSpeak={turn.id === speakTurnId}
             />
           ))
         )}
@@ -463,21 +545,25 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         busy={busy}
         features={features}
         reasoningLevel={session.reasoningLevel}
-        webSearch={session.webSearch}
         dreamstreamAccess={session.dreamstreamAccess}
         enabledTools={session.tools}
         toolsSupported={session.source !== 'nvidia'}
         mcpServers={mcpServers}
         enabledMcpServers={session.mcpServers || []}
         onReasoningChange={onReasoningChange}
-        onWebToggle={onWebToggle}
         onDreamstreamToggle={onDreamstreamToggle}
         onToggleConnector={onToggleConnector}
         onToggleMcpServer={onToggleMcpServer}
         onSend={onSend}
         seedText={seedText}
         onSeedConsumed={onSeedConsumed}
+        seedAttachment={seedAttachment}
+        onSeedAttachmentConsumed={onSeedAttachmentConsumed}
         onStop={onStop}
+        voiceEntry={voiceEntry}
+        onVoiceEntryDone={onVoiceEntryDone}
+        spokenReplies={session.spokenReplies}
+        onSpokenRepliesChange={onSpokenRepliesChange}
       />
     </div>
   );

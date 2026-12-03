@@ -240,11 +240,14 @@ const StudioComicReader: React.FC<{ projectId: string; isReadOnly?: boolean; onC
   // Back closes the comic; the v4 view's own full-viewport fallback is a 'fullscreen' layer above this one, so Back
   // leaves that first. Closing from the reader pops the entries before onClose runs.
   const leave = useBackLayer(true, onClose, readerLayerKey(projectId));
+  // data-no-quickfinder: the comic's pages keep the browser's own right-click menu (Save image, Copy image) here too,
+  // as in the classic reader and the studio board; a text selection still gets QuickFinder's pill.
   return (
     <div
       className={`fixed inset-x-0 top-0 ${Z.reader} overflow-hidden bg-[var(--ds-canvas)]`}
       style={{ height: 'var(--app-h, 100dvh)' }}
       data-testid="studio-comic-reader"
+      data-no-quickfinder=""
     >
       <Suspense
         fallback={
@@ -634,7 +637,7 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
       </div>
     );
     if (!phoneUi) return (
-      <div key={index} ref={preview ? undefined : sheetElement} className="relative inline-flex max-h-full max-w-full">
+      <div key={index} ref={preview ? undefined : sheetElement} data-no-quickfinder="" className="relative inline-flex max-h-full max-w-full">
         {art}
         {page.panel && <PanelDialogue panel={page.panel} layout={textLayout} placement="overlay" reader />}
         {fxOn && <HalftoneOverlay />}
@@ -644,7 +647,7 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
     return (
       <div key={index} ref={preview ? undefined : sheetElement} data-testid={preview ? undefined : 'flip-page'}
         className="flex max-h-full w-full flex-col items-center" style={{ gap: FLIP_GAP_PX }}>
-        <div data-testid={preview ? undefined : 'flip-art'} className="relative inline-flex max-w-full shrink-0">
+        <div data-testid={preview ? undefined : 'flip-art'} data-no-quickfinder="" className="relative inline-flex max-w-full shrink-0">
           {art}
           {fxOn && <HalftoneOverlay />}
         </div>
@@ -1034,13 +1037,14 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
                   </div>
                 )}
                 {cover && (
-                  <div data-classic-page={0} className="border-b border-[var(--ds-hairline)] bg-[var(--ds-well)] p-6">
+                  <div data-classic-page={0} data-no-quickfinder="" className="border-b border-[var(--ds-hairline)] bg-[var(--ds-well)] p-6">
                     <div className={`overflow-hidden ${RADIUS_PANEL} ${ART_FRAME}`}>
                       <img src={cover} alt={`${project.name} cover`} className="block w-full h-auto animate-fade-in" />
                     </div>
                   </div>
                 )}
-	                <div className={`${phoneUi ? 'p-2' : 'p-4 sm:p-8'} ${getLayoutClass()}`}>
+	                {/* The pages keep the browser's own right-click menu (Save image, Copy image): data-no-quickfinder. */}
+	                <div data-no-quickfinder="" className={`${phoneUi ? 'p-2' : 'p-4 sm:p-8'} ${getLayoutClass()}`}>
 	                  {allPanelsMissingArt && (
 	                    <div role="status" className={`col-span-full py-6 text-center font-semibold ${RADIUS_PANEL} ${ATTENTION_NOTE}`}>
 	                      All panel artwork is currently missing for this comic.

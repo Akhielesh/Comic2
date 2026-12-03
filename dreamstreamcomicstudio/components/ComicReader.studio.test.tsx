@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
@@ -41,7 +41,10 @@ vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ user: null })
 }));
 
+vi.mock('../services/chatApi', () => ({ sendChatMessageStream: vi.fn(() => new Promise(() => {})) }));
+
 import { ComicReader } from './ComicReader';
+import { QuickFinder } from './QuickFinder';
 import { resetBackStack } from './comicstudio/mobile/backStack';
 
 // v5: both readers are Back-stack layers; no layer (or its deferred history pop) outlives its test.
@@ -106,6 +109,29 @@ describe('ComicReader → v4 delegation', () => {
     expect(screen.getByTestId('v4-reader')).toHaveAttribute('data-owner', 'true');
     // The layer sizes to the visible height (keyboard / browser bars), not a fixed 100vh.
     expect(screen.getByTestId('studio-comic-reader').style.height).toBe('var(--app-h, 100dvh)');
+  });
+
+  it('leaves a right-click on a v4 comic to the browser’s own menu (Save image), not QuickFinder’s', async () => {
+    render(
+      <>
+        <ComicReader
+          project={project('33333333-2222-3333-4444-555555555555', { studioVersion: 4 })}
+          onClose={() => undefined}
+          onUpdateProject={() => undefined}
+          onOpenPrivacy={() => undefined}
+          onOpenTerms={() => undefined}
+          onOpenFaq={() => undefined}
+        />
+        <QuickFinder onAskInChat={() => undefined} />
+      </>
+    );
+    const page = await screen.findByTestId('v4-reader');
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
+    act(() => {
+      page.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(screen.queryByRole('button', { name: /Ask the chat/ })).toBeNull();
   });
 
   it('treats a public (read-only) v4 comic as someone else’s', async () => {

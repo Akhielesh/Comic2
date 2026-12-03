@@ -14,22 +14,19 @@ import type { ChatModelFeatures } from '../../services/chatFeatures';
 
 const FEATURES: ChatModelFeatures = { reasoning: true, webSearch: true, vision: true, structured: false, longContext: false, contextLength: 8000 };
 
-const setup = (opts: { coarse?: boolean; features?: Partial<ChatModelFeatures>; webSearch?: boolean } = {}) => {
+const setup = (opts: { coarse?: boolean; features?: Partial<ChatModelFeatures> } = {}) => {
   const onSend = vi.fn();
-  const onWebToggle = vi.fn();
   const ui = (
     <ChatComposer
       busy={false}
       features={{ ...FEATURES, ...opts.features }}
       reasoningLevel={'medium'}
-      webSearch={opts.webSearch ?? false}
       dreamstreamAccess={false}
       enabledTools={[]}
       toolsSupported
       mcpServers={[{ id: 'm1', name: 'Notes server', url: 'https://mcp.example.test', enabled: true } as never]}
       enabledMcpServers={[]}
       onReasoningChange={() => undefined}
-      onWebToggle={onWebToggle}
       onDreamstreamToggle={() => undefined}
       onToggleConnector={() => undefined}
       onToggleMcpServer={() => undefined}
@@ -40,7 +37,7 @@ const setup = (opts: { coarse?: boolean; features?: Partial<ChatModelFeatures>; 
   render(opts.coarse === undefined ? ui : <FormFactorProvider value={formFactorFor({ w: opts.coarse ? 390 : 1280, h: 844, coarse: opts.coarse })}>{ui}</FormFactorProvider>);
   const box = screen.getByRole('textbox', { name: 'Message the model' }) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: 'にほん' } });
-  return { box, onSend, onWebToggle };
+  return { box, onSend };
 };
 
 describe('Enter in the chat composer', () => {
@@ -99,14 +96,12 @@ describe('a seeded draft', () => {
         busy={false}
         features={FEATURES}
         reasoningLevel={'medium'}
-        webSearch={false}
         dreamstreamAccess={false}
         enabledTools={[]}
         toolsSupported
         mcpServers={[]}
         enabledMcpServers={[]}
         onReasoningChange={() => undefined}
-        onWebToggle={() => undefined}
         onDreamstreamToggle={() => undefined}
         onToggleConnector={() => undefined}
         onToggleMcpServer={() => undefined}
@@ -124,7 +119,7 @@ describe('a seeded draft', () => {
 
 describe('toggles and Send', () => {
   it('no Web switch: the server grounds a real question on the web by itself, so a pill would change nothing', () => {
-    setup({ webSearch: true });
+    setup({ features: { webSearch: true } });
     expect(screen.queryByRole('button', { name: /^Web\b/ })).toBeNull();
     expect(document.querySelector('[title^="Web search"]')).toBeNull();
   });
@@ -136,12 +131,10 @@ describe('toggles and Send', () => {
       busy: false,
       features: FEATURES,
       reasoningLevel: 'medium' as const,
-      webSearch: false,
       enabledTools: [],
       toolsSupported: true,
       mcpServers: [{ id: 'm1', name: 'Notes server', url: 'https://mcp.example.test', enabled: true } as never],
       onReasoningChange: () => undefined,
-      onWebToggle: () => undefined,
       onDreamstreamToggle,
       onToggleConnector: () => undefined,
       onToggleMcpServer,

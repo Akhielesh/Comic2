@@ -56,6 +56,16 @@ export const deriveModelFeatures = (model: CatalogModel | null): ChatModelFeatur
   };
 };
 
+/**
+ * Auto's features: Auto picks a model per message (resolveRequest), so it can take pictures whenever one of the
+ * models it may pick from reads images — a turn with a picture then goes to one of them. Everything else is the
+ * no-model default (no reasoning control: Auto's pick changes per message).
+ */
+export const deriveAutoFeatures = (candidates: CatalogModel[]): ChatModelFeatures => ({
+  ...deriveModelFeatures(null),
+  vision: candidates.some((m) => !m.supportsImageOutput && getCapabilities(m).imageInput)
+});
+
 /** Short, human descriptors of each chat capability (for tooltips / the features panel). */
 export const FEATURE_BLURBS: Record<keyof Omit<ChatModelFeatures, 'contextLength'>, string> = {
   reasoning: 'Spends extra steps "thinking" before answering — better for hard problems.',
