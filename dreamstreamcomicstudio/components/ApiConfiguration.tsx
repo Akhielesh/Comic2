@@ -720,12 +720,13 @@ const ProviderCard: React.FC<{
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-export const ApiConfiguration: React.FC = () => {
+/** `admin`: the server-side setup hints (environment variables) are shown to admins only; members read plain words. */
+export const ApiConfiguration: React.FC<{ admin?: boolean }> = ({ admin = false }) => {
   const { user } = useAuth();
-  return <AccountApiConfiguration key={user?.id ?? 'signed-out'} ownerId={user?.id} />;
+  return <AccountApiConfiguration key={user?.id ?? 'signed-out'} ownerId={user?.id} admin={admin} />;
 };
 
-const AccountApiConfiguration: React.FC<{ ownerId?: string }> = ({ ownerId }) => {
+const AccountApiConfiguration: React.FC<{ ownerId?: string; admin: boolean }> = ({ ownerId, admin }) => {
   const [keys, setKeys] = useState<ManagedApiKey[]>(() => listKeys());
   const [, setGovVersion] = useState(0);
   const [open, setOpen] = useState<ApiKeyProvider | null>(() => {
@@ -809,7 +810,7 @@ const AccountApiConfiguration: React.FC<{ ownerId?: string }> = ({ ownerId }) =>
       <McpServersPanel />
 
       <div className={SECTION_LABEL}>Default models</div>
-      <ModelSelectionPanel />
+      <ModelSelectionPanel admin={admin} />
     </div>
   );
 };
