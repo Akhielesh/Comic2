@@ -242,7 +242,7 @@ const App: React.FC = () => {
   // Per-account studio confinement (product_access). null = unrestricted/unknown → allow.
   const allowedProducts = useProductAccess();
   const streamOnlyRedirectedRef = useRef(false);
-  const { projects, projectsLoaded, saveIssue, recoverSave, createProject, updateProject, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
+  const { projects, projectsLoaded, saveIssue, recoverSave, createProject, updateProject, makeProjectPrivate, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
 
   const [isCheckingKey, setIsCheckingKey] = useState(true);
   const [systemDiagnostics, setSystemDiagnostics] = useState<SystemDiagnosticsResponse | null>(null);
@@ -1384,6 +1384,7 @@ const App: React.FC = () => {
               onDuplicateProject={duplicateProject}
               onReadProject={handleReadProject}
               onUpdateProject={updateProject}
+              onMakeProjectPrivate={makeProjectPrivate}
               onNavigate={handleNavigate}
             />
           )}

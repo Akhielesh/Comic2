@@ -98,6 +98,31 @@ const projectName = (title?: string): string => {
   return (name || 'Untitled comic').slice(0, PROJECT_NAME_MAX);
 };
 
+const pagesOf = (doc: ComicDoc) => (Array.isArray(doc?.pages) ? doc.pages : []);
+const readyPagesOf = (doc: ComicDoc) => pagesOf(doc).filter((p) => p?.render?.status === 'ready' && p.render.asset?.path);
+
+/** A comic's card facts on its listing row: the style's name, the page aspect and the page counts. */
+export interface ListingFacts {
+  styleCategory: string;
+  styleAspectRatio?: string;
+  studioPages: number;
+  studioRendered: number;
+}
+
+/**
+ * The listing keys a row's card reads about a doc. A private row takes them from the live doc on every save; a public
+ * row takes them from the published snapshot at every publish and update (publication/store.ts mirrorState), and the
+ * doc mirror keeps them between publishes (mergeLegacyProjectState).
+ */
+export const LISTING_FACT_KEYS: readonly (keyof ListingFacts)[] = ['styleCategory', 'styleAspectRatio', 'studioPages', 'studioRendered'];
+
+export const listingFactsOf = (doc: ComicDoc): ListingFacts => ({
+  styleCategory: doc?.style?.name || '',
+  styleAspectRatio: doc?.format?.pageAspect,
+  studioPages: pagesOf(doc).length,
+  studioRendered: readyPagesOf(doc).length
+});
+
 /**
  * Minimal legacy ComicState the classic client can read without crashing: every array
  * it maps over is present (empty), the dashboard gets a cover + overview, and
@@ -109,8 +134,7 @@ const projectName = (title?: string): string => {
  * writes the opaque `pub/` cover instead).
  */
 export function buildLegacyProjectState(doc: ComicDoc, opts: { isPublic?: boolean } = {}): Record<string, unknown> {
-  const pages = Array.isArray(doc?.pages) ? doc.pages : [];
-  const readyPages = pages.filter((p) => p?.render?.status === 'ready' && p.render.asset?.path);
+  const readyPages = readyPagesOf(doc);
   const firstReady = [...readyPages].sort((a, b) => (a.n || 0) - (b.n || 0))[0];
   const coverImageId = opts.isPublic ? undefined : doc?.cover?.render?.asset?.path || firstReady?.render.asset?.path || undefined;
   const state: Record<string, unknown> = {
@@ -126,13 +150,10 @@ export function buildLegacyProjectState(doc: ComicDoc, opts: { isPublic?: boolea
     locations: [],
     styleVariants: [],
     stylePrompt: opts.isPublic ? '' : doc?.style?.spec || '',
-    styleCategory: doc?.style?.name || '',
-    styleAspectRatio: doc?.format?.pageAspect,
     imageResolution: '2K',
     layoutType: 'classic',
     overview: doc?.brief?.logline || '',
-    studioPages: pages.length,
-    studioRendered: readyPages.length
+    ...listingFactsOf(doc)
   };
   if (coverImageId) state.coverImageId = coverImageId;
   // Server-written share mirror (P1-PUBLISH): re-asserted on every save so a racing listing
@@ -149,7 +170,9 @@ const isPublishedAssetPath = (value: unknown): value is string => typeof value =
  * Merge a freshly built legacy state over the stored one. On a public row any live
  * (non-`pub/`) coverImageId is removed, so the gallery mirror never exposes a draft path,
  * and the blurb (`overview`) stays the PUBLISHED logline the publish flow wrote: a later,
- * unreviewed edit of the live doc never reaches the public gallery (P1-PUBLISH).
+ * unreviewed edit of the live doc never reaches the public gallery (P1-PUBLISH). The card
+ * facts (LISTING_FACT_KEYS) stay as stored too: every publish and update writes the published
+ * snapshot's; a key the row never held stays absent.
  */
 export function mergeLegacyProjectState(
   existing: Record<string, unknown>,
@@ -163,6 +186,12 @@ export function mergeLegacyProjectState(
     state.stylePrompt = '';
     if (typeof existing.overview === 'string') state.overview = existing.overview;
     else delete state.overview;
+    // Anyone can read a public row: its card facts stay the published ones the publish flow wrote, never a later,
+    // unreviewed edit of the live doc (the owner's own card reads "Published" while it is public).
+    for (const key of LISTING_FACT_KEYS) {
+      if (key in existing) state[key] = existing[key];
+      else delete state[key];
+    }
   } else if (!legacy.coverImageId) {
     delete state.coverImageId;
   }

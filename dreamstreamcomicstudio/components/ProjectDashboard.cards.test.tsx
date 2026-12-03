@@ -65,6 +65,7 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
     onDuplicateProject: vi.fn(),
     onReadProject: vi.fn(),
     onUpdateProject: vi.fn(),
+    onMakeProjectPrivate: vi.fn(async () => undefined),
     onNavigate: vi.fn(),
     ...overrides
   };

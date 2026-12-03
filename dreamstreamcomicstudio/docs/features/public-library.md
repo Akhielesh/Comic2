@@ -33,7 +33,7 @@ schema change, not part of this release).
 ## Older comics
 
 `LEGACY_PUBLIC_LISTING = false`: comics made before the current Comic Studio are not listed or counted anywhere public.
-Nothing about them changes, and a direct link (`/?view=read&id=…`, `getPublicProject`) still opens one. Setting the
+A direct link (`/?view=read&id=…`, `getPublicProject`) still opens one that was made public before. Setting the
 constant to true brings back the old rule (public and not held) for every list at once.
 
 A direct link to a current Comic Studio comic that is published to the Library (`/?view=read&id=<id>`, the address an
@@ -41,6 +41,51 @@ owner's own reader shows) moves every reader but the owner to the comic's share 
 page and language (`?p=`, `?lang=`). So an old link gets the same reader as a Library card: Download when the author
 allows it, Share, Report, the rating badge, and its read counted. The move replaces the old address in the history, so
 Back goes where the reader came from. The owner keeps their own preview.
+
+### A classic comic is never made public
+
+A classic comic (no `comic_docs` row) has no publish check and no rating, so nothing makes it public any more. Only
+Comic Studio comics publish, from the studio's Share sheet.
+
+| Path | What it does now |
+|---|---|
+| Project info, Overview | A read-only chip: **Not public**, or **Anyone with the link** for one made public before. Not public, never "Private": a share link made in Share still opens it for anyone signed in, so under the chip it reads "Any share links you made still work until you revoke them in Share. To publish, open the story in Comic Studio from the classic editor." (the classic editor's banner brings the story into a new Comic Studio comic). That one also reads "Anyone with the link can read this. It is not checked or listed." with **Make private**, which asks once ("It can't be made public again."; Make it private / Keep the link). Confirming calls `makeProjectPrivate` (`hooks/useProjectManager.ts`): a library card loads its full state first, and the save goes at once, not after the debounce. The status line reads "Making it private…" until that save is answered, then "Private now. The link no longer opens it. Any share links you made still work until you revoke them in Share." (a share link is read through the server, which never looks at `is_public`; revoking stays in the classic editor's Share). If the state cannot load or the save fails, the notice stays with "Couldn't make it private. Check your connection and try again." and **Try again**, and the chip still reads Anyone with the link. Focus moves to the warning (not to Make it private, so a held or repeated Enter cannot confirm an irreversible step unread; Tab reaches the confirm next), back to Make private on Keep the link, to the status line, and to Try again. There is no switch and no Library claim. |
+| `saveProject` (`services/db.ts`) | A classic save sends `is_public` only as `false` (a new comic, Make private). A save of an older public comic leaves the stored value as it is, and never stamps a publish date it did not have. |
+| Reader Info (classic reader) | **Visibility**: Anyone with the link (an older public comic), Shared with you (read through a share link), or Not public (the owner's own, as in Project info). It never says "Private", "Not public yet" or "Published". |
+| Duplicate | The copy starts private, without a published date. |
+| Classic share (`POST /api/shares`, Review & Export) | A public share is a link that needs sign-in, read through the server. It no longer sets `is_public`. |
+| The database | `server/sql/classic_publish_gate_2026_11.sql` (ask-first, not applied): the `projects_guard_classic_publish` trigger refuses `is_public` false → true, and a public insert, on a row with no `comic_docs` row, for every caller, the service role included. An older public comic still saves and can be made private; once private it stays private. An operator restore under `session_replication_role = replica` is not blocked. Test: `server/sql/tests/classic_publish_gate.test.sql`. |
+
+Tests: `components/modals/ProjectInfoModal.atlas.test.tsx`, `services/db.saveProject.test.ts`,
+`hooks/useProjectManager.test.ts` (the copy), `hooks/useProjectManager.cardSafety.test.ts` (Make private settles with its
+save), `components/ComicReader.contact.test.tsx` (reader Info), `server/src/routes/sharing.test.ts`,
+`tests/config/naming.test.ts`.
+
+## What a public row carries
+
+Anyone can read a `projects` row with `is_public = true` (the select policy is public or owner), so:
+
+- `getPublicProject` asks for `PUBLIC_PROJECT_SELECT` (id, user_id, name, cover_image_url, is_public, content_rating,
+  likes_count, views_count, created_at, updated_at, state), never `*`: the hold and republish bookkeeping never reaches a
+  reader. A database without the rating and counter columns gets the shorter list (`services/db.publicRead.test.ts`).
+- A hold ends one way, whichever path ends it (`holdEndedColumns`, `server/src/comic/safety/store.ts`): approving a
+  republish request (`POST /api/moderation/projects/:id/approve-republish`) and an automatic hold lifted with its last
+  open case (`liftAutoHold`) both put every hold and republish column back to its default: `republish_request_status`
+  reads `none` (not `approved`), and the request and review dates, ids and words are cleared. A row that can be public
+  again shows no sign it was held, appealed or reviewed, and a request left pending leaves the moderation queue. The
+  record stays in `project_moderation_actions` (action, reason, moderator, time) and in the owner's notification, and
+  the approve reply still says `approved`. A rejection keeps its review fields only while the comic is held, so the row
+  is not public (`server/src/routes/moderation.test.ts`, `server/src/comic/safety/store.test.ts`).
+- On a public Comic Studio row the card shows what was published: the cover (`pub/` only), the published blurb, and the
+  style name, page aspect and page counts (`styleCategory`, `styleAspectRatio`, `studioPages`, `studioRendered`). Every
+  publish and update writes them from the published snapshot (`listingFactsOf`, publication `mirrorState`), so the
+  counts are the published pages, never planned or withheld ones. Between publishes the doc mirror keeps them as stored
+  (a key the row never held stays absent), so a later edit of the live draft reaches the row only with the next update
+  publish, or once it is private again (`server/src/comic/store.ts` `mergeLegacyProjectState`, `store.test.ts`,
+  `publication/store.test.ts`, `publication.test.ts`).
+
+Column privileges or a view for anonymous reads would narrow this in the database; that is a schema change, not part
+of this release.
 
 ## Discover and reading progress
 

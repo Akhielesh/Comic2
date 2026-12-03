@@ -304,7 +304,7 @@ describe('a kept full comic takes the row columns the server writes', () => {
     expect(saves()[1].is_public).toBe(false);
   });
 
-  it('a classic public share made by the server, and new counters, are kept', async () => {
+  it('a row made public elsewhere (an older public comic, another tab), and new counters, are kept', async () => {
     fakeSupabase.state.tables.projects = [row({ is_public: false })];
     const hook = await mount();
     await openAndSettle(hook);
@@ -315,20 +315,24 @@ describe('a kept full comic takes the row columns the server writes', () => {
     expect(listed(hook)).toMatchObject({ isPublic: true, likesCount: 4, viewsCount: 9 });
     act(() => hook.result.current.updateProject('c1', { name: 'Edit after share' }));
     await waitFor(() => expect(saves()).toHaveLength(2), { timeout: 2000 });
-    expect(saves()[1].is_public).toBe(true);
+    // The stale private copy would have sent is_public: false and unpublished it; the save leaves it as stored (a
+    // classic save never sends true).
+    expect('is_public' in saves()[1]).toBe(false);
+    expect(stored().is_public).toBe(true);
   });
 
-  it('a visibility change made here and not yet saved wins over the list', async () => {
-    fakeSupabase.state.tables.projects = [row({ is_public: false })];
+  it('a visibility change made here and not yet saved wins over the list (Make private)', async () => {
+    fakeSupabase.state.tables.projects = [row({ is_public: true })];
     const hook = await mount();
     await openAndSettle(hook);
-    act(() => hook.result.current.updateProject('c1', { isPublic: true }));
+    act(() => hook.result.current.updateProject('c1', { isPublic: false }));
     await act(async () => {
       await hook.result.current.reloadProjects();
     });
-    expect(listed(hook).isPublic).toBe(true);
+    expect(listed(hook).isPublic).toBe(false);
     await waitFor(() => expect(saves()).toHaveLength(2), { timeout: 2000 });
-    expect(saves()[1].is_public).toBe(true);
+    expect(saves()[1].is_public).toBe(false);
+    expect(stored().is_public).toBe(false);
   });
 });
 
@@ -392,6 +396,50 @@ describe('App after a failed open (resolveProjectOpen on the real hook): it stay
     expect(isCardState(listed(hook).state)).toBe(false);
     expect((listed(hook).state as any).versions).toEqual(VERSIONS);
     expect(notice()).toBeNull();
+  });
+});
+
+describe('Make private (Project info) settles with the save that carries it', () => {
+  const isSave = (q: { table: string; columns: string; filters: string[] }) =>
+    q.table === 'projects' && q.columns === '' && q.filters.some((f) => f.startsWith('updated_at=eq.'));
+  const attempt = async (hook: Hook) => {
+    let outcome: 'saved' | 'refused' = 'saved';
+    await act(async () => {
+      await hook.result.current.makeProjectPrivate('c1').catch(() => {
+        outcome = 'refused';
+      });
+    });
+    return outcome;
+  };
+
+  it('a library card whose state cannot load: it rejects, nothing is saved, and the row stays public', async () => {
+    const hook = await mount();
+    expect(isCardState(listed(hook).state)).toBe(true);
+    failStateLoads(1);
+    expect(await attempt(hook)).toBe('refused');
+    expect(saves()).toHaveLength(0);
+    expect(stored().is_public).toBe(true);
+    expect(listed(hook).isPublic).toBe(true);
+  });
+
+  it('a library card: it loads the full state, saves at once (no debounce) and resolves once the row is private', async () => {
+    const hook = await mount();
+    expect(await attempt(hook)).toBe('saved');
+    expect(saves()).toHaveLength(1);
+    expect(saves()[0].is_public).toBe(false);
+    expect(stored().is_public).toBe(false);
+    // The whole comic was saved, never its card.
+    expect((stored().state as any).versions).toEqual(VERSIONS);
+    expect((stored().state as any).pageStudio).toEqual(fullState.pageStudio);
+    expect(listed(hook).isPublic).toBe(false);
+  });
+
+  it('a save that fails rejects, the row stays public, and the unsaved banner offers its retry', async () => {
+    const hook = await mount();
+    fakeSupabase.state.failures.push({ when: isSave, error: { code: '57014', message: 'statement timeout' } });
+    expect(await attempt(hook)).toBe('refused');
+    expect(stored().is_public).toBe(true);
+    expect(hook.result.current.saveIssue).toMatchObject({ id: 'c1', conflict: false });
   });
 });
 

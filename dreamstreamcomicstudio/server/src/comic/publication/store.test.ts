@@ -192,6 +192,18 @@ describe('mirrorState: a public v4 listing row never carries owner-written image
     expect(JSON.stringify(state)).not.toMatch(/x\.test|draft-cover|panel\.webp|style\.webp/);
   });
 
+  it('going public writes the published card facts over the live ones; facts the snapshot lacks go; no facts leaves them', () => {
+    const live = { ...ownerWritten(), styleCategory: 'Live restyle', styleAspectRatio: '16:9', studioPages: 6, studioRendered: 2 };
+    const pub = { isPublic: true, shareSlug: 'Ab3dEf6hIj9kLm2nP', publicCover: null, publishedAt: 5 };
+    expect(mirrorState(live, { ...pub, listing: { name: 'Spice Run', overview: 'Blurb', facts: { styleCategory: 'Ligne claire', styleAspectRatio: '2:3', studioPages: 4, studioRendered: 4 } } }))
+      .toMatchObject({ styleCategory: 'Ligne claire', styleAspectRatio: '2:3', studioPages: 4, studioRendered: 4 });
+    expect('styleAspectRatio' in mirrorState(live, { ...pub, listing: { name: 'x', overview: '', facts: { styleCategory: '', studioPages: 1, studioRendered: 1 } } })).toBe(false);
+    expect(mirrorState(live, { ...pub, listing: { name: 'x', overview: '' } })).toMatchObject({ styleCategory: 'Live restyle', studioPages: 6 });
+    // Leaving public never writes them (the doc mirror follows the live doc again).
+    expect(mirrorState(live, { ...pub, isPublic: false, listing: { name: 'x', overview: '', facts: { styleCategory: 'Ligne claire', studioPages: 4, studioRendered: 4 } } }))
+      .toMatchObject({ styleCategory: 'Live restyle', studioPages: 6, studioRendered: 2 });
+  });
+
   it('the memory store applies the same rule; leaving public never touches the owner’s private state', async () => {
     const store = createMemoryPublicationStore();
     store.seedProject('p-1', 'u-1');

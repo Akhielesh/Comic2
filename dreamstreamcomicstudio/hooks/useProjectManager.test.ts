@@ -365,6 +365,27 @@ describe('useProjectManager with library cards', () => {
     expect(copyState.panels).toEqual([]);
   });
 
+  it('a copy of an older public comic starts private: it is a new classic comic, which is never made public', async () => {
+    const stored = fakeSupabase.state.tables.projects.find((r) => r.id === 'classic-1')!;
+    stored.is_public = true;
+    stored.state = { ...classicState, publishedAt: 1_700_000_000_000 };
+    const hook = await mount();
+    expect(listed(hook, 'classic-1').isPublic).toBe(true);
+    await act(async () => {
+      await hook.result.current.duplicateProject('classic-1');
+    });
+    expect(saves()).toHaveLength(1);
+    const copy = saves()[0];
+    expect(copy.id).not.toBe('classic-1');
+    expect(copy.is_public).toBe(false);
+    expect((copy.state as Record<string, unknown>).publishedAt).toBeUndefined();
+    const listedCopy = hook.result.current.projects.find((p) => p.id === copy.id)!;
+    expect(listedCopy.isPublic).toBe(false);
+    expect(listedCopy.publishedAt).toBeUndefined();
+    // The original is untouched.
+    expect(listed(hook, 'classic-1').isPublic).toBe(true);
+  });
+
   it('a v4 card opens without a state load; a rename loads its mirror state, then saves it whole without is_public', async () => {
     const mirror = { studioVersion: 4, pipelineMode: 'classic', step: 0, maxStepReached: 0, script: '', scenes: [], panels: [], characters: [], items: [], locations: [], styleVariants: [], stylePrompt: 'ink wash', overview: 'Rivals cook.', studioPages: 6, studioRendered: 2, coverImageId: 'u/user-1/p/studio-1/img/page1.webp' };
     fakeSupabase.state.tables.projects.push(row('studio-1', mirror, '2026-10-07T00:00:00.000Z'));

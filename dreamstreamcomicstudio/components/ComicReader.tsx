@@ -772,11 +772,12 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
         <div>{project.authorName || 'Unknown creator'}</div>
       </div>
       <div>
-        <div className={OVERLINE}>Published</div>
-        <div>
-          {project.isPublic
-            ? new Date(project.publishedAt || project.createdAt).toLocaleDateString()
-            : 'Not public yet'}
+        {/* A classic comic is never published (no check, no listing; only Comic Studio comics publish): an older one
+            made public before is read by its link, and one read through a share link was shared with this reader.
+            The owner's own copy reads "Not public", never "Private": a share link made in Share still opens it. */}
+        <div className={OVERLINE}>Visibility</div>
+        <div data-testid="reader-visibility">
+          {project.isPublic ? 'Anyone with the link' : isReadOnly ? 'Shared with you' : 'Not public'}
         </div>
       </div>
       <div>

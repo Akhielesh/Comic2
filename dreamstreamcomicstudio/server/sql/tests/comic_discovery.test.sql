@@ -9,6 +9,8 @@
 --     never a reader count or the staff rank;
 --   * the limit is clamped to 1..24; a search is LIKE-escaped (a '%' or '_' finds itself) and finds a username only
 --     where it is shown; rating, kind, language and length filter; unknown inputs answer an empty page;
+--   * only a known rating (G, PG, PG-13) is listed: an unrated (older) publication is in no sort, search, filter,
+--     Continue Reading list or shelf, like one rated above the ceiling;
 --   * "this week" windows, the trending order, localized titles, featured picks (window, hold) and the shelves (the
 --     Kids-friendly shelf is G/PG only);
 --   * comic_featured and comic_discover_kind are out of the clients' reach; both RPCs are SECURITY DEFINER with
@@ -114,7 +116,11 @@ select pg_temp.mk('cHeldStory0000003', '00000000-0000-4000-8000-00000000000b', '
 select pg_temp.mk('dUnlisted00000004', '00000000-0000-4000-8000-00000000000b', 'Unlisted Tale', p_visibility => 'unlisted', p_views => 9999);
 select pg_temp.mk('eUnpublish0000005', '00000000-0000-4000-8000-00000000000b', 'Unpublished Tale', p_status => 'unpublished', p_views => 9999);
 select pg_temp.mk('fSuspended0000006', '00000000-0000-4000-8000-00000000000b', 'Suspended Tale', p_status => 'suspended', p_views => 9999);
+-- An older publication with no stored rating: live and public, popular and read this week, yet never listed (the
+-- listing shows only a known rating, like the Library).
 select pg_temp.mk('gNoRating00000007', '00000000-0000-4000-8000-00000000000c', 'Unrated Book', p_rating => null, p_kind_label => 'Storybook',
+                  p_show_creator => true, p_cover => 'plain', p_views => 9999, p_likes => 99, p_first => now() - interval '1 hour');
+select pg_temp.mk('jStoryBook0000010', '00000000-0000-4000-8000-00000000000c', 'Story Book', p_rating => 'G', p_kind_label => 'Storybook',
                   p_show_creator => true, p_cover => 'plain');
 select pg_temp.mk('hPercent000000008', '00000000-0000-4000-8000-00000000000d', '100% Real_Deal', p_show_creator => true, p_cover => 'page');
 -- Rated above the PG-13 ceiling (a newer build's or a hand-edited rating): live and public, popular, read this week and
@@ -135,7 +141,8 @@ select c.id, d.day, d.n * 3, d.n
   from public.comic_publications c
   join (values ('aSpiceRun00000001', current_date, 5), ('aSpiceRun00000001', current_date - 1, 3),
                ('zFill000000000005', current_date, 2), ('bMoonManga0000002', current_date - 20, 100),
-               ('cHeldStory0000003', current_date, 900), ('iRatedR0000000009', current_date, 900)) d(slug, day, n) on d.slug = c.slug;
+               ('cHeldStory0000003', current_date, 900), ('iRatedR0000000009', current_date, 900),
+               ('gNoRating00000007', current_date, 900)) d(slug, day, n) on d.slug = c.slug;
 
 insert into public.comic_featured (publication_id, rank, starts_at, ends_at)
 select c.id, f.rank, f.starts_at, f.ends_at
@@ -143,7 +150,8 @@ select c.id, f.rank, f.starts_at, f.ends_at
   join (values ('aSpiceRun00000001', 5, null::timestamptz, null::timestamptz),
                ('cHeldStory0000003', 1, null, null),
                ('bMoonManga0000002', 10, null, now() - interval '1 day'),
-               ('gNoRating00000007', 20, now() + interval '1 day', null),
+               ('gNoRating00000007', 20, null, null),
+               ('jStoryBook0000010', 25, now() + interval '1 day', null),
                ('hPercent000000008', 30, now() - interval '1 day', now() + interval '1 day'),
                ('iRatedR0000000009', 2, null, null)) f(slug, rank, starts_at, ends_at)
     on f.slug = c.slug;
@@ -200,7 +208,7 @@ declare
   item jsonb;
   allowed constant text[] := array['slug', 'title', 'description', 'kind', 'pageCount', 'aspect', 'cover', 'rating', 'languages',
                                    'publishedAt', 'firstPublishedAt', 'likes', 'themeColor', 'creator'];
-  expected constant text[] := array['aSpiceRun00000001', 'bMoonManga0000002', 'gNoRating00000007', 'hPercent000000008']
+  expected constant text[] := array['aSpiceRun00000001', 'bMoonManga0000002', 'hPercent000000008', 'jStoryBook0000010']
     || array(select 'zFill' || lpad(i::text, 12, '0') from generate_series(1, 30) i)
     || array(select 'wToon' || lpad(i::text, 12, '0') from generate_series(1, 4) i);
 begin
@@ -277,9 +285,9 @@ begin
   select e into a from jsonb_array_elements(public.comic_discover_list(p_q => 'Moon') -> 'items') e;
   assert not a ? 'creator', 'no byline when the publication hides its creator';
   assert a ->> 'kind' = 'manga' and a ->> 'rating' = 'PG-13', 'manga, PG-13';
-  select e into a from jsonb_array_elements(public.comic_discover_list(p_q => 'Unrated') -> 'items') e;
+  select e into a from jsonb_array_elements(public.comic_discover_list(p_q => 'Story Book') -> 'items') e;
   assert a -> 'creator' = '{"username": "cara_x"}'::jsonb, 'an avatar under the owner''s id is never listed';
-  assert not a ? 'rating' and a ->> 'kind' = 'storybook', 'no rating; storybook';
+  assert a ->> 'rating' = 'G' and a ->> 'kind' = 'storybook', 'rated G; storybook';
   assert a -> 'cover' ->> 'w480' = a -> 'cover' ->> 'w1080' and a -> 'cover' ->> 'w480' like 'pub/%/cover-0123456789ab.webp', 'no variants: the original';
   select e into a from jsonb_array_elements(public.comic_discover_list(p_q => 'Real') -> 'items') e;
   assert a -> 'creator' = '{"username": "dave"}'::jsonb, 'an avatar outside our storage is dropped';
@@ -297,12 +305,12 @@ end $$;
 do $$
 begin
   assert public.t_slugs(public.comic_discover_list(p_q => '%')) = array['hPercent000000008'], 'a % searches for itself';
-  assert public.t_slugs(public.comic_discover_list(p_q => '_')) = array['gNoRating00000007', 'hPercent000000008'],
+  assert public.t_slugs(public.comic_discover_list(p_q => '_')) = array['hPercent000000008', 'jStoryBook0000010'],
     'an _ searches for itself (a title, or a username that is shown)';
   assert public.t_slugs(public.comic_discover_list(p_q => '100%')) = array['hPercent000000008'], '100%';
   assert public.t_slugs(public.comic_discover_list(p_q => 'alice')) = array['aSpiceRun00000001'], 'a shown username is searchable';
   assert public.t_slugs(public.comic_discover_list(p_q => 'bob')) = '{}', 'a hidden username finds nothing';
-  assert public.t_slugs(public.comic_discover_list(p_q => 'cara_x')) = array['gNoRating00000007'], 'only where the username is shown';
+  assert public.t_slugs(public.comic_discover_list(p_q => 'cara_x')) = array['jStoryBook0000010'], 'only where the username is shown';
   assert public.t_slugs(public.comic_discover_list(p_q => 'मसाला')) = array['aSpiceRun00000001'], 'a translated title is searchable';
   assert public.t_slugs(public.comic_discover_list(p_q => 'Held')) = '{}', 'a held comic is never found';
   assert public.t_slugs(public.comic_discover_list(p_q => repeat('x', 59) || 'Spice Run')) = '{}', 'the search is cut to 60 characters';
@@ -312,9 +320,10 @@ begin
   assert not exists (select 1 from jsonb_array_elements(public.comic_discover_list(p_rating => 'kids', p_q => 'Moon') -> 'items')), 'PG-13 is not kids';
   assert not exists (select 1 from jsonb_array_elements(public.comic_discover_list(p_rating => 'kids', p_q => 'Unrated') -> 'items')),
     'an unrated comic is never kids-friendly';
+  assert public.t_slugs(public.comic_discover_list(p_rating => 'G', p_q => 'Book')) = array['jStoryBook0000010'], 'an exact G rating';
   assert public.t_slugs(public.comic_discover_list(p_rating => 'PG-13')) = array['bMoonManga0000002'], 'an exact rating';
   assert public.t_slugs(public.comic_discover_list(p_kind => 'manga')) = array['bMoonManga0000002'], 'kind from the card';
-  assert public.t_slugs(public.comic_discover_list(p_kind => 'storybook')) = array['gNoRating00000007'], 'storybook';
+  assert public.t_slugs(public.comic_discover_list(p_kind => 'storybook')) = array['jStoryBook0000010'], 'storybook';
   assert cardinality(public.t_slugs(public.comic_discover_list(p_kind => 'webtoon'))) = 4, 'webtoons';
   assert public.t_slugs(public.comic_discover_list(p_length => 'long')) = array['bMoonManga0000002'], '25+ pages';
   assert public.t_slugs(public.comic_discover_list(p_length => 'medium')) = array['aSpiceRun00000001'], '9-24 pages';
@@ -381,6 +390,14 @@ begin
   assert public.t_slugs(public.comic_discover_list(p_q => 'Rated Beyond')) = '{}', 'nor in a search';
   assert public.t_slugs(public.comic_discover_list(p_kind => 'manga')) = array['bMoonManga0000002'], 'nor under its kind';
   assert public.comic_discover_list(p_rating => 'R') = '{"items": [], "next": null}'::jsonb, 'and R is no chip';
+  -- Unrated (an older publication): in no shelf, search, kind, sort or cursor, whatever its reads and likes.
+  assert s::text !~ 'gNoRating00000007', 'an unrated comic is in no shelf: ' || s::text;
+  assert not (public.comic_discover_shelves()::text ~ 'gNoRating00000007'), 'nor in the home shelves';
+  assert public.t_slugs(public.comic_discover_list(p_q => 'Unrated')) = '{}', 'nor in a search';
+  assert public.t_slugs(public.comic_discover_list(p_q => 'Unrated', p_sort => 'trending', p_week => true)) = '{}', 'nor trending';
+  assert public.t_slugs(public.comic_discover_list(p_q => 'Unrated', p_sort => 'featured')) = '{}', 'nor featured';
+  assert not ('gNoRating00000007' = any (public.t_slugs(public.comic_discover_list(p_kind => 'storybook')))), 'nor under its kind';
+  assert public.comic_discover_list(p_after_slug => 'gNoRating00000007') = '{"items": [], "next": null}'::jsonb, 'an unrated cursor: empty';
 end $$;
 reset role;
 
@@ -414,7 +431,7 @@ reset role;
 \ir ../comic_discovery.sql
 do $$
 begin
-  assert (select count(*) from public.comic_featured) = 6, 'featured picks survive a re-apply';
+  assert (select count(*) from public.comic_featured) = 7, 'featured picks survive a re-apply';
 end $$;
 
 -- Editorial editions enter the same filter and cursor before LIMIT. Member fixtures

@@ -68,11 +68,10 @@ sharingRouter.post('/', async (req: Request, res: Response, next: NextFunction) 
             });
         }
 
-        // If public, also set is_public on the project
-        if (shareType === 'public') {
-            const { error: publicErr } = await admin.from('projects').update({ is_public: true }).eq('id', projectId);
-            if (publicErr) throw publicErr;
-        }
+        // A share never publishes the comic. A public share is a link that needs sign-in and is read through
+        // the service role (GET /token/:token), so it needs no is_public; setting it made a classic comic,
+        // which has no publish check or rating, readable by anyone by id. The database refuses that too
+        // (server/sql/classic_publish_gate_2026_11.sql).
 
         const expiresAt = expiresInHours
             ? new Date(Date.now() + Number(expiresInHours) * 3600000).toISOString()

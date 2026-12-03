@@ -181,6 +181,7 @@ function CreatorHomeScene() {
           onDuplicateProject={noop}
           onReadProject={noop}
           onUpdateProject={noop}
+          onMakeProjectPrivate={() => Promise.resolve()}
           onNavigate={noop}
         />
       </div>

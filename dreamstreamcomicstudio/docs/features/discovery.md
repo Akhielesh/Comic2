@@ -10,7 +10,7 @@
     with DS-R6 (S3).
   - **Fixed at the S2b integration, before the review** (so the reviewed text is the text that ships): the avatar rule
     accepts only this project's storage host (`bdjfmxfmhqhzvgrhbbzm.supabase.co`), never another Supabase project; a
-    publication whose stored rating is above PG-13 is never listed (an unrated one is); both definer RPCs run with
+    publication whose stored rating is above PG-13 is never listed; both definer RPCs run with
     `search_path = public, pg_temp`. Pinned by `server/sql/tests/comic_discovery.test.sql` and
     `tests/config/discoveryListingGuard.test.ts`. The edge route backs off for 30 s after a failed database answer
     (`DISCOVER_BACKOFF_MS`), so until the SQL is applied a hit costs no Supabase call.
@@ -26,7 +26,9 @@
     3. **search_path:** now `public, pg_temp` (pg_temp last), asserted after apply and by the guard. Confirm.
     4. **Avatars:** the host pin (above) and the UUID rule. The UUID rule matches only hyphenated UUIDs: confirm no
        avatar path carries a user id in another form.
-    5. **Rating:** fail closed above the ceiling (above). Confirm the stored values are exactly `G`, `PG`, `PG-13`.
+    5. **Rating:** only a known rating is listed (`G`, `PG`, `PG-13`): one above the ceiling, or none (an older
+       publication), fails closed, as in the Library and Continue Reading (fx-public, 2026-11). Confirm the stored
+       values are exactly `G`, `PG`, `PG-13`.
     6. **Unlisting completeness:** the filters are status, visibility and `is_forced_private`. Confirm that account
        suspension or deletion and `projects.is_public = false` (the `comic_hold_unlists` trigger) always end in a
        non-live publication.

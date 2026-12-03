@@ -588,11 +588,13 @@ export const saveProject = async (
   // Comic Studio (v4) visibility is server-owned (published from the studio Share sheet; the
   // database guard refuses client is_public changes on v4 rows), so a v4 upsert never carries
   // is_public — an omitted column is left untouched on conflict — and never stamps publishedAt.
+  // A classic comic is never made public (it has no publish check or rating; the database refuses
+  // it too, classic_publish_gate_2026_11.sql): its save carries is_public only as false (a new
+  // comic, Make private), so an older public comic's save leaves the stored value as it is.
+  // Nor is a publish date made up on a save: an older public row keeps the one it has (resolvePublishedAt falls back
+  // to created_at when it reads a public row without one).
   const isStudioComic = isStudioV4Project(project) || isStudioV4Project({ state });
-  const effectivePublishedAt =
-    normalizeTimestamp(publishedAt)
-    ?? readPublishedAtFromState(state)
-    ?? (isPublic && !isStudioComic ? Date.now() : undefined);
+  const effectivePublishedAt = normalizeTimestamp(publishedAt) ?? readPublishedAtFromState(state);
   const stateWithPublishMeta = effectivePublishedAt ? { ...state, publishedAt: effectivePublishedAt } : state;
   const stateBytes = new Blob([JSON.stringify(stateWithPublishMeta)]).size;
   const prevBytes = lastStateBytesLogged.get(id);
@@ -611,7 +613,7 @@ export const saveProject = async (
     user_id: user.id,
     name,
     cover_image_url: coverImage,
-    ...(isStudioComic ? {} : { is_public: !!isPublic }),
+    ...(isStudioComic || isPublic ? {} : { is_public: false }),
     state: stateWithPublishMeta, // JSONB
     updated_at: revision,
     created_at: new Date(createdAt).toISOString()
@@ -732,14 +734,24 @@ const hydratePublicProjectForRead = async (project: Project): Promise<Project> =
   };
 };
 
+/**
+ * What a public read by id asks for: what the reader shows and nothing else. Never `*`: the row also carries
+ * moderation bookkeeping (is_forced_private, forced_private_*, republish_*), which never reaches a reader.
+ */
+export const PUBLIC_PROJECT_SELECT = 'id,user_id,name,cover_image_url,is_public,content_rating,likes_count,views_count,created_at,updated_at,state';
+/** The same on a database without the rating and counter columns (error 42703). */
+const PUBLIC_PROJECT_SELECT_LEGACY = 'id,user_id,name,cover_image_url,is_public,created_at,updated_at,state';
+
 export const getPublicProject = async (projectId: string): Promise<Project | null> => {
-  const { data, error } = await supabase
+  const readPublic = (columns: string) => supabase
     .from('projects')
-    .select('*')
+    .select(columns)
     .eq('id', projectId)
     .eq('is_public', true) // Security check
     .single();
 
+  let { data, error } = await readPublic(PUBLIC_PROJECT_SELECT);
+  if (error && isUndefinedColumnError(error)) ({ data, error } = await readPublic(PUBLIC_PROJECT_SELECT_LEGACY));
   if (error || !data) return null;
 
   if (!isProjectRow(data)) return null;
