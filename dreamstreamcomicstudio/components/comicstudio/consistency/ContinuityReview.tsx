@@ -118,8 +118,12 @@ export function ContinuityReview({ studio, doc, page, onClose }: { studio: Studi
       detailsRef.current.querySelector<HTMLElement>('summary')?.focus();
       return;
     }
-    const el = focusIntent.target.kind === 'note' ? button(focusIntent.target.key) : undefined;
-    (el ?? button(focusIntent.note))?.focus();
+    const el = (focusIntent.target.kind === 'note' ? button(focusIntent.target.key) : undefined) ?? button(focusIntent.note);
+    // A Restore button lives in "Dismissed findings". When a failed Restore of the only dismissed finding rolls back,
+    // that <details> mounts again, closed, and a browser will not focus a control inside a closed <details>: open it.
+    const box = el?.closest('details');
+    if (box && !box.open) box.open = true;
+    el?.focus();
   }, [focusIntent, pending, checks]);
   function noteRow(note: ReviewNote) {
     const noteId = `${id}-note-${noteKey(note)}`;

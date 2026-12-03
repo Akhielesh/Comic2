@@ -3,7 +3,7 @@ import { readLegacyReference } from '../../services/legacyReferenceImages';
 import { MAX_IMAGE_ATTACHMENTS } from '../../shared/attachmentLimits';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Users, Wand2, Check, UploadCloud, Download, Image as ImageIcon, CheckSquare, Square, Zap, Box, MapPin, AlertCircle, RefreshCw, Maximize2, X } from 'lucide-react';
+import { Users, Wand2, Check, UploadCloud, Download, Image as ImageIcon, ImageOff, CheckSquare, Square, Zap, Box, MapPin, AlertCircle, RefreshCw, Maximize2, X } from 'lucide-react';
 import { extractWorldDetails, checkConsistency } from '../../services/geminiService';
 import { generateImage } from '../../services/imageService';
 import { Scene, Character, Item, Location, ComicState, ContinuityState, ComicAgentSettings } from '../../types';
@@ -140,6 +140,11 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
   const [refNotice, setRefNotice] = useState<Record<string, string>>({});
   const activeUploads = useRef(new Set<string>());
   const [referenceUrlMap, setReferenceUrlMap] = useState<Record<string, string>>({});
+  // A photo that cannot be shown says so on its thumbnail instead of offering to enlarge nothing: ids whose load gave no
+  // URL (a private path of another account, a session that did not resolve), and URLs whose picture failed to load. A
+  // URL signed afresh later gets its own chance.
+  const [referenceUnavailable, setReferenceUnavailable] = useState<Record<string, true>>({});
+  const [brokenReferenceUrls, setBrokenReferenceUrls] = useState<Record<string, true>>({});
   const [characters, setCharacters] = useState<Character[]>(initialCharacters);
   const [items, setItems] = useState<Item[]>(initialItems);
   const [locations, setLocations] = useState<Location[]>(initialLocations);
@@ -244,17 +249,26 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
   useEffect(() => {
     const loadReferenceUrls = async () => {
       const map: Record<string, string> = {};
+      const missing = new Set<string>();
       const allEntities = [...characters, ...items, ...locations];
       for (const entity of allEntities) {
         for (const id of entity.referenceImageIds || []) {
-          if (!map[id]) {
-            const url = await getImageUrl(id);
+          if (!map[id] && !missing.has(id)) {
+            let url: string | undefined;
+            try { url = await getImageUrl(id); } catch { url = undefined; }
             if (url) map[id] = url;
+            else missing.add(id);
           }
         }
       }
       // Merged, not replaced: a removed photo keeps its preview URL, so Undo shows it again at once.
       setReferenceUrlMap(prev => ({ ...prev, ...map }));
+      setReferenceUnavailable(prev => {
+        const next = { ...prev };
+        for (const id of Object.keys(map)) delete next[id];
+        for (const id of missing) next[id] = true;
+        return next;
+      });
     };
     loadReferenceUrls();
   }, [characters, items, locations, projectId]);
@@ -768,22 +782,27 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
               <ul data-ref-list className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label={`Reference photos for ${cardName(type, entity)}`}>
                 {(entity.referenceImageIds || []).map((id: string, i: number) => {
                   const who = cardName(type, entity);
-                  const enlarge = `Enlarge reference ${i + 1} for ${who}`;
                   const remove = `Remove reference ${i + 1} for ${who}`;
-                  const url = referenceUrlMap[id];
+                  const loaded = referenceUrlMap[id];
+                  const url = loaded && !brokenReferenceUrls[loaded] ? loaded : undefined;
+                  // Without a picture the thumbnail enlarges nothing, so its name (and tooltip) says what is going on.
+                  const unavailable = !url && (!!loaded || !!referenceUnavailable[id]);
+                  const thumbName = url ? `Enlarge reference ${i + 1} for ${who}`
+                    : unavailable ? `Reference ${i + 1} for ${who} could not be loaded` : `Loading reference ${i + 1} for ${who}`;
                   return (
                     <li key={id} className="flex items-center gap-0.5">
                       <Tooltip>
                         <TooltipTrigger asChild onFocus={tipOnKeyboardFocus}>
                           <button
                             type="button"
-                            aria-label={enlarge}
+                            aria-label={thumbName}
                             aria-disabled={url ? undefined : true}
                             data-ref-preview={id}
                             onClick={() => { if (url) setPreviewImage({ url, title: `${who} · reference ${i + 1}` }); }}
                             className={cn('group/ref relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-muted)]', url ? 'cursor-zoom-in' : 'cursor-default', 'rounded-[var(--ds-radius-sm)]', DENSITY.coarseSquare, FOCUS_RING)}
                           >
-                            {url ? <img alt="" src={url} className="h-full w-full object-cover" /> : <ImageIcon size={16} aria-hidden="true" />}
+                            {url ? <img alt="" src={url} onError={() => setBrokenReferenceUrls(prev => prev[url] ? prev : { ...prev, [url]: true })} className="h-full w-full object-cover" />
+                              : unavailable ? <ImageOff size={16} aria-hidden="true" /> : <ImageIcon size={16} aria-hidden="true" />}
                             {url && (
                               <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center bg-[var(--ds-raised)] text-[var(--ds-ink)] opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100', 'rounded-[var(--ds-radius-sm)]', TRANSITION)}>
                                 <Maximize2 className="size-3" />
@@ -791,7 +810,7 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
                             )}
                           </button>
                         </TooltipTrigger>
-                        <TooltipContent>{enlarge}</TooltipContent>
+                        <TooltipContent>{thumbName}</TooltipContent>
                       </Tooltip>
                       <Tooltip>
                         <TooltipTrigger asChild onFocus={tipOnKeyboardFocus}>

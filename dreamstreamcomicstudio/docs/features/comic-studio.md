@@ -31,7 +31,10 @@ project saved on a removed step onto its live neighbour.
 
 **Reference photos on a Cast card** (`components/steps/ReferenceBuilder.tsx`). Each photo is a thumbnail that
 enlarges it ("Enlarge reference 2 for MAYA", the shared `ImagePreviewModal`: a named dialog, focus on Close, Tab and
-Shift+Tab stay on its Download and Close, Esc closes, focus back to the thumbnail) with its own labelled X beside it
+Shift+Tab stay on its Download and Close, Esc closes, focus back to the thumbnail). A photo it cannot show enlarges
+nothing and its name and tooltip say why: "Loading reference 2 for MAYA" while its link is fetched, and "Reference 2 for
+MAYA could not be loaded" (a crossed-out picture) when no link came back or the picture itself failed to load; a link
+signed afresh later gets its own chance. Each has its own labelled X beside it
 ("Remove reference 2 for MAYA", the ds `IconButton`, 44 px on touch, left out of the card's PNG/PDF). Each tooltip says
 exactly the control's name; it shows for the keyboard, a resting mouse or a long press, never after a tap (the focus the
 board moves in code opens it only when `:focus-visible` says the keyboard is in use). Removing shows a toast,
