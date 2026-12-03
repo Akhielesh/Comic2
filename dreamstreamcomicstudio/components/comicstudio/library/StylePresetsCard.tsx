@@ -12,7 +12,7 @@ import { CardShell } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
 import { LookArt } from './LookArt';
 
-import { FOCUS_RING } from '../../chat/studioDesign';
+import { FOCUS_RING, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 type StylePresetsData = Extract<Card, { type: 'style_presets' }>;
 
@@ -100,8 +100,9 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
                 <span className="block px-2.5 py-2">
                   <span className="block truncate text-[12.5px] font-semibold text-[var(--ds-ink)]">{p.name}</span>
                   {/* No `block` here: it would override the -webkit-box that line-clamp needs, so the clamp (and its ellipsis)
-                      never applied and a tagline was cut mid-word. */}
-                  <span data-style-tagline="" className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--ds-muted)]">
+                      never applied and a tagline was cut mid-word. TWO_LINE_TEXT also breaks a word wider than a narrow tile
+                      (the 768 split's ~69 px text box: "screentones,"), hyphenated where the browser can, so it never spills out. */}
+                  <span data-style-tagline="" className={`mt-0.5 ${TWO_LINE_TEXT} hyphens-auto text-[11.5px] leading-snug text-[var(--ds-muted)]`}>
                     {p.tagline}
                   </span>
                 </span>

@@ -1,4 +1,4 @@
-# Comic Studio layout smoke (P1-QA; visualqa.md §7) — READ-ONLY per-PR check, ~2–3 minutes.
+# Comic Studio layout smoke (P1-QA; visualqa.md §7) — READ-ONLY per-PR check, about 35 minutes.
 #
 # Builds the QA entry (qa/comic-qa.html, QA_BUILD=1 → dist-qa/, never part of the production build)
 # and runs the Playwright layout harness (dreamstreamcomicstudio/tests/e2e) at 360×740, 768×1024,
@@ -57,9 +57,9 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    # The suite has grown to about 290 browser tests and takes 19 to 21 minutes on a hosted runner; at 20 the job
-    # was cut off mid-run with every finished test green. 35 leaves room for the scenes still to come.
-    timeout-minutes: 35
+    # The suite has grown to about 420 browser tests and takes about 36 minutes on a hosted runner (build included);
+    # at 35 the job was cut off at test 410 of 422. 50 leaves room for the scenes still to come.
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: dreamstreamcomicstudio
