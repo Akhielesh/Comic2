@@ -906,7 +906,11 @@ on the header's paper in both themes. The page bodies:
   callouts on a `RADIUS_PANEL` card. On the comics host it centres in `calc(100dvh - var(--header-h))` and draws no
   brand of its own (the header carries it). App keys it per request, so a header "Sign in" / "Register interest"
   pressed elsewhere opens the form on that step; on the sign-in page itself the header shows neither (the card's
-  `Segmented` switches, and a remount would wipe what was typed). Its "Register interest" step (`WaitlistForm` kind
+  `Segmented` switches, and a remount would wipe what was typed). Finishing a Google sign-up previews the Terms and
+  the Privacy Policy in a dialog (`SignupLegalPreview`). Their text is not in the first load: it loads, from the same
+  chunks the `/?view=terms` and `/?view=privacy` pages use, when the pointer or focus reaches the link, else when the
+  dialog opens. It shows a `LoadingState` until then. A failed load is an `ErrorState` with Try again and the page in a
+  new tab, never a reload, so the half-filled form stays. Its "Register interest" step (`WaitlistForm` kind
   `access`) is on the tokens too: `Field` + `Input` for the email and first name, the "What would you like to make?"
   quick picks (native checkboxes in a `fieldset` with a `legend`, drawn as the kit's filter chips with a plus or a
   tick), the "Anything else?" `Textarea` with its visible limit, the "How did you hear about us?" `Select`, one
