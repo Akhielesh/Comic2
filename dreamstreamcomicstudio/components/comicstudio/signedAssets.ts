@@ -1,4 +1,4 @@
-import { isPrivatePath, legacyArtScope } from '../../shared/comic/imagePaths';
+import { SIGNED_TTL_SEC, isPrivatePath, legacyArtScope, signedLinkReuseMs } from '../../shared/comic/imagePaths';
 
 export interface UrlEntry {
   url: string;
@@ -13,15 +13,19 @@ export const URL_FALLBACK_TTL_MS = 10 * 60_000;
 /** Re-sign a URL when less than this much validity remains. */
 export const URL_RESIGN_BEFORE_MS = 5 * 60_000;
 
-export const PRIVATE_URL_TTL_MS = 300_000;
+export const PRIVATE_URL_TTL_MS = SIGNED_TTL_SEC.private * 1000;
 /** Re-sign a private link at render time (or when the links change) once less than this much remains. */
 export const PRIVATE_RENEW_BEFORE_MS = 30_000;
+/** Room for a device clock running ahead of the backend's, and for the request itself. */
+export const PRIVATE_RENEW_SKEW_MS = 30_000;
 /**
  * When the person is here (the tab turns visible, focus, back online, a pointer or key press), re-sign private links
  * with less than this much left, together: someone reading or working never sees art blank at the five-minute mark,
- * and an idle tab asks nothing (usePrivateUrlRenewal; nothing renews on a clock).
+ * and an idle tab asks nothing (usePrivateUrlRenewal; nothing renews on a clock). Below the point where the signer
+ * still hands back the link it signed before (signedLinkReuseMs), with PRIVATE_RENEW_SKEW_MS to spare, so an early
+ * renewal always gets a new link: 2 minutes for a 5-minute link.
  */
-export const PRIVATE_RENEW_EARLY_MS = 150_000;
+export const PRIVATE_RENEW_EARLY_MS = signedLinkReuseMs(SIGNED_TTL_SEC.private) - PRIVATE_RENEW_SKEW_MS;
 /**
  * A private link is asked for at most once in this long. A renewal that did not land is asked for again by the person's
  * input after twice the wait each time (15 s, then 30 s), and after PRIVATE_INPUT_RETRIES asks only on their next return

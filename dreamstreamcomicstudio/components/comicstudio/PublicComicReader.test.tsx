@@ -898,7 +898,7 @@ describe('PublicComicReader — legacy links, owner preview renewal, reader lang
         .mockResolvedValueOnce({ doc, urls: { [path]: 'https://signed.test/third' }, preview: true });
       render(<PublicComicReader projectId="proj_1" isOwner />);
       expect(await screen.findByRole('img', { name: /Page 1/ })).toBeInTheDocument();
-      now += 200_000; // under 2.5 minutes left
+      now += 200_000; // 100 s left: under the early-renewal point (2 minutes for a 5-minute link)
       act(() => document.dispatchEvent(new Event('visibilitychange')));
       await waitFor(() => expect(api.loadPublicComic).toHaveBeenCalledTimes(2));
       await settle();

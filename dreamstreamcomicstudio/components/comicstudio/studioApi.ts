@@ -12,7 +12,7 @@ import { del, get, patch as apiPatch, post, postStream } from '../../services/ap
 import { buildApiUrl } from '../../services/clientConfig';
 import { readSSEStream } from '../../services/sse';
 import { REDRAW_SCOPES, normalizeDoc, type ComicDoc, type QualityTier, type RedrawScope, type RefAsset, type RefLabel, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import { STREAM_EVENT_NAMES, hasLiveWork, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
+import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
@@ -576,7 +576,9 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
   switch (type) {
     case 'hello': {
       const rev = num(parsed.rev);
-      return rev === undefined ? null : { type: 'hello', rev, turnId: str(parsed.turnId) || '' };
+      // An attach that joins mid-reply carries the reply so far (fx-sleep), so the bubble starts at its first word.
+      const drafts = helloDraftsOf(parsed.drafts);
+      return rev === undefined ? null : { type: 'hello', rev, turnId: str(parsed.turnId) || '', ...(drafts ? { drafts } : {}) };
     }
     case 'ops': {
       const rev = num(parsed.rev);

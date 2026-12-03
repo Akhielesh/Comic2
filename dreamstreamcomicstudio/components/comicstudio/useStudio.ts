@@ -257,6 +257,12 @@ export interface ComicStudioController extends StudioController {
   byok: boolean;
   /** Pages + sheets + options + cover currently queued or drawing. */
   renderingTotal: number;
+  /**
+   * Busy only because this tab hears work started elsewhere (every open stream is an attach: a reload mid-render,
+   * another tab or device; live-agent.md §11). The activity line then says what the comic shows ("2 images still
+   * drawing…"), as it did with no stream at all. Absent = false.
+   */
+  attachOnly?: boolean;
   /** Comic History: the latest moment the server saved (the `history` event) — an open History panel updates live. */
   lastHistoryVersion?: VersionRow;
 }
@@ -335,8 +341,6 @@ const PATCH_DEBOUNCE_MS = 150;
 const MAX_PATCH_OPS = 200;
 /** A rev gap may be filled by another open stream; wait this long before refetching. */
 const GAP_GRACE_MS = 1500;
-/** The attach stream's action label in the stream list and the live registry (live-agent.md §11). */
-export { ATTACH_ACTION };
 /** Attach streams that broke in a row before the studio stops re-attaching (until the person comes back). */
 export const ATTACH_MAX_BREAKS = 3;
 /** Safety: clear "Stopping…" if the server never closes the streams. */
@@ -1435,7 +1439,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     const generation = generationRef.current;
     paths.forEach((p) => {
       signingRef.current.add(p);
-      signAttemptsRef.current.set(p, (signAttemptsRef.current.get(p) || 0) + 1);
+      // An early renewal (the link still has more than the render-time margin) is bounded by usePrivateUrlRenewal's own
+      // back-off and starts over when the person comes back: only an ask the link needs now counts toward giving up on
+      // it, so a few failed early tries (a tunnel, a deploy) never turn a working link into "Preview unavailable".
+      if (!early.has(p) || !urlIsFresh(urls[p], now, p)) signAttemptsRef.current.set(p, (signAttemptsRef.current.get(p) || 0) + 1);
     });
     /** A path was given up on in this round (isUnsignable turns true for it). */
     let gaveUp = false;
@@ -1810,7 +1817,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const spendEntries = doc?.spend.entries;
   const byok = useMemo(() => (capsFromServer ? caps.byok : byokFromDoc(doc)), [capsFromServer, caps.byok, spendEntries]);
 
-  const busy = visibleStreams(state).length > 0;
+  const shownStreams = visibleStreams(state);
+  const busy = shownStreams.length > 0;
+  const attachOnly = busy && shownStreams.every((s) => s.kind === 'action' && s.actionType === ATTACH_ACTION);
   const messageBusy = isMessageBusy(state);
   // The composer unlocks as soon as the director's reply lands (the reducer marks the message
   // stream `replied`) while that stream stays open for the renders it started: the server accepts
@@ -2020,6 +2029,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       lastSavedUsd: state.lastSavedUsd,
       byok,
       renderingTotal: rendering,
+      attachOnly,
       caps,
       mode,
       setMode,
@@ -2094,6 +2104,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       state.lastSavedUsd,
       byok,
       rendering,
+      attachOnly,
       caps,
       mode,
       setMode,

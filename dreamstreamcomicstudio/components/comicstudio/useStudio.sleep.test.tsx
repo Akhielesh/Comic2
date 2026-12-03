@@ -163,7 +163,7 @@ describe('five-minute private art is renewed while the person is here, never on 
     hook.unmount();
   });
 
-  it('someone working never sees it run out: a press with under 2.5 minutes left renews early, one look per 15 s', async () => {
+  it('someone working never sees it run out: a press with under 2 minutes left renews early, one look per 15 s', async () => {
     api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE) } }));
     const hook = renderHook(() => {
       const s = useStudio('proj_1');
@@ -202,7 +202,7 @@ describe('five-minute private art is renewed while the person is here, never on 
       return s;
     });
     await loaded(hook.result);
-    await act(async () => { await vi.advanceTimersByTimeAsync(150_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(190_000); });
     act(() => void window.dispatchEvent(new Event('pointerdown')));
     await act(async () => { await vi.advanceTimersByTimeAsync(700); });
     expect(api.signStudioUrls).toHaveBeenCalledTimes(1); // failed
@@ -225,6 +225,44 @@ describe('five-minute private art is renewed while the person is here, never on 
     });
     expect(api.signStudioUrls).toHaveBeenCalledTimes(4);
     expect(hook.result.current.urlFor(PAGE)).toBe(issued[PAGE]);
+    hook.unmount();
+  });
+
+  it('early renewals that keep failing (a tunnel, a deploy) never give up on a link that still works: the return signs it', async () => {
+    api.loadStudioProject.mockImplementationOnce(async () => ({ doc: idleDoc(), urls: { [PAGE]: signed(PAGE) } }));
+    const fail = async () => { throw new StudioApiError('network', 'Offline.'); };
+    api.signStudioUrls.mockImplementationOnce(fail).mockImplementationOnce(fail).mockImplementationOnce(fail);
+    let shownWith: unknown = null;
+    const hook = renderHook(() => {
+      const s = useStudio('proj_1');
+      if (s.doc && shownWith !== s.urlFor) {
+        shownWith = s.urlFor;
+        s.urlFor(PAGE);
+      }
+      return s;
+    });
+    await loaded(hook.result);
+    const press = async (after: number, type = 'keydown') => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(after); });
+      act(() => void window.dispatchEvent(new Event(type)));
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    };
+    await press(190_000, 'pointerdown');
+    await press(15_000);
+    await press(30_000);
+    // Three early asks failed (as many as the studio's give-up count), with a minute of the link left.
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(3);
+    expect(hook.result.current.isUnsignable(PAGE)).toBe(false); // no "Preview unavailable" over working art
+    expect(hook.result.current.urlFor(PAGE)).toMatch(/^https:\/\/placeholder\.supabase\.co\//);
+    // Back from the tunnel: the return asks again, and it lands.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.signStudioUrls).toHaveBeenCalledTimes(4);
+    expect(hook.result.current.urlFor(PAGE)).toBe(issued[PAGE]);
+    expect(hook.result.current.isUnsignable(PAGE)).toBe(false);
     hook.unmount();
   });
 
@@ -290,6 +328,23 @@ describe('work running elsewhere arrives by one attach stream (no polling)', () 
     await act(async () => s.resolve());
     expect(hook.result.current.busy).toBe(false);
     expect(hook.result.current.doc?.conversation.at(-1)).toMatchObject({ id: 'a1', text: 'Here is the plan.' });
+    hook.unmount();
+  });
+
+  it('a reload mid-reply shows the reply from its first word (the attach hello carries it), then its next words', async () => {
+    const doc = idleDoc();
+    api.loadStudioProject.mockImplementation(async () => ({ doc, urls: {}, live: { turn: true, jobs: 0 } }));
+    const hook = renderHook(() => useStudio('proj_1'));
+    await loaded(hook.result);
+    const s = attaches()[0];
+    expect(hook.result.current.attachOnly).toBe(true); // busy only with work heard from elsewhere
+    act(() => {
+      s.emit({ type: 'hello', rev: doc.rev, turnId: 'attach_1', drafts: { a1: 'Here is the plan: ' } });
+      s.emit({ type: 'delta', msgId: 'a1', text: 'six pages.' });
+    });
+    expect(hook.result.current.drafts.a1).toBe('Here is the plan: six pages.');
+    act(() => void hook.result.current.send('Make it seven'));
+    expect(hook.result.current.attachOnly).toBe(false); // this tab's own stream now
     hook.unmount();
   });
 

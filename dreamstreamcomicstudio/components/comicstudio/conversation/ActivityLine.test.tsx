@@ -32,6 +32,22 @@ describe('ActivityLine', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('a reload or second tab hearing renders through an attach only: says what the comic shows, as with no stream, and Stop stays', () => {
+    // The renders' start lines went out before the attach joined, so no step is active: the doc's count speaks.
+    const { unmount } = render(<ActivityLine studio={makeFakeStudio({ busy: true, attachOnly: true, renderingTotal: 2 })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('2 images still drawing…');
+    expect(screen.getByRole('button', { name: /Stop/ })).toBeInTheDocument();
+    unmount();
+    // A step the attach hears afterwards still wins, as on any stream.
+    render(<ActivityLine studio={makeFakeStudio({ busy: true, attachOnly: true, renderingTotal: 2, activity: [item('a', 'Drawing page 3', 'image')] })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Drawing page 3…');
+  });
+
+  it('this tab’s own stream before its first step reads "Working…" (the attach wording is for work heard from elsewhere)', () => {
+    render(<ActivityLine studio={makeFakeStudio({ busy: true, renderingTotal: 2 })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Working…');
+  });
+
   it('shows the latest step with its cost badge: Free when software does the work', () => {
     render(<ActivityLine studio={makeFakeStudio({ busy: true, activity: [item('a', 'Writing page 2', 'text'), item('b', 'Fitting page 1 to 4:5', 'free')] })} />);
     expect(screen.getByRole('status')).toHaveTextContent('Fitting page 1 to 4:5…');

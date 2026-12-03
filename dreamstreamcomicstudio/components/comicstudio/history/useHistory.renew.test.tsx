@@ -46,10 +46,10 @@ describe('History renews private thumbs a few moments at a time, while the perso
     const hook = renderHook(() => useHistory(m.studio as HistoryStudio, { open: true, filter: 'all' }), { wrapper });
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(hook.result.current.rows).toHaveLength(count);
-    // Nearly three minutes with nobody pressing anything: nothing.
-    await act(async () => { await vi.advanceTimersByTimeAsync(160_000); });
+    // Over three minutes with nobody pressing anything: nothing.
+    await act(async () => { await vi.advanceTimersByTimeAsync(190_000); });
     expect(m.api.urls).not.toHaveBeenCalled();
-    // A press with under 2.5 minutes left: the newest moments first, a few at a time.
+    // A press with under 2 minutes left: the newest moments first, a few at a time.
     await act(async () => {
       window.dispatchEvent(new Event('pointerdown'));
       await vi.advanceTimersByTimeAsync(10);

@@ -69,7 +69,9 @@ the list-price value, the headroom left in each allowance and the month-end proj
   once when the person comes back (focus, visibility, back online); work running on the server
   reaches a tab without a stream of its own by one attach stream that the server closes when the
   work settles (`docs/features/live-agent.md` §11); private art renews on the person's return or
-  input, never on a clock, and a renewal that keeps failing is asked at most three times per return.
+  input, never on a clock, and a renewal that keeps failing is asked at most three times per return
+  (none while offline). An early renewal asks only once the server would sign a new link (below its
+  reuse point, `signedLinkReuseMs`), so it never costs a request for the same link.
   A resync that fails stops instead of retrying in a loop. `tests/config/sleepabilityGuard.test.ts`
   fails on a new timer chain under `components/` or `services/` that reaches `/api` (a timer that
   re-arms itself, or a React effect whose timer's own answer runs it again); the chains that remain

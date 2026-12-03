@@ -1,6 +1,6 @@
 // The live status line docked above the composer: what the studio is doing right now
 // ("Drawing page 3…"), with the rest collapsed behind "+2", and Stop for running jobs.
-// When renders are still landing with no stream attached (after a reload) it says so.
+// When renders are still landing with no stream of this tab's own (after a reload, or heard from another tab) it says so.
 //
 // Each line carries a tiny cost badge (events.ts `activity.cost`): "Free" when software does
 // the work, "AI" for a cheap text step, "Image" for a paid drawing — and while a run is going,
@@ -117,7 +117,9 @@ export interface ActivityLineProps {
 export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, onView, viewLabel = 'View the pages' }) => {
   const [open, setOpen] = useState(false);
   const active = activeActivities(studio.activity);
-  const detached = !studio.busy && studio.renderingTotal > 0;
+  // Renders landing with no stream of this tab's own: none at all, or only an attach hearing work started elsewhere
+  // (a reload mid-render, another tab). Their start lines went out before the attach joined, so the doc's count speaks.
+  const detached = (!studio.busy || !!studio.attachOnly) && studio.renderingTotal > 0;
   const visible = active.length > 0 || studio.busy || detached;
   const savedUsd = studio.doc?.spend.savedUsd;
   const fmt = useCostFormat(studio);
