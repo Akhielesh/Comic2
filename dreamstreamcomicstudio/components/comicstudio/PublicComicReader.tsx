@@ -50,7 +50,7 @@ import { useFormFactor } from './mobile/useFormFactor';
 import { ComicReaderView, ReaderMenu, type ReaderMenuItem } from './reader/ComicReaderView';
 import { ReaderCoverCard } from './reader/ReaderCoverCard';
 import { legacyShareHref, readerStartFromSearch, type PublicReaderStart } from './reader/publicComicRoute';
-import { fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
+import { coverAltOf, fieldLanguage, readerItems, resolvePageN } from './reader/readerModel';
 import { RatingBadge } from './safety/RatingBadge';
 import { ReportDialog } from './safety/ReportDialog';
 import { ShareButton } from './share/ShareButton';
@@ -501,6 +501,9 @@ const ReaderShell: React.FC<ShellProps> = ({
   const titleLang = doc && localized ? fieldLanguage(doc, localized, (d) => d.cover.title || d.brief.title) : boot?.lang;
   const loglineLang = doc && localized ? fieldLanguage(doc, localized, (d) => d.brief.logline || d.cover.tagline) : boot?.lang;
   const rtl = doc?.format.readingDirection === 'rtl';
+  // The cover's own description (an Original's, a handmade cover's) is English in every edition: it carries lang="en".
+  const coverSource = localized ?? doc;
+  const coverDescription = coverSource ? coverAltOf(coverSource, '') : undefined;
   const compact = ff.widthClass === 'compact';
 
   // ── States ──
@@ -624,7 +627,7 @@ const ReaderShell: React.FC<ShellProps> = ({
           title={title}
           logline={logline}
           creator={publication?.card.creator || boot?.card.creator}
-          coverAlt={localized?.cover.readerAlt || doc?.cover.readerAlt}
+          {...(coverDescription?.alt ? { coverAlt: coverDescription.alt, coverAltLang: coverDescription.lang } : {})}
           coverUrl={coverUrl}
           fallbackCoverUrl={shareCoverUrl && originalCoverUrl !== shareCoverUrl ? originalCoverUrl : undefined}
           aspect={coverAspect}

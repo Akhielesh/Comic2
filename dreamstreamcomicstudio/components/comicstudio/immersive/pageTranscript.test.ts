@@ -146,6 +146,17 @@ describe('pageTranscriptRuns', () => {
     ]]);
   });
 
+  it('the cover\'s own description is English in every edition and in a book written in another language', () => {
+    const { source } = hindi();
+    source.cover.readerAlt = 'The original hand-drawn cover: two people, a car and a flag.';
+    const cover: ReaderItem = { key: 'cover', kind: 'cover', label: 'Cover', asset: { path: 'u/c.webp', source: 'generated', at: 0 } };
+    const edition = localizeDoc(source, 'hi');
+    expect(pageTranscriptRuns(edition, cover, source)[0]).toContainEqual({ text: 'The original hand-drawn cover: two people, a car and a flag.', lang: 'en' });
+    // A handmade book written in Hindi, read in Hindi: the description is still English, and says so.
+    const hindiBook = { ...source, format: { ...source.format, language: 'hi' }, i18n: { editions: {}, glossary: [] } };
+    expect(pageTranscriptRuns(hindiBook, cover, hindiBook)[0]).toContainEqual({ text: 'The original hand-drawn cover: two people, a car and a flag.', lang: 'en' });
+  });
+
   it('reading the source itself: only the framing words carry a language', () => {
     const d = docOf();
     const runs = pageTranscriptRuns(d, itemOf(d), d).flat();

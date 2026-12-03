@@ -154,6 +154,13 @@ reader rooms"), and the e2e `tests/e2e/reader.turns.spec.ts`. The e2e delays eve
   cover intro's title and logline, the HUD's title chip and the End card's title, so an untranslated English title or
   logline in a Hindi edition is read in an English voice. The chrome's own spacing is logical (`ps-*`, `pe-*`), so the
   resume chip and the HUD title chip mirror with the root.
+- **The cover's own description is English, and says so.** `cover.readerAlt` is written by DreamStream only (an
+  Original's metadata, English editions only; a handmade cover's description, `handmadeCoverAlt`), no edit op reaches it
+  and no edition translates it. Every reader names the cover image with it when there is one and marks it `lang="en"`
+  (`readerModel.coverAltOf`, `COVER_ALT_LANG`): the full-screen reader's cover (`ReaderSlot`), the inline reader's page,
+  spread and scroll covers, the public cover card (`ReaderCoverCard coverAltLang`) and the transcript's cover run, so a
+  Hindi screen reader reads it in an English voice. Without one, the cover is named "Cover of {title}" in the reading
+  language (`coverOf`; the inline reader's still-loading cover says `loadingCover`) and inherits the reader's `lang`.
 - **The public reader** (`PublicComicReader.tsx`): the cover card (Read on this page, Opening…, by, page count, the
   cover's description, Made with Comic Studio), the header's More, Report and Copy link to page, the Download menu
   (Download PDF, page images, all N languages, each naming its edition: by its English name in English, by its own
@@ -213,7 +220,12 @@ Proof: `reader/publicComicRoute.test.ts`, `PublicComicReader.test.tsx` ("legacy 
   and public readers never do, so the button never exists there, and a book whose photos were removed has no flats to
   show. No colour, no spark (the reader takes none). Its words (the button, Back to the comic page, the layer's or
   sheet's name and each handwritten page's name) speak the reading language like the rest of the chrome
-  (`theirPage`, `backToComicPage`, `theirPageSheet`, `theirPageLayer`, `handwrittenPage`, `handwrittenPageOf`).
+  (`theirPage`, `backToComicPage`, `theirPageSheet`, `theirPageLayer`, `handwrittenPage`, `handwrittenPageOf`); the
+  inline sheet carries the reading language's `lang` and `dir`, the immersive layer inherits the root's `lang`. The row (or
+  two-column grid) of handwriting runs in the **book's** direction (`dir="ltr"` or `"rtl"` from `readingDirection`), never
+  the chrome's: an Arabic edition of a left-to-right book keeps page 2's handwriting on the left, under page 2, and a
+  right-to-left book puts it on the right, as its spread does. The images stay in reading order in the DOM, so a screen
+  reader meets "The handwritten page 1 of 2" first.
 - **The book opens by itself** only when the family watched it being drawn for the first time (the Draw step's last
   page fading in); redrawing one page of a finished book never opens the reader over the bench.
 

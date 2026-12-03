@@ -8,12 +8,13 @@
 // Languages (fx-readerchrome): the transcript is a list of RUNS, each with the language it is written in, so a
 // screen reader reads every part in the right voice. The reader puts the reading language on the transcript and a
 // `lang` (and `dir`) on each run in another one: the transcript's own words ("Panel 2.", "says:") are English, a line
-// the edition has not translated keeps its source language (localizeDoc marks it), and the page summary, panel
-// action and chapter title — never localized — are in the source language. `pageTranscript` joins the runs.
+// the edition has not translated keeps its source language (localizeDoc marks it), the page summary, panel action and
+// chapter title — never localized — are in the source language, and the cover's own description is English (DreamStream
+// writes it: readerModel COVER_ALT_LANG). `pageTranscript` joins the runs.
 
 import { findCharacter, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
-import { fieldLanguage, type ReaderItem } from '../reader/readerModel';
+import { COVER_ALT_LANG, fieldLanguage, type ReaderItem } from '../reader/readerModel';
 import { readingOrder } from './guidedModel';
 
 /** One stretch of transcript text and its language (none: the reading language, the transcript's own). */
@@ -118,8 +119,9 @@ export const pageTranscriptRuns = (doc: ComicDoc, item: ReaderItem | undefined, 
   if (item.kind === 'cover' || !item.page) {
     const title = clean(doc.cover.title) || clean(doc.brief.title);
     const tagline = clean(doc.cover.tagline) || clean(doc.brief.logline);
+    // The cover's own description is English whatever the book's language (readerModel COVER_ALT_LANG).
     const alt = clean(doc.cover.readerAlt);
-    return [spaced([[run('Cover.', words)], title ? [run(sentence(title), langs.title)] : [], tagline ? [run(sentence(tagline), langs.tagline)] : [], alt ? [run(alt, langs.source)] : []])];
+    return [spaced([[run('Cover.', words)], title ? [run(sentence(title), langs.title)] : [], tagline ? [run(sentence(tagline), langs.tagline)] : [], alt ? [run(alt, COVER_ALT_LANG)] : []])];
   }
   const page = item.page;
   const chapter = clean(page.chapterTitle);
