@@ -3206,8 +3206,10 @@ const planInputTuple = (doc: ComicDoc): unknown[] => [
 ];
 
 /**
- * R5: fingerprint of everything the writer reads for a full plan (brief + notes, cast names and looks, places,
- * the source script, the format). Unchanged + no instructions ⇒ the existing plan is returned for free.
+ * R5: fingerprint of the story the writer plans from (brief + notes, cast names and looks, places, the source
+ * script, the format). Unchanged + no instructions ⇒ the existing plan is returned for free. The art style is read
+ * too (the writer stages shots for it) but is not part of it, so stamped plans keep their free re-plan: a plan
+ * re-staged for a new look is asked for with words ("plan again for the new style").
  * Key-order independent (F1), so a save and reload never turns a free re-plan into a billed one.
  */
 export const planInputHashOf = (doc: ComicDoc): string => hashString(stableStringify(planInputTuple(doc)));

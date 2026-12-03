@@ -660,6 +660,30 @@ describe('v5: size variants (480/1080, inline, best-effort)', () => {
     expect(fake.calls.download).toEqual([]);
   });
 
+  it('a preview of older artwork already in memory makes no location lookup, so a lookup hiccup cannot fail it', async () => {
+    const { fake, store } = v5Store();
+    const path = `u/${USER}/p/${PROJECT}/img/reference.webp`;
+    const bytes = await sharp(await solidPng(64, 64)).webp().toBuffer();
+    fake.bucket(PUB).set(path, { data: bytes, type: 'image/webp' });
+    await store.loadDataUrl(path); // read as a drawing reference: its bytes are in memory
+    expect(fake.queries).toEqual([[PROJECT]]);
+    // Past the minute the "not migrated" answer lasts, the database hiccups; no preview at this edge is cached yet.
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    const rpc = vi.spyOn(fake.client, 'rpc').mockImplementation(() => ({ abortSignal: async () => ({ error: { code: '55000' }, data: null }) }) as never);
+    try {
+      expect(await store.previewDataUrl(path, 256)).toMatch(/^data:image\/webp/);
+      expect(await store.previewDataUrl(path, 256)).toMatch(/^data:image\/webp/);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(fake.calls.download).toHaveLength(1);
+      // Bytes not in memory still need their location: that hiccup is the honest NOT_AVAILABLE.
+      const unread = `u/${USER}/p/${PROJECT}/img/unread.webp`;
+      fake.bucket(PUB).set(unread, { data: bytes, type: 'image/webp' });
+      await expect(store.previewDataUrl(unread, 256)).rejects.toMatchObject({ code: 'NOT_AVAILABLE' });
+    } finally {
+      later.mockRestore();
+    }
+  });
+
   it('never enlarges: an 800 px wide image gets only the 480 variant, a 300 px one none', async () => {
     const { store } = v5Store();
     const mid = await store.saveGenerated({ userId: USER, projectId: PROJECT, dataUrl: `data:image/png;base64,${(await solidPng(800, 1000)).toString('base64')}` });

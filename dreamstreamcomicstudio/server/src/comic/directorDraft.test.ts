@@ -142,7 +142,8 @@ describe('the explicitly requested director draft', () => {
   it('rejects insufficient positive headroom before a writer call', async () => {
     const { ctx, session } = setup();
     session.commit([{ op: 'settings', patch: { budgetUsd: 0.001 } }]);
-    await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED' });
+    // The bound checked is the whole plan's (its pass and both of the writer's repairs), and the refusal says so.
+    await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED', userMessage: expect.stringContaining('including the writer’s repairs') });
     expect(writePagePlan).not.toHaveBeenCalled();
     expect(session.doc.pages).toHaveLength(0);
   });
