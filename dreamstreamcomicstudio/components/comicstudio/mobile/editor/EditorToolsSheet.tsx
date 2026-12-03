@@ -213,9 +213,12 @@ export const EditorToolsSheet: React.FC<EditorToolsSheetProps> = ({
       className={`${sheetClass} overflow-hidden overflow-clip`}
       style={
         collapsed
-          ? dragH === null
-            ? { height: TOOLS_HANDLE_CSS, paddingBottom: 'var(--sa-bottom-eff, 0px)' }
-            : { height: Math.max(TOOLS_HANDLE_PX, dragH) }
+          ? {
+              // The handle row stands on the home-indicator inset at rest and all through a drag up from it, so the
+              // sheet's top moves with the finger from the first pixel (never drops by the inset when the drag starts).
+              height: dragH === null ? TOOLS_HANDLE_CSS : `calc(${Math.max(TOOLS_HANDLE_PX, dragH)}px + var(--sa-bottom-eff, 0px))`,
+              paddingBottom: 'var(--sa-bottom-eff, 0px)'
+            }
           : { height }
       }
       onScroll={(e) => {

@@ -638,7 +638,9 @@ export const LetteringInspector: React.FC<LetteringInspectorProps> = (props) => 
         data-testid="lettering-inspector"
         data-presentation="sheet"
         className={cn(
-          'fixed inset-x-0 bottom-0 z-[85] mx-auto flex max-h-[62vh] w-full max-w-[720px] flex-col rounded-t-2xl border-t border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_-12px_40px_rgba(0,0,0,0.25)]',
+          // Hairlines on three sides, as the Page tools sheet it stands on: centred at 720 px on a tablet its sides show
+          // against the canvas (in dark mode the shadow alone does not).
+          'fixed inset-x-0 bottom-0 z-[85] mx-auto flex max-h-[62vh] w-full max-w-[720px] flex-col rounded-t-2xl border border-b-0 border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-[0_-12px_40px_rgba(0,0,0,0.25)]',
           FOCUS_RING_FLUSH
         )}
         style={{
