@@ -18,6 +18,7 @@ import {
   REASONING_EFFORT
 } from '../../config.js';
 import { withRetry } from '../utils.js';
+import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
 import { reasoningBudget } from '../reasoning.js';
 import { modelTimeoutError, makeProviderError } from './errors.js';
 import { markSharedKeyCapped } from '../providerCircuit.js';
@@ -79,10 +80,15 @@ const baseFor = (ctx?: ProviderContext): string => (ctx?.byok ? OWN_KEY_BASE_URL
 
 const openRouterFetch = async <T = any>(
   path: string,
-  init: { method?: string; body?: string },
+  /**
+   * `signal`: the chat turn's stop (ai/abort.ts). A stopped turn sends no request; one already sent
+   * finishes (cancelling a buffered call saves nothing at the vendor and would lose its usage).
+   */
+  init: { method?: string; body?: string; signal?: AbortSignal },
   timeoutMs: number,
   ctx?: ProviderContext
 ): Promise<T> => {
+  throwIfStopped(init.signal);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -114,6 +120,7 @@ const openRouterFetch = async <T = any>(
     }
     return (await res.json()) as T;
   } catch (err) {
+    if (init.signal?.aborted) throw new TurnStoppedError();
     // Map our own timeout abort (a bare DOMException "This operation was aborted") to an
     // actionable message instead of leaking that opaque string all the way to the user.
     if (controller.signal.aborted) {
@@ -417,7 +424,7 @@ const generateTextOnce = async (
   const run = async (messages: GenerateTextRequest['messages']) => {
     const data = await openRouterFetch<any>(
       '/chat/completions',
-      { method: 'POST', body: JSON.stringify({ ...baseBody, messages }) },
+      { method: 'POST', body: JSON.stringify({ ...baseBody, messages }), signal: req.signal },
       timeoutMs,
       ctx
     );
@@ -534,6 +541,11 @@ const streamOnce = async (
     };
   };
 
+  // A stopped turn opens no stream. Once it is open, the stop cancels it (the vendor stops
+  // generating): what already streamed is returned below so the engine meters it; with nothing
+  // yet, TurnStoppedError marked cut in flight (the vendor had the prompt; ai/abort.ts).
+  throwIfStopped(req.signal);
+  const unlink = followAbort(req.signal, controller);
   armIdle();
   try {
     const res = await fetch(`${baseFor(ctx)}/chat/completions`, {
@@ -619,6 +631,11 @@ const streamOnce = async (
 
     return buildResult();
   } catch (err) {
+    if (req.signal?.aborted) {
+      // Streamed thinking counts too: the vendor billed it, so the engine meters it like answer text.
+      if (text.trim() || reasoning.trim() || toolAcc.size > 0) return buildResult();
+      throw new TurnStoppedError({ cutInFlight: true });
+    }
     // On our own timeout, keep whatever already streamed (partial answer / partial tool
     // call) rather than failing the whole turn — that's how a pro chat behaves when a
     // stream is interrupted. Only surface an error when nothing at all came through.
@@ -629,6 +646,7 @@ const streamOnce = async (
     throw err;
   } finally {
     if (idleTimer) clearTimeout(idleTimer);
+    unlink();
   }
 };
 

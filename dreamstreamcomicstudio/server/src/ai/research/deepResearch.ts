@@ -22,6 +22,7 @@ import { coerceJsonOrNull } from '../jsonCoerce.js';
 import { pickTextModel, TEXT_FALLBACK } from '../autoRouter.js';
 import { composePersona } from '../persona.js';
 import { spentUsageOf, withSpentUsage, type MeteredUsage } from '../usage.js';
+import { throwIfStopped } from '../abort.js';
 import { isFreeModelId } from '../privacy/connectorData.js';
 import { connectorPrivacyActive } from '../privacy/scope.js';
 import type { ChatMessage, AIProviderId } from '../providers/types.js';
@@ -211,6 +212,8 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
     // A planner that failed after spending (e.g. its timeout retry) still bills; the bare topic is searched.
     pushSpent(usageParts, err);
   }
+  // A stopped turn (ai/abort.ts) searches nothing more. A fresh error: the planner's spend is counted above.
+  throwIfStopped(p.signal);
   questions = questions.slice(0, cfg.questions);
   if (!questions.length) questions = [topic];
 
@@ -343,7 +346,8 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
     };
   }
 
-  // 4) SYNTHESIZE — grounded, structured, streamed.
+  // 4) SYNTHESIZE — grounded, structured, streamed. Never for a stopped turn.
+  throwIfStopped(p.signal);
   const audience = p.audience || 'a busy executive';
   const synthUser =
     `TOPIC: ${topic}\nAUDIENCE: ${audience}\nDEPTH: ${p.depth ?? 'standard'}\n\n` +

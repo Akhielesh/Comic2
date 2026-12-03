@@ -80,6 +80,11 @@ export interface ChatTurnVariant {
   error?: boolean;
   /** Connected-account content entered this answer (the server's `connectorData` on the reply). */
   connectorData?: boolean;
+  /**
+   * The follow-up chips bought for THIS answer, once, right after it finished
+   * (components/chat/followUps.ts). Never fetched again: not on open, switch or reload.
+   */
+  followUps?: string[];
 }
 
 /**
@@ -90,6 +95,22 @@ export interface ChatTurnVariant {
  */
 export interface ChatTurnNotice {
   kind: 'standard-model' | 'budget';
+}
+
+/**
+ * A reply that ended without a new answer after the server took it (services/chatErrors.ts
+ * ChatInterruptedError): 'connection-lost' — the connection dropped; 'no-answer' — the model finished
+ * without writing anything. Never re-run automatically. Kept in its own field, which older app
+ * versions ignore, so a chat opened in an older tab still renders.
+ *  - A first answer that never came: the turn is also `error: true` (out of the history; an older
+ *    version shows it as a failed turn with Try again), and the card offers Retry.
+ *  - A regenerate that was cut: the version that was shown comes back as the answer, and this only
+ *    adds a short note under it.
+ */
+export interface ChatTurnInterruption {
+  kind: 'connection-lost' | 'no-answer';
+  /** 'no-answer' on a medium/high-thinking turn: Retry runs once with light thinking. */
+  lightRetry?: boolean;
 }
 
 /**
@@ -169,6 +190,10 @@ export interface ChatTurn {
   connectorData?: boolean;
   /** Set on a calm notice turn instead of an answer (never together with `error`). */
   notice?: ChatTurnNotice;
+  /** The reply ended without a new answer (ChatTurnInterruption). */
+  interrupted?: ChatTurnInterruption;
+  /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
+  followUps?: string[];
   /**
    * Outcomes of this turn's acting artifacts, keyed by `artifactStateKey(version, index)`, so a
    * regenerated answer's cards start fresh while flipping back shows the old version's outcome.

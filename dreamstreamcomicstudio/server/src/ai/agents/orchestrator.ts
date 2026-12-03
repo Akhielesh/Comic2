@@ -14,6 +14,7 @@ import { platformToolContext } from '../tools/platformDocs.js';
 import { pickTextModel, TEXT_FALLBACK } from '../autoRouter.js';
 import { coerceJsonOrNull } from '../jsonCoerce.js';
 import { spentUsageOf, withSpentUsage, type MeteredUsage } from '../usage.js';
+import { throwIfStopped } from '../abort.js';
 import {
   AGENTS,
   agentCatalogForPlanner,
@@ -271,6 +272,8 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
     // A planner that failed after spending (e.g. its timeout retry) still bills; the heuristic plans.
     pushSpent(usageParts, err);
   }
+  // A stopped turn (ai/abort.ts) dispatches no agent. A fresh error: the planner's spend is counted above.
+  throwIfStopped(params.signal);
   if (!plan.length) plan = selectAgentsHeuristic(goal);
   plan = plan.slice(0, MAX_AGENTS);
 
@@ -368,6 +371,9 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
       }
     })
   );
+
+  // A stopped turn writes no synthesis (each agent's spend is already in usageParts).
+  throwIfStopped(params.signal);
 
   // 2b) VERIFY (Phase 9) — score each finding's trustworthiness before synthesis. Cheap,
   // deterministic, always-on: attach confidence + flags to the trace (so the UI can show

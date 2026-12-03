@@ -67,3 +67,62 @@ export const friendlyChatError = (err: unknown): string => {
   }
   return msg;
 };
+
+// ── A reply that ended without an answer after the server took the turn ──────────────────────
+// Once the stream's `meta` event arrived, the server has reserved the turn and is running it.
+// Sending the request again would buy a second turn while the first may still be running, so the
+// client never re-runs it on its own (code-chat-silent-rerun): the turn ends with a calm notice and
+// an explicit Retry (components/chat/ChatMessageView.tsx InterruptedNoticeCard). The copy says what
+// the person saw and never claims the server stopped: a phone that lost signal may not have told it.
+
+/** Why the reply ended: the connection dropped, or the model finished without writing anything. */
+export type ChatInterruption = 'connection-lost' | 'no-answer';
+
+/** The notice's own copy (the card adds the title and the Retry button). */
+export const INTERRUPTED_COPY: Record<ChatInterruption, string> = {
+  'connection-lost': 'The connection dropped before the answer could arrive.',
+  'no-answer': 'The model finished without writing an answer.'
+};
+
+/**
+ * The note under a partial answer that was cut the same way: the words that arrived stay on screen
+ * above it, so it never says the answer did not arrive.
+ */
+export const INTERRUPTED_PARTIAL_COPY: Record<ChatInterruption, string> = {
+  'connection-lost': "The connection dropped, so the rest of this reply didn't arrive.",
+  'no-answer': 'The model stopped before finishing this reply.'
+};
+
+/**
+ * The note under the earlier answer when a regenerate was cut: that version is shown again (it is
+ * still the answer, and still history), so the note says only that the new one did not come.
+ */
+export const INTERRUPTED_KEPT_COPY: Record<ChatInterruption, string> = {
+  'connection-lost': 'The connection dropped before the new version arrived. Your earlier answer is still here.',
+  'no-answer': 'The new version came back empty. Your earlier answer is still here.'
+};
+
+export class ChatInterruptedError extends Error {
+  readonly code = 'CHAT_INTERRUPTED';
+  readonly kind: ChatInterruption;
+  /** Retry once with light thinking: a medium/high-thinking turn spent its budget thinking. */
+  readonly lightRetry: boolean;
+  constructor(kind: ChatInterruption, opts: { lightRetry?: boolean } = {}) {
+    super(INTERRUPTED_COPY[kind]);
+    this.name = 'ChatInterruptedError';
+    this.kind = kind;
+    this.lightRetry = opts.lightRetry === true;
+  }
+}
+
+/** The notice a ChatInterruptedError leaves on its turn, or null for any other failure. */
+export const interruptedNoticeOf = (
+  err: unknown
+): { kind: ChatInterruption; message: string; lightRetry?: true } | null => {
+  if (!err || typeof err !== 'object') return null;
+  const e = err as { code?: unknown; kind?: unknown; lightRetry?: unknown };
+  if (e.code !== 'CHAT_INTERRUPTED') return null;
+  const kind = e.kind === 'no-answer' ? 'no-answer' : e.kind === 'connection-lost' ? 'connection-lost' : null;
+  if (!kind) return null;
+  return { kind, message: INTERRUPTED_COPY[kind], ...(e.lightRetry === true ? { lightRetry: true as const } : {}) };
+};
