@@ -814,6 +814,8 @@ it('attributes a direct Original, opens editable editorial feedback, counts no r
     api.loadPublicComicBySlug.mockResolvedValue(edition);
     const {unmount}=render(<PublicComicReader source={{kind:'slug',slug}} libraryReaderId="member" />);
     expect(await screen.findByRole('img',{name:doc.cover.readerAlt})).toBeVisible();
+    // The Original's description is English, and says so (a screen reader reads it in an English voice in any edition).
+    expect(screen.getByRole('img',{name:doc.cover.readerAlt})).toHaveAttribute('lang','en');
     expect(screen.getByText(/DreamStream Studio Originals/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'More'}));
     fireEvent.click(screen.getByRole('menuitem',{name:'Report this comic'}));

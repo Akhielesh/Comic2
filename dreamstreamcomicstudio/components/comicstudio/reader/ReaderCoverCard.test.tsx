@@ -61,3 +61,16 @@ it('describes an editorial cover using its published description', () => {
   expect(screen.getByRole('img',{name:'A young grafter holds a cutting beside an orbital pear tree.'})).toBeVisible();
   expect(screen.getByText(/DreamStream Studio Originals/)).toBeVisible();
 });
+
+it('marks the cover\'s own description with its language inside a Hindi chrome; the chrome\'s own cover name inherits Hindi', () => {
+  const alt = 'The original hand-drawn cover: two people, a car and a flag.';
+  const { unmount } = render(<ReaderCoverCard title="केसर चोर" coverUrl="/cover.webp" coverAlt={alt} coverAltLang="en" chromeLang="hi" labels={{ coverOf: (t) => `${t} का कवर` }} onRead={vi.fn()} />);
+  expect(screen.getByTestId('reader-cover-card')).toHaveAttribute('lang', 'hi');
+  expect(screen.getByRole('img', { name: alt })).toHaveAttribute('lang', 'en');
+  expect(screen.getByRole('img', { name: alt })).toHaveAttribute('dir', 'ltr');
+  unmount();
+  render(<ReaderCoverCard title="केसर चोर" coverUrl="/cover.webp" coverAltLang="en" chromeLang="hi" labels={{ coverOf: (t) => `${t} का कवर` }} onRead={vi.fn()} />);
+  const named = screen.getByRole('img', { name: 'केसर चोर का कवर' });
+  expect(named).not.toHaveAttribute('lang');
+  expect(named.closest('[lang]')).toHaveAttribute('lang', 'hi');
+});

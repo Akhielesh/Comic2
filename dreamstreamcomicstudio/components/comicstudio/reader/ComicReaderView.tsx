@@ -58,7 +58,7 @@ import {
   shouldShowIosFullscreenNote
 } from '../../../services/fullscreen';
 import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from './PaperTurnSurface';
-import { bookPageTotal, chapterStarts, clampIndex, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
+import { bookPageTotal, chapterStarts, clampIndex, coverAltOf, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
 import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
@@ -212,8 +212,11 @@ const ScrollPage: React.FC<{
   img: SlotImage;
   paper: boolean;
   eager: boolean;
+  /** The cover's name in the reading language ("Cover of {title}") and its still-loading name. */
+  coverAlt: string;
+  loadingCoverLabel: string;
   onImageError?: () => void;
-}> = ({ doc, item, img, paper, eager, onImageError }) => {
+}> = ({ doc, item, img, paper, eager, coverAlt, loadingCoverLabel, onImageError }) => {
   const frameUrl = useReaderFrameUrl(img.urlFor);
   const aspect = item.asset?.w && item.asset.h ? item.asset.w / item.asset.h : item.page ? pageAspectOf(doc, item.page) : aspectNumber(doc.format.pageAspect);
   if (isWithheld(item)) {
@@ -248,13 +251,15 @@ const ScrollPage: React.FC<{
     );
   }
   const url = slotImageSource(item, 800, img)?.url;
+  const cover = coverAltOf(doc, coverAlt);
   return (
     <div data-testid="reader-page" data-key={item.key} className={cx('relative w-full overflow-hidden bg-white', PAGE_SHADOW)} style={{ aspectRatio: String(aspect) }}>
       {url ? (
-        <img src={url} alt={doc.cover.readerAlt || `Cover of ${doc.cover.title || doc.brief.title}`} loading={eager ? 'eager' : 'lazy'} className="absolute inset-0 h-full w-full object-contain" onError={onImageError} />
+        // The cover's own description is English (COVER_ALT_LANG) and says so, inside any edition.
+        <img src={url} alt={cover.alt} lang={cover.lang} loading={eager ? 'eager' : 'lazy'} className="absolute inset-0 h-full w-full object-contain" onError={onImageError} />
       ) : (
         // Still paper, never a shimmer: the reader animates transform and opacity only.
-        <div className="absolute inset-0" role="img" aria-label="Loading cover" style={{ background: 'var(--ds-reader-paper-back)' }} />
+        <div className="absolute inset-0" role="img" aria-label={loadingCoverLabel} style={{ background: 'var(--ds-reader-paper-back)' }} />
       )}
       {/* A textless cover's typed title (cover.lettering 'overlay'), as in page mode; nothing for a painted one. */}
       <CoverTitleLayer doc={doc} aspect={aspect} />
@@ -375,6 +380,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const drawnPages = items.filter(item => item.kind === 'page').length;
   // "Page N of M" names the book's page count (drawn or not), never the number drawn so far.
   const totalPages = bookPageTotal(localized);
+  // The cover's name when it has no description of its own, in the reading language like the rest of the reader.
+  const coverAlt = t('coverOf', { title: localized.cover.title || localized.brief.title || 'Untitled comic' });
   const rtl = localized.format.readingDirection === 'rtl';
   const kind = localized.format.kind;
   const trim = useMemo(() => trimAspect(items, aspectNumber(localized.format.pageAspect)), [items, localized.format.pageAspect]);
@@ -1254,6 +1261,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             letteringAriaHidden={preview}
             onImageError={onImageError}
             onExpired={onImageError}
+            coverAlt={coverAlt}
+            loadingCoverLabel={t('loadingCover')}
             dedication={creator.dedication}
             endCard={preview ? <p className="m-auto text-center text-[var(--ds-muted)]">{t('theEnd')}</p> : endNode}
           />
@@ -1438,7 +1447,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             style={autoHide && toolbarSize.height ? { paddingTop: toolbarSize.height + 16 } : undefined}
           >
             {items.map((item, i) => (
-              <ScrollPage key={item.key} doc={localized} item={item} img={img} paper={eff.paper} eager={i < 2} onImageError={onImageError} />
+              <ScrollPage key={item.key} doc={localized} item={item} img={img} paper={eff.paper} eager={i < 2} coverAlt={coverAlt} loadingCoverLabel={t('loadingCover')} onImageError={onImageError} />
             ))}
             {endNode ? (
               <div className="relative mx-auto mt-4 w-full max-w-[560px] overflow-hidden rounded-sm bg-[var(--ds-reader-paper-back)]" style={{ aspectRatio: String(trim) }}>
@@ -1567,7 +1576,9 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
               <X className="h-4 w-4" />
             </IconButton>
           </div>
-          <div className={cx('grid min-h-0 flex-1 gap-3', theirHere.length > 1 && 'sm:grid-cols-2')}>
+          {/* The handwriting sits as the spread does: the book's direction, never the chrome's (an Arabic edition of a
+              left-to-right book still puts page 1's handwriting on the left). The images stay in reading order. */}
+          <div dir={rtl ? 'rtl' : 'ltr'} data-testid="reader-their-page-images" className={cx('grid min-h-0 flex-1 gap-3', theirHere.length > 1 && 'sm:grid-cols-2')}>
             {theirHere.map((path, i) => (
               <img key={path} src={urlFor(path, { width: 1080 })} alt={theirHere.length > 1 ? t('handwrittenPageOf', { n: i + 1, total: theirHere.length }) : t('handwrittenPage')} className="mx-auto max-h-full w-auto max-w-full overflow-hidden object-contain" />
             ))}

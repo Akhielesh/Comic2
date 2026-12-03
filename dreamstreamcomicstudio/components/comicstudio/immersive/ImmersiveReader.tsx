@@ -986,7 +986,10 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         </div>
       )}
 
-      {/* Under the HUD (same layer, earlier): its "Their page" turns back to the comic page. */}
+      {/* Under the HUD (same layer, earlier): its "Their page" turns back to the comic page. Its row of handwriting runs
+          in the book's direction, like the spread it replaces, never the chrome's (an Arabic edition of a left-to-right
+          book keeps page 1's handwriting on the left); the images stay in reading order, and the name keeps the root's
+          lang. */}
       {theirOpen && theirHere.length ? (
         <div
           ref={theirRef}
@@ -994,6 +997,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           role="region"
           aria-label={t('theirPageLayer')}
           tabIndex={-1}
+          dir={rtl ? 'rtl' : 'ltr'}
           data-testid="immersive-their-page"
           data-no-turn
           className={`ds-rise-in absolute inset-0 ${Z.chrome} flex items-center justify-center gap-4 bg-[var(--ds-reader-panel)] p-[max(16px,var(--sa-top))] pb-[max(72px,var(--sa-bottom))] pt-[max(72px,var(--sa-top))] outline-none`}

@@ -799,3 +799,64 @@ describe('ComicReaderView on devices', () => {
     }
   });
 });
+
+// Handmade Books' "Their page" and a cover's own description, inside an edition (Fixes A reader languages × Handmade Books).
+describe('ComicReaderView in an edition: "Their page" and the cover', () => {
+  const edition = (lang: string, mutate?: (d: ComicDoc) => void) =>
+    drawnDoc((d) => {
+      const line = d.pages[0].panels[0].lines[0];
+      d.i18n = { editions: { [lang]: { lang, lines: { [line.id]: { text: '…', status: 'edited', sourceHash: 'x' } }, balloons: {}, register: 'neutral' } as never }, glossary: [] };
+      mutate?.(d);
+    });
+  const slotOf = (lang: string) => ({ current: lang, options: [{ code: 'en', label: 'English', status: 'ready' as const }, { code: lang, label: lang, status: 'ready' as const }], onChange: () => undefined });
+  const hands = (doc: ComicDoc) => ({ [doc.pages[1].id]: ['u/hand-2.webp'], [doc.pages[2].id]: ['u/hand-3.webp'] });
+
+  it('Arabic: the toggle, sheet, back button and handwriting speak Arabic, and the handwriting keeps the spread\'s sides', () => {
+    const doc = edition('ar');
+    render(<ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="spread" initialPage={2} language={slotOf('ar')} theirPages={hands(doc)} />);
+    // A left-to-right book: page 2 on the left, page 3 on the right.
+    expect(shownKeys()).toEqual(['pg_2', 'pg_3']);
+    expect(screen.getAllByTestId('reader-page').map((p) => p.getAttribute('data-side'))).toEqual(['left', 'right']);
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة الأصلية' }));
+    const sheet = screen.getByRole('dialog', { name: 'الصفحة الأصلية: الصفحة المكتوبة بخط اليد التي جاءت منها هذه الصفحة' });
+    expect(sheet).toHaveAttribute('lang', 'ar');
+    expect(sheet).toHaveAttribute('dir', 'rtl');
+    expect(within(sheet).getByText('الصفحة الأصلية')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'العودة إلى صفحة القصة المصوّرة' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /^(Their page|Back to the comic page)$/ })).toBeNull();
+    // The images run left to right like the spread (the chrome's right to left never mirrors them), in reading order.
+    const grid = within(sheet).getByTestId('reader-their-page-images');
+    expect(grid).toHaveAttribute('dir', 'ltr');
+    const imgs = within(grid).getAllByRole('img');
+    expect(imgs.map((img) => img.getAttribute('src') || '')).toEqual([expect.stringContaining('hand-2'), expect.stringContaining('hand-3')]);
+    expect(imgs.map((img) => img.getAttribute('alt'))).toEqual(['الصفحة المكتوبة بخط اليد 1 من 2', 'الصفحة المكتوبة بخط اليد 2 من 2']);
+  });
+
+  it('a right-to-left book: the handwriting runs right to left like its spread (page 2 on the right), under an English chrome', () => {
+    const doc = drawnDoc((d) => (d.format.readingDirection = 'rtl'));
+    render(<ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="spread" initialPage={2} theirPages={hands(doc)} />);
+    // Screen order (left → right): page 3, page 2.
+    expect(shownKeys()).toEqual(['pg_3', 'pg_2']);
+    fireEvent.click(screen.getByRole('button', { name: 'Their page' }));
+    const sheet = screen.getByRole('dialog', { name: 'Their page: the handwritten page this page came from' });
+    expect(sheet).toHaveAttribute('dir', 'ltr');
+    const grid = within(sheet).getByTestId('reader-their-page-images');
+    expect(grid).toHaveAttribute('dir', 'rtl');
+    expect(within(grid).getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual(['The handwritten page 1 of 2', 'The handwritten page 2 of 2']);
+    expect(within(grid).getAllByRole('img')[0].getAttribute('src')).toContain('hand-2');
+  });
+
+  it('Hindi: a handmade cover\'s English description says en in page and scroll modes; without one the cover is named in Hindi', async () => {
+    const alt = 'The original hand-drawn cover: two people, a car and a flag.';
+    const { unmount } = render(<ComicReaderView doc={edition('hi', (d) => (d.cover.readerAlt = alt))} urlFor={fakeUrlFor} initialMode="page" language={slotOf('hi')} />);
+    expect(await screen.findByRole('img', { name: alt })).toHaveAttribute('lang', 'en');
+    unmount();
+    const scroll = render(<ComicReaderView doc={edition('hi', (d) => (d.cover.readerAlt = alt))} urlFor={fakeUrlFor} initialMode="scroll" language={slotOf('hi')} />);
+    expect(await screen.findByRole('img', { name: alt })).toHaveAttribute('lang', 'en');
+    scroll.unmount();
+    render(<ComicReaderView doc={edition('hi')} urlFor={fakeUrlFor} initialMode="page" language={slotOf('hi')} />);
+    const named = await screen.findByRole('img', { name: 'The Saffron Thief का कवर' });
+    expect(named).not.toHaveAttribute('lang');
+    expect(screen.queryByRole('img', { name: /^Cover of / })).toBeNull();
+  });
+});

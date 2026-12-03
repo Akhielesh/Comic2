@@ -710,6 +710,60 @@ describe('ImmersiveReader speaks the edition (fx-readerchrome)', () => {
     expect(layer.closest('[lang]')).toHaveAttribute('lang', 'hi');
   });
 
+  it('"Their page" on a spread keeps the book\'s sides in an Arabic edition: page 2\'s handwriting left, page 3\'s right', () => {
+    reduce = true;
+    setViewport(1280, 800);
+    const doc = editionDoc('ar', 'لص الزعفران', 'دلهي القديمة.');
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={2} language={slot('ar')} onExit={() => undefined} theirPages={{ [doc.pages[1].id]: ['u/hand-2.webp'], [doc.pages[2].id]: ['u/hand-3.webp'] }} />);
+    // A left-to-right book: the spread shows page 2 on the left and page 3 on the right, under a right-to-left chrome.
+    expect(root()).toHaveAttribute('dir', 'rtl');
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة الأصلية' }));
+    const layer = screen.getByTestId('immersive-their-page');
+    // The row runs left to right like the spread, never mirrored by the chrome; its name keeps the edition's voice.
+    expect(layer).toHaveAttribute('dir', 'ltr');
+    expect(layer.closest('[lang]')).toHaveAttribute('lang', 'ar');
+    expect(layer).toHaveAccessibleName(/^الصفحة الأصلية: /);
+    const imgs = within(layer).getAllByRole('img');
+    expect(imgs.map((img) => img.getAttribute('src') || '')).toEqual([expect.stringContaining('hand-2'), expect.stringContaining('hand-3')]);
+    expect(imgs.map((img) => img.getAttribute('alt'))).toEqual(['الصفحة المكتوبة بخط اليد 1 من 2', 'الصفحة المكتوبة بخط اليد 2 من 2']);
+  });
+
+  it('"Their page" on a right-to-left book\'s spread runs right to left like the spread, in reading order, under an English chrome', () => {
+    reduce = true;
+    setViewport(1280, 800);
+    const doc = drawnDoc();
+    doc.format = { ...doc.format, readingDirection: 'rtl' };
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage={2} onExit={() => undefined} theirPages={{ [doc.pages[1].id]: ['u/hand-2.webp'], [doc.pages[2].id]: ['u/hand-3.webp'] }} />);
+    expect(root()).toHaveAttribute('dir', 'ltr');
+    fireEvent.click(screen.getByTestId('reader-hud-their-page'));
+    const layer = screen.getByTestId('immersive-their-page');
+    // Page 2 sits on the right of a right-to-left spread, so its handwriting does too: the row's first image is on the right,
+    // and a screen reader still meets page 2's first.
+    expect(layer).toHaveAttribute('dir', 'rtl');
+    const imgs = within(layer).getAllByRole('img');
+    expect(imgs.map((img) => img.getAttribute('src') || '')).toEqual([expect.stringContaining('hand-2'), expect.stringContaining('hand-3')]);
+    expect(imgs[0]).toHaveAttribute('alt', 'The handwritten page 1 of 2');
+  });
+
+  it('a cover\'s own description (English, written by DreamStream) says en in a Hindi edition; without one the cover is named in Hindi', async () => {
+    reduce = true;
+    const doc = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
+    doc.cover.readerAlt = 'The original hand-drawn cover: two people, a car and a flag.';
+    const view = render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro={false} initialPage="cover" language={slot('hi')} onExit={() => undefined} />);
+    expect(root()).toHaveAttribute('lang', 'hi');
+    const described = await screen.findByRole('img', { name: 'The original hand-drawn cover: two people, a car and a flag.' });
+    expect(described).toHaveAttribute('lang', 'en');
+    // The transcript reads it in an English voice too.
+    const english = Array.from(screen.getByTestId('reader-transcript').querySelectorAll('span[lang="en"]')).map((s) => s.textContent);
+    expect(english).toContain('The original hand-drawn cover: two people, a car and a flag.');
+    view.unmount();
+    const plain = editionDoc('hi', 'केसर चोर', 'पुरानी दिल्ली। गर्मी से पहले।');
+    render(<ImmersiveReader doc={plain} urlFor={fakeUrlFor} intro={false} initialPage="cover" language={slot('hi')} onExit={() => undefined} />);
+    const named = await screen.findByRole('img', { name: / का कवर$/ });
+    expect(named).not.toHaveAttribute('lang');
+    expect(named.closest('[lang]')).toHaveAttribute('lang', 'hi');
+  });
+
   it('Japanese: the end reads おしまい with the language’s own stop; an undrawn deep link explains itself in Japanese', async () => {
     reduce = true;
     const doc = editionDoc('ja', 'サフランどろぼう', '旧デリー。');

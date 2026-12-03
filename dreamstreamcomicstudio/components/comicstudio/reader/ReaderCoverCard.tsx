@@ -22,7 +22,10 @@ export interface ReaderCoverCardProps {
   /** Public creator name (only when the author chose to show it). */
   creator?: string;
   coverUrl?: string;
+  /** The cover's own description; without it the image is named by `labels.coverOf` in the chrome's language. */
   coverAlt?: string;
+  /** The language `coverAlt` is written in (a BCP 47 tag) when it is not the chrome's: the image says so. */
+  coverAltLang?: string;
   fallbackCoverUrl?: string;
   /** Cover width / height. */
   aspect?: number;
@@ -84,6 +87,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
   creator,
   coverUrl,
   coverAlt,
+  coverAltLang,
   fallbackCoverUrl,
   aspect,
   pageCount,
@@ -138,6 +142,7 @@ export const ReaderCoverCard: React.FC<ReaderCoverCardProps> = ({
               ref={coverImage}
               src={visibleCover}
               alt={coverAlt || labels?.coverOf?.(title) || `Cover of ${title}`}
+              {...(coverAlt ? langOf(coverAltLang) : {})}
               className="absolute inset-0 h-full w-full object-cover"
               decoding="async"
               fetchPriority="high"
