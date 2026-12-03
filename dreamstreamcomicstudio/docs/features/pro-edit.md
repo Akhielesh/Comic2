@@ -336,6 +336,24 @@ tool row's sheet) keeps its place.
 beside the page, and the other floating layouts (foldables, the Pro dock's stand-in) keep the page outside the panel's
 bounds.
 
+The balloon menu and the inline text editor are the one surface while they are up: a layered inspector (the sheet, the
+floating panel) steps out for them and comes back after. The aside dock is in the page flow, under neither, so it stays:
+the comic-wide style tiles never come back under a balloon that is still selected. A tablet's Page tools stay collapsed
+to their handle through them too, and the stage keeps its inset (nothing springs up behind the menu or the keyboard).
+
+A line picked in the Page tools' own script (its row, a field in it, Add line) selects its balloon, but the person is
+working in the tools: under a layered presentation the panel waits, so the tools and the field being typed in stay (the
+sheet on phones and tablets in portrait would take the tools' place; the floating panel's room on a landscape phone and a
+foldable is the tools' own column). A tap on the balloon on the page (or the phone's Lettering button, on the rail too)
+opens it. Docked in the aside, the panel takes the styles' place as usual, and the row picked holds still on screen (the
+aside never jumps up to the panel for a pick made in it, also when the panel had been put away for the last balloon; a
+balloon picked on the page still brings the panel into view).
+
+On a landscape phone the floating panel's room starts at the stage column: it never covers the toolbar rail (Move /
+Mark up, Undo, Lettering, Tools). The tablet's lettering sheet has hairlines on three sides, as the tools sheet it stands
+on, and a drag up from the collapsed handle keeps the home-indicator inset under the handle row (the sheet's top follows
+the finger from the first pixel).
+
 Keyboard: Esc inside the inspector (or its close button) closes it, keeps the selection and puts focus back on the
 balloon; F6 moves between the selected balloon and the inspector (`aria-keyshortcuts="F6"`); a status chip (crowded,
 dense, overflow, too much text) or the balloon menu's "Style…" moves focus into it. Selecting on the balloon itself
@@ -357,9 +375,10 @@ is a target), and while the zoom controls show at the canvas's foot it stands cl
 "Got it" is remembered per account (`cs.coach.editor:<account>`, the device key when signed out; storage in try/catch).
 
 Tests: `board/PageEditor.presentation.test.tsx` (presentation per width, focus and the trap at the collapsed handle, the
-landscape side opening for the panel, tablet chrome and its status slot, the hint over the page and above the zoom
-controls), `lettering/LetteringInspector.test.tsx` (`placeBeside`, `roomBesidePage`), `lettering/letteringFixes.test.tsx`
-(the sheet cap), `board/ui.test.tsx` (`tabReachable`), `mobile/editor/editor.test.tsx` (the handle), and the
+landscape side opening for the panel and the rail kept clear, the dock and the collapsed tools through the menu and the
+text editor, a line picked in the script on a phone, a tablet, a landscape phone, a foldable and the aside, tablet chrome and its status slot, the hint
+over the page and above the zoom controls), `lettering/LetteringInspector.test.tsx` (`placeBeside`, `roomBesidePage`), `lettering/letteringFixes.test.tsx`
+(the sheet cap), `board/ui.test.tsx` (`tabReachable`), `mobile/editor/editor.test.tsx` (the handle and a drag up from it), and the
 `editor-inspector` layout check (`tests/e2e/helpers/layoutAsserts.ts`) on the layout smoke's balloon-selected scenes at
 768, 1024, 1180, 1280 and 1440 plus the 768 × 1024 touch-tablet scene.
 
