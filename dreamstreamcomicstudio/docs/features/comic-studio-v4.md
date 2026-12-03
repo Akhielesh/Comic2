@@ -142,6 +142,9 @@ client (components/comicstudio)                 server (server/src/comic, routes
   `ops` event → debounced persist ≤500 ms, forced flush at turn end). Subscribers =
   active SSE streams for that project. A stream ends when its turn and every job it
   started settle (keeps the container sleepable — no idle open streams, no polling).
+  A tab with no stream of its own hears work started elsewhere through one attach stream
+  (`{kind:'attach'}`), opened when `GET /projects/:id` says `live` work runs and ended by
+  the server when that work settles (live-agent.md §11).
 - **Interrupted jobs**: on session load, renders stuck in `queued/rendering` for >3 min
   become `failed` ("Interrupted — retry").
 - **Cancel**: `POST /cancel` is scoped to what it says it stops. Each message request runs

@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { DENSITY, FOCUS_RING, FONT_DISPLAY } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { LIBRARY_HREF } from './ReadSection';
+import { dictationSupported } from '../../../services/dictation/support';
 import './studioDirectory.css';
 
 export interface StudioDirectoryProps {
@@ -37,7 +38,8 @@ export function StudioDirectory({ signedIn, onSignIn, onStartCreating, onOpenCom
           <p>Ask a question or talk through an idea. You can start a conversation without opening a project.</p>
           <div className="studio-directory-chat-actions">
             <a className={actionClass} href={AUTH_WORKSPACE_PATHS.chat}>Start a chat <ArrowRight aria-hidden /></a>
-            <a className={actionClass} href={AUTH_WORKSPACE_PATHS.voice}>Talk by voice <ArrowRight aria-hidden /></a>
+            {/* Only where this browser can listen: elsewhere the voice entry would be an ordinary text chat. */}
+            {dictationSupported() && <a className={actionClass} href={AUTH_WORKSPACE_PATHS.voice}>Talk by voice <ArrowRight aria-hidden /></a>}
           </div>
         </li>
         <li>

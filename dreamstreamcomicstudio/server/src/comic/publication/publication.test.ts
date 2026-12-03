@@ -301,6 +301,26 @@ describe('publish', () => {
     expect(payload!.urls[snapshotPathList[0]]).toBe(`https://cdn.test/${snapshotPathList[0]}`);
   });
 
+  it('public: the row’s card facts are the published snapshot’s, and an update publish refreshes them', async () => {
+    const doc = richDoc();
+    doc.pages[2].render = { status: 'none', history: [] };
+    setup(doc);
+    await publish(ctx, { visibility: 'public' });
+    // Page 3 is planned but not drawn, so it is not published: the card counts what readers get.
+    expect(store.projects.get('proj-1')!.state).toMatchObject({ styleCategory: 'Ligne claire', styleAspectRatio: doc.format.pageAspect, studioPages: 2, studioRendered: 2 });
+
+    // The owner draws page 3, restyles, and publishes the update: the row stays public and shows the update.
+    ctx.session.commit([
+      { op: 'render', target: { kind: 'page', id: 'pg_3' }, patch: { status: 'ready', asset: asset('p3-v2') } },
+      { op: 'style', patch: { name: 'Gouache noir' } }
+    ]);
+    clock += 1000;
+    await publish(ctx, { visibility: 'public' });
+    const p = store.projects.get('proj-1')!;
+    expect(p.isPublic).toBe(true);
+    expect(p.state).toMatchObject({ styleCategory: 'Gouache noir', studioPages: 3, studioRendered: 3 });
+  });
+
   it('never maps a project id to an UNLISTED publication', async () => {
     await publish(ctx, { visibility: 'unlisted' });
     expect(await loadPublicByProjectId('proj-1')).toBeNull();

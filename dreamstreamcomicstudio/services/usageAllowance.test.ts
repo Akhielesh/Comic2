@@ -2,6 +2,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn(), put: vi.fn() }));
 vi.mock('./apiClient', () => api);
+/** The auth events this tab hears (synthetic accounts): the store only listens. */
+const auth = vi.hoisted(() => ({
+  listener: null as null | ((event: string, session: { user: { id: string } } | null) => void),
+  emit(event: string, userId: string | null) {
+    auth.listener?.(event, userId ? { user: { id: userId } } : null);
+  }
+}));
+vi.mock('./supabase', () => ({
+  supabase: {
+    auth: {
+      onAuthStateChange: (fn: NonNullable<typeof auth.listener>) => {
+        auth.listener = fn;
+        return { data: { subscription: { unsubscribe: () => undefined } } };
+      }
+    }
+  }
+}));
 
 import {
   __resetAllowanceStore,
@@ -13,6 +30,7 @@ import {
   normalizeAllowanceStatus,
   refreshAllowanceStatus,
   showsUsageMeter,
+  subscribeAllowanceStatus,
   updateUsageBudget,
   usageTone
 } from './usageAllowance';
@@ -109,6 +127,50 @@ describe('refreshAllowanceStatus (event-driven, coalesced — never a timer)', (
     await refreshAllowanceStatus(0);
     expect(await refreshAllowanceStatus(0)).toBeNull();
     expect(getLastAllowanceStatus()?.pctLeft).toBe(38);
+  });
+});
+
+// ux-app-models-dollars-governed (shared device): the Models workspace reads dollars or shares from this store. An
+// admin's "no limit applies", read seconds before they signed out, was reused for the next person who signed in.
+describe('the store follows the account this tab acts as', () => {
+  it('a sign-out forgets the status, so the next account is read afresh (no reuse inside 30 s)', async () => {
+    auth.emit('INITIAL_SESSION', 'synthetic-admin');
+    api.get.mockResolvedValueOnce({ ...SERVER, governed: false });
+    expect((await refreshAllowanceStatus())?.governed).toBe(false);
+    expect((await refreshAllowanceStatus())?.governed).toBe(false); // same account, fresh read reused
+    expect(api.get).toHaveBeenCalledTimes(1);
+
+    const heard: unknown[] = [];
+    subscribeAllowanceStatus((status) => heard.push(status));
+    auth.emit('SIGNED_OUT', null);
+    expect(getLastAllowanceStatus()).toBeNull();
+    expect(heard).toEqual([null]); // mounted surfaces drop it too (read as governed until the next read)
+
+    auth.emit('SIGNED_IN', 'synthetic-member');
+    api.get.mockResolvedValueOnce(SERVER);
+    expect((await refreshAllowanceStatus())?.governed).toBe(true);
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('another account signing in on this tab forgets it too; the same account’s token refresh does not', async () => {
+    auth.emit('INITIAL_SESSION', 'synthetic-admin');
+    api.get.mockResolvedValueOnce({ ...SERVER, governed: false });
+    await refreshAllowanceStatus();
+    auth.emit('TOKEN_REFRESHED', 'synthetic-admin');
+    expect(getLastAllowanceStatus()?.governed).toBe(false);
+    auth.emit('SIGNED_IN', 'synthetic-member');
+    expect(getLastAllowanceStatus()).toBeNull();
+  });
+
+  it('a read still on its way for the previous account is never published', async () => {
+    auth.emit('INITIAL_SESSION', 'synthetic-admin');
+    let answer: (value: unknown) => void = () => undefined;
+    api.get.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const pending = refreshAllowanceStatus();
+    auth.emit('SIGNED_IN', 'synthetic-member');
+    answer({ ...SERVER, governed: false });
+    expect(await pending).toBeNull();
+    expect(getLastAllowanceStatus()).toBeNull();
   });
 });
 

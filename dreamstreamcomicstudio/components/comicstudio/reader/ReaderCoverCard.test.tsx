@@ -48,8 +48,11 @@ describe('ReaderCoverCard call to action', () => {
     const path = await import('node:path');
     const src = readFileSync(path.resolve(__dirname, '..', 'PublicComicReader.tsx'), 'utf8');
     const cta = src.split('\n').find((line) => line.includes('cta={isOwner')) ?? '';
-    expect(cta).toContain("label: 'Made with Comic Studio'");
+    // In the reader's language (readerStrings madeWith), naming the studio: "Made with Comic Studio" in English.
+    expect(cta).toContain("t('madeWith', { name: 'Comic Studio' })");
     expect(cta).not.toMatch(/make your own|DreamStream/i);
+    const { readerString } = await import('../i18n/readerStrings');
+    expect(readerString('en', 'madeWith', { name: 'Comic Studio' })).toBe('Made with Comic Studio');
   });
 });
 
@@ -57,4 +60,17 @@ it('describes an editorial cover using its published description', () => {
   render(<ReaderCoverCard title="The Last Orchard on Six" coverUrl="/cover.webp" coverAlt="A young grafter holds a cutting beside an orbital pear tree." creator="DreamStream Studio Originals" onRead={vi.fn()} />);
   expect(screen.getByRole('img',{name:'A young grafter holds a cutting beside an orbital pear tree.'})).toBeVisible();
   expect(screen.getByText(/DreamStream Studio Originals/)).toBeVisible();
+});
+
+it('marks the cover\'s own description with its language inside a Hindi chrome; the chrome\'s own cover name inherits Hindi', () => {
+  const alt = 'The original hand-drawn cover: two people, a car and a flag.';
+  const { unmount } = render(<ReaderCoverCard title="केसर चोर" coverUrl="/cover.webp" coverAlt={alt} coverAltLang="en" chromeLang="hi" labels={{ coverOf: (t) => `${t} का कवर` }} onRead={vi.fn()} />);
+  expect(screen.getByTestId('reader-cover-card')).toHaveAttribute('lang', 'hi');
+  expect(screen.getByRole('img', { name: alt })).toHaveAttribute('lang', 'en');
+  expect(screen.getByRole('img', { name: alt })).toHaveAttribute('dir', 'ltr');
+  unmount();
+  render(<ReaderCoverCard title="केसर चोर" coverUrl="/cover.webp" coverAltLang="en" chromeLang="hi" labels={{ coverOf: (t) => `${t} का कवर` }} onRead={vi.fn()} />);
+  const named = screen.getByRole('img', { name: 'केसर चोर का कवर' });
+  expect(named).not.toHaveAttribute('lang');
+  expect(named.closest('[lang]')).toHaveAttribute('lang', 'hi');
 });

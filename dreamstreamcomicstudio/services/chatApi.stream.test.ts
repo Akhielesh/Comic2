@@ -18,7 +18,8 @@ vi.mock('./apiClient', () => {
   };
 });
 
-import { sendChatMessageStream } from './chatApi';
+import { sendChatMessageStream, runSwarmStream, isTransportError, StreamIdleError } from './chatApi';
+import { interruptedNoticeOf } from './chatErrors';
 
 const encoder = new TextEncoder();
 const sseStream = (records: string[]): ReadableStream<Uint8Array> =>
@@ -146,5 +147,256 @@ describe('sendChatMessageStream', () => {
     const retryReq = postMock.mock.calls[0][1] as { reasoningLevel?: string };
     expect(retryReq.reasoningLevel).toBe('none');
     expect(res.text).toBe('fast answer');
+  });
+});
+
+// code-chat-silent-rerun: the `meta` event means the server took the turn (reserved it and is
+// running it). Only a turn the server never took may be re-run on the buffered endpoint; after
+// `meta` nothing is re-run behind the person's back — the turn ends with a notice and Retry.
+const META = 'event: meta\ndata: {"model":"m","source":"openrouter"}\n\n';
+const STEP = 'event: agent_step\ndata: {"phase":"start","tool":"web_search","index":0,"iteration":1}\n\n';
+
+/** An SSE body that sends `records`, then the connection drops (a mobile network cut). */
+const droppingStream = (records: string[], error: Error = new TypeError('network error')): ReadableStream<Uint8Array> => {
+  let sent = false;
+  return new ReadableStream({
+    pull(controller) {
+      if (!sent) {
+        sent = true;
+        for (const r of records) controller.enqueue(encoder.encode(r));
+        return;
+      }
+      controller.error(error);
+    }
+  });
+};
+
+/** An SSE body that sends `records`, then goes silent forever (a proxy holding the stream). */
+const stallingStream = (records: string[]): ReadableStream<Uint8Array> =>
+  new ReadableStream({
+    start(controller) {
+      for (const r of records) controller.enqueue(encoder.encode(r));
+    }
+  });
+
+const rejection = async (p: Promise<unknown>): Promise<unknown> => p.then(() => { throw new Error('expected a rejection'); }, (e: unknown) => e);
+
+describe('sendChatMessageStream: re-runs only a turn the server never took', () => {
+  beforeEach(() => {
+    postStreamMock.mockReset();
+    postMock.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('no meta: a dropped connection falls back to the buffered endpoint', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: droppingStream([]) });
+    postMock.mockResolvedValue({ text: 'buffered answer', model: 'm' });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, { onDelta: () => {} });
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(res.text).toBe('buffered answer');
+  });
+
+  it('meta, then the connection drops during the tool phase: no buffered re-run, a connection-lost notice', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: droppingStream([META, STEP]) });
+    postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const steps: unknown[] = [];
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'weather?' }] } as never, { onAgentStep: (e) => steps.push(e) }));
+    expect(postMock).not.toHaveBeenCalled(); // never re-run after the server took the turn
+    expect(steps).toHaveLength(1);
+    expect(interruptedNoticeOf(err)).toMatchObject({ kind: 'connection-lost' });
+  });
+
+  it('meta, then a partial answer, then the drop: no re-run (the partial answer stays on screen)', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: droppingStream([META, 'event: delta\ndata: {"content":"The tide is"}\n\n']) });
+    const deltas: string[] = [];
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'tides?' }] } as never, { onDelta: (c) => deltas.push(c) }));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(deltas.join('')).toBe('The tide is');
+    expect(interruptedNoticeOf(err)?.kind).toBe('connection-lost');
+  });
+
+  it('meta, the whole final, then the drop before the stream closes: the answer is kept with all it carries', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: droppingStream([
+        META,
+        'event: delta\ndata: {"content":"Tides follow the moon."}\n\n',
+        'event: final\ndata: {"text":"Tides follow the moon.","model":"m","citations":[{"url":"https://example.test/tides","title":"Tides"}],"images":[{"url":"https://img.example.test/moon.png","title":"Moon"}]}\n\n'
+      ])
+    });
+    postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'tides?' }] } as never, { onDelta: () => {} });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.text).toBe('Tides follow the moon.');
+    expect(res.citations).toHaveLength(1);
+    expect(res.images).toHaveLength(1);
+  });
+
+  it('meta, a final with only a picture, then the drop: the picture is the answer, never a paid Retry', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: droppingStream([META, STEP, 'event: final\ndata: {"text":"","model":"m","images":[{"url":"https://img.example.test/cat.png","title":"A cat"}]}\n\n'])
+    });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'Draw a cat' }] } as never, { onAgentStep: () => {} });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.images).toHaveLength(1);
+  });
+
+  it('meta, an empty final, then the drop: still "No answer came back", not "Connection lost"', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: droppingStream([META, 'event: final\ndata: {"text":"","model":"m"}\n\n']) });
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');
+  });
+
+  it('meta, then the stream goes silent: the idle watchdog ends the turn with a notice, no re-run', async () => {
+    vi.useFakeTimers();
+    postStreamMock.mockResolvedValue({ ok: true, body: stallingStream([META]) });
+    const promise = rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, {}));
+    await vi.advanceTimersByTimeAsync(46_000);
+    const err = await promise;
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('connection-lost');
+  });
+
+  it('the idle watchdog’s own error is not a transport error (it cannot trigger a re-run by its words)', () => {
+    expect(isTransportError(new StreamIdleError())).toBe(false);
+    expect(new StreamIdleError().message).not.toMatch(/network|connection was lost|failed to fetch|load failed/i);
+  });
+
+  it('meta, then an empty final on a high-thinking turn: a no-answer notice whose Retry runs light, no re-run', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([META, 'event: reasoning\ndata: {"reasoning":"hmm…"}\n\n', 'event: final\ndata: {"text":"","model":"m"}\n\n'])
+    });
+    const err = await rejection(
+      sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }], reasoningLevel: 'high' } as never, { onReasoning: () => {} })
+    );
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)).toMatchObject({ kind: 'no-answer', lightRetry: true });
+  });
+
+  it('meta, then a final with an image and no words: the paid image is the answer, never a no-answer notice', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        META,
+        STEP,
+        'event: final\ndata: {"text":"","model":"m","images":[{"url":"https://img.example.test/cat.png","title":"A cat"}]}\n\n'
+      ])
+    });
+    postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'Draw a cat' }] } as never, { onAgentStep: () => {} });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.images).toHaveLength(1);
+  });
+
+  it('meta, then a final with a chart and no words: the chart is the answer', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        META,
+        'event: final\ndata: {"text":"  ","model":"m","artifacts":[{"type":"agent_activity","data":{}},{"type":"chart","data":{"series":[]}}]}\n\n'
+      ])
+    });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'Chart my steps' }] } as never, {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.artifacts?.map((a) => a.type)).toContain('chart');
+  });
+
+  it('meta, then a final that carries only the live tool trace: still "No answer came back"', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([META, 'event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"agent_activity","data":{}}]}\n\n'])
+    });
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');
+  });
+
+  it('meta, then a server error (a timeout) is shown as it is: no buffered re-run', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([META, 'event: error\ndata: {"message":"This took too long (the model timed out after 90s)."}\n\n'])
+    });
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)).toBeNull();
+    expect(String((err as Error).message)).toMatch(/too long/);
+  });
+
+  it('Stop is never recovered or turned into a notice', async () => {
+    const ac = new AbortController();
+    postStreamMock.mockResolvedValue({ ok: true, body: droppingStream([META], new DOMException('aborted', 'AbortError')) });
+    ac.abort();
+    const err = await rejection(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, { signal: ac.signal }));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)).toBeNull();
+  });
+});
+
+describe('runSwarmStream: a billed empty swarm answer never buys a second turn', () => {
+  beforeEach(() => {
+    postStreamMock.mockReset();
+    postMock.mockReset();
+  });
+
+  it('meta + empty final: a no-answer notice, no buffered chat turn', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: sseStream([META, 'event: final\ndata: {"text":"   ","model":"m"}\n\n']) });
+    postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const err = await rejection(runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');
+  });
+
+  it('meta + a synthesis with no words but cards its agents made: the cards are the answer', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        META,
+        'event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"swarm_trace","data":{}},{"type":"weather","data":{"city":"Lisbon"}}]}\n\n'
+      ])
+    });
+    const res = await runSwarmStream({ messages: [{ role: 'user', content: 'Plan my Lisbon weekend' }] } as never, {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.artifacts?.map((a) => a.type)).toEqual(['swarm_trace', 'weather']);
+  });
+
+  it('meta + a final with only the swarm plan: a no-answer notice', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream([META, 'event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"swarm_trace","data":{}}]}\n\n'])
+    });
+    const err = await rejection(runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, {}));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('no-answer');
+  });
+
+  it('meta, then the connection drops: a connection-lost notice, no buffered chat turn', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: droppingStream([META, 'event: trace\ndata: {"goal":"g","agents":[]}\n\n']) });
+    const err = await rejection(runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, { onTrace: () => {} }));
+    expect(postMock).not.toHaveBeenCalled();
+    expect(interruptedNoticeOf(err)?.kind).toBe('connection-lost');
+  });
+
+  it('meta, the whole final, then the drop before the stream closes: the swarm answer is kept', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: droppingStream([META, 'event: final\ndata: {"text":"Three laptops, compared.","model":"m","artifacts":[{"type":"swarm_trace","data":{}}]}\n\n'])
+    });
+    postMock.mockResolvedValue({ text: 'a second, paid answer', model: 'm' });
+    const res = await runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.text).toBe('Three laptops, compared.');
+  });
+
+  it('no meta and nothing came back (the server never took it): one regular answer, as before', async () => {
+    postStreamMock.mockResolvedValue({ ok: true, body: sseStream([]) });
+    postMock.mockResolvedValue({ text: 'regular answer', model: 'm' });
+    const res = await runSwarmStream({ messages: [{ role: 'user', content: 'Compare three laptops' }] } as never, { onDelta: () => {} });
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(res.text).toBe('regular answer');
   });
 });

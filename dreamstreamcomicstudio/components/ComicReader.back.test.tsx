@@ -22,12 +22,13 @@ vi.mock('./comicstudio/PublicComicReader', async () => {
     });
   });
   return {
-    PublicComicReader: ({ source, onClose }: { source?: { kind: string; projectId?: string }; onClose?: () => void }) => {
+    PublicComicReader: ({ source, onClose, navigate }: { source?: { kind: string; projectId?: string }; onClose?: () => void; navigate?: (href: string) => void }) => {
       const projectId = source?.projectId ?? '';
       return (
         <div data-testid="v4-reader">
           v4 reader for {projectId}
           <button onClick={onClose}>close v4</button>
+          <button onClick={() => navigate?.('/c/AbCdEfGhIjKlMnOpQ?p=2')}>move to share link</button>
           {projectId.startsWith('v4view') && <ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="page" autoFocus={false} />}
         </div>
       );
@@ -372,6 +373,20 @@ describe('Back closes the v4 reader too', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'close v4' }));
     await waitFor(() => expect(h2.onClose).toHaveBeenCalledTimes(1));
     expect(readerState()).toBeUndefined();
+  });
+});
+
+describe('a legacy link moving to /c/<slug> (fx-readerchrome)', () => {
+  it('pops the reader’s own entry first, so the move replaces the ?view=read entry and Back never lands on the old link', async () => {
+    const h = handlers();
+    render(<ComicReader project={project('v4move', { studioVersion: 4 })} isReadOnly {...h} />);
+    expect(await screen.findByTestId('v4-reader')).toBeInTheDocument();
+    expect(readerState()).toBe('v4move');
+    fireEvent.click(screen.getByRole('button', { name: 'move to share link' }));
+    // The location.replace runs once the reader's entry has gone, on the entry it was opened from (jsdom does not
+    // follow it: it prints "Not implemented: navigation to another Document"); the comic is not closed meanwhile.
+    await expectBackWhereOpened();
+    expect(h.onClose).not.toHaveBeenCalled();
   });
 });
 

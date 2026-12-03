@@ -70,6 +70,7 @@ import {
   withServerVariants
 } from './snapshot.js';
 import { createSupabasePublicationStore, SlugTakenError, type PublicationBackend, type PublishedListing } from './store.js';
+import { listingFactsOf } from '../store.js';
 
 // ── Dependencies (injectable for tests) ──────────────────────────────────────
 
@@ -958,12 +959,16 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
   });
 }
 
-/** What a PUBLIC gallery row shows: the published (gated) source-language title and logline. */
+/**
+ * What a PUBLIC gallery row shows: the published (gated) source-language title and logline, and the snapshot's card
+ * facts (style name, page aspect, the published pages), so an update publish refreshes them too.
+ */
 function listingOf(snapshot: ComicDoc | null): PublishedListing | undefined {
   if (!snapshot) return undefined;
   return {
     name: cleanText(snapshot.brief?.title || snapshot.cover?.title || 'Untitled comic', 200) || 'Untitled comic',
-    overview: cleanText(snapshot.brief?.logline || '', 600)
+    overview: cleanText(snapshot.brief?.logline || '', 600),
+    facts: listingFactsOf(snapshot)
   };
 }
 

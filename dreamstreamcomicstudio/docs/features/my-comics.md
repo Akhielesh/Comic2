@@ -60,7 +60,10 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   draft's control is); "Publish your changes" and "See why it is paused" → the Share sheet. It is a link to
   `/?view=studio&id=…&task=…` (a new tab opens it there), and a plain click opens the comic here through the task target
   (`workspaceTaskTarget.ts` `requestTaskTarget`, consumed by `ComicStudioShell`, which gained the `story` tab and the
-  `share` sheet). **It never carries an action**: nothing starts, nothing spends, and no price is shown.
+  `share` sheet). **It never carries an action**: nothing starts, nothing spends, and no price is shown. The tab it
+  names is the one the board opens on: `useStudio`'s first-load tab choice (Pages for a comic with pages) never
+  overwrites a tab chosen before or with the load, so "Reference art ready" opens on Cast and a cold `?task=languages`
+  link on Languages (fx-sleep; `ComicStudio.taskTarget.test.tsx`).
 - **The Share sheet on arrival.** The `share` target brings the board forward (on a phone the studio opens on the
   conversation) and runs `open_share`. The header's Share button answers it (`event.preventDefault()`) and opens its
   sheet: one sheet, and the board stays on its tab. Only with no Share button mounted does `useStudio` open the Read tab

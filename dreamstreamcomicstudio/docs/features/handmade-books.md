@@ -372,7 +372,7 @@ on a page whose words came from handwriting (`handmade/theirPages.ts theirPagesM
 source segment → the photos it was read from → their cleaned flats). On a spread it shows the handwriting of both
 pages on screen, in reading order, each handwritten page once (`components/comicstudio/handmade/theirHere.ts
 theirPagesHere`, shared by both readers), so a spread whose right-hand page alone came from handwriting still offers
-it. It flips to the handwritten page(s) and back; the focus moves onto them (the inline sheet's close button, the immersive overlay itself), and Escape goes back to the comic
+it; the handwriting sits on the same sides as the spread (the book's reading direction, in any reader language). It flips to the handwritten page(s) and back; the focus moves onto them (the inline sheet's close button, the immersive overlay itself), and Escape goes back to the comic
 page first (never out of the reader behind it), returning the focus to the toggle. The Read tab loads the map's module
 only for a handmade book (no other comic's studio download carries it) and passes the map; the shared and public
 readers never do (a test pins `PublicComicReader`), and a book whose photos were removed has no flats, so no button.

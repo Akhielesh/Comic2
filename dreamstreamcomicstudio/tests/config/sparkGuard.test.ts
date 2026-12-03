@@ -443,7 +443,8 @@ describe('spark guard — the detector', () => {
       'components/steps/comicCostDisplay.ts',
       'components/comicstudio/conversation/cost.ts',
       'components/comicstudio/board/costFormat.ts',
-      'packages/platform-core/src/cost/wording.ts'
+      'packages/platform-core/src/cost/wording.ts',
+      'components/models/priceWords.ts'
     ];
     const NOT_PRICE: Record<string, string> = {
       DOLLAR_CONTEXT: 'a display context, not text',
@@ -459,7 +460,10 @@ describe('spark guard — the detector', () => {
       boardCostContext: 'a display context, not text',
       COST_MICROS_HEADER: 'an HTTP header name',
       usdToMicros: 'a number',
-      microsToUsd: 'a number'
+      microsToUsd: 'a number',
+      IMAGE_PRICE_ANCHOR_ID: 'a model id',
+      imagePriceAnchor: 'a comparison point (an object), not text',
+      textPriceAnchor: 'a comparison point (an object), not text'
     };
     const unknown: string[] = [];
     for (const rel of COST_MODULES) {

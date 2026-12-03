@@ -13,7 +13,7 @@ import { del, get, patch as apiPatch, post, postStream } from '../../services/ap
 import { buildApiUrl } from '../../services/clientConfig';
 import { readSSEStream } from '../../services/sse';
 import { REDRAW_SCOPES, normalizeDoc, type ComicDoc, type QualityTier, type RedrawScope, type RefAsset, type RefLabel, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import { STREAM_EVENT_NAMES, type SteerRequest, type SteerResponse, type StreamRequest, type StudioEvent } from '../../shared/comic/events';
+import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
@@ -348,6 +348,8 @@ export interface StudioProjectResponse {
   urls: Record<string, string>;
   /** Present once the server sends capabilities (P1-ROUTES); callers fall back to DEFAULT_CAPS. */
   caps?: StudioCaps;
+  /** What runs on the comic on the server right now (GET only; fx-sleep). Absent from an older server. */
+  live?: StudioLive;
 }
 
 // ── Projects ─────────────────────────────────────────────────────────────────
@@ -371,17 +373,12 @@ export async function createStudioProject(input: {
   }
 }
 
-export async function loadStudioRevision(id: string, expectedAccountId: string, signal: AbortSignal): Promise<number> {
-  const { rev } = await get<{ rev: number }>(projectPath(id) + '/revision', { expectedAccountId, signal, authOnly: true });
-  if (!Number.isSafeInteger(rev) || rev < 0) throw new Error('Invalid comic revision.');
-  return rev;
-}
-
 export async function loadStudioProject(id: string, opts: { signal?: AbortSignal } = {}): Promise<StudioProjectResponse> {
   try {
-    const res = await get<{ doc?: unknown; urls?: unknown; caps?: unknown }>(projectPath(id), { signal: opts.signal });
+    const res = await get<{ doc?: unknown; urls?: unknown; caps?: unknown; live?: unknown }>(projectPath(id), { signal: opts.signal });
     const caps = asCaps(res?.caps);
-    return { doc: asDoc(res?.doc), urls: asUrls(res?.urls), ...(caps ? { caps } : {}) };
+    const live = liveWorkOf(res?.live);
+    return { doc: asDoc(res?.doc), urls: asUrls(res?.urls), ...(caps ? { caps } : {}), ...(live ? { live } : {}) };
   } catch (err) {
     throw toStudioApiError(err, 'project');
   }
@@ -582,7 +579,9 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
   switch (type) {
     case 'hello': {
       const rev = num(parsed.rev);
-      return rev === undefined ? null : { type: 'hello', rev, turnId: str(parsed.turnId) || '' };
+      // An attach that joins mid-reply carries the reply so far (fx-sleep), so the bubble starts at its first word.
+      const drafts = helloDraftsOf(parsed.drafts);
+      return rev === undefined ? null : { type: 'hello', rev, turnId: str(parsed.turnId) || '', ...(drafts ? { drafts } : {}) };
     }
     case 'ops': {
       const rev = num(parsed.rev);
@@ -633,12 +632,15 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
       const saved = num(parsed.savedUsd);
       // Comic History: only a non-empty string id passes (anything else is dropped, never coerced).
       const before = str(parsed.beforeVersionId);
+      // An attach that stopped on its backstop while work still runs says so (fx-sleep): the studio attaches again.
+      const live = liveWorkOf(parsed.live);
       const done: StudioDoneEvent = {
         type: 'done',
         rev: num(parsed.rev) ?? -1,
         spentUsd: num(parsed.spentUsd) ?? 0,
         ...(saved !== undefined && saved > 0 ? { savedUsd: saved } : {}),
-        ...(before ? { beforeVersionId: before } : {})
+        ...(before ? { beforeVersionId: before } : {}),
+        ...(live && hasLiveWork(live) ? { live } : {})
       };
       return done;
     }
@@ -699,11 +701,12 @@ const watchBody = (body: ReadableStream<Uint8Array>, onChunk: () => void, signal
  * Run one studio turn or action: POST the request and deliver every StudioEvent until
  * the server's `done`. Resolves after `done` (or an `error` event followed by close).
  * Rejects with StudioApiError: `aborted` when `signal` fires, `connection_lost` on 45 s
- * of silence or an early close, or the mapped HTTP error.
+ * of silence or an early close, or the mapped HTTP error. An attach request (STREAM_ATTACH)
+ * runs nothing: it hears the comic's running work until the server says it settled.
  */
 export async function streamStudio(
   id: string,
-  req: StreamRequest,
+  req: StreamRequest | StreamAttachRequest,
   onEvent: (e: StudioEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {

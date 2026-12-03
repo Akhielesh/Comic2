@@ -89,3 +89,4 @@ export { announce, announcedText, countWords, resetAnnouncer, useAnnounce, ANNOU
 export { useOnline, useConnectivity, markReachable, readConnectivity, UNREACHABLE_HOLD_MS, type Connectivity, type OfflineReason } from './useOnline';
 export { useSelection, selectionReducer, EMPTY_SELECTION, type Selection, type SelectionAction, type SelectionState } from './useSelection';
 export { useScrollRestore, readScrollPosition, writeScrollPosition, RESTORE_ATTEMPTS } from './useScrollRestore';
+export { enterAction, isImeComposing, IME_KEY_CODE, type EnterAction, type EnterKeyLike } from './enterKey';

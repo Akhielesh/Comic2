@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
-import { bookPageTotal, clampIndex, isWithheld, keyDelta, readerItems, swipeDelta, tapDelta, viewOfItem } from './readerModel';
+import { localizeDoc } from '../../../shared/comic/i18n';
+import type { ComicDoc } from '../../../shared/comic/doc';
+import { bookPageTotal, clampIndex, fieldLanguage, isWithheld, keyDelta, readerItems, swipeDelta, tapDelta, viewOfItem } from './readerModel';
 
 const withCover = () =>
   makeSampleDoc((d) => {
@@ -134,5 +136,23 @@ describe('bookPageTotal', () => {
     doc.pages = doc.pages.map((p) => ({ ...p, n: Number.NaN }));
     expect(bookPageTotal(doc)).toBe(6);
     expect(bookPageTotal({ pages: [] })).toBe(0);
+  });
+});
+
+describe('fieldLanguage', () => {
+  const edition = (title?: string): { source: ComicDoc; hi: ComicDoc } => {
+    const source = makeSampleDoc();
+    source.i18n = {
+      editions: { hi: { lang: 'hi', lines: {}, balloons: {}, ...(title ? { cover: { title: { text: title, status: 'reviewed', sourceHash: 'x', at: 1 } } } : {}) } },
+      glossary: []
+    } as unknown as ComicDoc['i18n'];
+    return { source, hi: localizeDoc(source, 'hi') };
+  };
+  it('the edition’s language when it translated the field, the source’s when it kept it', () => {
+    const translated = edition('केसर चोर');
+    expect(fieldLanguage(translated.source, translated.hi, (d) => d.cover.title)).toBe('hi');
+    const kept = edition();
+    expect(fieldLanguage(kept.source, kept.hi, (d) => d.cover.title)).toBe('en');
+    expect(fieldLanguage(kept.source, kept.source, (d) => d.cover.title)).toBe('en');
   });
 });

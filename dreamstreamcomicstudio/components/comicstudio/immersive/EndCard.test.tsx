@@ -273,3 +273,44 @@ describe('EndCard: type, images, targets and focus', () => {
     expect(within(card()).getByText('Made with DreamStream')).toBeInTheDocument();
   });
 });
+
+// fx-readerchrome: the End card speaks the edition being read and declares it.
+describe('EndCard in the reading language', () => {
+  it('a Hindi edition: the heading, the actions and the credits in Hindi; the card says hi', () => {
+    const doc = makeSampleDoc((d) => {
+      d.format = { ...d.format, language: 'hi' };
+    });
+    renderCard({ browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER, authorName: 'mira' }, {}, doc);
+    expect(card()).toHaveAttribute('lang', 'hi');
+    expect(card()).toHaveAttribute('dir', 'ltr');
+    expect(within(card()).getByRole('heading', { name: 'समाप्त' })).toBeInTheDocument();
+    expect(within(card()).getByRole('link', { name: 'लाइब्रेरी देखें' })).toHaveAttribute('data-primary');
+    expect(within(card()).getByRole('link', { name: 'ऐसी कॉमिक बनाएँ' })).toBeInTheDocument();
+    for (const name of [/फिर से पढ़ें/, /शेयर करें/, /डाउनलोड/]) expect(within(card()).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(card()).getByText('DreamStream से बनाया गया')).toBeInTheDocument();
+  });
+
+  it('an Urdu edition reads right to left', () => {
+    renderCard(undefined, {}, makeSampleDoc((d) => {
+      d.format = { ...d.format, language: 'ur' };
+    }));
+    expect(card()).toHaveAttribute('dir', 'rtl');
+    expect(within(card()).getByRole('heading', { name: 'ختم' })).toBeInTheDocument();
+  });
+
+  it('the title says the language it is written in; "Read next" points the way the card reads', () => {
+    // An Arabic edition that kept the English title: the title says en; the arrow after "اقرأ التالي" points left.
+    const ar = makeSampleDoc((d) => {
+      d.format = { ...d.format, language: 'ar' };
+    });
+    renderCard({ upNext: UP_NEXT }, { titleLang: 'en' }, ar);
+    expect(within(card()).getByText('The Saffron Thief')).toHaveAttribute('lang', 'en');
+    expect(within(card()).getByText('The Saffron Thief')).toHaveAttribute('dir', 'ltr');
+    const readNext = within(card()).getByRole('link', { name: 'اقرأ التالي' });
+    expect(readNext.querySelector('svg.lucide-arrow-left')).not.toBeNull();
+    expect(readNext.querySelector('svg.lucide-arrow-right')).toBeNull();
+    cleanup();
+    renderCard({ upNext: UP_NEXT });
+    expect(within(card()).getByRole('link', { name: 'Read next' }).querySelector('svg.lucide-arrow-right')).not.toBeNull();
+  });
+});

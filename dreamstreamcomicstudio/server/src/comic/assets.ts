@@ -24,6 +24,7 @@ import { legacyArtScope, migratedArtPaths } from './legacyArtLocation.js';
 import { logger } from '../lib/logger.js';
 import type { AspectRatio, AssetRef, AssetVariant, Box, RefAsset, RefQuality } from '../../../shared/comic/doc.js';
 import { REF_LIMITS, UPLOAD_MIME } from '../../../shared/comic/refs.js';
+import { signedLinkReuseMs } from '../../../shared/comic/imagePaths.js';
 import { StudioError, type AssetStore, type EncodedImage } from './types.js';
 import {
   PRIVATE_BUCKET,
@@ -1189,7 +1190,7 @@ function createSupabaseAssetStoreInternal(opts: SupabaseAssetStoreOptions): Stor
       const ttl = protectedPreview ? Math.min(requested, PRIVATE_SIGNED_URL_TTL_SECONDS) : signOpts?.ttlSec ? requested : SIGNED_URL_TTL_SECONDS;
       const key = `${bucket}:${path}|${ttl}`;
       const hit = signedUrlCache.get(key);
-      const minRemaining = Math.min(SIGNED_URL_MIN_REMAINING_MS, (ttl * 1000) / 2);
+      const minRemaining = signedLinkReuseMs(ttl);
       if (hit && hit.expiresAt - now > minRemaining) {
         out[path] = hit.url;
         continue;

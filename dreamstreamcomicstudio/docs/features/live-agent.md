@@ -521,8 +521,131 @@ The Director's turn now keeps running in the browser while the person is away, a
   `settled` once per stream, with `outcome` done, failed, stopped, lost or busy, and the doc before and after. A Stop is
   reported as `stopped` from the studio's own Stop (`noteStop`), since the server ends a stopped stream with `done`.
   `useStudioWorking(accountId)` (`live/useStudioWorking.ts`) lists the comics with work in this tab.
-- **Not covered here:** a reload, a phone app switch or a dropped connection still ends the browser's stream; the server
-  finishes the turn and the reply shows on the next load.
+- **A reload, a phone app switch or a dropped connection** still ends the browser's own stream; the server finishes the
+  turn. Since fx-sleep the studio hears the rest by an attach stream as soon as it reads the comic again (on load, on the
+  person's return, or the resync after the break): §11.
 - **QA scene:** `/qa/comic-qa.html?surface=app&scene=live-turn` runs the real `useStudio` over a scripted fake transport
   (`?step=start`, `away` or `back` to open on a step). Tests: `live/studioStreams.test.ts`,
   `useStudio.live.test.tsx`, `studioReducer.adopt.test.ts`.
+
+## 11. Live work without polling (fx-sleep)
+
+The backend container sleeps 15 minutes after the last request (docs/infrastructure/COST_RUNBOOK.md §2.0), so an open
+comic reads nothing on a timer. Before this release a visible studio read `GET …/revision` every 45 to 60 s (every 8 s
+while something drew or a draft was planning or "ready"), and five-minute private art was re-signed about every
+4.5 minutes, so one open tab kept the container awake all day. Both are gone, and
+`tests/config/sleepabilityGuard.test.ts` fails on any new timer chain that reaches /api.
+
+**What the studio reads, and when.**
+- On load, and once when the person comes back (the tab turns visible, the window gets focus, the network returns; one
+  read shared by the three events a waking browser sends): `GET /projects/:id`. Never on a timer.
+- `GET /projects/:id/revision` stays on the server for tabs still running an older bundle; the client no longer calls it.
+
+**Work running elsewhere arrives by one attach stream.**
+- `GET /projects/:id` carries `live: { turn, jobs }` (`StudioLive`, shared/comic/events.ts): whether a director turn holds
+  the turn lock (a message, plan_pages or a director draft) and how many jobs the person started are in flight (renders,
+  translations; `StudioSession.retain('job')`). A UI action (Draw, Redraw, Approve on a render card, a fixed panel) runs
+  tracked (`ctx.track`) too, so a reload mid-render attaches to it like to the director's renders. The variant backfill is
+  upkeep and never counts.
+- When `live` shows work and the tab holds no message or action stream for the comic (its own or one adopted from the
+  registry, §10), `useStudio` opens one attach: `POST /projects/:id/stream` with `{ kind: 'attach' }` (`STREAM_ATTACH`).
+  The same route, so the same `requireActive` and owner check. The server (`server/src/comic/liveAttach.ts`) sends
+  `hello`, subscribes the stream to the session without running anything (nothing is reserved, screened, priced or
+  spent), and ends it with `done` once the turn, every job and every stream request have settled
+  (`StudioSession.whenSettled`; a request is held as `retain('request')` until its last commit, so the closing allowance
+  notice reaches the attach before its `done`, and `live` never shows it), at once when nothing runs, when the browser
+  goes (also while the route was still loading the comic: a stream already closed is not waited for), or after
+  `ATTACH_MAX_MS` (30 min) as a backstop.
+- A tab that joins while the director writes gets the reply so far: the session keeps each running turn's streamed text
+  (`StudioSession.replyDrafts`, dropped when the reply commits with its text and when the turn lock is released), and
+  the attach's `hello` carries it as `drafts` (msgId → text) in the same tick it subscribes, so no word is lost or
+  doubled. The reducer starts the bubble from that text (replacing a shorter part a dropped stream had brought, never a
+  reply that landed), and the `delta`s that follow append to it. Before, a reload mid-reply showed a bubble starting
+  mid-word. A `done` that leaves work running (the backstop) carries
+  `live`, and the studio reads the comic once, quietly, and attaches again.
+- The attach is an action stream with `actionType: 'attach'` in the live registry: steps, the reply so far, ops and
+  signed URLs fold in like any stream's, the studio shows it as working (Stop works on it), leaving the comic hands it
+  over and the next studio adopts it through `streams_adopt`, and it settles as a moment. A revision gap behind its
+  `hello` refetches through the usual resync, which opens no second attach. While every open stream is an attach
+  (`attachOnly`), the activity line says what the comic shows when no step is live ("2 images still drawing…", as with
+  no stream at all), because the renders' start lines went out before the attach joined.
+- A dropped attach shows no error (the person did nothing): it reads the comic once, which may attach again, and that
+  read is quiet too (`StudioState.quietSync`): offline or mid-deploy it fails with no error line, and the next return
+  reads again. After `ATTACH_MAX_BREAKS` (3) breaks in a row it waits for the person to come back. A clean end resets
+  the count. An attach's `done` leaves the last turn's spend and saving alone (it ran nothing), so "Free, done by the
+  editor" from a reply beside it still shows.
+- A resync that fails stops the chase (`refresh_error` drops the revision gap it was after), so a server that is down is
+  not asked again in a loop; the next gap a stream shows, or the person's return, asks again.
+- Every open stream of a comic hears the session's events, so a reply's words are taken from one stream only
+  (`StudioState.draftFeeds`): an attach or an action stream beside a message stream never doubles them.
+- Not streamed: work a second device starts while this tab's own stream is open and that outlives it. The next read on
+  the person's return shows it.
+
+**Five-minute private art** (`usePrivateUrlRenewal.ts`, used by `useStudio`, `useHistory` and the owner preview in
+`PublicComicReader.tsx`) arms no timer. It renews protected links:
+- when the person is here: the tab turns visible, focus, back online (a return), or a pointer press, touch, wheel or
+  trackpad scroll, or key press (input: one look per `PRIVATE_INPUT_LOOK_MS`, 15 s), every link with less than
+  `PRIVATE_RENEW_EARLY_MS` (2 min) left, in one call, so someone reading or working never sees art blank at the
+  five-minute mark. A bare `scroll` event is not counted: a page can scroll by itself. The window sits below the point
+  where the server's signer still hands back the link it signed before (`signedLinkReuseMs` in
+  shared/comic/imagePaths.ts: half a link's life, 2.5 min for a 5-minute link), with `PRIVATE_RENEW_SKEW_MS` (30 s) for
+  a device clock ahead of the backend's, so an early renewal always gets a new link. Offline it asks nothing (the
+  network coming back is a return);
+- when the links change, as a render would, those with less than 30 s left; `urlFor` still asks at render time and an
+  `<img>` that fails still asks again;
+- each link at most once per `PRIVATE_RETRY_GAP_MS` (15 s), and only at one of those looks. A renewal that did not land
+  (the link is unchanged at the next look: the owner preview's quiet reload failing, say) is asked for again by input
+  after 15 s, then 30 s, and after `PRIVATE_INPUT_RETRIES` (3) asks only by the person's next return, which starts the
+  count over. So a failing backend is asked at most three times per return, never every 15 s. A link that ran out is
+  hidden at the first look after it did. In the studio an early ask that fails does not count toward `MAX_SIGN_ATTEMPTS`
+  (only an ask the link needs now does), so a few failed early tries in a tunnel never mark working art "Preview
+  unavailable" or stop the return from renewing it. The owner preview, which reloads the whole comic to renew, relies
+  on this back-off for a failed reload and asks nothing on a failing image until a reload lands (fx-readerchrome;
+  `docs/features/comic-reader.md`).
+- The studio renews only paths it handed out since their last renewal, and tells the hook which it asked for (the
+  others stay due for the next look): a renewal that lands takes a path out of the set, and the new URL re-renders every
+  view still showing it, which puts it back. A path whose view is gone is renewed at most once more. One whose renewal
+  failed stays in, so the next look asks again. (`mobile/media/imageBudget.ts` is not wired into any view, so its
+  observer is not the measure of "on screen".)
+- The History list renews one request per moment, for at most `HISTORY_RENEW_ROWS` (8) moments per look, newest first;
+  the rest are renewed at the next look, so one click on a long list sends no burst.
+- An idle tab nobody touches asks nothing, so art that expired while it sat shows a placeholder for a moment when the
+  person comes back, until the renewal lands.
+
+**Tests:** `useStudio.sleep.test.tsx` (no /api in 30 idle minutes, private art renewal and a failed one asked again,
+failed early renewals that never give up on a working link, the attach, a reload mid-reply, its backstop, a quiet failed
+resync, no resync loop, the delta source, an attach's `done` and the saving note), `studioReducer.adopt.test.ts` (an
+attach's `hello.drafts`), `conversation/ActivityLine.test.tsx` (the line while only an attach is open),
+`useStudio.live.test.tsx` (a draft planning and a page drawing read nothing on a timer; work elsewhere streams in),
+`usePrivateUrlRenewal.test.tsx` (the input back-off, wheel and touch, the paths a caller takes, offline, the early
+window below the signer's reuse point),
+`history/useHistory.renew.test.tsx` (a few moments per look), `ComicStudio.taskTarget.test.tsx` (opening from AI
+activity keeps the task's tab), `server/src/routes/comic.attach.test.ts` (`live`, a cover drawn from the board, attach
+closes at once or on settle and after the closing notice, the reply so far in `hello`, the backstop's `live`, a browser
+gone before the stream opened, the gates) and
+`tests/config/sleepabilityGuard.test.ts` (timer chains, including the React poll: a timer in an effect that its own
+answer runs again).
+
+## 12. Never lose a draft (G20)
+
+The message box's words and files are the comic's draft for the account, kept outside the box
+(`services/composerDrafts.ts`; the whole rule and every surface: `docs/features/composer-drafts.md`).
+
+- **What survives:** leaving the comic (All comics, Library, Images, a recent comic), the API keys page's page load, a
+  reload, and the phone Ask sheet closing (the sheet keeps a draft of its own). Words come back as typed; a photo
+  already in the inbox comes back by path and shows the inbox copy; a photo still uploading when the box closed, or a
+  file after a reload, is named once ("… was still uploading when you left. Add it again.").
+- **Sends:** the outcomes above still decide when the box clears (a free turn at once, a queued note once `send()` says
+  `queued`, a `refused` one never). They now write the draft, not the box: a note queued or refused after the person
+  left the comic lands in the draft the next box shows, and nothing that went can come back.
+- **Prefills never replace the draft:** `composeInStudio({ text })` (Breakdown, Recap, the empty state's starters) puts
+  the words after the draft on a new line, and replaces only an earlier prefill nobody typed into. `append: true` marks
+  the person's own words coming back (`keepFailedWords`, `keepRefusedInComposer`): after the draft, never replaced.
+- **Edit on a failed message** puts its words after the draft and its photos and files back as chips through
+  `StudioComposerHandle.restore`, each photo still assigned to who it was, before the failed bubble goes.
+- **Seeds** (a new comic's idea, the assistant's notes for the Director) go into a draft once; a draft that already
+  holds them never gets them again, and a note saved since goes in on its own (never the earlier notes a second time).
+- **Photos back from a draft** remember whether this box uploaded their inbox copy: taking one out deletes that copy, a
+  reused copy never.
+- Tests: `conversation/StudioComposer.drafts.test.tsx`, `conversation/cards/OptionsCard.drafts.test.tsx`,
+  `services/composerDrafts.test.tsx`.

@@ -1,3 +1,4 @@
+import { isOriginalSlug } from '../shared/comic/originals';
 import { SLUG_RE } from '../shared/comic/publication';
 import { READ_PAGE_MAX } from '../shared/comic/reading';
 import type { ContentRating } from '../shared/comic/safety';
@@ -12,6 +13,27 @@ const HISTORY_AGE = 30 * 24 * 60 * 60 * 1000;
 const HISTORY_LIMIT = 24;
 export const GUEST_LIBRARY_HISTORY_KEY = 'ds.library.reads.v1.guest';
 export const LIBRARY_HISTORY_CHANGED = 'ds:library-history-changed';
+/**
+ * A member's Studio Originals positions in this tab, one key per account (never read by a guest or another account).
+ * Synced progress (services/libraryReadingSync.ts) is the member's record. This holds only the places the account
+ * could not save (an Original before server/sql/comic_reader_library_originals.sql is applied), each under the consent
+ * epoch it was recorded in: the reader writes one only after the account confirmed sync is on, and the Library reads
+ * only those of the account's current epoch, so a clear or opt-out on any device retires them. Once the account saves
+ * a book, the tab holds no new place for it.
+ */
+export const MEMBER_ORIGINALS_HISTORY_PREFIX = 'ds.library.reads.v1.originals.';
+/**
+ * Whose tab history to read or write: a guest's (the default), or one signed-in account's Originals under one consent
+ * epoch (a member scope without an epoch reads and writes nothing).
+ */
+export interface LibraryHistoryScope {
+  owner?: string | null;
+  epoch?: string | null;
+}
+const historyKey = (scope?: LibraryHistoryScope) =>
+  scope?.owner ? MEMBER_ORIGINALS_HISTORY_PREFIX + scope.owner : GUEST_LIBRARY_HISTORY_KEY;
+/** The consent epoch a stored row must carry for this scope: none for a guest, the scope's own for a member. */
+const rowEpoch = (scope?: LibraryHistoryScope) => (scope?.owner ? scope.epoch || undefined : undefined);
 
 function validRead(row: LibraryRead, now: number) {
   return (
@@ -28,13 +50,16 @@ function validRead(row: LibraryRead, now: number) {
     now - row.at < HISTORY_AGE
   );
 }
-export function libraryReads(now = Date.now()): LibraryRead[] {
+export function libraryReads(now = Date.now(), scope?: LibraryHistoryScope): LibraryRead[] {
+  const epoch = rowEpoch(scope);
+  if (scope?.owner && !epoch) return [];
   try {
-    const data = JSON.parse(window.sessionStorage.getItem(GUEST_LIBRARY_HISTORY_KEY) ?? '[]');
+    const data = JSON.parse(window.sessionStorage.getItem(historyKey(scope)) ?? '[]');
     if (!Array.isArray(data)) return [];
     const seen = new Set<string>();
     return data
-      .filter((row) => validRead(row, now))
+      .filter((row) => validRead(row, now) && (epoch === undefined || row.epoch === epoch))
+      .map((row): LibraryRead => ({ slug: row.slug, page: row.page, lastPage: row.lastPage, at: row.at }))
       .sort((a, b) => b.at - a.at)
       .filter((row) => {
         if (seen.has(row.slug)) return false;
@@ -49,14 +74,19 @@ export function libraryReads(now = Date.now()): LibraryRead[] {
 export function rememberLibraryPage(
   publication: { slug: string; visibility: 'unlisted' | 'public' },
   page: number,
-  lastPage: number
+  lastPage: number,
+  scope?: LibraryHistoryScope
 ) {
   if (publication.visibility !== 'public') return;
+  // A member's tab keeps only the Originals, and only under a confirmed consent epoch: their own publications'
+  // positions are synced or not kept at all.
+  const epoch = rowEpoch(scope);
+  if (scope?.owner && (!epoch || !isOriginalSlug(publication.slug))) return;
   const at = Date.now();
-  const next = { slug: publication.slug, page, lastPage, at };
+  const next: LibraryRead & { epoch?: string } = { slug: publication.slug, page, lastPage, at, ...(epoch ? { epoch } : {}) };
   if (!validRead(next, at)) return;
   try {
-    const old = libraryReads(at);
+    const old = libraryReads(at, scope);
     if (
       old[0]?.slug === next.slug &&
       old[0].page === page &&
@@ -64,28 +94,52 @@ export function rememberLibraryPage(
       at - old[0].at < 60_000
     )
       return;
+    // Rows of an older epoch are dropped here: libraryReads already left them out.
     window.sessionStorage.setItem(
-      GUEST_LIBRARY_HISTORY_KEY,
-      JSON.stringify([next, ...old.filter((row) => row.slug !== next.slug)].slice(0, HISTORY_LIMIT))
+      historyKey(scope),
+      JSON.stringify(
+        [next, ...old.filter((row) => row.slug !== next.slug).map((row) => (epoch ? { ...row, epoch } : row))].slice(
+          0,
+          HISTORY_LIMIT
+        )
+      )
     );
     window.dispatchEvent(new Event(LIBRARY_HISTORY_CHANGED));
   } catch {
     /* Storage can be disabled while the reader stays usable. */
   }
 }
-export function clearLibraryReads() {
+export function clearLibraryReads(scope?: LibraryHistoryScope) {
   try {
-    window.sessionStorage.removeItem(GUEST_LIBRARY_HISTORY_KEY);
+    window.sessionStorage.removeItem(historyKey(scope));
     window.dispatchEvent(new Event(LIBRARY_HISTORY_CHANGED));
   } catch {
     /* Nothing stored. */
   }
 }
 
+/**
+ * Synced positions and the tab's positions as one history: the newest position per comic, newest first, at most 24.
+ * A position the account already synced at the same time or later wins over the tab's copy.
+ */
+export function mergeLibraryReads(...lists: readonly (readonly LibraryRead[])[]): LibraryRead[] {
+  const newest = new Map<string, LibraryRead>();
+  for (const list of lists)
+    for (const row of list) {
+      const seen = newest.get(row.slug);
+      if (!seen || row.at > seen.at) newest.set(row.slug, row);
+    }
+  return [...newest.values()].sort((a, b) => b.at - a.at).slice(0, HISTORY_LIMIT);
+}
+
 export interface DiscoveryComic {
   slug: string;
   title: string;
   overview: string;
+  /**
+   * A creator key the Library can know publicly, so picks prefer different creators. Only the Studio Originals have
+   * one (they share one public byline); a member comic has none: the listing never carries who made it.
+   */
   owner?: string;
   rating?: ContentRating;
   likes: number;

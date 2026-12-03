@@ -818,11 +818,12 @@ export const useProjectManager = () => {
   };
 
   /**
-   * A full comic held in memory, with the row columns the server writes (moderation holds, a classic public share,
-   * like and view counters) taken from the library card: none of those writes changes updated_at, and a save sends
-   * is_public back, so a stale value would undo a hold (and the database would then refuse every save) or unpublish
-   * a share. The local isPublic stays only while a change of it made here may be newer than the list. A copy older
-   * than the row (`stale`) takes the row's name, cover and time as well.
+   * A full comic held in memory, with the row columns written elsewhere (a moderation hold, Make private in another
+   * tab, like and view counters) taken from the library card: none of those writes changes updated_at. A classic save
+   * sends is_public only as false (a v4 save never sends it), so a stale private copy would make an older public row
+   * private, and a stale public copy would still show a held comic as public. The local isPublic stays only while a
+   * change of it made here may be newer than the list. A copy older than the row (`stale`) takes the row's name, cover
+   * and time as well.
    */
   const withRowColumns = (held: Project, card: Project, requestedAt: number, stale: boolean): Project => {
     const visibility = visibilityEditsRef.current.get(held.id);
@@ -1055,6 +1056,27 @@ export const useProjectManager = () => {
     applyUpdate(id, updates);
   };
 
+  /**
+   * Project info's Make private for an older public classic comic, which says it is private only once the row has it:
+   * the change applies to the full state (a card loads it first, as any change does), its save goes now rather than
+   * after the debounce, and the promise settles with that save's answer. It rejects when the state cannot be loaded,
+   * the change is refused, or the save fails (the unsaved banner then offers its own retry too).
+   */
+  const makeProjectPrivate = async (id: string): Promise<void> => {
+    const notSaved = () => new Error(`The comic ${id} was not made private.`);
+    if (activeOwner.current !== owner || deletedIdsRef.current.has(id)) throw notSaved();
+    if (!(await ensureProjectState(id))) throw notSaved();
+    if (activeOwner.current !== owner || deletedIdsRef.current.has(id)) throw notSaved();
+    applyUpdate(id, { isPublic: false });
+    const latest = pendingSavesRef.current.get(id);
+    if (!latest || latest.isPublic !== false) throw notSaved();
+    clearTimeout(saveTimersRef.current.get(id));
+    saveTimersRef.current.delete(id);
+    pendingSavesRef.current.delete(id);
+    await persist(latest);
+    if (activeOwner.current !== owner || deletedIdsRef.current.has(id) || unsaved.current.has(id)) throw notSaved();
+  };
+
   const deleteProject = (id: string) => {
     deletedIdsRef.current.add(id);
     commitProjects(prev => prev.filter(p => p.id !== id));
@@ -1092,18 +1114,23 @@ export const useProjectManager = () => {
       return;
     }
     if (!original || isStudioV4Project(original)) return;
+    // A copy is a new comic, and a classic comic is never made public: it starts private even when the original is an
+    // older public one (the database refuses a public insert of a classic comic anyway).
     const copy: Project = {
       ...original,
       id: crypto.randomUUID(),
       name: `${original.name} (Copy)`,
       createdAt: Date.now(),
       updatedAt: Date.now(),
+      isPublic: false,
+      publishedAt: undefined,
       state: {
         ...original.state,
         panels: [], // Reset generated panels on duplicate? Or keep? Let's keep for "forking".
         generationStatus: undefined // Reset active generation
       }
     };
+    delete (copy.state as ComicState & { publishedAt?: number }).publishedAt;
     commitProjects(prev => [copy, ...prev]);
     persist(copy);
   };
@@ -1256,6 +1283,7 @@ export const useProjectManager = () => {
     recoverSave,
     createProject,
     updateProject,
+    makeProjectPrivate,
     deleteProject,
     duplicateProject,
     getProject,

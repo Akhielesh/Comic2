@@ -5,6 +5,7 @@ import React from 'react';
 import { ModelLibrary, type ModelsWorkspaceData } from '../../../components/ModelLibrary';
 import { CANVAS_BG, INK, MUTED } from '../../../components/chat/studioDesign';
 import type { CatalogModel } from '../../../services/modelCatalog';
+import type { AllowanceStatus } from '../../../services/usageAllowance';
 import type { ModelShowcaseExample, ModelShowcaseRow } from '../../../shared/modelShowcase';
 import type { QaAppScene } from '../index';
 
@@ -79,7 +80,17 @@ const textModels: CatalogModel[] = textMakers.map(([slug, name], i) => ({
   catalogOrigin: 'curated', catalogCheckedAt: NOW
 }));
 
+/**
+ * The usage status this scene stands for: an account no usage limit applies to (an admin), so prices read in dollars.
+ * The governed view of the same fixtures is the `models-governed` scene.
+ */
+export const QA_UNLIMITED_ALLOWANCE: AllowanceStatus = {
+  enabled: true, governed: false, pctUsed: 0, pctLeft: 100, exhausted: false, crossed: [], resetsAt: null, friendlyUnits: null,
+  usePlatformAllowance: true, byokFallbackMode: 'ask', byokAvailable: false
+};
+
 export const MODELS_QA_DATA: ModelsWorkspaceData = {
+  allowance: QA_UNLIMITED_ALLOWANCE,
   catalog: { models: textModels, count: textModels.length, total: textModels.length, sources: { openrouter: textModels.length }, fetchedAt: NOW, degraded: true, stale: true, message: 'QA partial catalog fixture' },
   speed: {
     models: Object.fromEntries(textModels.slice(0, 6).map((model, i) => [model.id, { p50Ms: 1500 + i * 2200, samples: 8 + i * 3 }])),
@@ -107,5 +118,5 @@ const ModelsScene: React.FC = () => (
   </main>
 );
 
-const scene: QaAppScene = { id: 'models', title: 'Models workspace (synthetic images, 10 makers, missing data)', Scene: ModelsScene };
+const scene: QaAppScene = { id: 'models', title: 'Models workspace, admin view in dollars (synthetic images, 10 makers, missing data)', Scene: ModelsScene };
 export default scene;

@@ -92,9 +92,19 @@ export const detectTools = (text: string): string[] => {
 export const recommendModels = (
   text: string,
   models: CatalogModel[],
-  limit = 3
+  limit = 3,
+  /** Needs the words cannot show: `vision` when the turn carries a picture (Auto with an image attached). */
+  extra: Partial<GoalNeeds> = {}
 ): ModelSuggestion[] => {
-  const needs = analyzeGoal(text);
+  const words = analyzeGoal(text);
+  const needs: GoalNeeds = {
+    code: words.code || Boolean(extra.code),
+    reasoning: words.reasoning || Boolean(extra.reasoning),
+    vision: words.vision || Boolean(extra.vision),
+    web: words.web || Boolean(extra.web),
+    longContext: words.longContext || Boolean(extra.longContext),
+    free: words.free || Boolean(extra.free)
+  };
   // Chat = text-capable models only (exclude pure image generators).
   const candidates = models.filter((m) => !m.supportsImageOutput);
 

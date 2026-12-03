@@ -36,8 +36,8 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: viewer.id ? 
 // The first candidate SmartImage would try (it preloads before painting), plus the fallbacks it
 // would walk to when that fails.
 vi.mock('./common/SmartImage', () => ({
-  SmartImage: ({ src, alt, fallbackSources }: { src?: string; alt?: string; fallbackSources?: string[] }) => (
-    <img src={src} alt={alt} data-fallbacks={(fallbackSources || []).join(' ')} />
+  SmartImage: ({ src, alt, fallbackSources, className }: { src?: string; alt?: string; fallbackSources?: string[]; className?: string }) => (
+    <img src={src} alt={alt} className={className} data-fallbacks={(fallbackSources || []).join(' ')} />
   )
 }));
 
@@ -49,6 +49,9 @@ const listed = (index: number, name: string, extra: Record<string, unknown> = {}
   row(`comic-${String(index).padStart(3, '0')}`, name, { studioVersion: 4, shareSlug: `Slug${String(index).padStart(13, '0')}` }, { content_rating: 'PG', likes_count: 1, ...extra });
 const manyRows = (count: number) => Array.from({ length: count }, (_, index) => listed(index, `Story ${String(index).padStart(3, '0')}`));
 const LISTING_FILTERS = ['is_public=eq.true', 'is_forced_private=not.is.true', 'state->>studioVersion=eq.4', 'state->>shareSlug=not.is.null', 'content_rating=in.(G,PG,PG-13)'];
+const WAIT = { timeout: 5000 };
+/** An Original's one line of facts. */
+const metaOf = (card: HTMLElement) => card.querySelector('.library-original-meta')?.textContent;
 const submitSearch = (value: string) => {
   fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
   fireEvent.submit(screen.getByRole('search'));
@@ -190,7 +193,10 @@ describe('PublicGallery lists only current Comic Studio comics', () => {
     expect(items).not.toContain('state');
     expect(query.columns).not.toMatch(/versions|script/);
     for (const item of items) if (columnsRead(item)[0] === 'state') expect(item).toMatch(/^[A-Za-z]+:state->[A-Za-z]+$/);
+    // A card has no use for an owner id, so the listing never asks for one.
+    expect(columnsRead(query.columns)).not.toContain('user_id');
     const shipped = rows.value.map((r) => projectRow(r, query.columns));
+    expect(shipped.some((r) => 'user_id' in r)).toBe(false);
     expect(JSON.stringify(shipped)).not.toContain('draft draft');
     expect(jsonBytes(shipped)).toBeLessThan(jsonBytes(rows.value) / 10);
   });
@@ -475,7 +481,8 @@ describe('Library discovery from real listed publications', () => {
     const current=render(<PublicGallery onReadComic={vi.fn()}/>);
     fireEvent.click(await screen.findByRole('button',{name:/^Like Star Route/}));
     expect(await screen.findByText('Because you liked “Star Route”')).toBeVisible();
-    expect(db.toggleProjectLike).toHaveBeenCalledWith('comic-001','author-1','member-a');
+    // No owner id travels with a card: the like finds the owner it notifies itself (services/db.ts).
+    expect(db.toggleProjectLike).toHaveBeenCalledWith('comic-001',undefined,'member-a');
     viewer.id='member-b';current.rerender(<PublicGallery onReadComic={vi.fn()}/>);
     await screen.findByRole('link',{name:'Read Star Route'});
     expect(screen.queryByText('Because you liked “Star Route”')).toBeNull();
@@ -585,7 +592,7 @@ describe('first-party editions in the public Library', () => {
     originalsRpc.mockResolvedValue({ data: [manga, partial] });
     render(<PublicGallery onReadComic={vi.fn()} />);
     expect(await screen.findByRole('link', { name: 'Read The Girl in the Margin' })).toHaveAttribute('href', '/c/DSOriginalMarg001');
-    expect(screen.getByText('DreamStream Studio Originals · 30 pages')).toBeVisible();
+    expect(metaOf(screen.getByRole('link', { name: 'Read The Girl in the Margin' }).closest('li')!)).toBe('Studio Original · 30 pages');
     expect(screen.queryByRole('link', { name: 'Read West of the Glass Hills' })).toBeNull();
   });
   it('finds a landscape technique and sends only its public style identifier to the creator', async () => {
@@ -595,6 +602,18 @@ describe('first-party editions in the public Library', () => {
     render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={useLook} />);
     const link = await screen.findByRole('link', { name: 'Read West of the Glass Hills' });
     expect(link.querySelector('[data-orientation="landscape"]')).toBeInTheDocument();
+    // One 2:3 frame for every card (publicGallery.css): the landscape art sits whole inside it, not in a wider frame.
+    expect(link.querySelector('img')).toHaveClass('object-contain');
+    expect(screen.getByRole('link', { name: 'Read The Last Orchard on Six' }).querySelector('img')).toHaveClass('object-cover');
+    // One line of facts, the technique as a chip, the format only where it is not portrait, and no date.
+    const westCard = link.closest('li')!;
+    expect(metaOf(westCard)).toBe('Studio Original · 20 pages');
+    expect(within(westCard).getByText('Western travel poster')).toHaveClass('library-chip');
+    expect(within(westCard).getByText('Landscape')).toHaveClass('library-chip');
+    expect(within(westCard).queryByText(/2026/)).toBeNull();
+    const orchardCard = screen.getByRole('link', { name: 'Read The Last Orchard on Six' }).closest('li')!;
+    expect(within(orchardCard).getByText('Ligne claire')).toHaveClass('library-chip');
+    expect(within(orchardCard).queryByText(/Portrait/)).toBeNull();
     submitSearch('LANDSCAPE');
     await waitFor(() => expect(screen.queryByRole('link', { name: /Read The Last Orchard/ })).toBeNull());
     const start = screen.getByRole('button', { name: 'Start a comic like West of the Glass Hills' });
@@ -609,7 +628,7 @@ describe('first-party editions in the public Library', () => {
     const link = await screen.findByRole('link',{name:'Read The Last Orchard on Six'});
     expect(link).toHaveAttribute('href','/c/DSOriginalTree001');
     const card = link.closest('li')!;
-    expect(within(card).getByText('DreamStream Studio Originals · 15 pages')).toBeVisible();
+    expect(metaOf(card)).toBe('Studio Original · 15 pages');
     expect(within(card).queryByRole('button',{name:/Like/})).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent(/^3 comics$/);
     submitSearch('ORCHARD');
@@ -628,5 +647,180 @@ describe('first-party editions in the public Library', () => {
     render(<PublicGallery onReadComic={vi.fn()} />);
     expect(await screen.findByRole('link',{name:'Read The Lake'})).toBeVisible();
     expect(screen.queryByRole('link',{name:/Orchard/})).toBeNull();
+  });
+});
+
+// fx-library: one error when nothing loads, one like record per comic, the search on a 320 px phone, and Continue
+// Reading for a member in the Studio Originals.
+describe('Library fixes (fx-library)', { timeout: 20000 }, () => {
+  // A long page renders slowly on a loaded machine: give each wait room (WAIT) rather than the 1 s default.
+  const orchard = { slug:'DSOriginalTree001',title:'The Last Orchard on Six',description:'A pear tree aboard an orbital habitat.',
+    creator:'DreamStream Studio Originals',rating:'G',pageCount:15,publishedAt:1780000000000,updatedAt:1780000000000,coverPath:`pub/${KEY}/cover-1080.webp` };
+
+  it('when neither the comics nor the Originals load, it shows one error with one Try again that reloads both', async () => {
+    originalsRpc.mockResolvedValueOnce({ data: null, error: { message: 'Unavailable' } }).mockResolvedValue({ data: [orchard], error: null });
+    fakeSupabase.state.failures.push({ when: (q) => q.table === 'projects', error: { code: '503', message: 'Unavailable' } });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByRole('alert', {}, WAIT)).toHaveTextContent('The Library could not be loaded.');
+    await waitFor(() => expect(originalsRpc).toHaveBeenCalledTimes(1), WAIT);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText('Studio Originals could not be loaded.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try Originals again' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Read The Lake' }, WAIT)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
+    expect(originalsRpc).toHaveBeenCalledTimes(2);
+    expect(fakeSupabase.queriesOn('projects').filter((q) => q.filters.includes('range=0-47'))).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('when only the Originals fail, the comics show and the Originals retry is a real button', async () => {
+    originalsRpc.mockResolvedValueOnce({ data: null, error: { message: 'Unavailable' } }).mockResolvedValue({ data: [orchard], error: null });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Read The Lake' }, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText('Studio Originals could not be loaded.', {}, WAIT)).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Try Originals again' });
+    expect(retry).toHaveAttribute('data-slot', 'button');
+    expect(retry).toHaveAttribute('data-variant', 'outline');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
+    expect(screen.queryByText('Studio Originals could not be loaded.')).toBeNull();
+  });
+
+  it('an empty listing with only the Originals failing shows the Originals notice alone, never a filter the reader did not use', async () => {
+    rows.value = [];
+    originalsRpc.mockResolvedValue({ data: null, error: { message: 'Unavailable' } });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByText('Studio Originals could not be loaded.', {}, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText('0 comics', {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try Originals again' })).toBeInTheDocument();
+    expect(screen.queryByText(/kids-friendly/i)).toBeNull();
+    expect(screen.queryByText(/rated G or PG/)).toBeNull();
+    expect(document.querySelector('.library-empty')).toBeNull();
+  });
+
+  it('a heart whose like is still in flight stays busy across a new sort, and frees up once the like settles', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    let settle!: (value: { liked: boolean; persisted: boolean }) => void;
+    vi.mocked(db.toggleProjectLike).mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Like Story 003, 1 likes' }, WAIT));
+    expect(screen.getByRole('button', { name: 'Unlike Story 003, 2 likes' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Trending' }));
+    // The listing reloads for the new sort; the comic's one like record (and its busy heart) carries over.
+    await waitFor(() => expect(fakeSupabase.queriesOn('projects').filter((q) => q.filters.includes('range=0-47'))).toHaveLength(2), WAIT);
+    expect(await screen.findByRole('button', { name: 'Unlike Story 003, 2 likes' }, WAIT)).toBeDisabled();
+    await act(async () => { settle({ liked: true, persisted: true }); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlike Story 003, 2 likes' })).not.toBeDisabled(), WAIT);
+    expect(db.toggleProjectLike).toHaveBeenCalledTimes(1);
+  });
+
+  it('a comic liked and partly read, shown from earlier reading, keeps its filled heart; a tap updates it and a second tap undoes that', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(60);
+    const far = rows.value[55];
+    const farSlug = (far.state as Record<string, string>).shareSlug;
+    fakeSupabase.state.tables.project_likes = [{ project_id: far.id, user_id: 'member-a', created_at: '2026-11-01T00:00:00Z' }];
+    settings.mockResolvedValue({ enabled: true, epoch: 'consent-a', reads: [{ slug: farSlug, page: 2, lastPage: 8, revision: 1, at: Date.now() }] });
+    vi.mocked(db.toggleProjectLike).mockResolvedValueOnce({ liked: false, persisted: true }).mockResolvedValueOnce({ liked: true, persisted: true });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    const resume = await screen.findByRole('link', { name: 'Continue Story 055 from page 2' }, WAIT);
+    const card = resume.closest('li')!;
+    // Liked and read: one card, and its heart is filled (codex-asks-05).
+    expect(screen.getAllByRole('link', { name: /Story 055/ })).toHaveLength(1);
+    const heart = () => within(card).getByRole('button', { name: /Story 055/ });
+    expect(heart()).toHaveAttribute('aria-pressed', 'true');
+    expect(heart()).toHaveAccessibleName('Unlike Story 055, 1 likes');
+    fireEvent.click(heart());
+    await waitFor(() => expect(heart()).toHaveAccessibleName('Like Story 055, 0 likes'), WAIT);
+    expect(heart()).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(heart()).not.toBeDisabled(), WAIT);
+    // The second tap starts from the unliked state: it likes again, on purpose.
+    fireEvent.click(heart());
+    await waitFor(() => expect(heart()).toHaveAccessibleName('Unlike Story 055, 1 likes'), WAIT);
+    expect(db.toggleProjectLike).toHaveBeenNthCalledWith(1, far.id, undefined, 'member-a');
+    expect(db.toggleProjectLike).toHaveBeenNthCalledWith(2, far.id, undefined, 'member-a');
+  });
+
+  it('a failed like puts the heart back and says so', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    vi.mocked(db.toggleProjectLike).mockRejectedValueOnce(new Error('offline'));
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    const like = await screen.findByRole('button', { name: 'Like Story 003, 1 likes' }, WAIT);
+    fireEvent.click(like);
+    expect(await screen.findByRole('alert', {}, WAIT)).toHaveTextContent('Your like for “Story 003” could not be saved.');
+    expect(screen.getByRole('button', { name: 'Like Story 003, 1 likes' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('the search submit keeps its name when it is the magnifier alone (below 360 px)', async () => {
+    rows.value = manyRows(8);
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    const submit = await screen.findByRole('button', { name: 'Search' }, WAIT);
+    expect(submit).toHaveAttribute('type', 'submit');
+    expect(submit.querySelector('svg.library-search-submit-icon')).not.toBeNull();
+    expect(within(submit).getByText('Search')).toHaveClass('library-search-submit-label');
+    expect(screen.getByRole('search')).toContainElement(submit);
+  });
+
+  it('a signed-in member with sync on gets Continue reading for an Original from this tab, and Clear removes it', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    originalsRpc.mockResolvedValue({ data: [orchard], error: null });
+    settings.mockImplementation(async (_owner, action) => ({ enabled: true, epoch: action === 'clear' ? 'consent-b' : 'consent-a', reads: [] }));
+    rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a', epoch: 'consent-a' });
+    // Another account's and the guest's places in this tab are not this member's.
+    rememberLibraryPage({ slug: 'DSOriginalFox0001', visibility: 'public' }, 3, 15, { owner: 'member-b', epoch: 'consent-a' });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Continue The Last Orchard on Six from page 6' }, WAIT)).toHaveAttribute('href', '/c/DSOriginalTree001?p=6');
+    fireEvent.click(screen.getByText('Reading progress', { selector: 'summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear reading history' }));
+    expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
+    expect(libraryReads(Date.now(), { owner: 'member-a', epoch: 'consent-a' })).toEqual([]);
+    expect(libraryReads(Date.now(), { owner: 'member-b', epoch: 'consent-a' })).toHaveLength(1);
+  });
+
+  it('a clear or opt-out on another device retires this tab’s Original places at the next refresh', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    originalsRpc.mockResolvedValue({ data: [orchard], error: null });
+    let epoch = 'consent-a';
+    settings.mockImplementation(async () => ({ enabled: true, epoch, reads: [] }));
+    rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a', epoch: 'consent-a' });
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Continue The Last Orchard on Six from page 6' }, WAIT)).toBeInTheDocument();
+    // The phone pressed Clear reading history: the account answers with a new consent epoch and no places.
+    epoch = 'consent-b';
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Continue The Last Orchard/ })).toBeNull();
+  });
+
+  it('with sync off, a member’s tab places are not used, and turning sync on does not bring back places read before', async () => {
+    viewer.id = 'member-a';
+    rows.value = manyRows(8);
+    originalsRpc.mockResolvedValue({ data: [orchard], error: null });
+    settings.mockImplementation(async (_owner, action) => action === 'enable'
+        ? { enabled: true, epoch: 'consent-new', reads: [] }
+        : { enabled: false, epoch: 'consent-off', reads: [] });
+    // Without a confirmed epoch nothing is kept at all.
+    rememberLibraryPage({ slug: orchard.slug, visibility: 'public' }, 6, 15, { owner: 'member-a' });
+    expect(sessionStorage.getItem('ds.library.reads.v1.originals.member-a')).toBeNull();
+    // Rows an earlier build kept with no epoch, or under an earlier consent, belong to no current consent.
+    const at = Date.now();
+    sessionStorage.setItem('ds.library.reads.v1.originals.member-a', JSON.stringify([
+      { slug: orchard.slug, page: 6, lastPage: 15, at },
+      { slug: 'DSOriginalFox0001', page: 3, lastPage: 15, at, epoch: 'consent-off' }
+    ]));
+    render(<PublicGallery onReadComic={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Read The Last Orchard on Six' }, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Continue The Last Orchard/ })).toBeNull();
+    fireEvent.click(screen.getByText('Reading progress', { selector: 'summary' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync my reading progress' }, WAIT));
+    expect(await screen.findByText('Sync is on', {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Continue / })).toBeNull();
   });
 });

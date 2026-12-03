@@ -3,16 +3,18 @@ import {
   Copy, Check, GitBranch, AlertTriangle, Sparkles, User, Globe, Brain,
   Download, FileArchive, ChevronDown, ChevronUp, ExternalLink, Search, Cpu, Play,
   RefreshCw, Pencil, ChevronLeft, ChevronRight, X, Info, Clock, KeyRound, MessageSquarePlus,
+  WifiOff, MessageSquareDashed,
   type LucideIcon
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { FileText } from 'lucide-react';
-import { ReadReplyAloud } from './ReadReplyAloud';
+import { REPLY_ACTION, ReadReplyAloud } from './ReadReplyAloud';
 import { ChatMarkdown } from './ChatMarkdown';
 import { MessageBody } from '../MessageBody';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
 import { SourceCard } from './SourceCard';
 import { useChatPanel } from './panelContext';
+import { CHAT_COLUMN_REPLY } from './chatColumn';
 import type { ChatTurn } from '../../services/chatStorage';
 import { prettyModelLabel } from '../../services/modelCatalog';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
@@ -24,6 +26,8 @@ import {
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
+import { Button } from '../ds';
+import { INTERRUPTED_KEPT_COPY, type ChatInterruption } from '../../services/chatErrors';
 
 /** Format an elapsed duration compactly: "0.8s", "12.3s", "1m 04s". */
 const formatDuration = (ms: number): string => {
@@ -65,7 +69,8 @@ export const ConnectedDataNoticeCard: React.FC<{
   busy?: boolean;
   onAction?: (action: ConnectedDataAction) => void;
 }> = ({ kind, message, busy, onAction }) => {
-  const actions = CONNECTED_DATA_ACTIONS[kind];
+  // A kind this version does not know (saved by a newer one) shows its copy with no actions.
+  const actions = CONNECTED_DATA_ACTIONS[kind] ?? [];
   return (
     <div role="status" className={cn('w-full border px-4 py-3', RADIUS_PANEL, TONE_SURFACE.info)}>
       <div className="flex items-start gap-2.5">
@@ -98,6 +103,58 @@ export const ConnectedDataNoticeCard: React.FC<{
   );
 };
 
+const INTERRUPTED_TITLE: Record<ChatInterruption, string> = {
+  'connection-lost': 'Connection lost',
+  'no-answer': 'No answer came back'
+};
+
+const INTERRUPTED_ICON: Record<ChatInterruption, LucideIcon> = {
+  'connection-lost': WifiOff,
+  'no-answer': MessageSquareDashed
+};
+
+/**
+ * The calm notice of a reply that ended without an answer after the server took it
+ * (code-chat-silent-rerun; chatStorage.ts ChatTurnInterruption): the connection dropped, or the model
+ * wrote nothing. Nothing was re-run behind the person's back; Retry is theirs to press. Ink on paper —
+ * Retry runs the turn again (it spends), so no colour sits on or beside it. 44 px under a coarse
+ * pointer (the ds Button). Under a regenerate's restored answer it is a note with no button of its
+ * own: the answer's Retry is right below it.
+ */
+export const InterruptedNoticeCard: React.FC<{
+  kind: ChatInterruption;
+  message: string;
+  /** Retry runs once with light thinking (a medium/high-thinking turn that wrote nothing). */
+  lightRetry?: boolean;
+  /** A generation is running: Retry waits for it. */
+  busy?: boolean;
+  onRetry?: () => void;
+}> = ({ kind, message, lightRetry, busy, onRetry }) => {
+  const Icon = INTERRUPTED_ICON[kind];
+  return (
+    <div role="status" className={cn('w-full px-4 py-3', HAIRLINE, RADIUS_PANEL, 'bg-[var(--ds-surface-soft)]')}>
+      <div className="flex items-start gap-2.5">
+        <Icon aria-hidden className={cn('mt-0.5 h-4 w-4 shrink-0', MUTED)} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-[var(--ds-ink)]">{INTERRUPTED_TITLE[kind]}</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+            {message}
+            {lightRetry ? ' Retry runs it once with light thinking.' : ''}
+          </p>
+        </div>
+      </div>
+      {onRetry && (
+        <div className="mt-3 flex flex-wrap gap-2 sm:pl-[26px]">
+          <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>
+            <RefreshCw aria-hidden />
+            Retry
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** A live, ticking elapsed-time counter shown while the model is generating. */
 const LiveDuration: React.FC<{ startedAt?: number }> = ({ startedAt }) => {
   const [now, setNow] = useState(() => Date.now());
@@ -117,6 +174,8 @@ interface ChatMessageViewProps {
   busy?: boolean;
   /** Whether this is the last turn in the conversation. */
   isLast?: boolean;
+  /** This answer is the one being written now (a new answer, or this one regenerating): Listen waits for it. */
+  generating?: boolean;
   /** Branch a new conversation from this assistant turn. `chooseNewModel` opens the model picker. */
   onBranch?: (chooseNewModel: boolean) => void;
   /** Regenerate this assistant turn (keeps prior answers as versions). */
@@ -127,9 +186,11 @@ interface ChatMessageViewProps {
   onSelectVariant?: (index: number) => void;
   /** An action on this turn's calm connected-data notice (only for notice turns). */
   onNoticeAction?: (action: ConnectedDataAction) => void;
+  /** Read this answer aloud as soon as it shows (a spoken-replies chat's answer that just finished). */
+  autoSpeak?: boolean;
 }
 
-export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction }) => {
+export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, generating = false, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction, autoSpeak = false }) => {
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
@@ -138,14 +199,33 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   const [editDraft, setEditDraft] = useState(turn.content);
   const branchRef = useRef<HTMLDivElement>(null);
   const openPanel = useChatPanel();
+  const rootRef = useRef<HTMLDivElement>(null);
   const isUser = turn.role === 'user';
   // A calm notice in place of an answer (never an error): no answer chrome, no retry, no feedback.
   const notice = !isUser ? turn.notice : undefined;
   const isAnswer = !isUser && !turn.error && !notice;
+  // A reply that ended without a new answer (chatStorage.ts ChatTurnInterruption). With no answer it
+  // is the calm card in place of one (stored `error: true` for older app versions, but never shown as
+  // a failure); on a regenerate's restored answer it is a note under that answer.
+  const interrupted = !isUser ? turn.interrupted : undefined;
+  const interruptedCard = Boolean(interrupted && turn.error);
+  const failed = !isUser && Boolean(turn.error) && !interruptedCard;
+  // The card's Retry unmounts it (the turn starts over): focus moves to this turn first, so a
+  // keyboard or screen-reader user stays where the new reply arrives instead of on the page body.
+  const retryHere = onRegenerate
+    ? () => {
+        rootRef.current?.focus({ preventScroll: true });
+        onRegenerate();
+      }
+    : undefined;
 
   // Version navigation (regenerate history) for assistant turns.
   const variantCount = turn.variants?.length || 0;
   const activeVariant = typeof turn.activeVariant === 'number' ? turn.activeVariant : variantCount - 1;
+  // The answer is finished (Listen only then) unless it is the one being written now. Every other answer keeps Listen,
+  // and a reading of it, while another streams, whether or not it has a response time (a stopped answer, a notice or
+  // an older saved one has none).
+  const answerDone = !generating;
   // Live reasoning: show the model's thinking as it streams — and KEEP it visible
   // after the answer text starts (it used to vanish the moment the first content
   // token arrived, so you could never actually watch the agent think).
@@ -195,23 +275,28 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   };
 
   return (
-    <div className={`group flex gap-2 sm:gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+    <div
+      ref={rootRef}
+      tabIndex={isUser ? undefined : -1}
+      className={cn('group flex gap-2 sm:gap-3', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn('rounded-2xl', FOCUS_RING))}
+    >
       <div
         className={`shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center ${
-          isUser ? `${ACCENT_BG} text-white` : turn.error ? `border ${STATUS_SURFACE.error}` : `${GLASS} ${HAIRLINE}`
+          isUser ? `${ACCENT_BG} text-white` : failed ? `border ${STATUS_SURFACE.error}` : `${GLASS} ${HAIRLINE}`
         }`}
       >
-        {isUser ? <User className="w-4 h-4" /> : turn.error ? <AlertTriangle className={`w-4 h-4 ${STATUS_INK.error}`} /> : <Sparkles className={`w-4 h-4 ${ACCENT_TEXT}`} />}
+        {isUser ? <User className="w-4 h-4" /> : failed ? <AlertTriangle className={`w-4 h-4 ${STATUS_INK.error}`} /> : <Sparkles className={`w-4 h-4 ${ACCENT_TEXT}`} />}
       </div>
 
       {/* On phones the bubble takes nearly the full width (assistant turns especially,
-          so artifacts/tables/code get room); the 80% cap only applies from sm up. */}
-      <div className={`min-w-0 ${isUser ? 'max-w-[88%]' : 'max-w-[92%]'} sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+          so artifacts/tables/code get room); the 80% cap only applies from sm up, and from 1440 px a reply
+          fills the shared reading column (CHAT_COLUMN_REPLY). */}
+      <div className={`min-w-0 ${isUser ? 'max-w-[88%]' : `max-w-[92%] ${CHAT_COLUMN_REPLY}`} sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
         <div
           className={`w-full ${
             isUser
               ? 'bg-[var(--ds-well-strong)] rounded-2xl px-4 py-2.5'
-              : turn.error
+              : failed
                 ? `border ${STATUS_SURFACE.error} rounded-2xl px-4 py-2.5`
                 : 'px-0.5 py-1'
           }`}
@@ -262,8 +347,10 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             </div>
           ) : isUser ? (
             <p className="whitespace-pre-wrap break-words text-sm">{turn.content}</p>
+          ) : interrupted && interruptedCard ? (
+            <InterruptedNoticeCard kind={interrupted.kind} message={turn.content} lightRetry={interrupted.lightRetry} busy={busy} onRetry={retryHere} />
           ) : notice ? (
-            <ConnectedDataNoticeCard kind={notice.kind} message={turn.content} busy={busy} onAction={onNoticeAction} />
+            <ConnectedDataNoticeCard kind={notice.kind as ConnectedDataNoticeKind} message={turn.content} busy={busy} onAction={onNoticeAction} />
           ) : turn.error ? (
             <MessageBody text={turn.content || '…'} className="text-sm" />
           ) : turn.content ? (
@@ -322,22 +409,29 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
         {/* User message actions: copy + edit & resend. */}
         {isUser && !editing && (
           <div className="flex items-center gap-3 sm:gap-2 mt-1 px-1 text-[11px] text-[var(--ds-muted)] hover-reveal">
-            <button onClick={handleCopy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Copy message">
+            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message">
               {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
               {copied ? 'Copied' : 'Copy'}
             </button>
             {onEdit && (
-              <button onClick={startEdit} disabled={busy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold disabled:opacity-40" title="Edit & resend">
+              <button onClick={startEdit} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Edit & resend">
                 <Pencil className="w-3 h-3" /> Edit
               </button>
             )}
           </div>
         )}
 
+        {/* A regenerate that was cut: the earlier answer above is shown again; its Retry is below. */}
+        {isAnswer && interrupted && (
+          <div className="mt-2 w-full">
+            <InterruptedNoticeCard kind={interrupted.kind} message={INTERRUPTED_KEPT_COPY[interrupted.kind]} lightRetry={interrupted.lightRetry} />
+          </div>
+        )}
+
         {/* Retry for a failed assistant turn. */}
-        {!isUser && turn.error && onRegenerate && (
+        {failed && onRegenerate && (
           <div className="flex items-center gap-2 mt-1 px-1">
-            <button onClick={onRegenerate} disabled={busy} className={`tap-target flex items-center gap-0.5 text-[11px] font-semibold hover:text-[var(--ds-ink)] disabled:opacity-40 ${TONE_TEXT.danger}`} title="Try again">
+            <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} text-[11px] disabled:opacity-40 ${TONE_TEXT.danger}`} title="Try again">
               <RefreshCw className="w-3 h-3" /> Try again
             </button>
           </div>
@@ -478,33 +572,33 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                 <button
                   onClick={() => onSelectVariant?.(activeVariant - 1)}
                   disabled={activeVariant <= 0}
-                  className="tap-target hover:text-[var(--ds-ink)] disabled:opacity-30"
+                  className={`${REPLY_ACTION} min-w-6 disabled:opacity-30`}
                   title="Previous version"
                 ><ChevronLeft className="w-3.5 h-3.5" /></button>
                 <span className="tabular-nums">{activeVariant + 1}/{variantCount}</span>
                 <button
                   onClick={() => onSelectVariant?.(activeVariant + 1)}
                   disabled={activeVariant >= variantCount - 1}
-                  className="tap-target hover:text-[var(--ds-ink)] disabled:opacity-30"
+                  className={`${REPLY_ACTION} min-w-6 disabled:opacity-30`}
                   title="Next version"
                 ><ChevronRight className="w-3.5 h-3.5" /></button>
               </span>
             )}
             {onRegenerate && (
-              <button onClick={onRegenerate} disabled={busy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold disabled:opacity-40" title="Regenerate answer">
+              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Regenerate answer">
                 <RefreshCw className="w-3 h-3" /> Retry
               </button>
             )}
-            <button onClick={handleCopy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Copy answer">
+            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy answer">
               {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
               {copied ? 'Copied' : 'Copy'}
             </button>
-            {turn.content && <ReadReplyAloud text={turn.content} />}
-            <button onClick={downloadMarkdown} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Download answer as Markdown">
+            {turn.content && answerDone && <ReadReplyAloud text={turn.content} resetKey={activeVariant} autoPlay={autoSpeak} />}
+            <button onClick={downloadMarkdown} className={REPLY_ACTION} title="Download answer as Markdown">
               <Download className="w-3 h-3" /> .md
             </button>
             {codeBlocks.length > 1 && (
-              <button onClick={downloadZip} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title={`Download ${codeBlocks.length} files as a .zip`}>
+              <button onClick={downloadZip} className={REPLY_ACTION} title={`Download ${codeBlocks.length} files as a .zip`}>
                 <FileArchive className="w-3 h-3" /> .zip ({codeBlocks.length})
               </button>
             )}
@@ -514,7 +608,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                   const { files, template } = buildPlaygroundFiles(codeBlocks);
                   openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
                 }}
-                className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold"
+                className={REPLY_ACTION}
                 title="Open all files in a runnable playground"
               >
                 <Play className="w-3 h-3" /> Playground
@@ -522,11 +616,11 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             )}
             {onBranch && (
               <div ref={branchRef} className="relative">
-                <button onClick={() => setBranchOpen((v) => !v)} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Branch a new chat from here">
+                <button onClick={() => setBranchOpen((v) => !v)} className={REPLY_ACTION} title="Branch a new chat from here">
                   <GitBranch className="w-3 h-3" /> Branch
                 </button>
                 {branchOpen && (
-                  <div className={`absolute left-0 bottom-6 z-20 w-44 ${MENU} py-1`}>
+                  <div className={`absolute left-0 bottom-full mb-1 z-20 w-44 ${MENU} py-1`}>
                     <button
                       onClick={() => { setBranchOpen(false); onBranch(false); }}
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"

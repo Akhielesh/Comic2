@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { afterAll, afterEach } from 'vitest';
+import { afterAll, afterEach, beforeEach } from 'vitest';
 
 // jsdom doesn't implement matchMedia, which responsive components (ComicReader,
 // AIChatPlatform, …) call to detect viewport width. Provide a desktop-defaulting stub
@@ -24,6 +24,15 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
 afterEach(() => {
   (globalThis as { __resetStudioStreamsForTests?: () => void }).__resetStudioStreamsForTests?.();
 });
+
+// The message boxes' drafts (services/composerDrafts.ts) are page-scope on purpose too: a draft outlives its box. A
+// draft one test typed would open in the next test's box for the same comic or chat, so every test starts with none
+// (before it as well as after: a box that unmounts during cleanup may still settle its draft).
+const resetComposerDrafts = (): void => {
+  (globalThis as { __resetComposerDraftsForTests?: () => void }).__resetComposerDraftsForTests?.();
+};
+beforeEach(resetComposerDrafts);
+afterEach(resetComposerDrafts);
 
 // No test reaches the network. A spend, quote or verdict that depends on a live provider breaks the day the
 // provider's prices or status change (stage B: the Model Lab route test read OpenRouter's live endpoint list).

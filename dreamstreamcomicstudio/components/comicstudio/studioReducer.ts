@@ -23,7 +23,7 @@ import { applyOps, CLIENT_PATCHABLE_OPS, isKnownDocOp, type DocOp } from '../../
 // --- history (versions plan §11; H0) ---
 import { opActor } from '../../shared/comic/history/touched';
 import type { VersionRow } from '../../shared/comic/history/types';
-import { STEER_LIMITS, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../shared/comic/events';
+import { STEER_LIMITS, hasLiveWork, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus } from '../../shared/comic/events';
 import { getRender, renderTargetKey, type AssetRef, type ComicDoc, type Msg, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
 import type { ActivityItem, BoardTab, PendingAttachment, StudioPresence } from './types';
 // --- live agent: the visible message queue (agent-editor plan §3 A1) ---
@@ -219,6 +219,11 @@ export interface StudioState {
   hardRefresh: boolean;
   /** A stream broke mid-way — refetch once every stream has settled. */
   syncDue: boolean;
+  /**
+   * The pending resync was asked for only by live work this tab watched (an attach that dropped, or one that stopped on
+   * its backstop; fx-sleep): the person did nothing, so a failed read shows no error line. Optional; absent = not quiet.
+   */
+  quietSync?: boolean;
   refreshing: boolean;
   cancelling: boolean;
   /** USD the last finished turn/job reported (`done.spentUsd`). */
@@ -245,6 +250,13 @@ export interface StudioState {
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
   /** Live activity lines that named where they work, oldest first (presenceOf reads the newest). */
   presence?: PresenceEntry[];
+  // --- live work (fx-sleep; optional; absent = no reply streaming) ---
+  /**
+   * The stream each streaming reply takes its words from (msgId → streamId). Every open stream of a comic hears the
+   * session's events, so an attach (or an action stream) beside a message stream delivers each delta too: one source
+   * per reply, so no word is written twice. Another stream takes over once that one has ended.
+   */
+  draftFeeds?: Record<string, string>;
 }
 
 export const initialStudioState = (): StudioState => ({
@@ -280,7 +292,7 @@ export type StudioReducerAction =
   | { type: 'refresh_error'; message?: string }
   | { type: 'stream_start'; streamId: string; kind: StreamKind; actionType?: string; now: number }
   | { type: 'stream_event'; streamId: string; event: StudioEvent; now: number }
-  | { type: 'stream_end'; streamId: string; error?: string; code?: string; aborted?: boolean; now: number }
+  | { type: 'stream_end'; streamId: string; error?: string; code?: string; aborted?: boolean; lost?: boolean; now: number }
   /** Ops the server committed outside a stream (e.g. a ref upload answer); same revision guard. */
   | { type: 'server_ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string; now: number }
   /** The hook pushed every queued director batch up to this revision onto the undo stack. */
@@ -346,6 +358,12 @@ export const deriveDoc = (base: ComicDoc | null, optimistic: OptimisticPatch[]):
 };
 
 const withView = (state: StudioState): StudioState => ({ ...state, doc: deriveDoc(state.base, state.optimistic) });
+
+/** The action type of an attach stream (useStudio; live-agent.md §11): it hears the comic's running work, runs nothing. */
+export const ATTACH_ACTION = 'attach';
+
+/** A resync only live work asked for: quiet unless something else already wants one (see StudioState.quietSync). */
+const quietSyncOf = (state: StudioState): boolean => !state.syncDue || !!state.quietSync;
 
 /** True when the client is (or may be) out of sync with the server and should refetch. */
 export const needsRefresh = (state: StudioState): boolean =>
@@ -688,19 +706,47 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   });
 };
 
+/**
+ * An attach that joined mid-reply (its `hello.drafts`, live-agent.md §11): each reply the director is writing, whole so
+ * far. It replaces a shorter copy (the part a dropped stream had brought), never a reply that already landed, and this
+ * stream brings that reply's next words.
+ */
+const joinDrafts = (state: StudioState, streamId: string, incoming: Record<string, string> | undefined): StudioState => {
+  if (!incoming) return state;
+  let drafts: Record<string, string> | null = null;
+  let draftFeeds: Record<string, string> | null = null;
+  for (const [msgId, text] of Object.entries(incoming)) {
+    if (!msgId || typeof text !== 'string' || !text) continue;
+    if (landedText(state.base?.conversation.find((m) => m.id === msgId))) continue;
+    if ((state.drafts[msgId] || '').length >= text.length) continue;
+    drafts = drafts ?? { ...state.drafts };
+    drafts[msgId] = text;
+    draftFeeds = draftFeeds ?? { ...state.draftFeeds };
+    draftFeeds[msgId] = streamId;
+  }
+  return drafts ? { ...state, drafts, draftFeeds: draftFeeds ?? state.draftFeeds } : state;
+};
+
 const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, now: number): StudioState => {
   switch (event.type) {
     case 'hello': {
       if (!state.base || typeof event.rev !== 'number') return state;
+      const joined = joinDrafts(state, streamId, event.drafts);
       // The server is BEHIND us: it restarted from an older save. Our copy can't be trusted.
-      if (event.rev < state.base.rev) return { ...state, hardRefresh: true };
-      return { ...state, behindRev: Math.max(state.behindRev, event.rev) };
+      if (event.rev < state.base.rev) return { ...joined, hardRefresh: true };
+      return { ...joined, behindRev: Math.max(state.behindRev, event.rev) };
     }
     case 'ops':
       return typeof event.rev === 'number' ? applyOpsEvent(state, event, now, streamId) : state;
     case 'delta': {
       if (!event.msgId || typeof event.text !== 'string' || !event.text) return state;
-      return { ...state, drafts: { ...state.drafts, [event.msgId]: (state.drafts[event.msgId] || '') + event.text } };
+      const feed = state.draftFeeds?.[event.msgId];
+      if (feed && feed !== streamId && state.streams[feed]) return state; // another open stream already brings these words
+      return {
+        ...state,
+        drafts: { ...state.drafts, [event.msgId]: (state.drafts[event.msgId] || '') + event.text },
+        ...(feed === streamId ? {} : { draftFeeds: { ...state.draftFeeds, [event.msgId]: streamId } })
+      };
     }
     case 'activity':
       return event.id
@@ -736,16 +782,28 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
       const rewrote = version.kind === 'restore' || version.kind === 'switch';
       return { ...state, lastHistoryVersion: version, syncDue: state.syncDue || rewrote };
     }
-    case 'done':
+    case 'done': {
+      const behindRev = typeof event.rev === 'number' ? Math.max(state.behindRev, event.rev) : state.behindRev;
+      if (state.streams[streamId]?.actionType === ATTACH_ACTION) {
+        // An attach ran nothing of its own: the last turn's spend and saving stay as they were (its `done` carries none),
+        // so "Free, done by the editor" from a reply beside it still shows. One that stopped on its backstop while work
+        // still runs (`live`) reads the comic once idle, quietly, and that read attaches again.
+        const more = hasLiveWork(event.live);
+        return withPresence(
+          { ...state, behindRev, ...(more ? { syncDue: true, quietSync: quietSyncOf(state) } : {}) },
+          presenceWithoutStream(state.presence, streamId)
+        );
+      }
       return withPresence(
         {
           ...state,
-          behindRev: typeof event.rev === 'number' ? Math.max(state.behindRev, event.rev) : state.behindRev,
+          behindRev,
           lastSpentUsd: typeof event.spentUsd === 'number' && Number.isFinite(event.spentUsd) ? event.spentUsd : state.lastSpentUsd,
           lastSavedUsd: typeof event.savedUsd === 'number' && Number.isFinite(event.savedUsd) && event.savedUsd > 0 ? event.savedUsd : null
         },
         presenceWithoutStream(state.presence, streamId)
       );
+    }
     default:
       return state;
   }
@@ -762,6 +820,7 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
   let errorCode = state.errorCode;
   let pendingMessage = state.pendingMessage;
   const failure = action.aborted ? undefined : action.error || stream.errored;
+  const broke = (!!action.error || !!action.lost) && !action.aborted;
 
   let queue = state.queue;
   // A message turn that ended before the server recorded the user's message: keep the
@@ -797,9 +856,11 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
 
   let drafts = state.drafts;
   let activity = state.activity;
+  let draftFeeds = state.draftFeeds;
   if (!anyLeft) {
     drafts = {};
     activity = [];
+    draftFeeds = undefined;
   } else {
     // Keep live lines (another stream is still working); drop the finished ones.
     activity = activity.filter((a) => a.phase === 'start');
@@ -824,8 +885,11 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
     ...(presence !== state.presence ? { presence } : {}),
     drafts,
     activity,
-    // A stream that broke (not cancelled by us) may have missed ops: resync once idle.
-    syncDue: state.syncDue || (!!action.error && !action.aborted),
+    draftFeeds,
+    // A stream that broke (not cancelled by us) may have missed ops: resync once idle. An attach breaks with `lost` only,
+    // and its resync is quiet (the person did nothing: a failed read shows no error line).
+    syncDue: state.syncDue || broke,
+    ...(broke ? { quietSync: !action.error && quietSyncOf(state) } : {}),
     cancelling: anyLeft ? state.cancelling : false
   };
 };
@@ -915,7 +979,8 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         urls: mergeUrls(state.urls, action.urls, action.now),
         behindRev: action.doc.rev,
         hardRefresh: false,
-        syncDue: false
+        syncDue: false,
+        ...(state.quietSync ? { quietSync: undefined } : {})
       });
     case 'load_error':
       return { ...state, loading: false, loadError: action.message || 'This comic could not be opened.' };
@@ -938,7 +1003,8 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         // chasing a revision it can't serve (that would loop refetches).
         behindRev: base.rev,
         hardRefresh: false,
-        syncDue: false
+        syncDue: false,
+        ...(state.quietSync ? { quietSync: undefined } : {})
       });
     }
     case 'refresh_error':
@@ -946,7 +1012,11 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
         ...state,
         refreshing: false,
         syncDue: false,
+        ...(state.quietSync ? { quietSync: undefined } : {}),
         hardRefresh: false,
+        // A failed read stops the chase, as a successful one does: a revision gap no longer asks again by itself (that
+        // looped against a server that was down). The next stream event that shows a gap, or the person's return, does.
+        ...(state.base && state.behindRev > state.base.rev ? { behindRev: state.base.rev } : {}),
         // Retrying a failed first load keeps the fatal screen, with the newest reason.
         ...(action.message ? (state.base ? { error: action.message, errorCode: 'SYNC_READ' } : { loadError: action.message }) : {})
       };

@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { X, Download, ThumbsUp, ThumbsDown, Info, RefreshCw, Edit2, Trash2, Check, Globe, Lock, AlertTriangle } from 'lucide-react';
+import { X, Download, ThumbsUp, ThumbsDown, Info, RefreshCw, Edit2, Trash2, Check, Globe, Lock, AlertTriangle, Loader2 } from 'lucide-react';
 import JSZip from 'jszip';
 import { Project, ProjectComment, AppStep, GenerationArtifact, ImageTag } from '../../types';
 import { Button as DsButton, type ButtonProps as DsButtonProps, type ButtonVariant } from '../ds/Button';
@@ -7,7 +7,6 @@ import { ModalPortal } from './ModalPortal';
 import { IconButton } from '../ds/IconButton';
 import { Input, Textarea } from '../ds/Input';
 import { Select } from '../ds/Select';
-import { Switch } from '../ds/Switch';
 import { cn } from '../../lib/utils';
 import {
   CHIP,
@@ -44,6 +43,8 @@ interface ProjectInfoModalProps {
   project: Project;
   onClose: () => void;
   onUpdateProject: (projectId: string, updates: Partial<Project> | ((prev: Project) => Partial<Project>)) => void;
+  /** Make an older public classic comic private; settles once its save is answered (rejects when it is not saved). */
+  onMakePrivate: (projectId: string) => Promise<void>;
 }
 
 const STEP_LABELS: Record<number, string> = {
@@ -177,7 +178,101 @@ const Fact: React.FC<{ label: string; boxed?: boolean; children: React.ReactNode
   </div>
 );
 
-export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({ project, onClose, onUpdateProject }) => {
+/** What Make private says once the row is private: the link stops, and share links stay until revoked. */
+const CLASSIC_MADE_PRIVATE = 'Private now. The link no longer opens it. Any share links you made still work until you revoke them in Share.';
+const CLASSIC_PRIVATE_FAILED = "Couldn't make it private. Check your connection and try again.";
+/**
+ * A classic comic that is not public: the chip says "Not public", never "Private", because a share link made in Share
+ * still opens it for anyone signed in. This line says so, and where publishing lives now.
+ */
+const CLASSIC_NOT_PUBLIC_NOTE = 'Any share links you made still work until you revoke them in Share. To publish, open the story in Comic Studio from the classic editor.';
+
+/**
+ * An older public classic comic: anyone with its link can read it, and nothing checked or listed it. Make private asks
+ * once, because a classic comic cannot be made public again, and says it is private only once the save is answered
+ * (a failure keeps the link notice, with Try again). Focus follows each step: the warning (not the irreversible
+ * confirm, so a held or repeated Enter cannot press it unread; Tab reaches it next), the status, the retry.
+ */
+const ClassicLinkNotice: React.FC<{ onMakePrivate: () => Promise<void>; onPrivate: () => void }> = ({ onMakePrivate, onPrivate }) => {
+  const [phase, setPhase] = useState<'public' | 'confirm' | 'saving' | 'private' | 'failed'>('public');
+  const makeRef = useRef<HTMLButtonElement>(null);
+  const warningRef = useRef<HTMLParagraphElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const moved = useRef(false);
+  const mounted = useRef(true);
+  const warningId = useId();
+  const errorId = useId();
+  useEffect(() => () => {
+    mounted.current = false;
+  }, []);
+  useEffect(() => {
+    // Only after a step the reader took: opening the dialog never moves focus here.
+    if (!moved.current) return;
+    if (phase === 'confirm') warningRef.current?.focus();
+    else if (phase === 'saving' || phase === 'private') statusRef.current?.focus();
+    else if (phase === 'failed') retryRef.current?.focus();
+    else makeRef.current?.focus();
+  }, [phase]);
+  const step = (next: typeof phase) => {
+    moved.current = true;
+    setPhase(next);
+  };
+  const makePrivate = () => {
+    step('saving');
+    void Promise.resolve()
+      .then(onMakePrivate)
+      .then(
+        () => {
+          if (!mounted.current) return;
+          onPrivate();
+          step('private');
+        },
+        () => {
+          if (mounted.current) step('failed');
+        }
+      );
+  };
+
+  if (phase === 'saving' || phase === 'private') {
+    // One status line for both, so focus stays on it and the change from "Making it private…" is announced.
+    return (
+      <p ref={statusRef} tabIndex={-1} role="status" className={cn('m-0 mt-2 flex items-start gap-1.5 text-xs text-[var(--ds-ink)]', FOCUS_RING)} data-testid="classic-made-private">
+        {phase === 'saving'
+          ? <><Loader2 size={14} aria-hidden className="mt-px shrink-0 animate-spin motion-reduce:animate-none" /> Making it private…</>
+          : <><Lock size={14} aria-hidden className="mt-px shrink-0" /> {CLASSIC_MADE_PRIVATE}</>}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2" data-testid="classic-link-public">
+      <p className="m-0 text-xs text-[var(--ds-muted)]">Anyone with the link can read this. It is not checked or listed.</p>
+      {phase === 'public' ? (
+        <DsButton ref={makeRef} size="sm" variant="outline" onClick={() => step('confirm')}>Make private</DsButton>
+      ) : phase === 'failed' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p id={errorId} className="m-0 flex basis-full items-start gap-1.5 text-xs text-[var(--ds-ink)]">
+            <AlertTriangle size={14} aria-hidden className={cn('mt-px shrink-0', STATUS_INK.error)} /> {CLASSIC_PRIVATE_FAILED}
+          </p>
+          <DsButton ref={retryRef} size="sm" variant="outline" aria-describedby={errorId} onClick={makePrivate}>Try again</DsButton>
+          <DsButton size="sm" variant="ghost" onClick={() => step('public')}>Keep the link</DsButton>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p ref={warningRef} id={warningId} tabIndex={-1} className={cn('m-0 basis-full text-xs text-[var(--ds-ink)]', FOCUS_RING)}>
+            {"It can't be made public again."}
+          </p>
+          <DsButton size="sm" variant="outline" aria-describedby={warningId} onClick={makePrivate}>
+            Make it private
+          </DsButton>
+          <DsButton size="sm" variant="ghost" onClick={() => step('public')}>Keep the link</DsButton>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({ project, onClose, onUpdateProject, onMakePrivate }) => {
   const [overview, setOverview] = useState(project.state.overview || '');
   const [commentAuthor, setCommentAuthor] = useState('');
   const [commentText, setCommentText] = useState('');
@@ -189,6 +284,10 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({ project, onC
   // Comic Studio (v4) comics are published only from the studio Share sheet (server-side;
   // the database refuses client is_public changes on them), so no toggle here.
   const isStudioComic = isStudioV4Project(project);
+  // A classic comic is never made public (no publish check, no rating; the database refuses it too). One made public
+  // before keeps its link, says so, and can be made private: the notice stays while the dialog is open, so it can say
+  // the comic is private now (the chip follows once the save is answered).
+  const [showClassicLink] = useState(!isStudioComic && !!project.isPublic);
   const [exportData, setExportData] = useState<Awaited<ReturnType<typeof exportProject>> | null>(null);
   const [isLoadingExport, setIsLoadingExport] = useState(false);
   const [exportUpdatedAt, setExportUpdatedAt] = useState<number | null>(null);
@@ -947,34 +1046,17 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({ project, onC
                     {isPublic ? 'Public' : 'Private'} · Publish from the studio
                   </span>
                   ) : (
-                  // A setting, not a status: a switch with one constant name ("Public in the Library") whose state is
-                  // aria-checked and the track (never a name that flips between Public and Private).
-                  <label
-                    className={cn('inline-flex min-w-0 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ds-ink)]', DENSITY.coarse)}
-                    title={isPublic ? "Visible in the Library" : "Only visible to you"}
-                  >
-                    <Switch
-                      checked={isPublic}
-                      onCheckedChange={(next) => {
-                        setIsPublic(next);
-                        onUpdateProject(project.id, (prev) => {
-                          const existingPublishedAt = prev.publishedAt ?? prev.state.publishedAt;
-                          const publishedAt = next ? (existingPublishedAt ?? Date.now()) : existingPublishedAt;
-                          return {
-                            isPublic: next,
-                            publishedAt,
-                            state: {
-                              ...prev.state,
-                              publishedAt
-                            }
-                          };
-                        });
-                      }}
-                    />
-                    <span className="min-w-0">Public in the Library</span>
-                  </label>
+                  // Read-only: a classic comic has no publish check or rating, so it is never made public.
+                  <span className={cn(CHIP, CHIP_VARIANT.outline, 'gap-1.5 px-3 py-1 text-xs')} data-testid="classic-visibility">
+                    {isPublic ? <Globe size={14} aria-hidden /> : <Lock size={14} aria-hidden />}
+                    {isPublic ? 'Anyone with the link' : 'Not public'}
+                  </span>
                   )}
                 </div>
+                {showClassicLink && <ClassicLinkNotice onMakePrivate={() => onMakePrivate(project.id)} onPrivate={() => setIsPublic(false)} />}
+                {!isStudioComic && !showClassicLink && (
+                  <p className="m-0 mt-2 text-xs text-[var(--ds-muted)]" data-testid="classic-not-public">{CLASSIC_NOT_PUBLIC_NOTE}</p>
+                )}
                 <Textarea
                   value={overview}
                   onChange={(e) => setOverview(e.target.value)}

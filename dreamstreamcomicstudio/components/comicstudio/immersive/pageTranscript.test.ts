@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import { localizeDoc } from '../../../shared/comic/i18n';
 import type { ReaderItem } from '../reader/readerModel';
-import { lineTranscript, pageTranscript, panelOrder, panelTranscript } from './pageTranscript';
+import { lineTranscript, pageTranscript, pageTranscriptRuns, panelOrder, panelTranscript, runsText } from './pageTranscript';
 
 const page = (): Page => ({
   id: 'pg_1',
@@ -83,5 +83,83 @@ describe('pageTranscript', () => {
     expect(lineTranscript(d, { id: 'x', kind: 'speech', text: '   ' })).toBeNull();
     expect(panelTranscript(d, d.pages[0], 9)).toBe('');
     expect(pageTranscript(d, undefined)).toEqual([]);
+  });
+});
+
+// fx-readerchrome: every part of the transcript says which language it is in, so a screen reader switches voice.
+describe('pageTranscriptRuns', () => {
+  const hindi = () => {
+    const d = docOf();
+    d.i18n = {
+      editions: {
+        hi: {
+          lang: 'hi',
+          lines: { l1: { text: 'मेरा इंतज़ार करो!', status: 'reviewed', sourceHash: 'x', at: 1 }, l2: { text: 'इसी बीच।', status: 'reviewed', sourceHash: 'x', at: 1 } },
+          balloons: {},
+          cover: { title: { text: 'तालाब के दिन', status: 'reviewed', sourceHash: 'x', at: 1 } }
+        }
+      },
+      glossary: []
+    } as unknown as ComicDoc['i18n'];
+    return { source: d, hi: localizeDoc(d, 'hi') };
+  };
+
+  it('joins to exactly the plain transcript', () => {
+    const { source, hi } = hindi();
+    expect(pageTranscriptRuns(hi, itemOf(hi), source).map(runsText)).toEqual(pageTranscript(hi, itemOf(hi)));
+  });
+
+  it('framing words are English, a translated line is the reading language, an untranslated one and the never-localized words keep the source', () => {
+    const { source, hi } = hindi();
+    const [head, p1, p2] = pageTranscriptRuns(hi, itemOf(hi), source);
+    expect(head).toEqual([
+      { text: 'Page 4.', lang: 'en' },
+      { text: ' ' },
+      { text: 'The Lake.', lang: 'en' },
+      { text: ' ' },
+      { text: 'Maya reaches the lake.', lang: 'en' }
+    ]);
+    // "Maya" is the comic's own name (no override); the translated line has none either.
+    expect(p1).toEqual([
+      { text: 'Panel 1.', lang: 'en' },
+      { text: ' ' },
+      { text: 'Maya runs to the shore.', lang: 'en' },
+      { text: ' ' },
+      { text: 'Maya' },
+      { text: ' says: “', lang: 'en' },
+      { text: 'मेरा इंतज़ार करो!' },
+      { text: '”', lang: 'en' }
+    ]);
+    // The Hindi caption keeps its own stop (never "।."); "SPLASH" was not translated: it keeps the source language.
+    expect(p2).toEqual(expect.arrayContaining([{ text: 'इसी बीच।' }, { text: 'SPLASH.', lang: 'en' }, { text: 'Someone', lang: 'en' }]));
+  });
+
+  it('the cover: a translated title in the edition, an untranslated tagline in the source', () => {
+    const { source, hi } = hindi();
+    const cover: ReaderItem = { key: 'cover', kind: 'cover', label: 'Cover', asset: { path: 'u/c.webp', source: 'generated', at: 0 } };
+    expect(pageTranscriptRuns(hi, cover, source)).toEqual([[
+      { text: 'Cover.', lang: 'en' },
+      { text: ' ' },
+      { text: 'तालाब के दिन.', lang: 'hi' },
+      { text: ' ' },
+      { text: 'A splashy summer.', lang: 'en' }
+    ]]);
+  });
+
+  it('the cover\'s own description is English in every edition and in a book written in another language', () => {
+    const { source } = hindi();
+    source.cover.readerAlt = 'The original hand-drawn cover: two people, a car and a flag.';
+    const cover: ReaderItem = { key: 'cover', kind: 'cover', label: 'Cover', asset: { path: 'u/c.webp', source: 'generated', at: 0 } };
+    const edition = localizeDoc(source, 'hi');
+    expect(pageTranscriptRuns(edition, cover, source)[0]).toContainEqual({ text: 'The original hand-drawn cover: two people, a car and a flag.', lang: 'en' });
+    // A handmade book written in Hindi, read in Hindi: the description is still English, and says so.
+    const hindiBook = { ...source, format: { ...source.format, language: 'hi' }, i18n: { editions: {}, glossary: [] } };
+    expect(pageTranscriptRuns(hindiBook, cover, hindiBook)[0]).toContainEqual({ text: 'The original hand-drawn cover: two people, a car and a flag.', lang: 'en' });
+  });
+
+  it('reading the source itself: only the framing words carry a language', () => {
+    const d = docOf();
+    const runs = pageTranscriptRuns(d, itemOf(d), d).flat();
+    expect(runs.filter((r) => r.lang).every((r) => r.lang === 'en' && /^(Page 4\.|Panel \d\.| \w+: “|”|Caption: |Sound effect: |Someone)$/.test(r.text))).toBe(true);
   });
 });

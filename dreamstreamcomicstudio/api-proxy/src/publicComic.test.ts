@@ -1,6 +1,8 @@
 // @vitest-environment node
 // Edge read path for shared comics (sharing.md §11 #12–17) + the edge CSP report route.
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from './proxy';
 import { maskedPath, summarize } from './cspReport';
@@ -401,6 +403,22 @@ describe('registered Studio Originals use the editorial publication authority', 
     expect(frame.author_name).toBe('DreamStream Studio Originals');
     if (aspect === '3:2') expect(frame.width).toBeGreaterThan(frame.height);
     expect(backend.calls.map(c => c.url.split('/').pop())).toEqual(['comic_originals_public_payload','comic_originals_share_card']);
+  });
+  // Readers may download (the rule for every share and public link): the editorial share card says so
+  // (server/sql/studio_original_downloads.sql), and the edge passes it to the reader, which offers PDF and page downloads.
+  it('serves an Original that readers may download, and the migration that says so stays in place', async () => {
+    const slug = 'DSOriginalTree001';
+    const migration = readFileSync(fileURLToPath(new URL('../../server/sql/studio_original_downloads.sql', import.meta.url)), 'utf8');
+    const card = /create or replace function public\.comic_originals_share_card\(p_slug text\)[\s\S]*?\n\$\$;/.exec(migration)?.[0] ?? '';
+    expect(card).toMatch(/'allowDownload',true,/);
+    expect(card).not.toMatch(/'allowDownload',false/);
+    const edition = publication({ slug, visibility: 'public', rating: 'G', allowDownload: true,
+      card: { ...publication().card, creator: 'DreamStream Studio Originals', pageCount: 15 } });
+    const doc = { ...snapshot(), pages: Array.from({ length: 15 }, (_, i) => ({ id: 'page' + (i + 1), n: i + 1, render: { status: 'ready', asset: asset('p' + i) } })) };
+    stubFetch(name => name === 'comic_originals_public_payload' ? { publication: edition, doc } : null);
+    const res = await call('/api/comic/public/s/' + slug);
+    expect(res.status).toBe(200);
+    expect((await res.json()).publication).toMatchObject({ slug, allowDownload: true, visibility: 'public' });
   });
   it.each(['DSOriginalTide001','DSOriginalBubl001','DSOriginalHats001','DSOriginalPort001'])('returns 404 for held or unpublished %s without falling back to member data',async(slug)=>{
     const backend=stubFetch(name=>name==='comic_public_payload'?{publication:publication({slug}),doc:snapshot()}:null);

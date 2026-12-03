@@ -12,12 +12,13 @@ import { isContentRating, type ContentRating } from '../shared/comic/safety';
 import { RatingBadge } from './comicstudio/safety/RatingBadge';
 import { SmartImage } from './common/SmartImage';
 import { cn } from '../lib/utils';
-import { FOCUS_RING, RADIUS_CONTROL } from './chat/studioDesign';
+import { CHIP, CHIP_VARIANT, FOCUS_RING, RADIUS_CONTROL } from './chat/studioDesign';
 import { Button } from './ds/Button';
 import { Segmented } from './ds/Segmented';
 import { Skeleton } from './ds/Skeleton';
 import { useComicTheme } from './comicstudio/useComicTheme';
-import { clearLibraryReads, GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, type DiscoveryComic } from '../services/libraryDiscovery';
+import { clearLibraryReads, GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, MEMBER_ORIGINALS_HISTORY_PREFIX, mergeLibraryReads, type DiscoveryComic } from '../services/libraryDiscovery';
+import { flipLike, likeOf, seedLikes, settleLike, uniqueCards, withLike, type LikeMap, type LikeState } from '../services/libraryLikes';
 import { loadStudioOriginals, type StudioOriginalCard } from '../services/studioOriginals';
 import { originalLook } from './comicstudio/library/originalLooks';
 import { isOriginalSlug } from '../shared/comic/originals';
@@ -181,8 +182,9 @@ function publicCards(received: Record<string, unknown>[], kidsOnly = false): Pub
         .filter((row: any) => row && typeof row.id === 'string' && typeof row.name === 'string'
             && typeof row.created_at === 'string' && typeof row.updated_at === 'string'
             && isPubliclyListed(row) && !isOriginalSlug(row.state.shareSlug) && (!kidsOnly || isKidsFriendly(gateRatingOf(row))));
-    // No maker name on a card: profiles are readable by their owner only, and a publication's "show my
-    // name" choice is not on the listing row, so a name here would be wrong or a stand-in id.
+    // No maker on a card, by name or by id: profiles are readable by their owner only, and a publication's "show my
+    // name" choice is not on the listing row, so a name here would be wrong or a stand-in id. The listing does not
+    // ask for an owner id at all (GALLERY_CARD_SELECT): a card has no use for one.
     return rows.map((row: any): PublicProject => ({
         id: row.id, name: row.name,
         publicOverview: typeof row.publishedOverview === 'string' ? row.publishedOverview.slice(0,600) : '',
@@ -190,18 +192,25 @@ function publicCards(received: Record<string, unknown>[], kidsOnly = false): Pub
         publishedAt: normalizeTimestamp(row.published_at) ?? normalizeTimestamp(row.state.publishedAt) ?? new Date(row.created_at).getTime(),
         coverImage: typeof row.cover_image_url === 'string' ? row.cover_image_url : undefined,
         state: row.state, isPublic: !!row.is_public,
-        userId: typeof row.user_id === 'string' ? row.user_id : undefined,
         likesCount: typeof row.likes_count === 'number' ? row.likes_count : 0,
         viewsCount: typeof row.views_count === 'number' ? row.views_count : 0,
         contentRating: gateRatingOf(row)
     }));
 }
 
-function discoveryComic(project: LibraryCard): DiscoveryComic | null {
+/**
+ * The one creator key the Library can know without a user id: the Studio Originals share one public byline, so
+ * Discover can keep them from taking every pick. A member comic carries none (see publicCards).
+ */
+const ORIGINALS_CREATOR = 'studio-originals';
+const NO_LIKES: LikeState = { liked: false, count: 0 };
+const EMPTY_LIKES: LikeMap = new Map();
+
+function discoveryComic(project: LibraryCard, like: LikeState): DiscoveryComic | null {
     const slug = librarySlug(project);
-    return slug ? {slug, title:project.name, overview:project.publicOverview ?? '', owner:project.userId,
-        rating:project.contentRating, likes:project.likesCount ?? 0, publishedAt:project.publishedAt || project.createdAt,
-        liked:!!project.isLiked} : null;
+    return slug ? {slug, title:project.name, overview:project.publicOverview ?? '', owner:project.editorial ? ORIGINALS_CREATOR : undefined,
+        rating:project.contentRating, likes:like.count, publishedAt:project.publishedAt || project.createdAt,
+        liked:like.liked} : null;
 }
 
 export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook }) => {
@@ -211,15 +220,26 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const [catalogVersion, setCatalogVersion] = useState(0);
     const progress = useLibraryReadingProgress(authLoading ? null : owner);
     const cloud = progress.current?.data;
-    const reads = useMemo(() => authLoading ? [] : owner ? cloud?.reads ?? [] : libraryReads(),
-        [authLoading, owner, cloud, historyVersion]);
+    // A guest's places live in this tab. A member's are synced; while sync is on, the tab also lends the places in the
+    // Studio Originals that the account could not save yet (comic_reader_library_originals.sql), the newest place winning.
+    // Only places recorded under the account's current consent epoch count, so a clear or opt-out anywhere retires them.
+    const reads = useMemo(() => {
+        if (authLoading) return [];
+        if (!owner) return libraryReads();
+        const synced = cloud?.reads ?? [];
+        return cloud?.enabled && cloud.epoch
+            ? mergeLibraryReads(synced, libraryReads(Date.now(), { owner, epoch: cloud.epoch }).filter(read => isOriginalSlug(read.slug)))
+            : synced;
+    }, [authLoading, owner, cloud, historyVersion]);
     useEffect(() => {
         const reload = () => setHistoryVersion(n => n + 1);
         const pageShown = (event: PageTransitionEvent) => {
             reload();
             if (event.persisted) setCatalogVersion(n => n + 1);
         };
-        const storageChanged = (event: StorageEvent) => { if (!event.key || event.key === GUEST_LIBRARY_HISTORY_KEY) reload(); };
+        const storageChanged = (event: StorageEvent) => {
+            if (!event.key || event.key === GUEST_LIBRARY_HISTORY_KEY || event.key.startsWith(MEMBER_ORIGINALS_HISTORY_PREFIX)) reload();
+        };
         window.addEventListener('pageshow', pageShown);
         window.addEventListener('storage', storageChanged);
         window.addEventListener(LIBRARY_HISTORY_CHANGED, reload);
@@ -246,7 +266,8 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const [earlierReading, setEarlierReading] = useState<PublicProject[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
-    const [loadNotice, setLoadNotice] = useState<string | null>(null);
+    /** The listing request that failed: its first page (nothing listed) or a later one (the first pages stay). */
+    const [loadFailure, setLoadFailure] = useState<'first' | 'more' | null>(null);
     const [hasMore, setHasMore] = useState(false);
     const [nextOffset, setNextOffset] = useState(0);
     const [filter, setFilter] = useState<GallerySort>('discovery');
@@ -255,6 +276,23 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const [kidsOnly, setKidsOnly] = useState(false);
     const [likeBusy, setLikeBusy] = useState<Record<string, boolean>>({});
     const [likeError, setLikeError] = useState<string | null>(null);
+    // One like record per comic for the signed-in account (services/libraryLikes.ts): the listing, earlier reading and
+    // the ranked picks all read it, and every like writes it, so a heart never disagrees between two copies of a comic.
+    const [likeBook, setLikeBook] = useState<{ owner: string | null; map: LikeMap }>(() => ({ owner, map: EMPTY_LIKES }));
+    const likeMap = likeBook.owner === owner ? likeBook.map : EMPTY_LIKES;
+    const likesInFlight = useRef(new Set<string>());
+    const likeOwner = useRef(owner);
+    likeOwner.current = owner;
+    /** Change the account's like record; a change for an account that is no longer the one signed in is dropped. */
+    const updateLikes = useCallback((forOwner: string | null, change: (map: LikeMap) => LikeMap) => {
+        setLikeBook((previous) => {
+            if (previous.owner === forOwner) {
+                const map = change(previous.map);
+                return map === previous.map ? previous : { owner: forOwner, map };
+            }
+            return forOwner === likeOwner.current ? { owner: forOwner, map: change(EMPTY_LIKES) } : previous;
+        });
+    }, []);
     const [sample, setSample] = useState<SampleStory | null>(sampleFromLocation);
     /** Comics the current view lists in all (the database's count less any the client dropped); null until known. */
     const [total, setTotal] = useState<number | null>(null);
@@ -314,7 +352,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const fetchPage = useCallback(async (offset: number, generation: number) => {
         if (generation !== requestGeneration.current || pageBusy.current) return;
         pageBusy.current = true;
-        setLoadNotice(null);
+        setLoadFailure(null);
         if (offset === 0) setLoading(true);
         else setLoadingMore(true);
         try {
@@ -338,14 +376,15 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
             if (generation !== requestGeneration.current) return;
             const received = (result.data ?? []) as unknown as Record<string, unknown>[];
             const mapped = publicCards(received, kidsOnly);
-            const [hydrated, likeMap] = await Promise.all([
+            const [hydrated, likedIds] = await Promise.all([
                 Promise.all(mapped.map(hydratePreview)),
                 user?.id ? getProjectLikeMap(mapped.map((project) => project.id), owner ?? undefined).catch(() => ({} as Record<string, boolean>)) : Promise.resolve({} as Record<string, boolean>)
             ]);
             if (generation !== requestGeneration.current) return;
             setListingOwner(owner);
             if (offset > 0) nextFocusId.current = mapped[0]?.id;
-            const page = hydrated.map((project) => ({ ...project, isLiked: !!likeMap[project.id] }));
+            const page = hydrated.map((project) => ({ ...project, isLiked: !!likedIds[project.id] }));
+            updateLikes(owner, (map) => seedLikes(map, page, likesInFlight.current));
             setProjects((previous) => offset === 0 ? page : [...previous, ...page.filter((project) => !previous.some((p) => p.id === project.id))]);
             setHasMore(received.length === GALLERY_PAGE_SIZE);
             setNextOffset(offset + received.length);
@@ -360,7 +399,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 if (!query && !kidsOnly && listed !== null) setLibraryTotal(listed);
             } else setTotal((previous) => previous === null ? null : Math.max(0, previous - (received.length - mapped.length)));
         } catch {
-            if (generation === requestGeneration.current) setLoadNotice(offset === 0 ? 'The Library could not be loaded.' : 'The next comics could not be loaded. Your place is saved.');
+            if (generation === requestGeneration.current) setLoadFailure(offset === 0 ? 'first' : 'more');
         } finally {
             if (generation === requestGeneration.current) {
                 pageBusy.current = false;
@@ -368,13 +407,13 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 setLoadingMore(false);
             }
         }
-    }, [query, kidsOnly, user?.id]);
+    }, [query, kidsOnly, user?.id, updateLikes]);
 
     useEffect(() => {
         const generation = ++requestGeneration.current;
         pageBusy.current = false;
         setLikeError(null);
-        setLikeBusy({});
+        // A heart stays busy across a new sort or filter: its like belongs to the comic's one record, not to this listing.
         effectiveSort.current = filter === 'recent' ? 'created_at' : 'likes_count';
         setProjects([]);
         setListingOwner(undefined);
@@ -411,11 +450,22 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                     return (await publicSeedCards('id',ids)).map(card => ({...card,isLiked:true}));
                 };
                 const [pastReads, pastLikes] = await Promise.all([publicSeedCards('state->>shareSlug',missing), memberLikes()]);
-                if (!cancelled) setEarlierReading([...pastLikes,...pastReads]);
+                // A comic both liked and partly read arrives twice: keep one card, liked. A read that is not among the
+                // recent likes asks for its own like state, so its heart is right before anyone taps it.
+                const liked = new Set(pastLikes.map(card => card.id));
+                const unknown = pastReads.map(card => card.id).filter(id => !liked.has(id));
+                const readLikes = owner && unknown.length
+                    ? await getProjectLikeMap(unknown, owner).catch(() => ({} as Record<string, boolean>))
+                    : {} as Record<string, boolean>;
+                const cards = uniqueCards([...pastLikes, ...pastReads.map(card => ({ ...card, isLiked: liked.has(card.id) || !!readLikes[card.id] }))]);
+                if (!cancelled) {
+                    updateLikes(owner, map => seedLikes(map, cards, likesInFlight.current));
+                    setEarlierReading(cards);
+                }
             } catch { /* The rest of the Library stays available. */ }
         })();
         return () => { cancelled = true; };
-    }, [filter,query,kidsOnly,hasMore,reads,projects,owner,listingOwner]);
+    }, [filter,query,kidsOnly,hasMore,reads,projects,owner,listingOwner,updateLikes]);
 
     useEffect(() => {
         if (!loadingMore && focusNextPage.current && projects.length > previousLength.current) {
@@ -443,9 +493,10 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     }, [originals, query, kidsOnly]);
     const ranked = useMemo(() => {
         if (!discoveryActive) return [];
-        const toComic = (rows: LibraryCard[]) => rows.map(discoveryComic).filter((c): c is DiscoveryComic => !!c);
+        const toComic = (rows: LibraryCard[]) => rows.map(row => discoveryComic(row, row.editorial ? NO_LIKES : likeOf(likeMap, row)))
+            .filter((c): c is DiscoveryComic => !!c);
         return libraryPicks(toComic([...originals, ...projects.slice(0,GALLERY_PAGE_SIZE)]),reads,toComic(earlierReading));
-    }, [discoveryActive,originals,projects,reads,earlierReading]);
+    }, [discoveryActive,originals,projects,reads,earlierReading,likeMap]);
     const picks = new Map(ranked.map(pick => [pick.slug,pick]));
     const catalog = new Map([...earlierReading,...projects,...originals].map(project => [librarySlug(project),project]));
     const visibleProjects = listingOwner === owner ? projects : [];
@@ -462,6 +513,13 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     // comics for them to help (and never while the size is unknown, so the tools do not flash in and out).
     const showTools = filtering || originals.length > 0 || (libraryTotal !== null && libraryTotal > LIBRARY_TOOLS_MIN);
     // An empty Library shows no comics section at all (no empty shelf, no "0 comics"): the samples stay.
+    const loadNotice = loadFailure === 'first' ? 'The Library could not be loaded.' : loadFailure === 'more' ? 'The next comics could not be loaded. Your place is saved.' : null;
+    // Nothing came back at all, neither the comics nor the Studio Originals: one notice and one Try again for both.
+    const nothingLoaded = loadFailure === 'first' && originalsFailed;
+    const retryLoad = () => {
+        if (nothingLoaded) setOriginalsRefresh(n => n + 1);
+        void fetchPage(nextOffset, requestGeneration.current);
+    };
     const showComics = loading || loadingMore || filtering || hasMore || !!loadNotice || originalsFailed || filteredProjects.length > 0;
     const shownCount = total === null ? filteredProjects.length : total + visibleOriginals.length;
     const few = !showTools && !hasMore && filteredProjects.length > 0 && filteredProjects.length <= LIBRARY_FEW_MAX;
@@ -469,24 +527,26 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         : loadNotice && filteredProjects.length === 0 ? 'Comics are temporarily unavailable.'
         : `${shownCount} ${shownCount === 1 ? 'comic' : 'comics'}${query ? ` for “${query}”` : ''}`;
 
+    // A like reads and writes the comic's one record, wherever its card came from (the listing, earlier reading, a
+    // pick), so the heart and count change on every copy and a second tap undoes the like instead of repeating it.
     const toggleLike = async (project: PublicProject) => {
         if (!user) { onRequireAuth?.(); return; }
-        if (likeBusy[project.id]) return;
-        const generation = requestGeneration.current;
+        if (likesInFlight.current.has(project.id)) return;
+        const forOwner = owner;
+        const before = likeOf(likeMap, project);
+        likesInFlight.current.add(project.id);
         setLikeError(null);
         setLikeBusy((previous) => ({ ...previous, [project.id]: true }));
-        const currentLiked = !!project.isLiked;
-        const originalCount = project.likesCount || 0;
-        setProjects((previous) => previous.map((p) => p.id === project.id ? { ...p, isLiked: !currentLiked, likesCount: Math.max(0, originalCount + (currentLiked ? -1 : 1)) } : p));
+        updateLikes(forOwner, (map) => withLike(map, project.id, flipLike(before)));
         try {
-            const result = await toggleProjectLike(project.id, project.userId, user.id);
-            if (generation !== requestGeneration.current) return;
-            setProjects((previous) => previous.map((p) => p.id === project.id ? { ...p, isLiked: result.liked, likesCount: Math.max(0, originalCount + (result.liked === currentLiked ? 0 : result.liked ? 1 : -1)) } : p));
+            // No owner id travels with a Library card; the like finds the comic's owner itself, for their notification.
+            const result = await toggleProjectLike(project.id, undefined, user.id);
+            updateLikes(forOwner, (map) => withLike(map, project.id, settleLike(before, result.liked)));
         } catch {
-            if (generation !== requestGeneration.current) return;
-            setProjects((previous) => previous.map((p) => p.id === project.id ? { ...p, isLiked: currentLiked, likesCount: originalCount } : p));
-            setLikeError(`Your like for “${project.name}” could not be saved. Please try again.`);
+            updateLikes(forOwner, (map) => withLike(map, project.id, before));
+            if (forOwner === likeOwner.current) setLikeError(`Your like for “${project.name}” could not be saved. Please try again.`);
         } finally {
+            likesInFlight.current.delete(project.id);
             setLikeBusy((previous) => ({ ...previous, [project.id]: false }));
         }
     };
@@ -499,7 +559,8 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 <form role="search" className="library-search-form" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); }}>
                     <label className="library-search-field"><Search aria-hidden /><span className="sr-only">{originals.length ? 'Search titles, art styles and formats' : 'Search comic titles'}</span><input type="search" value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} placeholder={originals.length ? 'Search titles, styles or formats' : 'Search comic titles'} /></label>
                     {search && <button type="button" className={cn('library-clear-search', FOCUS_RING)} aria-label="Clear search" onClick={() => { setSearch(''); setQuery(''); }}><X aria-hidden /></button>}
-                    <Button type="submit" variant="outline" className="library-search-submit">Search</Button>
+                    {/* Below 360 px the label steps aside and the button is the magnifier alone; its name stays "Search". */}
+                    <Button type="submit" variant="outline" className="library-search-submit" aria-label="Search"><Search aria-hidden className="library-search-submit-icon" /><span className="library-search-submit-label">Search</span></Button>
                 </form>
                 <div className="library-toolbar">
                     <Segmented<GallerySort> className="library-sort" label="Sort the Library" value={filter} onChange={setFilter} options={[{ value: 'discovery', label: 'Discover' }, { value: 'trending', label: 'Trending' }, { value: 'recent', label: 'Recent' }]} />
@@ -508,7 +569,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 </div>
             </>}
             <p className={cn('library-results-count', !showTools && 'sr-only')} role="status" aria-live="polite">{countText}</p>
-            {originalsFailed && <p role="status" className="library-inline-error">Studio Originals could not be loaded. <button type="button" className={FOCUS_RING} onClick={() => setOriginalsRefresh(n => n + 1)}>Try Originals again</button></p>}
+            {originalsFailed && !nothingLoaded && <div role="status" className="library-inline-error"><p>Studio Originals could not be loaded.</p><Button type="button" variant="outline" size="sm" onClick={() => setOriginalsRefresh(n => n + 1)}>Try Originals again</Button></div>}
             {likeError && <p className="library-inline-error" role="alert">{likeError}</p>}
             {loading ? (
                 <div aria-label="Loading the Library" className="library-grid" aria-busy="true">{Array.from({ length: showTools ? 8 : 2 }, (_, index) => <div key={index}><Skeleton className="library-cover" /><Skeleton shape="text" className="mt-3 w-3/4" /><Skeleton shape="text" className="mt-2 w-1/2" /></div>)}</div>
@@ -522,8 +583,10 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                             const pick = slug ? picks.get(slug) : undefined;
                             const resume = pick?.resumePage;
                             const why = pick?.reason && (showTools || resume || pick.reason.startsWith('Because you')) ? pick.reason : '';
-                            const likes = project.likesCount || 0;
-                            const cover = <div className="library-cover" data-orientation={look?.landscape ? 'landscape' : undefined}><SmartImage src={covers[0]} fallbackSources={covers.slice(1)} alt="" className="h-full w-full object-cover" containerClassName="w-full h-full" fallbackIcon={<BookOpen aria-hidden className="size-10" />} />{project.contentRating && <div className="library-rating"><RatingBadge rating={project.contentRating} onArt /></div>}{!few && <span className="library-cover-read" aria-hidden>{resume ? 'Continue reading' : 'Read comic'} <ArrowRight /></span>}</div>;
+                            const like = project.editorial ? NO_LIKES : likeOf(likeMap, project);
+                            const likes = like.count;
+                            // Every cover is the same 2:3 frame, so a row's titles line up; landscape art sits whole inside it.
+                            const cover = <div className="library-cover" data-orientation={look?.landscape ? 'landscape' : undefined}><SmartImage src={covers[0]} fallbackSources={covers.slice(1)} alt="" className={cn('h-full w-full', look?.landscape ? 'object-contain' : 'object-cover')} containerClassName="w-full h-full" fallbackIcon={<BookOpen aria-hidden className="size-10" />} />{project.contentRating && <div className="library-rating"><RatingBadge rating={project.contentRating} onArt /></div>}{!few && <span className="library-cover-read" aria-hidden>{resume ? 'Continue reading' : 'Read comic'} <ArrowRight /></span>}</div>;
                             const published = <p className="library-published">{new Date(project.publishedAt || project.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</p>;
                             // A wide card keeps one link (cover, title, date and "Read comic"); the likes sit beside it, outside the link.
                             return <li key={project.id} ref={project.id === nextFocusId.current ? newResults : undefined} data-testid="gallery-card" data-share-slug={slug} data-layout={few ? 'wide' : undefined} className="library-card">
@@ -535,17 +598,23 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                                 </a>
                                 {why && !few && <p className="library-discovery-reason">{why}</p>}
                                 {pick && !few && project.publicOverview && <p className="library-discovery-summary">{project.publicOverview}</p>}
-                                {!few && published}
+                                {!few && !project.editorial && published}
                                 {project.editorial ? <>
-                                  <p className="library-published">{project.authorName} · {project.pageCount} pages</p>
-                                  {look && <div className="library-technique"><span>{look.label} · {look.format}</span>
-                                    {onUseOriginalLook && <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={`Start a comic like ${project.name}`} onClick={() => onUseOriginalLook(project.slug)}>Start a comic like this <ArrowRight aria-hidden /></button>}
+                                  {/* One line of facts (each part kept whole, so a narrow card breaks between them), then the
+                                      art technique as a chip, and the format only where it is not the usual portrait page. */}
+                                  <p className="library-original-meta"><span>Studio Original ·</span> <span>{project.pageCount} pages</span></p>
+                                  {look && <div className="library-technique">
+                                    <p className="library-chips">
+                                      <span className={cn(CHIP, CHIP_VARIANT.filled, 'library-chip whitespace-normal')}>{look.label}</span>
+                                      {(look.landscape || look.rtl) && <span className={cn(CHIP, CHIP_VARIANT.outline, 'library-chip whitespace-normal')}>{look.landscape ? 'Landscape' : 'Right to left'}</span>}
+                                    </p>
+                                    {onUseOriginalLook && <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={`Start a comic like ${project.name}`} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>}
                                   </div>}
                                 </> :
                                 <div className="library-card-stats">
                                     {/* Reading needs no account: a visitor sees the likes, a signed-in reader can add one. */}
                                     {user
-                                        ? <button type="button" onClick={() => void toggleLike(project)} aria-pressed={!!project.isLiked} aria-label={`${project.isLiked ? 'Unlike' : 'Like'} ${project.name}, ${likes} likes`} disabled={!!likeBusy[project.id]} className={cn('library-like', RADIUS_CONTROL, FOCUS_RING)}><Heart aria-hidden className={project.isLiked ? 'fill-current' : undefined} />{likes}</button>
+                                        ? <button type="button" onClick={() => void toggleLike(project)} aria-pressed={like.liked} aria-label={`${like.liked ? 'Unlike' : 'Like'} ${project.name}, ${likes} likes`} disabled={!!likeBusy[project.id]} className={cn('library-like', RADIUS_CONTROL, FOCUS_RING)}><Heart aria-hidden className={like.liked ? 'fill-current' : undefined} />{likes}</button>
                                         : <span><Heart aria-hidden /><span className="sr-only">Likes: </span>{likes}</span>}
                                     {/* A current-studio comic's reads are counted with its publication, not on this row (whose count stays
                                         0), so a zero is left out rather than shown as if nobody had read it. */}
@@ -554,8 +623,10 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                             </li>;
                         })}
                     </ul>}
-                    {!loadNotice && filteredProjects.length === 0 && <div className="library-empty"><BookOpen aria-hidden /><h3>{hasMore ? 'Keep exploring the Library.' : query ? 'No matching comics.' : 'No kids-friendly comics yet.'}</h3><p>{hasMore ? 'No readable comics appeared in this batch. Load the next comics below.' : query ? 'Try another title.' : 'Only published comics rated G or PG show here.'}</p>{(query || kidsOnly) && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}</div>}
-                    {loadNotice && <div role="alert" className="library-load-error"><p className="[overflow-wrap:anywhere]">{loadNotice}</p><p>{showSamples ? 'Studio samples are still available below.' : 'Check your connection and try again.'}</p><Button variant="outline" onClick={() => void fetchPage(nextOffset, requestGeneration.current)}>Try again</Button></div>}
+                    {/* Said only when it is true: more pages, a search or the filter. An empty listing with only the Originals
+                        failing shows the Originals notice alone, never a filter the reader did not turn on. */}
+                    {!loadNotice && filteredProjects.length === 0 && (hasMore || !!query || kidsOnly) && <div className="library-empty"><BookOpen aria-hidden /><h3>{hasMore ? 'Keep exploring the Library.' : query ? 'No matching comics.' : 'No kids-friendly comics yet.'}</h3><p>{hasMore ? 'No readable comics appeared in this batch. Load the next comics below.' : query ? 'Try another title.' : 'Only published comics rated G or PG show here.'}</p>{(query || kidsOnly) && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}</div>}
+                    {loadNotice && <div role="alert" className="library-load-error"><p className="[overflow-wrap:anywhere]">{loadNotice}</p><p>{showSamples ? 'Studio samples are still available below.' : 'Check your connection and try again.'}</p><Button variant="outline" onClick={retryLoad}>Try again</Button></div>}
                     {hasMore && !loadNotice && <div className="library-more"><Button type="button" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading more comics…' : 'Load more comics'}{!loadingMore && <ArrowRight aria-hidden />}</Button><p>Showing {filteredProjects.length} of {shownCount} comics.</p></div>}
                 </>
             )}
@@ -589,8 +660,8 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                         <div className="library-progress-controls" aria-busy={!!progress.current?.working}>
                             {cloud?.enabled && <>
                                 <span>Sync is on</span>
-                                <button type="button" className={cn('library-reset', FOCUS_RING)} disabled={progress.current?.working} onClick={() => void progress.run('clear', cloud.epoch)}>Clear reading history</button>
-                                <button type="button" className={cn('library-reset', FOCUS_RING)} disabled={progress.current?.working} onClick={() => void progress.run('disable', cloud.epoch)}>Turn off sync and delete progress</button>
+                                <button type="button" className={cn('library-reset', FOCUS_RING)} disabled={progress.current?.working} onClick={() => { clearLibraryReads({ owner }); void progress.run('clear', cloud.epoch); }}>Clear reading history</button>
+                                <button type="button" className={cn('library-reset', FOCUS_RING)} disabled={progress.current?.working} onClick={() => { clearLibraryReads({ owner }); void progress.run('disable', cloud.epoch); }}>Turn off sync and delete progress</button>
                             </>}
                             {cloud && !cloud.enabled && <Button variant="outline" disabled={progress.current?.working} onClick={() => void progress.run('enable', cloud.epoch)}>Sync my reading progress</Button>}
                             {progress.current?.error && <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={() => void progress.run()}>Refresh progress</button>}
@@ -599,7 +670,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                     </details>}
                     {!owner && !authLoading && reads.length > 0 && <div className="library-guest-progress">
                         <span>Reading progress stays in this tab.</span>
-                        <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={clearLibraryReads}>Clear reading history</button>
+                        <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={() => clearLibraryReads()}>Clear reading history</button>
                     </div>}
                     {comicsSection}
                     {showSamples && (

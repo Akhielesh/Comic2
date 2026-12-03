@@ -56,8 +56,12 @@ export const STEER_LIMITS = { inbox: 3, extraRounds: 2, whereLines: 20, noteChar
 export type AttachmentTarget = RefOwner | { kind: 'new_character'; name: string; castKind?: CastKind } | null;
 
 export type StudioEvent =
-  /** First event: the doc revision the server started from. Client refetches if it is behind. */
-  | { type: 'hello'; rev: number; turnId: string }
+  /**
+   * First event: the doc revision the server started from. Client refetches if it is behind. `drafts` (an attach only,
+   * fx-sleep): each reply the director is writing right now, as streamed so far (msgId → text), so a tab that joins
+   * mid-reply shows it from its first word; the `delta`s that follow append to it.
+   */
+  | { type: 'hello'; rev: number; turnId: string; drafts?: Record<string, string> }
   /** Committed doc changes. `rev` is the revision AFTER applying them. origin: who caused it; label: undo text. */
   | { type: 'ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string }
   /** Streaming assistant text for message `msgId` (append). */
@@ -70,8 +74,9 @@ export type StudioEvent =
   | { type: 'error'; message: string; code?: string }
   /** `beforeVersionId` (Comic History): a `history_restore` stream names the moment saved just before the restore
    *  (versions plan §6.1 step 8), or the reused latest moment when none was written, so the toast's Undo needs no
-   *  lookup. Optional and additive: every other stream, and an older server, simply omits it. */
-  | { type: 'done'; rev: number; spentUsd: number; savedUsd?: number; beforeVersionId?: string }
+   *  lookup. Optional and additive: every other stream, and an older server, simply omits it. `live` (an attach only,
+   *  fx-sleep): the attach stopped on its backstop while this work still runs, so the tab attaches again. */
+  | { type: 'done'; rev: number; spentUsd: number; savedUsd?: number; beforeVersionId?: string; live?: StudioLive }
   // --- history: a moment was saved, so an open History panel updates live (the client also resyncs) ---
   | { type: 'history'; version: VersionRow };
 
@@ -98,6 +103,60 @@ export type StreamRequest =
        */
       confirmedAgoMs?: number;
     };
+
+// --- live work without polling (fx-sleep; live-agent.md §11) ---
+
+/**
+ * What is running on a comic on the server right now (GET /projects/:id `live`): a director turn (or a plan / draft
+ * holding the turn lock), and how many jobs (renders, translations) are in flight. Housekeeping the person did not
+ * start (the size-variant backfill) never counts.
+ */
+export interface StudioLive {
+  turn: boolean;
+  jobs: number;
+}
+
+/**
+ * The POST /stream body that only listens: the server subscribes this stream to the comic's running work, runs nothing
+ * of its own, and ends it with `done` once the turn and every job have settled (at once when nothing runs). A tab with
+ * no stream of its own opens one when `live` says work is running, so pages drawn elsewhere arrive by stream.
+ */
+export interface StreamAttachRequest {
+  kind: 'attach';
+}
+
+export const STREAM_ATTACH: StreamAttachRequest = Object.freeze({ kind: 'attach' as const });
+
+export const isStreamAttachRequest = (body: unknown): body is StreamAttachRequest =>
+  !!body && typeof body === 'object' && !Array.isArray(body) && (body as { kind?: unknown }).kind === 'attach';
+
+/** `live` from a project response, or undefined when absent or malformed (an older server sends none). */
+export const liveWorkOf = (v: unknown): StudioLive | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const { turn, jobs } = v as { turn?: unknown; jobs?: unknown };
+  if (typeof turn !== 'boolean' || typeof jobs !== 'number' || !Number.isFinite(jobs) || jobs < 0) return undefined;
+  return { turn, jobs: Math.min(Math.floor(jobs), 10_000) };
+};
+
+/** Something is running on the comic (a turn or at least one job). */
+export const hasLiveWork = (live: StudioLive | null | undefined): boolean => !!live && (live.turn || live.jobs > 0);
+
+/** The most replies an attach's `hello.drafts` carries (one director turn runs at a time, so one in practice). */
+export const HELLO_DRAFTS_MAX = 4;
+
+/** `drafts` from an attach's `hello`: string texts by message id, empty ones dropped; undefined when there are none. */
+export const helloDraftsOf = (v: unknown): Record<string, string> | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [msgId, text] of Object.entries(v as Record<string, unknown>)) {
+    if (n >= HELLO_DRAFTS_MAX) break;
+    if (!msgId || typeof text !== 'string' || !text) continue;
+    out[msgId] = text;
+    n += 1;
+  }
+  return n ? out : undefined;
+};
 
 /** The longest wait a re-sent action may say it was confirmed before (longer is ignored: the action is a fresh turn). */
 export const MAX_CONFIRMED_AGO_MS = 24 * 60 * 60 * 1000;

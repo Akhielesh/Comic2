@@ -9,7 +9,7 @@ import { PLATFORM_CEILING } from '../../../shared/comic/safety';
 import { ComicPageView } from '../board/ComicPageView';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { SafetyVeil } from '../safety/SafetyVeil';
-import { isWithheld, type ReaderItem } from '../reader/readerModel';
+import { coverAltOf, isWithheld, type ReaderItem } from '../reader/readerModel';
 import { BAND_REACH } from './flipGeometry';
 import { letterbox, type SlotContent, type SlotSide } from './readerLayout';
 import { isProtectedStudioPath } from '../signedAssets';
@@ -189,9 +189,13 @@ export interface SlotContentProps {
    * of a neighbouring page's palette. Defaults to the plain paper; never white.
    */
   tone?: string;
+  /** The cover's alt text in the reading language (default "Cover of {title}", English). */
+  coverAlt?: string;
+  /** The still-loading cover's name in the reading language (default "Loading cover"). */
+  loadingCoverLabel?: string;
 }
 
-const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, img, prio, paper, letteringAriaHidden, visibleLineIds, onImageError, onExpired, reduced, swapMs = 120, tone }) => {
+const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, img, prio, paper, letteringAriaHidden, visibleLineIds, onImageError, onExpired, reduced, swapMs = 120, tone, coverAlt, loadingCoverLabel }) => {
   const box = letterbox(width, height, contentAspect);
   const image = useSlotImage(item, box.w, img, prio);
   React.useEffect(() => {
@@ -211,6 +215,7 @@ const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, i
   }, [under, swapMs]);
   // Nothing to show yet (an old page with no stand-in, still loading): the toned paper, never white.
   const bare = !image.src && !image.withheld ? tone ?? 'var(--ds-reader-paper-back)' : undefined;
+  const cover = coverAltOf(doc, coverAlt || `Cover of ${doc.brief.title}`);
   const veil = (child: React.ReactNode) => (
     <SafetyVeil asset={item.asset} rating={PLATFORM_CEILING}>
       {child}
@@ -252,11 +257,12 @@ const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, i
           : veil(
               <div className={under ? 'relative h-full w-full' : 'relative h-full w-full bg-[var(--ds-reader-paper-back)]'} style={bare ? { background: bare } : undefined} data-testid="reader-cover">
                 {image.src ? (
-                  <img src={image.src} alt={doc.cover.readerAlt || `Cover of ${doc.brief.title}`} draggable={false} className="absolute inset-0 h-full w-full select-none object-contain" onError={onImageError} />
+                  // The cover's own description is English (COVER_ALT_LANG) and says so, inside any edition.
+                  <img src={image.src} alt={cover.alt} lang={cover.lang} draggable={false} className="absolute inset-0 h-full w-full select-none object-contain" onError={onImageError} />
                 ) : (
                   // Still toned paper, like a page with nothing to show yet: the reader animates transform and opacity
                   // only, and a shimmer repaints the whole cover box every frame (background-position).
-                  <div data-reader-art-loading="" className="absolute inset-0" role="img" aria-label="Loading cover" style={{ background: bare }} />
+                  <div data-reader-art-loading="" className="absolute inset-0" role="img" aria-label={loadingCoverLabel || 'Loading cover'} style={{ background: bare }} />
                 )}
                 {paper && image.src && <div className="ds-reader-paper" aria-hidden />}
                 <CoverTitleLayer doc={doc} aspect={contentAspect} />

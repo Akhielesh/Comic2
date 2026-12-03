@@ -93,6 +93,23 @@ describe('QueuedMessages', () => {
     expect(studio.editQueued).toHaveBeenLastCalledWith('n3', 'add two cats');
   });
 
+  // Editing a queued note read only isComposing: Safari's candidate Enter (keyCode 229, isComposing false) saved the
+  // half-typed edit, and an IME's Escape closed the editor instead of cancelling the composition.
+  it('an IME commit or cancel (Safari’s keyCode 229, or isComposing) never saves or closes the edit', () => {
+    const studio = queueStudio();
+    renderAt(studio);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit note 1' }));
+    const box = screen.getByRole('textbox', { name: 'Edit note 1' });
+    fireEvent.change(box, { target: { value: 'ねこを二匹' } });
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(box, { key: 'Escape', keyCode: 229 });
+    expect(studio.editQueued).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Edit note 1' })).toHaveValue('ねこを二匹');
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 13 });
+    expect(studio.editQueued).toHaveBeenLastCalledWith('n1', 'ねこを二匹');
+  });
+
   it('an edit too long to wait keeps the editor open and says so — never dropped without a word', () => {
     const studio = queueStudio();
     renderAt(studio);

@@ -15,7 +15,10 @@ export interface PageScrubberProps {
   items: ReaderItem[];
   view: number;
   rtl: boolean;
+  /** A view's name in the reading language, with the book's total ("Page 3 of 12"): the preview and the value text. */
   labelOf(view: number): string;
+  /** The slider's name in the reading language (readerStrings `page`). */
+  sliderLabel?: string;
   urlFor(path: string): string | undefined;
   onGoto(view: number): void;
   onActivity(): void;
@@ -32,7 +35,14 @@ const thumbFor = (item: ReaderItem | undefined, urlFor: PageScrubberProps['urlFo
   return undefined;
 };
 
-export const PageScrubber: React.FC<PageScrubberProps> = ({ views, items, view, rtl, labelOf, urlFor, onGoto, onActivity }) => {
+/** The page numbers a view shows ("3", "4–5"); the view's name when it has no numbered page (the cover). */
+const numberOf = (views: BookView[], items: ReaderItem[], v: number, labelOf: (view: number) => string): string => {
+  const ns = (views[v]?.items ?? []).map((i) => items[i]?.page?.n).filter((n): n is number => typeof n === 'number');
+  if (!ns.length) return labelOf(v);
+  return ns.length > 1 ? `${ns[0]}–${ns[ns.length - 1]}` : String(ns[0]);
+};
+
+export const PageScrubber: React.FC<PageScrubberProps> = ({ views, items, view, rtl, labelOf, sliderLabel = 'Page', urlFor, onGoto, onActivity }) => {
   useCacheVersion();
   const [preview, setPreview] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -64,7 +74,7 @@ export const PageScrubber: React.FC<PageScrubberProps> = ({ views, items, view, 
           aria-hidden
         >
           <div className="mx-auto mb-1 grid h-[120px] w-[100px] place-items-center overflow-hidden rounded-md bg-[var(--ds-reader-paper-back)]">
-            {thumb ? <img src={thumb} alt="" className="h-full w-full object-contain" draggable={false} /> : <span className="text-[22px] font-semibold text-[var(--ds-reader-ink-soft)]">{labelOf(preview).replace(/^Pages? /, '')}</span>}
+            {thumb ? <img src={thumb} alt="" className="h-full w-full object-contain" draggable={false} /> : <span className="text-[22px] font-semibold tabular-nums text-[var(--ds-reader-ink-soft)]">{numberOf(views, items, preview, labelOf)}</span>}
           </div>
           <p className="truncate font-medium">{labelOf(preview)}</p>
           {chapter && <p className="truncate text-[var(--ds-reader-hud-muted)]">{chapter}</p>}
@@ -94,8 +104,8 @@ export const PageScrubber: React.FC<PageScrubberProps> = ({ views, items, view, 
           step={1}
           value={shown}
           dir={rtl ? 'rtl' : 'ltr'}
-          aria-label="Page"
-          aria-valuetext={`${labelOf(shown)} (${shown + 1} of ${views.length})`}
+          aria-label={sliderLabel}
+          aria-valuetext={labelOf(shown)}
           className="peer absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent opacity-0"
           onPointerDown={() => {
             setDragging(true);

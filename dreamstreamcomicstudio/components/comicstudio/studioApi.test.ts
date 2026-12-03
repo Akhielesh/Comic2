@@ -65,6 +65,17 @@ describe('parseStudioEvent', () => {
     });
   });
 
+  it('an attach hello carries the reply so far (drafts): string texts by id only, none when empty or absent', () => {
+    expect(parseStudioEvent('hello', JSON.stringify({ rev: 4, turnId: 'att', drafts: { a1: 'Six pages, ', a2: '', a3: 7 } }))).toEqual({
+      type: 'hello',
+      rev: 4,
+      turnId: 'att',
+      drafts: { a1: 'Six pages, ' }
+    });
+    expect(parseStudioEvent('hello', JSON.stringify({ rev: 4, turnId: 't', drafts: { a2: '' } }))).toEqual({ type: 'hello', rev: 4, turnId: 't' });
+    expect(parseStudioEvent('hello', JSON.stringify({ rev: 4, turnId: 't', drafts: ['x'] }))).toEqual({ type: 'hello', rev: 4, turnId: 't' });
+  });
+
   it('skips unknown, malformed and incomplete events', () => {
     expect(parseStudioEvent('mystery', '{"a":1}')).toBeNull();
     expect(parseStudioEvent('ops', 'not json')).toBeNull();

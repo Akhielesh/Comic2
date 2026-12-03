@@ -149,3 +149,27 @@ export const isWithheld = (item: ReaderItem): boolean =>
  */
 export const bookPageTotal = (doc: Pick<ComicDoc, 'pages'>): number =>
   doc.pages.reduce((max, page) => Math.max(max, Number.isFinite(page.n) ? page.n : 0), doc.pages.length);
+
+/**
+ * The language a localized field is written in: the edition's when the edition changed it (a translated title), else
+ * the source's (localizeDoc leaves a field it has no translation for as the original text).
+ */
+export const fieldLanguage = (source: ComicDoc, localized: ComicDoc, pick: (doc: ComicDoc) => string | undefined): string =>
+  localized !== source && (pick(localized) || '') === (pick(source) || '') ? source.format.language : localized.format.language;
+
+/**
+ * The language of a cover's own description (cover.readerAlt). DreamStream writes it, in English, whatever the book's
+ * language: an Original's (English editions only) and a handmade cover's (shared/comic/handmade/book.ts). No edit op
+ * reaches it and no edition translates it, so the readers mark it lang="en" and a screen reader reads it in an English
+ * voice inside any edition.
+ */
+export const COVER_ALT_LANG = 'en';
+
+/**
+ * A cover image's accessible name and the language to mark it with: the cover's own description (English, above) when it
+ * has one, else `fallback`, the reader's "Cover of {title}" in the reading language (no mark: it inherits the reader's).
+ */
+export const coverAltOf = (doc: Pick<ComicDoc, 'cover'>, fallback: string): { alt: string; lang?: string } => {
+  const own = doc.cover.readerAlt?.trim();
+  return own ? { alt: own, lang: COVER_ALT_LANG } : { alt: fallback };
+};
