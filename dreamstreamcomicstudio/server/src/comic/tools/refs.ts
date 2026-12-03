@@ -166,7 +166,7 @@ const refsAt = (doc: ComicDoc, owner: RefOwner, raw: unknown, what = 'refs'): Re
 
 /** The label a director may set for this owner (character labels for characters, …). */
 const labelFor = (owner: RefOwner, raw: unknown): RefLabel | undefined => {
-  if (!isRefLabel(raw)) return undefined;
+  if (!isRefLabel(raw) || owner.kind === 'handmade') return undefined;
   if (owner.kind === 'inbox') return raw;
   const allowed = REF_LABELS_FOR[owner.kind];
   return allowed.includes(raw) ? raw : 'other';

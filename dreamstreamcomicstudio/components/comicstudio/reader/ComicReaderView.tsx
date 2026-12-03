@@ -22,18 +22,18 @@
 // neither swipes nor taps turn it.
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Expand, Flag, Maximize2, Minimize2, MoreHorizontal, Rows3, Share2, Square, X } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Expand, Flag, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Rows3, Share2, Square, X } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { bookOf, readerOf } from '../../../shared/comic/doc';
 import { fallbackLineIds, localizeDoc } from '../../../shared/comic/i18n';
-import { sameLanguage } from '../../../shared/comic/languages';
+import { dirOf, sameLanguage } from '../../../shared/comic/languages';
 import { PLATFORM_CEILING, canServeToOwner, type ContentRating } from '../../../shared/comic/safety';
 import { ComicPageView } from '../board/ComicPageView';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { aspectNumber, pageAspectOf } from '../board/balloonGeometry';
 import { EmptyHint, IconButton, Segmented, cx, edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
-import { readerString, withoutFullStop } from '../i18n/readerStrings';
+import { readerLangTag, readerString, withoutFullStop } from '../i18n/readerStrings';
 import { EndCard } from '../immersive/EndCard';
 import { ImmersiveReader, pdfDownloadFailedNote, pdfDownloadNote, readerExportOptions, trimAspect, type ImmersiveReaderEndCard } from '../immersive/ImmersiveReader';
 import { availableCachedPath, connectionHints, pageImageCache } from '../immersive/pageImageCache';
@@ -61,7 +61,8 @@ import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from 
 import { bookPageTotal, chapterStarts, clampIndex, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
-import { FOCUS_ITEM, FOCUS_RING } from '../../chat/studioDesign';
+import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
+import { theirPagesHere } from '../handmade/theirHere';
 /**
  * One "drawn" definition (declutter F7; PROGRAM3 B25): the board's — drawn and current (`pageProgress`) —
  * plus how many drawn pages are out of date. The reader used to count every page with art, so the board
@@ -158,6 +159,11 @@ export interface ComicReaderViewProps {
    * studio's Read tab only. Off by default: a reader of a shared or public comic never sees how far its drawing got.
    */
   showDrawnStatus?: boolean;
+  /**
+   * Handmade Books, the owner's reader only: page id → the cleaned handwritten pages its words came from. A page with
+   * any shows an ink "Their page" that flips to them. Never passed by a shared or public reader.
+   */
+  theirPages?: Record<string, string[]>;
 }
 
 /** Reader ink on paper (same in both themes, like the immersive reading room). */
@@ -356,7 +362,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   readerDownload,
   fullscreenControl = true,
   overlay,
-  showDrawnStatus = false
+  showDrawnStatus = false,
+  theirPages
 }) => {
   // ── Document (keyed on the language CODE: a host's inline slot object must not re-localize) ──
   const lang = language?.current;
@@ -482,9 +489,30 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     return { key: items[r.index]?.key ?? null, end: false };
   });
   const itemIdx = Math.max(0, pos.key ? items.findIndex((i) => i.key === pos.key) : 0);
+  // Handmade Books (owner only): the handwritten page(s) of the page on screen, flipped to with "Their page". Opening
+  // moves the focus to the sheet's close button (a screen reader lands on the handwritten page); Escape or the close
+  // button shuts it and the focus goes back to the toggle.
+  const [theirOpen, setTheirOpen] = useState(false);
+  const theirSheet = useRef<HTMLDivElement>(null);
+  const theirToggle = useRef<HTMLButtonElement>(null);
+  const closeTheirPage = useCallback(() => {
+    const inside = typeof document !== 'undefined' && !!theirSheet.current?.contains(document.activeElement);
+    setTheirOpen(false);
+    if (inside) (theirToggle.current ?? rootRef.current)?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (theirOpen) theirSheet.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, [theirOpen]);
   const viewIdx = clampIndex(pos.end ? views.length - 1 : viewIndexOfItem(views, itemIdx), views.length);
   const currentView = views[viewIdx];
   const atEnd = !!currentView && !currentView.items.length;
+  // The comic page(s) on screen: the one being read in scroll, both pages of a spread.
+  const herePageKey = (layout === 'scroll' ? [items[itemIdx]?.page?.id] : (currentView?.items ?? []).map((i) => items[i]?.page?.id))
+    .filter((id): id is string => !!id)
+    .join(',');
+  const theirHere = useMemo(() => theirPagesHere(theirPages, herePageKey ? herePageKey.split(',') : []), [theirPages, herePageKey]);
+  // A turn closes the handwritten page (it belonged to the page before).
+  useEffect(() => closeTheirPage(), [herePageKey, closeTheirPage]);
 
   const turnRef = useRef<PaperTurnHandle>(null);
   /** The next view change is a jump (Home, End, Read again), never one step back: the scroll reset below reads it. */
@@ -608,6 +636,12 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     // The immersive reader portals out of this box, but React still bubbles its keys here: it owns them.
     if (immersive || e.defaultPrevented) return;
     if (e.altKey || e.metaKey || e.ctrlKey) return;
+    // "Their page" closes first: Escape goes back to the comic page, never out of full screen behind it.
+    if (e.key === 'Escape' && theirOpen) {
+      e.preventDefault();
+      closeTheirPage();
+      return;
+    }
     if (e.key === 'Escape' && viewportFullscreen) {
       e.preventDefault();
       leaveViewportFullscreen();
@@ -1107,6 +1141,20 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             <Share2 className="h-4 w-4" />
           </IconButton>
         )}
+        {theirHere.length > 0 && (
+          <button
+            ref={theirToggle}
+            type="button"
+            onClick={() => (theirOpen ? closeTheirPage() : setTheirOpen(true))}
+            aria-pressed={theirOpen}
+            aria-controls={theirOpen ? 'reader-their-page-sheet' : undefined}
+            data-testid="reader-their-page"
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:min-w-[44px]`}
+          >
+            <NotebookPen className="h-4 w-4" aria-hidden />
+            <span className={cx(narrow && 'sr-only')}>{t('theirPage')}</span>
+          </button>
+        )}
         <ReaderMenu label="More" items={menuItems} />
         {/* data-action="read": the one full-screen reading entry in this view (declutter C2; DC-1 wave note 4). */}
         {foldFull ? null : immersiveEntry ? (
@@ -1500,6 +1548,32 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       )}
       {autoHide && notices}
       {floating}
+      {theirOpen && theirHere.length ? (
+        <div
+          ref={theirSheet}
+          id="reader-their-page-sheet"
+          role="dialog"
+          aria-label={t('theirPageSheet')}
+          // Its words are the reading language's, like the reader's labels: a screen reader says them in that voice.
+          lang={readerLangTag(chromeLang)}
+          dir={dirOf(chromeLang)}
+          data-testid="reader-their-page-sheet"
+          className={`ds-rise-in absolute inset-x-0 bottom-0 ${Z.chrome} flex flex-col gap-2 overflow-y-auto overscroll-contain bg-[var(--ds-surface-strong)] p-3`}
+          style={{ top: autoHide ? 0 : toolbarSize.height }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="m-0 text-[13px] font-medium text-[var(--ds-ink)]">{t('theirPage')}</p>
+            <IconButton label={t('backToComicPage')} onClick={closeTheirPage}>
+              <X className="h-4 w-4" />
+            </IconButton>
+          </div>
+          <div className={cx('grid min-h-0 flex-1 gap-3', theirHere.length > 1 && 'sm:grid-cols-2')}>
+            {theirHere.map((path, i) => (
+              <img key={path} src={urlFor(path, { width: 1080 })} alt={theirHere.length > 1 ? t('handwrittenPageOf', { n: i + 1, total: theirHere.length }) : t('handwrittenPage')} className="mx-auto max-h-full w-auto max-w-full overflow-hidden object-contain" />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {immersive && (
         <ImmersiveReader
@@ -1507,6 +1581,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
           urlFor={urlFor}
           language={language}
           endCard={endCard}
+          {...(theirPages ? { theirPages } : {})}
           intro={immersive.intro}
           initialPage={immersive.page}
           allowDownload={allowDownload}

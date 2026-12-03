@@ -30,6 +30,7 @@ import {
 } from './doc.js';
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, type DocOp, type PanelLineHome } from './ops.js';
 import { refsOf } from './refs.js';
+import { invertHandmadeOp } from './handmade/ops.js';
 import { i18nOf } from './i18n.js';
 
 type Rec = Record<string, unknown>;
@@ -407,6 +408,9 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       return [{ op: 'ref_remove', owner: op.owner, path: op.ref.path }];
     }
     case 'ref_remove': {
+      // A photo of a handmade book carries its cleanup and flat, which a client cannot write back: removing one is
+      // not undoable (the bench asks first).
+      if (op.owner?.kind === 'handmade') return null;
       const refs = refsOf(doc, op.owner) || [];
       const index = refs.findIndex((r) => r.path === op.path);
       return index >= 0 ? [{ op: 'ref_add', owner: op.owner, ref: refs[index], index }] : [];
@@ -488,6 +492,18 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       patch.forms = restoreFull(prev.forms, now.forms);
       return [{ op: 'glossary_term', id: op.id, patch: patch as never }];
     }
+    // --- Handmade Books ---
+    case 'handmade_order':
+    case 'handmade_role':
+    case 'handmade_recipe':
+    case 'handmade_line':
+    case 'handmade_choices':
+    case 'handmade_gap':
+    case 'handmade_figure':
+    case 'handmade_pick':
+    case 'handmade_pilot':
+    case 'handmade_share':
+      return invertHandmadeOp(doc, op);
     default:
       return null;
   }
@@ -572,7 +588,14 @@ const LABELS: Partial<Record<DocOp['op'], [string, string?]>> = {
   finding: ['change a check', 'change {n} checks'],
   // --- Pro Edit (PE-0) ---
   motion: ['change an animation', 'change {n} animations'],
-  page_motion: ['change the page animation']
+  page_motion: ['change the page animation'],
+  // --- Handmade Books ---
+  handmade_order: ['reorder the book’s pages'],
+  handmade_role: ['change the cover photo'],
+  handmade_recipe: ['change a page’s corners', 'change {n} pages’ corners'],
+  handmade_line: ['fix a line of the book', 'fix {n} lines of the book'],
+  handmade_choices: ['change how the words are kept'],
+  handmade_gap: ['answer a missing page']
 };
 
 /** Human label for an undo entry ("restyle 3 balloons", "move page 4"). */

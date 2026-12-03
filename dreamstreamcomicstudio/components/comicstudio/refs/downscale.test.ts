@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { REF_LIMITS } from '../../../shared/comic/refs';
 import { HEIC_HELP, ftypKind, isHeicFile } from './heic';
-import { ACCEPT_ATTR, PrepareError, fitEdge, prepareImageFile, quickReject, sha256Hex16, type DecodedImage, type PrepareDeps } from './downscale';
+import { ACCEPT_ATTR, PrepareError, captureRanks, exifTakenAt, fitEdge, prepareImageFile, quickReject, sha256Hex16, type DecodedImage, type PrepareDeps } from './downscale';
 import { MAX_SVG_BYTES } from './staticSvg';
 
 const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0];
@@ -125,5 +125,60 @@ describe('helpers', () => {
 
   it('sha256Hex16 degrades to undefined without WebCrypto', async () => {
     expect(await sha256Hex16(new Blob(['x']), async () => Promise.reject(new Error('no crypto')))).toBeUndefined();
+  });
+});
+
+describe('a handmade book’s photos', () => {
+  /** A JPEG whose EXIF holds DateTimeOriginal (synthetic; big-endian TIFF). */
+  const jpegTakenAt = (when: string, extra = 4096): Uint8Array => {
+    const enc = new TextEncoder();
+    const tiff: number[] = [];
+    const u16 = (v: number) => tiff.push((v >> 8) & 255, v & 255);
+    const u32 = (v: number) => tiff.push((v >>> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+    tiff.push(0x4d, 0x4d); // MM
+    u16(42);
+    u32(8); // IFD0 at 8
+    u16(1); // one entry: the Exif IFD pointer
+    u16(0x8769);
+    u16(4);
+    u32(1);
+    u32(26); // Exif IFD at 26
+    u32(0); // no next IFD
+    u16(1); // Exif IFD: one entry, DateTimeOriginal
+    u16(0x9003);
+    u16(2);
+    u32(20);
+    u32(44); // string at 44
+    u32(0);
+    tiff.push(...enc.encode(`${when}\0`));
+    const app1 = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const len = app1.length + 2;
+    const head = [0xff, 0xd8, 0xff, 0xe1, (len >> 8) & 255, len & 255, ...app1, 0xff, 0xda, 0, 2];
+    const out = new Uint8Array(head.length + extra);
+    out.set(head);
+    return out;
+  };
+
+  it('is always re-encoded at up to 3072 px, so no original byte (EXIF, GPS, the time) leaves the phone', async () => {
+    // A small JPEG that would otherwise be sent as it is.
+    const small = new File([jpegTakenAt('2026:05:04 10:11:12', 200_000)], 'page.jpg', { type: 'image/jpeg' });
+    const asIs = await prepareImageFile(small, deps(1200, 1600));
+    expect(asIs.blob).toBe(small);
+    const d = deps(1200, 1600);
+    const out = await prepareImageFile(small, d, { maxEdge: 3072, alwaysReencode: true, captureTime: true });
+    expect(out.blob).not.toBe(small);
+    expect(d.encode).toHaveBeenCalledWith(expect.anything(), 1200, 1600, 'image/webp', 0.92);
+    expect(out.takenAt).toBe(Date.UTC(2026, 4, 4, 10, 11, 12));
+    const big = await prepareImageFile(fileOf(9_000_000, 'IMG.JPG', 'image/jpeg'), deps(6000, 8000), { maxEdge: 3072, alwaysReencode: true });
+    expect([big.w, big.h]).toEqual([2304, 3072]);
+    // Any other edge asked for is the ordinary 2048.
+    const other = await prepareImageFile(fileOf(9_000_000, 'IMG.JPG', 'image/jpeg'), deps(6000, 8000), { maxEdge: 9999 });
+    expect([other.w, other.h]).toEqual([1536, 2048]);
+  });
+
+  it('turns capture times into ranks only (untimed photos keep their picked order, last)', async () => {
+    expect(await exifTakenAt(new Blob([jpegTakenAt('2026:01:02 03:04:05')]))).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
+    expect(await exifTakenAt(new Blob([bytesOf(2000)]))).toBeUndefined();
+    expect(captureRanks([{ takenAt: 30 }, {}, { takenAt: 10 }, { takenAt: 20 }])).toEqual([2, 3, 0, 1]);
   });
 });

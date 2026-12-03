@@ -4,7 +4,7 @@
 // readerStrings; English when the host passes none).
 
 import React from 'react';
-import { Columns2, Download, Maximize2, Minimize2, Settings2, Share2, Square, X } from 'lucide-react';
+import { Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { dirOf } from '../../../shared/comic/languages';
 import { englishT, type ReaderT } from '../i18n/readerStrings';
@@ -54,6 +54,8 @@ export interface ReaderHudProps {
   onDownload?: () => void;
   downloadBusy?: boolean;
   scrubber: React.ReactNode;
+  /** Handmade Books, the owner's reader only: flip the page on screen to the handwritten page it came from. */
+  theirPage?: { on: boolean; onToggle(): void };
   /** The HUD fades but stays in the accessibility tree; keyboard focus brings it back. */
   onFocusWithin(): void;
 }
@@ -128,6 +130,11 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
           {p.onDownload && !p.compact && (
             <HudButton label={p.downloadBusy ? t('preparingDownload') : t('download')} onClick={p.onDownload} disabled={p.downloadBusy}>
               <Download className="h-5 w-5" aria-hidden />
+            </HudButton>
+          )}
+          {p.theirPage && (
+            <HudButton label={p.theirPage.on ? t('backToComicPage') : t('theirPage')} active={p.theirPage.on} onClick={p.theirPage.onToggle} aria-controls={p.theirPage.on ? 'immersive-their-page' : undefined} data-testid="reader-hud-their-page">
+              <NotebookPen className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
           <HudButton label={t('readerSettings')} active={p.settingsOpen} onClick={p.onSettings} aria-haspopup="dialog" aria-expanded={p.settingsOpen}>

@@ -21,7 +21,8 @@ export const DOC_LIMITS = {
   refsPerPlace: 8,
   refsStyle: 8,
   refInbox: 24,
-  refsProject: 150, // style + cast + places + inbox (conversation attachments excluded)
+  refsProject: 150, // style + cast + places + inbox + handmade photos (conversation attachments excluded)
+  handmadePhotos: 24, // photos of one handmade book (the cover and its pages); no TTL
   imagesPerMessage: MAX_IMAGE_ATTACHMENTS,
   textFilesPerMessage: 6,
   nextSteps: 6,

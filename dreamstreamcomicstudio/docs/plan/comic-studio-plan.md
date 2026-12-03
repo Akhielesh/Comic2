@@ -4,8 +4,8 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-11-27, with the page flip release: the page swings in from the spine again, in every reader and
-for past comics.
+Last updated: 2026-12-03, with the Handmade Books release: a child's handmade book, photographed by the family,
+becomes their comic, drawn in their own hand.
 
 ## How work ships
 
@@ -39,22 +39,22 @@ for past comics.
 | #321 | Studio Originals' artwork is protected from the publication cleanup (the database guard is applied). |
 | #322 | Every comic knows its stage (Story, Style, Plan, Draw, Publish) with a strip and a status line; My comics rebuilt with calm cards and the next step one tap away; one side panel everywhere; inside a comic, a parts tree, a breadcrumb and a stage map. Optional SQL to apply: `server/sql/comic_docs_listing.sql`. |
 | #323 | A drawing run stops at once when a key runs out of credit, with one card that says what to do; a balance check before any paid step; your own key's real balance in the header and Settings (a percent for people on DreamStream's allowance); one price from one price book on every surface; chained runs never close a newer question; thumbs up or down on the Director's replies. Optional SQL to apply: `server/sql/token_ledger_text_ops.sql`. |
+| #324 | The page flip is back as the default in every reader, for past comics too: a comic that chose Paper, Slide or Fade keeps it, Reduce motion turns the page at once, and both readers count pages to the whole book. |
 
-## In this release (page flip)
+## In this release (Handmade Books)
 
 | Package | What the person sees |
 | --- | --- |
-| fx-reader | The page flip is back as the default in every reader (the board's Read tab, public, shared and embed readers, Studio Originals, full screen, the classic reader for older comics, and the landing sample). Past comics need no change: a comic that never chose a style flips, and one that chose Paper, Slide or Fade keeps it. Readers can pick their own style; Reduce motion turns the page at once; a flip waits for the next picture so no turn is blank; webtoon pages open at the top; both readers count pages to the whole book. |
+| NB-1 | "From a handmade book": the family takes or picks photos of the cover and pages on the Book bench (a sheet on a phone, two panes on a tablet, a side stage on a desktop). Pages are straightened at no cost, with no image model; the child's real cover becomes the comic's cover and is never redrawn. |
+| NB-2 | One small paid tap reads the handwriting, page by page, and puts the pages in story order; the family then checks every word, the order, missing pages and who is speaking. Confirming is free. |
+| NB-3 | The child's own figures become the cast at no cost, the look follows the cover, and the storyboard keeps every word the child wrote, in order ("Every word is here: n of n"), with free edits. |
+| NB-4 | Drawing always waits for Approve and starts with page 1; the Style check compares it with the cover before the rest is drawn. Every page is laid on the child's own notebook paper, cross-fades in from the handwriting, and "Their page" flips back to it in the owner's reader. |
+| NB-5 | Private by default: shared copies cover the artist's name on the cover with the notebook's own paper, sharing starts as a read-only family link, and the original photos can be removed. |
+| Whole studio | Asking the Director to draw a handmade book takes the bench's way (page 1 first), and the stage strip, side panel and My comics name the bench's next step and open it. |
 
 No SQL in this release.
 
 ## Building now
-
-**Handmade books.** A family photographs a child's handmade book. The child's real cover becomes the comic's cover,
-cleaned but never redrawn; the handwritten story is read (with the family checking every word), and the comic is drawn
-in the child's own style with the child's own words. Private by default; shared copies hide the artist's name. Five
-packages: pages from photos at no cost (NB-1), reading the book (NB-2), cast, look and storyboard from the child's art
-(NB-3), drawing page 1 first then the rest (NB-4), and private-by-default sharing (NB-5).
 
 **Customization (designed; builds next).** Eight releases, listed under Next, that take Comic Studio from one rigid
 layout and a long list of questions to comics made your way: custom page layouts, creation for young makers with almost

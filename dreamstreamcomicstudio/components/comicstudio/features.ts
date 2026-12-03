@@ -47,6 +47,8 @@ import { feature as confidence } from './confidence/index';
 import { feature as consistency } from './consistency/index';
 import { feature as save } from './save/index';
 import { feature as guide } from './guide/index';
+// --- Handmade Books: the Book bench (header slot "Handmade book"; the bench loads on demand) ---
+import { feature as handmade } from './handmade/index';
 
 export type {
   AdminSectionRegistration,
@@ -104,6 +106,9 @@ let cache: Registries | null = null;
 export const featureModules = (): readonly FeatureModule[] =>
   [
     breakdown, lettering, timeline, refs, share, safety, i18n, immersive, library, mobile, usage, models, insights, reliability,
+    // Handmade Books: the newest feature folder, at the end of the features; only the pro editor's group and History
+    // follow it (their own rules: the editor's modules sit right before History, which stays last).
+    handmade,
     // The pro editor and its companions (pro plan §10 Wave 3), before History. Each is listed once it registers
     // something: the K2b stubs register nothing, so the registries are exactly what they were without them.
     ...[editor, confidence, consistency, save, guide].filter(hasRegistrations),

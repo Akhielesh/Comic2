@@ -103,11 +103,13 @@ import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobi
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
 import { useOpenSettingsRequests } from './openSettings';
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
+import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
 import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip } from './stage/StageStrip';
+import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
 
@@ -420,6 +422,19 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
       hint: 'Look back and restore',
       opensSheet: true,
       onSelect: () => void requestOpenHistory({ view: 'list' })
+    });
+  }
+  // Handmade Books on narrow headers: below HANDMADE_HEADER_ICON_MIN_WIDTH the "Handmade book" slot shows no icon (the
+  // same header budget as History's), so the bench opens from here; the slot still hosts it.
+  if (compact && doc.handmade && ff.width < HANDMADE_HEADER_ICON_MIN_WIDTH) {
+    rows.push({
+      id: 'handmade',
+      label: 'Handmade book',
+      action: 'handmade',
+      icon: <BookOpen className="h-4 w-4" />,
+      hint: 'The photos of the book',
+      opensSheet: true,
+      onSelect: openHandmadeBench
     });
   }
   rows.push({ id: 'settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, opensSheet: true, onSelect: onOpenSettings });
@@ -764,7 +779,9 @@ export const SettingsPanel: React.FC<{
   /** The viewer (caps.admin / caps.byok / caps.usage) — money settings follow their terms. */
   caps?: Pick<StudioCaps, 'byok' | 'admin' | 'usage'> | null;
   byok?: boolean;
-}> = ({ doc, patch, caps, byok }) => {
+  /** The studio (a handmade book's "Remove the photos of the book" runs its free action). */
+  studio?: ComicStudioController;
+}> = ({ doc, patch, caps, byok, studio }) => {
   const settings = doc.settings;
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
@@ -882,6 +899,8 @@ export const SettingsPanel: React.FC<{
         <AppearanceSegmented paper />
         <p className="mt-1.5 text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Light, Dark or Paper for Comic Studio in this browser.</p>
       </section>
+
+      {doc.handmade && studio && <RemovePhotos studio={studio} />}
     </div>
   );
 };
@@ -1058,6 +1077,8 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
       if (target === 'conversation') showChat();
       // My comics' "Publish your changes" / "See why it is paused": the header's Share sheet (one sheet), with the board shown.
       else if (target === 'share') { runClientAction({ type: 'open_share' }); showBoard(); }
+      // A handmade book's next step: the Book bench, on the step the book is at (the header's slot opens it).
+      else if (target === 'bench') openHandmadeBench();
       else { setTab(target); showBoard(); }
     };
     openTask();
@@ -1154,7 +1175,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   }
 
   // The stage strip's steps and next step only navigate: a board tab, the open approval or the draft (brought into
-  // view, with focus on it, even when the chat is already showing), the composer, or the Share sheet.
+  // view, with focus on it, even when the chat is already showing), the composer, the Share sheet, or the Book bench.
   const goToStage = (place: StagePlace) => {
     if (place === 'composer') skipToComposer();
     else if (place === 'approval' || place === 'draft') {
@@ -1162,6 +1183,8 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
       else if (!phone && paneMode === 'board') flushSync(() => setPaneModeState('both'));
       conversationApi.current?.reveal(place);
     } else if (place === 'share') studio.runClientAction({ type: 'open_share' });
+    // A handmade book's step: the Book bench opens on the step the book is at (the same step the strip names).
+    else if (place === 'bench') openHandmadeBench();
     else {
       setTab(place);
       showBoard();
@@ -1400,7 +1423,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
         sideWidth={420}
       >
         <div className="px-5 py-5">
-          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} />
+          <SettingsPanel doc={doc} patch={studio.patch} caps={studio.caps} byok={studio.byok} studio={studio} />
         </div>
       </AdaptiveSheet>
 

@@ -195,6 +195,37 @@ card's direction; `<html lang>`). The page names are checked as the groups a scr
 Proof: `reader/publicComicRoute.test.ts`, `PublicComicReader.test.tsx` ("legacy links, owner preview renewal"),
 `ComicReader.back.test.tsx` ("a legacy link moving to /c/<slug>"), `usePrivateUrlRenewal.test.tsx`.
 
+## The cover intro and "Their page" (Handmade Books)
+
+- **The cover intro.** `open_reader {immersive: true, intro: true}` (a `ReaderRequest` with `intro`) opens the owner's
+  immersive reader on its cover intro (`ImmersiveReader intro`): the Read tab honours it. A handmade book's **Read your
+  book**, once every page is drawn, uses it, so the child's real cover (adopted as it is, lettering `in_art`, no title
+  laid over it) lifts first, then page 1 turns.
+- **Their page** (owner only). `ComicReaderView` and `ImmersiveReader` take `theirPages` (page id → the cleaned
+  handwritten pages its words came from, `handmade/theirPages.theirPagesMap`, a module the Read tab loads only for a
+  handmade book). The pages on screen decide it: the page being read, or both pages of a spread, whose handwriting
+  shows in reading order with each handwritten page once (`handmade/theirHere.theirPagesHere`, one helper for both
+  readers), so a spread whose right-hand page alone came from handwriting still offers it. Any shows an ink
+  **Their page**: in the inline toolbar it opens a sheet over the page with
+  the handwriting and moves the focus to its close button; in the immersive HUD it toggles a labelled layer under the
+  HUD that takes the focus (tap anywhere to go back). Escape closes it first, before full screen or the reader itself,
+  and the focus returns to the toggle; it also closes on a turn. Only the studio's Read tab passes the map; the shared
+  and public readers never do, so the button never exists there, and a book whose photos were removed has no flats to
+  show. No colour, no spark (the reader takes none). Its words (the button, Back to the comic page, the layer's or
+  sheet's name and each handwritten page's name) speak the reading language like the rest of the chrome
+  (`theirPage`, `backToComicPage`, `theirPageSheet`, `theirPageLayer`, `handwrittenPage`, `handwrittenPageOf`).
+- **The book opens by itself** only when the family watched it being drawn for the first time (the Draw step's last
+  page fading in); redrawing one page of a finished book never opens the reader over the bench.
+
+## A handmade book's cover in the public reader (NB-5)
+
+A family link or a Library copy of a handmade book plays the child's real cover in the cover intro, with the artist's
+name hidden: the snapshot's cover is the `pub/` copy of the masked cover (`publicCoverOf`, the by-line box filled with
+the notebook's paper; `docs/features/handmade-books.md` § Privacy and sharing), and the link's preview image is drawn
+from the same masked copy. The reader itself changes nothing: it shows the snapshot's cover as it is (lettering
+`in_art`, no title over the child's own). The owner's reader in the studio shows the cover as it is, name and all.
+Shared readers stay read-only with downloads on, and never show "Their page".
+
 ## Reserved names
 
 The `--ds-reader-*` names are DreamStream reader-scope names on `[data-reader-root]`, not skin tokens: they are not in

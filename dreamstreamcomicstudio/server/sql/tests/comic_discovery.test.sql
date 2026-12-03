@@ -487,4 +487,31 @@ do $$begin
 end $$;
 reset role;
 
+-- ── Handmade Books (NB-5): a child's handmade book is listed only when the family chose Public and its rating is PG-13
+-- or lower; a family link (unlisted) never is. The comic's private doc (the book, its photos, the by-line's salted
+-- hashes) is never read into the listing: the item is the publication's own allow-listed card and pub/ cover.
+select pg_temp.mk('kHandmadePub00010', '00000000-0000-4000-8000-00000000000a', 'Handmade Kite Public', p_rating => 'PG');
+select pg_temp.mk('kHandmadeTeen0013', '00000000-0000-4000-8000-00000000000a', 'Handmade Kite Teen', p_rating => 'PG-13');
+select pg_temp.mk('kHandmadeLink0011', '00000000-0000-4000-8000-00000000000a', 'Handmade Kite Link', p_visibility => 'unlisted', p_rating => 'G');
+select pg_temp.mk('kHandmadeOver0012', '00000000-0000-4000-8000-00000000000a', 'Handmade Kite Over', p_rating => 'R');
+insert into public.comic_docs (project_id, user_id, doc)
+select project_id, user_id, jsonb_build_object('handmade', jsonb_build_object('v', 1, 'share', jsonb_build_object('hideByline', true),
+         'cover', jsonb_build_object('byline', jsonb_build_object('box', '[300, 880, 400, 60]'::jsonb, 'tokenHashes', '["0123456789abcdef"]'::jsonb))))
+  from public.comic_publications where slug like 'kHandmade%';
+set role anon;
+do $$
+declare
+  p jsonb;
+begin
+  p := public.comic_discover_list(p_q => 'Handmade Kite', p_limit => 24);
+  assert public.t_slugs(p) = array['kHandmadePub00010', 'kHandmadeTeen0013'],
+    'a handmade comic is listed only when public and rated PG-13 or lower: ' || public.t_slugs(p)::text;
+  assert p::text not like '%tokenHashes%' and p::text not like '%"handmade"%' and p::text not like '%byline%', 'the listing never carries the private book';
+  assert not exists (select 1 from jsonb_array_elements(p -> 'items') e where (e #>> '{cover,w480}') not like 'pub/%'), 'a handmade cover is only ever its pub/ copy';
+  assert public.t_slugs(public.comic_discover_list(p_q => 'Handmade Kite', p_rating => 'kids')) = array['kHandmadePub00010'], 'the kids filter: G/PG only';
+  assert public.t_slugs(public.comic_discover_list(p_slugs => array['kHandmadeLink0011', 'kHandmadeOver0012', 'kHandmadePub00010'])) = array['kHandmadePub00010'],
+    'asked for by slug, a family link and an over-rated book stay out';
+end $$;
+reset role;
+
 \echo COMIC_DISCOVERY_OK

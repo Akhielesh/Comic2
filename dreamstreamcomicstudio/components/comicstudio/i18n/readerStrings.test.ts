@@ -38,6 +38,20 @@ describe('reader chrome strings (fx-readerchrome)', () => {
     }
   });
 
+  it('Handmade Books’ "Their page" has its own words in every reader language, English kept as it was', () => {
+    const THEIR: ReaderStringKey[] = ['theirPage', 'backToComicPage', 'theirPageSheet', 'theirPageLayer', 'handwrittenPage', 'handwrittenPageOf'];
+    for (const l of LANGUAGES.filter((x) => x.code !== 'en')) {
+      for (const k of THEIR) expect(readerString(l.code, k), `${l.code}.${k}`).not.toBe(readerString('en', k));
+    }
+    const t = readerT('en');
+    expect(t('theirPage')).toBe('Their page');
+    expect(t('backToComicPage')).toBe('Back to the comic page');
+    expect(t('theirPageSheet')).toBe('Their page: the handwritten page this page came from');
+    expect(t('theirPageLayer')).toBe('Their page: the handwritten page this page came from. Press Escape to go back to the comic page.');
+    expect(t('handwrittenPage')).toBe('The handwritten page');
+    expect(t('handwrittenPageOf', { n: 1, total: 2 })).toBe('The handwritten page 1 of 2');
+  });
+
   it('English keeps the words these surfaces always used', () => {
     const t = readerT('en');
     expect(t('pageOf', { n: 11, total: 12 })).toBe('Page 11 of 12');

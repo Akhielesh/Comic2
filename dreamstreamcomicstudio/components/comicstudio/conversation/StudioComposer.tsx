@@ -65,6 +65,7 @@ import { REF_LIMITS } from '../../../shared/comic/refs';
 import { deleteInboxRef } from '../studioApi';
 import { ACCEPT_ATTR, RASTER_ACCEPT_ATTR, isSvgFile, prepareImageFile, quickReject } from '../refs/downscale';
 import { UploadQueue } from '../refs/UploadQueue';
+import { HandmadeNudge } from '../handmade/HandmadeNudge';
 import { BLOCKED_COPY, type UploadItem } from '../refs/useRefUpload';
 import { AssignMenu, targetLabel } from './AssignMenu';
 import { DictationButton } from '../../chat/DictationButton';
@@ -1738,6 +1739,15 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         )}
 
         {inSheet && queueMode && <QueuedMessages studio={studio} variant="inline" className="mb-2" />}
+
+        {!inSheet && (
+          <HandmadeNudge
+            studio={studio}
+            className="mb-2"
+            photos={attachments.filter((a) => a.kind === 'image').map((a) => ({ path: a.inboxPath, previewUrl: a.previewUrl }))}
+            onTaken={(paths) => setAttachments((list) => list.filter((a) => !a.inboxPath || !paths.includes(a.inboxPath)))}
+          />
+        )}
 
         {queueItems.length > 0 && (
           <UploadQueue

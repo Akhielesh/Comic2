@@ -35,6 +35,8 @@ import type { HistoryCard } from './history/types.js';
 //     reaches doc.ts, so every bundle that loads a comic stays as small as before) ---
 import { FX_GEN_RE, FX_PARAM_KEY_RE, type FxParamValue, type LayerFx } from './fx/types.js';
 import { normalizeAssetLibRef } from './assets/index.js';
+import { handmadeAssets, normalizeHandmade } from './handmade/book.js';
+import type { HandmadeBook } from './handmade/types.js';
 import type { AssetLibRef } from './assets/types.js';
 import {
   CAMERA_MOVE_IDS,
@@ -158,7 +160,9 @@ export type RefOwner =
   | { kind: 'character'; id: string }
   | { kind: 'place'; id: string }
   | { kind: 'style' }
-  | { kind: 'inbox' };
+  | { kind: 'inbox' }
+  /** The photos of a handmade book (doc.handmade.photos[].ref). */
+  | { kind: 'handmade' };
 
 export type VersionOrigin = 'render' | 'edit' | 'derived' | 'adopted' | 'upload' | 'reused' | 'variation';
 
@@ -183,12 +187,20 @@ export interface VersionMeta {
   parts?: VersionParts;
   /** The consistency anchors attached to the call that drew it (≤ CONSISTENCY_LIMITS.anchorKeys). */
   anchorKeys?: string[];
+  /**
+   * Handmade Books: the drawing without the notebook paper (an img lane path). The page is this art laid on the child's
+   * measured paper (server/src/comic/handmade/paper.ts); edits and panel fixes start from it, so the lines never double.
+   * GC-protected with its version.
+   */
+  paperless?: string;
 }
 /** Every VersionMeta key (asset replacement clears exactly these). */
 export const VERSION_META_KEYS: readonly (keyof VersionMeta)[] = [
   'specHash', 'qc', 'costUsd', 'resolution', 'aspect', 'jobHash', 'origin', 'note', 'parentPath', 'continuityPath', 'refPaths',
   // --- Ship 2 (K2a) ---
-  'cuts', 'parts', 'anchorKeys'
+  'cuts', 'parts', 'anchorKeys',
+  // --- Handmade Books ---
+  'paperless'
 ];
 
 export type RenderStatus = 'none' | 'queued' | 'rendering' | 'ready' | 'failed' | 'stale';
@@ -242,6 +254,20 @@ export interface QcReport {
   checkV?: 2;
   /** What the check found, with free/paid fix offers (≤ CONSISTENCY_LIMITS.findings). */
   findings?: ConsistencyFinding[];
+  /**
+   * Handmade Books: the drawing beside the child's own. `fit` is the free style meter on the paper-free art
+   * (fingerprint.ts styleMeter); the rest is the page check reading the board as "the artist's own drawing": how sure
+   * it is the same hand (0..1), at most 3 concrete drifts, and whether each named figure matches its drawing.
+   */
+  handmade?: QcHandmade;
+}
+
+/** QcReport.handmade (shared/comic/handmade/draw.ts reads it in words). */
+export interface QcHandmade {
+  fit: import('./handmade/types.js').HandmadeFit;
+  sameHand?: number;
+  drift?: string[];
+  cast?: { characterId: string; matches: boolean; note?: string }[];
 }
 
 /** A speaker the page check reads as not drawn in a panel (QcReport.missingSpeakers). */
@@ -322,6 +348,8 @@ export interface ArchivedVersion extends AssetRef {
   starred?: boolean;
   /** Edits: the version it was made from (kept from VersionMeta so fit_render's once-per-original check survives archiving). */
   parentPath?: string;
+  /** Handmade Books: its drawing without the paper (kept so a restored version still edits from it). */
+  paperless?: string;
 }
 
 /** A deleted page, restorable (Undo / Media → Deleted). */
@@ -383,6 +411,10 @@ export interface StyleBible {
   /** The locked style board — the canonical visual anchor for every render. */
   board?: AssetRef;
   options: StyleOption[];
+  /** SERVER-ONLY (Handmade Books). The pages sit on the artist's own ruled notebook paper (doc.handmade.paper): the art
+   *  is drawn on white and the paper laid under it. Set with the handmade look; a style patch that picks another preset
+   *  clears it (ops.ts). */
+  paperGround?: 'ruled';
 }
 
 export interface CharacterLook {
@@ -428,6 +460,9 @@ export interface Character {
   count?: number;
   /** Pages: 'auto' (default) = sheet + main photo for photo-based leads when spare character slots exist. */
   likeness?: 'auto' | 'sheet_only' | 'sheet_and_photo';
+  /** SERVER-ONLY (Handmade Books). The sheet is the artist's own drawing of this character, adopted as it is (never
+   *  generated), so no sheet is ever drawn or quoted for them. */
+  artSource?: 'artwork';
 }
 
 export interface Place {
@@ -459,12 +494,32 @@ export interface Line {
   lang?: string;
   /** Never translate this line (spell, made-up word, song). Never hashed. */
   noTranslate?: boolean;
+  /** Handmade Books: the words of the child's book this line letters, as a token range [from, to) of the source book
+   *  (shared/comic/handmade/source.ts): fixing a word in Check re-fills it, and the storyboard's badge counts every
+   *  word against it. Never hashed (overlay lettering is never drawn). */
+  src?: LineSrc;
   /** A named lettering style this line uses (agent-editor plan §3 C7; LINKED: editing the style restyles every line
    *  using it): a key of `letterStyle.named`. Optional; never part of a spec hash (pageSpecHash, planInputHash: a style
    *  reference changes no drawn art). The publication fingerprint does count it once set (a restyle is a change since
    *  publishing), appended only when present so old comics keep their fingerprint. */
   styleId?: string;
 }
+
+/** Where a lettered line's words come from in a handmade book's source (global token range). */
+export interface LineSrc {
+  segmentId: string;
+  from: number;
+  to: number;
+}
+
+/** A well-formed LineSrc, or undefined. */
+export const lineSrcOf = (v: unknown): LineSrc | undefined => {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1_000_000;
+  if (typeof o.segmentId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(o.segmentId) || !ok(o.from) || !ok(o.to) || o.to <= o.from) return undefined;
+  return { segmentId: o.segmentId, from: o.from, to: o.to };
+};
 
 export interface Panel {
   id: string;
@@ -1011,7 +1066,7 @@ export interface Settings {
   reviewFirstRender?: boolean;
 }
 
-export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate';
+export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read';
 // Safety checks are platform-paid (decisions-final #10): they never create a SpendEntry.
 
 export interface SpendEntry {
@@ -1087,7 +1142,8 @@ export type StudioTab = 'story' | 'cast' | 'style' | 'pages' | 'media' | 'langua
 
 /** Client-only actions (never sent to the server). */
 export type ClientAction =
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean }
+  /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). */
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -1216,6 +1272,10 @@ export type Card =
     }
   | { type: 'share'; id: string }
   | { type: 'translation'; id: string; languages: string[] }
+  /** Handmade Books: the verbatim storyboard landed. `pages` and `words` as planned; `arranged` 'simply' when the
+   *  deterministic adapter laid it out (the model's plan could not keep every word); `tags` / `spelling` the word
+   *  choices it was planned with when not the defaults (a later change asks for a re-plan). */
+  | { type: 'handmade_plan'; id: string; pages: number; words: number; arranged?: 'simply'; tags?: 'drop'; spelling?: 'tidy' }
   /** reliability.md: a provider outage became a calm card with real options; `blockedAction` is the spend
    *  the preflight refused (re-sent once by "wait and retry" when the model is ok again). normalizeOutageCard
    *  keeps it only when its `type` is a known StudioAction type; the server validates the whole action when the
@@ -1243,7 +1303,9 @@ export type Card =
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'render_style_options', 'render_sheets', 'render_pages', 'edit_page', 'render_cover', 'translate', 'recheck_page',
   // --- Ship 2 (pro plan §5.3): a one-panel fix and a page detail pass ---
-  'fix_panel', 'enrich_pages'
+  'fix_panel', 'enrich_pages',
+  // --- Handmade Books: reading the book's words, and its storyboard (small text steps); one page drawn again ---
+  'handmade_read', 'handmade_plan', 'handmade_redraw'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1259,7 +1321,17 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- history (versions plan §3.3): every history path is free ---
   'history_save', 'history_restore', 'history_undo_ai', 'history_forget_photo', 'history_alternative',
   // --- live agent (agent-editor plan §3 A3; K3): answering a conflict card is free ---
-  'resolve_conflict'
+  'resolve_conflict',
+  // --- Handmade Books: cleaning a photo, adopting the child's cover and taking composer photos into the book are free ---
+  'handmade_flatten', 'handmade_cover', 'handmade_take_inbox',
+  // --- Handmade Books: the family's words become the source (the platform pays the text check) ---
+  'handmade_confirm',
+  // --- Handmade Books: the cast, the board and the look from the child's own drawings (software only) ---
+  'handmade_build',
+  // --- Handmade Books: offering the drawing (a quote that always waits for Approve; it spends nothing itself) ---
+  'handmade_draw',
+  // --- Handmade Books: the cover with the artist's name hidden, and removing the photos of the book (software only) ---
+  'handmade_mask', 'handmade_forget_photos'
 ]);
 
 export type RenderTarget =
@@ -1347,6 +1419,9 @@ export interface ComicDoc {
   scenes?: Scene[];
   /** Read through consistencyOf(). */
   consistency?: ConsistencySettings;
+  /** A photographed handmade book (handmade/types.ts). Private: never in a public snapshot, never rewound by History.
+   *  Absent on every other comic. */
+  handmade?: HandmadeBook;
 }
 
 export const emptyRender = (): RenderState => ({ status: 'none', history: [] });
@@ -2182,7 +2257,8 @@ export const normalizeBalloonShip2 = (b: Balloon): Balloon => {
 };
 
 const hasShip2Meta = (v: unknown): boolean =>
-  isObject(v) && ('cuts' in v || 'parts' in v || 'anchorKeys' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc)));
+  isObject(v) &&
+  ('cuts' in v || 'parts' in v || 'anchorKeys' in v || 'paperless' in v || (isObject(v.qc) && ('findings' in v.qc || 'checkV' in v.qc || 'legacyReview' in v.qc || 'handmade' in v.qc)));
 
 /** Normalize the Ship 2 VersionMeta keys of a render or version IN PLACE (the caller passes a fresh copy). */
 const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
@@ -2201,8 +2277,14 @@ const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
     if (keys) m.anchorKeys = keys;
     else delete m.anchorKeys;
   }
-  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc)) {
+  if (m.paperless !== undefined && !(typeof m.paperless === 'string' && m.paperless && m.paperless.length <= 512)) delete m.paperless;
+  if (isObject(m.qc) && ('findings' in m.qc || 'checkV' in m.qc || 'legacyReview' in m.qc || 'handmade' in m.qc)) {
     const qc: QcReport = { ...m.qc };
+    if ('handmade' in qc) {
+      const handmade = normalizeQcHandmade(qc.handmade);
+      if (handmade) qc.handmade = handmade;
+      else delete qc.handmade;
+    }
     if ('findings' in qc) {
       const findings = normalizeConsistencyFindings(qc.findings);
       if (findings) qc.findings = findings;
@@ -2220,6 +2302,28 @@ const normalizeShip2Meta = <T extends VersionMeta>(m: T): T => {
     m.qc = qc;
   }
   return m;
+};
+
+/** QcReport.handmade made valid (a fit is required; the check's readings are optional and bounded). */
+export const normalizeQcHandmade = (raw: unknown): QcHandmade | undefined => {
+  if (!isObject(raw) || !isObject(raw.fit) || !finite(raw.fit.score)) return undefined;
+  const unit = (v: unknown) => Math.round(Math.max(0, Math.min(1, v as number)) * 1000) / 1000;
+  const FLAGS = ['too_polished', 'thin_lines', 'shading', 'off_palette', 'too_detailed'];
+  const flags = Array.isArray(raw.fit.flags) ? [...new Set(raw.fit.flags.filter((f): f is import('./handmade/types.js').HandmadeFitFlag => typeof f === 'string' && FLAGS.includes(f)))] : [];
+  const out: QcHandmade = { fit: { score: unit(raw.fit.score), flags } };
+  if (finite(raw.sameHand)) out.sameHand = unit(raw.sameHand);
+  if (Array.isArray(raw.drift)) {
+    const drift = raw.drift.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, 160)).slice(0, 3);
+    if (drift.length) out.drift = drift;
+  }
+  if (Array.isArray(raw.cast)) {
+    const cast = raw.cast
+      .filter((c): c is Record<string, unknown> => isObject(c) && typeof c.characterId === 'string' && !!c.characterId && c.characterId.length <= 64 && typeof c.matches === 'boolean')
+      .slice(0, 12)
+      .map((c) => ({ characterId: c.characterId as string, matches: c.matches as boolean, ...(typeof c.note === 'string' && c.note.trim() ? { note: c.note.trim().slice(0, 160) } : {}) }));
+    if (cast.length) out.cast = cast;
+  }
+  return out;
 };
 
 /** A render's Ship 2 meta (current and history versions) made valid. Same history array when no version has any. */
@@ -2273,7 +2377,7 @@ const normalizePageShip2 = (page: Page): Page => {
 };
 
 const normalizeLine = (l: Line): Line => {
-  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined) return l; // identity
+  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined && l.src === undefined) return l; // identity
   const next: Line = { ...l }; // key order kept
   // Load: a newer build's Pro lettering is kept (structurally checked) so a rollback never strips it; resolveLetterStyle
   // draws only what this build knows. Client patches go through the same sanitizer WITHOUT the option.
@@ -2284,6 +2388,11 @@ const normalizeLine = (l: Line): Line => {
   if (l.noTranslate !== true) delete next.noTranslate;
   // A named style reference (agent-editor plan §3 C7): a short id; whether it names a saved style is the sanitizer's check.
   if (typeof l.styleId !== 'string' || !l.styleId || l.styleId.length > 64) delete next.styleId;
+  if (l.src !== undefined) {
+    const src = lineSrcOf(l.src);
+    if (src) next.src = src;
+    else delete next.src;
+  }
   return next;
 };
 
@@ -2681,6 +2790,12 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
     if (consistency) doc.consistency = consistency;
     else delete doc.consistency;
   }
+  // --- Handmade Books: absent stays absent; a malformed book is dropped ---
+  if (input.handmade !== undefined) {
+    const book = normalizeHandmade(input.handmade);
+    if (book) doc.handmade = book;
+    else delete doc.handmade;
+  }
   // --- Pro Edit (PE-0): a clip whose target is gone from the whole doc (trash included) is pruned; no motion, no work ---
   return pruneDanglingMotion(doc);
 };
@@ -3004,6 +3119,15 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
     return r === t.page.render ? t : { ...t, page: { ...t.page, render: r } };
   });
   const refInbox = list(doc.refInbox);
+  const handmadePhotos = doc.handmade?.photos.map((p) => {
+    const ref = one(p.ref);
+    const flat = one(p.flat);
+    const publicFlat = one(p.publicFlat);
+    if (ref === p.ref && flat === p.flat && publicFlat === p.publicFlat) return p;
+    return { ...p, ...(ref ? { ref } : {}), ...(flat ? { flat } : {}), ...(publicFlat ? { publicFlat } : {}) };
+  });
+  // The masked copy of a child's cover whose photo left the book (handmade/publicCover.ts).
+  const sharePublicFlat = one(doc.handmade?.share?.publicFlat);
   const conversation = doc.conversation.map((m) => {
     const attachments = list(m.attachments);
     return attachments === m.attachments ? m : { ...m, attachments };
@@ -3023,8 +3147,40 @@ export const mapAssetRefs = (doc: ComicDoc, fn: (a: AssetRef) => AssetRef): Comi
   if (doc.archive !== undefined) out.archive = archive;
   if (doc.trash !== undefined) out.trash = trash && trash.some((t, i) => t !== doc.trash![i]) ? trash : doc.trash;
   if (doc.refInbox !== undefined) out.refInbox = refInbox;
+  if (doc.handmade && handmadePhotos && handmadePhotos.some((p, i) => p !== doc.handmade!.photos[i])) out.handmade = { ...doc.handmade, photos: handmadePhotos };
+  if (out.handmade && sharePublicFlat && sharePublicFlat !== doc.handmade?.share?.publicFlat) out.handmade = { ...out.handmade, share: { ...out.handmade.share, publicFlat: sharePublicFlat } };
   return out;
 };
+
+/**
+ * Handmade Books: each version that has a paper-free sibling (VersionMeta.paperless), as [the version's path, the
+ * sibling's path], wherever the version is (a current render, its history, the archive, a deleted page).
+ */
+const paperlessPairs = (doc: ComicDoc): [string, string][] => {
+  const out: [string, string][] = [];
+  const addRender = (r?: RenderState) => {
+    if (!r) return;
+    if (r.asset?.path && r.paperless) out.push([r.asset.path, r.paperless]);
+    r.history.forEach((v) => v.paperless && out.push([v.path, v.paperless]));
+  };
+  doc.style.options.forEach((o) => addRender(o.render));
+  doc.cast.forEach((c) => addRender(c.sheet));
+  doc.places.forEach((p) => addRender(p.sheet));
+  doc.pages.forEach((p) => addRender(p.render));
+  addRender(doc.cover.render);
+  trashOf(doc).forEach((t) => addRender(t.page.render));
+  archiveOf(doc).forEach((a) => a.paperless && out.push([a.path, a.paperless]));
+  return out;
+};
+
+/**
+ * Handmade Books: every paper-free sibling the doc keeps. Server-only working copies (edits and references start from
+ * them): never signed for a client, never taken as a reference photo. GC still keeps them (collectAssetPaths).
+ */
+export const paperlessPaths = (doc: ComicDoc): Set<string> => new Set(paperlessPairs(doc).map(([, sibling]) => sibling));
+
+/** Handmade Books: the paper-free sibling of the version stored at `path` (the same drawing without the paper), if any. */
+export const paperlessSiblingOf = (doc: ComicDoc, path: string): string | undefined => paperlessPairs(doc).find(([p]) => p === path)?.[1];
 
 /** Every storage path the doc references (GC protection, /urls allow-list, export). Ship 2: frame sources and
  *  overlay images too (on live and trashed pages) — the server sanitizer admits only this comic's own server art there. */
@@ -3041,6 +3197,9 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
     if (!r) return;
     add(r.asset);
     r.history.forEach(add);
+    // Handmade Books: each version's drawing without the paper (edits start from it).
+    if (r.asset && r.paperless) out.add(r.paperless);
+    r.history.forEach((v) => v.paperless && out.add(v.paperless));
   };
   doc.style.refs.forEach(add);
   add(doc.style.board);
@@ -3056,9 +3215,14 @@ export const collectAssetPaths = (doc: ComicDoc): string[] => {
   doc.pages.forEach((p) => addRender(p.render));
   addRender(doc.cover.render);
   doc.conversation.forEach((m) => m.attachments?.forEach(add));
-  archiveOf(doc).forEach(add);
+  archiveOf(doc).forEach((a) => {
+    add(a);
+    if (a.paperless) out.add(a.paperless);
+  });
   trashOf(doc).forEach((t) => addRender(t.page.render));
   refInboxOf(doc).forEach(add);
+  // Handmade Books: the originals, their flats and the cover's public flat.
+  handmadeAssets(doc.handmade).forEach(add);
   // Ship 2 (K2a): frame sources and image overlays are GC-protected on live and trashed pages (guide-only ones too).
   doc.pages.forEach((p) => pageSourcePaths(p).forEach((path) => out.add(path)));
   trashOf(doc).forEach((t) => pageSourcePaths(t.page).forEach((path) => out.add(path)));
@@ -3093,6 +3257,8 @@ export const displayAssetPaths = (doc: ComicDoc): string[] => {
   add(doc.cover.render.asset);
   refInboxOf(doc).forEach(add);
   doc.conversation.forEach((m) => m.attachments?.forEach(add));
+  // Handmade Books: the bench shows every photo and its flat.
+  handmadeAssets(doc.handmade).forEach(add);
   // Ship 2 (K2a): what a live page's frames and overlays show (the editor draws guide-only overlays too).
   doc.pages.forEach((p) => pageSourcePaths(p).forEach((path) => out.add(path)));
   return [...out];
@@ -3110,9 +3276,9 @@ export const displayAssetPaths = (doc: ComicDoc): string[] => {
 
 /** Keys that never affect drawn art. Lines without them keep object identity → identical JSON. */
 const hashableLine = (l: Line): Line => {
-  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined) return l;
+  if (l.style === undefined && l.lang === undefined && l.noTranslate === undefined && l.styleId === undefined && l.src === undefined) return l;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { style: _s, lang: _l, noTranslate: _n, styleId: _id, ...rest } = l; // insertion order of the rest is preserved
+  const { style: _s, lang: _l, noTranslate: _n, styleId: _id, src: _src, ...rest } = l; // insertion order of the rest is preserved
   return rest as Line;
 };
 

@@ -1,5 +1,5 @@
 import React, { useId, useRef, useState } from 'react';
-import { ArrowRight, Image as ImageIcon, Loader2, Menu, Plus, X } from 'lucide-react';
+import { ArrowRight, Camera, Image as ImageIcon, Loader2, Menu, Plus, X } from 'lucide-react';
 import { useFormFactor } from './mobile/useFormFactor';
 import { useFocusTrap } from './board/ui';
 import { useDialogA11y } from '../studio/kit/useDialogA11y';
@@ -84,6 +84,8 @@ export interface ComicIdeaFormProps {
   name: string; idea: string; pending: boolean; error: string | null;
   onName(value: string): void; onIdea(value: string): void;
   onStart(): void; onDraft(): void; onStartBlank(): void; onClassic(): void; onLibrary(): void; onImages?(): void;
+  /** "From a handmade book": a new private comic that opens on its Book bench (free). */
+  onHandmade?(): void;
 }
 
 const STORY_STARTERS = [
@@ -94,7 +96,14 @@ const STORY_STARTERS = [
 
 const SCRIPT_LIMIT = 200000;
 
-export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages }: ComicIdeaFormProps) {
+/** The third start: photograph a child's handmade book (the cover and its pages). */
+function HandmadeStart({ className, disabled, onClick }: { className: string; disabled: boolean; onClick(): void }) {
+  return <button type="button" className={`comic-idea-handmade ${className}`} disabled={disabled} onClick={onClick}>
+    <Camera aria-hidden /><span>From a handmade book<span>Photograph the cover and pages</span></span>
+  </button>;
+}
+
+export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages, onHandmade }: ComicIdeaFormProps) {
   const id = useId();
   const script = useRef<HTMLTextAreaElement>(null);
   const hasScript = Boolean(idea.trim());
@@ -104,6 +113,7 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
     <div className="comic-idea-writing">
       <h1 id={`${id}-heading`}>What comic are you making?</h1>
       <p className="comic-idea-intro">Describe a scene, paste a script, or try an illustrated story starter.</p>
+      {onHandmade && <HandmadeStart className="comic-idea-handmade-phone" disabled={pending} onClick={onHandmade} />}
       <form className="comic-idea-form" onSubmit={event => {
         event.preventDefault();
         if (canStart) onDraft();
@@ -138,6 +148,7 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
     </div>
     <aside className="comic-story-starters" aria-labelledby={`${id}-starters`}>
       <div className="comic-starters-heading"><h2 id={`${id}-starters`}>Story starters</h2><button type="button" onClick={onLibrary} disabled={pending}>Library <ArrowRight aria-hidden /></button></div>
+      {onHandmade && <HandmadeStart className="comic-starters-handmade" disabled={pending} onClick={onHandmade} />}
       <p>Choose a premise to add to your script.</p>
       <div className="comic-starter-strip">
         {STORY_STARTERS.map(({ title, story, prompt }) => (

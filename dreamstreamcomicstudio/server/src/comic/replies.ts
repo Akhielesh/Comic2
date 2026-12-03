@@ -377,7 +377,8 @@ const PRESET_ALIASES: Record<LetteringPresetId, string[]> = {
   retro_pulp: ['retro pulp', 'pulp'],
   // "minimal" is everyday speech ("keep the dialogue minimal"): only "minimal preset" / "minimal lettering style".
   minimal: [],
-  handwritten: ['handwritten', 'hand-written', 'hand written']
+  handwritten: ['handwritten', 'hand-written', 'hand written'],
+  notebook: ['notebook']
 };
 /** The lettering nouns a preset switch names ("the manga lettering", "noir fonts", "the webtoon preset"). */
 const LETTER_NOUN = '(?:lettering(?: style| preset)?|letters|fonts?|preset)';

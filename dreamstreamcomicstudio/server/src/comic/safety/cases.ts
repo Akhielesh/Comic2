@@ -36,7 +36,7 @@ import { isLibraryPath, isPublicationPath } from '../storagePaths.js';
 import { StudioError, type AssetStore, type StudioContext, type StudioSessionApi } from '../types.js';
 import { SAFETY_CHECK_USD, SECOND_OPINION_TIMEOUT_MS, SECOND_OPINION_USD, checkImage } from './check.js';
 import { categoryWords } from './contentPolicy.js';
-import { CAPS, DAY, errorFacts, quarantineAsset, ratingOf, recordDecision, restoreFromQuarantine, safetyDeps, takeSlot } from './deps.js';
+import { CAPS, DAY, errorFacts, quarantineAsset, quarantineSibling, ratingOf, recordDecision, restoreFromQuarantine, restoreSibling, safetyDeps, takeSlot } from './deps.js';
 import type { CaseTarget, SafetyCase } from './store.js';
 
 // ── Reports ──────────────────────────────────────────────────────────────────
@@ -304,6 +304,8 @@ export async function runAppeal(ctx: AppealCtx, target: RenderTarget, note?: str
         nextSteps: flaggedSteps(target, { checkAgain: false })
       };
     }
+    // Handmade Books: the page's paper-free sibling comes back with it.
+    await restoreSibling(ctx.assets, doc, asset.path, ctx.projectId);
     const verdict: SafetyVerdict = { ...second.verdict, by: 'second_opinion' };
     ctx.session.commit([{ op: 'asset_meta', path: asset.path, patch: { safety: verdict } }], { origin: 'job' });
     await deps.store.openCase({ kind: 'appeal', projectId: ctx.projectId, ownerUserId: ctx.userId, target: caseTarget, reason: 'second opinion cleared', note: cleanNoteText ?? null, status: 'auto_cleared' });
@@ -505,7 +507,8 @@ async function liveVerdict(
   c: SafetyCase,
   verdict: SafetyVerdict,
   assets: AssetStore,
-  opts: { restoreObject?: boolean; path?: string; ownerUserId?: string | null; session?: StudioSessionApi } = {}
+  /** holdSibling: a withhold's categories, to hold a handmade page's paper-free sibling beside it. */
+  opts: { restoreObject?: boolean; holdSibling?: SafetyCategory[]; path?: string; ownerUserId?: string | null; session?: StudioSessionApi } = {}
 ): Promise<LiveOutcome> {
   const deps = safetyDeps();
   // `opts.path` is a live path the caller resolved (a reader report names only the pub/ copy).
@@ -518,7 +521,9 @@ async function liveVerdict(
     const q = c.target.quarantinePath || (await deps.store.quarantineFor(path).catch(() => null));
     // Never mark an image servable while its object is still in the vault.
     if (q && !(await restoreFromQuarantine(assets, q, path, c.projectId))) return 'restore_failed';
+    await restoreSibling(assets, session.doc, path, c.projectId);
   }
+  if (opts.holdSibling) await quarantineSibling(assets, session.doc, path, { projectId: c.projectId, userId: owner, categories: opts.holdSibling });
   session.commit([{ op: 'asset_meta', path, patch: { safety: verdict } }], { origin: 'job' });
   await session.flush().catch(() => undefined);
   return 'ok';
@@ -606,6 +611,7 @@ export async function resolveCase(
         const live = await liveVerdict(c, { assessed: 'X', categories, by: 'admin', at: now, ...(held ? { quarantined: true } : {}) }, assets, {
           path: livePath,
           ownerUserId,
+          ...(vaultable ? { holdSibling: categories } : {}),
           ...(session ? { session } : {})
         });
         if (live === 'ok') effects.push('verdict_x');

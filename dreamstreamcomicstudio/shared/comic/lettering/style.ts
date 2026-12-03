@@ -32,7 +32,9 @@ export const FONT_IDS: readonly FontId[] = [
 export type TextCase = 'upper' | 'as_typed' | 'lower' | 'title';
 export type BubbleShape =
   | 'squircle' | 'oval' | 'rounded_rect' | 'rect' | 'notched' | 'scroll' | 'ribbon' | 'cloud'
-  | 'burst' | 'explosion' | 'jagged' | 'wavy' | 'electronic' | 'none';
+  | 'burst' | 'explosion' | 'jagged' | 'wavy' | 'electronic' | 'none'
+  /** A lined notebook strip with a margin rule (Handmade Books' captions). */
+  | 'note';
 export type BorderStyle = 'solid' | 'dashed' | 'dotted' | 'double' | 'none';
 export type TailStyle = 'auto' | 'curved' | 'straight' | 'pointer' | 'bubbles' | 'lightning' | 'none';
 export type SfxEffect = 'filled_stroke' | 'outlined' | 'shadow' | 'skewed' | 'arched' | 'pop';
@@ -44,7 +46,7 @@ export interface DropShadow { color: Color; dx: number; dy: number } // em −0.
 export const TEXT_CASES: readonly TextCase[] = ['upper', 'as_typed', 'lower', 'title'];
 export const BUBBLE_SHAPES: readonly BubbleShape[] = [
   'squircle', 'oval', 'rounded_rect', 'rect', 'notched', 'scroll', 'ribbon', 'cloud',
-  'burst', 'explosion', 'jagged', 'wavy', 'electronic', 'none'
+  'burst', 'explosion', 'jagged', 'wavy', 'electronic', 'none', 'note'
 ];
 export const BORDER_STYLES: readonly BorderStyle[] = ['solid', 'dashed', 'dotted', 'double', 'none'];
 export const TAIL_STYLES: readonly TailStyle[] = ['auto', 'curved', 'straight', 'pointer', 'bubbles', 'lightning', 'none'];
@@ -149,10 +151,19 @@ export const proLetterOf = (style: Partial<ProLetterStyle> | null | undefined): 
   warpAmount: typeof style?.warpAmount === 'number' && Number.isFinite(style.warpAmount) ? style.warpAmount : PRO_LETTER_DEFAULTS.warpAmount
 });
 
-export type LetteringPresetId = 'classic' | 'manga' | 'storybook' | 'noir' | 'webtoon' | 'retro_pulp' | 'minimal' | 'handwritten';
+export type LetteringPresetId = 'classic' | 'manga' | 'storybook' | 'noir' | 'webtoon' | 'retro_pulp' | 'minimal' | 'handwritten' | 'notebook';
+/** The base looks the lettering picker offers (and the director's tool names). */
 export const LETTERING_PRESET_IDS: readonly LetteringPresetId[] = [
   'classic', 'manga', 'storybook', 'noir', 'webtoon', 'retro_pulp', 'minimal', 'handwritten'
 ];
+/**
+ * Free base looks a comic gets from what it is, never from the picker: Handmade Books' `notebook` (a handmade book's
+ * build sets it, measured to the artist's marker). Base faces only, so no Pro lock; a comic that has one keeps it on
+ * load, its undo may send it back, and the picker shows it first and chosen (PresetGallery, the doc's own look).
+ */
+export const HANDMADE_LETTERING_PRESET_IDS: readonly LetteringPresetId[] = ['notebook'];
+/** Every free base look a doc may carry (the picker's and the handmade ones). */
+export const BASE_LETTERING_PRESET_IDS: readonly LetteringPresetId[] = [...LETTERING_PRESET_IDS, ...HANDMADE_LETTERING_PRESET_IDS];
 
 /**
  * The 16 Pro looks (master plan §2.4: 8 → 24). A separate list on purpose (collisions B-5, C-8): the exhaustive records
@@ -478,6 +489,33 @@ export const LETTERING_PRESETS: Record<LetteringPresetId, LetteringPreset> = {
       }
     },
     promptHint: 'Letter it by hand like an indie comic: casual handwritten text in slightly wobbly balloons, marker sound effects.'
+  },
+  // Handmade Books: a page from a notebook. Base faces only (no Pro lock): wavy marker balloons whose outline matches the
+  // artist's measured marker (handmade/style.ts notebookLettering sets the width), cloud thoughts, dashed whispers, jagged
+  // marker shouts, and captions in pencil on a lined strip. The words are typed as written (the child's own case).
+  notebook: {
+    id: 'notebook',
+    name: 'Notebook',
+    blurb: 'Wobbly marker balloons and pencil captions on a lined strip, like a page from a notebook.',
+    base: { ...CLASSIC_BASE, font: 'shantell-sans', weight: 500, sizeScale: 1.1, textCase: 'as_typed', lineHeight: 1.35, shape: 'wavy', borderWidth: 2, tail: 'curved' },
+    kinds: {
+      thought: { shape: 'cloud', tail: 'bubbles' },
+      whisper: { borderStyle: 'dashed', borderWidth: 1.4 },
+      shout: { shape: 'jagged', font: 'permanent-marker', weight: 400, tail: 'straight' },
+      caption: { shape: 'note', font: 'kalam', weight: 400, textColor: '#3b3b3b', fill: '#fffdf6', border: '#9fb6d8', borderWidth: 0.8, tail: 'none' },
+      sfx: {
+        font: 'permanent-marker',
+        weight: 400,
+        sizeScale: 1,
+        sfxEffect: 'filled_stroke',
+        textColor: 'auto',
+        textStroke: { color: INK, width: 0.1 },
+        shadow: null,
+        rotate: 'auto',
+        ...SFX_NO_BUBBLE
+      }
+    },
+    promptHint: 'Leave the lettering out: the words are added afterwards in marker balloons and pencil captions.'
   }
 };
 
@@ -1145,7 +1183,7 @@ export function sanitizeLetteringStyleOpPatch(raw: unknown, castIds: ReadonlySet
   const patchOpts: LetterSanitizeOptions | undefined = pro ? { allowPro: true } : undefined;
   const out: LetteringStyleOpPatch = {};
   if (raw.presetId !== undefined) {
-    const presetId = oneOf(raw.presetId, LETTERING_PRESET_IDS) ?? (pro && isProLetteringPresetId(raw.presetId) ? (raw.presetId as unknown as LetteringPresetId) : undefined);
+    const presetId = oneOf(raw.presetId, BASE_LETTERING_PRESET_IDS) ?? (pro && isProLetteringPresetId(raw.presetId) ? (raw.presetId as unknown as LetteringPresetId) : undefined);
     if (!presetId) return null;
     out.presetId = presetId;
   }

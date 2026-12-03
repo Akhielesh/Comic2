@@ -539,6 +539,11 @@ export const nearestAspect = (spec: ImageModelSpec, want: AspectRatio): AspectRa
 export const PLATFORM_MARKUP = 1.3;
 /** Vision QC pass per page (Flash-class model, one image in, small JSON out). */
 export const QC_USD_PER_PAGE = 0.003;
+/**
+ * Handmade Books: the page check also reads the child's cover (the style board as "the artist's own drawing") — one
+ * more image in the same vision call, about 1,100 input tokens on the reading model: about $0.0005 a checked page.
+ */
+export const HANDMADE_QC_EXTRA_USD = 0.0005;
 /** Writer/director text spend for planning a page (strong model). */
 export const PLAN_USD_PER_PAGE = 0.012;
 /** Writer call that proposes style directions when render_style_options has none (provider cost; P2-AMEND —
@@ -589,7 +594,8 @@ export const jobQcUsd = (prices?: Pick<PriceBook, 'qcUsd'>): number => (prices &
 export const estimateJobs = (
   jobs: { kind: AnyImageJobKind; count: number; label?: string }[],
   tier: QualityTier,
-  opts: { override?: string; byok?: boolean; lock?: ImageModelLock; prices?: PriceBook } = {}
+  /** `qcExtraUsd`: added to each checked image's QC (a handmade book's check reads its cover too: handmadeQcExtraUsd). */
+  opts: { override?: string; byok?: boolean; lock?: ImageModelLock; prices?: PriceBook; qcExtraUsd?: number } = {}
 ): SpendEstimate => {
   const markup = opts.byok ? 1 : PLATFORM_MARKUP;
   const lines = jobs
@@ -597,7 +603,8 @@ export const estimateJobs = (
     .map((j) => {
       const { spec, resolution } = resolveImageJob(j.kind, tier, opts.override, opts.lock);
       // Page, edit and (Ship 2) panel jobs carry one QC run each.
-      const per = jobUnitUsd(spec, resolution, j.kind, opts.prices) + (j.kind === 'page' || j.kind === 'edit' || j.kind === 'panel' ? jobQcUsd(opts.prices) : 0);
+      const extra = typeof opts.qcExtraUsd === 'number' && Number.isFinite(opts.qcExtraUsd) && opts.qcExtraUsd > 0 ? opts.qcExtraUsd : 0;
+      const per = jobUnitUsd(spec, resolution, j.kind, opts.prices) + (j.kind === 'page' || j.kind === 'edit' || j.kind === 'panel' ? jobQcUsd(opts.prices) + extra : 0);
       return {
         label: j.label || j.kind,
         count: j.count,
@@ -614,6 +621,128 @@ export const estimateJobs = (
     model: (primary as { model?: string } | undefined)?.model || resolveImageJob('page', tier, opts.override, opts.lock).spec.nickname,
     lines: lines.map(({ label, count, usd: u }) => ({ label, count, usd: u }))
   };
+};
+
+// ── Reading a handmade book (text-priced; docs/features/handmade-books.md § Read) ──
+
+/** The tokens one image costs a text model before any word (provider rules as documented; never under them). */
+export const LEGACY_IMAGE_TOKENS = 1100;
+
+/**
+ * Input tokens of one w×h image for `model`. Gemini tiles an image in 768 px squares at 258 tokens each, with the high
+ * media-resolution floor of 1120; Claude counts w·h/750 after fitting 1568 px and 1.15 MP; GPT counts 170 per 512 px
+ * tile plus 85 after fitting 2048 and a 768 short side. Unknown models: the old flat 1100.
+ */
+export const imageTokensFor = (model: string, w: number, h: number): number => {
+  if (!(w > 0 && h > 0) || !Number.isFinite(w) || !Number.isFinite(h)) return LEGACY_IMAGE_TOKENS;
+  const id = (model || '').toLowerCase();
+  if (id.includes('gemini')) {
+    if (w <= 384 && h <= 384) return 258;
+    return Math.max(1120, Math.ceil(w / 768) * Math.ceil(h / 768) * 258);
+  }
+  if (id.includes('claude') || id.startsWith('anthropic/')) {
+    let s = Math.min(1, 1568 / Math.max(w, h));
+    s = Math.min(s, Math.sqrt(1_150_000 / (w * h)));
+    return Math.ceil((w * s * (h * s)) / 750);
+  }
+  if (id.includes('gpt') || id.startsWith('openai/')) {
+    const f1 = Math.min(1, 2048 / Math.max(w, h));
+    const f2 = Math.min(1, 768 / Math.min(w * f1, h * f1));
+    return 85 + 170 * Math.ceil((w * f1 * f2) / 512) * Math.ceil((h * f1 * f2) / 512);
+  }
+  return LEGACY_IMAGE_TOKENS;
+};
+
+/**
+ * Provider prices (USD per 1M tokens) of the reading model: the dearest model of the vision role's chain, so a quote
+ * is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
+ */
+export const HANDMADE_READ_PRICES_PER_M = { input: 0.825, output: 4.125 } as const;
+/** The words around each call (instructions, schema). */
+export const READ_PROMPT_TOKENS = 900;
+/** What a page's reading writes on average (a dense handwritten page with its boxes), and its hard cap. */
+export const PAGE_READ_OUT_TOKENS = 2800;
+export const PAGE_READ_MAX_TOKENS = 6000;
+/** The cover's reading (title, by-line box, figures, objects, an alt). */
+export const COVER_READ_OUT_TOKENS = 1200;
+export const COVER_READ_MAX_TOKENS = 3000;
+/** The second look at unclear lines: one stacked strip image. */
+export const STRIP_READ_IMAGE = { w: 1400, h: 1560 } as const;
+export const STRIP_READ_OUT_TOKENS = 700;
+export const STRIP_READ_MAX_TOKENS = 2000;
+/** Lines one strip re-read looks at again, at most. */
+export const STRIP_LINES_MAX = 12;
+/** The order call: each page's first and last 30 words in, a ranked successor list out. */
+export const ORDER_IN_TOKENS_PER_PAGE = 90;
+export const ORDER_OUT_TOKENS_PER_PAGE = 60;
+export const ORDER_MAX_TOKENS = 3000;
+
+/** What one read has to do. Sizes are the flats' (the 2048 px text flat a page is read from). */
+export interface HandmadeReadWork {
+  pages: { w: number; h: number }[];
+  cover?: { w: number; h: number } | null;
+  /** The second look at unclear lines (asked for whenever a page is read). */
+  strips: boolean;
+  /** Story pages the order call orders (0 or 1: no call). */
+  orderPages: number;
+}
+
+const readCallUsd = (inTokens: number, outTokens: number): number =>
+  (inTokens * HANDMADE_READ_PRICES_PER_M.input + outTokens * HANDMADE_READ_PRICES_PER_M.output) / 1_000_000;
+
+/**
+ * The one quote of a read (the Read button, the server's gate and its re-check): provider cost of each call on the
+ * reading model, × PLATFORM_MARKUP unless BYOK, rounded per line like estimateJobs. imageCount is 0 (no image is drawn).
+ */
+export const estimateHandmadeRead = (work: HandmadeReadWork, opts: { byok?: boolean; model?: string } = {}): SpendEstimate => {
+  const model = opts.model || 'google/gemini-3.8-flash';
+  const markup = opts.byok ? 1 : PLATFORM_MARKUP;
+  const r4 = (v: number) => Math.round(v * markup * 10000) / 10000;
+  const lines: SpendEstimate['lines'] = [];
+  if (work.cover) lines.push({ label: 'Read the cover', count: 1, usd: r4(readCallUsd(imageTokensFor(model, work.cover.w, work.cover.h) + READ_PROMPT_TOKENS, COVER_READ_OUT_TOKENS)) });
+  if (work.pages.length) {
+    const usd = work.pages.reduce((sum, p) => sum + readCallUsd(imageTokensFor(model, p.w, p.h) + READ_PROMPT_TOKENS, PAGE_READ_OUT_TOKENS), 0);
+    lines.push({ label: work.pages.length === 1 ? 'Read 1 page' : `Read ${work.pages.length} pages`, count: work.pages.length, usd: r4(usd) });
+  }
+  if (work.strips && work.pages.length) {
+    lines.push({ label: 'Look again at unclear lines', count: 1, usd: r4(readCallUsd(imageTokensFor(model, STRIP_READ_IMAGE.w, STRIP_READ_IMAGE.h) + READ_PROMPT_TOKENS / 2, STRIP_READ_OUT_TOKENS)) });
+  }
+  if (work.orderPages > 1) {
+    lines.push({ label: 'Put the pages in order', count: 1, usd: r4(readCallUsd(READ_PROMPT_TOKENS / 2 + work.orderPages * ORDER_IN_TOKENS_PER_PAGE, work.orderPages * ORDER_OUT_TOKENS_PER_PAGE + 150)) });
+  }
+  const usd = Math.round(lines.reduce((s, l) => s + l.usd, 0) * 10000) / 10000;
+  return { usd, imageCount: 0, model: 'the reading model', lines };
+};
+
+// ── A handmade book's storyboard (text-priced; docs/features/handmade-books.md § Storyboard) ──
+
+/**
+ * Provider prices (USD per 1M tokens) of the storyboard's planner: the dearest model of the writer role's chain, so a
+ * quote is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
+ */
+export const VERBATIM_PLAN_PRICES_PER_M = { input: 2, output: 10 } as const;
+/** The instructions, the cast and the schema around each part. */
+export const VERBATIM_PROMPT_TOKENS = 2400;
+/** Each word of the book as the planner reads it (its segment ids, counts and the words themselves). */
+export const VERBATIM_IN_TOKENS_PER_WORD = 5;
+/** What the planner writes for a page (spans and drawn descriptions, never the words), with its thinking. */
+export const VERBATIM_OUT_TOKENS_PER_PAGE = 560;
+/** A part's reply cap (thinking included). */
+export const VERBATIM_MAX_TOKENS = 9000;
+
+/**
+ * The one quote of a storyboard (its button, the server's gate and its re-check): the planner reading `words` words in
+ * `parts` parts and arranging `pages` pages, provider cost × PLATFORM_MARKUP unless BYOK. A rare repair round is not in
+ * the quote: the balance check before the storyboard starts asks for twice it (room for one repair a part, as for the
+ * page plan), and what the calls cost settles to actuals.
+ */
+export const estimateVerbatimPlan = (words: number, pages: number, opts: { byok?: boolean; parts?: number } = {}): SpendEstimate => {
+  const markup = opts.byok ? 1 : PLATFORM_MARKUP;
+  const parts = Math.max(1, Math.floor(opts.parts ?? 1));
+  const inTokens = parts * VERBATIM_PROMPT_TOKENS + Math.max(0, words) * VERBATIM_IN_TOKENS_PER_WORD;
+  const outTokens = Math.max(1, pages) * VERBATIM_OUT_TOKENS_PER_PAGE + parts * 200;
+  const usd = Math.round(((inTokens * VERBATIM_PLAN_PRICES_PER_M.input + outTokens * VERBATIM_PLAN_PRICES_PER_M.output) / 1_000_000) * markup * 10000) / 10000;
+  return { usd, imageCount: 0, model: 'the story planner', lines: [{ label: pages === 1 ? 'Storyboard, 1 page' : `Storyboard, ${pages} pages`, count: 1, usd }] };
 };
 
 /** "≈ $0.42" style display (two decimals, at least $0.01 when non-zero). */

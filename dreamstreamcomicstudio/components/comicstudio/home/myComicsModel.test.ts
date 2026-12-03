@@ -257,11 +257,44 @@ describe('a studio comic with a saved stage', () => {
 
   it('every stage place opens somewhere the studio handles, by a link that round-trips', () => {
     const places = Object.keys(STAGE_PLACE_DESTINATION) as StagePlace[];
-    expect(places.sort()).toEqual(['approval', 'composer', 'draft', 'pages', 'read', 'share', 'story', 'style']);
+    expect(places.sort()).toEqual(['approval', 'bench', 'composer', 'draft', 'pages', 'read', 'share', 'story', 'style']);
     for (const place of places) {
       requestTaskTarget('author', `comic-${place}`, STAGE_PLACE_DESTINATION[place]);
       expect(consumeTaskTarget('author', `comic-${place}`)).toBe(STAGE_PLACE_DESTINATION[place]);
     }
+  });
+});
+
+describe('a handmade book', () => {
+  it('its next step is the Book bench’s, in the bench’s words, and opens the bench (never "tell the Director your idea")', () => {
+    // Synthetic: a book whose photos are read, waiting on the family to check the words.
+    const book = comic((doc) => {
+      doc.brief.audience = 'kids';
+      doc.handmade = { v: 1, status: 'review', photos: [], order: [], share: { hideByline: true } };
+    });
+    const model = card(studio('h', { studioPages: 0, studioRendered: 0 }), saved(book));
+    expect(model.stage?.next.key).toBe('check_words');
+    expect(model.status).toBe('Words to check · edited 2 hours ago');
+    expect(model.next).toEqual({ label: 'Next: check the words', destination: 'bench', hint: 'Opens the comic’s handmade book' });
+  });
+
+  it('its storyboard waiting counts as Needs you, and is reviewed on the bench, not the Pages tab', () => {
+    const book = comic((doc) => {
+      doc.handmade = { v: 1, status: 'planned', photos: [], order: [], share: { hideByline: true }, build: { at: AT, hash: 'h' } };
+      doc.source = { ...doc.source, script: 'Words of the book.' };
+      doc.style = { ...doc.style, status: 'drafted', name: 'Their own hand', spec: 'Crayon on paper.' };
+      doc.pages = [page(1), page(2)];
+      doc.planStatus = 'draft';
+      doc.conversation = [
+        { id: 'u1', role: 'user', text: 'Make the storyboard', at: AT },
+        { id: 'a1', role: 'assistant', text: 'Here it is.', at: AT, cards: [{ type: 'handmade_plan', id: 'hp', pages: 2, words: 4 }] }
+      ];
+    });
+    const row = saved(book);
+    expect(row.attention).toBe('plan');
+    const model = card(studio('h', { studioPages: 2, studioRendered: 0 }), row);
+    expect(model.needsYou).toBe(true);
+    expect(model.next).toEqual({ label: 'Next: review the storyboard', destination: 'bench', hint: 'Opens the comic’s handmade book' });
   });
 });
 

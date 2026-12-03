@@ -6,6 +6,7 @@ import { createEmptyDoc, emptyRender, type AssetRef, type ComicDoc, type RefAsse
 import { CLIENT_PATCHABLE_OPS, applyOp, type DocOp } from '../../../../shared/comic/ops.js';
 import { effectiveRating, safetyStatusOf, type SafetyVerdict } from '../../../../shared/comic/safety.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
+import { blockedAssetPaths } from '../ownerAssetVisibility.js';
 import { safetyPatchScreen } from '../sanitize/safety.js';
 import { StudioError } from '../types.js';
 import { cleanAnswer, fakeSafetyLlm } from './fakes.js';
@@ -357,6 +358,20 @@ describe('render verdicts', () => {
     expect(f.steps.map((s) => s.label)).toEqual(['Redraw it safer', 'This looks fine — check again']);
     expect(f.steps[0].action).toEqual({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true });
     expect(takeRenderSafetyFollowups(ctx.session).notices).toEqual([]);
+  });
+
+  it('Handmade Books: a blocked page holds its paper-free sibling beside it, never served or sent on', async () => {
+    const doc = plannedDoc();
+    doc.pages[0].render = { ...emptyRender(), status: 'ready', asset: asset('u/user-1/p/proj-1/img/new.webp'), paperless: 'u/user-1/p/proj-1/img/new-art.webp', history: [{ ...asset('u/user-1/p/proj-1/img/good.webp', { assessed: 'G', at: 1 }) }] };
+    const ctx = ctxFor(doc);
+    await onRenderVerdict(ctx, { kind: 'page', id: 'pg_1' }, doc.pages[0].render.asset!, { assessed: 'X', categories: ['graphic_gore'], by: 'qc', at: 2 });
+    expect(ctx.assetsFake.quarantined.map((q) => q.path)).toEqual(['u/user-1/p/proj-1/img/new.webp', 'u/user-1/p/proj-1/img/new-art.webp']);
+    expect(ctx.assetsFake.quarantined[1].reason).toBe(ctx.assetsFake.quarantined[0].reason);
+    expect(fakes.store.quarantine.has('u/user-1/p/proj-1/img/new-art.webp')).toBe(true);
+    // The blocked version keeps its sibling beside it in the history, and the owner is served neither.
+    const blocked = ctx.session.doc.pages[0].render.history.find((v) => v.path.endsWith('new.webp'))!;
+    expect(blocked.paperless).toBe('u/user-1/p/proj-1/img/new-art.webp');
+    expect([...blockedAssetPaths(ctx.session.doc)].sort()).toEqual(['u/user-1/p/proj-1/img/new-art.webp', 'u/user-1/p/proj-1/img/new.webp']);
   });
 
   it('over the rating: kept for the owner with a warning and the change-rating chip when allowed', async () => {

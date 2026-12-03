@@ -2,8 +2,13 @@
 // user's tap sends the action. Modes: publish / update / unpublish / regenerate. Destructive
 // modes need a second tap. Running → honest progress; done → the link with Copy / Share… / Open
 // Share sheet; failed → the reason, Retry, and "Publish without page N" for safety blocks.
+//
+// A handmade book (doc.handmade) gets the same check the Share sheet runs before any share: "Names in this story" in the
+// card, and Publish held (in words) until there is a box over the artist's name and, when the name is in the words, an
+// explicit "Share with the name in it". The box itself is drawn in the Share sheet ("Open the Share sheet"). The link
+// reads "Family link".
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { CheckCircle2, Globe2, Link2, Loader2, Share2 } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
 import type { CardProps } from '../extensions';
@@ -14,6 +19,9 @@ import { readinessRows } from './PublishPanel';
 import { ShareSheet } from './ShareSheet';
 import { comicTitle, liveShareTarget, shareLinkFor } from './shareModel';
 import { useShareCapabilities } from './useShareCapabilities';
+import { NamesCheck } from '../handmade/NamesCheck';
+import { bylineViewOf, handmadeShareHold } from '../handmade/bylineModel';
+import { namesCheck } from '../../../shared/comic/handmade/privacy';
 
 type PublishCardData = Extract<Card, { type: 'publish' }>;
 
@@ -25,7 +33,12 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
   const [armed, setArmed] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [copied, setCopied] = useState(false);
+  // A handmade book: the family said "Share with the name in it" on this card.
+  const [nameOk, setNameOk] = useState(false);
+  const holdId = useId();
   const doc = studio.doc;
+  const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
+  const handmadeByline = useMemo(() => (doc?.handmade ? bylineViewOf(doc) : null), [doc]);
   const title = comicTitle(doc);
   const destructive = card.mode === 'unpublish' || card.mode === 'regenerate';
   const visibility = card.request?.visibility ?? doc?.publication?.visibility ?? 'unlisted';
@@ -61,12 +74,17 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
   const blockers = (card.result?.blockers || []).filter((b) => b.target.kind === 'page');
   const blockedIds = blockers.map((b) => (b.target as { id: string }).id);
   const blockedNs = (doc?.pages || []).filter((p) => blockedIds.includes(p.id)).map((p) => p.n);
+  // What holds a handmade book's Publish (never Unpublish or a new link).
+  const hold = handmadeCheck && !destructive ? handmadeShareHold(handmadeByline, handmadeCheck, nameOk) : null;
+  // The box is drawn in the Share sheet: a hold that needs it offers the sheet instead of Publish.
+  const needsSheet = !!hold && !!handmadeByline?.hide && !handmadeByline.box;
+  const linkLabel = visibility === 'public' ? 'Library + link' : doc.handmade ? 'Family link' : 'Link only';
 
   return (
     <CardShell
       title={heading}
       icon={visibility === 'public' ? <Globe2 className="h-4 w-4" aria-hidden /> : <Link2 className="h-4 w-4" aria-hidden />}
-      right={!destructive ? (visibility === 'public' ? 'Library + link' : 'Link only') : undefined}
+      right={!destructive ? linkLabel : undefined}
       aria-label={heading}
     >
       {card.status === 'pending' && !destructive && (
@@ -86,6 +104,11 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
           )}
           <li className="text-[12px] text-[var(--ds-muted)]">Read-only link{card.request?.allowDownload === false ? '' : ' · readers can download'} · free</li>
         </ul>
+      )}
+      {card.status === 'pending' && handmadeCheck && !destructive && (
+        <div className="mb-3 border-t border-[var(--ds-hairline-soft)] pt-3">
+          <NamesCheck check={handmadeCheck} acknowledged={nameOk} onAcknowledge={() => setNameOk(true)} />
+        </div>
       )}
       {card.status === 'pending' && destructive && (
         <p className="m-0 mb-3 text-[13px] text-[var(--ds-ink)]">
@@ -149,8 +172,12 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
             >
               {armed ? 'Tap again to confirm' : card.status === 'failed' ? 'Retry' : card.mode === 'unpublish' ? 'Unpublish' : 'Get new link'}
             </button>
+          ) : needsSheet ? (
+            <PrimaryButton className={big} onClick={() => setSheet(true)}>
+              Open the Share sheet
+            </PrimaryButton>
           ) : (
-            <PrimaryButton className={big} onClick={() => go()}>
+            <PrimaryButton className={big} disabled={!!hold} aria-describedby={hold ? holdId : undefined} onClick={() => go()}>
               {card.status === 'failed' ? 'Retry' : card.mode === 'update' ? 'Update' : 'Publish'}
             </PrimaryButton>
           )}
@@ -160,6 +187,11 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
             </GhostButton>
           )}
         </div>
+      )}
+      {hold && (card.status === 'pending' || card.status === 'failed') && !running && (
+        <p id={holdId} className="m-0 mt-2 text-[12px] text-[var(--ds-ink)]" role="status">
+          {hold}
+        </p>
       )}
       {sheet && <ShareSheet studio={studio} open={sheet} onClose={() => setSheet(false)} />}
     </CardShell>

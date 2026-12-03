@@ -20,9 +20,10 @@ import { OPEN_HISTORY_EVENT, type OpenHistoryRequest } from './openHistory';
 import type { HistoryStudio } from './useHistory';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { cx } from './ui';
+import { HISTORY_HEADER_ICON_MIN_WIDTH } from './headerWidth';
 
-/** A compact (phone) header shows the History icon only from this width; narrower, History lives in the ⋯ menu. */
-export const HISTORY_HEADER_ICON_MIN_WIDTH = 480;
+// A compact (phone) header shows the History icon only from this width (headerWidth.ts, a leaf the Book bench's slot reads).
+export { HISTORY_HEADER_ICON_MIN_WIDTH };
 
 let requestSeq = 0;
 

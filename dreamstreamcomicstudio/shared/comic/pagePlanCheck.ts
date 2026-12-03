@@ -49,7 +49,7 @@ export interface PanelFitCheck {
   minArea: number;
 }
 
-export type PlanIssueKind = 'count' | 'overfull' | 'quiet_shot' | 'min_area' | 'establishing' | 'splash';
+export type PlanIssueKind = 'count' | 'overfull' | 'quiet_shot' | 'min_area' | 'establishing' | 'splash' | 'scene';
 
 export interface PlanIssue {
   kind: PlanIssueKind;
@@ -222,6 +222,8 @@ export function checkPagePlan(doc: ComicDoc, page: Page, opts: PlanCheckOptions 
       text: `${label}, panel ${p.n} is ${pct(p.area)}; ${p.minArea === PANEL_LIMITS.minArea ? `a panel with people or words needs at least ${pct(PANEL_LIMITS.minArea)}` : `even a silent insert needs ${pct(p.minArea)}`}.`
     });
   }
+  // A handmade book's scene break is a page break (the page script shows it; the writer's check sends it back).
+  for (const s of sceneBreakIssues([page])) check.issues.push(s.issue);
   return check;
 }
 
@@ -415,7 +417,31 @@ export function splashIssues(doc: Pick<ComicDoc, 'format'>, pages: Pick<Page, 'i
   return out;
 }
 
-/** Check every page plus the book rules (splash spacing; establishing panels opening scenes). */
+/** The scene (1-based) a handmade book's line comes from: its source segment id is `s<scene>_<n>`; 0 for any other line. */
+const sceneOfLine = (l: { src?: { segmentId: string } }): number => {
+  const m = /^s(\d+)_\d+$/.exec(l.src?.segmentId ?? '');
+  return m ? Number(m[1]) : 0;
+};
+
+/**
+ * A handmade book's scene breaks are page breaks: a page whose words come from two scenes (the child's "* * *" between
+ * them) goes back to the planner. Pages without the book's words are not checked.
+ */
+export function sceneBreakIssues(pages: Pick<Page, 'id' | 'n' | 'panels'>[]): { pageId: string; issue: PlanIssue }[] {
+  const out: { pageId: string; issue: PlanIssue }[] = [];
+  for (const page of pages) {
+    const scenes = new Set(page.panels.flatMap((p) => p.lines.map(sceneOfLine)).filter((k) => k > 0));
+    if (scenes.size > 1) {
+      out.push({
+        pageId: page.id,
+        issue: { kind: 'scene', severity: 'repair', text: `Page ${page.n} holds the end of one part of the story and the start of the next: each part starts a new page.` }
+      });
+    }
+  }
+  return out;
+}
+
+/** Check every page (a handmade book's scene breaks included) plus the book rules (splash spacing; establishing panels opening scenes). */
 export function checkBookPlan(doc: ComicDoc, opts: { pages?: Page[]; measure?: Measure; fixLayout?: boolean } = {}): PagePlanCheck[] {
   const pages = [...(opts.pages ?? doc.pages)].sort((a, b) => a.n - b.n);
   const meter = needMeter(doc, { aspect: letteringAspect(doc, null), measure: opts.measure });

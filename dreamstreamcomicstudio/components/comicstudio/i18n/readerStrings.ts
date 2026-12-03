@@ -91,7 +91,15 @@ export type ReaderStringKey =
   | 'downloadAll'
   | 'preparingImages'
   | 'preparingAll'
-  | 'dismiss';
+  | 'dismiss'
+  // Handmade Books' "Their page" in the owner's readers (the HUD and toolbar toggle, the layer or sheet, each
+  // handwritten page's name).
+  | 'theirPage'
+  | 'backToComicPage'
+  | 'theirPageSheet'
+  | 'theirPageLayer'
+  | 'handwrittenPage'
+  | 'handwrittenPageOf';
 
 export type ReaderStrings = Record<ReaderStringKey, string>;
 
@@ -167,7 +175,11 @@ const EN: ReaderStrings = {
   makeComicsLikeThis: 'Make comics like this',
   readIn: 'Read in {name}',
   downloadPdf: 'Download PDF', downloadImages: 'Download page images (.zip)', downloadAll: 'Download all {n} languages (.zip)',
-  preparingImages: 'Preparing the page images…', preparingAll: 'Preparing every language…', dismiss: 'Dismiss'
+  preparingImages: 'Preparing the page images…', preparingAll: 'Preparing every language…', dismiss: 'Dismiss',
+  theirPage: 'Their page', backToComicPage: 'Back to the comic page',
+  theirPageSheet: 'Their page: the handwritten page this page came from',
+  theirPageLayer: 'Their page: the handwritten page this page came from. Press Escape to go back to the comic page.',
+  handwrittenPage: 'The handwritten page', handwrittenPageOf: 'The handwritten page {n} of {total}'
 };
 
 const NNBSP = ' ';
@@ -198,7 +210,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'आगे', readNext: 'अगला पढ़ें', nextIssue: 'अगला: {label}',
     browseLibrary: 'लाइब्रेरी देखें', makeComicsLikeThis: 'ऐसी कॉमिक बनाएँ', readIn: '{name} में पढ़ें',
     downloadPdf: 'PDF डाउनलोड करें', downloadImages: 'पेज की तस्वीरें डाउनलोड करें (.zip)', downloadAll: 'सभी {n} भाषाएँ डाउनलोड करें (.zip)',
-    preparingImages: 'पेज की तस्वीरें तैयार हो रही हैं…', preparingAll: 'सभी भाषाएँ तैयार हो रही हैं…', dismiss: 'हटाएँ'
+    preparingImages: 'पेज की तस्वीरें तैयार हो रही हैं…', preparingAll: 'सभी भाषाएँ तैयार हो रही हैं…', dismiss: 'हटाएँ',
+    theirPage: 'उनका पन्ना', backToComicPage: 'कॉमिक के पेज पर वापस जाएँ',
+    theirPageSheet: 'उनका पन्ना: वह हाथ से लिखा पन्ना जिससे यह पेज बना',
+    theirPageLayer: 'उनका पन्ना: वह हाथ से लिखा पन्ना जिससे यह पेज बना। कॉमिक के पेज पर लौटने के लिए Escape दबाएँ।',
+    handwrittenPage: 'हाथ से लिखा पन्ना', handwrittenPageOf: 'हाथ से लिखा पन्ना {n} / {total}'
   },
   te: {
     pageTurnHelp: 'పేజీ అంచును లాగండి లేదా బాణాలతో పేజీలు తిప్పండి.', scrollHelp: 'కామిక్‌ను నిలువుగా స్క్రోల్ చేయండి.',
@@ -224,7 +240,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'తదుపరి', readNext: 'తదుపరిది చదవండి', nextIssue: 'తదుపరి: {label}',
     browseLibrary: 'లైబ్రరీ చూడండి', makeComicsLikeThis: 'ఇలాంటి కామిక్స్ తయారు చేయండి', readIn: '{name}లో చదవండి',
     downloadPdf: 'PDF డౌన్‌లోడ్ చేయండి', downloadImages: 'పేజీ చిత్రాలను డౌన్‌లోడ్ చేయండి (.zip)', downloadAll: 'మొత్తం {n} భాషలను డౌన్‌లోడ్ చేయండి (.zip)',
-    preparingImages: 'పేజీ చిత్రాలు సిద్ధమవుతున్నాయి…', preparingAll: 'అన్ని భాషలు సిద్ధమవుతున్నాయి…', dismiss: 'తీసివేయి'
+    preparingImages: 'పేజీ చిత్రాలు సిద్ధమవుతున్నాయి…', preparingAll: 'అన్ని భాషలు సిద్ధమవుతున్నాయి…', dismiss: 'తీసివేయి',
+    theirPage: 'వారి పేజీ', backToComicPage: 'కామిక్ పేజీకి తిరిగి వెళ్ళండి',
+    theirPageSheet: 'వారి పేజీ: ఈ పేజీ వచ్చిన చేతిరాత పేజీ',
+    theirPageLayer: 'వారి పేజీ: ఈ పేజీ వచ్చిన చేతిరాత పేజీ. కామిక్ పేజీకి తిరిగి వెళ్ళడానికి Escape నొక్కండి.',
+    handwrittenPage: 'చేతిరాత పేజీ', handwrittenPageOf: 'చేతిరాత పేజీ {n} / {total}'
   },
   ta: {
     pageTurnHelp: 'பக்க ஓரத்தை இழுக்கவும் அல்லது அம்புகளைப் பயன்படுத்தவும்.', scrollHelp: 'காமிக்ஸை மேல்கீழாக உருட்டவும்.',
@@ -250,7 +270,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'அடுத்தது', readNext: 'அடுத்ததைப் படி', nextIssue: 'அடுத்தது: {label}',
     browseLibrary: 'நூலகத்தைப் பார்', makeComicsLikeThis: 'இது போன்ற காமிக்ஸ் உருவாக்கு', readIn: '{name} மொழியில் படி',
     downloadPdf: 'PDF-ஐப் பதிவிறக்கு', downloadImages: 'பக்கப் படங்களைப் பதிவிறக்கு (.zip)', downloadAll: 'அனைத்து {n} மொழிகளையும் பதிவிறக்கு (.zip)',
-    preparingImages: 'பக்கப் படங்கள் தயாராகின்றன…', preparingAll: 'எல்லா மொழிகளும் தயாராகின்றன…', dismiss: 'நீக்கு'
+    preparingImages: 'பக்கப் படங்கள் தயாராகின்றன…', preparingAll: 'எல்லா மொழிகளும் தயாராகின்றன…', dismiss: 'நீக்கு',
+    theirPage: 'அவர்களின் பக்கம்', backToComicPage: 'காமிக்ஸ் பக்கத்துக்குத் திரும்பு',
+    theirPageSheet: 'அவர்களின் பக்கம்: இந்தப் பக்கம் உருவான கையெழுத்துப் பக்கம்',
+    theirPageLayer: 'அவர்களின் பக்கம்: இந்தப் பக்கம் உருவான கையெழுத்துப் பக்கம். காமிக்ஸ் பக்கத்துக்குத் திரும்ப Escape-ஐ அழுத்தவும்.',
+    handwrittenPage: 'கையெழுத்துப் பக்கம்', handwrittenPageOf: 'கையெழுத்துப் பக்கம் {n} / {total}'
   },
   kn: {
     pageTurnHelp: 'ಪುಟದ ಅಂಚನ್ನು ಎಳೆಯಿರಿ ಅಥವಾ ಬಾಣಗಳಿಂದ ಪುಟ ತಿರುಗಿಸಿ.', scrollHelp: 'ಕಾಮಿಕ್ ಅನ್ನು ಲಂಬವಾಗಿ ಸ್ಕ್ರಾಲ್ ಮಾಡಿ.',
@@ -276,7 +300,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'ಮುಂದಿನದು', readNext: 'ಮುಂದಿನದನ್ನು ಓದಿ', nextIssue: 'ಮುಂದಿನದು: {label}',
     browseLibrary: 'ಲೈಬ್ರರಿ ನೋಡಿ', makeComicsLikeThis: 'ಇಂತಹ ಕಾಮಿಕ್ಸ್ ಮಾಡಿ', readIn: '{name} ನಲ್ಲಿ ಓದಿ',
     downloadPdf: 'PDF ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ', downloadImages: 'ಪುಟದ ಚಿತ್ರಗಳನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ (.zip)', downloadAll: 'ಎಲ್ಲಾ {n} ಭಾಷೆಗಳನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ (.zip)',
-    preparingImages: 'ಪುಟದ ಚಿತ್ರಗಳು ಸಿದ್ಧವಾಗುತ್ತಿವೆ…', preparingAll: 'ಎಲ್ಲಾ ಭಾಷೆಗಳು ಸಿದ್ಧವಾಗುತ್ತಿವೆ…', dismiss: 'ತೆಗೆದುಹಾಕಿ'
+    preparingImages: 'ಪುಟದ ಚಿತ್ರಗಳು ಸಿದ್ಧವಾಗುತ್ತಿವೆ…', preparingAll: 'ಎಲ್ಲಾ ಭಾಷೆಗಳು ಸಿದ್ಧವಾಗುತ್ತಿವೆ…', dismiss: 'ತೆಗೆದುಹಾಕಿ',
+    theirPage: 'ಅವರ ಪುಟ', backToComicPage: 'ಕಾಮಿಕ್ ಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಿ',
+    theirPageSheet: 'ಅವರ ಪುಟ: ಈ ಪುಟ ಬಂದ ಕೈಬರಹದ ಪುಟ',
+    theirPageLayer: 'ಅವರ ಪುಟ: ಈ ಪುಟ ಬಂದ ಕೈಬರಹದ ಪುಟ. ಕಾಮಿಕ್ ಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಲು Escape ಒತ್ತಿ.',
+    handwrittenPage: 'ಕೈಬರಹದ ಪುಟ', handwrittenPageOf: 'ಕೈಬರಹದ ಪುಟ {n} / {total}'
   },
   ml: {
     pageTurnHelp: 'താളിന്റെ അരിക് വലിക്കുകയോ അമ്പുകൾ ഉപയോഗിക്കുകയോ ചെയ്യുക.', scrollHelp: 'കോമിക് വായിക്കാൻ മുകളിലേക്കും താഴേക്കും സ്ക്രോൾ ചെയ്യുക.',
@@ -302,7 +330,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'അടുത്തത്', readNext: 'അടുത്തത് വായിക്കുക', nextIssue: 'അടുത്തത്: {label}',
     browseLibrary: 'ലൈബ്രറി കാണുക', makeComicsLikeThis: 'ഇതുപോലുള്ള കോമിക്കുകൾ നിർമ്മിക്കുക', readIn: '{name} ഭാഷയിൽ വായിക്കുക',
     downloadPdf: 'PDF ഡൗൺലോഡ് ചെയ്യുക', downloadImages: 'പേജ് ചിത്രങ്ങൾ ഡൗൺലോഡ് ചെയ്യുക (.zip)', downloadAll: 'എല്ലാ {n} ഭാഷകളും ഡൗൺലോഡ് ചെയ്യുക (.zip)',
-    preparingImages: 'പേജ് ചിത്രങ്ങൾ തയ്യാറാകുന്നു…', preparingAll: 'എല്ലാ ഭാഷകളും തയ്യാറാകുന്നു…', dismiss: 'നീക്കുക'
+    preparingImages: 'പേജ് ചിത്രങ്ങൾ തയ്യാറാകുന്നു…', preparingAll: 'എല്ലാ ഭാഷകളും തയ്യാറാകുന്നു…', dismiss: 'നീക്കുക',
+    theirPage: 'അവരുടെ പേജ്', backToComicPage: 'കോമിക് പേജിലേക്ക് മടങ്ങുക',
+    theirPageSheet: 'അവരുടെ പേജ്: ഈ പേജ് ഉണ്ടായ കൈയെഴുത്ത് പേജ്',
+    theirPageLayer: 'അവരുടെ പേജ്: ഈ പേജ് ഉണ്ടായ കൈയെഴുത്ത് പേജ്. കോമിക് പേജിലേക്ക് മടങ്ങാൻ Escape അമർത്തുക.',
+    handwrittenPage: 'കൈയെഴുത്ത് പേജ്', handwrittenPageOf: 'കൈയെഴുത്ത് പേജ് {n} / {total}'
   },
   mr: {
     pageTurnHelp: 'पानाची कड ओढा किंवा बाणांनी पान उलटा.', scrollHelp: 'कॉमिक वर-खाली स्क्रोल करा.',
@@ -328,7 +360,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'पुढे', readNext: 'पुढचे वाचा', nextIssue: 'पुढे: {label}',
     browseLibrary: 'लायब्ररी पाहा', makeComicsLikeThis: 'असे कॉमिक बनवा', readIn: '{name} मध्ये वाचा',
     downloadPdf: 'PDF डाउनलोड करा', downloadImages: 'पानांची चित्रे डाउनलोड करा (.zip)', downloadAll: 'सर्व {n} भाषा डाउनलोड करा (.zip)',
-    preparingImages: 'पानांची चित्रे तयार होत आहेत…', preparingAll: 'सर्व भाषा तयार होत आहेत…', dismiss: 'काढा'
+    preparingImages: 'पानांची चित्रे तयार होत आहेत…', preparingAll: 'सर्व भाषा तयार होत आहेत…', dismiss: 'काढा',
+    theirPage: 'त्यांचे पान', backToComicPage: 'कॉमिकच्या पानावर परत जा',
+    theirPageSheet: 'त्यांचे पान: ज्या हस्तलिखित पानावरून हे पान आले ते',
+    theirPageLayer: 'त्यांचे पान: ज्या हस्तलिखित पानावरून हे पान आले ते. कॉमिकच्या पानावर परत जाण्यासाठी Escape दाबा.',
+    handwrittenPage: 'हस्तलिखित पान', handwrittenPageOf: 'हस्तलिखित पान {n} / {total}'
   },
   bn: {
     pageTurnHelp: 'পাতার কিনারা টানুন বা তির দিয়ে পাতা উল্টান।', scrollHelp: 'কমিকটি ওপর-নিচে স্ক্রল করুন।',
@@ -354,7 +390,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'এরপর', readNext: 'পরেরটি পড়ুন', nextIssue: 'পরের: {label}',
     browseLibrary: 'লাইব্রেরি দেখুন', makeComicsLikeThis: 'এমন কমিক বানান', readIn: '{name}-এ পড়ুন',
     downloadPdf: 'PDF ডাউনলোড করুন', downloadImages: 'পাতার ছবি ডাউনলোড করুন (.zip)', downloadAll: 'সব {n}টি ভাষা ডাউনলোড করুন (.zip)',
-    preparingImages: 'পাতার ছবি তৈরি হচ্ছে…', preparingAll: 'সব ভাষা তৈরি হচ্ছে…', dismiss: 'সরান'
+    preparingImages: 'পাতার ছবি তৈরি হচ্ছে…', preparingAll: 'সব ভাষা তৈরি হচ্ছে…', dismiss: 'সরান',
+    theirPage: 'ওদের পাতা', backToComicPage: 'কমিকের পাতায় ফিরে যান',
+    theirPageSheet: 'ওদের পাতা: যে হাতে লেখা পাতা থেকে এই পাতাটি এসেছে',
+    theirPageLayer: 'ওদের পাতা: যে হাতে লেখা পাতা থেকে এই পাতাটি এসেছে। কমিকের পাতায় ফিরতে Escape চাপুন।',
+    handwrittenPage: 'হাতে লেখা পাতা', handwrittenPageOf: 'হাতে লেখা পাতা {n} / {total}'
   },
   gu: {
     pageTurnHelp: 'પાનાની ધાર ખેંચો અથવા તીરથી પાનાં ફેરવો.', scrollHelp: 'કોમિક ઉપર-નીચે સ્ક્રોલ કરો.',
@@ -380,7 +420,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'હવે પછી', readNext: 'આગળનું વાંચો', nextIssue: 'આગળ: {label}',
     browseLibrary: 'લાઇબ્રેરી જુઓ', makeComicsLikeThis: 'આવાં કોમિક બનાવો', readIn: '{name}માં વાંચો',
     downloadPdf: 'PDF ડાઉનલોડ કરો', downloadImages: 'પાનાંની છબીઓ ડાઉનલોડ કરો (.zip)', downloadAll: 'બધી {n} ભાષાઓ ડાઉનલોડ કરો (.zip)',
-    preparingImages: 'પાનાંની છબીઓ તૈયાર થઈ રહી છે…', preparingAll: 'બધી ભાષાઓ તૈયાર થઈ રહી છે…', dismiss: 'દૂર કરો'
+    preparingImages: 'પાનાંની છબીઓ તૈયાર થઈ રહી છે…', preparingAll: 'બધી ભાષાઓ તૈયાર થઈ રહી છે…', dismiss: 'દૂર કરો',
+    theirPage: 'તેમનું પાનું', backToComicPage: 'કોમિકના પાના પર પાછા જાઓ',
+    theirPageSheet: 'તેમનું પાનું: જે હાથે લખેલા પાના પરથી આ પાનું બન્યું',
+    theirPageLayer: 'તેમનું પાનું: જે હાથે લખેલા પાના પરથી આ પાનું બન્યું. કોમિકના પાના પર પાછા જવા Escape દબાવો.',
+    handwrittenPage: 'હાથે લખેલું પાનું', handwrittenPageOf: 'હાથે લખેલું પાનું {n} / {total}'
   },
   pa: {
     pageTurnHelp: 'ਸਫ਼ੇ ਦਾ ਕਿਨਾਰਾ ਖਿੱਚੋ ਜਾਂ ਤੀਰਾਂ ਨਾਲ ਸਫ਼ੇ ਪਲਟੋ।', scrollHelp: 'ਕਾਮਿਕ ਨੂੰ ਉੱਪਰ-ਹੇਠਾਂ ਸਕ੍ਰੋਲ ਕਰੋ।',
@@ -406,7 +450,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'ਅੱਗੇ', readNext: 'ਅਗਲਾ ਪੜ੍ਹੋ', nextIssue: 'ਅਗਲਾ: {label}',
     browseLibrary: 'ਲਾਇਬ੍ਰੇਰੀ ਦੇਖੋ', makeComicsLikeThis: 'ਇਹੋ ਜਿਹੇ ਕਾਮਿਕ ਬਣਾਓ', readIn: '{name} ਵਿੱਚ ਪੜ੍ਹੋ',
     downloadPdf: 'PDF ਡਾਊਨਲੋਡ ਕਰੋ', downloadImages: 'ਪੰਨਿਆਂ ਦੀਆਂ ਤਸਵੀਰਾਂ ਡਾਊਨਲੋਡ ਕਰੋ (.zip)', downloadAll: 'ਸਾਰੀਆਂ {n} ਭਾਸ਼ਾਵਾਂ ਡਾਊਨਲੋਡ ਕਰੋ (.zip)',
-    preparingImages: 'ਪੰਨਿਆਂ ਦੀਆਂ ਤਸਵੀਰਾਂ ਤਿਆਰ ਹੋ ਰਹੀਆਂ ਹਨ…', preparingAll: 'ਸਾਰੀਆਂ ਭਾਸ਼ਾਵਾਂ ਤਿਆਰ ਹੋ ਰਹੀਆਂ ਹਨ…', dismiss: 'ਹਟਾਓ'
+    preparingImages: 'ਪੰਨਿਆਂ ਦੀਆਂ ਤਸਵੀਰਾਂ ਤਿਆਰ ਹੋ ਰਹੀਆਂ ਹਨ…', preparingAll: 'ਸਾਰੀਆਂ ਭਾਸ਼ਾਵਾਂ ਤਿਆਰ ਹੋ ਰਹੀਆਂ ਹਨ…', dismiss: 'ਹਟਾਓ',
+    theirPage: 'ਉਹਨਾਂ ਦਾ ਪੰਨਾ', backToComicPage: 'ਕਾਮਿਕ ਦੇ ਪੰਨੇ ’ਤੇ ਵਾਪਸ ਜਾਓ',
+    theirPageSheet: 'ਉਹਨਾਂ ਦਾ ਪੰਨਾ: ਉਹ ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ ਜਿਸ ਤੋਂ ਇਹ ਪੰਨਾ ਬਣਿਆ',
+    theirPageLayer: 'ਉਹਨਾਂ ਦਾ ਪੰਨਾ: ਉਹ ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ ਜਿਸ ਤੋਂ ਇਹ ਪੰਨਾ ਬਣਿਆ। ਕਾਮਿਕ ਦੇ ਪੰਨੇ ’ਤੇ ਵਾਪਸ ਜਾਣ ਲਈ Escape ਦਬਾਓ।',
+    handwrittenPage: 'ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ', handwrittenPageOf: 'ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ {n} / {total}'
   },
   ur: {
     pageTurnHelp: 'صفحے کا کنارہ کھینچیں یا تیروں سے صفحے پلٹیں۔', scrollHelp: 'کامک کو اوپر نیچے اسکرول کریں۔',
@@ -432,7 +480,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'اگلا', readNext: 'اگلا پڑھیں', nextIssue: 'اگلا: {label}',
     browseLibrary: 'لائبریری دیکھیں', makeComicsLikeThis: 'ایسے کامکس بنائیں', readIn: '{name} میں پڑھیں',
     downloadPdf: 'PDF ڈاؤن لوڈ کریں', downloadImages: 'صفحات کی تصاویر ڈاؤن لوڈ کریں (.zip)', downloadAll: 'تمام {n} زبانیں ڈاؤن لوڈ کریں (.zip)',
-    preparingImages: 'صفحات کی تصاویر تیار ہو رہی ہیں…', preparingAll: 'تمام زبانیں تیار ہو رہی ہیں…', dismiss: 'ہٹائیں'
+    preparingImages: 'صفحات کی تصاویر تیار ہو رہی ہیں…', preparingAll: 'تمام زبانیں تیار ہو رہی ہیں…', dismiss: 'ہٹائیں',
+    theirPage: 'ان کا صفحہ', backToComicPage: 'کامک کے صفحے پر واپس جائیں',
+    theirPageSheet: 'ان کا صفحہ: وہ ہاتھ سے لکھا صفحہ جس سے یہ صفحہ بنا',
+    theirPageLayer: 'ان کا صفحہ: وہ ہاتھ سے لکھا صفحہ جس سے یہ صفحہ بنا۔ کامک کے صفحے پر واپس جانے کے لیے Escape دبائیں۔',
+    handwrittenPage: 'ہاتھ سے لکھا صفحہ', handwrittenPageOf: 'ہاتھ سے لکھا صفحہ {n} / {total}'
   },
   es: {
     pageTurnHelp: 'Arrastra el borde de la página o usa las flechas para pasar de página.', scrollHelp: 'Desplázate verticalmente por el cómic.',
@@ -458,7 +510,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'A continuación', readNext: 'Leer el siguiente', nextIssue: 'Siguiente: {label}',
     browseLibrary: 'Explorar la Biblioteca', makeComicsLikeThis: 'Crea cómics como este', readIn: 'Leer en {name}',
     downloadPdf: 'Descargar PDF', downloadImages: 'Descargar las imágenes de las páginas (.zip)', downloadAll: 'Descargar los {n} idiomas (.zip)',
-    preparingImages: 'Preparando las imágenes de las páginas…', preparingAll: 'Preparando todos los idiomas…', dismiss: 'Descartar'
+    preparingImages: 'Preparando las imágenes de las páginas…', preparingAll: 'Preparando todos los idiomas…', dismiss: 'Descartar',
+    theirPage: 'Su página', backToComicPage: 'Volver a la página del cómic',
+    theirPageSheet: 'Su página: la página escrita a mano de la que salió esta',
+    theirPageLayer: 'Su página: la página escrita a mano de la que salió esta. Pulsa Escape para volver a la página del cómic.',
+    handwrittenPage: 'La página escrita a mano', handwrittenPageOf: 'Página escrita a mano {n} de {total}'
   },
   fr: {
     pageTurnHelp: 'Faites glisser le bord d’une page ou utilisez les flèches pour la tourner.', scrollHelp: 'Faites défiler la bande dessinée verticalement.',
@@ -484,7 +540,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'À suivre', readNext: 'Lire la suite', nextIssue: `Suivant${NNBSP}: {label}`,
     browseLibrary: 'Parcourir la Bibliothèque', makeComicsLikeThis: 'Créez des BD comme celle-ci', readIn: 'Lire en {name}',
     downloadPdf: 'Télécharger le PDF', downloadImages: 'Télécharger les images des pages (.zip)', downloadAll: 'Télécharger les {n} langues (.zip)',
-    preparingImages: 'Préparation des images des pages…', preparingAll: 'Préparation de toutes les langues…', dismiss: 'Masquer'
+    preparingImages: 'Préparation des images des pages…', preparingAll: 'Préparation de toutes les langues…', dismiss: 'Masquer',
+    theirPage: 'Page d’origine', backToComicPage: 'Revenir à la page de la BD',
+    theirPageSheet: `Page d’origine${NNBSP}: la page manuscrite d’où vient cette page`,
+    theirPageLayer: `Page d’origine${NNBSP}: la page manuscrite d’où vient cette page. Appuyez sur Échap pour revenir à la page de la BD.`,
+    handwrittenPage: 'La page manuscrite', handwrittenPageOf: 'Page manuscrite {n} sur {total}'
   },
   pt: {
     pageTurnHelp: 'Arraste a borda da página ou use as setas para virar.', scrollHelp: 'Role a história na vertical.',
@@ -510,7 +570,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'A seguir', readNext: 'Ler a próxima', nextIssue: 'Próxima: {label}',
     browseLibrary: 'Explorar a Biblioteca', makeComicsLikeThis: 'Crie HQs como esta', readIn: 'Ler em {name}',
     downloadPdf: 'Baixar PDF', downloadImages: 'Baixar as imagens das páginas (.zip)', downloadAll: 'Baixar os {n} idiomas (.zip)',
-    preparingImages: 'Preparando as imagens das páginas…', preparingAll: 'Preparando todos os idiomas…', dismiss: 'Dispensar'
+    preparingImages: 'Preparando as imagens das páginas…', preparingAll: 'Preparando todos os idiomas…', dismiss: 'Dispensar',
+    theirPage: 'Página original', backToComicPage: 'Voltar à página da HQ',
+    theirPageSheet: 'Página original: a página escrita à mão de onde veio esta',
+    theirPageLayer: 'Página original: a página escrita à mão de onde veio esta. Pressione Esc para voltar à página da HQ.',
+    handwrittenPage: 'A página escrita à mão', handwrittenPageOf: 'Página escrita à mão {n} de {total}'
   },
   de: {
     pageTurnHelp: 'Ziehe am Seitenrand oder blättere mit den Pfeilen.', scrollHelp: 'Scrolle senkrecht durch den Comic.',
@@ -536,7 +600,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'Als Nächstes', readNext: 'Weiterlesen', nextIssue: 'Weiter: {label}',
     browseLibrary: 'Bibliothek durchsuchen', makeComicsLikeThis: 'Erstelle Comics wie diesen', readIn: 'Auf {name} lesen',
     downloadPdf: 'PDF herunterladen', downloadImages: 'Seitenbilder herunterladen (.zip)', downloadAll: 'Alle {n} Sprachen herunterladen (.zip)',
-    preparingImages: 'Seitenbilder werden vorbereitet…', preparingAll: 'Alle Sprachen werden vorbereitet…', dismiss: 'Ausblenden'
+    preparingImages: 'Seitenbilder werden vorbereitet…', preparingAll: 'Alle Sprachen werden vorbereitet…', dismiss: 'Ausblenden',
+    theirPage: 'Originalseite', backToComicPage: 'Zurück zur Comicseite',
+    theirPageSheet: 'Originalseite: die handgeschriebene Seite, aus der diese Seite entstand',
+    theirPageLayer: 'Originalseite: die handgeschriebene Seite, aus der diese Seite entstand. Mit Esc geht es zurück zur Comicseite.',
+    handwrittenPage: 'Die handgeschriebene Seite', handwrittenPageOf: 'Handgeschriebene Seite {n} von {total}'
   },
   id: {
     pageTurnHelp: 'Tarik tepi halaman atau gunakan panah untuk membalik halaman.', scrollHelp: 'Gulir komik secara vertikal.',
@@ -562,7 +630,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'Berikutnya', readNext: 'Baca berikutnya', nextIssue: 'Berikutnya: {label}',
     browseLibrary: 'Jelajahi Perpustakaan', makeComicsLikeThis: 'Buat komik seperti ini', readIn: 'Baca dalam {name}',
     downloadPdf: 'Unduh PDF', downloadImages: 'Unduh gambar halaman (.zip)', downloadAll: 'Unduh semua {n} bahasa (.zip)',
-    preparingImages: 'Menyiapkan gambar halaman…', preparingAll: 'Menyiapkan semua bahasa…', dismiss: 'Abaikan'
+    preparingImages: 'Menyiapkan gambar halaman…', preparingAll: 'Menyiapkan semua bahasa…', dismiss: 'Abaikan',
+    theirPage: 'Halaman mereka', backToComicPage: 'Kembali ke halaman komik',
+    theirPageSheet: 'Halaman mereka: halaman tulisan tangan asal halaman ini',
+    theirPageLayer: 'Halaman mereka: halaman tulisan tangan asal halaman ini. Tekan Escape untuk kembali ke halaman komik.',
+    handwrittenPage: 'Halaman tulisan tangan', handwrittenPageOf: 'Halaman tulisan tangan {n} dari {total}'
   },
   ja: {
     pageTurnHelp: 'ページの端をドラッグするか、矢印でページをめくります。', scrollHelp: '縦にスクロールして読みます。',
@@ -588,7 +660,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: '次の作品', readNext: '次を読む', nextIssue: '次：{label}',
     browseLibrary: 'ライブラリを見る', makeComicsLikeThis: 'こんなマンガを作ろう', readIn: '{name}で読む',
     downloadPdf: 'PDFをダウンロード', downloadImages: 'ページ画像をダウンロード（.zip）', downloadAll: '全{n}言語をダウンロード（.zip）',
-    preparingImages: 'ページ画像を準備中…', preparingAll: 'すべての言語を準備中…', dismiss: '閉じる'
+    preparingImages: 'ページ画像を準備中…', preparingAll: 'すべての言語を準備中…', dismiss: '閉じる',
+    theirPage: 'もとのページ', backToComicPage: 'マンガのページに戻る',
+    theirPageSheet: 'もとのページ：このページのもとになった手書きのページ',
+    theirPageLayer: 'もとのページ：このページのもとになった手書きのページ。Esc キーでマンガのページに戻ります。',
+    handwrittenPage: '手書きのページ', handwrittenPageOf: '手書きのページ {n} / {total}'
   },
   ko: {
     pageTurnHelp: '페이지 가장자리를 끌거나 화살표로 페이지를 넘깁니다.', scrollHelp: '세로로 스크롤하여 만화를 읽습니다.',
@@ -614,7 +690,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: '다음 작품', readNext: '다음 읽기', nextIssue: '다음: {label}',
     browseLibrary: '라이브러리 둘러보기', makeComicsLikeThis: '이런 만화 만들기', readIn: '{name}(으)로 읽기',
     downloadPdf: 'PDF 다운로드', downloadImages: '페이지 이미지 다운로드(.zip)', downloadAll: '{n}개 언어 모두 다운로드(.zip)',
-    preparingImages: '페이지 이미지 준비 중…', preparingAll: '모든 언어 준비 중…', dismiss: '닫기'
+    preparingImages: '페이지 이미지 준비 중…', preparingAll: '모든 언어 준비 중…', dismiss: '닫기',
+    theirPage: '원래 페이지', backToComicPage: '만화 페이지로 돌아가기',
+    theirPageSheet: '원래 페이지: 이 페이지가 나온 손글씨 페이지',
+    theirPageLayer: '원래 페이지: 이 페이지가 나온 손글씨 페이지. Esc 키를 누르면 만화 페이지로 돌아가요.',
+    handwrittenPage: '손글씨 페이지', handwrittenPageOf: '손글씨 페이지 {n} / {total}'
   },
   'zh-Hans': {
     pageTurnHelp: '拖动页边或使用箭头翻页。', scrollHelp: '上下滚动阅读漫画。',
@@ -640,7 +720,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: '接下来', readNext: '继续阅读', nextIssue: '下一期：{label}',
     browseLibrary: '浏览书库', makeComicsLikeThis: '创作这样的漫画', readIn: '用{name}阅读',
     downloadPdf: '下载 PDF', downloadImages: '下载页面图片（.zip）', downloadAll: '下载全部 {n} 种语言（.zip）',
-    preparingImages: '正在准备页面图片…', preparingAll: '正在准备所有语言…', dismiss: '关闭'
+    preparingImages: '正在准备页面图片…', preparingAll: '正在准备所有语言…', dismiss: '关闭',
+    theirPage: '原稿页', backToComicPage: '返回漫画页面',
+    theirPageSheet: '原稿页：这一页所依据的手写页',
+    theirPageLayer: '原稿页：这一页所依据的手写页。按 Esc 返回漫画页面。',
+    handwrittenPage: '手写页', handwrittenPageOf: '手写页 {n} / {total}'
   },
   ar: {
     pageTurnHelp: 'اسحب حافة الصفحة أو استخدم الأسهم لتقليب الصفحات.', scrollHelp: 'مرّر عموديًا لقراءة القصّة المصوّرة.',
@@ -666,7 +750,11 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     upNext: 'التالي', readNext: 'اقرأ التالي', nextIssue: 'التالي: {label}',
     browseLibrary: 'تصفّح المكتبة', makeComicsLikeThis: 'اصنع قصصًا مصوّرة مثل هذه', readIn: 'اقرأ بلغة {name}',
     downloadPdf: 'تنزيل ملف PDF', downloadImages: 'تنزيل صور الصفحات (.zip)', downloadAll: 'تنزيل جميع اللغات الـ{n} (.zip)',
-    preparingImages: 'جارٍ تجهيز صور الصفحات…', preparingAll: 'جارٍ تجهيز كل اللغات…', dismiss: 'إخفاء'
+    preparingImages: 'جارٍ تجهيز صور الصفحات…', preparingAll: 'جارٍ تجهيز كل اللغات…', dismiss: 'إخفاء',
+    theirPage: 'الصفحة الأصلية', backToComicPage: 'العودة إلى صفحة القصة المصوّرة',
+    theirPageSheet: 'الصفحة الأصلية: الصفحة المكتوبة بخط اليد التي جاءت منها هذه الصفحة',
+    theirPageLayer: 'الصفحة الأصلية: الصفحة المكتوبة بخط اليد التي جاءت منها هذه الصفحة. اضغط Escape للعودة إلى صفحة القصة المصوّرة.',
+    handwrittenPage: 'الصفحة المكتوبة بخط اليد', handwrittenPageOf: 'الصفحة المكتوبة بخط اليد {n} من {total}'
   }
 };
 

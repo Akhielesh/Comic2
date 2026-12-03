@@ -25,7 +25,7 @@ import { INPUT_CLASSES } from '../../ds/Input';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../../ds/Menu';
 import { Progress } from '../../ds/Progress';
 import { Skeleton } from '../../ds/Skeleton';
-import { CHIP, CLIP_TEXT, LIFT, MUTED, WRAP_TEXT } from '../../chat/studioDesign';
+import { ART_SCOPE, ART_SOFT_BG, CHIP, CLIP_TEXT, LIFT, MUTED, WRAP_TEXT } from '../../chat/studioDesign';
 import { COMIC_STAGES, type StageView } from '../../../shared/comic/stage';
 import { EmptyArt } from '../library/procedural/EmptyArt';
 import { StageMarks } from '../stage/stageMarks';
@@ -201,17 +201,27 @@ function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value
  */
 function CardCover({ project, priority, needsYou, studio }: { project: Project; priority: boolean; needsYou: boolean; studio: boolean }) {
   const sources = coverCandidates(project);
+  // A handmade book's cover is the child's whole page: contained (never cropped to the box), on its own paper tone.
+  const contain = project.state.coverFit === 'contain';
+  const tone = contain && typeof project.state.coverTone === 'string' && /^#[0-9a-f]{6}$/i.test(project.state.coverTone) ? project.state.coverTone : undefined;
   const empty = (
     <span data-slot="cover-empty" className={cn('absolute inset-0 flex items-center justify-center p-[14%] [&_svg]:h-auto [&_svg]:w-full [&_svg]:max-w-20', MUTED)}>
       <EmptyArt variant={studio ? 'studio' : 'reader'} />
     </span>
   );
   const picture = sources.reduceRight<React.ReactNode>(
-    (fallback, src, i) => <RevealImage key={src} src={src} alt="" revealKey={revealKeyOf(null, src)} priority={priority && i === 0} fallback={fallback} className="object-top" />,
+    (fallback, src, i) => (
+      <RevealImage key={src} src={src} alt="" revealKey={revealKeyOf(null, src)} priority={priority && i === 0} fallback={fallback} {...(contain ? { fit: 'contain' as const } : { className: 'object-top' })} />
+    ),
     empty
   );
   return (
-    <span data-slot="my-comic-cover" className={MY_COMIC_COVER}>
+    <span
+      data-slot="my-comic-cover"
+      data-cover-fit={contain ? 'contain' : undefined}
+      className={cn(MY_COMIC_COVER, contain && cn(ART_SCOPE, ART_SOFT_BG))}
+      style={tone ? ({ '--ds-art': tone } as React.CSSProperties) : undefined}
+    >
       {picture}
       {needsYou ? (
         // Seen on the cover; heard after the title (the card says it there), so it is not read twice.

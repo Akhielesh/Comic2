@@ -152,3 +152,11 @@ Each card has the cover, the title, the stage, one status line, the next step, R
 - Arriving at the conversation shows its newest message; it does not scroll to and focus the approval card the way the
   studio's own strip does (that needs the mounted conversation).
 - The pick of the Continue comic still ignores "Needs you" (it is the most recent comic; the grid puts what waits first).
+
+## A handmade book's cover
+
+When a comic's cover is the child's own page (Handmade Books, [`handmade-books.md`](handmade-books.md)), the private
+row carries `coverFit: 'contain'` and `coverTone` (the measured paper's base colour). The card then shows the whole
+cover contained (never cropped to the box) on its paper tone: `ART_SCOPE` + `ART_SOFT_BG` with `--ds-art` set to the
+tone, tokens only; the words around it stay ink. A public row never carries either key.
+

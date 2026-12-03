@@ -47,7 +47,8 @@ import {
 import { withPlanCounts } from '../../../shared/comic/settle.js';
 import { STEER_LIMITS, type ActivityWhere, type StudioFocus } from '../../../shared/comic/events.js';
 import { canServeToOwner, type ContentRating } from '../../../shared/comic/safety.js';
-import { applyOps, type DocOp, type SpendAction } from '../../../shared/comic/ops.js';
+import { applyOps, type DocOp, type SpendAction, type StudioAction } from '../../../shared/comic/ops.js';
+import { handmadeDrawScope } from '../../../shared/comic/handmade/draw.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { lineLengthRule } from '../../../shared/comic/languages.js';
 import {
@@ -533,7 +534,10 @@ export function forcedGateReason(doc: ComicDoc, turn: DirectorTurn, kind: SpendK
   return undefined;
 }
 
-async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction, forceGate?: Gate['reason']): Promise<string> {
+/** Handmade Books: the drawing's own offer (page 1 first, or the rest), which waits for Approve whatever the confirm setting. */
+type HandmadeDrawAction = Extract<StudioAction, { type: 'handmade_draw' }>;
+
+async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction | HandmadeDrawAction, forceGate?: Gate['reason']): Promise<string> {
   // One approval per turn: once a spend is waiting on the user, stop starting more so a turn
   // can't slip many individually-small spends past the 'big' threshold while one is unapproved.
   if (turn.gated) {
@@ -1696,8 +1700,16 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         }
         // A safer take re-draws only the pages named (flagged ones), never the whole book.
         const saferRedraw = safe && ids.length > 0;
+        // Handmade Books (docs/features/handmade-books.md § Draw): the book is drawn page 1 first, on the one approval
+        // card that waits whatever the confirm setting (the bench's Draw step and "make the whole comic for me" in one,
+        // handmade_draw), never the cover; the rest is offered once page 1 is in. Pages named after that wait on a card of
+        // their own (jobs.ts decideSpend). Only a new take of drawn pages (a redraw, a safer take) is the core path.
+        if (d.handmade && !redraw && !saferRedraw && (!ids.length || handmadeDrawScope(d) === 'first')) {
+          return spend(ctx, state, { type: 'handmade_draw' });
+        }
         const targets = drawablePages(d, { ...(ids.length ? { pageIds: ids } : {}), force: redraw || saferRedraw });
-        const coverToo = args.include_cover === true && coverNeedsDraw(d);
+        // A handmade book's cover is the child's own drawing: never drawn, whatever the Director asks.
+        const coverToo = args.include_cover === true && !d.handmade && coverNeedsDraw(d);
         if (!targets.length && !coverToo) {
           // $0: nothing to draw — say so, show the book, offer next steps (never a redundant redraw).
           state.outcome = 'nothing';
@@ -1716,7 +1728,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
             type: 'render_pages',
             ...(ids.length ? { pageIds: ids } : {}),
             ...(redraw || saferRedraw ? { force: true } : {}),
-            ...(coverToo ? { includeCover: true } : {}),
+            // A handmade book's drawing never queues the cover (its card then says exactly which pages it draws).
+            ...(coverToo ? { includeCover: true } : d.handmade ? { includeCover: false } : {}),
             ...(safe ? { safe: true } : {}),
             // "Render all" holds back overfull pages (plan §4.1, PD-1); the user's "draw it anyway" names them.
             ...(!ids.length && anyway.length ? { drawOverfull: anyway } : {})

@@ -230,6 +230,7 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
   if (!isCard(card)) return null;
   switch (card.type) {
     case 'plan':
+    case 'handmade_plan':
       return 'book';
     case 'breakdown':
       return card.gateId ? null : 'book';
@@ -294,7 +295,8 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   research: { kind: 'status', settles: 'moved past' },
   notice: { kind: 'status', settles: 'moved past; a taken fix retires its alternatives (NoticeCard)' },
   model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “wait and retry” is waiting in this tab' },
-  credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' }
+  credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
+  handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -511,6 +513,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       if (ctx.retrying.has(card.id)) return LIVE;
       return passed ? settled('passed') : LIVE;
     case 'plan':
+    case 'handmade_plan':
     case 'style_choice':
     case 'cast':
     case 'recap':
@@ -910,6 +913,13 @@ const PUBLISH_WORDS: Record<PublishMode, { done: string; failed: string; kept: s
   regenerate: { done: 'New link made', failed: 'Didn’t make a new link', kept: 'Kept the current link' }
 };
 
+/** A storyboard card in one line ("Storyboard · 15 pages · every one of 1,812 words"): its settled summary everywhere. */
+export const handmadePlanSummary = (card: { pages?: unknown; words?: unknown }): string => {
+  const pages = typeof card.pages === 'number' && card.pages > 0 ? card.pages : 0;
+  const words = typeof card.words === 'number' && card.words > 0 ? card.words : 0;
+  return `Storyboard${pages ? ` · ${plural(pages, 'page')}` : ''}${words ? ` · every one of ${words.toLocaleString('en-US')} words` : ''}`;
+};
+
 /**
  * The settled card's one line (§5.2, D3): words only, prices through the viewer's `cost` (none without it), and for
  * renders and media cards one plain link to where the pictures live. null while the card is open or live.
@@ -946,6 +956,10 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       return counts
         ? { text: `Page plan · ${plural(counts.pages, 'page')} · ${plural(counts.panels, 'panel')}`, tone: 'plain' }
         : { text: 'An earlier page plan', tone: 'plain' };
+    }
+    case 'handmade_plan': {
+      if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
+      return { text: handmadePlanSummary(card), tone: 'plain' };
     }
     case 'style_choice': {
       const style = doc.style;

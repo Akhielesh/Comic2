@@ -206,8 +206,13 @@ export async function runFitRender(ctx: StudioContext, action: FitAction, opts: 
   }
 
   let fitted: AssetRef;
+  // Handmade Books: the page's paper-free sibling is fitted with the same frame, so an edit after the fit still starts
+  // from the drawing without the paper (the paper is laid once, never twice). Neither changes unless both fit.
+  const paperlessFrom = render.paperless;
+  let fittedPaperless: AssetRef | undefined;
   try {
-    fitted = await ctx.assets.fitToAspect({ userId: ctx.userId, projectId: ctx.projectId, path: asset.path, aspect: want, mode });
+    const fit = (path: string) => ctx.assets.fitToAspect({ userId: ctx.userId, projectId: ctx.projectId, path, aspect: want, mode });
+    [fitted, fittedPaperless] = await Promise.all([fit(asset.path), paperlessFrom ? fit(paperlessFrom) : Promise.resolve(undefined)]);
   } catch (err) {
     const why = err instanceof StudioError ? err.userMessage : 'the image could not be processed';
     if (!(err instanceof StudioError)) logger.warn('comic_fit_render_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
@@ -254,6 +259,7 @@ export async function runFitRender(ctx: StudioContext, action: FitAction, opts: 
   if (now.resolution) patch.resolution = now.resolution;
   if (now.continuityPath) patch.continuityPath = now.continuityPath;
   if (now.refPaths) patch.refPaths = now.refPaths;
+  if (fittedPaperless?.path && now.paperless === paperlessFrom) patch.paperless = fittedPaperless.path;
   const qc = remapQc(now.qc, frame);
   if (qc) patch.qc = qc;
   const ops: DocOp[] = [{ op: 'render', target, patch }];

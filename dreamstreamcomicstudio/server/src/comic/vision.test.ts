@@ -1623,3 +1623,56 @@ describe('P5-QC v2 review fixes: sides, in-art names, marks per panel', () => {
     expect(mergeTrustedMarks(pg, fresh, prev, { keepOut: false, heads: true, headPanels: [] })).toEqual({ keepOut: fresh.keepOut, heads: prev.heads });
   });
 });
+
+// ── Handmade Books: the page beside the artist's own drawing ────────────────
+
+describe('analyzePageRender: a handmade book', () => {
+  const pg = (): Page => page([panel(1, ['maya'], [])], { layout: 'Row 1: one wide panel.' });
+  const reply = (handmade?: unknown) => ({
+    panels: [{ n: 1, box: { x: 0.03, y: 0.03, w: 0.94, h: 0.94 }, beat: 1, crosses: false, shape: 'rect' }],
+    issues: [],
+    textFound: [],
+    extraOrMissingCharacters: [],
+    score: 0.9,
+    balloons: [],
+    safety: { rating: 'G', categories: [], notes: [] },
+    keepOut: [],
+    heads: [],
+    ...(handmade ? { handmade } : {})
+  });
+
+  it("sends the board as THE ARTIST'S OWN DRAWING and reads sameHand, drift and the cast", async () => {
+    const answer = { sameHand: 0.42, drift: ['Lines thinner than the drawing', 'Shading the drawing does not have', 'Detailed background', 'Fourth note'], cast: [{ name: 'MAYA', matches: false, note: 'Hair is short here' }, { name: 'Nobody', matches: true, note: '' }] };
+    const { llm, calls } = fakeLlm([{ json: reply(answer) }]);
+    const out = await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, handmade: { board: 'data:image/png;base64,BOARD', cast: [{ id: 'maya', name: 'Maya' }] } });
+    const content = calls[0].messages[1].content as { type: string; image_url?: { url: string }; text?: string }[];
+    expect(content.some((c) => c.type === 'text' && /THE ARTIST'S OWN DRAWING/.test(c.text || ''))).toBe(true);
+    expect(content[content.length - 1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,BOARD' } });
+    // Numbered right after the last item the prompt lists: item 9 after items 1–8 (no acting or inscriptions here).
+    expect(String(calls[0].messages[0].content)).toMatch(/8\. keepOut[^\n]*\n9\. handmade: compare the page with THE ARTIST'S OWN DRAWING[\s\S]*Reply with JSON only/);
+    expect(String(calls[0].messages[0].content)).not.toMatch(/\n11\. handmade/);
+    expect(content.some((c) => c.type === 'text' && /judge it in item 9 only/.test(c.text || ''))).toBe(true);
+    const schema = (calls[0].jsonSchema as unknown as { schema: { required: string[]; properties: Record<string, { required?: string[] }> } }).schema;
+    expect(schema.required).toContain('handmade');
+    expect(schema.properties.handmade.required).toEqual(['sameHand', 'drift', 'cast']);
+    expect(out.handmade).toEqual({ sameHand: 0.42, drift: ['Lines thinner than the drawing', 'Shading the drawing does not have', 'Detailed background'], cast: [{ characterId: 'maya', matches: false, note: 'Hair is short here' }] });
+  });
+
+  it('under the v2 check (acting and inscriptions are items 9 and 10) the handmade item is 11, and the image says so', async () => {
+    const { llm, calls } = fakeLlm([{ json: { ...reply({ sameHand: 0.9, drift: [], cast: [] }), acting: [], inscriptions: [] } }]);
+    await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm, qcV2: {}, handmade: { board: 'data:image/png;base64,BOARD', cast: [] } });
+    const system = String(calls[0].messages[0].content);
+    expect(system).toMatch(/\n10\. inscriptions[^\n]*\n11\. handmade: compare the page/);
+    expect(system).not.toMatch(/\n9\. handmade/);
+    const content = calls[0].messages[1].content as { type: string; text?: string }[];
+    expect(content.some((c) => c.type === 'text' && /judge it in item 11 only/.test(c.text || ''))).toBe(true);
+  });
+
+  it('leaves every other comic’s check as it was', async () => {
+    const { llm, calls } = fakeLlm([{ json: reply() }]);
+    const out = await analyzePageRender({ doc: doc(), page: pg(), dataUrl: 'data:image/png;base64,AAAA', llm });
+    expect(String(calls[0].messages[0].content)).not.toMatch(/ARTIST'S OWN DRAWING/);
+    expect((calls[0].jsonSchema as unknown as { schema: { required: string[] } }).schema.required).not.toContain('handmade');
+    expect(out.handmade).toBeUndefined();
+  });
+});

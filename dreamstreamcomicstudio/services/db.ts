@@ -471,7 +471,7 @@ const lastStateBytesLogged = new Map<string, number>();
 // full state loads only when a comic is opened, duplicated or changed (loadProjectState).
 export const PROJECT_CARD_STATE_KEYS = ['studioVersion', 'studioPages', 'studioRendered', 'pipelineMode', 'shareSlug',
   'publicCover', 'publishedAt', 'isFeatured', 'step', 'overview', 'generationStatus', 'comments', 'coverImageId',
-  'coverImageUrl', 'coverTemplateImageId', 'panels', 'styleVariants', 'scenes', 'script', 'layoutType', 'textLayout',
+  'coverImageUrl', 'coverFit', 'coverTone', 'coverTemplateImageId', 'panels', 'styleVariants', 'scenes', 'script', 'layoutType', 'textLayout',
   'styleCategory', 'styleAspectRatio', 'imageResolution', 'pricingConfig', 'characters', 'items', 'locations'] as const;
 const PROJECT_CARD_STATE_SELECT = [
   ...PROJECT_CARD_STATE_KEYS.map((k) => `${k}:state->${k}`),

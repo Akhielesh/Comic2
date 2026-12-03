@@ -126,9 +126,16 @@ export const planUsd = (pages: number, byok: boolean, prices?: Pick<PriceBook, '
 /** The style-directions writer line as quoted to this user (markup unless BYOK). */
 export const styleDirectionsQuoteUsd = (byok: boolean, prices?: Pick<PriceBook, 'text'> | null): number => charged(textRatesOf(prices).styleDirectionsUsd, byok);
 
-/** One page re-check (one vision pass, QC-priced: the book's QC per page) as quoted to this user. */
-export const recheckQuoteUsd = (byok: boolean, prices?: Pick<PriceBook, 'qcUsd'> | null): number =>
-  charged(isFiniteNumber(prices?.qcUsd) && (prices!.qcUsd as number) >= QC_USD_PER_PAGE ? (prices!.qcUsd as number) : QC_USD_PER_PAGE, byok);
+/**
+ * One page re-check (one vision pass, QC-priced: the book's QC per page) as quoted to this user. `extraUsd` is what the
+ * comic's own check adds (a handmade book's check reads its cover too: plan.ts handmadeQcExtraUsd), provider USD.
+ */
+export const recheckQuoteUsd = (byok: boolean, prices?: Pick<PriceBook, 'qcUsd'> | null, extraUsd = 0): number =>
+  charged(
+    (isFiniteNumber(prices?.qcUsd) && (prices!.qcUsd as number) >= QC_USD_PER_PAGE ? (prices!.qcUsd as number) : QC_USD_PER_PAGE) +
+      (isFiniteNumber(extraUsd) && extraUsd > 0 ? extraUsd : 0),
+    byok
+  );
 
 // ── PriceBook ────────────────────────────────────────────────────────────────
 
