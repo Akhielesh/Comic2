@@ -14,7 +14,9 @@ export { blockedCopy, pagesWords, secondLookOffered };
 import type { CostFormat } from '../conversation/cost';
 import { amountInSentence } from '../../../services/costDisplay';
 
-export type BenchStep = 'photos' | 'read' | 'check' | 'cast' | 'storyboard' | 'draw';
+// The step the bench opens on is the stage's own rule too (shared/comic/handmade/step.ts): one place decides it.
+export { benchStepOf as stepOfBook, type BenchStep } from '../../../shared/comic/handmade/step';
+import type { BenchStep } from '../../../shared/comic/handmade/step';
 
 export interface StepView {
   id: BenchStep;
@@ -22,21 +24,6 @@ export interface StepView {
   /** The step can be opened (the one before it is done). */
   reachable: boolean;
 }
-
-/** A page of the storyboard has a drawing, or is drawing, or is waiting on its approval (the Draw step's work). */
-const drawStarted = (pages: readonly { render: { status: string; asset?: { path?: string } } }[]): boolean =>
-  pages.some((p) => !!p.render.asset?.path || p.render.status === 'queued' || p.render.status === 'rendering');
-
-/** The step the bench opens on: where the book is (`pages`: the storyboard's, so a book being drawn opens on Draw). */
-export const stepOfBook = (book: HandmadeBook | undefined, pages: readonly { render: { status: string; asset?: { path?: string } } }[] = []): BenchStep => {
-  if (!book) return 'photos';
-  if (book.pilot || drawStarted(pages)) return 'draw';
-  if (book.status === 'reading' || book.status === 'interrupted') return 'read';
-  if (book.status === 'planned') return 'storyboard';
-  if (book.status === 'confirmed') return book.build ? 'storyboard' : 'cast';
-  if (book.status === 'review') return 'check';
-  return storyPhotos(book).some((p) => p.read?.status === 'ready') ? 'check' : 'photos';
-};
 
 /**
  * The rail: a step opens once the one before it is done (the words confirmed open Cast & look; the cast built, the

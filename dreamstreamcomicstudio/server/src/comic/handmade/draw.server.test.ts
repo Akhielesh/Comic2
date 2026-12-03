@@ -7,7 +7,7 @@
 
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyDoc, normalizeDoc, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
+import { createEmptyDoc, normalizeDoc, type Card, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
 import { applyOps } from '../../../../shared/comic/ops.js';
 import { castIdOfName } from '../../../../shared/comic/handmade/cast.js';
 import { handmadeStyle } from '../../../../shared/comic/handmade/style.js';
@@ -20,10 +20,12 @@ import { goldenBook } from '../../../../shared/comic/handmade/__fixtures__/synth
 import { synthArt } from '../../../../shared/comic/handmade/__fixtures__/synthArt.js';
 import type { PaperSpec } from '../../../../shared/comic/handmade/types.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
-import { HANDMADE_QC_EXTRA_USD, QC_USD_PER_PAGE } from '../../../../shared/comic/models.js';
+import { HANDMADE_QC_EXTRA_USD, QC_USD_PER_PAGE, resolveImageJob } from '../../../../shared/comic/models.js';
+import { priceBookFromSources } from '../../../../shared/comic/priceBook.js';
 import { compileCharacterSheet, compileEdit, compilePage, HANDMADE_CRAFT } from '../prompts.js';
-import { estimateSpendAction, handmadeDriftNotice, offerDirectorDraftBook, startAction } from '../jobs.js';
+import { estimateSpendAction, handmadeDriftNotice, letterPage, offerDirectorDraftBook, quoteSpendFor, startAction } from '../jobs.js';
 import { fakeImages, newSession, scriptedLlm, testContext } from '../orchestrator.fakes.js';
+import { buildDirectorTools, createDirectorTurn } from '../tools.js';
 import { OP_SANITIZERS } from '../sanitize/index.js';
 import { finishOnPaper, paperOfDoc } from './paper.js';
 
@@ -213,6 +215,44 @@ describe('drawing the book', () => {
     expect(handmadeDriftNotice(ctx, session.doc.pages[1], { fit: { score: 0.9, flags: [] }, sameHand: 0.9 })).toBeNull();
   });
 
+  it("prices the chat's Redraw at the person's own prices, so the tap starts rather than coming back as a price change", async () => {
+    // The person's observed page price sits far above the list (the PriceBook raises a quote to it).
+    const job = resolveImageJob('page', handmadeDoc().settings.quality);
+    const book = priceBookFromSources({ rows: [], observed: [{ modelId: job.spec.id, kind: 'page', res: job.resolution, n: 6, medianUsd: 0.31, minUsd: 0.3, maxUsd: 0.32, scope: 'you' }] });
+    const drawnDoc = () => {
+      const d = handmadeDoc({ confirm: 'never' });
+      return { ...d, pages: d.pages.map((p) => (p.id === 'pg2' ? { ...p, render: { status: 'ready' as const, asset: { path: 'u/user-1/p/doc-hm/img/p2.webp', source: 'generated' as const, at: 1 }, history: [] } } : p)) };
+    };
+    const redraw = { type: 'render_pages' as const, pageIds: ['pg2'], force: true, includeCover: false as const };
+    const session = newSession(drawnDoc());
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm(), prices: book });
+    // The page check posts the drift note (the style meter read thin lines), with its Redraw priced.
+    const notes: Card[] = [];
+    await letterPage(ctx, 'pg2', await pngOf(synthArt({ seed: 3, w: 96, h: 128 })), new AbortController().signal, (c) => notes.push(c), { handmadeFit: { score: 0.4, flags: ['thin_lines'] } });
+    const fix = notes.flatMap((c) => (c.type === 'notice' ? c.fixes ?? [] : [])).find((f) => f.action?.type === 'handmade_redraw');
+    const quoted = (fix?.action as { quotedUsd?: number } | undefined)?.quotedUsd;
+    const real = (await quoteSpendFor(ctx, redraw)).usd;
+    expect(quoted).toBeCloseTo(real, 6);
+    expect(real).toBeGreaterThan(estimateSpendAction(session.doc, redraw, false).usd * 1.15 + 0.01);
+    // The note itself draws nothing (only the page check ran).
+    expect(images.calls).toHaveLength(0);
+    // Tapped: one page redraws at once (confirm "never"), at the price on the chip.
+    const tapped = await startAction(ctx, { type: 'handmade_redraw', pageId: 'pg2', quotedUsd: quoted }, { confirmed: true, origin: 'user' });
+    expect(tapped.outcome.status).toBe('started');
+    await tapped.done;
+    // The page (and the character card of the one only in the words, drawn first) with no approval card on the way.
+    expect(images.calls.length).toBeGreaterThan(0);
+    expect(session.doc.gate).toBeFalsy();
+    // A list-priced chip for the same page would have come back as "the price changed".
+    const listed = newSession(drawnDoc());
+    const ctx2 = testContext(listed, { images: fakeImages(), llm: scriptedLlm(), prices: book });
+    const stale = handmadeDriftNotice(ctx2, listed.doc.pages[1], { fit: { score: 0.4, flags: ['thin_lines'] } }) as { fixes: { action: { quotedUsd: number } }[] };
+    const old = await startAction(ctx2, { type: 'handmade_redraw', pageId: 'pg2', quotedUsd: stale.fixes[0].action.quotedUsd }, { confirmed: true, origin: 'user' });
+    expect(old.outcome.status).toBe('gated');
+    expect(listed.doc.gate?.reason).toBe('policy');
+  }, SLOW);
+
   it('redraws one page as a direct ask, and waits for Approve when confirm is "always"', async () => {
     const drawnDoc = (settings: Partial<ComicDoc['settings']>) => {
       const d = handmadeDoc(settings);
@@ -295,6 +335,81 @@ describe('"make the whole comic for me" on a handmade book', () => {
     await expect(offerDirectorDraftBook(ctx, () => { throw new Error('stopped'); })).rejects.toThrow('stopped');
     expect(session.doc.gate).toBeFalsy();
     expect(session.doc.handmade!.pilot).toBeUndefined();
+  });
+});
+
+describe('asking the Director in the chat to draw a handmade book', () => {
+  const directorCall = (session: ReturnType<typeof newSession>, userText = 'draw my comic') => {
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    const turn = createDirectorTurn({ userText, drawIntent: 'explicit' });
+    const tools = new Map(buildDirectorTools(ctx, turn).map((t) => [t.spec.function.name, t]));
+    return { images, turn, call: (args: Record<string, unknown>) => tools.get('render_pages')!.execute(args) };
+  };
+
+  for (const confirm of ['never', 'big', 'always'] as const) {
+    it(`offers page 1 first on its card and starts nothing, with confirm "${confirm}"`, async () => {
+      const session = newSession(handmadeDoc({ confirm }));
+      const { images, turn, call } = directorCall(session);
+      // Even "draw everything now" (which skips the plan review elsewhere) and the cover asked for: page 1 first.
+      const out = await call({ include_cover: true });
+      expect(out).toMatch(/waits for the user's approval/);
+      const gate = handmadeDrawGate(session.doc)!;
+      expect(gate.kind).toBe('first');
+      expect(gate.gate.reason).toBe('first_render');
+      expect(gate.gate.title).toBe('Draw page 1 first?');
+      expect(gate.gate.action).toMatchObject({ type: 'render_pages', pageIds: ['pg1'], includeCover: false });
+      expect(session.doc.handmade!.pilot).toEqual({ pageId: 'pg1' });
+      // The card rides the Director's own reply; the turn waits on it; nothing is drawn or reserved.
+      expect(turn.gated).toBe(true);
+      expect(turn.cards.some((c) => c.type === 'gate')).toBe(true);
+      expect(images.calls).toHaveLength(0);
+      expect(session.doc.pages.every((p) => p.render.status === 'none')).toBe(true);
+    });
+  }
+
+  it('named pages before anything is drawn are still page 1 first', async () => {
+    const session = newSession(handmadeDoc({ confirm: 'never' }));
+    const { images, call } = directorCall(session);
+    await call({ pages: [2, 3] });
+    expect(handmadeDrawGate(session.doc)).toMatchObject({ kind: 'first', pageIds: ['pg1'] });
+    expect(images.calls).toHaveLength(0);
+  });
+
+  it('once page 1 is in, asking for the rest offers the rest on its card, and a named page waits on a card of its own', async () => {
+    const drawn = (doc: ComicDoc): ComicDoc => ({
+      ...applyOps(doc, [{ op: 'handmade_pilot', pageId: 'pg1' }]),
+      pages: doc.pages.map((p) => (p.id === 'pg1' ? { ...p, render: { status: 'ready' as const, asset: { path: 'u/user-1/p/doc-hm/img/p1.webp', source: 'generated' as const, at: 1 }, history: [] } } : p))
+    });
+    const rest = newSession(drawn(handmadeDoc({ confirm: 'never' })));
+    const first = directorCall(rest);
+    await first.call({});
+    const card = handmadeDrawGate(rest.doc)!;
+    expect(card).toMatchObject({ kind: 'rest', pageIds: ['pg2', 'pg3'] });
+    expect(card.gate.reason).toBe('plan_review');
+    expect(card.gate.title).toBe('Draw the other 2 pages?');
+    expect(first.images.calls).toHaveLength(0);
+
+    const named = newSession(drawn(handmadeDoc({ confirm: 'never' })));
+    const second = directorCall(named);
+    // The cover asked for too: it is the child's own drawing, never drawn.
+    await second.call({ pages: [3], include_cover: true });
+    const one = handmadeDrawGate(named.doc)!;
+    expect(one).toMatchObject({ kind: 'rest', pageIds: ['pg3'] });
+    expect(one.gate.action).toMatchObject({ type: 'render_pages', pageIds: ['pg3'], includeCover: false });
+    expect(one.gate.title).toBe('Draw page 3?');
+    expect(second.turn.gated).toBe(true);
+    expect(second.images.calls).toHaveLength(0);
+  });
+
+  it('a page drawn with no confirmation anywhere else still waits (the gate is the server’s, not only the tool’s)', async () => {
+    const session = newSession(handmadeDoc({ confirm: 'never' }));
+    const images = fakeImages();
+    const ctx = testContext(session, { images, llm: scriptedLlm() });
+    const started = await startAction(ctx, { type: 'render_pages' }, { confirmed: false, origin: 'director' });
+    expect(started.outcome.status).toBe('gated');
+    expect(session.doc.gate?.reason).toBe('first_render');
+    expect(images.calls).toHaveLength(0);
   });
 });
 

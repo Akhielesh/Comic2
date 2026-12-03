@@ -2225,9 +2225,12 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
     redraw: !opts.confirmed && replacesCurrentArt(doc, action),
     action
   });
-  // A handmade book's drawing always waits for Approve, whatever the confirm setting (never a small step).
+  // A handmade book's drawing always waits for Approve, whatever the confirm setting (never a small step): its own offer
+  // (handmadeBook), and any other drawing of its pages nobody confirmed yet (the director naming pages, or anything that
+  // reaches here without the offer). A new take keeps its own gate (force), and a re-quote whose price moved says so.
+  const handmadeDraw = opts.handmadeBook || (!opts.confirmed && opts.staleFrom === undefined && !!doc.handmade && action.type === 'render_pages' && !action.force);
   const reason =
-    opts.handmadeBook && normalReason !== 'budget'
+    handmadeDraw && normalReason !== 'budget'
       ? neverDrawn(doc)
         ? 'first_render'
         : 'plan_review'
@@ -5295,7 +5298,8 @@ export async function letterPage(
   if (notice) onNotice({ ...noticeCard(notice.tone, notice.text), ...(notice.fixes.length ? { fixes: notice.fixes } : {}) });
   // Handmade Books: a page that drifted from the cover's hand says so, with a priced redraw the family may ask for.
   // Never an automatic redraw, never a spend here.
-  const drift = qc?.handmade && opts.handmadeFit ? handmadeDriftNotice(ctx, latest, qc.handmade) : null;
+  // Its Redraw is priced at the person's PriceBook, the price the bench's Redraw shows and the tap is re-quoted at.
+  const drift = qc?.handmade && opts.handmadeFit && handmadePasses(qc.handmade) === false ? handmadeDriftNotice(ctx, latest, qc.handmade, await priceBookFor(ctx)) : null;
   if (drift) onNotice(drift);
   return { ...(safety ? { safety } : {}), visionRan, ...(visionError ? { visionError } : {}) };
 }
@@ -5313,13 +5317,16 @@ const handmadeCheckExtras = async (ctx: StudioContext, doc: ComicDoc): Promise<{
   }
 };
 
-/** The note a drifted handmade page posts: what drifted, and "Redraw closer to the cover" with its price (a direct ask). */
-export const handmadeDriftNotice = (ctx: StudioContext, page: Page, check: NonNullable<QcReport['handmade']>): Card | null => {
+/**
+ * The note a drifted handmade page posts: what drifted, and "Redraw closer to the cover" with its price (a direct ask),
+ * quoted at `prices` (the person's PriceBook: the one price the bench and the tap's re-quote use).
+ */
+export const handmadeDriftNotice = (ctx: StudioContext, page: Page, check: NonNullable<QcReport['handmade']>, prices?: PriceBook): Card | null => {
   if (handmadePasses(check) !== false) return null;
   const words = handmadeCheckWords(check).text;
   const doc = ctx.session.doc;
   const redraw: SpendAction = { type: 'render_pages', pageIds: [page.id], force: true, includeCover: false };
-  const usd = quoteOf(doc, redraw, spendActionIsByok(doc, redraw, ctx.keys));
+  const usd = quoteOf(doc, redraw, spendActionIsByok(doc, redraw, ctx.keys), prices);
   const text = `Page ${page.n} ${words[0].toLowerCase()}${words.slice(1)} Nothing was redrawn.`;
   return { type: 'notice', id: newId('card'), tone: 'warn', text, fixes: [{ label: 'Redraw closer to the cover', free: false, action: { type: 'handmade_redraw', pageId: page.id, quotedUsd: usd } }] };
 };

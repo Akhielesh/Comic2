@@ -303,7 +303,12 @@ queued) and sheets only for people who appear only in the words (the child's fig
 `sheetWanted` skips `artSource: 'artwork'`). It always waits for Approve, whatever the confirm setting: `first_render`
 while nothing is drawn, else `plan_review` (a budget stop stays a budget stop). *Make the whole comic for me* in the
 chat (`offerDirectorDraftBook`, the AI-led draft and its route) takes the same path for a handmade book: page 1 first on
-this card, never the cover. On the bench it is the existing GateCard, ink, worded for the bench (`GateCardHost`; the
+this card, never the cover. So does asking the Director in the chat to draw (`render_pages`, `tools.ts`): a handmade
+book's own drawing goes through this same offer whatever the confirm setting (page 1 first, or the rest once page 1 is
+drawn; pages the Director names are drawn only after page 1), never a whole-book run that starts by itself, and only a
+new take of drawn pages (a redraw, a safer take) keeps the core path. `decideSpend` backs it up: any drawing of a
+handmade book's pages that nobody confirmed waits for Approve (`first_render` or `plan_review`), the confirm setting
+notwithstanding. On the bench it is the existing GateCard, ink, worded for the bench (`GateCardHost`; the
 bench's reason replaces only a first-drawing or new-plan reason, so a budget stop always says it goes over the budget):
 
 - **Draw your comic: 15 pages and 2 character cards · ≈8% of your usage** (the whole book, `drawModel.drawCardOf`);
@@ -340,7 +345,8 @@ it with the cover yourself.* (`draw.ts pageCheckWords`).
 
 **While drawing.** Pages fill the storyboard as they finish. A page that drifts says so (a note in the chat with a
 **Redraw closer to the cover** chip, and the same words under the page on the bench); there is never an automatic paid
-retry. `handmade_redraw {pageId}` is the core `render_pages {pageIds:[pageId], force: true, includeCover: false}`
+retry. The chip's price is the person's PriceBook (`jobs.ts handmadeDriftNotice`, the same price as the bench's Redraw),
+so its tap starts at the price it showed rather than coming back as a price change. `handmade_redraw {pageId}` is the core `render_pages {pageIds:[pageId], force: true, includeCover: false}`
 underneath: the tap that states its price runs at once within the big-spend line; past it, under confirm 'always', or
 on a stale price, the standard approval card (holding the render itself). A redraw that didn't finish leaves the page
 drawn (its last drawing stands, *That redraw didn't finish: this is still its last drawing.*) with the same priced
@@ -370,6 +376,15 @@ it. It flips to the handwritten page(s) and back; the focus moves onto them (the
 page first (never out of the reader behind it), returning the focus to the toggle. The Read tab loads the map's module
 only for a handmade book (no other comic's studio download carries it) and passes the map; the shared and public
 readers never do (a test pins `PublicComicReader`), and a book whose photos were removed has no flats, so no button.
+
+## Where the book stands (the stage strip, My comics, Needs you)
+
+Until every page is drawn, a handmade book's next step everywhere is its Book bench's step, in the bench's words, and it
+opens the bench on that step (`shared/comic/handmade/step.ts benchStepOf`, which the bench opens on too): *Add the
+book's pages*, *Read the book*, *Check the words*, *See the cast and look*, *Make the storyboard*, *Review the
+storyboard*, *Draw page 1 first*, *Draw the rest*. A storyboard waiting for its OK counts as Needs you (the side panel,
+My comics, alerts) until its drawing is offered. Never *Tell the Director your idea*, and never the Pages tab's plan
+review. See [`comic-stages.md`](comic-stages.md) § 3.
 
 ## The prompts of the child's medium (`server/src/comic/prompts.ts`)
 
@@ -752,6 +767,9 @@ nothing ever plans to redraw it.
   BoxEditor, HandmadeCastCard, LookCard, StoryboardStep (+ LengthControl, StoryboardBar), HandmadePlanCard,
   HandmadeGallery)
 - `components/comicstudio/home/MyComicCard.tsx` (the contained cover)
+- Where the book stands: `shared/comic/handmade/step.ts` (`benchStepOf`, the bench's step), `shared/comic/stage.ts`
+  (its next step, place `bench`), `shared/comic/attention.ts` (the storyboard waiting); `tools.ts render_pages` (the
+  Director's drawing goes through `handmade_draw`)
 - Draw: `shared/comic/handmade/draw.ts` (pass rule, words, look chips, quote, phases, "Their page", reveal),
   `paperComposite.ts`, `fingerprint.ts styleMeter`, `__fixtures__/synthArt.ts`; `server/src/comic/handmade/paper.ts`,
   `jobs.ts offerHandmadeBook` / `offerRestAfterPilot` / `handmadeDriftNotice` / `paperlessOf`, `vision.ts`

@@ -20,6 +20,9 @@ import {
 } from './stage';
 import { summarizeComicWork } from './workspaceActivity';
 import { makeSampleDoc } from '../../components/comicstudio/board/__fixtures__/sampleDoc';
+import { emptyBook } from './handmade/book';
+import { synthBook } from './handmade/__fixtures__/synthBook';
+import type { HandmadeBook } from './handmade/types';
 
 const NOW = 1_800_000_000_000;
 const picture = (extra: Partial<AssetRef> = {}): AssetRef => ({ path: 'u/p/pages/a.webp', source: 'generated', at: NOW, ...extra });
@@ -401,7 +404,7 @@ describe('stage boundaries', () => {
   });
 
   it('the next step only navigates: every key has a place, none is an action', () => {
-    const places = new Set(['story', 'style', 'pages', 'read', 'approval', 'draft', 'composer', 'share']);
+    const places = new Set(['story', 'style', 'pages', 'read', 'approval', 'draft', 'composer', 'share', 'bench']);
     for (const key of STAGE_NEXT_KEYS) {
       const facts: StageFacts = { v: 1, stage: 'draw', done: ['story', 'style', 'plan'], pages: 2, planned: 2, drawn: 1, current: 1, outOfDate: 0, drawing: 0, withheld: 1, failed: 1, looks: 1, paused: false, next: key };
       const next = stageView(facts).next;
@@ -539,6 +542,126 @@ describe('what waits on the person is the next step, whatever the stage', () => 
       d.gate = { id: 'g1', action: { type: 'render_style_options', count: 2 }, title: 'Draw 2 looks', summary: '', estimateUsd: 0.1, imageCount: 2, model: 'm', createdAt: NOW, status: 'open', reason: 'first_render' } as ComicDoc['gate'];
     });
     expect(stageFacts(doc).next).toBe('review_estimate');
+  });
+});
+
+// A handmade book (invented, synthetic pages only): made on the Book bench, so its next step is the bench's own step, in
+// the bench's words, and opens the bench; never "Tell the Director your idea" or the Pages tab's plan.
+describe('a handmade book follows its Book bench', () => {
+  const msg = (id: string, role: Msg['role'], cards?: Card[]): Msg => ({ id, role, text: role === 'user' ? 'Here is our book' : 'Here you go.', at: NOW, ...(cards ? { cards } : {}) });
+  /** Synthetic pages, every one read: the book waits on the family's check of the words. */
+  const readBook = (): HandmadeBook => synthBook({ pages: [['Once there was a kite.'], ['It flew away.'], ['The end.']] });
+  const handmade = (book: HandmadeBook, patch: (doc: ComicDoc) => void = () => undefined): ComicDoc => {
+    const doc = createEmptyDoc('hb', 'Untitled comic', NOW);
+    doc.brief.audience = 'kids';
+    doc.handmade = book;
+    patch(doc);
+    return doc;
+  };
+  /** The words checked: the story is the book's own (readRun.ts sets the script on confirm). */
+  const confirmed = (patch: (doc: ComicDoc) => void = () => undefined): ComicDoc =>
+    handmade({ ...readBook(), status: 'confirmed' }, (d) => {
+      d.source = { ...d.source, script: 'Once there was a kite. It flew away. The end.' };
+      patch(d);
+    });
+  /** The cast and look built: the look is the child's cover's. */
+  const built = (patch: (doc: ComicDoc) => void = () => undefined): ComicDoc =>
+    confirmed((d) => {
+      d.handmade = { ...d.handmade!, build: { at: NOW, hash: 'h1' } };
+      d.style = { ...d.style, status: 'drafted', name: 'Their own hand', spec: 'Crayon lines on notebook paper.' };
+      patch(d);
+    });
+  /** The storyboard made: three planned pages, the plan a draft, its card in the conversation. */
+  const storyboard = (patch: (doc: ComicDoc) => void = () => undefined): ComicDoc =>
+    built((d) => {
+      d.handmade = { ...d.handmade!, status: 'planned' };
+      d.pages = [page(1), page(2), page(3)];
+      d.planStatus = 'draft';
+      d.conversation = [msg('u1', 'user'), msg('a1', 'assistant', [{ type: 'handmade_plan', id: 'hp', pages: 3, words: 9 }])];
+      patch(d);
+    });
+
+  const expectStep = (doc: ComicDoc, key: string, label: string, line: string) => {
+    const view = comicStage(doc);
+    expect(view.next).toEqual({ key, label, place: 'bench' });
+    expect(view.line).toBe(line);
+    // A list reads the same step from the stored summary.
+    const stored = JSON.parse(JSON.stringify(summarizeComicWork(doc))) as { stage?: unknown };
+    expect(readStageFacts(stored.stage)).toEqual(stageFacts(doc));
+    expect(stageView(readStageFacts(stored.stage)!)).toEqual(view);
+  };
+
+  it('Photos: a new book asks for its pages, then to read them', () => {
+    expectStep(handmade(emptyBook()), 'add_photos', 'Add the book’s pages', 'Story · No photos yet · Next: add the book’s pages');
+    const sent = readBook();
+    const unread: HandmadeBook = { ...sent, status: 'collecting', photos: sent.photos.map(({ read: _read, ...p }) => p) };
+    expectStep(handmade(unread), 'read_book', 'Read the book', 'Story · Not read yet · Next: read the book');
+  });
+
+  it('Read: a reading under way, or one that stopped, is the Read step', () => {
+    expectStep(handmade({ ...readBook(), status: 'reading' }), 'read_book', 'Read the book', 'Story · Not read yet · Next: read the book');
+    expectStep(handmade({ ...readBook(), status: 'interrupted' }), 'read_book', 'Read the book', 'Story · Not read yet · Next: read the book');
+  });
+
+  it('Check: words read wait for the family to check them, never for an idea told to the Director', () => {
+    const doc = handmade(readBook());
+    expect(stageFacts(doc).next).not.toBe('tell_story');
+    expectStep(doc, 'check_words', 'Check the words', 'Story · Words to check · Next: check the words');
+  });
+
+  it('Cast & look: the words checked tick Story, and the bench builds the look (not the Style tab)', () => {
+    const doc = confirmed();
+    expect(stageFacts(doc)).toMatchObject({ stage: 'style', done: ['story'] });
+    expectStep(doc, 'see_cast', 'See the cast and look', 'Style · Words checked · Next: see the cast and look');
+  });
+
+  it('Storyboard: the cast built asks for the storyboard; made, it is reviewed on the bench, not approved on the Pages tab', () => {
+    expectStep(built(), 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+    const doc = storyboard();
+    expect(stageFacts(doc)).toMatchObject({ stage: 'plan', next: 'review_storyboard' });
+    expect(stageFacts(doc).next).not.toBe('review_plan');
+    expectStep(doc, 'review_storyboard', 'Review the storyboard', 'Planning · 3 pages planned · Next: review the storyboard');
+    // Once the chat has moved past its card, the storyboard is still the bench's step (never "Draw the pages" on the Pages tab).
+    const moved = storyboard((d) => d.conversation.push(msg('u2', 'user')));
+    expectStep(moved, 'review_storyboard', 'Review the storyboard', 'Planning · 3 pages planned · Next: review the storyboard');
+  });
+
+  it('Draw: page 1 offered is the approval; page 1 drawn asks for the rest on the bench', () => {
+    const offered = storyboard((d) => {
+      d.handmade = { ...d.handmade!, pilot: { pageId: 'pg_1' } };
+      d.gate = { id: 'g1', action: { type: 'render_pages', pageIds: ['pg_1'] }, title: 'Draw page 1 first?', summary: '', estimateUsd: 0.1, imageCount: 1, model: 'm', createdAt: NOW, status: 'open', reason: 'first_render' } as ComicDoc['gate'];
+    });
+    expect(comicStage(offered).next).toMatchObject({ key: 'review_estimate', place: 'approval' });
+    // The card declined: the bench's Draw step still offers page 1 first.
+    const declined = storyboard((d) => (d.handmade = { ...d.handmade!, pilot: { pageId: 'pg_1' } }));
+    expectStep(declined, 'draw_book', 'Draw page 1 first', 'Planning · 3 pages planned · Next: draw page 1 first');
+    const first = storyboard((d) => {
+      d.handmade = { ...d.handmade!, pilot: { pageId: 'pg_1' } };
+      d.planStatus = 'approved';
+      d.pages[0].render = render('ready', picture());
+    });
+    expect(stageFacts(first)).toMatchObject({ stage: 'draw', drawn: 1 });
+    expectStep(first, 'draw_book', 'Draw the rest', 'Drawing · 1 of 3 pages drawn · Next: draw the rest');
+  });
+
+  it('pages drawing, withheld or failed lead as for any comic; every page drawn reads and publishes as any comic', () => {
+    const drawing = storyboard((d) => {
+      d.planStatus = 'approved';
+      d.pages[0].render = render('rendering');
+    });
+    expect(stageFacts(drawing).next).toBe('watch_drawing');
+    const done = storyboard((d) => {
+      d.planStatus = 'approved';
+      drawnPages(d, 3);
+    });
+    expect(comicStage(done).next).toEqual({ key: 'publish', label: 'Read and publish', place: 'read' });
+  });
+
+  it('a stored bench step reads back in any stage before Publish, never in Publish', () => {
+    const good = stageFacts(storyboard());
+    expect(readStageFacts({ ...good, next: 'add_photos' })).not.toBeNull();
+    const published = stageFacts((() => { const d = planned(3); drawnPages(d, 3); return d; })());
+    expect(readStageFacts({ ...published, next: 'draw_book' })).toBeNull();
   });
 });
 

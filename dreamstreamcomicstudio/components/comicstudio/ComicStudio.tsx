@@ -1074,6 +1074,8 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
       if (target === 'conversation') showChat();
       // My comics' "Publish your changes" / "See why it is paused": the header's Share sheet (one sheet), with the board shown.
       else if (target === 'share') { runClientAction({ type: 'open_share' }); showBoard(); }
+      // A handmade book's next step: the Book bench, on the step the book is at (the header's slot opens it).
+      else if (target === 'bench') openHandmadeBench();
       else { setTab(target); showBoard(); }
     };
     openTask();
@@ -1170,7 +1172,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   }
 
   // The stage strip's steps and next step only navigate: a board tab, the open approval or the draft (brought into
-  // view, with focus on it, even when the chat is already showing), the composer, or the Share sheet.
+  // view, with focus on it, even when the chat is already showing), the composer, the Share sheet, or the Book bench.
   const goToStage = (place: StagePlace) => {
     if (place === 'composer') skipToComposer();
     else if (place === 'approval' || place === 'draft') {
@@ -1178,6 +1180,8 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
       else if (!phone && paneMode === 'board') flushSync(() => setPaneModeState('both'));
       conversationApi.current?.reveal(place);
     } else if (place === 'share') studio.runClientAction({ type: 'open_share' });
+    // A handmade book's step: the Book bench opens on the step the book is at (the same step the strip names).
+    else if (place === 'bench') openHandmadeBench();
     else {
       setTab(place);
       showBoard();
