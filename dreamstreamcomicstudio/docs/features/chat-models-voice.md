@@ -81,7 +81,10 @@ guide) asks Chat for one voice entry.
   the composer's own take inside that tap (`DictationButton`'s `controlRef`) and moves the focus to the mic, which
   now reads "Finish dictation" (the sheet closes, and focus must not fall to the page). The words land in the box for the person
   to send (sending spends, so a take never sends by itself here); in a voice chat focus then moves to Send rather than
-  the box, so a phone keyboard does not spring up.
+  the box, so a phone keyboard does not spring up. On a short screen (under 600 px tall: a 320×568 phone, any phone on
+  its side) the sheet is one row, a 44 px mic with "Tap to talk" and "Type instead", with its help kept as the mic's
+  description: stacked, it took about 270 px, more than a phone on its side has under the chat's header, and pushed
+  the box and Send off the bottom of the screen.
 - **Spoken replies:** the answer that was being written when the chat's generation ends (a new one, or an earlier one
   retried in place) is read aloud once, if it finished normally (it has its response time) and the chat is on screen
   (Listen's `autoPlay`). An answer the person stopped, a cut-off or failed one and a notice are never read by
@@ -128,7 +131,8 @@ guide) asks Chat for one voice entry.
 - `components/QuickFinder.menu.test.tsx`: a prevented right-click and `[data-no-quickfinder]` get no menu (the latter
   keeps the browser's), and "Ask the Director" in the studio. `components/ComicReader.studio.test.tsx`: a right-click
   inside the v4 reader gets no QuickFinder menu and keeps the browser's.
-- `components/chat/ChatComposer.voice.test.tsx`: "Tap to talk" starts the take in its tap, Type instead / Escape, no
+- `components/chat/ChatComposer.voice.test.tsx`: "Tap to talk" starts the take in its tap, the one-row sheet on a short
+  screen (its help still the description), Type instead / Escape, no
   sheet without a microphone, the Speak replies switch, focus to Send after a voice take, the Library picture in Auto,
   and a handoff appended after the draft.
 - `components/chat/AIChatPlatform.models.test.tsx` (the real platform over a fake IndexedDB): the Library picture in a
@@ -153,3 +157,6 @@ guide) asks Chat for one voice entry.
   Listen name, the action row's size and its overlap with the ratings on touch); they are removed from
   `tests/e2e/allowlist.json`. Checked with `node scripts/layout-smoke.mjs --project smoke-320x568 --project
   smoke-1440x900 -- --grep @app`: every app scene, light and dark, 0 findings (none new, none allowlisted).
+- The voice scene on a touch screen in Chromium at 320×568, 320×640, 360×740, 568×320, 740×360, 852×393, 1024×768
+  and 1440×900: "Tap to talk", "Type instead" and Send all on screen, no sideways scroll; the one-row sheet under
+  600 px of height leaves the thread 40 px at 568×320, 97 px at 740×360 and 130 px at 852×393.

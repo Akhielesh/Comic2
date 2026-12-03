@@ -482,7 +482,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         data-chat-composer=""
         className={`${CHAT_COLUMN} [container-type:inline-size] ${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} ${RADIUS_PANEL} p-3 transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)]`}
       >
-      {/* "Talk by voice": one big, obvious way to start talking (the browser opens the mic only from a tap). */}
+      {/* "Talk by voice": one big, obvious way to start talking (the browser opens the mic only from a tap). On a short
+          screen (under 600 px tall: a 320×568 phone, any phone on its side) the 96 px mic, its help and "Type instead"
+          stacked would take most of the height, or more than the screen below the header on its side, so the sheet is
+          one row there: a 44 px mic with "Tap to talk", and "Type instead". The help stays the mic's description. */}
       {voiceSheet && (
         <section
           aria-label="Talk by voice"
@@ -492,7 +495,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             e.preventDefault();
             typeInstead();
           }}
-          className={`${RISE_IN} mb-3 flex flex-col items-center gap-2 px-2 pb-1 pt-3 text-center`}
+          className={`${RISE_IN} mb-3 flex flex-col items-center gap-2 px-2 pb-1 pt-3 text-center [@media(max-height:599px)]:mb-2 [@media(max-height:599px)]:flex-row [@media(max-height:599px)]:flex-wrap [@media(max-height:599px)]:justify-center [@media(max-height:599px)]:gap-x-3 [@media(max-height:599px)]:p-0`}
         >
           <button
             ref={talkRef}
@@ -500,14 +503,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             onClick={tapToTalk}
             disabled={busy}
             aria-describedby={voiceSheetId}
-            className={`group flex flex-col items-center gap-2 ${RADIUS_PANEL} p-1 ${FOCUS_RING} disabled:opacity-40`}
+            className={`group flex flex-col items-center gap-2 ${RADIUS_PANEL} p-1 [@media(max-height:599px)]:flex-row [@media(max-height:599px)]:p-0 [@media(max-height:599px)]:pr-2 ${FOCUS_RING} disabled:opacity-40`}
           >
-            <span className={`grid size-24 place-items-center rounded-full ${PRIMARY_BTN} ${SHADOW_SOFT} motion-safe:group-active:scale-95`}>
-              <Mic className="size-9" aria-hidden />
+            <span className={`grid size-24 place-items-center rounded-full ${PRIMARY_BTN} ${SHADOW_SOFT} motion-safe:group-active:scale-95 [@media(max-height:599px)]:size-11`}>
+              <Mic className="size-9 [@media(max-height:599px)]:size-5" aria-hidden />
             </span>
             <span className={`text-base font-semibold ${INK}`}>Tap to talk</span>
           </button>
-          <p id={voiceSheetId} className={`max-w-xs text-xs ${MUTED}`}>
+          <p id={voiceSheetId} className={`max-w-xs text-xs ${MUTED} [@media(max-height:599px)]:hidden`}>
             Say your message, then tap Done. Your words go in the box for you to send.
             {speaks && spokenReplies ? ' Answers in this chat are read aloud.' : ''}
           </p>

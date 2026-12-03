@@ -24,7 +24,8 @@ mount the real sidebar, conversation and composer on synthetic data, so the layo
   and every turn is capped at 80 % of it from `sm`. Inside the 768 px column a reply (its tables, code and dashboards)
   takes the whole column beside its avatar (`CHAT_COLUMN_REPLY` on ChatMessageView's assistant turns, about 720 px),
   so it lines up with the composer instead of sitting at 614 px under it; the person's own bubbles keep the 80 % cap.
-- The toggles row above the box: Reasoning (a select inside its pill), DreamStream and each MCP server. Each toggle is
+- The toggles row above the box: Reasoning (a select inside its pill), DreamStream, Speak replies in a chat opened by
+  "Talk by voice" (`chat-models-voice.md`) and each MCP server. Each toggle is
   a real button with `aria-pressed` and one name whichever way it is set ("DreamStream", "Notes server"): the visible
   on/off word is hidden from assistive tech, so a screen reader says the state once ("pressed"), and the name is the
   start of the visible label, so a voice command for it works. On a coarse pointer under 40rem they are one row that
@@ -35,9 +36,12 @@ mount the real sidebar, conversation and composer on synthetic data, so the layo
   thread, so it starts at the thread's top and scrolls: the empty column is at least the thread's height
   (`min-h-full`) and the welcome sits on auto margins, which fall to 0 when it overflows. A fixed-height box centred
   with `justify-center` spilled half its overflow above the scroller, where no scroll reaches (the tile vanished and
-  the title sat under the header).
+  the title sat under the header). A chat opened by "Talk by voice" also has the "Tap to talk" sheet at the top of the
+  composer until it is used or closed (`chat-models-voice.md`; one 44 px row under 600 px of height); the thread is
+  shorter then, and the welcome scrolls by the same rule.
 - The header's model chip drops Auto's descriptive second line ("Auto · best per message") below 360 px instead of
-  cutting it mid-word; a pinned model keeps its line, which can carry the no-key warning.
+  cutting it mid-word; a pinned model keeps its line, which can carry the no-key warning, and so does a model locked
+  in Settings ("Locked · <service>", "Locked · no key").
 - **Send** is the row's one filled control: the ds `IconButton` in its `default` variant (the ink primary under the
   skin, as in StudioComposer), round. With nothing to send it sinks into the well (`--ds-well-strong`, muted icon), like
   StudioComposer's. Attach and Improve are outlined squares; Stop keeps its danger fill.

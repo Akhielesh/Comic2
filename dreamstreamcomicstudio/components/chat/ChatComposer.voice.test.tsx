@@ -90,6 +90,24 @@ describe('Talk by voice', () => {
     expect(mic.start).not.toHaveBeenCalled();
   });
 
+  it('on a short screen the sheet is one row of a 44 px mic and Type instead, its help kept as the description', () => {
+    // jsdom has no layout: this pins the rule. Stacked, the 96 px mic, its help and Type instead take about 270 px,
+    // more than a phone on its side has under the chat's header (568×320, 852×393), which pushed the box and Send off
+    // the bottom of the screen with no way to scroll to them.
+    render(ui({ voiceEntry: true, onVoiceEntryDone: () => undefined, spokenReplies: true, onSpokenRepliesChange: () => undefined }));
+    const short = '[@media(max-height:599px)]:';
+    const sheet = screen.getByRole('region', { name: 'Talk by voice' });
+    const talk = screen.getByRole('button', { name: 'Tap to talk' });
+    const classes = (el: Element) => el.className.split(/\s+/);
+    expect(classes(sheet)).toEqual(expect.arrayContaining([`${short}flex-row`, `${short}p-0`]));
+    expect(classes(talk)).toEqual(expect.arrayContaining([`${short}flex-row`, `${short}p-0`]));
+    expect(classes(talk.firstElementChild!)).toEqual(expect.arrayContaining(['size-24', `${short}size-11`]));
+    const help = document.getElementById(talk.getAttribute('aria-describedby')!)!;
+    expect(help).toHaveTextContent('Say your message, then tap Done.');
+    expect(classes(help)).toContain(`${short}hidden`);
+    expect(talk).toHaveAccessibleDescription(/Say your message, then tap Done\./);
+  });
+
   it('shows no sheet where the browser cannot listen', () => {
     mic.supported = false;
     render(ui({ voiceEntry: true }));
