@@ -970,7 +970,7 @@ const monitorTool: ChatTool = {
   parameters: {
     type: 'object',
     properties: {
-      tool: { type: 'string', enum: [...REFRESHABLE_TOOLS], description: 'The refreshable live-data tool to loop.' },
+      tool: { type: 'string', enum: [...REFRESHABLE_TOOLS], description: 'The refreshable live-data tool to keep fresh.' },
       args: { type: 'object', description: 'Arguments for that tool, exactly as it expects them.' },
       intervalSec: { type: 'number', description: 'How old the data may get before a return reads it again, in seconds (30–3600, default 300).' },
       label: { type: 'string', description: 'Short monitor label, e.g. "NVDA".' }

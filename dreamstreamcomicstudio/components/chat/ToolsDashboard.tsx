@@ -145,7 +145,11 @@ const relativeTime = (ts: number): string => {
 /** Provider usage older than this reads again when the admin comes back to the dashboard (focus, visibility). */
 const USAGE_STALE_AFTER_MS = 30_000;
 
-/** "Updated 3m ago", kept honest by a re-render every 30 s. The tick is visual: it reads nothing. */
+/**
+ * "Updated 3m ago", kept honest by a re-render every 30 s. The tick is visual: it reads nothing. A screen reader hears a
+ * failure from the dashboard's one usage live region, which is mounted from the start (a role given in the same render
+ * as its words is often not spoken).
+ */
 const UsageFreshness: React.FC<{ at: number; failed: boolean }> = ({ at, failed }) => {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -153,7 +157,7 @@ const UsageFreshness: React.FC<{ at: number; failed: boolean }> = ({ at, failed 
     return () => clearInterval(timer);
   }, []);
   return (
-    <span className="text-[10px] text-[var(--ds-muted)] tabular-nums" role={failed ? 'status' : undefined}>
+    <span className="text-[10px] text-[var(--ds-muted)] tabular-nums">
       {failed ? `Couldn’t refresh · showing the reading from ${relativeTime(at)}` : `Updated ${relativeTime(at)}`}
     </span>
   );
@@ -249,6 +253,11 @@ export const ToolsDashboard: React.FC = () => {
   const [usageLoading, setUsageLoading] = useState(false);
   // The account whose last read failed (a cold-starting backend answers 503): the panel says so and offers Refresh.
   const [usageFailedFor, setUsageFailedFor] = useState<string | null>(null);
+  // What the usage live region says about a failed read, worded once when it fails (the reading's age then), so the
+  // 30 s label tick and unrelated re-renders never make it speak again.
+  const [usageNotice, setUsageNotice] = useState('');
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
   const usageRequest = useRef<AbortController | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const owner = useAuth().user?.id;
@@ -271,6 +280,7 @@ export const ToolsDashboard: React.FC = () => {
     const controller = new AbortController();
     usageRequest.current = controller;
     setUsageLoading(true);
+    setUsageNotice('');
     try {
       const authorization = await ownerBearer(owner, controller.signal);
       const response = await fetch(buildApiUrl('/api/usage/providers'), {
@@ -282,7 +292,15 @@ export const ToolsDashboard: React.FC = () => {
       setSnapshot({ owner, rows: data.providers, at: Date.now() });
       setUsageFailedFor(null);
     } catch {
-      if (!controller.signal.aborted) setUsageFailedFor(owner);
+      if (!controller.signal.aborted) {
+        setUsageFailedFor(owner);
+        const shown = snapshotRef.current?.owner === owner ? snapshotRef.current.at : null;
+        setUsageNotice(
+          shown === null
+            ? 'Couldn’t load provider usage. The backend may be starting up; Refresh in a moment.'
+            : `Couldn’t refresh provider usage. Showing the reading from ${relativeTime(shown)}.`
+        );
+      }
     } finally {
       if (usageRequest.current === controller) usageRequest.current = null;
       // A newer read keeps its own spinner; an aborted one leaves none behind.
@@ -443,7 +461,7 @@ export const ToolsDashboard: React.FC = () => {
             </span>
           </div>
           {usageMissing && (
-            <p role="status" className={`text-[11px] ${MUTED} ${WRAP_TEXT}`}>
+            <p className={`text-[11px] ${MUTED} ${WRAP_TEXT}`}>
               Couldn’t load provider usage. The backend may be starting up; Refresh in a moment.
             </p>
           )}
@@ -623,6 +641,11 @@ export const ToolsDashboard: React.FC = () => {
           </div>
         )}
       </div>
+      {/* The usage live region, mounted from the start (last, so `space-y` spacing is untouched): it speaks a failed
+          read once, worded when it failed. */}
+      <p className="sr-only" aria-live="polite" data-testid="usage-announcer">
+        {usageFailed && !usageLoading ? usageNotice : ''}
+      </p>
     </div>
   );
 };

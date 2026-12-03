@@ -11,7 +11,12 @@
  *
  * There is no timer here, so a widget nobody looks at asks for nothing, and one someone is looking at refreshes on
  * their Refresh tap or on their return. Where IntersectionObserver is missing the element counts as on screen.
- * `refresh` should ignore a call while its own read is in flight (focus and visibility can arrive together).
+ *
+ * A read the hook starts counts as a read for staleness until `lastAt` moves: a read that fails (or is still in flight,
+ * or brings back data with the same time) leaves `lastAt` where it was, so the next return waits a full `staleAfterMs`
+ * after the attempt instead of asking a failing source again on every focus, tab switch or scroll back. `lastAt` going
+ * to none (a new account, a reset) clears that and reads at once. A Refresh tap calls `refresh` directly, so it never
+ * waits. `refresh` should still ignore a call while its own read is in flight.
  */
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { useInViewPause } from './useInViewPause';
@@ -47,11 +52,17 @@ export function useRefreshWhenStale<T extends Element>(ref: RefObject<T | null>,
   latest.current = options;
   // Before the observer's first report the element is not known to be on screen; without an observer it always is.
   const onScreen = useRef(typeof IntersectionObserver === 'undefined');
+  // When this hook last called refresh(). It stands in for `lastAt` until a read moves `lastAt` past it.
+  const triedAt = useRef<number | null>(null);
 
   const check = useCallback(() => {
     const { lastAt, staleAfterMs, refresh, enabled = true } = latest.current;
     if (!enabled || !onScreen.current || tabHidden()) return;
-    if (!isStale(lastAt, staleAfterMs)) return;
+    const now = Date.now();
+    const read = lastReadAt(lastAt);
+    const since = Math.max(read ?? -Infinity, triedAt.current ?? -Infinity);
+    if (Number.isFinite(since) && now - since < staleAfterMs) return;
+    triedAt.current = now;
     refresh();
   }, []);
 
@@ -73,9 +84,13 @@ export function useRefreshWhenStale<T extends Element>(ref: RefObject<T | null>,
   }, [check]);
 
   // Mounted (or re-enabled) with nothing loaded: read as soon as it is on screen. A loaded view waits for a return.
+  // Data that goes back to none (a new account, a reset) is new: an earlier attempt no longer holds the read back.
   const empty = lastReadAt(options.lastAt) === null;
   const enabled = options.enabled ?? true;
+  const wasEmpty = useRef(empty);
   useEffect(() => {
+    if (empty && !wasEmpty.current) triedAt.current = null;
+    wasEmpty.current = empty;
     if (empty && enabled) check();
   }, [check, empty, enabled]);
 }

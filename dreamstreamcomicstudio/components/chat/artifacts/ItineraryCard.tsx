@@ -72,7 +72,8 @@ const isTransportStop = (s: ItineraryStop): boolean => !!s.transport || (!!s.kin
  *  • flying (a flight leg with a code)        → live flight-status tile
  *  • foreign-currency budget (non-USD)        → live currency-converter tile
  *  • transit-heavy days                        → transit-stations map tile
- * (Tiles are whitelisted live-data calls, so the board refreshes itself.)
+ * (Tiles are whitelisted live-data calls, so each tile reads fresh data when it comes on screen, when you come back
+ * to a board older than its cadence, or on Refresh — never on a timer.)
  */
 const saveTripAsDashboard = (data: ItineraryArtifact): void => {
   const destination = data.destination || data.title;

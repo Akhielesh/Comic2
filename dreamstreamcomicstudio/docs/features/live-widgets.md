@@ -65,13 +65,18 @@ server-side) is a cadence, not a timer: nothing calls `/api` on a clock (CLAUDE.
 sleepable"; one visible tab polling kept the backend container awake all day). The card
 reads again through this same endpoint:
 
-- on **Refresh** (the strip reads `Updated 3m ago · Refresh`, or `Couldn't refresh · Try again`
-  after a failed read, which keeps the last snapshot); the control is the ds `Button` (44 px under a
+- on **Refresh** (the strip reads `Updated 3m ago · Refresh`, or `Couldn't refresh · from 40m ago · Try again`
+  after a failed read, which keeps the last snapshot and says how old it is on screen, `40m ago` when compact; a
+  screen reader hears the failure once, with the age at that moment); the control is the ds `Button` (44 px under a
   coarse pointer, and it keeps keyboard focus while it reads);
 - on its first view, on window focus and on the tab becoming visible, once the snapshot is
   older than the cadence, and only while the card is on screen (`useRefreshWhenStale`,
   components/ds; it shares useInViewPause's one IntersectionObserver);
 - through the wrapped card's own controls (news topic chips), whose arg patches stick.
+
+A read the hook starts counts for staleness until the data's time moves, so a source that keeps failing is asked
+again at most once per cadence however often the person switches tabs or scrolls back; Refresh and Try again never
+wait. Data that goes back to none (a new account) reads at once.
 
 A monitor in an old chat, scrolled away or in a background tab asks for nothing. The only
 clock is visual: a 30 s re-render keeps "Updated …" honest. The Gallery demo passes
@@ -84,7 +89,13 @@ its data is older than five minutes while it is on screen. There is no board-wid
 Settings → Tools (admins) reads provider usage on mount, on Refresh, and on focus or visibility once the reading is
 older than 30 s. A failed read keeps the last reading and says `Couldn't refresh · showing the reading from …`; a
 first read that fails (a backend still starting) still shows the panel, with `Couldn't load provider usage` and
-Refresh.
+Refresh. A screen reader hears either from one polite live region the dashboard mounts from the start (its words are set
+when the read fails, so the 30 s label tick never repeats them).
+
+Cost Centre → Platform provider balances re-reads saved readings only on opening and on **Check again** (shown while
+the server says it is refreshing them in the background; a re-read that is still refreshing says "Still refreshing").
+When a re-read finds them current the notice and its button go: focus moves to the readings (unless it has moved on
+elsewhere) and the panel says "Saved readings are up to date."
 
 It is enforced server-side (the endpoint 400s for anything else) and mirrored
 client-side to decide when to show the refresh button

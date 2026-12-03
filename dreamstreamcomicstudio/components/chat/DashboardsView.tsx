@@ -1571,7 +1571,7 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
           </div>
           <h2 className="mt-4 text-xl font-semibold text-[var(--ds-ink)]">Build your own live dashboards</h2>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--ds-muted)]">
-            Pin live widgets — markets, weather, news, places — into boards that refresh themselves while you work.
+            Pin live widgets — markets, weather, news, places — into boards that catch up when you come back to them, or on Refresh.
           </p>
           <div className="mt-7 grid gap-3 text-left sm:grid-cols-2">
             {DASHBOARD_TEMPLATES.map((t) => (
