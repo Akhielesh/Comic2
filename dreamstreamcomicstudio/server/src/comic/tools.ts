@@ -113,10 +113,12 @@ import { recentCommitsOf } from './session.js';
 import { LINE_TARGET_SCHEMA, balloonAtPosition, blockedLineIds, commitGuarded, lineIdsOfOp, sanitizeLetteringOps, styleArgsToPatch } from './tools/lettering.js';
 import { MODEL_ASK_RE } from './tools/models.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
-import { SKIP_REVIEW_RE, detectNamedIp, joinList, nothingNextSteps } from './replies.js';
+import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, nothingNextSteps } from './replies.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
+import { remainingSteps, runStepsFor } from '../../../shared/comic/workPlan.js';
+import { proposeWorkPlan } from './workPlan.js';
 
 export type { DirectorTool, ToolCost } from './extensions.js';
 
@@ -543,12 +545,34 @@ export function forcedGateReason(doc: ComicDoc, turn: DirectorTurn, kind: SpendK
 /** Handmade Books: the drawing's own offer (page 1 first, or the rest), which waits for Approve whatever the confirm setting. */
 type HandmadeDrawAction = Extract<StudioAction, { type: 'handmade_draw' }>;
 
+/**
+ * A director spend that would do part of the running plan of work's own steps (the whole book's pages, every missing
+ * sheet, the cover the plan still draws): refused, the plan carries it under its one approval. Named pages and
+ * characters stay the Director's (a direct ask states its cost as always).
+ */
+export const planCarries = (doc: ComicDoc, action: { type: string; pageIds?: string[]; characterIds?: string[]; includeCover?: boolean }): string | null => {
+  const plan = doc.workPlan;
+  if (plan?.status !== 'running') return null;
+  const rest = new Set(remainingSteps(plan).map((s) => s.kind));
+  const carried =
+    (action.type === 'render_pages' && !action.pageIds?.length && rest.has('pages')) ||
+    (action.type === 'render_pages' && action.includeCover === true && rest.has('cover')) ||
+    (action.type === 'render_sheets' && !action.characterIds?.length && rest.has('sheets')) ||
+    (action.type === 'render_cover' && rest.has('cover'));
+  return carried
+    ? 'Refused: the plan of work the user approved is running and does this step itself. Tell them it is under way (the stepper shows it; Stop pauses it). Nothing was spent.'
+    : null;
+};
+
 async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction | HandmadeDrawAction, forceGate?: Gate['reason']): Promise<string> {
   // One approval per turn: once a spend is waiting on the user, stop starting more so a turn
   // can't slip many individually-small spends past the 'big' threshold while one is unapproved.
   if (turn.gated) {
     return 'Refused: a spend from this turn is already waiting for the user to approve it. Tell them the estimate and stop; continue after they approve.';
   }
+  // Never beyond the approved plan: its own steps are its to run.
+  const carried = planCarries(ctx.session.doc, action);
+  if (carried) return carried;
   // priorUsd lets the 'big' gate weigh this spend against what the turn has already started,
   // not just this one call — so N small edits in a turn still gate once their total is "big".
   const started = await startAction(ctx, action, {
@@ -1365,6 +1389,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const d = doc();
         const hasStory = !!(d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.brief.notes.length);
         if (!hasStory) throw argError('Nothing to plan yet — capture the story (brief, cast or source) first.');
+        if (d.workPlan?.status === 'running') {
+          return 'Refused: the plan of work the user approved is running; re-planning now would change the pages it draws. Tell them it is under way (Stop pauses it). Nothing was spent.';
+        }
         guardPaidText(ctx, state);
         const outcome = await planPages(ctx, { instructions: text(args.instructions, 4000) }, { collectCard: (c) => state.cards.push(c) });
         // A refused plan (budget cap, drawn pages) is not a plan: nothing for the user to review.
@@ -1959,8 +1986,51 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
 
     // Core since wave 2 B-TOOL (plan §3 B3): dialogue never depends on GROUP_HINTS. offer_next is not core: it takes a
     // seat the feature groups leave free (buildTurnToolset), so it never trims a group a sentence needs.
-    dialogueEditTool(ctx, state)
+    dialogueEditTool(ctx, state),
+    // Plan of work: offered only when the turn asks for drawing (or what it costs) while the comic has two or more steps
+    // of work left and no plan is running, so it never takes a seat a lettering or page edit needs.
+    ...(workPlanOffered(doc(), state) ? [workPlanTool(ctx, state)] : [])
   ];
+}
+
+/**
+ * The director gets propose_work_plan: the turn asks to draw (or what drawing would cost), the comic has work of two or
+ * more steps left (plan, sheets, pages, cover) and no plan of work is running. Without a turn, the doc's half alone.
+ */
+export const workPlanOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText'>): boolean =>
+  !doc.handmade &&
+  doc.workPlan?.status !== 'running' &&
+  (!turn || turn.drawIntent !== 'none' || PRICE_QUESTION_RE.test(turn.userText)) &&
+  runStepsFor(doc).filter((n) => n.kind !== 'ready').length >= 2;
+
+/**
+ * propose_work_plan (live-agent.md § Plan of work): FREE. Work of two or more steps is offered as ONE card the user
+ * approves once; the server then runs every step itself, each off the previous one's completion. Refused while another
+ * approval from this turn or an open gate waits; once offered, nothing else spends this turn (turn.gated).
+ */
+export function workPlanTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
+  return define(
+    'propose_work_plan',
+    'free',
+    'Offer ALL the work left (plan, cast sheets, pages, cover) as one plan the user approves once, for any ask of 2+ steps ("make the whole comic", "draw everything", "what would it all cost"). Say its total in one line and stop. A one-step ask is not a plan: start it directly (it states its cost).',
+    schema({}),
+    async () => {
+      if (turn.gated) return 'Refused: something from this turn already waits for the user’s approval. Stop here.';
+      const d = ctx.session.doc;
+      if (d.gate?.status === 'open') return 'Refused: an approval card is already open. Ask the user to answer it first.';
+      const hasStory = !!(d.pages.length || d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.brief.notes.length);
+      if (!hasStory) throw argError('Nothing to plan yet — capture the story (brief, cast or source) first.');
+      const out = await proposeWorkPlan(ctx, 'run', {
+        collectCard: (c) => turn.cards.push(c),
+        collectNextSteps: (steps) => pushNextSteps(turn, steps),
+        origin: 'director'
+      });
+      if (!out.ok) return `Not offered: ${out.reason}`;
+      turn.gated = true;
+      turn.outcome = 'gated';
+      return `${out.summary} The user approves it once on the card, then every step runs by itself (a step stops only if the plan grows, a price moves, credit runs short, or they asked to see something first). Say the total in one line and stop.`;
+    }
+  );
 }
 
 /**

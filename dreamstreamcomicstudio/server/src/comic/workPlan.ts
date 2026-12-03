@@ -1,0 +1,676 @@
+// Plan of work, the server side (docs/features/live-agent.md § Plan of work): one Approve, then the run carries the
+// comic's steps one after another.
+//
+// shared/comic/workPlan.ts derives the steps and decides each next move; this file prices the steps, offers the plan
+// (one `work_plan` card), and runs it. The run is an awaited chain inside the request that approved it (or resumed it):
+// each step starts off the previous one's completion, so nothing polls and nothing wakes the backend on a timer. A
+// dropped connection is not a Stop; Stop (the session's abort) pauses the plan with a Resume chip.
+//
+// Money: every paid step still goes through the ordinary entry points (startAction → decideSpend → gateDecision for an
+// image step, planPages for the writer) with the plan's approval as its confirmation and the step's approved quote as
+// its quotedUsd, so the stale-quote, budget-cap and balance checks all still run per step. On top of them the run never
+// passes its approved ceiling (shared overCeiling), and before each paid step it re-reads what the payer has left.
+//
+// Stops: grew, price, credit and checkpoint post a fresh card (the rest of the plan, priced now) and stamp the old card
+// 'replaced'; stopped, budget and failed pause the plan with Resume (budget adds "Raise the budget").
+//
+// Kinds: PLAN_KINDS is the seam a later kind fills (its needs, its step → action map); the card, the run loop and the
+// stops are kind-agnostic.
+
+import type { StudioCaps } from '../../../shared/comic/capabilities.js';
+import { newId, type Card, type ComicDoc, type Msg, type NextStep, type WorkPlan, type WorkPlanCard, type WorkPlanKind, type WorkPlanStopReason, type WorkStep, type WorkStepKind } from '../../../shared/comic/doc.js';
+import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
+import {
+  ceilingFor,
+  isPaidStep,
+  nextStep,
+  planMaxUsd,
+  planSpentUsd,
+  planTotalUsd,
+  priceMoved,
+  remainingSteps,
+  runStepsFor,
+  stepLabel,
+  stopHeadline,
+  type StepNeed
+} from '../../../shared/comic/workPlan.js';
+import { logger } from '../lib/logger.js';
+import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
+import { costFormatterFor } from './costText.js';
+import {
+  budgetOf,
+  commitWithMessage,
+  heldUsdFor,
+  nextStepsFor,
+  noticeCard,
+  pageBalanceFor,
+  pendingUsdOf,
+  planPages,
+  planPagesUsd,
+  priceBookFor,
+  priceBookWithin,
+  priceImageJobs,
+  quoteSpendFor,
+  RAISE_BUDGET_STEP,
+  spendActionIsByok,
+  spendIsByok,
+  startAction,
+  textRatesWithin,
+  type ActionOutcome,
+  type RunActionOptions,
+  type StartedAction
+} from './jobs.js';
+import type { StudioContext, StudioSessionApi } from './types.js';
+import { PLAN_WRITER_PASSES } from './writer.js';
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+const finished = (outcome: ActionOutcome): StartedAction => ({ outcome, done: Promise.resolve() });
+
+// ── Kinds ────────────────────────────────────────────────────────────────────
+
+/** What a plan kind needs from the comic as it stands (shared derivation), and which action runs each of its rows. */
+export interface PlanKindSpec {
+  needs(doc: ComicDoc): StepNeed[];
+}
+
+/** The plan kinds the server can offer and run. A later kind adds its entry here (and its rows' actions in stepAction). */
+export const PLAN_KINDS: Record<WorkPlanKind, PlanKindSpec> = {
+  run: { needs: runStepsFor }
+};
+
+/** The steps a plan of this kind would hold now (empty when there is nothing to do). */
+export const planNeedsFor = (kind: WorkPlanKind, doc: ComicDoc): StepNeed[] => PLAN_KINDS[kind]?.needs(doc) ?? [];
+
+/** The image spend a row runs, or null for a row that is not an image spend ('plan' runs the writer; 'ready' is free). */
+export const stepAction = (step: Pick<WorkStep, 'kind'>): SpendAction | null => {
+  switch (step.kind) {
+    case 'sheets':
+      return { type: 'render_sheets' };
+    case 'pages':
+      return { type: 'render_pages', includeCover: false };
+    case 'cover':
+      return { type: 'render_cover' };
+    default:
+      return null;
+  }
+};
+
+// ── Prices ───────────────────────────────────────────────────────────────────
+
+/** A row's charged quote now: `usd`, and `maxUsd` when its honest bound is higher (the writer's repair passes). */
+interface StepQuote {
+  usd: number;
+  maxUsd?: number;
+}
+
+/** The comic has a page plan (its pages row is quoted from the plan, not from the asked page count). */
+const isPlanned = (doc: ComicDoc) => doc.planStatus !== 'none' && doc.pages.length > 0;
+
+/**
+ * Price one row on the key that will run it, at real prices (the same quotes the steps' own gates make). `sheetsFirst`:
+ * a sheets row runs before the pages row, so the pages quote leaves out the sheets a pages run would draw itself.
+ */
+async function quoteStep(ctx: StudioContext, kind: WorkStepKind, count: number | undefined, sheetsFirst: boolean): Promise<StepQuote> {
+  const doc = ctx.session.doc;
+  switch (kind) {
+    case 'plan': {
+      const pass = planPagesUsd(doc, spendIsByok(ctx.keys), { text: await textRatesWithin(ctx) });
+      return { usd: pass, maxUsd: round4(PLAN_WRITER_PASSES * pass) };
+    }
+    case 'sheets':
+      return { usd: (await quoteSpendFor(ctx, { type: 'render_sheets' })).usd };
+    case 'pages': {
+      if (!isPlanned(doc)) {
+        // No plan yet: the pages the plan will be written for, at the page price (the writer's step comes first).
+        const byok = spendActionIsByok(doc, { type: 'render_pages' }, ctx.keys);
+        return { usd: priceImageJobs(doc, [{ kind: 'page', count: Math.max(1, count ?? 1), label: 'pages' }], byok, await priceBookFor(ctx)).usd };
+      }
+      const est = await quoteSpendFor(ctx, { type: 'render_pages', includeCover: false });
+      const sheets = sheetsFirst ? est.lines.filter((l) => l.label === 'character sheets').reduce((sum, l) => sum + l.usd, 0) : 0;
+      return { usd: round4(Math.max(0, est.usd - sheets)) };
+    }
+    case 'cover':
+      return { usd: (await quoteSpendFor(ctx, { type: 'render_cover' })).usd };
+    case 'ready':
+    default:
+      return { usd: 0 };
+  }
+}
+
+/** The rows of a fresh plan for these needs, priced now. */
+export async function priceRunSteps(ctx: StudioContext, needs: readonly StepNeed[]): Promise<WorkStep[]> {
+  const steps: WorkStep[] = [];
+  for (const need of needs) {
+    const sheetsFirst = needs.some((n) => n.kind === 'sheets') && need.kind === 'pages';
+    const quote = await quoteStep(ctx, need.kind, need.count, sheetsFirst);
+    steps.push({
+      id: newId('step'),
+      kind: need.kind,
+      label: stepLabel(need.kind, need.count),
+      ...(typeof need.count === 'number' ? { count: need.count } : {}),
+      usd: quote.usd,
+      ...(quote.maxUsd !== undefined && quote.maxUsd > quote.usd ? { maxUsd: quote.maxUsd } : {}),
+      status: 'todo'
+    });
+  }
+  return steps;
+}
+
+/**
+ * Fresh quotes of the rows still to run, by row id, on the same basis as their approved quotes: a row's honest bound
+ * (the plan row's repair passes included). A row the comic no longer needs has no fresh quote.
+ */
+async function freshQuotes(ctx: StudioContext, plan: WorkPlan, needs: readonly StepNeed[]): Promise<Record<string, number>> {
+  const fresh: Record<string, number> = {};
+  const rest = remainingSteps(plan);
+  for (const step of rest) {
+    if (step.kind === 'ready' || !needs.some((n) => n.kind === step.kind)) continue;
+    const sheetsFirst = step.kind === 'pages' && rest.some((s) => s.kind === 'sheets');
+    const quote = await quoteStep(ctx, step.kind, needs.find((n) => n.kind === step.kind)?.count, sheetsFirst);
+    fresh[step.id] = Math.max(quote.usd, quote.maxUsd ?? 0);
+  }
+  return fresh;
+}
+
+/** The row's bound: what the run may spend on it (its fresh quote when there is one). */
+const rowBound = (step: WorkStep, fresh: Readonly<Record<string, number>>): number => fresh[step.id] ?? Math.max(step.usd, step.maxUsd ?? 0);
+
+/** What the payer of this row has left (the writer pays on the text route; the drawing on the page model's key). */
+async function rowBalance(ctx: StudioContext, step: WorkStep, needUsd: number): Promise<CreditBudget> {
+  if (step.kind === 'plan') {
+    const payer = textPayerOf(ctx.keys);
+    if (!payer) return { known: false };
+    return creditBudgetFor(ctx, payer, { needUsd, heldUsd: heldUsdFor(ctx.session, payer) });
+  }
+  return pageBalanceFor(ctx, needUsd);
+}
+
+/** The card footer's "left": a share for a governed person (never dollars), dollars for an own key, else nothing. */
+const leftOf = (budget: CreditBudget): WorkPlan['left'] | undefined => {
+  if (!budget.known) return undefined;
+  if (budget.payer === 'allowance') return { pct: Math.round(budget.leftPct * 10) / 10 };
+  return { usd: round4(budget.leftUsd) };
+};
+
+// ── Cards and stamps ─────────────────────────────────────────────────────────
+
+/** The newest message holding the work_plan card of plan `planId`, with the card as stored. */
+export const findWorkPlanCard = (doc: Pick<ComicDoc, 'conversation'>, planId: string): { msg: Msg; card: WorkPlanCard } | undefined => {
+  for (let i = doc.conversation.length - 1; i >= 0; i -= 1) {
+    const msg = doc.conversation[i];
+    const card = msg.cards?.find((c): c is WorkPlanCard => c.type === 'work_plan' && c.planId === planId);
+    if (card) return { msg, card };
+  }
+  return undefined;
+};
+
+/** The message_patch that stamps plan `planId`'s card (none when the card is not in the conversation, or stamped). */
+const stampOps = (doc: ComicDoc, planId: string, closed: NonNullable<WorkPlanCard['closed']>): DocOp[] => {
+  const found = findWorkPlanCard(doc, planId);
+  if (!found || found.card.closed) return [];
+  const cards = (found.msg.cards || []).map((c): Card => (c.type === 'work_plan' && c.planId === planId ? { ...found.card, closed } : c));
+  return [{ op: 'message_patch', id: found.msg.id, patch: { cards } }];
+};
+
+/** The plan op plus, when it ends the plan's card's life, the card's stamp. */
+const planOps = (doc: ComicDoc, plan: WorkPlan, closed?: NonNullable<WorkPlanCard['closed']>): DocOp[] => [
+  { op: 'work_plan', plan },
+  ...(closed ? stampOps(doc, plan.id, closed) : [])
+];
+
+/** "Plan 8 pages (≈ $0.03, up to $0.09) · Draw 8 pages (≈ $0.48) · Ready to publish (free)" in this person's terms. */
+const rowsWords = (ctx: StudioContext, steps: readonly WorkStep[]): string => {
+  const cost = costFormatterFor(ctx);
+  return steps
+    .map((s, i) => {
+      const price = isPaidStep(s) ? `${cost.approx(s.usd)}${s.maxUsd && s.maxUsd > s.usd ? `, up to ${cost(s.maxUsd)}` : ''}` : 'free';
+      return `${i + 1}. ${s.label} (${price})${s.checkpoint ? ' — shows you first' : ''}`;
+    })
+    .join(' · ');
+};
+
+/** The run's chips: Resume (what is left, priced) first. */
+const resumeStep = (plan: WorkPlan): NextStep => {
+  const rest = remainingSteps(plan);
+  const usd = round4(rest.reduce((sum, s) => sum + s.usd, 0));
+  return { label: 'Resume', action: { type: 'resume_work_plan', planId: plan.id }, ...(usd > 0 ? { usd } : {}) };
+};
+
+// ── Offer ────────────────────────────────────────────────────────────────────
+
+export type ProposeResult =
+  | { ok: true; plan: WorkPlan; card: WorkPlanCard; summary: string; reason?: undefined }
+  | { ok: false; reason: string; plan?: undefined; card?: undefined; summary?: undefined };
+
+interface OfferOpts extends Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt'> {
+  /** Why this fresh plan replaces a run that stopped (the card's headline). */
+  stop?: WorkPlan['stop'];
+  /** The running plan this offer replaces (its own stop): ended as 'replaced' in the same commit. */
+  replacing?: WorkPlan;
+  /** The fewest steps (not counting "Ready to publish") worth a card: 2 for a new offer, 1 for the rest of a run. */
+  minSteps?: number;
+  /** Checkpoints carried over from the plan it replaces, by row kind. */
+  checkpoints?: ReadonlySet<WorkStepKind>;
+  /** The message beside the card (a director turn writes its own reply instead). */
+  text?: (plan: WorkPlan) => string;
+}
+
+/**
+ * Offer a plan of work of this kind for the comic as it stands: the rows priced now, MA's balance in the footer. Needs
+ * two or more steps (not counting "Ready to publish") and at least one paid step; never for a handmade book (its bench
+ * has its own one Approve). A plan still offered or paused is replaced (its card is stamped 'replaced'); a running plan
+ * is never replaced from here.
+ */
+export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, opts: OfferOpts = {}): Promise<ProposeResult> {
+  const doc = ctx.session.doc;
+  if (doc.handmade) return { ok: false, reason: 'A handmade book has its own Approve on its bench; it never gets a plan of work.' };
+  const current = doc.workPlan;
+  const replacing = !!current && !!opts.replacing && current.id === opts.replacing.id;
+  if (current?.status === 'running' && !replacing) return { ok: false, reason: 'A plan of work is already running. It carries on by itself; Stop pauses it.' };
+  const needs = planNeedsFor(kind, doc);
+  const real = needs.filter((n) => n.kind !== 'ready');
+  if (!real.length || real.length < (opts.minSteps ?? 2)) {
+    return { ok: false, reason: real.length ? 'One step is left: start it directly (it states its cost), no plan needed.' : 'Nothing is left to do: the comic is drawn and current.' };
+  }
+  const steps = await priceRunSteps(ctx, needs);
+  if (opts.checkpoints?.size) {
+    steps.forEach((s, i) => {
+      if (i > 0 && isPaidStep(s) && opts.checkpoints!.has(s.kind)) s.checkpoint = true;
+    });
+  }
+  if (!steps.some(isPaidStep)) return { ok: false, reason: 'Every step is free: just do them, no approval needed.' };
+  const left = leftOf(await pageBalanceFor(ctx, planTotalUsd(steps)));
+  const now = Date.now();
+  const card: WorkPlanCard = { type: 'work_plan', id: newId('card'), planId: newId('wp'), kind, steps };
+  const plan: WorkPlan = {
+    id: card.planId,
+    kind,
+    status: 'proposed',
+    steps,
+    createdAt: now,
+    cardId: card.id,
+    ...(opts.stop ? { stop: opts.stop } : {}),
+    ...(left ? { left } : {})
+  };
+  const before = ctx.session.doc;
+  const old = before.workPlan;
+  const ends = !!old && (old.status === 'proposed' || old.status === 'paused' || (old.status === 'running' && replacing));
+  const ops: DocOp[] = [
+    ...(old && ends ? planOps(before, { ...old, status: 'replaced', ...(replacing && opts.stop ? { stop: opts.stop } : {}) }, 'replaced') : []),
+    { op: 'work_plan', plan }
+  ];
+  const cost = costFormatterFor(ctx);
+  const summary = `Plan of work offered (${steps.length} steps, ${cost.approx(planTotalUsd(steps))}${planMaxUsd(steps) > planTotalUsd(steps) ? `, at most ${cost(planMaxUsd(steps))}` : ''}): ${rowsWords(ctx, steps)}.`;
+  const say: RunActionOptions = {
+    confirmed: false,
+    origin: opts.origin ?? 'job',
+    ...(opts.collectCard ? { collectCard: opts.collectCard } : {}),
+    ...(opts.collectNextSteps ? { collectNextSteps: opts.collectNextSteps } : {}),
+    ...(opts.runAt !== undefined ? { runAt: opts.runAt } : {})
+  };
+  commitWithMessage(ctx, say, ops, opts.text ? opts.text(plan) : summary, [card]);
+  return { ok: true, plan, card, summary };
+}
+
+// ── Approve, decline, resume ─────────────────────────────────────────────────
+
+type ApproveAction = Extract<StudioAction, { type: 'approve_work_plan' }>;
+
+/** The checkpoints the person ticked: ids of this plan's rows that offer one (a paid row after the first). */
+const tickedCheckpoints = (plan: WorkPlan, raw: unknown): Set<string> => {
+  const ids = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string').slice(0, plan.steps.length) : [];
+  return new Set(ids.filter((id) => plan.steps.some((s, i) => s.id === id && i > 0 && isPaidStep(s))));
+};
+
+/** The card's own refusal, as a notice the person sees (nothing started). */
+const refuse = (ctx: StudioContext, opts: RunActionOptions, message: string, code?: Extract<ActionOutcome, { status: 'blocked' }>['code']): StartedAction => {
+  commitWithMessage(ctx, { ...opts, origin: 'job' }, [], message, [noticeCard('info', message)]);
+  return finished({ status: 'blocked', message, ...(code ? { code } : {}) });
+};
+
+/**
+ * Approve: the one approval of the whole plan. Checked first, nothing started on a refusal: the plan is still the
+ * comic's offered plan; the quote the card showed still holds (else a fresh card, priced now); the comic still needs
+ * what the plan does (else a fresh card); the payer has enough for the total (MA's check: else MA's words and a fresh
+ * card with what is left); the at-most total fits the comic's budget cap (else "Raise the budget"). Then the plan runs.
+ */
+export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction, opts: RunActionOptions): Promise<StartedAction> {
+  const plan = ctx.session.doc.workPlan;
+  if (!plan || plan.id !== action.planId) return refuse(ctx, opts, 'That plan of work was replaced by a newer one. Nothing was started.', 'CONFLICT');
+  if (plan.status === 'running') return finished({ status: 'done', message: 'That plan of work is already running.' });
+  if (plan.status !== 'proposed') return refuse(ctx, opts, 'That plan of work was already answered. Nothing was started.', 'CONFLICT');
+  const runAt = typeof opts.runAt === 'number' && Number.isFinite(opts.runAt) ? opts.runAt : Date.now();
+  const offerOpts = { origin: 'job' as const, runAt };
+  const carried = new Set(plan.steps.filter((s) => s.checkpoint).map((s) => s.kind));
+
+  // The quote the card showed (a card for an older version of this plan, or a client that sent none, re-quotes).
+  const shown = typeof action.quotedUsd === 'number' && Number.isFinite(action.quotedUsd) ? action.quotedUsd : null;
+  const needs = planNeedsFor(plan.kind, ctx.session.doc);
+  const fresh = await freshQuotes(ctx, plan, needs);
+  const reason: WorkPlanStopReason | null =
+    shown === null || priceMoved(shown, planTotalUsd(plan.steps)) ? 'price' : nextMoveStop(plan, needs, fresh);
+  if (reason === 'grew' || reason === 'price') {
+    const offered = await proposeWorkPlan(ctx, plan.kind, {
+      ...offerOpts,
+      stop: { reason, at: Date.now() },
+      checkpoints: carried,
+      text: (p) => `${stopHeadline(reason)} since this plan was offered, so nothing started. Here it is again, priced now: ${costFormatterFor(ctx).approx(planTotalUsd(p.steps))}.`
+    });
+    if (!offered.ok) return refuse(ctx, opts, `${offered.reason} Nothing was started.`);
+    return finished({ status: 'blocked', message: 'The plan changed since it was offered; a fresh card is up. Nothing was started.', code: 'CONFLICT' });
+  }
+
+  // MA's check on the whole plan before anything starts.
+  const total = planTotalUsd(plan.steps);
+  const balance = await pageBalanceFor(ctx, total);
+  if (balance.known && !fitsBudget(balance, total)) {
+    const words = shortCreditText(balance, { what: 'this plan of work', usd: total }, costFormatterFor(ctx));
+    await proposeWorkPlan(ctx, plan.kind, { ...offerOpts, stop: { reason: 'credit', at: Date.now() }, checkpoints: carried, text: () => `${words.text} Top up or switch key, then approve.` });
+    logger.info('comic_work_plan_credit_short', { projectId: ctx.projectId, at: 'approve' });
+    return finished({ status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' });
+  }
+
+  // The comic's budget cap: the at-most total must fit before anything starts.
+  const max = planMaxUsd(plan.steps);
+  const cap = budgetOf(ctx.session.doc.settings);
+  if (cap !== undefined && round4(ctx.session.doc.spend.totalUsd + pendingUsdOf(ctx.session) + max) > cap + 1e-9) {
+    const cost = costFormatterFor(ctx);
+    const text = `This plan of work would pass the comic’s budget cap (at most ${cost(max)}), so nothing started. Raise the budget, then approve it.`;
+    commitWithMessage(ctx, { ...opts, origin: 'job' }, [], text, [noticeCard('info', text)], [RAISE_BUDGET_STEP]);
+    return finished({ status: 'blocked', message: text, code: 'BUDGET_EXCEEDED' });
+  }
+
+  const ticked = tickedCheckpoints(plan, action.checkpoints);
+  const running: WorkPlan = {
+    ...plan,
+    status: 'running',
+    steps: plan.steps.map((s) => {
+      const { checkpoint: _was, ...rest } = s;
+      return ticked.has(s.id) ? { ...rest, checkpoint: true } : rest;
+    }),
+    approvedUsd: max,
+    ceiling: ceilingFor(max),
+    approvedAt: runAt
+  };
+  delete running.stop;
+  ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Approve plan of work' });
+  logger.info('comic_work_plan_approved', { projectId: ctx.projectId, steps: running.steps.length, checkpoints: ticked.size });
+  return {
+    outcome: { status: 'done', message: `Approved the plan of work: ${running.steps.length} steps, at most ${costFormatterFor(ctx)(max)}. It runs step by step now.` },
+    done: runWorkPlan(ctx, running.id, { caps: opts.caps })
+  };
+}
+
+/** Grew or price, judged as the run would before its first step (approve-time re-check). */
+const nextMoveStop = (plan: WorkPlan, needs: readonly StepNeed[], fresh: Readonly<Record<string, number>>): WorkPlanStopReason | null => {
+  const move = nextStep(plan, { needs, fresh });
+  return move.kind === 'stop' && (move.reason === 'grew' || move.reason === 'price') ? move.reason : null;
+};
+
+/** Not now: the offered (or paused) plan ends, nothing starts, its card reads "Not now". Free. */
+export function declineWorkPlan(ctx: StudioContext, planId: string): StartedAction {
+  const plan = ctx.session.doc.workPlan;
+  if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'That plan of work is no longer the comic’s plan. Nothing was changed.' });
+  if (plan.status !== 'proposed' && plan.status !== 'paused') return finished({ status: 'done', message: 'That plan of work was already answered.' });
+  ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'declined'), { origin: 'user', label: 'Plan of work: not now' });
+  return finished({ status: 'done', message: 'The creator chose not to run the plan of work now. Nothing was spent.' });
+}
+
+/** Resume a paused plan under the same approval: every stop is checked again before the next step. */
+export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActionOptions): StartedAction {
+  const plan = ctx.session.doc.workPlan;
+  if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'That plan of work is no longer the comic’s plan. Nothing was started.', code: 'CONFLICT' });
+  if (plan.status === 'running') return finished({ status: 'done', message: 'The plan of work is already running.' });
+  if (plan.status !== 'paused') return finished({ status: 'blocked', message: 'That plan of work is not paused. Nothing was started.', code: 'CONFLICT' });
+  const running: WorkPlan = { ...plan, status: 'running', steps: plan.steps.map((s) => (s.status === 'running' || s.status === 'failed' ? { ...s, status: 'todo' as const } : s)) };
+  delete running.stop;
+  ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });
+  return {
+    outcome: { status: 'done', message: 'Resumed the plan of work under its approval.' },
+    done: runWorkPlan(ctx, planId, { caps: opts.caps })
+  };
+}
+
+// ── The run ──────────────────────────────────────────────────────────────────
+
+/** The session's turn lock when it has one (the route's sessions do): the writer step waits for a director turn. */
+const exclusive = <T>(session: StudioSessionApi, work: () => Promise<T>): Promise<T> => {
+  const s = session as StudioSessionApi & { runExclusive?: <R>(fn: () => Promise<R>) => Promise<R> };
+  return typeof s.runExclusive === 'function' ? s.runExclusive(work) : work();
+};
+
+/** The plan as it stands, while it is still this running plan. */
+const livePlan = (ctx: StudioContext, planId: string): WorkPlan | null => {
+  const plan = ctx.session.doc.workPlan;
+  return plan && plan.id === planId && plan.status === 'running' ? plan : null;
+};
+
+/** Commit a change to the running plan's rows. */
+const patchSteps = (ctx: StudioContext, plan: WorkPlan, patch: (s: WorkStep) => WorkStep): WorkPlan => {
+  const next = { ...plan, steps: plan.steps.map(patch) };
+  ctx.session.commit([{ op: 'work_plan', plan: next }], { origin: 'job' });
+  return next;
+};
+
+/** What the ledger recorded since `before` (the entry ids before a step ran). */
+const spentSince = (doc: ComicDoc, before: ReadonlySet<string>): number =>
+  round4(doc.spend.entries.reduce((sum, e) => (before.has(e.id) ? sum : sum + (Number.isFinite(e.usd) ? e.usd : 0)), 0));
+
+/** The outcome of running one row. */
+type RowResult = { kind: 'done' } | { kind: 'stop'; reason: WorkPlanStopReason };
+
+/** Run one row through its ordinary entry point, confirmed by the plan, and say how it ended. */
+async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: RunActionOptions, runSignal: AbortSignal): Promise<RowResult> {
+  if (step.kind === 'ready') return { kind: 'done' };
+  // The step's own work stops on the session's abort as it is when the step starts (a Stop of a director turn running
+  // meanwhile stops that turn's drawing too); either is a Stop of this plan.
+  const stepSignal = ctx.session.abort.signal;
+  const signal = { get aborted() { return runSignal.aborted || stepSignal.aborted; } };
+  if (step.kind === 'plan') {
+    const outcome = await exclusive(ctx.session, () => planPages(ctx, {}, { origin: base.origin, runAt: base.runAt, planStep: true }));
+    if (outcome.status !== 'blocked') return { kind: 'done' };
+    if (outcome.code === 'BILLING_DENIED') return { kind: 'stop', reason: 'credit' };
+    if (outcome.code === 'BUDGET_EXCEEDED') return { kind: 'stop', reason: 'budget' };
+    return { kind: 'stop', reason: signal.aborted ? 'stopped' : 'failed' };
+  }
+  const action = stepAction(step);
+  if (!action) return { kind: 'done' };
+  const started = await startAction(ctx, { ...action, quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) } as StudioAction, base);
+  const outcome = started.outcome;
+  if (outcome.status === 'nothing') return { kind: 'done' };
+  if (outcome.status === 'gated') return { kind: 'stop', reason: outcome.gate.reason === 'budget' ? 'budget' : 'price' };
+  if (outcome.status === 'blocked') {
+    if (outcome.code === 'BILLING_DENIED') return { kind: 'stop', reason: 'credit' };
+    if (outcome.code === 'BUDGET_EXCEEDED') return { kind: 'stop', reason: 'budget' };
+    return { kind: 'stop', reason: 'failed' };
+  }
+  await started.done;
+  if (started.stoppedOnCredit?.()) return { kind: 'stop', reason: 'credit' };
+  if (signal.aborted) return { kind: 'stop', reason: 'stopped' };
+  // The comic still needs this row's work: some of it did not finish (a failed page, a refused drawing).
+  const still = planNeedsFor(plan.kind, ctx.session.doc).find((n) => n.kind === step.kind);
+  return still ? { kind: 'stop', reason: 'failed' } : { kind: 'done' };
+}
+
+/** The pieces of a stop's message. */
+const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, step: WorkStep, needs: readonly StepNeed[], fresh: Readonly<Record<string, number>>): string => {
+  const cost = costFormatterFor(ctx);
+  switch (reason) {
+    case 'grew': {
+      const grown = needs.find((n) => {
+        const row = plan.steps.find((s) => s.kind === n.kind);
+        return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) : n.kind === 'sheets';
+      });
+      if (grown?.kind === 'sheets') return `the story now has ${grown.count === 1 ? 'a character' : `${grown.count} characters`} to draw a cast sheet for, more than this plan covered.`;
+      if (grown?.kind === 'pages') return `there are now ${grown.count} pages to draw, more than this plan covered.`;
+      return 'there is more to do than this plan covered.';
+    }
+    case 'price': {
+      const rest = remainingSteps(plan);
+      const was = rest.reduce((sum, s) => sum + Math.max(s.usd, s.maxUsd ?? 0), 0);
+      const now = rest.reduce((sum, s) => sum + rowBound(s, fresh), 0);
+      return now > was ? `the rest now comes to ${cost.approx(now)} (it was ${cost.approx(was)}).` : `${step.label} would take the run past what you approved.`;
+    }
+    case 'checkpoint':
+      return '';
+    default:
+      return '';
+  }
+};
+
+/** What the person asked to see before this row ("the plan", "the cast", "the pages"). */
+const seenWords = (plan: WorkPlan, step: WorkStep): string => {
+  const before = plan.steps[plan.steps.indexOf(step) - 1];
+  switch (before?.kind) {
+    case 'plan':
+      return 'the page plan';
+    case 'sheets':
+      return 'the cast sheets';
+    case 'pages':
+      return 'the pages';
+    default:
+      return 'the work so far';
+  }
+};
+
+/**
+ * The run: one row at a time, each started off the previous one's completion. Before each row it measures the comic
+ * again (needs, fresh quotes, the budget cap, the payer's balance) and asks shared nextStep what to do; it ends when the
+ * plan is done, stops (a fresh card or a pause), or stops being the comic's running plan. Never throws.
+ */
+export async function runWorkPlan(ctx: StudioContext, planId: string, run: { caps?: StudioCaps } = {}): Promise<void> {
+  // Stop is the session's abort as it is now; a later request's reset must not un-stop this run.
+  const signal = ctx.session.abort.signal;
+  const stopped = () => signal.aborted;
+  let plan = livePlan(ctx, planId);
+  if (!plan) return;
+  const runAt = plan.approvedAt ?? Date.now();
+  const base: RunActionOptions = { confirmed: true, ...(run.caps ? { caps: run.caps } : {}), origin: 'user', runAt, planStep: true };
+  const say: RunActionOptions = { confirmed: false, origin: 'job', runAt };
+  try {
+    for (let guard = 0; guard < 32; guard += 1) {
+      plan = livePlan(ctx, planId);
+      if (!plan) return;
+      const doc = ctx.session.doc;
+      const needs = planNeedsFor(plan.kind, doc);
+      // Rows the comic no longer needs (done some other way meanwhile) are done; "Ready to publish" runs when it is next.
+      const skip = remainingSteps(plan).filter((s) => s.kind !== 'ready' && s.status !== 'running' && !needs.some((n) => n.kind === s.kind));
+      if (skip.length) plan = patchSteps(ctx, plan, (s) => (skip.includes(s) ? { ...s, status: 'done' } : s));
+      const fresh = stopped() ? {} : await freshQuotes(ctx, plan, needs);
+      const nextRow = remainingSteps(plan)[0];
+      const cap = budgetOf(ctx.session.doc.settings);
+      const budgetFits =
+        cap === undefined || !nextRow ? undefined : round4(ctx.session.doc.spend.totalUsd + pendingUsdOf(ctx.session) + rowBound(nextRow, fresh)) <= cap + 1e-9;
+      const move = nextStep(plan, { needs, fresh, stopped: stopped(), ...(budgetFits !== undefined ? { budgetFits } : {}) });
+      if (move.kind === 'done') return finishPlan(ctx, plan, say);
+      if (move.kind === 'stop') return stopPlan(ctx, plan, move.reason, move.step, { needs, fresh, say });
+      const step = move.step;
+      // MA's check before a paid row: a known shortfall starts nothing and offers the rest with what is left.
+      if (isPaidStep(step)) {
+        const need = rowBound(step, fresh);
+        const balance = await rowBalance(ctx, step, need);
+        if (balance.known && !fitsBudget(balance, need)) return stopPlan(ctx, plan, 'credit', step, { needs, fresh, say, balance, need });
+      }
+      if (stopped()) return stopPlan(ctx, plan, 'stopped', step, { needs, fresh, say });
+      plan = patchSteps(ctx, plan, (s) => (s.id === step.id ? { ...s, status: 'running' } : s));
+      const before = new Set(ctx.session.doc.spend.entries.map((e) => e.id));
+      let result: RowResult;
+      try {
+        result = await runRow(ctx, plan, step, base, signal);
+      } catch (err) {
+        logger.warn('comic_work_plan_step_failed', { projectId: ctx.projectId, step: step.kind, message: (err as Error)?.message });
+        result = { kind: 'stop', reason: stopped() ? 'stopped' : 'failed' };
+      }
+      const spent = spentSince(ctx.session.doc, before);
+      const now = livePlan(ctx, planId);
+      if (!now) return;
+      plan = patchSteps(ctx, now, (s) =>
+        s.id === step.id ? { ...s, status: result.kind === 'done' ? 'done' : 'todo', spentUsd: round4((s.spentUsd ?? 0) + spent) } : s
+      );
+      if (result.kind === 'stop') return stopPlan(ctx, plan, result.reason, step, { needs: planNeedsFor(plan.kind, ctx.session.doc), fresh: {}, say });
+    }
+    // A run that went round this many times without finishing is not making progress: pause it honestly.
+    const last = livePlan(ctx, planId);
+    if (last) await stopPlan(ctx, last, 'failed', remainingSteps(last)[0] ?? last.steps[last.steps.length - 1], { needs: [], fresh: {}, say });
+  } catch (err) {
+    logger.error('comic_work_plan_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    const last = livePlan(ctx, planId);
+    if (last) {
+      try {
+        await stopPlan(ctx, last, 'failed', remainingSteps(last)[0] ?? last.steps[last.steps.length - 1], { needs: [], fresh: {}, say });
+      } catch {
+        /* the recovery pass pauses a plan left running */
+      }
+    }
+  }
+}
+
+/** Every row is done: the plan is done, its card reads "Done", and the message says so with the comic's next steps. */
+async function finishPlan(ctx: StudioContext, plan: WorkPlan, say: RunActionOptions): Promise<void> {
+  const doc = ctx.session.doc;
+  const done: WorkPlan = { ...plan, status: 'done', steps: plan.steps.map((s) => ({ ...s, status: 'done' as const })) };
+  delete done.stop;
+  const spent = planSpentUsd(done.steps);
+  const cost = costFormatterFor(ctx);
+  const text = `Your plan of work is done (${done.steps.length} steps${spent > 0 ? `, ${cost.approx(spent)} in all` : ''}). Your comic is ready to read and publish.`;
+  const steps = nextStepsFor(doc, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
+  commitWithMessage(ctx, say, planOps(doc, done, 'done'), text, [], steps);
+  logger.info('comic_work_plan_done', { projectId: ctx.projectId, steps: done.steps.length });
+}
+
+/**
+ * The run stops before `step`. grew / price / credit / checkpoint: a fresh card (the rest, priced now) replaces this
+ * one. stopped / budget / failed: the plan pauses with Resume.
+ */
+async function stopPlan(
+  ctx: StudioContext,
+  plan: WorkPlan,
+  reason: WorkPlanStopReason,
+  step: WorkStep,
+  facts: { needs: readonly StepNeed[]; fresh: Readonly<Record<string, number>>; say: RunActionOptions; balance?: CreditBudget; need?: number }
+): Promise<void> {
+  const at = Date.now();
+  const cost = costFormatterFor(ctx);
+  logger.info('comic_work_plan_stopped', { projectId: ctx.projectId, reason, step: step.kind });
+  if (reason === 'grew' || reason === 'price' || reason === 'credit' || reason === 'checkpoint') {
+    // The fresh plan keeps the person's checkpoints, except the one just reached (they are seeing it now).
+    const carried = new Set(remainingSteps(plan).filter((s) => s.checkpoint && !(reason === 'checkpoint' && s.id === step.id)).map((s) => s.kind));
+    const lead =
+      reason === 'checkpoint'
+        ? `Here’s ${seenWords(plan, step)}, as you asked. Approve to carry on with “${step.label}”.`
+        : reason === 'credit' && facts.balance?.known
+          ? `${shortCreditText(facts.balance, { what: step.label.toLowerCase(), usd: facts.need ?? rowBound(step, facts.fresh) }, cost).text} Top up or switch key, then approve the rest.`
+          : reason === 'credit'
+            ? `Not enough credit for “${step.label}”, so it didn’t start. Top up or switch key, then approve the rest.`
+            : `${stopHeadline(reason)}: ${why(ctx, reason, plan, step, facts.needs, facts.fresh)} Nothing more starts until you approve the rest, priced now.`;
+    const offered = await proposeWorkPlan(ctx, plan.kind, {
+      origin: 'job',
+      ...(facts.say.runAt !== undefined ? { runAt: facts.say.runAt } : {}),
+      stop: { reason, stepId: step.id, at },
+      replacing: plan,
+      minSteps: 1,
+      checkpoints: carried,
+      text: () => lead
+    });
+    if (offered.ok) return;
+    // Nothing paid left to offer: pause instead, so Resume still finishes it.
+  }
+  const paused: WorkPlan = {
+    ...plan,
+    status: 'paused',
+    steps: plan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'todo' as const } : s)),
+    stop: { reason, stepId: step.id, at }
+  };
+  const rest = remainingSteps(paused);
+  const position = `step ${paused.steps.indexOf(paused.steps.find((s) => s.id === step.id) ?? step) + 1} of ${paused.steps.length}`;
+  const text =
+    reason === 'stopped'
+      ? `Paused before ${position} (“${step.label}”). Anything already drawing finishes and is kept; nothing new starts until you resume.`
+      : reason === 'budget'
+        ? `Paused before ${position}: “${step.label}” would pass the comic’s budget cap. Raise the budget, then resume.`
+        : reason === 'credit'
+          ? `Paused before ${position}: not enough credit for “${step.label}”. Top up or switch key, then resume.`
+          : `Paused at ${position}: “${step.label}” didn’t finish. Resume tries it again under the same approval.`;
+  const chips: NextStep[] = rest.length ? [resumeStep(paused), ...(reason === 'budget' ? [RAISE_BUDGET_STEP] : [])] : [];
+  commitWithMessage(ctx, facts.say, [{ op: 'work_plan', plan: paused }], text, [], chips);
+}

@@ -367,6 +367,12 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     if (!opts.allInFlight && age < INTERRUPTED_RENDER_MS) continue;
     ops.push({ op: 'render', target, patch: { status: 'failed', error: INTERRUPTED_RENDER_ERROR, updatedAt: opts.now } });
   }
+  // A plan of work still running when the comic loads afresh (a restart): nothing carries it on, so it waits, paused,
+  // with Resume on its card (a restart never resumes spend by itself).
+  if (opts.allInFlight && doc.workPlan?.status === 'running') {
+    const steps = doc.workPlan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'todo' as const } : s));
+    ops.push({ op: 'work_plan', plan: { ...doc.workPlan, status: 'paused', steps, stop: { reason: 'stopped', at: opts.now } } });
+  }
   if (doc.gate && doc.gate.status === 'open' && opts.now - (doc.gate.createdAt || 0) > GATE_EXPIRY_MS) {
     ops.push({ op: 'gate', gate: { ...doc.gate, status: 'declined' } });
     // Settled cards: the card says the approval lapsed ("Closed after a day"), never the creator's "Not now".

@@ -7,7 +7,9 @@ import {
   checkpointLabel,
   checkpointable,
   nextStep,
+  overCeiling,
   planMaxUsd,
+  planSpentUsd,
   planTotalUsd,
   priceMoved,
   progressOf,
@@ -144,6 +146,21 @@ describe('nextStep: golden moves', () => {
     expect(nextStep(plan(), facts({ fresh: { plan: 0.08 } }))).toMatchObject({ kind: 'run', step: { id: 'plan' } });
   });
 
+  it('price: what the run spent plus what is left may never pass the approved ceiling', () => {
+    // Approved at most 0.63 → ceiling 0.7345. The plan row cost its whole bound and pages quote what they did.
+    const p = { ...plan(), approvedUsd: 0.57, ceiling: ceilingFor(0.63) };
+    p.steps[0] = { ...p.steps[0], status: 'done', spentUsd: 0.09 };
+    expect(overCeiling(p, {})).toBe(false);
+    expect(nextStep(p, facts())).toMatchObject({ kind: 'run', step: { id: 'pages' } });
+    // A row that spent more than it said (retries) leaves less room: the run stops before passing the ceiling.
+    p.steps[0] = { ...p.steps[0], spentUsd: 0.25 };
+    expect(planSpentUsd(p.steps)).toBe(0.25);
+    expect(overCeiling(p, {})).toBe(true);
+    expect(nextStep(p, facts())).toMatchObject({ kind: 'stop', reason: 'price', step: { id: 'pages' } });
+    // A plan not approved yet has no ceiling.
+    expect(overCeiling(plan(), { pages: 99 })).toBe(false);
+  });
+
   it('budget: the next paid row would cross the cap', () => {
     expect(nextStep(plan(), facts({ budgetFits: false }))).toMatchObject({ kind: 'stop', reason: 'budget', step: { id: 'plan' } });
   });
@@ -213,7 +230,7 @@ describe('stored shapes', () => {
     id: 'wp_a',
     kind: 'run',
     status: 'paused',
-    steps: [step('pages', 0.4, { count: 3, checkpoint: true }), step('ready', 0)],
+    steps: [step('pages', 0.4, { count: 3, checkpoint: true, spentUsd: 0.1 }), step('ready', 0)],
     createdAt: 5,
     approvedUsd: 0.4,
     ceiling: 0.47,

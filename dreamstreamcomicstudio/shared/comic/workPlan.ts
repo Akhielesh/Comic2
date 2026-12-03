@@ -12,7 +12,8 @@
 //   stopped    the person pressed Stop (Resume continues under the same approval);
 //   grew       a step still to run now has more to do than approved, or new cast needs sheets the plan did not have;
 //   price      the next paid step's fresh quote is over its approved quote × 1.15 + $0.01 (jobs.ts quoteIsStale), or
-//              the steps still to run are over their approved sum by the same tolerance;
+//              the steps still to run are over their approved sum by the same tolerance, or what the run spent plus
+//              what is left would pass the approved ceiling;
 //   budget     the next paid step would cross the comic's budget cap;
 //   checkpoint the person ticked "Show me first" on the next step.
 // The balance check ('credit') and a failed step ('failed') are outcomes of running a step, not of nextStep.
@@ -218,17 +219,34 @@ export const pricesMoved = (plan: Pick<WorkPlan, 'steps'>, fresh: Readonly<Recor
   return priceMoved(approved, now);
 };
 
+/** What the run has spent so far: the ledger while its rows ran. */
+export const planSpentUsd = (steps: readonly WorkStep[]): number => round4(steps.reduce((sum, s) => sum + (s.spentUsd ?? 0), 0));
+
+/**
+ * The run would pass its approved ceiling: what it already spent plus the rows still to run (fresh quotes where there
+ * are some, else their approved bound) is over `ceiling`. Never true for a plan without one (not approved yet).
+ */
+export const overCeiling = (plan: Pick<WorkPlan, 'steps' | 'ceiling'>, fresh: Readonly<Record<string, number>>): boolean => {
+  if (typeof plan.ceiling !== 'number' || !Number.isFinite(plan.ceiling)) return false;
+  const rest = remainingSteps(plan).reduce((sum, s) => {
+    const quote = fresh[s.id];
+    return sum + (typeof quote === 'number' && Number.isFinite(quote) ? quote : Math.max(s.usd, s.maxUsd ?? 0));
+  }, 0);
+  return round4(planSpentUsd(plan.steps) + rest) > plan.ceiling;
+};
+
 /**
  * The run's next move, in the stop order stopped > grew > price > budget > checkpoint. A free row (Ready to publish)
- * skips the money stops. `done` once every row is done.
+ * skips the money stops. `done` once every row is done. 'price' also covers the approved ceiling: what the run spent
+ * plus what is left to run may never pass it (rule 4: never beyond the approved plan).
  */
-export function nextStep(plan: Pick<WorkPlan, 'steps'>, facts: StepFacts): NextMove {
+export function nextStep(plan: Pick<WorkPlan, 'steps' | 'ceiling'>, facts: StepFacts): NextMove {
   const step = remainingSteps(plan)[0];
   if (!step) return { kind: 'done' };
   if (facts.stopped) return { kind: 'stop', reason: 'stopped', step };
   if (planGrew(plan, facts.needs)) return { kind: 'stop', reason: 'grew', step };
   const paid = isPaidStep(step) || (facts.fresh[step.id] ?? 0) > 0;
-  if (pricesMoved(plan, facts.fresh)) return { kind: 'stop', reason: 'price', step };
+  if (pricesMoved(plan, facts.fresh) || overCeiling(plan, facts.fresh)) return { kind: 'stop', reason: 'price', step };
   if (paid && facts.budgetFits === false) return { kind: 'stop', reason: 'budget', step };
   if (step.checkpoint && facts.passCheckpoint !== step.id) return { kind: 'stop', reason: 'checkpoint', step };
   return { kind: 'run', step };

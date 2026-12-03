@@ -28,6 +28,8 @@ import { CONFLICT_ACTIONS } from './conflict.js';
 import { DRAFT_OFFER_ACTIONS } from './draftOffer.js';
 // --- Handmade Books: free cleanup, the child's cover adopted as is, composer photos into the book ---
 import { HANDMADE_ACTIONS } from './handmade.js';
+// --- Plan of work (live-agent.md § Plan of work): approve, "Not now" and Resume on the work_plan card ---
+import { WORK_PLAN_ACTIONS } from './workPlan.js';
 
 /**
  * Ship 2 (pro plan §5.3): a Ship 2 action joins the registries once shared/comic/doc.ts names it among the StudioAction
@@ -68,7 +70,8 @@ const registry = createKeyedRegistry<ActionHandler>({
     SHIP2_ACTIONS(),
     CONFLICT_ACTIONS,
     DRAFT_OFFER_ACTIONS,
-    HANDMADE_ACTIONS
+    HANDMADE_ACTIONS,
+    WORK_PLAN_ACTIONS
   ]
 });
 

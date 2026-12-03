@@ -985,6 +985,9 @@ describe('POST /projects/:id/stream', () => {
         balloons: []
       });
       doc.format = { ...doc.format, pageCount: 4 };
+      // The person turned off the first-drawing review: under "never ask" the director's draw starts at once (the
+      // first drawing otherwise still asks, ag-plan never-ask fix).
+      doc.settings = { ...doc.settings, reviewFirstRender: false };
       // Sheets already drawn: the run goes straight to the pages.
       const drawn = (path: string) => ({ ...emptyRender(), status: 'ready' as const, asset: { path, source: 'generated' as const, at: 1 } });
       doc.cast = doc.cast.map((c) => ({ ...c, sheet: drawn(`u/user-1/p/proj-1/img/${c.id}.webp`) }));
@@ -1719,6 +1722,13 @@ describe('refusals before anything is persisted', () => {
     expect(restrictedRefusal({ kind: 'action', action: { type: 'relayout_balloons', pageId: 'p', useVision: true } })).toBe(RESTRICTED_SPEND_MESSAGE);
     expect(restrictedRefusal({ kind: 'action', action: { type: 'relayout_balloons', pageId: 'p' } })).toBeNull();
     expect(isCostlyRequest({ kind: 'action', action: { type: 'recheck_page', pageId: 'p' } })).toBe(true);
+    // A plan of work's Approve and Resume start paid steps; "Not now" is free.
+    expect(isCostlyRequest({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.5 } })).toBe(true);
+    expect(isCostlyRequest({ kind: 'action', action: { type: 'resume_work_plan', planId: 'wp_1' } })).toBe(true);
+    expect(isCostlyRequest({ kind: 'action', action: { type: 'decline_work_plan', planId: 'wp_1' } })).toBe(false);
+    expect(restrictedRefusal({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.5 } })).toBe(RESTRICTED_SPEND_MESSAGE);
+    expect(restrictedRefusal({ kind: 'action', action: { type: 'resume_work_plan', planId: 'wp_1' } })).toBe(RESTRICTED_SPEND_MESSAGE);
+    expect(restrictedRefusal({ kind: 'action', action: { type: 'decline_work_plan', planId: 'wp_1' } })).toBeNull();
   });
 });
 

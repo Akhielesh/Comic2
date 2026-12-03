@@ -810,6 +810,8 @@ export const isCostlyRequest = (request: StreamRequest): boolean => {
   const action = request.action;
   if (isSpendAction(action)) return true;
   if (action.type === 'approve_gate' || action.type === 'plan_pages' || action.type === 'start_director_draft') return true;
+  // A plan of work's Approve and Resume start its paid steps (live-agent.md § Plan of work).
+  if (action.type === 'approve_work_plan' || action.type === 'resume_work_plan') return true;
   return action.type === 'relayout_balloons' && !!action.useVision;
 };
 
@@ -818,6 +820,7 @@ export const restrictedRefusal = (request: StreamRequest): string | null => {
   if (request.kind === 'message') return hasLegacyImageUpload(request) ? RESTRICTED_UPLOAD_MESSAGE : null;
   const action = request.action;
   if (isSpendAction(action) || action.type === 'approve_gate' || action.type === 'start_director_draft') return RESTRICTED_SPEND_MESSAGE;
+  if (action.type === 'approve_work_plan' || action.type === 'resume_work_plan') return RESTRICTED_SPEND_MESSAGE;
   // The legacy paid re-check alias (it becomes a recheck_page spend) is a spend too.
   if (action.type === 'relayout_balloons' && action.useVision) return RESTRICTED_SPEND_MESSAGE;
   // regenerate_link re-publishes under a new slug (POST /publication/regenerate is refused too).

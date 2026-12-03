@@ -1380,6 +1380,11 @@ export interface RunActionOptions {
    * sheets are ready (actions/models.ts chainAfterSheets), so this run does not offer them (switchRedrawLeftStep).
    */
   chained?: boolean;
+  /**
+   * A step of an approved plan of work (workPlan.ts): its messages offer no next steps of their own, since the plan
+   * carries on with its next step (safety, outage and credit chips still ride on it).
+   */
+  planStep?: boolean;
 }
 
 /** The message as background work confirmed at `opts.runAt` posts it (unchanged without one). */
@@ -2468,6 +2473,13 @@ const imageBudgetFor = async (
   if (otherBudget.known && !fitsBudget(otherBudget, needUsd)) return { budget, ...(useRoute ? { useRoute } : {}) };
   return { budget: otherBudget, useRoute: other.route, movedFrom: { route: payer.route, leftUsd: budget.leftUsd, held: !!budget.held } };
 };
+
+/**
+ * What the key that draws this comic's pages (or the allowance) has left, after what this comic is drawing right now:
+ * the plan of work's footer and its one balance check at Approve (workPlan.ts). Unknown when nothing reports it.
+ */
+export const pageBalanceFor = async (ctx: StudioContext, needUsd: number): Promise<CreditBudget> =>
+  (await imageBudgetFor(ctx, modelLabel(ctx.session.doc, 'page').spec, needUsd)).budget;
 
 /**
  * "Draw what fits": the leading pages of a render_pages run (with the sheets they need, never the cover) whose fresh
@@ -3790,7 +3802,7 @@ class RenderRun {
       ...safety.steps.map((s) => this.priced(s)),
       ...(redrawLeft ? [redrawLeft] : []),
       ...this.extraSteps,
-      ...nextStepsFor(this.session.doc, { byok: this.byok, prices: this.prices })
+      ...(this.opts.planStep ? [] : nextStepsFor(this.session.doc, { byok: this.byok, prices: this.prices }))
     ])
       .filter((step) => !credit || !(step.action && isSpendAction(step.action)))
       .slice(0, MAX_NEXT_STEPS);
@@ -5581,7 +5593,7 @@ const knownPlanHash = (session: StudioSessionApi): string | undefined => session
 export async function planPages(
   ctx: StudioContext,
   args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
-  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin'> & {
+  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep'> & {
     draft?: { assertActive(): void; assertPlanUnchanged(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
   } = {}
 ): Promise<ActionOutcome> {
@@ -5768,11 +5780,13 @@ export async function planPages(
   const sourceNote = abbreviatedSource ? ' Your full source is saved. For this draft the writer used the beginning and end of the script and omitted part of the middle.' : '';
   const planReview = opts.draft
     ? `I’ve chosen the look, cast and page layouts. Review the drawing estimate to start the illustrations.${sourceNote}`
-    : 'Read it here — edit anything, then draw the pages.';
+    : opts.planStep
+      ? 'Read it here; your plan of work carries on with the next step.'
+      : 'Read it here — edit anything, then draw the pages.';
   const text = revising && !rewroteAll
     ? `Rewrote ${plural(result.pages.length, 'page')}.${fitNote}${drawnNote}${castNote}`
     : `Here's the plan: ${plural(after.pages.length, 'page')}${result.newCast.length ? `, plus ${plural(result.newCast.length, 'new character')}` : ''}. ${planReview}${fitNote}${drawnNote}${castNote}`;
-  const steps = opts.draft ? [] : nextStepsFor(after, { byok, prices: await priceBookWithin(ctx) });
+  const steps = opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices: await priceBookWithin(ctx) });
   opts.draft?.assertActive();
   deliver(ctx, runOpts, text, [card], steps);
   return { status: 'done', message: `${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}`, nextSteps: steps };

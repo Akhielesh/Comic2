@@ -1267,7 +1267,8 @@ export type WorkPlanStatus = 'proposed' | 'running' | 'paused' | 'done' | 'decli
 export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed';
 
 /** One row of a plan of work. `usd` is its charged quote when proposed (0 = Free); `maxUsd` its honest upper bound
- *  when that is higher (the writer's repair passes); `checkpoint` stops the run before this step. */
+ *  when that is higher (the writer's repair passes); `checkpoint` stops the run before this step; `spentUsd` what the
+ *  ledger recorded while the row ran (the run's ceiling counts it). */
 export interface WorkStep {
   id: string;
   kind: WorkStepKind;
@@ -1277,6 +1278,7 @@ export interface WorkStep {
   maxUsd?: number;
   checkpoint?: boolean;
   status: WorkStepStatus;
+  spentUsd?: number;
 }
 
 /**
@@ -2692,6 +2694,8 @@ const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
   const max = workUsd(v.maxUsd);
   if (max !== undefined && max > usd) step.maxUsd = max;
   if (v.checkpoint === true) step.checkpoint = true;
+  const spent = workUsd(v.spentUsd);
+  if (spent !== undefined) step.spentUsd = spent;
   return step;
 };
 
