@@ -415,12 +415,9 @@ const skippedOutcome = (error?: string): StudioActOutcome => ({
 });
 const localOutcome: StudioActOutcome = { ok: true, aborted: false, retryable: false, gated: false };
 
-/** A StudioActOutcome from whatever `studio.act()` resolved to (null for a controller that resolves void). */
-export const actOutcomeOf = (result: unknown): StudioActOutcome | null => {
-  if (!result || typeof result !== 'object') return null;
-  const r = result as Partial<StudioActOutcome>;
-  return typeof r.ok === 'boolean' && typeof r.gated === 'boolean' ? (r as StudioActOutcome) : null;
-};
+// A StudioActOutcome from whatever `studio.act()` resolved to (null for a controller that resolves void): a leaf module,
+// so a part that loads on its own reads it without importing this file and the whole studio behind it.
+export { actOutcomeOf } from './actOutcome';
 
 /** The stream event committed an open approval gate. */
 const opensGate = (event: StudioEvent): boolean =>

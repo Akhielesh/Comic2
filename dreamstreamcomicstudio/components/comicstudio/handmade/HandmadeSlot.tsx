@@ -1,6 +1,6 @@
 // The Book bench's header slot (registered by ./index.ts): it shows "Handmade book" once the comic is one, opens the
-// bench from anywhere through `openHandmadeBench()` (New comic's third start, the empty conversation's "Bring a handmade book", the composer's
-// "Use these photos"), and opens it on arrival while the book has no photos yet. The bench, the shared cleanup and its
+// bench from anywhere through `openHandmadeBench()` (openBench.ts; New comic's third start, the empty conversation's
+// "Bring a handmade book", the composer's "Use these photos"), and opens it on arrival while the book has no photos yet. The bench, the shared cleanup and its
 // worker load on demand: a comic that is not a handmade book never downloads them.
 //
 // The bench outlives its sheet: once opened for a comic it stays mounted (hidden) after Done, so photos still being
@@ -18,22 +18,13 @@ import { handmadeStartProblem } from '../../../shared/comic/handmade/start';
 import type { StudioController } from '../types';
 import { FOCUS_RING, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
-import { HISTORY_HEADER_ICON_MIN_WIDTH } from '../history/index';
 import { useFormFactor } from '../mobile/useFormFactor';
 import type { HandmadeBenchProps } from './HandmadeBench';
+import { HANDMADE_HEADER_ICON_MIN_WIDTH, OPEN_HANDMADE_EVENT } from './openBench';
 
-export const OPEN_HANDMADE_EVENT = 'ds:open-handmade';
-
-/**
- * A compact header shows the "Handmade book" icon only from this width. History's icon was measured to fit from 480 px
- * (HistoryButton.tsx); this one is a second 44 px control on the same header, so it needs 44 px more.
- */
-export const HANDMADE_HEADER_ICON_MIN_WIDTH = HISTORY_HEADER_ICON_MIN_WIDTH + 44;
-
-/** Open the Book bench from anywhere (a start, a starter, the composer nudge). */
-export const openHandmadeBench = (): void => {
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(OPEN_HANDMADE_EVENT));
-};
+// Opening the bench is a leaf (openBench.ts): cards, starts and Gallery demos import it, never this slot, so the bench's
+// chunk is only ever loaded from the studio, where the reader, the share sheet and History are already loaded.
+export { HANDMADE_HEADER_ICON_MIN_WIDTH, OPEN_HANDMADE_EVENT, openHandmadeBench } from './openBench';
 
 type BenchView = React.ComponentType<HandmadeBenchProps>;
 let benchView: BenchView | null = null;

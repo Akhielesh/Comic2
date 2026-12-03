@@ -6,12 +6,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { refInboxOf } from '../../../shared/comic/doc';
-import { actOutcomeOf } from '../useStudio';
+import { actOutcomeOf } from '../actOutcome';
 import type { StudioController } from '../types';
 import { Button } from '../../ds/Button';
 import { MUTED } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
-import { openHandmadeBench } from './HandmadeSlot';
+import { openHandmadeBench } from './openBench';
 
 /** What the free upload check says when a photo shows a drawing, handwriting or paper. */
 const PAPER_WORDS = /\b(hand[- ]?drawn|drawing|drawn|sketch|crayon|marker|handwrit\w*|written|writing|notebook|paper|page|lined|doodle)\b/i;

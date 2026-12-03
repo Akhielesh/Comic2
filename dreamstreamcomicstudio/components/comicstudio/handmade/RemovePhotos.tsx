@@ -14,7 +14,7 @@ import { Button } from '../../ds/Button';
 import { MUTED, OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import type { StudioController } from '../types';
-import { actOutcomeOf } from '../useStudio';
+import { actOutcomeOf } from '../actOutcome';
 
 /** The photos a book still holds (originals in storage). */
 export const photosLeftOf = (studio: Pick<StudioController, 'doc'>): number => (studio.doc?.handmade?.photos ?? []).filter((p) => !!p.ref).length;

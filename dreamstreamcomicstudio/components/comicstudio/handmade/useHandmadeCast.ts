@@ -12,7 +12,7 @@ import { buildSource } from '../../../shared/comic/handmade/source';
 import type { Box1000, HandmadeBook } from '../../../shared/comic/handmade/types';
 import type { PlanLength } from '../../../shared/comic/handmade/verbatim';
 import type { StudioController } from '../types';
-import { actOutcomeOf } from '../useStudio';
+import { actOutcomeOf } from '../actOutcome';
 import { useCostFormat, type CostFormat } from '../conversation/cost';
 import { planBarOf, splitLineAt, type NameChip, type PlanBar } from './castModel';
 

@@ -5,7 +5,7 @@
 import React from 'react';
 import { ArrowUpRight, BookOpen, ClipboardPaste, ImagePlus } from 'lucide-react';
 import { composeInStudio } from './composerBus';
-import { openHandmadeBench } from '../handmade/HandmadeSlot';
+import { openHandmadeBench } from '../handmade/openBench';
 import { DirectorMark } from './MessageItem';
 
 import { FOCUS_RING } from '../../chat/studioDesign';

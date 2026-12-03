@@ -20,7 +20,7 @@ import { ART_SCOPE, MUTED, OVERLINE, RADIUS_CONTROL, SECTION_CARD, TONE_TEXT } f
 import { cn } from '../../../lib/utils';
 import type { StudioController } from '../types';
 import { BoxEditor } from './BoxEditor';
-import { actOutcomeOf } from '../useStudio';
+import { actOutcomeOf } from '../actOutcome';
 import { bylineViewOf, DEFAULT_BYLINE_BOX, previewAltOf, previewPatchOf, previewRulesOf, type BylineView } from './bylineModel';
 
 type UrlFor = (path: string | undefined, width?: number) => string | undefined;

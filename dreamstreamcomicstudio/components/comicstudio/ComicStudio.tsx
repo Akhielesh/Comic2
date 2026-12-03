@@ -100,7 +100,7 @@ import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobi
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
 import { useOpenSettingsRequests } from './openSettings';
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
-import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/HandmadeSlot';
+import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
 import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';

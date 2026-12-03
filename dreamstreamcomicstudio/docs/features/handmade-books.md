@@ -54,6 +54,14 @@ action's answer may not say so): the tile says "Couldn't straighten this one." a
 the recipe changes or the comic is opened again, so a failing dependency never sees a retry storm. **Try again** sends
 exactly what failed (the same prepared photo; for a two-page photo just that page), with no second analysis.
 
+**The bench is its own chunk, loaded only from the studio.** Every way in opens it through `handmade/openBench.ts`, a
+leaf module holding the open event and the header width (`HANDMADE_HEADER_ICON_MIN_WIDTH`, from
+`history/headerWidth.ts`), so a card, a start or a Gallery demo never imports the slot or History. The bench and its
+cards read a studio action's outcome through `actOutcome.ts` (`actOutcomeOf`, which `useStudio` re-exports), never
+`useStudio` itself. With those three leaves the bench's chunk and the share sheet's handmade part import nothing that
+pulls the studio, the reader, the share sheet or History in behind them: the reader keeps its own `ComicReaderView`
+chunk and the public reader never downloads the bench (`tests/config/platformChunks.test.ts`).
+
 Problems are said in words with their choices:
 
 | Problem | Words | Choices |
@@ -735,6 +743,8 @@ nothing ever plans to redraw it.
   `server/src/comic/handmade/flatten.ts` (`makePublicFlat`, `ensurePublicCover`), `publication/snapshot.ts` +
   `publication.ts` + `safety/publishGate.ts` (`publicCoverOf`); `components/comicstudio/handmade/BylineCard.tsx`,
   `bylineModel.ts` (+ `handmadeShareHold`), `HandmadeShare.tsx` (its own chunk), `NamesCheck.tsx`, `RemovePhotos.tsx`
+- Chunk leaves: `components/comicstudio/handmade/openBench.ts`, `components/comicstudio/actOutcome.ts`,
+  `components/comicstudio/history/headerWidth.ts`
 - `components/comicstudio/handmade/` (HandmadeBench, PhotoTray, PhotoTile, CornerAdjust, HandmadeSlot, HandmadeNudge,
   handmadeModel, handmadeAnalysis, handmadeWorker, handmade.worker, useHandmadeBench; Read and Check: readModel,
   useHandmadeRead, ReadStep, ReadThrough, LineStrip, PhotoPane, OrderStrip + GapCard, WordFix, BookChoices,

@@ -28,7 +28,7 @@ import { cn } from '../../../lib/utils';
 import { GateCard, gateReasonCopy } from '../conversation/cards/GateCard';
 import { useCostFormat } from '../conversation/cost';
 import type { ComicStudioController } from '../useStudio';
-import { actOutcomeOf } from '../useStudio';
+import { actOutcomeOf } from '../actOutcome';
 import type { StudioController } from '../types';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';

@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { HandmadeBook } from '../../../shared/comic/handmade/types';
 import type { ChoicesPatch, GapState, LinePatch } from '../../../shared/comic/handmade/ops';
 import type { StudioController } from '../types';
-import { actOutcomeOf } from '../useStudio';
+import { actOutcomeOf } from '../actOutcome';
 import { useCostFormat, type CostFormat } from '../conversation/cost';
 import { quoteHandmadeRead } from '../../../shared/comic/handmade/readQuote';
 import { checkViewOf, orderMovedTo, readBarOf, type CheckView, type ReadBar } from './readModel';

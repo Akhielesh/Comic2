@@ -9,7 +9,7 @@
 // the server gate's own targeting).
 
 import React, { useState } from 'react';
-import { openHandmadeBench } from '../../handmade/HandmadeSlot';
+import { openHandmadeBench } from '../../handmade/openBench';
 import { BookOpen, Check, LayoutTemplate } from 'lucide-react';
 import { isPageStale, type Card, type Character, type ComicDoc, type Msg, type Page } from '../../../../shared/comic/doc';
 import { getImageModel, type SpendEstimate } from '../../../../shared/comic/models';

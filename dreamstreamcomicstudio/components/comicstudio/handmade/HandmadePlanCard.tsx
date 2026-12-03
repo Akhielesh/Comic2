@@ -10,7 +10,7 @@ import { MUTED, OVERLINE, SECTION_CARD } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import type { CardProps } from '../extensions';
 import { storyboardOf } from './castModel';
-import { openHandmadeBench } from './HandmadeSlot';
+import { openHandmadeBench } from './openBench';
 
 type PlanCardData = Extract<Card, { type: 'handmade_plan' }>;
 

@@ -25,7 +25,7 @@ import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
-import { openHandmadeBench } from '../handmade/HandmadeSlot';
+import { openHandmadeBench } from '../handmade/openBench';
 import { useLongPress, type LongPressHandlers } from '../mobile/touch/useLongPress';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { SafetyVeil } from '../safety/SafetyVeil';

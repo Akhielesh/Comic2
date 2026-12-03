@@ -36,7 +36,7 @@
 // held-back notice posted beside the gate carries "Draw page N anyway (with the rest)", which extends that run.
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { openHandmadeBench } from '../handmade/HandmadeSlot';
+import { openHandmadeBench } from '../handmade/openBench';
 import { StoryMap } from './StoryMap';
 import {
   BookOpen,
