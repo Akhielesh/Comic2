@@ -545,6 +545,8 @@ The message box's words and files are the comic's draft for the account, kept ou
 - **Edit on a failed message** puts its words after the draft and its photos and files back as chips through
   `StudioComposerHandle.restore`, each photo still assigned to who it was, before the failed bubble goes.
 - **Seeds** (a new comic's idea, the assistant's notes for the Director) go into a draft once; a draft that already
-  holds them never gets them again.
+  holds them never gets them again, and a note saved since goes in on its own (never the earlier notes a second time).
+- **Photos back from a draft** remember whether this box uploaded their inbox copy: taking one out deletes that copy, a
+  reused copy never.
 - Tests: `conversation/StudioComposer.drafts.test.tsx`, `conversation/cards/OptionsCard.drafts.test.tsx`,
   `services/composerDrafts.test.tsx`.

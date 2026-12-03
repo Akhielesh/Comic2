@@ -117,7 +117,9 @@ Each chat keeps its own draft and files (`docs/features/composer-drafts.md`): `A
 by chat, so a switch never carries a draft, its files or an open title editor into another chat, and the store brings
 each chat's own draft back. A send takes its words and files out of the draft at once and gives the user turn the
 composer's id; a refusal puts them back unless the chat already holds that turn, so a pasted file is never sent twice.
-A file's bytes stay on the page: after a reload it is named, not restored.
+A file's bytes stay on the page: after a reload it is named, not restored ("Pasted text" for a long paste). A new chat's
+draft comes back with its chat after a visit elsewhere or a reload, `dreamstream:compose` (a starter, a Learning path
+step) goes after the draft instead of over it, and a draft that comes back opens at its own height.
 
 ## Tests
 
