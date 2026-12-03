@@ -1254,6 +1254,63 @@ export interface DraftOfferCard {
   answer?: 'draft' | 'not_now';
 }
 
+// ── Plan of work (docs/features/live-agent.md § Plan of work; shared/comic/workPlan.ts derives and runs it) ──
+
+/** What a plan covers. 'run' is the comic's own steps (plan, sheets, pages, cover); later kinds add their own steps. */
+export type WorkPlanKind = 'run';
+export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run'];
+export type WorkStepKind = 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
+export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['plan', 'sheets', 'pages', 'cover', 'ready'];
+export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
+export type WorkPlanStatus = 'proposed' | 'running' | 'paused' | 'done' | 'declined' | 'replaced';
+/** Why a run stopped before its last step (workPlan.ts nextStep, and the run's own outcomes). */
+export type WorkPlanStopReason = 'grew' | 'price' | 'credit' | 'budget' | 'checkpoint' | 'stopped' | 'failed';
+
+/** One row of a plan of work. `usd` is its charged quote when proposed (0 = Free); `maxUsd` its honest upper bound
+ *  when that is higher (the writer's repair passes); `checkpoint` stops the run before this step. */
+export interface WorkStep {
+  id: string;
+  kind: WorkStepKind;
+  label: string;
+  count?: number;
+  usd: number;
+  maxUsd?: number;
+  checkpoint?: boolean;
+  status: WorkStepStatus;
+}
+
+/**
+ * The comic's plan of work (one at a time). Proposed by the Director (propose_work_plan), approved once on its card,
+ * then run step by step by the server. `approvedUsd` is the total the person approved, `ceiling` the most the run may
+ * spend (the at-most total × 1.15 + $0.01), `approvedAt` when they approved: every message the run posts carries it as
+ * Msg.runAt. `left` is the balance the card showed when it was proposed (a share for a governed person, never dollars).
+ */
+export interface WorkPlan {
+  id: string;
+  kind: WorkPlanKind;
+  status: WorkPlanStatus;
+  steps: WorkStep[];
+  createdAt: number;
+  cardId?: string;
+  approvedUsd?: number;
+  ceiling?: number;
+  approvedAt?: number;
+  stop?: { reason: WorkPlanStopReason; stepId?: string; at: number };
+  left?: { pct?: number; usd?: number };
+}
+
+/** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
+ *  card follows doc.workPlan while it is this plan. `closed` is stamped (message_patch) once the plan stops being the
+ *  comic's current one: replaced by a fresh card, declined, or done. */
+export interface WorkPlanCard {
+  type: 'work_plan';
+  id: string;
+  planId: string;
+  kind: WorkPlanKind;
+  steps: WorkStep[];
+  closed?: 'replaced' | 'declined' | 'done';
+}
+
 /** Interactive cards that live inside the conversation. Every card renders LIVE doc state. */
 export type Card =
   | { type: 'options'; id: string; question: string; choices: OptionChoice[]; multi?: boolean; allowCustom?: boolean; answered?: string[] }
@@ -1309,7 +1366,9 @@ export type Card =
   // --- live agent (agent-editor plan §3 A3; K3) ---
   | ConflictCard
   // --- money safety (credit-safety.md): a run stopped on an empty key, or a paid step that would not fit ---
-  | CreditCard;
+  | CreditCard
+  // --- plan of work: one Approve, then the Director carries the run ---
+  | WorkPlanCard;
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1343,7 +1402,10 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Handmade Books: offering the drawing (a quote that always waits for Approve; it spends nothing itself) ---
   'handmade_draw',
   // --- Handmade Books: the cover with the artist's name hidden, and removing the photos of the book (software only) ---
-  'handmade_mask', 'handmade_forget_photos'
+  'handmade_mask', 'handmade_forget_photos',
+  // --- plan of work: approving or declining its card, and resuming a paused run (each paid step inside still goes
+  //     through the spend gate, its balance check and its budget) ---
+  'approve_work_plan', 'decline_work_plan', 'resume_work_plan'
 ]);
 
 export type RenderTarget =
@@ -1398,6 +1460,8 @@ export const DIRECTOR_DRAFT_OWNER_MAX = 64;
 export interface ComicDoc {
   /** Private owner-selected drafting intent. Older projects start in hands-on mode. */
   directorDraft?: DirectorDraft;
+  /** The comic's plan of work (proposed, running, paused or finished). Private; absent on older comics. */
+  workPlan?: WorkPlan;
   v: number;
   id: string;
   createdAt: number;
@@ -2455,9 +2519,11 @@ export const renumberPages = (pages: Page[]): Page[] =>
     .sort((a, b) => a.p.n - b.p.n || a.i - b.i)
     .map(({ p }, i) => (p.n === i + 1 ? p : { ...p, n: i + 1 }));
 
-/** The Director-draft actions: only their own controls send them (the draft control, the draft_offer card), never a
- *  chip or a fix the director wrote. */
-const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set(['start_director_draft', 'take_over_director_draft', 'decline_draft_offer']);
+/** The Director-draft actions and a plan of work's Approve / Not now: only their own controls send them (the draft
+ *  control, the draft_offer card, the work_plan card), never a chip or a fix the director wrote. */
+const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set([
+  'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan'
+]);
 
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */
 export const isValidNextStep = (s: unknown): s is NextStep =>
@@ -2598,8 +2664,87 @@ export const normalizeConflictCard = (value: unknown): ConflictCard | undefined 
   return stableStringify(next) === stableStringify(value) ? (value as unknown as ConflictCard) : next;
 };
 
+// ── Plan of work: stored shapes ─────────────────────────────────────────────
+
+/** A plan of work holds at most this many steps; a label at most this many characters. */
+export const WORK_PLAN_LIMITS = { steps: 12, labelChars: 80, idChars: 64 } as const;
+const WORK_STEP_STATUSES: readonly WorkStepStatus[] = ['todo', 'running', 'done', 'failed'];
+const WORK_PLAN_STATUSES: readonly WorkPlanStatus[] = ['proposed', 'running', 'paused', 'done', 'declined', 'replaced'];
+const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit', 'budget', 'checkpoint', 'stopped', 'failed'];
+const workId = (v: unknown): string | undefined => (typeof v === 'string' && v && v.length <= WORK_PLAN_LIMITS.idChars ? v : undefined);
+const workUsd = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+
+/** One stored step, or undefined when it is malformed. */
+const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
+  if (!isObject(v)) return undefined;
+  const id = workId(v.id);
+  const usd = workUsd(v.usd);
+  if (!id || usd === undefined || !WORK_STEP_KINDS.includes(v.kind as WorkStepKind)) return undefined;
+  if (typeof v.label !== 'string' || !v.label.trim()) return undefined;
+  const step: WorkStep = {
+    id,
+    kind: v.kind as WorkStepKind,
+    label: v.label.trim().slice(0, WORK_PLAN_LIMITS.labelChars),
+    usd,
+    status: WORK_STEP_STATUSES.includes(v.status as WorkStepStatus) ? (v.status as WorkStepStatus) : 'todo'
+  };
+  if (typeof v.count === 'number' && Number.isInteger(v.count) && v.count >= 0) step.count = v.count;
+  const max = workUsd(v.maxUsd);
+  if (max !== undefined && max > usd) step.maxUsd = max;
+  if (v.checkpoint === true) step.checkpoint = true;
+  return step;
+};
+
+const normalizeWorkSteps = (v: unknown): WorkStep[] | undefined => {
+  if (!Array.isArray(v) || !v.length || v.length > WORK_PLAN_LIMITS.steps) return undefined;
+  const steps = v.map(normalizeWorkStep);
+  if (steps.some((s) => !s)) return undefined;
+  const ids = new Set(steps.map((s) => s!.id));
+  return ids.size === steps.length ? (steps as WorkStep[]) : undefined;
+};
+
+/** A stored plan of work, or undefined when it is malformed (it is dropped, never repaired by guessing). */
+export const normalizeWorkPlan = (v: unknown): WorkPlan | undefined => {
+  if (!isObject(v)) return undefined;
+  const id = workId(v.id);
+  const steps = normalizeWorkSteps(v.steps);
+  if (!id || !steps || !WORK_PLAN_KINDS.includes(v.kind as WorkPlanKind) || !WORK_PLAN_STATUSES.includes(v.status as WorkPlanStatus)) return undefined;
+  if (typeof v.createdAt !== 'number' || !Number.isFinite(v.createdAt)) return undefined;
+  const plan: WorkPlan = { id, kind: v.kind as WorkPlanKind, status: v.status as WorkPlanStatus, steps, createdAt: v.createdAt };
+  const cardId = workId(v.cardId);
+  if (cardId) plan.cardId = cardId;
+  const approved = workUsd(v.approvedUsd);
+  if (approved !== undefined) plan.approvedUsd = approved;
+  const ceiling = workUsd(v.ceiling);
+  if (ceiling !== undefined) plan.ceiling = ceiling;
+  if (typeof v.approvedAt === 'number' && Number.isFinite(v.approvedAt)) plan.approvedAt = v.approvedAt;
+  if (isObject(v.stop) && WORK_PLAN_STOPS.includes(v.stop.reason as WorkPlanStopReason) && typeof v.stop.at === 'number' && Number.isFinite(v.stop.at)) {
+    const stepId = workId(v.stop.stepId);
+    plan.stop = { reason: v.stop.reason as WorkPlanStopReason, at: v.stop.at, ...(stepId ? { stepId } : {}) };
+  }
+  if (isObject(v.left)) {
+    const pct = typeof v.left.pct === 'number' && Number.isFinite(v.left.pct) ? Math.max(0, Math.min(100, v.left.pct)) : undefined;
+    const usd = workUsd(v.left.usd);
+    if (pct !== undefined) plan.left = { pct };
+    else if (usd !== undefined) plan.left = { usd };
+  }
+  return plan;
+};
+
+/** A stored work_plan card, or undefined when it is malformed (the card is dropped). */
+export const normalizeWorkPlanCard = (v: unknown): WorkPlanCard | undefined => {
+  if (!isObject(v) || v.type !== 'work_plan') return undefined;
+  const id = workId(v.id);
+  const planId = workId(v.planId);
+  const steps = normalizeWorkSteps(v.steps);
+  if (!id || !planId || !steps || !WORK_PLAN_KINDS.includes(v.kind as WorkPlanKind)) return undefined;
+  const card: WorkPlanCard = { type: 'work_plan', id, planId, kind: v.kind as WorkPlanKind, steps };
+  if (v.closed === 'replaced' || v.closed === 'declined' || v.closed === 'done') card.closed = v.closed;
+  return card;
+};
+
 /** Cards of a message: `model_outage` cards are validated (dropped when malformed), notice fix chips are validated and
- *  conflict, credit and research cards are validated; every other card is kept
+ *  conflict, credit, research and work_plan cards are validated; every other card is kept
  *  exactly as stored (their renderers read live doc state). Returns the SAME array when nothing changed. */
 const normalizeCards = (cards: unknown): Card[] | undefined => {
   if (!Array.isArray(cards)) return undefined;
@@ -2624,6 +2769,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       if (next) out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'credit') {
       const next = normalizeCreditCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'work_plan') {
+      const next = normalizeWorkPlanCard(card);
       if (!next) {
         changed = true;
         continue;
@@ -2744,6 +2897,10 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   } else {
     delete doc.directorDraft;
   }
+  // Plan of work: absent stays absent (older comics); a malformed one is dropped, never guessed.
+  const workPlan = input.workPlan === undefined ? undefined : normalizeWorkPlan(input.workPlan);
+  if (workPlan) doc.workPlan = workPlan;
+  else delete doc.workPlan;
   doc.v = COMIC_DOC_VERSION;
   doc.rev = typeof input.rev === 'number' ? input.rev : 0;
   doc.brief = { ...base.brief, ...(input.brief || {}), notes: asArray<string>(input.brief?.notes) };

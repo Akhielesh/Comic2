@@ -1131,7 +1131,9 @@ describe('v5 §16.5 sets', () => {
       // Handmade Books NB-4: offering the drawing is free (its card's Approve spends); redrawing one page is a spend
       handmade_draw: true, handmade_redraw: true,
       // Handmade Books NB-5: the cover with the artist's name hidden, and removing the photos of the book, are free
-      handmade_mask: true, handmade_forget_photos: true
+      handmade_mask: true, handmade_forget_photos: true,
+      // Plan of work: approving, declining and resuming are free themselves (every paid step inside goes through the gate)
+      approve_work_plan: true, decline_work_plan: true, resume_work_plan: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);

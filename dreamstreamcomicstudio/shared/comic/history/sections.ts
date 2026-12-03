@@ -62,6 +62,8 @@ export type TopLevelSection =
 export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection>> = {
   v: 'excluded',
   directorDraft: 'excluded',
+  // A plan of work is a forward-only record of approved spending: a restore never rewinds it.
+  workPlan: 'excluded',
   id: 'excluded',
   createdAt: 'excluded',
   updatedAt: 'excluded',

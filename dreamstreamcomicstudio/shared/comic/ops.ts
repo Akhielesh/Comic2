@@ -53,6 +53,7 @@ import {
   type ComicDoc,
   type Cover,
   type DirectorDraft,
+  type WorkPlan,
   type DocSafety,
   type EditionTextField,
   type Format,
@@ -164,6 +165,8 @@ export type DocSafetyPatch = {
 
 export type DocOp =
   | { op: 'director_draft'; draft: DirectorDraft }
+  /** The comic's plan of work (server only): proposed, its run's progress, a stop, or null to clear it. */
+  | { op: 'work_plan'; plan: WorkPlan | null }
   | { op: 'brief'; patch: Partial<Brief> }
   | { op: 'note_add'; text: string }
   | { op: 'format'; patch: Partial<Format> }
@@ -420,6 +423,12 @@ export type StudioAction =
   | { type: 'take_over_director_draft' }
   /** "Not now" on a draft_offer card: free, stamps the card, starts nothing. */
   | { type: 'decline_draft_offer'; cardId: string }
+  /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
+   *  showed (a fresh price over it by more than 15% + $0.01 posts a fresh card instead), `checkpoints` the ids of the
+   *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval. */
+  | { type: 'approve_work_plan'; planId: string; quotedUsd: number; checkpoints?: string[] }
+  | { type: 'decline_work_plan'; planId: string }
+  | { type: 'resume_work_plan'; planId: string }
   | SpendAction
   | { type: 'approve_gate'; gateId: string }
   | { type: 'decline_gate'; gateId: string }
@@ -556,7 +565,7 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
 export const INVERTIBLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([...CLIENT_PATCHABLE_OPS, ...PRO_PAGE_PATCH_OPS, ...PRO_EDIT_OPS]);
 /** Server-only (contract test asserts none of these is patchable). */
 export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
-  'director_draft', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
+  'director_draft', 'work_plan', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
   'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
   // --- history ---
   'history_restore',
@@ -2141,6 +2150,11 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
   switch (op.op) {
     case 'director_draft':
       return { ...doc, directorDraft: { ...op.draft } };
+    case 'work_plan': {
+      if (op.plan) return { ...doc, workPlan: op.plan };
+      const { workPlan: _gone, ...rest } = doc;
+      return rest as ComicDoc;
+    }
     case 'brief':
       return { ...doc, brief: { ...doc.brief, ...op.patch, notes: op.patch.notes || doc.brief.notes } };
     case 'note_add': {

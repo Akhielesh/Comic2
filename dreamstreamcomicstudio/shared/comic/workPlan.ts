@@ -1,0 +1,235 @@
+// Plan of work (docs/features/live-agent.md § Plan of work): one Approve, then the Director carries the whole run.
+//
+// Pure. The stored shapes live in doc.ts (ComicDoc.workPlan, the `work_plan` card); this file derives a plan's steps
+// from the comic as it stands, decides the run's next move (nextStep: run the next step, stop, or done) and words the
+// rows, the stops and the progress line. The server prices the steps (server/src/comic/workPlan.ts) and runs them, one
+// after another off each step's completion; the client renders the card and the ActivityLine from the same functions.
+//
+// Kinds: 'run' is the comic's own steps (plan, cast sheets, pages, cover, ready). A later kind adds its own derivation
+// next to runStepsFor and reuses everything else here (the card, the stepper and nextStep are kind-agnostic).
+//
+// Stops (the owner's rule: no stop after the one Approve unless the plan grows, or the person asked for a checkpoint):
+//   stopped    the person pressed Stop (Resume continues under the same approval);
+//   grew       a step still to run now has more to do than approved, or new cast needs sheets the plan did not have;
+//   price      the next paid step's fresh quote is over its approved quote × 1.15 + $0.01 (jobs.ts quoteIsStale), or
+//              the steps still to run are over their approved sum by the same tolerance;
+//   budget     the next paid step would cross the comic's budget cap;
+//   checkpoint the person ticked "Show me first" on the next step.
+// The balance check ('credit') and a failed step ('failed') are outcomes of running a step, not of nextStep.
+
+import type { ComicDoc, WorkPlan, WorkPlanStopReason, WorkStep, WorkStepKind } from './doc.js';
+import { splitHeldBack } from './pagePlanCheck.js';
+import { coverNeedsDraw, pageTargets, sheetTargets } from './plan.js';
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// ── Money tolerance (one rule with jobs.ts quoteIsStale) ─────────────────────
+
+export const PRICE_TOLERANCE = { ratio: 1.15, plusUsd: 0.01 } as const;
+
+/** The most a run may spend for an approved amount: × 1.15 + $0.01. */
+export const ceilingFor = (usd: number): number => round4(Math.max(0, usd) * PRICE_TOLERANCE.ratio + PRICE_TOLERANCE.plusUsd);
+
+/** A fresh price moved past the approved one by more than the tolerance. */
+export const priceMoved = (approvedUsd: number, freshUsd: number): boolean => round4(freshUsd) > ceilingFor(approvedUsd);
+
+/** The quoted total of a plan's rows (what the card's footer says first). */
+export const planTotalUsd = (steps: readonly WorkStep[]): number => round4(steps.reduce((sum, s) => sum + s.usd, 0));
+
+/** The honest upper bound of a plan's rows (a row's maxUsd when it has one). */
+export const planMaxUsd = (steps: readonly WorkStep[]): number => round4(steps.reduce((sum, s) => sum + Math.max(s.usd, s.maxUsd ?? 0), 0));
+
+/** A row that costs something. */
+export const isPaidStep = (step: Pick<WorkStep, 'usd' | 'maxUsd'>): boolean => step.usd > 0 || (step.maxUsd ?? 0) > 0;
+
+/** A plan that is still the comic's open business: offered, running or paused. */
+export const isPlanLive = (plan: Pick<WorkPlan, 'status'> | null | undefined): boolean =>
+  !!plan && (plan.status === 'proposed' || plan.status === 'running' || plan.status === 'paused');
+
+/** The rows still to run (not done), in order. */
+export const remainingSteps = (plan: Pick<WorkPlan, 'steps'>): WorkStep[] => plan.steps.filter((s) => s.status !== 'done');
+
+// ── Derivation: the 'run' kind ───────────────────────────────────────────────
+
+/** One step a comic needs now, before it is priced. */
+export interface StepNeed {
+  kind: WorkStepKind;
+  count?: number;
+}
+
+/** The page count a plan would be written for. */
+const plannedPageCount = (doc: Pick<ComicDoc, 'format'>): number => Math.max(1, Math.round(doc.format.pageCount || 1));
+
+/**
+ * The comic's own steps as it stands, in run order: write the page plan (none yet), draw the cast sheets that are
+ * missing, draw the pages that are undrawn or out of date (never the ones the plan-fit check holds back), draw the cover
+ * when it is missing or out of date, then "Ready to publish". Empty when there is nothing to do. A handmade book has
+ * its own one-approval flow on its bench and never gets a run plan.
+ */
+export const runStepsFor = (doc: ComicDoc): StepNeed[] => {
+  if (doc.handmade) return [];
+  const needs: StepNeed[] = [];
+  const planned = doc.planStatus !== 'none' && doc.pages.length > 0;
+  if (!planned) needs.push({ kind: 'plan', count: plannedPageCount(doc) });
+  const sheets = sheetTargets(doc).length;
+  if (sheets) needs.push({ kind: 'sheets', count: sheets });
+  const pages = planned ? splitHeldBack(doc, pageTargets(doc).map((p) => p.id)).draw.length : plannedPageCount(doc);
+  if (pages) needs.push({ kind: 'pages', count: pages });
+  if (coverNeedsDraw(doc)) needs.push({ kind: 'cover' });
+  if (needs.length) needs.push({ kind: 'ready' });
+  return needs;
+};
+
+// ── Words ────────────────────────────────────────────────────────────────────
+
+/** A row's label: "Plan 8 pages", "Cast sheets (3)", "Draw 8 pages", "Cover", "Ready to publish". */
+export const stepLabel = (kind: WorkStepKind, count?: number): string => {
+  const n = Math.max(1, count ?? 1);
+  switch (kind) {
+    case 'plan':
+      return `Plan ${plural(n, 'page')}`;
+    case 'sheets':
+      return `Cast sheets (${n})`;
+    case 'pages':
+      return `Draw ${plural(n, 'page')}`;
+    case 'cover':
+      return 'Cover';
+    case 'ready':
+    default:
+      return 'Ready to publish';
+  }
+};
+
+/** What a row adds in small print, when it says something the label does not. */
+export const stepDetail = (step: Pick<WorkStep, 'kind'>): string | null => {
+  if (step.kind === 'pages') return 'Balloons are placed as each page lands (free)';
+  if (step.kind === 'plan') return 'Story, panels and words for every page';
+  return null;
+};
+
+/** The live line while a row runs: "Drawing pages". */
+export const runningLabel = (kind: WorkStepKind): string => {
+  switch (kind) {
+    case 'plan':
+      return 'Writing the page plan';
+    case 'sheets':
+      return 'Drawing cast sheets';
+    case 'pages':
+      return 'Drawing pages';
+    case 'cover':
+      return 'Drawing the cover';
+    case 'ready':
+    default:
+      return 'Finishing up';
+  }
+};
+
+/** Whether a row offers "Show me first": a paid row after another row (Approve is the first row's checkpoint). */
+export const checkpointable = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): boolean => isPaidStep(step) && plan.steps.indexOf(step) > 0;
+
+/** The checkpoint toggle's words, named after what the person would see: "Show me the plan before drawing". */
+export const checkpointLabel = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): string => {
+  const before = plan.steps[plan.steps.indexOf(step) - 1];
+  switch (before?.kind) {
+    case 'plan':
+      return 'Show me the plan before drawing';
+    case 'sheets':
+      return 'Show me the cast before drawing';
+    case 'pages':
+      return 'Show me the pages first';
+    default:
+      return 'Ask me before this step';
+  }
+};
+
+/** Why a run stopped, as a short headline (the card, the settled line and the run's message). */
+export const stopHeadline = (reason: WorkPlanStopReason): string => {
+  switch (reason) {
+    case 'grew':
+      return 'The plan grew';
+    case 'price':
+      return 'Prices moved';
+    case 'credit':
+      return 'Not enough left';
+    case 'budget':
+      return 'Budget reached';
+    case 'checkpoint':
+      return 'Your checkpoint';
+    case 'failed':
+      return 'A step didn’t finish';
+    case 'stopped':
+    default:
+      return 'Paused';
+  }
+};
+
+/** The progress the ActivityLine shows: "Step 3 of 5 · Drawing pages" (index is 1-based; the step running or next). */
+export const progressOf = (plan: Pick<WorkPlan, 'steps'>): { index: number; total: number; label: string; step: WorkStep | null } => {
+  const total = plan.steps.length;
+  const at = plan.steps.findIndex((s) => s.status !== 'done');
+  if (at < 0) return { index: total, total, label: 'Done', step: null };
+  const step = plan.steps[at];
+  return { index: at + 1, total, label: runningLabel(step.kind), step };
+};
+
+// ── The next move ────────────────────────────────────────────────────────────
+
+/** What the server measured right before the next step. */
+export interface StepFacts {
+  /** The comic's needs as it stands now (runStepsFor). */
+  needs: readonly StepNeed[];
+  /** Fresh charged quotes of the rows still to run, by row id (a row without one keeps its approved quote). */
+  fresh: Readonly<Record<string, number>>;
+  /** The person pressed Stop. */
+  stopped?: boolean;
+  /** The next paid row fits the comic's budget cap (false stops; undefined: no cap). */
+  budgetFits?: boolean;
+  /** The row whose checkpoint the person already passed (a Resume or an Approve right at it). */
+  passCheckpoint?: string;
+}
+
+export type NextMove =
+  | { kind: 'run'; step: WorkStep }
+  | { kind: 'stop'; reason: Exclude<WorkPlanStopReason, 'credit' | 'failed'>; step: WorkStep }
+  | { kind: 'done' };
+
+/** Kinds whose appearance mid-run means the plan grew even when the plan had no such row (new cast to draw). */
+const GROWS_WHEN_NEW: ReadonlySet<WorkStepKind> = new Set(['sheets']);
+
+/** The plan grew: a row still to run has more to do than approved, or new cast needs sheets the plan did not have. */
+export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed[]): boolean =>
+  needs.some((need) => {
+    const step = plan.steps.find((s) => s.kind === need.kind);
+    if (!step) return GROWS_WHEN_NEW.has(need.kind);
+    if (step.status === 'done') return false;
+    return typeof need.count === 'number' && typeof step.count === 'number' && need.count > step.count;
+  });
+
+/** Prices moved: the next paid row alone, or the rows still to run together, past the tolerance. */
+export const pricesMoved = (plan: Pick<WorkPlan, 'steps'>, fresh: Readonly<Record<string, number>>): boolean => {
+  const rest = remainingSteps(plan);
+  const next = rest[0];
+  if (!next) return false;
+  const quoteOf = (s: WorkStep) => (typeof fresh[s.id] === 'number' && Number.isFinite(fresh[s.id]) ? fresh[s.id] : s.usd);
+  if ((isPaidStep(next) || quoteOf(next) > 0) && priceMoved(Math.max(next.usd, next.maxUsd ?? 0), quoteOf(next))) return true;
+  const approved = rest.reduce((sum, s) => sum + Math.max(s.usd, s.maxUsd ?? 0), 0);
+  const now = rest.reduce((sum, s) => sum + quoteOf(s), 0);
+  return priceMoved(approved, now);
+};
+
+/**
+ * The run's next move, in the stop order stopped > grew > price > budget > checkpoint. A free row (Ready to publish)
+ * skips the money stops. `done` once every row is done.
+ */
+export function nextStep(plan: Pick<WorkPlan, 'steps'>, facts: StepFacts): NextMove {
+  const step = remainingSteps(plan)[0];
+  if (!step) return { kind: 'done' };
+  if (facts.stopped) return { kind: 'stop', reason: 'stopped', step };
+  if (planGrew(plan, facts.needs)) return { kind: 'stop', reason: 'grew', step };
+  const paid = isPaidStep(step) || (facts.fresh[step.id] ?? 0) > 0;
+  if (pricesMoved(plan, facts.fresh)) return { kind: 'stop', reason: 'price', step };
+  if (paid && facts.budgetFits === false) return { kind: 'stop', reason: 'budget', step };
+  if (step.checkpoint && facts.passCheckpoint !== step.id) return { kind: 'stop', reason: 'checkpoint', step };
+  return { kind: 'run', step };
+}

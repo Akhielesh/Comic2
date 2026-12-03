@@ -175,6 +175,19 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ planStatus: 'draft', pages: [page('pg_1', 1)], conversation: twice }))).toEqual({ why: 'plan', key: 'plan:a2:hp2' });
   });
 
+  it('a plan of work waits for its one Approve; a running or paused one does not ask', () => {
+    const steps = [
+      { id: 's1', kind: 'plan' as const, label: 'Plan 4 pages', count: 4, usd: 0.02, status: 'todo' as const },
+      { id: 's2', kind: 'pages' as const, label: 'Draw 4 pages', count: 4, usd: 0.24, status: 'todo' as const },
+    ];
+    const plan = { id: 'wp1', kind: 'run' as const, status: 'proposed' as const, steps, createdAt: NOW };
+    expect(needsYouOf(doc({ workPlan: plan }))).toEqual({ why: 'approval', key: 'work_plan:wp1' });
+    expect(needsYouOf(doc({ workPlan: { ...plan, status: 'running' } }))).toBeNull();
+    expect(needsYouOf(doc({ workPlan: { ...plan, status: 'paused' } }))).toBeNull();
+    // A spend gate is still the first thing that waits.
+    expect(needsYouOf(doc({ workPlan: plan, gate: gate() }))?.key).toBe('gate:g1');
+  });
+
   it('order: gate, then question, then plan, then style', () => {
     const cards: Card[] = [{ type: 'style_presets', id: 'sp', presetIds: ['noir-ink'] }, { type: 'plan', id: 'pl' }, options('o1')];
     const conv = [msg('u1', 'user'), msg('a1', 'assistant', cards)];

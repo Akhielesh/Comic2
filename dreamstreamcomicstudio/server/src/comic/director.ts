@@ -349,6 +349,13 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
     }
     case 'gate':
       return `[asked the user to approve a spend${tail}]`;
+    case 'work_plan': {
+      // A plan of work: its rows as words, never an amount (a governed creator's Director never repeats one).
+      const rows = (Array.isArray(card.steps) ? card.steps : []).map((s) => clip(s.label, 40)).join(' · ');
+      const live = cardDoc?.workPlan && cardDoc.workPlan.id === card.planId && !card.closed ? cardDoc.workPlan.status : undefined;
+      const state = outcome ? '' : live === 'proposed' ? '; waiting for the creator to approve' : live === 'running' ? '; approved and running' : live === 'paused' ? '; approved, paused' : '';
+      return `[offered a plan of work: ${rows}${state}${tail}]`;
+    }
     case 'renders':
       return `[drawing: ${clip(card.label, 80)}]`;
     case 'notice':
@@ -379,7 +386,7 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
 };
 
 /** The card types whose settled outcome the model reads (SETTLE-CORE #2(e)). */
-const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict']);
+const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan']);
 
 /**
  * One message as words for the model. With `outcomes` (and a doc), an options, gate or conflict card reads its settled
