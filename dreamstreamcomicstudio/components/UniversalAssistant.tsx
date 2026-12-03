@@ -166,9 +166,18 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
     return () => window.removeEventListener('resize', updateIsMobile);
   }, []);
 
+  // The latest bubble is in view. Opening the panel lands on it at once (a thread kept from another page can be long, and
+  // the panel never glides down all of it); a new bubble glides in, and under reduced motion it is there at once too.
+  const openSettled = useRef(false);
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isOpen, isSending]);
+    if (!isOpen) {
+      openSettled.current = false;
+      return;
+    }
+    const glide = openSettled.current && !reducedMotion;
+    openSettled.current = true;
+    messagesEndRef.current?.scrollIntoView({ behavior: glide ? 'smooth' : 'auto' });
+  }, [messages, isOpen, isSending, reducedMotion]);
 
   useEffect(() => {
     if (isOpen && !isMobile) inputRef.current?.focus();

@@ -118,12 +118,16 @@ closes so it never sits over the form.
 - A reply's Listen / Save / rating row reveals on hover or focus only where there is hover (`can-hover:`), so a touch
   screen of any width always shows it, and it stays while that reply is read aloud (its Stop never fades away under the
   pointer) or while a line under it says why a save did not go.
+- Opening the panel lands on the latest bubble at once: a thread kept from another page can be long, and the panel never
+  glides down all of it. A new bubble glides into view, or is there at once under reduced motion (the launcher and the
+  panel already appear without travelling there).
 
 Tested by `components/UniversalAssistant.thread.test.tsx` (remount and reload keep the thread; a pending reply on unmount is
 stopped in place and its late answer dropped; a reload mid-reply comes back Stopped with Ask again; Stop; 402 and 503
 bubbles; Sign in under a guest's limit and an ended sign-in; failure and rate-limit bubbles kept out of history; the
 project-change line and Start fresh; Save into the reply's own comic; a comic left behind on the dashboard gets no save; a
-too-long reply; IME Enter; the row stays visible while reading, from the CSS the app's Tailwind builds),
+too-long reply; IME Enter; the row stays visible while reading, from the CSS the app's Tailwind builds; a kept thread
+opens on its latest bubble at once, a new bubble glides, and nothing glides under reduced motion),
 `services/assistantThread.test.ts`, `services/assistantErrors.test.ts`, `services/assistantStory.test.ts`,
 `services/assistantChrome.test.ts`, `components/comicstudio/conversation/StudioComposer.test.tsx` (a keep-until-sent seed
 and its hint) and `components/comicstudio/ComicStudio.test.tsx` (the notes open in the box and wait for Send).

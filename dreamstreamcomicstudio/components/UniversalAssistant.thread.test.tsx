@@ -372,6 +372,60 @@ describe('Enter', () => {
   });
 });
 
+describe('the latest bubble', () => {
+  it('a new bubble glides in; a kept thread opens on it at once; under reduced motion nothing glides', async () => {
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    const behaviours = () => scroll.mock.calls.map(([opts]) => (opts as ScrollIntoViewOptions).behavior);
+    query.mockResolvedValue(reply('Here it is.'));
+    const first = render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+    open();
+    expect(scroll).toHaveBeenLastCalledWith({ behavior: 'auto' });
+    ask('Where is it?');
+    await screen.findByText('Here it is.');
+    expect(scroll).toHaveBeenLastCalledWith({ behavior: 'smooth' });
+    first.unmount();
+
+    // Back from another page: the kept thread opens on its latest bubble, never gliding down the whole thread.
+    scroll.mockClear();
+    const second = render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+    expect(scroll).not.toHaveBeenCalled();
+    open();
+    expect(screen.getByText('Here it is.')).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalled();
+    expect(behaviours().every((b) => b === 'auto')).toBe(true);
+    // Closed and opened again: the same.
+    fireEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
+    scroll.mockClear();
+    open();
+    expect(behaviours()).toEqual(expect.arrayContaining(['auto']));
+    expect(behaviours()).not.toContain('smooth');
+    second.unmount();
+
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q === '(prefers-reduced-motion: reduce)',
+      media: q,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+    try {
+      scroll.mockClear();
+      render(<UniversalAssistant currentView="dashboard" projects={[]} />);
+      open();
+      ask('And now?');
+      await waitFor(() => expect(screen.getAllByText('Here it is.')).toHaveLength(2));
+      expect(scroll).toHaveBeenCalled();
+      expect(behaviours().every((b) => b === 'auto')).toBe(true);
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+});
+
 /** The app folder, where tailwind.config.cjs lives. */
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const req = createRequire(path.join(APP_ROOT, 'package.json'));
