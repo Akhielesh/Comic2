@@ -72,7 +72,7 @@ import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/act
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, offerDirectorDraftBook, planPagesQuoteText, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
 import { loadPublicByProjectId } from '../comic/publication/index.js';
 import { applyAttachmentTargets, takeInbox } from '../comic/refs/index.js';
@@ -544,6 +544,28 @@ function ensureDraftCanStart(doc: ComicDoc, expectedRev: number, confirmSwitch =
   const blocked = draftStartBlock(doc);
   if (blocked) throw new StudioError('CONFLICT', blocked, { status: 409 });
 }
+
+/**
+ * What planning a Director draft of `idea` is quoted at, for the book it will plan (a stated length or a look line can
+ * change the page count), at the live text rates; and whether the comic's budget cap refuses it. The cap check is the
+ * one planPages makes before a draft's writer (spend so far, held spend, and the quote twice over: one pass and its one
+ * repair), made free and early: the chat never offers a draft the cap refuses, and a tap on an older offer is refused
+ * before the claim, so its card stays unanswered and no draft reads paused.
+ */
+async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, idea: string) {
+  const pages = draftPageCount(session.doc, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
+  const byok = spendIsByok(ctx.keys);
+  const prices = { text: await textRatesWithin(ctx) };
+  const doc = { ...session.doc, format: { ...session.doc.format, pageCount: pages } };
+  const cap = budgetOf(doc.settings);
+  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + 2 * planPagesUsd(doc, byok, prices) > cap + 1e-9;
+  const cost = costFormatterFor(ctx);
+  return { pages, overBudget, cost, price: planPagesQuoteText(doc, cost, byok, prices) };
+}
+
+/** The plain words for a draft the comic's budget cap refuses (the price in this person's terms). */
+const draftOverBudgetText = (price: string): string =>
+  `Planning this draft can use ${price}, more than this comic’s budget has left. Raise the budget in Settings, or ask for fewer pages, to draft it. Nothing was spent.`;
 
 /** Validate the body of POST /stream. Throws BAD_REQUEST with a user-safe message. */
 export function parseStreamRequest(body: unknown): StreamRequest {
@@ -1614,7 +1636,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             const draft = session.doc.directorDraft;
             if (draft && draft.status !== 'hands_on') {
               // Planning here: stop it. Planning nowhere here (a restart or a deploy ended its process): taking over spends
-              // nothing, and a stale writer elsewhere is fenced by the claim's revision guard, so it goes ahead at once.
+              // nothing, so it goes ahead at once. A draining process stops its own draft as its shutdown begins
+              // (drainStudioSessions), so it writes no plan after that.
               if (draft.status === 'planning' && session.directorDraftRunning) stopSessionWork(session);
               const { ownerBoot: _owner, ...kept } = draft;
               session.commit([{ op: 'director_draft', draft: { ...kept, status: 'hands_on' } }], { origin: 'user' });
@@ -1683,9 +1706,17 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const stored = session.doc.directorDraft;
     const fromChat = !!offer || (stored?.fromChat === true && stored.idea.trim() === idea.trim());
     const origin = fromChat ? { fromChat: true as const } : {};
+    // The budget cap, before anything is claimed or stamped (free): a refused tap leaves the offer open and no draft paused.
+    const quote = await draftPlanQuote(turnCtx, session, idea);
+    if (quote.overBudget) {
+      logger.info('comic_draft_over_budget', { projectId: turnCtx.projectId, pages: quote.pages, offer: !!offer });
+      throw new StudioError('BUDGET_EXCEEDED', governDollars(draftOverBudgetText(quote.price), quote.cost.view), { status: 402 });
+    }
+    if (turnCtx.signal.aborted) return;
     await session.claimDirectorDraft(expectedRev, idea, { fromChat });
-    // Running here, in memory: the sweeper and Take over tell this live draft from one a restart left behind.
-    const release = session.holdDirectorDraft();
+    // Running here, in memory: the sweeper and Take over tell this live draft from one a restart left behind. Shutdown
+    // stops it through the same abort as the deadline (drainStudioSessions), so a draining process writes no plan.
+    const release = session.holdDirectorDraft(abort);
     // The deadline aborts the turn, and with it the writer's signal (runDirectorDraft): queued writer calls leave at once.
     const deadline = setTimeout(abort, DIRECTOR_DRAFT_LEASE_MS - 60_000);
     deadline.unref?.();
@@ -1725,15 +1756,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       logger.info('comic_draft_offer_blocked', { projectId: ctx.projectId });
       return;
     }
-    const cost = costFormatterFor(ctx);
     const hasScript = !!session.doc.source.script?.trim();
     const offerIdea = idea.trim() || (hasScript ? ADAPT_SOURCE_IDEA : FROM_SCRATCH_IDEA);
     const fromScratch = offerIdea === FROM_SCRATCH_IDEA;
-    // Quoted for the book the draft will plan (a stated length or a look line can change the page count).
-    const planned = draftPageCount(session.doc, offerIdea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
-    const quoteDoc = { ...session.doc, format: { ...session.doc.format, pageCount: planned } };
-    const rates = await textRatesWithin(ctx).catch(() => undefined);
-    const price = planPagesQuoteText(quoteDoc, cost, spendIsByok(ctx.keys), rates ? { text: rates } : undefined);
+    // Quoted for the book the draft will plan; a draft the budget cap refuses is not offered (the reply says why).
+    const { pages: planned, overBudget, cost, price } = await draftPlanQuote(ctx, session, offerIdea);
+    if (overBudget) {
+      session.commit([said, { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: governDollars(draftOverBudgetText(price), cost.view), at: at + 1 } }]);
+      logger.info('comic_draft_offer_over_budget', { projectId: ctx.projectId, pages: planned });
+      return;
+    }
     const handsOn = session.doc.directorDraft?.status === 'hands_on';
     const button = handsOn ? 'Switch and draft' : 'Draft the whole comic';
     const ask = handsOn

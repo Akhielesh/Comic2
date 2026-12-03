@@ -253,11 +253,15 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // Not saved as the source (a chat idea, a studio direction): the writer reads it as its input.
   const writerSource = script && script !== idea ? script + '\n\n' + idea : !script ? idea : undefined;
   const instructions = [guidance, screenNote?.trim()].filter(Boolean).join('\n\n');
+  // An untitled comic asks the writer for a title (the brief cannot change while it writes: assertPlanUnchanged). A
+  // titled one asks for none, so the writer is never paid for a title nobody uses.
   let writerTitle = '';
-  const written = (plan: { title?: string }) => {
-    writerTitle = typeof plan.title === 'string' ? plan.title.trim().slice(0, 100) : '';
-  };
-  const result = await planPages(ctx, { instructions }, { origin: 'director', draft: { assertActive, assertPlanUnchanged, writerSource, signal: writerSignal, written } });
+  const written = untitled(session.doc.brief.title)
+    ? (plan: { title?: string }) => {
+      writerTitle = typeof plan.title === 'string' ? plan.title.trim().slice(0, 100) : '';
+    }
+    : undefined;
+  const result = await planPages(ctx, { instructions }, { origin: 'director', draft: { assertActive, assertPlanUnchanged, writerSource, signal: writerSignal, ...(written ? { written } : {}) } });
   // Not enough credit to plan (credit-safety.md §2): the "Not enough credit" card is already in the chat and nothing
   // was written or charged. The draft stops there, with the idea kept, so it can start again after a top-up.
   if (result.status === 'blocked' && result.code === 'BILLING_DENIED' && session.doc.directorDraft?.status === 'planning') {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc } from '../../../shared/comic/doc.js';
 import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
+import { comicTextCapacity } from './generationCapacity.js';
 import { pendingUsdOf, runAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { writePagePlan } from './writer.js';
@@ -194,10 +195,13 @@ describe('the idea a "you decide" in chat drafts from', () => {
     const first = setup();
     await runDirectorDraft(first.ctx, idea);
     expect(first.session.doc.brief.title).toBe('The Last Letter');
+    // Only an untitled comic asks the writer for a title; a titled one pays for none.
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].title).toBe(true);
     const second = setup();
     second.session.commit([{ op: 'brief', patch: { title: 'River Mail' } }]);
     await runDirectorDraft(second.ctx, idea);
     expect(second.session.doc.brief.title).toBe('River Mail');
+    expect(vi.mocked(writePagePlan).mock.calls[1][0].title).toBeUndefined();
   });
 
   it('strips the studio\'s pasted-script and photo notes and questions to the studio', () => {
@@ -319,4 +323,46 @@ describe('the writer signal of a draft', () => {
       expect(seen?.aborted).toBe(true);
     });
   }
+});
+
+// code-server-draft-deadline, end to end: the draft's own writer call, queued behind this creator's other text calls,
+// leaves the text queue the moment the deadline aborts the turn. Nothing is reserved and no model is called. (Through
+// the real writer and billedLlm: the signal planPages passes must be the one comicTextCapacity waits on.)
+describe('a queued writer call of a draft at its deadline', () => {
+  it('leaves the text queue at once when the turn aborts, with no reserve and no model call', async () => {
+    const realWriter = await vi.importActual<typeof import('./writer.js')>('./writer.js');
+    vi.mocked(writePagePlan).mockImplementation(realWriter.writePagePlan);
+    const doc = createEmptyDoc('p');
+    doc.directorDraft = { status: 'planning', idea };
+    doc.settings.confirm = 'never';
+    const session = newSession(doc);
+    const turn = new AbortController();
+    const llm = scriptedLlm();
+    const ctx = testContext(session, { signal: turn.signal, llm });
+    // Fill this creator's text slots with calls that hold until the end of the test.
+    let releaseHeld!: () => void;
+    const hold = new Promise<void>((resolve) => (releaseHeld = resolve));
+    const held = Array.from({ length: 6 }, () => comicTextCapacity.run(ctx.userId, undefined, () => hold));
+    const run = comicTextCapacity.run.bind(comicTextCapacity);
+    let queued!: () => void;
+    const writerQueued = new Promise<void>((resolve) => (queued = resolve));
+    const spy = vi.spyOn(comicTextCapacity, 'run').mockImplementation((creator, signal, work, options) => {
+      queued();
+      return run(creator, signal, work, options);
+    });
+    try {
+      const draft = runDirectorDraft(ctx, idea).then(() => 'finished', (err: unknown) => err);
+      await writerQueued;
+      turn.abort();
+      const outcome = await Promise.race([draft, new Promise((resolve) => setTimeout(() => resolve('still queued'), 1_000))]);
+      expect(outcome).toMatchObject({ code: 'CANCELLED' });
+      expect(llm.calls).toHaveLength(0);
+      expect(ctx.billingFake.reserves).toHaveLength(0);
+      expect(pendingUsdOf(session)).toBe(0);
+    } finally {
+      spy.mockRestore();
+      releaseHeld();
+      await Promise.all(held);
+    }
+  });
 });

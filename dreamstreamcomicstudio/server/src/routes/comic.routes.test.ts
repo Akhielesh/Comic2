@@ -10,7 +10,7 @@ import { NON_SPEND_ACTION_TYPES, SPEND_ACTION_TYPES } from '../../../shared/comi
 import type { PublicComicPayload, PublicPublicationInfo } from '../../../shared/comic/publication.js';
 import type { StudioUsage } from '../../../shared/comic/capabilities.js';
 import { SAFE_TAKE_LINE, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety.js';
-import { __resetSessionsForTests, peekStudioSession } from '../comic/session.js';
+import { __resetSessionsForTests, drainStudioSessions, peekStudioSession } from '../comic/session.js';
 import { __resetAccessCacheForTests } from '../comic/access.js';
 import { runDirectorDraft } from '../comic/directorDraft.js';
 import { recoveryOps, DIRECTOR_DRAFT_LEASE_MS, StudioSession } from '../comic/session.js';
@@ -410,6 +410,60 @@ describe('owner-selected private director drafts', () => {
     expect(saved.spend.totalUsd).toBe(0);
     // The stage strip and My comics read the open offer as waiting on the creator.
     expect(needsYouOf(saved)).toEqual({ why: 'question', key: `card:${msg!.id}:${card!.id}` });
+  });
+
+  it('offers no draft the comic’s budget cap would refuse, and a tap on an older offer starts nothing', async () => {
+    const doc = seed(createEmptyDoc('delegated-budget'));
+    doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
+    await stream(doc.id, { kind: 'message', text: 'you decide' });
+    const older = offerOf(doc.id).card!;
+    // The creator lowers the comic's budget below the planning estimate (one pass and its one repair).
+    peekStudioSession(doc.id)!.commit([{ op: 'settings', patch: { budgetUsd: 0.0001 } }]);
+    const asked = await stream(doc.id, { kind: 'message', text: 'U decide the rest.' });
+    expect(asked.events.filter(e => e.type === 'error')).toEqual([]);
+    const reply = peekStudioSession(doc.id)!.doc.conversation.at(-1)!;
+    expect(reply).toMatchObject({ role: 'assistant', text: expect.stringMatching(/^Planning this draft can use .+ for 6 pages.+, more than this comic’s budget has left\./) });
+    expect(reply.cards ?? []).toEqual([]);
+    expect(offerOf(doc.id).card?.id).toBe(older.id);
+    // The older card's button: refused before the claim, so the offer stays open and no draft reads paused.
+    const rev = peekStudioSession(doc.id)!.doc.rev;
+    const tapped = await stream(doc.id, { kind: 'action', action: { type: 'start_director_draft', idea: older.idea, expectedRev: rev, offerId: older.id } });
+    expect(tapped.events.find(e => e.type === 'error')).toMatchObject({ code: 'BUDGET_EXCEEDED', message: expect.stringMatching(/Raise the budget in Settings/) });
+    expect(offerOf(doc.id).card?.answer).toBeUndefined();
+    expect(peekStudioSession(doc.id)!.doc.directorDraft).toBeUndefined();
+    expect(peekStudioSession(doc.id)!.doc.spend.totalUsd).toBe(0);
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+  });
+
+  it('a deploy stops a running draft at once: the draining process saves it interrupted, never a plan written after', async () => {
+    const doc = seed(createEmptyDoc('p-draining'));
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    // Left alone, this draft writes its plan 3 s in (inside the drain window); stopped, it ends as the real one does.
+    draftExecutor.mockImplementationOnce(async (ctx) => {
+      started();
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 3_000);
+        ctx.signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new StudioError('CANCELLED', 'AI-led drafting stopped.', { status: 409 }));
+        }, { once: true });
+      });
+      ctx.session.commit([{ op: 'pages', pages: plannedDoc().pages }], { origin: 'job' });
+      return { pageId: plannedDoc().pages[0].id };
+    });
+    const request = start(doc.id, idea, 0);
+    await running;
+    expect(peekStudioSession(doc.id)!.directorDraftRunning).toBe(true);
+    const began = Date.now();
+    await drainStudioSessions(10_000);
+    expect(Date.now() - began).toBeLessThan(2_500);
+    await request;
+    const saved = store.docs.get(doc.id)!.doc;
+    expect(saved.directorDraft).toMatchObject({ status: 'interrupted', idea });
+    expect(saved.directorDraft?.ownerBoot).toBeUndefined();
+    expect(saved.pages).toEqual([]);
   });
 
   it('offers no draft where the claim would refuse one, and says why, free', async () => {

@@ -407,26 +407,36 @@ describe('writePagePlan', () => {
   });
 });
 
-// fx-draft (code-server-delegated-brief): a whole new plan names the comic; a rewrite of some pages never does.
+// fx-draft (code-server-delegated-brief): a whole new plan names the comic when its caller asks (the Director's draft of
+// an untitled comic); every other plan, and a rewrite of some pages, asks for no title and pays for none.
 describe('writePagePlan — the comic\'s title', () => {
-  it('asks a full plan for a title in its schema and task, and returns it', async () => {
+  it('asked, a full plan carries a title in its schema and task, and returns it', async () => {
     const doc = baseDoc((d) => (d.brief.title = 'Untitled comic'));
     const { llm, calls } = fakeLlm([json({ title: '  The Ledger Run  ', ...plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]) })]);
-    const out = await writePagePlan({ doc, llm });
+    const out = await writePagePlan({ doc, llm, title: true });
     expect(out.title).toBe('The Ledger Run');
     expect(calls[0].jsonSchema?.schema).toBe(TITLED_PLAN_SCHEMA);
     expect((TITLED_PLAN_SCHEMA.required as string[])).toContain('title');
     expect(String(calls[0].messages[1].content)).toContain(PLAN_TITLE_TASK);
   });
 
+  it('not asked ("Plan the pages"), a full plan keeps the plain schema and task and returns no title', async () => {
+    const doc = baseDoc((d) => (d.brief.title = 'Untitled comic'));
+    const { llm, calls } = fakeLlm([json({ title: 'Unasked', ...plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]) })]);
+    const out = await writePagePlan({ doc, llm });
+    expect(out.title).toBeUndefined();
+    expect(calls[0].jsonSchema?.schema).toBe(PAGE_PLAN_SCHEMA);
+    expect(String(calls[0].messages[1].content)).not.toContain(PLAN_TITLE_TASK);
+  });
+
   it('a reply without a title gives none, and a page rewrite neither asks nor returns one', async () => {
     const doc = baseDoc();
     const none = fakeLlm([json(plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]))]);
-    expect((await writePagePlan({ doc, llm: none.llm })).title).toBeUndefined();
+    expect((await writePagePlan({ doc, llm: none.llm, title: true })).title).toBeUndefined();
     const planned = baseDoc();
     planned.pages = (await writePagePlan({ doc: planned, llm: fakeLlm([json(plan([rawPage(1, [rawPanel()]), rawPage(2, [rawPanel()])]))]).llm })).pages;
     const revise = fakeLlm([json({ title: 'Ignored', ...plan([rawPage(1, [rawPanel()])]) })]);
-    const out = await writePagePlan({ doc: planned, llm: revise.llm, pageIds: [planned.pages[0].id] });
+    const out = await writePagePlan({ doc: planned, llm: revise.llm, pageIds: [planned.pages[0].id], title: true });
     expect(out.title).toBeUndefined();
     expect(revise.calls[0].jsonSchema?.schema).toBe(PAGE_PLAN_SCHEMA);
   });
@@ -449,7 +459,7 @@ describe('writePagePlan — long plans', () => {
 
   it('outlines first, writes pages in chunks, shares new cast across chunks', async () => {
     const doc = baseDoc((d) => (d.format.pageCount = 12));
-    const { llm, calls } = scriptedLlm((req, user) => {
+    const respond = (req: LlmRequest, user: string) => {
       if (req.jsonSchema?.name === 'comic_page_outline') {
         return {
           title: 'Ledger of Monsoons',
@@ -469,12 +479,19 @@ describe('writePagePlan — long plans', () => {
         ),
         newCast: [kale]
       };
-    });
-    const out = await writePagePlan({ doc, llm });
+    };
+    const { llm, calls } = scriptedLlm(respond);
+    const out = await writePagePlan({ doc, llm, title: true });
     expect(calls.map((c) => c.jsonSchema?.name)).toEqual(['comic_page_outline', 'comic_page_plan', 'comic_page_plan', 'comic_page_plan']);
-    // The outline names the comic (fx-draft): the title the draft gives an untitled comic.
+    // Asked, the outline names the comic (fx-draft): the title the draft gives an untitled comic.
     expect(out.title).toBe('Ledger of Monsoons');
     expect(String(calls[0].messages[1].content)).toContain(PLAN_TITLE_TASK);
+    expect((calls[0].jsonSchema?.schema as { required?: string[] }).required).toContain('title');
+    // Not asked: the outline keeps its plain schema and task, and no title comes back.
+    const plain = scriptedLlm(respond);
+    expect((await writePagePlan({ doc, llm: plain.llm })).title).toBeUndefined();
+    expect((plain.calls[0].jsonSchema?.schema as { properties: Record<string, unknown> }).properties.title).toBeUndefined();
+    expect(String(plain.calls[0].messages[1].content)).not.toContain(PLAN_TITLE_TASK);
     const chunkUser = String(calls[1].messages[1].content);
     expect(chunkUser).toContain('STORY OUTLINE (binding');
     expect(chunkUser).toContain('Page 12: Beat 12 Hook: Hook 12');
