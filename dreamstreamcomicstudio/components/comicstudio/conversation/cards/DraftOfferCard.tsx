@@ -11,13 +11,15 @@
 //     are off (SETTLED_CARDS, the kill switch): an offer the creator declined, or took for a draft since paused, never
 //     starts the writer from earlier in the chat;
 //   - a handmade book's offer is its storyboard ("Make the storyboard": every word kept, in order), and it waits, offering
-//     nothing, until the book's words are confirmed (the server checks they haven't changed since).
+//     nothing, while the storyboard itself can't be made: words not confirmed, changed since, or none (planBlock.ts, the
+//     rule the server's claim reads).
 // Ink only: the button spends (the writer), so no colour sits on it or beside it.
 
 import React, { useState } from 'react';
 import type { DraftOfferCard as DraftOfferCardData } from '../../../../shared/comic/doc';
 import { DIRECTOR_DRAFT_IDEA_LIMIT } from '../../../../shared/comic/doc';
 import { HANDMADE_DRAFT_WAIT } from '../../../../shared/comic/handmade/step';
+import { storyboardBlock } from '../../../../shared/comic/handmade/planBlock';
 import type { StudioAction } from '../../../../shared/comic/ops';
 import { cn } from '../../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../../chat/studioDesign';
@@ -41,8 +43,9 @@ export const draftOfferBlock = (studio: Pick<Studio, 'doc' | 'renderingTotal'>):
   if (status === 'review') return 'The saved draft no longer has pages. Switch to hands-on in Drafting mode to start again.';
   if (doc.planStatus !== 'none') return 'This comic’s page plan has no pages left. Add a page on the board to carry on.';
   if (studio.renderingTotal > 0) return 'Something is still drawing. You can draft once it finishes.';
-  // A handmade book's draft arranges its confirmed words, never a story written over them.
-  if (doc.handmade && !doc.handmade.text?.confirmedAt) return HANDMADE_DRAFT_WAIT;
+  // A handmade book's draft arranges its confirmed words, never a story written over them: it waits whenever the
+  // storyboard would (words not confirmed, changed since Confirm, or none), the same rule the server's claim reads.
+  if (doc.handmade && storyboardBlock(doc.handmade)) return HANDMADE_DRAFT_WAIT;
   return null;
 };
 

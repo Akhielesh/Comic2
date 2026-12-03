@@ -15,6 +15,7 @@
 
 import { handmadeStartOps } from '../../../shared/comic/handmade/start.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
+import { storyboardBlock } from '../../../shared/comic/handmade/planBlock.js';
 import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
 import { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
 export { blockedAssetPaths, servablePaths } from '../comic/ownerAssetVisibility.js';
@@ -77,7 +78,7 @@ import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/act
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -545,8 +546,8 @@ export function draftStartBlock(doc: ComicDoc): string | null {
   }
   // Handmade Books: a draft of a book arranges its confirmed words (runDirectorDraft: the verbatim storyboard). Until they
   // are confirmed and unchanged since, a draft would write a new story over the child's words, so none is offered or
-  // claimed (the storyboard's own gate, quoteHandmadePlan, decides).
-  if (doc.handmade && quoteHandmadePlan(doc, { byok: false }).blocked) return HANDMADE_DRAFT_WAIT;
+  // claimed (the storyboard's own rule, planBlock.ts storyboardBlock, decides: the offer card and "Needs you" read it too).
+  if (doc.handmade && storyboardBlock(doc.handmade)) return HANDMADE_DRAFT_WAIT;
   return null;
 }
 
@@ -573,7 +574,7 @@ async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, 
     const cap = budgetOf(session.doc.settings);
     const overBudget = cap !== undefined && round4(session.doc.spend.totalUsd + pendingUsdOf(session) + quote.estimate.usd) > cap + 1e-9;
     const cost = costFormatterFor(ctx);
-    return { pages: quote.pages, overBudget, cost, price: `${cost.approx(quote.estimate.usd)} for ${quote.pages === 1 ? '1 page' : `${quote.pages} pages`}`, handmade: true as const };
+    return { pages: quote.pages, overBudget, cost, price: `${cost.approx(quote.estimate.usd)} for ${quote.pages === 1 ? '1 page' : `${quote.pages} pages`}`, handmade: true as const, estimate: quote.estimate };
   }
   const pages = draftPageCount(session.doc, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
   const byok = spendIsByok(ctx.keys);
@@ -1759,6 +1760,15 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       throw new StudioError('BUDGET_EXCEEDED', governDollars(draftOverBudgetText(quote.price, quote.handmade), quote.cost.view), { status: 402 });
     }
     if (turnCtx.signal.aborted) return;
+    // Handmade Books: this draft IS the book's storyboard, the same paid step as the Book bench's Make the storyboard
+    // (handmade_plan, a small direct ask). It waits for Approve exactly when that button does (confirm 'always', or past
+    // the big-spend line): the tap opens the storyboard's own approval card (runFeatureAction decides it, as for the
+    // bench) and claims no draft. The offer stays open; its card reads "Answer the open approval first" meanwhile.
+    if (quote.handmade && directAskWaits(session.doc, quote.estimate)) {
+      logger.info('comic_draft_storyboard_gated', { projectId: turnCtx.projectId, pages: quote.pages, offer: !!offer });
+      await runAction(turnCtx, { type: 'handmade_plan', quotedUsd: quote.estimate.usd }, { confirmed: true, origin: 'user', ...(turnCtx.caps ? { caps: turnCtx.caps } : {}) });
+      return;
+    }
     await session.claimDirectorDraft(expectedRev, idea, { fromChat });
     // Running here, in memory: the sweeper and Take over tell this live draft from one a restart left behind. Shutdown
     // stops it through the same abort as the deadline (drainStudioSessions), so a draining process writes no plan.

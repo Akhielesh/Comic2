@@ -8,8 +8,8 @@
 //  1. approval: an open spend gate (doc.gate.status === 'open');
 //  2. question: in any assistant message since the person's last message, newest first, while the card is still live
 //     by the settle rule (a later agent turn settles it; a message from work already running does not), an open options card with
-//     choices, an unresolved conflict card, an unanswered draft offer (while no draft is under way), a pending publish
-//     confirm, or a live model-outage choice; in the same place,
+//     choices, an unresolved conflict card, an unanswered draft offer (while no draft is under way, and for a handmade book
+//     while its storyboard can be made), a pending publish confirm, or a live model-outage choice; in the same place,
 //     credit: a live `credit` card (a run that stopped on an empty key, a step that did not fit), which waits on a
 //     top-up or a key switch, not on an answer;
 //  3. plan: the page plan waits for its OK (planStatus 'draft', at least one page, a live plan card, a handmade book's
@@ -20,6 +20,7 @@
 
 import type { Card, ComicDoc, Msg, RenderState } from './doc.js';
 import { buildSettleIndex, settleKey, type SettleIndex } from './settle.js';
+import { storyboardBlock } from './handmade/planBlock.js';
 
 export type NeedsWhy = 'approval' | 'question' | 'credit' | 'plan' | 'style';
 
@@ -89,8 +90,10 @@ const isQuestion = (doc: ComicDoc, index: SettleIndex, m: Msg, c: Card & { id: s
       return state === 'open';
     case 'draft_offer':
       // The chat's "Draft the whole comic for you?" waits on Draft or Not now (an answered offer is settled), and only
-      // while no draft is under way.
-      return state === 'open' && !draftUnderway(doc);
+      // while no draft is under way. A handmade book's offer (its storyboard) asks nothing while the storyboard can't be
+      // made (words changed since Confirm, or none: its card offers nothing then, DraftOfferCard draftOfferBlock), so the
+      // bench's own step leads (stage.ts benchNext).
+      return state === 'open' && !draftUnderway(doc) && !(doc.handmade && storyboardBlock(doc.handmade));
     case 'publish':
       return c.status === 'pending' && state === 'live';
     case 'model_outage':

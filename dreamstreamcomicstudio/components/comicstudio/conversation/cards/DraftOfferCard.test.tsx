@@ -6,7 +6,7 @@ import { createEmptyDoc, type DraftOfferCard as DraftOfferCardData } from '../..
 import { goldenBook } from '../../../../shared/comic/handmade/__fixtures__/synthStory';
 import { HANDMADE_DRAFT_WAIT } from '../../../../shared/comic/handmade/step';
 import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
-import { DraftOfferCard } from './DraftOfferCard';
+import { DraftOfferCard, draftOfferBlock } from './DraftOfferCard';
 import { CardRenderer } from './CardRenderer';
 
 const card: DraftOfferCardData = { type: 'draft_offer', id: 'card_offer', idea: 'A fox carries letters across a river.' };
@@ -51,6 +51,22 @@ describe('DraftOfferCard', () => {
     expect(screen.queryByRole('button', { name: 'Make the storyboard' })).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent(HANDMADE_DRAFT_WAIT);
     expect(unconfirmed.act).not.toHaveBeenCalled();
+  });
+
+  // The server's claim refuses these too (planBlock.ts storyboardBlock): a live button would only answer with a refusal.
+  it('on a handmade book it waits again once the words change after Confirm, or when no words are left', () => {
+    const book = goldenBook();
+    const changed = { ...book, text: { ...book.text!, hash: 'not-these-words' } };
+    const emptied = { ...book, photos: book.photos.map((p) => (p.read ? { ...p, read: { ...p.read, lines: [] } } : p)) };
+    for (const handmade of [changed, emptied]) {
+      const studio = makeFakeStudio({ doc: empty({ handmade }) });
+      expect(draftOfferBlock(studio)).toBe(HANDMADE_DRAFT_WAIT);
+      const { unmount } = render(<DraftOfferCard card={card} studio={studio} />);
+      expect(screen.queryByRole('button', { name: 'Make the storyboard' })).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent(HANDMADE_DRAFT_WAIT);
+      unmount();
+    }
+    expect(draftOfferBlock(makeFakeStudio({ doc: empty({ handmade: book }) }))).toBeNull();
   });
 
   it('a card with no idea of its own drafts the saved script', async () => {

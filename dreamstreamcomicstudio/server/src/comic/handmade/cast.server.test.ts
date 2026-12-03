@@ -395,3 +395,49 @@ describe('handmade_plan', () => {
     expect(out.message).toMatch(/never rewritten/);
   }, SLOW);
 });
+
+// A Director draft of the book is its storyboard: the draft's own end (its deadline, or a shutdown that stops it:
+// drainStudioSessions → stopDirectorDraft) aborts the turn, never the session, and that must stop the storyboard too.
+describe('a Director draft of the book', () => {
+  for (const how of ['deadline', 'shutdown'] as const) {
+    it(`stops at its ${how}: no later part is bought or kept, and the storyboard is as it was`, async () => {
+      const doc = bookDoc();
+      const llm = plannerFor(doc);
+      const before = { ...doc, directorDraft: { status: 'planning' as const, idea: 'Make the storyboard' }, settings: { ...doc.settings, confirm: 'never' as const } };
+      const session = newSession(before, undefined, 'user-1');
+      const turn = new AbortController();
+      const ctx = testContext(session, { llm, assets: assetsFor(doc) as unknown as FakeAssetStore, images: fakeImages(), signal: turn.signal });
+      const release = session.holdDirectorDraft(() => turn.abort());
+      const parts = quoteHandmadePlan(doc, { byok: false }).parts;
+      expect(parts).toBeGreaterThan(1);
+      // The draft ends while the planner arranges part 2: part 1's pages have landed by then.
+      const inner = llm.complete.bind(llm);
+      let asked = 0;
+      let landed = 0;
+      llm.complete = async (req: LlmRequest) => {
+        if (req.jsonSchema?.name === 'handmade_storyboard') {
+          asked += 1;
+          if (asked === 2) {
+            landed = session.doc.pages.length;
+            if (how === 'shutdown') expect(session.stopDirectorDraft()).toBe(true);
+            else turn.abort();
+          }
+        }
+        return inner(req);
+      };
+      const { runDirectorDraft } = await import('../directorDraft.js');
+      await expect(runDirectorDraft(ctx, 'Make the storyboard')).rejects.toMatchObject({ code: 'CANCELLED' });
+      release();
+      expect(landed).toBeGreaterThan(0);
+      expect(asked).toBe(2);
+      const after = session.doc;
+      expect(after.pages).toHaveLength(0);
+      expect(after.planStatus).toBe(before.planStatus);
+      expect(after.format.pageCount).toBe(before.format.pageCount);
+      expect(after.handmade!.status).toBe(before.handmade!.status);
+      expect(after.conversation.flatMap((m) => m.cards ?? []).some((c) => c.type === 'handmade_plan')).toBe(false);
+      // What the planner used is recorded (paid), and nothing is held back for it any more.
+      expect(after.spend.entries.some((e) => e.kind === 'plan')).toBe(true);
+    }, SLOW);
+  }
+});

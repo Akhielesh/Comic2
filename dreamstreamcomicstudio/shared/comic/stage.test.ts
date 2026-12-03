@@ -22,6 +22,7 @@ import { summarizeComicWork } from './workspaceActivity';
 import { makeSampleDoc } from '../../components/comicstudio/board/__fixtures__/sampleDoc';
 import { emptyBook } from './handmade/book';
 import { synthBook } from './handmade/__fixtures__/synthBook';
+import { buildSource, sourceHashOf } from './handmade/source';
 import type { HandmadeBook } from './handmade/types';
 
 const NOW = 1_800_000_000_000;
@@ -655,6 +656,30 @@ describe('a handmade book follows its Book bench', () => {
       drawnPages(d, 3);
     });
     expect(comicStage(done).next).toEqual({ key: 'publish', label: 'Read and publish', place: 'read' });
+  });
+
+  // The chat's offer of the storyboard (draft_offer) asks only while the storyboard can be made: the server's claim
+  // refuses it once the words changed after Confirm, or none are left, so the bench's own step leads then.
+  it('the chat’s storyboard offer asks only while the storyboard can be made; otherwise the bench’s step leads', () => {
+    const offer: Card = { type: 'draft_offer', id: 'do', idea: 'Make the storyboard' };
+    const checked = (book: HandmadeBook): HandmadeBook['text'] => ({ spelling: 'as_written', tags: 'keep', words: 9, confirmedAt: NOW, hash: sourceHashOf(buildSource(book)) });
+    const offered = (change: (book: HandmadeBook) => HandmadeBook) =>
+      built((d) => {
+        d.handmade = change({ ...d.handmade!, text: checked(d.handmade!) });
+        d.conversation = [msg('u1', 'user'), msg('a1', 'assistant', [offer])];
+      });
+    expect(comicStage(offered((b) => b)).next).toEqual({ key: 'answer_director', label: 'Answer the Director', place: 'composer' });
+    const changed = offered((b) => ({ ...b, text: { ...b.text!, hash: 'not-these-words' } }));
+    expectStep(changed, 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+    const emptied = offered((b) => ({ ...b, photos: b.photos.map((p) => (p.read ? { ...p, read: { ...p.read, lines: [] } } : p)) }));
+    expectStep(emptied, 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+  });
+
+  // Drafting mode only opens the bench for a book, so "Resume the draft" would lead nowhere new: the bench's step leads.
+  it('a handmade draft stopped before any page leads with the bench’s step, never “Resume the draft”', () => {
+    const stopped = built((d) => (d.directorDraft = { status: 'interrupted', idea: 'Make the storyboard' }));
+    expect(stageFacts(stopped).next).not.toBe('resume_draft');
+    expectStep(stopped, 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
   });
 
   it('a stored bench step reads back in any stage before Publish, never in Publish', () => {

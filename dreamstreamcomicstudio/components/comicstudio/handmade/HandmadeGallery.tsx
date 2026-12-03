@@ -148,10 +148,24 @@ const storyboardDoc = (): ComicDoc => {
   };
 };
 
-/** A confirmed book with no storyboard yet: the chat's draft offer makes the storyboard (never a new story). */
+/**
+ * A confirmed book with no storyboard yet: the chat's draft offer makes the storyboard (never a new story). It has one
+ * read page of invented words, since the offer, like the storyboard, offers nothing for a book with no words.
+ */
 const offerStudio = () => {
   const base = createEmptyDoc('gallery_handmade_offer', 'The Kite Day', 0);
-  const handmade = { v: 1, status: 'confirmed', photos: [], order: [], share: { hideByline: true }, text: { confirmedAt: 1, spelling: 'as_written', tags: 'keep', words: 19 } };
+  const line = (id: string, text: string, i: number) => ({ id, text, box: [80, 100 + i * 90, 840, 70], conf: 0.95, kind: 'text' });
+  const read = {
+    key: 'gallery',
+    status: 'ready',
+    model: 'gallery',
+    kind: 'story',
+    startsMid: false,
+    endsMid: false,
+    lines: [line('l1', 'Once there was a fox called Pip.', 0), line('l2', '“Can we fly the kite?” asked Pip.', 1), line('l3', '“Yes please,” said Tam.', 2)]
+  };
+  const page = { id: 'gl_hm_page1', role: 'page', captureRank: 0, cleanup: { confidence: 0.9, flags: [] }, read };
+  const handmade = { v: 1, status: 'confirmed', photos: [page], order: [{ photoId: page.id }], share: { hideByline: true }, text: { confirmedAt: 1, spelling: 'as_written', tags: 'keep', words: 18 } };
   const doc = { ...base, handmade } as unknown as ComicDoc;
   return { doc, act: async () => undefined, busy: false, messageBusy: false, renderingTotal: 0 };
 };

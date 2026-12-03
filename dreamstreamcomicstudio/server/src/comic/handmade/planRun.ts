@@ -96,8 +96,12 @@ export const verbatimContextOf = (doc: ComicDoc, src: SourceBook, range?: { from
 /**
  * Makes the storyboard now (after the gate: the caller already decided this spend may run). Returns the outcome the
  * action or the director reports.
+ *
+ * `signal`: what stops the storyboard between parts and inside the planner call. Stop (the session) by default; a
+ * Director draft passes its turn's signal joined to Stop, so its deadline and a shutdown (drainStudioSessions) stop it
+ * too, and the storyboard is put back as it was (no later part is bought or kept).
  */
-export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOptions, args: { pages?: number }): Promise<ActionOutcome> {
+export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOptions, args: { pages?: number; signal?: AbortSignal }): Promise<ActionOutcome> {
   const before = ctx.session.doc;
   const book = before.handmade;
   if (!book) throw new StudioError('NOT_FOUND', 'This comic has no handmade book.', { status: 404 });
@@ -115,7 +119,7 @@ export async function planHandmadeBook(ctx: StudioContext, opts: RunActionOption
   }
 }
 
-async function planGuarded(ctx: StudioContext, opts: RunActionOptions, args: { pages?: number }, before: ComicDoc, byok: boolean): Promise<ActionOutcome> {
+async function planGuarded(ctx: StudioContext, opts: RunActionOptions, args: { pages?: number; signal?: AbortSignal }, before: ComicDoc, byok: boolean): Promise<ActionOutcome> {
   // The cast first (free): the planner names the cast members the child drew.
   try {
     await buildHandmadeCast(ctx, { origin: opts.origin });
@@ -140,7 +144,7 @@ async function planGuarded(ctx: StudioContext, opts: RunActionOptions, args: { p
   if (short) return short;
   const rating = ctx.rating ?? effectiveRating(doc, ctx.caps?.ratingCeiling).rating;
   const parts = planPartsOf(src, quote.pages);
-  const signal = ctx.session.abort.signal;
+  const signal = args.signal ?? ctx.session.abort.signal;
   const release = holdPendingSpend(ctx.session, quote.estimate.usd);
   const tracker = newTextSpendTracker();
   const llm = billedLlm(ctx, { stage: 'plan', operation: 'comic.handmade.plan', tracker });
@@ -162,6 +166,8 @@ async function planGuarded(ctx: StudioContext, opts: RunActionOptions, args: { p
       let placed: PlacedPage[];
       try {
         const out = await writeVerbatimPart({ doc: ctx.session.doc, llm, ctx: verbatimContextOf(ctx.session.doc, src, { from: part.from, to: part.to }), pages: part.pages, part: i + 1, parts: parts.length, rating, signal });
+        // Stopped while the planner answered (a reply that came back anyway): this part is paid for, never kept.
+        if (signal.aborted) throw new StudioError('CANCELLED', 'Stopped.', { status: 409 });
         if (out.arranged === 'simply') simply += 1;
         if (out.attempts > 1) repaired += 1;
         placed = out.pages;

@@ -137,10 +137,15 @@ export function delegatedIdea(doc: ComicDoc, text: string): string {
   return idea;
 }
 
-/** The book's words are the story: the draft is the verbatim storyboard at the book's own length, then the drawing offer. */
-async function draftHandmadeBook(ctx: StudioContext, assertActive: () => void): Promise<{ pageId?: string }> {
+/**
+ * The book's words are the story: the draft is the verbatim storyboard at the book's own length, then the drawing offer.
+ * `signal` is the draft's (Stop, its deadline and a shutdown): the storyboard stops between and inside its parts and is
+ * put back as it was, so no part is bought or kept after the draft ended.
+ */
+async function draftHandmadeBook(ctx: StudioContext, assertActive: () => void, signal: AbortSignal): Promise<{ pageId?: string }> {
   const session = ctx.session;
-  const result = await planPages(ctx, { mode: 'verbatim' }, { origin: 'director' });
+  // The storyboard checks nothing a writer plan would (no source, brief or look of the idea is saved): the draft is live.
+  const result = await planPages(ctx, { mode: 'verbatim' }, { origin: 'director', draft: { assertActive, assertPlanUnchanged: assertActive, signal } });
   if (result.status === 'blocked' && result.code === 'BILLING_DENIED' && session.doc.directorDraft?.status === 'planning') {
     session.commit([{ op: 'director_draft', draft: { idea: session.doc.directorDraft.idea, status: 'interrupted' } }], { origin: 'job' });
     return {};
@@ -227,7 +232,7 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // a new page) and never rewrites them: no new source, premise, title, page count from the idea, or look. A book whose
   // words aren't confirmed yet never reaches the writer either: the storyboard refuses it in words (the claim already
   // does, routes/comic.ts draftStartBlock).
-  if (before.handmade) return draftHandmadeBook(ctx, assertActive);
+  if (before.handmade) return draftHandmadeBook(ctx, assertActive, writerSignal);
   const ops: DocOp[] = [];
   // The Library offers these as visible, editable lines. A draft uses the text actually submitted; when the creator
   // picked more than one Original, the last look they picked is the one drafted.

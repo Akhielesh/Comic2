@@ -265,8 +265,9 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     if (doc?.gate?.status === 'open') return 'review_estimate';
     if (doc?.directorDraft?.status === 'planning') return 'follow_planning';
     // An interrupted draft is resumed from its own control only while it has no pages yet; with pages the person
-    // carries on from the plan, so the stage's own step leads.
-    if (doc?.directorDraft?.status === 'interrupted' && !pages.length) return 'resume_draft';
+    // carries on from the plan, so the stage's own step leads. A handmade book's draft is its storyboard, made on the
+    // bench (Drafting mode only opens the bench for it): the bench's own step leads instead (below).
+    if (doc?.directorDraft?.status === 'interrupted' && !pages.length && !doc.handmade) return 'resume_draft';
     // The rest of what waits on the person, in needsYouOf's order (the approval is the gate above).
     if (waiting === 'question') return 'answer_director';
     // A drawing run stopped because a key ran out: the credit card in the conversation says what to do.

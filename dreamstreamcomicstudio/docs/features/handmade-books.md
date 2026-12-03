@@ -294,11 +294,23 @@ changing any.
   rewritten. The chat's draft offer (`DraftOfferCard`, `offerDirectorDraft` in `routes/comic.ts`) follows it: for a
   confirmed book it asks *Make the storyboard from your book?*, priced and capped with `quoteHandmadePlan` (the
   storyboard's own quote), and its button says **Make the storyboard**. Before the words are confirmed (or after they
-  changed) there is no offer and no claim: "you decide" gets `HANDMADE_DRAFT_WAIT` (*Read and confirm the words on the
-  Book bench first*), `start_director_draft` refuses with it (409), and `runDirectorDraft` hands any handmade book to
-  `draftHandmadeBook`, which refuses an unconfirmed one (NOT_READY), so the writer never makes a story of its own for a
-  handmade book. The Drafting mode sheet asks a handmade book for no idea: it says the storyboard is made on the Book
-  bench and opens it.
+  changed, or with no words left) there is no offer and no claim: "you decide" gets `HANDMADE_DRAFT_WAIT` (*Read and
+  confirm the words on the Book bench first*), `start_director_draft` refuses with it (409), an offer already in the
+  chat reads it and offers nothing (`DraftOfferCard draftOfferBlock`), and it is not a question in Needs you (the
+  bench's step leads). One rule decides all of them: `shared/comic/handmade/planBlock.ts storyboardBlock`, which the
+  storyboard's quote reads too. `runDirectorDraft` hands any handmade book to `draftHandmadeBook`, which refuses an
+  unconfirmed one (NOT_READY), so the writer never makes a story of its own for a handmade book. The Drafting mode
+  sheet asks a handmade book for no idea: it says the storyboard is made on the Book bench and opens it.
+- **The chat's Make the storyboard is the bench's.** It is the same paid step as the bench's button (`handmade_plan`, a
+  small direct ask), so it waits for Approve exactly when that button does: under confirm 'always', or past the
+  big-spend line, the tap opens the storyboard's own approval card (`startDelegatedDraft` runs `handmade_plan` through
+  `runFeatureAction`) and claims no draft; the offer stays open and reads *Answer the open approval first* meanwhile.
+  Within the line the tap starts the draft at once, at the price the offer states.
+- **A draft stops like a tap.** The draft's storyboard runs under the draft's own signal (Stop, joined to its turn):
+  its deadline and a shutdown (`drainStudioSessions` stops a running draft) stop it between parts and inside the
+  planner call, so no later part is bought or kept, and the storyboard is put back as it was. A planner reply that comes
+  back after a stop is paid for and never kept. A draft stopped before any page leads with the bench's step, never
+  *Resume the draft*.
 - **In the conversation**, the storyboard's card (`handmade_plan`) says *Storyboard · 15 pages · every one of 1,812
   words*, the first lines, and **Open the storyboard**. The result shows in the studio's Cast, Style and Pages views.
 

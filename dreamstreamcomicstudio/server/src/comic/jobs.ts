@@ -5494,7 +5494,8 @@ export async function planPages(
       return { status: 'blocked', message: `${text} Nothing was spent.`, code: 'CONFLICT' };
     }
     const { planHandmadeBook } = await import('./handmade/planRun.js');
-    return planHandmadeBook(ctx, { ...opts, confirmed: true } as RunActionOptions, { ...(args.pages ? { pages: args.pages } : {}) });
+    // A draft's signal (its deadline and a shutdown, as well as Stop) stops the storyboard between and inside its parts.
+    return planHandmadeBook(ctx, { ...opts, confirmed: true } as RunActionOptions, { ...(args.pages ? { pages: args.pages } : {}), signal });
   }
   const instructions = clean(args.instructions, 8000);
   let pageIds = Array.isArray(args.pageIds) && args.pageIds.length ? args.pageIds : undefined;

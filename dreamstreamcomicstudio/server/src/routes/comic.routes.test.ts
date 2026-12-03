@@ -358,6 +358,41 @@ describe('owner-selected private director drafts', () => {
     expect(msg?.text).not.toMatch(/choose the cast/);
   });
 
+  // The offer's Make the storyboard is the same paid step as the Book bench's (handmade_plan, a small direct ask): it waits
+  // for Approve exactly when that button does, and starts at once (stating its cost) when it doesn't.
+  it('a handmade book’s Make the storyboard waits for Approve under confirm always or past the big-spend line, as on the bench', async () => {
+    for (const [name, settings] of [['always', { confirm: 'always' as const }], ['big', { bigSpendUsd: 0.01 }]] as const) {
+      const doc = handmadeDoc(`handmade-gated-${name}`, true);
+      Object.assign(doc.settings, settings);
+      await stream(doc.id, { kind: 'message', text: 'you decide' });
+      const { card } = offerOf(doc.id);
+      expect(card, name).toMatchObject({ type: 'draft_offer' });
+      const rev = peekStudioSession(doc.id)!.doc.rev;
+      const tapped = await stream(doc.id, { kind: 'action', action: { type: 'start_director_draft', idea: card!.idea, expectedRev: rev, offerId: card!.id } });
+      expect(tapped.events.filter(e => e.type === 'error'), name).toEqual([]);
+      const saved = peekStudioSession(doc.id)!.doc;
+      // The storyboard's own approval card, as the bench's button opens it: no draft claimed, nothing planned or spent.
+      expect(saved.gate, name).toMatchObject({ status: 'open', action: { type: 'handmade_plan' } });
+      expect(saved.gate!.estimateUsd).toBeCloseTo(quoteHandmadePlan(saved, { byok: false }).estimate.usd, 6);
+      expect(saved.directorDraft).toBeUndefined();
+      expect(saved.pages).toHaveLength(0);
+      expect(saved.spend.totalUsd).toBe(0);
+      // The offer stays open: its card reads "Answer the open approval first" while the approval waits.
+      expect(offerOf(doc.id).card?.answer).toBeUndefined();
+    }
+    expect(draftExecutor).not.toHaveBeenCalled();
+    expect(llm.calls).toHaveLength(0);
+    // Within the line (the default: big spends only): the tap is the ask, and the draft starts at once.
+    const doc = handmadeDoc('handmade-direct', true);
+    await stream(doc.id, { kind: 'message', text: 'you decide' });
+    const { card } = offerOf(doc.id);
+    const rev = peekStudioSession(doc.id)!.doc.rev;
+    await stream(doc.id, { kind: 'action', action: { type: 'start_director_draft', idea: card!.idea, expectedRev: rev, offerId: card!.id } });
+    expect(draftExecutor).toHaveBeenCalledTimes(1);
+    expect(peekStudioSession(doc.id)!.doc.gate?.status).not.toBe('open');
+    expect(offerOf(doc.id).card?.answer).toBe('draft');
+  });
+
   it('accepting the offer runs the draft once through the normal path and stamps the card; Not now spends nothing', async () => {
     const doc = seed(createEmptyDoc('delegated-accept'));
     doc.conversation.push({ id: 'm1', role: 'user', text: idea, at: 10 });
