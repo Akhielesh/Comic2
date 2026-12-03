@@ -56,6 +56,17 @@ export const deriveModelFeatures = (model: CatalogModel | null): ChatModelFeatur
   };
 };
 
+/**
+ * Auto: the server routes each turn (a strong multimodal model for real work and anything with an
+ * attachment), so the chat offers what that router can serve — pictures included. Without this, Auto
+ * had no model to read capabilities from and refused image attachments outright. A source locked
+ * to NVIDIA (text-only NIMs, no web plugin) keeps the conservative set.
+ */
+export const autoModeFeatures = (lockedSource?: string | null): ChatModelFeatures =>
+  lockedSource === 'nvidia'
+    ? deriveModelFeatures(null)
+    : { reasoning: true, webSearch: true, vision: true, structured: true, longContext: true, contextLength: 200_000 };
+
 /** Short, human descriptors of each chat capability (for tooltips / the features panel). */
 export const FEATURE_BLURBS: Record<keyof Omit<ChatModelFeatures, 'contextLength'>, string> = {
   reasoning: 'Spends extra steps "thinking" before answering — better for hard problems.',

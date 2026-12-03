@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useState, useSyncExterna
 import { REFRESHABLE_TOOLS } from '../../../apiTypes';
 import { LiveDataContext } from './kit';
 import type { ChatArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
-import type { DashboardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
+import type { DashboardArtifact, LiveBoardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
 import type { MacroTilesArtifact, EconCalendarArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
 import { ArtifactBoundary } from './ArtifactBoundary';
 import { WidgetFrame } from './WidgetFrame';
@@ -35,6 +35,7 @@ import { ResourceBundle } from './ResourceBundle';
 import { CodePlayground } from './CodePlayground';
 import { GenerativeUICard } from './GenerativeUICard';
 import { DashboardCard } from './DashboardCard';
+import { LiveBoardCard } from './LiveBoardCard';
 import { LearningPathCard } from './LearningPathCard';
 import { ItineraryCard } from './ItineraryCard';
 import { TickerTape } from './TickerTape';
@@ -182,6 +183,8 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   code_exercise: (d, k) => <CodePlayground key={k} data={d as CodeExerciseArtifact} />,
   generative_ui: (d, k) => <GenerativeUICard key={k} data={d as GenerativeUIArtifact} />,
   dashboard: (d, k) => <DashboardCard key={k} data={d as DashboardArtifact} />,
+  // An AI-pinned live board: saved to Dashboards on arrival, the card is its receipt (Open / Undo).
+  live_board: (d, k) => <LiveBoardCard key={k} data={d as LiveBoardArtifact} />,
   learning_path: (d, k) => <LearningPathCard key={k} data={d as LearningPathArtifact} />,
   itinerary: (d, k) => <ItineraryCard key={k} data={d as ItineraryArtifact} />,
   ticker_tape: (d, k) => <TickerTape key={k} data={d as TickerTapeArtifact} />,

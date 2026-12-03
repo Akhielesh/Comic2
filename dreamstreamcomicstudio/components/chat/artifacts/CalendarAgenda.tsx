@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, MapPin, Pencil, Trash2, Users, Video, Loader2, Check
+  CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, MapPin, Pencil, Trash2, Users, Video, Loader2, Check, Sparkles
 } from 'lucide-react';
 import type { CalendarAgendaArtifact, CalendarEventView } from '../../../apiTypes';
 import {
@@ -9,6 +9,7 @@ import {
 } from './kit';
 import { TONE_CHIP } from '../studioDesign';
 import { fetchAgenda, mutateEvent, type CalendarAction } from '../../../services/calendarApi';
+import { findFreeSlots, subtractBusy } from '../../../shared/freeTime';
 
 // The connected Google Calendar, as a calm-studio widget.
 //  • detailed — Agenda / Week / Month views with a click-to-detail popover per event;
@@ -17,6 +18,8 @@ import { fetchAgenda, mutateEvent, type CalendarAction } from '../../../services
 //  • compact — the next three upcoming events as glance rows.
 
 const DAY_MS = 86_400_000;
+/** The most events one agenda read returns (the server's connector cap). */
+const AGENDA_PAGE = 50;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const startOfDay = (t: number): number => {
@@ -63,11 +66,33 @@ type View = 'agenda' | 'week' | 'month';
 type Popover =
   | { kind: 'event'; anchor: PopoverAnchor; event: CalendarEventView }
   | { kind: 'day'; anchor: PopoverAnchor; date: number }
-  | { kind: 'create'; anchor: PopoverAnchor }
+  | { kind: 'create'; anchor: PopoverAnchor; slot?: FreeSlotView }
   | { kind: 'edit'; anchor: PopoverAnchor; event: CalendarEventView }
   | null;
 
 const sortByStart = (a: CalendarEventView, b: CalendarEventView): number => (ms(a.start) || 0) - (ms(b.start) || 0);
+
+/** An open slot drawn on the calendar (from calendar_find_free_time, or computed here on demand). */
+interface FreeSlotView {
+  start: string;
+  end: string;
+}
+
+const slotLabel = (slot: FreeSlotView): string => {
+  const fmt = (iso: string) => new Date(ms(iso)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return `${fmt(slot.start)} – ${fmt(slot.end)}`;
+};
+
+/** A new event seeded from a free slot: its start, one hour (or the whole slot if shorter). */
+const eventFromSlot = (slot: FreeSlotView): CalendarEventView => {
+  const start = ms(slot.start);
+  const end = Math.min(ms(slot.end), start + 60 * 60_000);
+  return { id: '', title: '', start: new Date(start).toISOString(), end: new Date(end).toISOString() };
+};
+
+/** The free-slot chip: a dashed outline in the success tone, tappable to book when writable. */
+const FREE_CHIP =
+  'block w-full truncate rounded-md border border-dashed border-[var(--ds-success)] bg-[color-mix(in_srgb,var(--ds-success)_8%,transparent)] px-1.5 py-1 text-left text-[10px] font-medium text-[var(--ds-success-text)]';
 
 // ---------------------------------------------------------------- Event form --
 // One compact form drives both "create" and "edit" (seeded from an event).
@@ -230,7 +255,9 @@ const Detail: React.FC<{
 export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialView?: View }> = ({ data, initialView }) => {
   const compact = useCompact();
   const now = Date.now();
-  const [view, setView] = useState<View>(initialView ?? 'agenda');
+  const [view, setView] = useState<View>(initialView ?? data.view ?? 'agenda');
+  // Free time: shown when the AI found it (calendar_find_free_time), or on demand from the toggle.
+  const [showFree, setShowFree] = useState<boolean>(Boolean(data.freeSlots?.length));
   const [events, setEvents] = useState<CalendarEventView[]>((data.events || []).filter((e) => e?.id).slice().sort(sortByStart));
   const [popover, setPopover] = useState<Popover>(null);
   const [cursor, setCursor] = useState<number>(now); // month/week navigation anchor
@@ -244,6 +271,7 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
     if (!data.connectionId) return;
     try {
       const r = await fetchAgenda(data.connectionId, {
+        max: AGENDA_PAGE,
         ...(data.window?.timeMin ? { timeMin: data.window.timeMin } : {}),
         ...(data.window?.timeMax ? { timeMax: data.window.timeMax } : { days: 45 })
       });
@@ -268,6 +296,30 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
   }, [data.connectionId, reload]);
 
   const openEvent = (e: React.MouseEvent, event: CalendarEventView) => setPopover({ kind: 'event', anchor: anchorFromEvent(e.currentTarget as HTMLElement), event });
+
+  // The AI's slots when it sent them; otherwise computed here from the loaded events (weekdays
+  // 9–6 in the calendar's zone, the same rules as the server tool), so "Free time" always works.
+  // Both are checked against the events as they are NOW: booking (or editing) inside a slot takes
+  // it off the board on the reload, so the same time is never offered twice.
+  const freeSlots = useMemo<FreeSlotView[]>(() => {
+    if (!showFree) return [];
+    const timeZone = data.timezone || localTz();
+    if (data.freeSlots?.length) {
+      return subtractBusy(data.freeSlots.filter((f) => ms(f.end) > now), events, { timeZone }).map(({ start, end }) => ({ start, end }));
+    }
+    let to = data.window?.timeMax ? ms(data.window.timeMax) : now + 14 * DAY_MS;
+    if (!Number.isFinite(to)) to = now + 14 * DAY_MS;
+    // A full page of events may hide later ones: only claim free time up to the last event we have.
+    if (events.length >= AGENDA_PAGE) {
+      const lastStart = ms(events[events.length - 1]?.start);
+      if (Number.isFinite(lastStart)) to = Math.min(to, lastStart);
+    }
+    return findFreeSlots(events, { timeZone, from: now, to }).map(({ start, end }) => ({ start, end }));
+  }, [showFree, data.freeSlots, data.window?.timeMax, data.timezone, events, now]);
+  const freeHours = Math.round(freeSlots.reduce((n, f) => n + (ms(f.end) - ms(f.start)), 0) / 3_600_000);
+  const openSlot = canWrite
+    ? (e: React.MouseEvent, slot: FreeSlotView) => setPopover({ kind: 'create', anchor: anchorFromEvent(e.currentTarget as HTMLElement), slot })
+    : undefined;
 
   const title = data.accountLabel || data.account || 'Calendar';
   const headerRight = (
@@ -328,6 +380,16 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
             {t}
           </button>
         ))}
+        {view !== 'month' && (
+          <button
+            onClick={() => setShowFree((v) => !v)}
+            aria-pressed={showFree}
+            title={showFree ? 'Hide free time' : 'Show your free time (weekdays, 9–6)'}
+            className={`ml-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${showFree ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-sm' : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]'}`}
+          >
+            <Sparkles className="h-3 w-3" /> Free time{showFree && freeSlots.length ? ` · ${freeHours}h` : ''}
+          </button>
+        )}
         {(view === 'week' || view === 'month') && (
           <div className="ml-auto flex items-center gap-1">
             <button onClick={() => setCursor((c) => c - (view === 'week' ? 7 * DAY_MS : 28 * DAY_MS))} className="rounded-md p-1 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]"><ChevronLeft className="h-4 w-4" /></button>
@@ -337,8 +399,8 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
         )}
       </div>
 
-      {view === 'agenda' && <AgendaView events={events} now={now} onOpen={openEvent} />}
-      {view === 'week' && <WeekView events={events} now={now} cursor={cursor} onOpen={openEvent} />}
+      {view === 'agenda' && <AgendaView events={events} now={now} onOpen={openEvent} freeSlots={freeSlots} onOpenSlot={openSlot} />}
+      {view === 'week' && <WeekView events={events} now={now} cursor={cursor} onOpen={openEvent} freeSlots={freeSlots} onOpenSlot={openSlot} />}
       {view === 'month' && (
         <MonthView
           events={events}
@@ -376,7 +438,7 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
           )}
           {(popover.kind === 'create' || popover.kind === 'edit') && (
             <EventForm
-              initial={popover.kind === 'edit' ? popover.event : undefined}
+              initial={popover.kind === 'edit' ? popover.event : popover.slot ? eventFromSlot(popover.slot) : undefined}
               busy={busy}
               error={error}
               onCancel={() => { setPopover(null); setError(undefined); }}
@@ -409,19 +471,31 @@ const EventRow: React.FC<{ ev: CalendarEventView; onOpen: (e: React.MouseEvent, 
   </button>
 );
 
-const AgendaView: React.FC<{ events: CalendarEventView[]; now: number; onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void }> = ({ events, now, onOpen }) => {
+type AgendaItem = { kind: 'event'; at: number; ev: CalendarEventView } | { kind: 'free'; at: number; slot: FreeSlotView };
+
+const AgendaView: React.FC<{
+  events: CalendarEventView[];
+  now: number;
+  onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void;
+  freeSlots?: FreeSlotView[];
+  onOpenSlot?: (e: React.MouseEvent, slot: FreeSlotView) => void;
+}> = ({ events, now, onOpen, freeSlots = [], onOpenSlot }) => {
   const groups = useMemo(() => {
-    const map: { label: string; key: number; events: CalendarEventView[] }[] = [];
-    for (const ev of events) {
-      const t = ms(ev.start);
-      if (!Number.isFinite(t)) continue;
-      const key = startOfDay(t);
+    // Events and free slots in one timeline, so the open time reads in context of the day.
+    const items: AgendaItem[] = [
+      ...events.map((ev) => ({ kind: 'event' as const, at: ms(ev.start), ev })),
+      ...freeSlots.map((slot) => ({ kind: 'free' as const, at: ms(slot.start), slot }))
+    ].filter((i) => Number.isFinite(i.at));
+    items.sort((a, b) => a.at - b.at);
+    const map: { label: string; key: number; items: AgendaItem[] }[] = [];
+    for (const item of items) {
+      const key = startOfDay(item.at);
       const last = map[map.length - 1];
-      if (last && last.key === key) last.events.push(ev);
-      else map.push({ label: dayLabel(key, now), key, events: [ev] });
+      if (last && last.key === key) last.items.push(item);
+      else map.push({ label: dayLabel(key, now), key, items: [item] });
     }
     return map;
-  }, [events, now]);
+  }, [events, freeSlots, now]);
 
   if (!groups.length) return <div className="px-3 py-8 text-center text-sm text-[var(--ds-muted)]">Nothing scheduled in this window.</div>;
   return (
@@ -430,7 +504,23 @@ const AgendaView: React.FC<{ events: CalendarEventView[]; now: number; onOpen: (
         <section key={g.key}>
           <div className="sticky top-0 z-[1] border-b border-[var(--ds-hairline-soft)] bg-[var(--ds-well)]/95 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)] backdrop-blur-sm">{g.label}</div>
           <ul className="divide-y divide-[var(--ds-hairline-soft)]">
-            {g.events.map((ev) => <li key={ev.id}><EventRow ev={ev} onOpen={onOpen} /></li>)}
+            {g.items.map((item, i) =>
+              item.kind === 'event' ? (
+                <li key={item.ev.id}><EventRow ev={item.ev} onOpen={onOpen} /></li>
+              ) : (
+                <li key={`free-${i}-${item.slot.start}`} className="px-3 py-1">
+                  <button
+                    type="button"
+                    disabled={!onOpenSlot}
+                    onClick={onOpenSlot ? (e) => onOpenSlot(e, item.slot) : undefined}
+                    className={`${FREE_CHIP} disabled:cursor-default`}
+                    title={onOpenSlot ? 'Book something in this free time' : 'Free'}
+                  >
+                    Free · {slotLabel(item.slot)}{onOpenSlot ? ' — tap to book' : ''}
+                  </button>
+                </li>
+              )
+            )}
           </ul>
         </section>
       ))}
@@ -438,7 +528,19 @@ const AgendaView: React.FC<{ events: CalendarEventView[]; now: number; onOpen: (
   );
 };
 
-const WeekView: React.FC<{ events: CalendarEventView[]; now: number; cursor: number; onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void }> = ({ events, now, cursor, onOpen }) => {
+const WeekView: React.FC<{
+  events: CalendarEventView[];
+  now: number;
+  cursor: number;
+  onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void;
+  freeSlots?: FreeSlotView[];
+  onOpenSlot?: (e: React.MouseEvent, slot: FreeSlotView) => void;
+}> = ({ events, now, cursor, onOpen, freeSlots = [], onOpenSlot }) => {
+  const freeByDay = useMemo(() => {
+    const m = new Map<number, FreeSlotView[]>();
+    for (const f of freeSlots) { const t = ms(f.start); if (Number.isFinite(t)) { const k = startOfDay(t); (m.get(k) || m.set(k, []).get(k)!).push(f); } }
+    return m;
+  }, [freeSlots]);
   const weekStart = useMemo(() => { const d = new Date(startOfDay(cursor)); d.setDate(d.getDate() - d.getDay()); return d.getTime(); }, [cursor]);
   const days = Array.from({ length: 7 }, (_, i) => weekStart + i * DAY_MS);
   const byDay = useMemo(() => {
@@ -470,6 +572,18 @@ const WeekView: React.FC<{ events: CalendarEventView[]; now: number; cursor: num
                 </button>
               ))}
               {list.length > 6 && <div className="px-1 text-[10px] text-[var(--ds-muted)]">+{list.length - 6}</div>}
+              {(freeByDay.get(d) || []).slice(0, 3).map((slot) => (
+                <button
+                  key={`free-${slot.start}`}
+                  type="button"
+                  disabled={!onOpenSlot}
+                  onClick={onOpenSlot ? (e) => onOpenSlot(e, slot) : undefined}
+                  className={`${FREE_CHIP} disabled:cursor-default`}
+                  title={`Free ${slotLabel(slot)}${onOpenSlot ? ' — tap to book' : ''}`}
+                >
+                  Free {slotLabel(slot)}
+                </button>
+              ))}
             </div>
           </div>
         );

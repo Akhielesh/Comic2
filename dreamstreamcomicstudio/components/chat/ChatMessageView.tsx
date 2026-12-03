@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy, Check, GitBranch, AlertTriangle, Sparkles, User, Globe, Brain,
   Download, FileArchive, ChevronDown, ChevronUp, ExternalLink, Search, Cpu, Play,
-  RefreshCw, Pencil, ChevronLeft, ChevronRight, X, Info, Clock, KeyRound, MessageSquarePlus,
+  RefreshCw, Pencil, ChevronLeft, ChevronRight, X, Info, Clock, KeyRound, MessageSquarePlus, MoreHorizontal,
   type LucideIcon
 } from 'lucide-react';
 import JSZip from 'jszip';
@@ -98,6 +98,13 @@ export const ConnectedDataNoticeCard: React.FC<{
   );
 };
 
+/** The last non-empty line of a streaming reasoning trace, trimmed for a one-line ticker. */
+export const latestThought = (reasoning?: string): string => {
+  const lines = (reasoning || '').split('\n').map((l) => l.replace(/[*_#\x60>]+/g, '').trim()).filter(Boolean);
+  const last = lines[lines.length - 1] || '';
+  return last.length > 140 ? `…${last.slice(-140)}` : last;
+};
+
 /** A live, ticking elapsed-time counter shown while the model is generating. */
 const LiveDuration: React.FC<{ startedAt?: number }> = ({ startedAt }) => {
   const [now, setNow] = useState(() => Date.now());
@@ -134,6 +141,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   const [showDetails, setShowDetails] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
+  const [thinkingOpen, setThinkingOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(turn.content);
   const branchRef = useRef<HTMLDivElement>(null);
@@ -298,16 +306,27 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             </div>
           )}
 
-          {/* Live "thinking" trace — rendered AFTER the answer so it reads in the same
-              place as the finished "How it answered" disclosure (both are the reasoning,
-              so showing them in one spot — the end — is the logical order). */}
-          {liveReasoning && (
-            <details open className="mt-2">
-              <summary className={`flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none ${MUTED}`}>
-                <Brain className="w-3.5 h-3.5 animate-pulse" /> Thinking…
-              </summary>
-              <pre className="mt-1 text-[11px] whitespace-pre-wrap break-words text-[var(--ds-muted)] max-h-40 overflow-y-auto font-sans border-l-2 border-[var(--ds-hairline)] pl-2">{turn.reasoning}</pre>
-            </details>
+          {/* Live "thinking": ONE calm line with the latest thought (expand for the full trace)
+              while no answer has started. It used to be an always-open grey block streaming the
+              raw trace above the answer; once the answer starts it steps aside — the full trace
+              stays one tap away under "How it answered". */}
+          {liveReasoning && !turn.content && (
+            <div className="mt-1.5 w-full">
+              <button
+                type="button"
+                onClick={() => setThinkingOpen((v) => !v)}
+                aria-expanded={thinkingOpen}
+                className={cn('flex w-full min-w-0 items-center gap-1.5 text-left text-[11px] hover:text-[var(--ds-ink)]', MUTED)}
+              >
+                <Brain className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                <span className="shrink-0 font-semibold">Thinking</span>
+                {!thinkingOpen && <span className="min-w-0 truncate opacity-80">{latestThought(turn.reasoning)}</span>}
+                {thinkingOpen ? <ChevronUp className="ml-auto h-3 w-3 shrink-0" /> : <ChevronDown className="ml-auto h-3 w-3 shrink-0" />}
+              </button>
+              {thinkingOpen && (
+                <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-[var(--ds-hairline)] pl-2 font-sans text-[11px] text-[var(--ds-muted)]">{turn.reasoning}</pre>
+              )}
+            </div>
           )}
         </div>
 
@@ -463,15 +482,16 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
         )}
 
         {isAnswer && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-2 mt-1 px-1 text-[11px] text-[var(--ds-muted)]">
-            {turn.model && <span className="font-bold truncate max-w-[160px]">{turn.model}</span>}
+          // One quiet row: the answer's model + time, then the actions people actually use
+          // (copy, retry, versions). Everything else lives in "More". On desktop the row fades in
+          // on hover, except under the newest answer where it stays put.
+          <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-2 mt-1 px-1 text-[11px] text-[var(--ds-muted)] ${isLast ? '' : 'hover-reveal'}`}>
+            {turn.model && (
+              <span className="truncate max-w-[180px] font-semibold" title={turn.model}>{prettyModelLabel(turn.model)}</span>
+            )}
             {typeof turn.durationMs === 'number' && turn.durationMs >= 0 && (
-              <span className="flex items-center gap-0.5" title="Response time"><Clock className="w-3 h-3" /> {formatDuration(turn.durationMs)}</span>
+              <span className="flex items-center gap-0.5 tabular-nums" title="Response time"><Clock className="w-3 h-3" /> {formatDuration(turn.durationMs)}</span>
             )}
-            {turn.reasoningLevel && turn.reasoningLevel !== 'none' && (
-              <span className="flex items-center gap-0.5"><Brain className="w-3 h-3" /> {turn.reasoningLevel}</span>
-            )}
-            {turn.webSearch && <span className="flex items-center gap-0.5"><Globe className="w-3 h-3" /> web</span>}
             {/* Version navigation across regenerated answers. */}
             {variantCount > 1 && (
               <span className="flex items-center gap-0.5 font-bold">
@@ -490,59 +510,78 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                 ><ChevronRight className="w-3.5 h-3.5" /></button>
               </span>
             )}
+            <button onClick={handleCopy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Copy answer">
+              {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
             {onRegenerate && (
               <button onClick={onRegenerate} disabled={busy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold disabled:opacity-40" title="Regenerate answer">
                 <RefreshCw className="w-3 h-3" /> Retry
               </button>
             )}
-            <button onClick={handleCopy} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Copy answer">
-              {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
             {turn.content && <ReadReplyAloud text={turn.content} />}
-            <button onClick={downloadMarkdown} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Download answer as Markdown">
-              <Download className="w-3 h-3" /> .md
-            </button>
-            {codeBlocks.length > 1 && (
-              <button onClick={downloadZip} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title={`Download ${codeBlocks.length} files as a .zip`}>
-                <FileArchive className="w-3 h-3" /> .zip ({codeBlocks.length})
-              </button>
-            )}
-            {codeBlocks.length > 1 && openPanel && (
+            <div ref={branchRef} className="relative">
               <button
-                onClick={() => {
-                  const { files, template } = buildPlaygroundFiles(codeBlocks);
-                  openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
-                }}
+                onClick={() => setBranchOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={branchOpen}
                 className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold"
-                title="Open all files in a runnable playground"
+                title="More actions"
               >
-                <Play className="w-3 h-3" /> Playground
+                <MoreHorizontal className="w-3.5 h-3.5" /> More
               </button>
-            )}
-            {onBranch && (
-              <div ref={branchRef} className="relative">
-                <button onClick={() => setBranchOpen((v) => !v)} className="tap-target flex items-center gap-0.5 hover:text-[var(--ds-ink)] font-bold" title="Branch a new chat from here">
-                  <GitBranch className="w-3 h-3" /> Branch
-                </button>
-                {branchOpen && (
-                  <div className={`absolute left-0 bottom-6 z-20 w-44 ${MENU} py-1`}>
+              {branchOpen && (
+                <div role="menu" className={`absolute left-0 bottom-6 z-20 w-52 ${MENU} py-1`}>
+                  <button
+                    role="menuitem"
+                    onClick={() => { setBranchOpen(false); downloadMarkdown(); }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download as Markdown
+                  </button>
+                  {codeBlocks.length > 1 && (
                     <button
-                      onClick={() => { setBranchOpen(false); onBranch(false); }}
+                      role="menuitem"
+                      onClick={() => { setBranchOpen(false); void downloadZip(); }}
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
                     >
-                      <GitBranch className="w-3.5 h-3.5" /> Same model
+                      <FileArchive className="w-3.5 h-3.5" /> Download {codeBlocks.length} files (.zip)
                     </button>
+                  )}
+                  {codeBlocks.length > 1 && openPanel && (
                     <button
-                      onClick={() => { setBranchOpen(false); onBranch(true); }}
+                      role="menuitem"
+                      onClick={() => {
+                        setBranchOpen(false);
+                        const { files, template } = buildPlaygroundFiles(codeBlocks);
+                        openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
+                      }}
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
                     >
-                      <Cpu className="w-3.5 h-3.5" /> Pick a new model…
+                      <Play className="w-3.5 h-3.5" /> Open in playground
                     </button>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                  {onBranch && (
+                    <>
+                      <button
+                        role="menuitem"
+                        onClick={() => { setBranchOpen(false); onBranch(false); }}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left border-t border-[var(--ds-hairline-soft)]"
+                      >
+                        <GitBranch className="w-3.5 h-3.5" /> Branch from here
+                      </button>
+                      <button
+                        role="menuitem"
+                        onClick={() => { setBranchOpen(false); onBranch(true); }}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
+                      >
+                        <Cpu className="w-3.5 h-3.5" /> Branch with another model…
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

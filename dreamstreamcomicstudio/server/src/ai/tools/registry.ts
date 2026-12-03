@@ -20,6 +20,7 @@ import { findPlaces, osmFilters } from './places.js';
 import { foursquareEnabled, findPlacesFoursquare } from './foursquare.js';
 import { learningPathTool } from './learningPath.js';
 import { planTripTool } from './travel.js';
+import { makeLiveBoardTool, LIVE_BOARD_TOOL_NAME } from './liveBoard.js';
 import type { ChatTool, ToolExecResult, ToolContext } from './types.js';
 // Free-API tool packs (see services/toolCatalog metadata). Each is a list of
 // keyless (or key-optional) public-API ChatTools grouped by domain.
@@ -1225,7 +1226,7 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
 };
 
 /** Names of tools that are built per-request with situational context. */
-const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places'] as const;
+const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places', LIVE_BOARD_TOOL_NAME] as const;
 
 // Meta-tools built outside resolveTools (they need provider creds / user keys), but still part
 // of the client allowlist. `run_agent_swarm` and `generate_image` are wired in by the routes.
@@ -1262,6 +1263,11 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
     }
     if (name === 'find_places') {
       tools.push(makePlacesTool(ctx));
+      continue;
+    }
+    if (name === LIVE_BOARD_TOOL_NAME) {
+      // Preflights its tiles with the same context (location, timezone) the board will refresh with.
+      tools.push(makeLiveBoardTool(ctx, resolveTools));
       continue;
     }
     if (name === 'run_python') {

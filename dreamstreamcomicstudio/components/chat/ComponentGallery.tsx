@@ -30,6 +30,7 @@ import { ResourceBundle } from './artifacts/ResourceBundle';
 import { CodePlayground } from './artifacts/CodePlayground';
 import { GenerativeUICard } from './artifacts/GenerativeUICard';
 import { DashboardCard } from './artifacts/DashboardCard';
+import { LiveBoardCard } from './artifacts/LiveBoardCard';
 import { LearningPathCard } from './artifacts/LearningPathCard';
 import { ItineraryCard } from './artifacts/ItineraryCard';
 import { TickerTape } from './artifacts/TickerTape';
@@ -70,7 +71,7 @@ import type { ModelPopularity } from '../../services/modelPopularity';
 import type { ClarifyArtifact } from '../../apiTypes';
 import { renderArtifactNode, type ArtifactTurn } from './artifacts/ChatArtifacts';
 import type {
-  DashboardArtifact, LearningPathArtifact, ItineraryArtifact,
+  DashboardArtifact, LiveBoardArtifact, LearningPathArtifact, ItineraryArtifact,
   TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact,
   BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact,
   GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact,
@@ -703,6 +704,21 @@ const generativeUiDemo: GenerativeUIArtifact = {
 
 
 // Glass dashboard demo — one widget of each major kind, realistic trip+study mix.
+// Preview only in the Gallery: the card never saves this demo into the viewer's own dashboards.
+const liveBoardDemo: LiveBoardArtifact = {
+  key: 'trip-lisbon',
+  name: 'Trip · Lisbon',
+  icon: '🧳',
+  reason: 'Your Lisbon trip from Dec 20 — weather, map, flight and what’s happening, kept live.',
+  tiles: [
+    { tool: 'get_weather', args: { location: 'Lisbon, Portugal' }, label: 'Lisbon weather', density: 'detailed' },
+    { tool: 'show_map', args: { places: ['Belém Tower, Lisbon', 'Alfama, Lisbon', 'LX Factory, Lisbon'] }, label: 'Trip map', density: 'detailed' },
+    { tool: 'get_flight_status', args: { flightNumber: 'TP202' }, label: 'Flight TP202', density: 'compact' },
+    { tool: 'convert_currency', args: { from: 'USD', to: 'EUR', amount: 100 }, label: 'USD → EUR', density: 'compact' },
+    { tool: 'get_news', args: { query: 'Lisbon' }, label: 'Lisbon news', density: 'compact' }
+  ]
+};
+
 const dashboardDemo: DashboardArtifact = {
   title: 'Tokyo trip · launch week',
   subtitle: 'Flight, prep checklist, budget and countdown in one board — drag cards to rearrange.',
@@ -1499,6 +1515,7 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Data table (typed cells · sortable · sparklines)', type: 'data_table', category: 'Data & charts', node: <DataTableCard data={dataTable} /> },
   { title: 'Generative UI (agent-composed layout · grid · metrics · chart · callout)', type: 'generative_ui', category: 'Data & charts', node: <GenerativeUICard data={generativeUiDemo} /> },
   { title: 'Glass dashboard (drag-drop widgets · clock · countdown · globe · chart · checklist)', type: 'dashboard', category: 'Data & charts', node: <DashboardCard data={dashboardDemo} /> },
+  { title: 'Live board (AI-pinned · auto-saved to Dashboards · self-refreshing tiles · Open / Undo)', type: 'live_board', category: 'Data & charts', node: <LiveBoardCard data={liveBoardDemo} preview /> },
   { title: 'Market heatmap (sectors · cap-weighted tiles)', type: 'market_heatmap', category: 'Finance', node: <HeatmapCard data={heatmap} /> },
   { title: 'Finance Terminal (composite: quote · KPIs · table · heatmap · news)', type: 'finance_terminal', category: 'Finance', node: <FinanceTerminal data={terminal} /> },
   { title: 'Recipe card (reusable agent workflow · params · tools)', type: 'recipe_card', category: 'Agents & code', node: <RecipeCard data={recipeDemo} /> },

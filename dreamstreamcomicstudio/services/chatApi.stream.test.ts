@@ -147,4 +147,21 @@ describe('sendChatMessageStream', () => {
     expect(retryReq.reasoningLevel).toBe('none');
     expect(res.text).toBe('fast answer');
   });
+
+  it('a card-only answer (empty text, an artifact) is an answer — no re-run, no "no response"', async () => {
+    postStreamMock.mockResolvedValue({
+      ok: true,
+      body: sseStream(['event: final\ndata: {"text":"","model":"m","artifacts":[{"type":"chart","data":{}}]}\n\n'])
+    });
+    const res = await sendChatMessageStream({ messages: [{ role: 'user', content: 'chart it' }] } as never, { onDelta: () => {} });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(res.artifacts).toHaveLength(1);
+  });
+
+  it('a turn that timed out is retried once, not three times', async () => {
+    postStreamMock.mockRejectedValue(new Error('The model took too long to respond (timed out after 55s).'));
+    postMock.mockRejectedValue(Object.assign(new TypeError('Failed to fetch'), {}));
+    await expect(sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never, { onDelta: () => {} })).rejects.toBeTruthy();
+    expect(postMock).toHaveBeenCalledTimes(1);
+  });
 });
