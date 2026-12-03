@@ -649,3 +649,68 @@ The message box's words and files are the comic's draft for the account, kept ou
   reused copy never.
 - Tests: `conversation/StudioComposer.drafts.test.tsx`, `conversation/cards/OptionsCard.drafts.test.tsx`,
   `services/composerDrafts.test.tsx`.
+
+## 13. Plan of work (kids-talk KID-1)
+
+**One Approve, then the Director carries the whole run.** Work of two or more steps is offered as one `work_plan`
+card the creator approves once; the server then runs every step itself, one after another. A small direct ask
+("redraw page 3") is unchanged: it starts at once and states its cost, and the balance check still stops it.
+
+- **Where it lives:**
+  - `shared/comic/workPlan.ts` (pure): the steps a comic still needs (`runStepsFor`: plan, cast sheets, pages, cover),
+    `nextStep()` with its stop order (stopped > grew > price > budget > checkpoint > run; free steps skip the money
+    stops), `ceilingFor` (× 1.15 + $0.01), `progressOf`, the labels.
+  - `server/src/comic/workPlan.ts`: prices the steps, offers the card (`proposeWorkPlan`), runs it (`runWorkPlan`),
+    approve / decline / resume; `PLAN_KINDS` is the seam a later kind fills (KID-4's `book`).
+  - `server/src/comic/actions/workPlan.ts`: `approve_work_plan`, `decline_work_plan`, `resume_work_plan` (no spend of
+    their own). `doc.workPlan` holds the comic's one plan; the `work_plan` op is server-only.
+  - `propose_work_plan` (`server/src/comic/tools.ts`): a free Director tool, offered only on a turn that asks to draw or
+    asks what it would cost, with two or more steps left; refused while a plan runs, and so are `plan_pages` and the
+    book-wide `render_pages`. Director rule 4: "2+ steps → propose_work_plan, never beyond the approved plan".
+- **The card** (`components/comicstudio/conversation/cards/WorkPlanCard.tsx`): every step in order, each Free or its
+  price ("≈ $0.48, up to $0.60" when the writer's repair passes could cost more). A governed person reads a share of
+  their usage, never dollars. Each paid row after the first has a "Show me first" checkpoint (off by default: the owner's
+  rule is no further stop after the one Approve unless the plan grows). The footer shows the total, the at-most total
+  and what is left ("62% of your usage left", or "$4.20 left on your key"). Then Approve, in ink, with Not now beside
+  it. No colour sits on or beside a price. Approve sends `{planId, quotedUsd: total, checkpoints}`.
+- **The run:** an awaited chain inside the request that approved (or resumed) it. Each step starts off the previous
+  one's completion, so nothing polls and the backend stays sleepable; a dropped connection is not a Stop. Every paid step
+  still goes through the ordinary entry points (`startAction → decideSpend → gateDecision`, `planPages` for the writer)
+  with the plan's approval as its confirmation and the step's approved quote as `quotedUsd`, so the stale-quote, budget
+  and balance checks run per step; on top of them the run never passes the approved ceiling. Every message it posts
+  carries `runAt = approvedAt`.
+- **Stops:**
+  - **Fresh card** (the rest of the plan, priced now; the old card reads "Replaced by a fresh plan…"), with the reason
+    as its headline:
+    - the plan grew (more pages, more cast, a step it did not have);
+    - a price moved past the approved quote × 1.15 + $0.01 (per step or in sum);
+    - the payer's balance check says there is not enough;
+    - a checkpoint the creator ticked.
+  - **Pause with a Resume chip** (Resume carries on under the same approval and checks every stop again):
+    - Stop;
+    - the comic's budget cap (plus "Raise the budget");
+    - a step that failed.
+  - A restart pauses a plan that was running (`session.ts` recovery).
+- **Live status:** the one ActivityLine (no second line component) leads with "Step 3 of 4 · Drawing pages…" (what is
+  drawing right now when the server says so). It shows the run under it: a slim ink bar on phones (`single`,
+  `single-rail`), a stepper of the rows on tablets and desktops. Its Stop pauses the plan ("Pausing the plan…"). On the
+  card the running row is a still ink dot, so the line stays the run's one live mark.
+- **"Never ask" and the allowance:** on DreamStream's allowance (young creators included) approvals cannot be turned
+  off. Settings offers only "Always ask" and "Ask for big spends only"; a stored "never" reads as big spends
+  (`confirmPolicyFor`, `shared/comic/doc.ts`, which the server reads too), and the server refuses the patch.
+- **Where to see it:** Settings → Gallery → Comic Studio (`WorkPlanGallery.tsx`: offered on an own key and on the
+  allowance, running with its stepper and bar, a checkpoint's fresh card, paused, closed). The QA scene `work-plan`
+  (`?surface=app&scene=work-plan`, `&who=key`, `&state=running|paused`).
+- **Tests:**
+  - `shared/comic/workPlan.test.ts`: golden `nextStep` and each stop.
+  - `server/src/comic/workPlan.test.ts`: propose, approve chain, every stop, Stop and Resume, decline, recovery.
+  - `jobs.approvals.test.ts`: hold sums; the governed "never" refusal.
+  - `extensions.test.ts`: the tool's seat in the 30-tool budget.
+  - `WorkPlanCard.test.tsx`, `WorkPlanGallery.test.tsx`, `ActivityLine.test.tsx` (§ plan of work),
+    `SettingsPanel.confirm.test.tsx`, `qa/app/scenes/work-plan.test.tsx`.
+- **Left out:**
+  - A Balloons row: balloons are laid out free as each page lands, and the pages row says so.
+  - Plans for handmade books: KID-4 adds the `book` kind.
+  - A style-read row: STY-2.
+  - A multi-job Redraw tray: VIS-2.
+  - Planning issue N+1: PUB-2.

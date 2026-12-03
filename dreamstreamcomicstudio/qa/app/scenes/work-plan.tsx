@@ -90,7 +90,7 @@ export const workPlanSceneDoc = (state: WorkPlanSceneState, who: WorkPlanSceneWh
     msgs.push({
       id: 'wp_qa_a1',
       role: 'assistant',
-      text: 'Paused at step 3 of 4, “Draw 6 pages”. Nothing more starts until you resume.',
+      text: 'Paused before step 3 of 4 (“Draw 6 pages”). Anything already drawing finishes and is kept; nothing new starts until you resume.',
       at: QA_NOW + 3_000,
       runAt: QA_NOW + 2_000,
       nextSteps: [{ label: 'Resume', action: { type: 'resume_work_plan', planId: PLAN_ID }, usd: left }]
