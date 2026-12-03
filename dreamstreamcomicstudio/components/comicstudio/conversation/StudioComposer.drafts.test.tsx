@@ -26,6 +26,8 @@ import { ConversationPane } from './ConversationPane';
 import { composeInStudio } from './composerBus';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from './testing/fixtures';
 import { DraftOwnerContext, __reloadComposerDraftsForTests, COMPOSER_DRAFTS_PREFIX } from '../../../services/composerDrafts';
+import { DIRECTOR_NOTES_HEADING, directorSeedOf } from '../../../services/assistantStory';
+import { deleteInboxRef } from '../studioApi';
 import type { ComicStudioController } from '../useStudio';
 
 const OWNER = 'acct-drafts';
@@ -146,6 +148,53 @@ describe('the Director’s box keeps its draft', () => {
     first.unmount();
     render(owned(<StudioComposer studio={studio} initialIdea={seed} />));
     expect(box().value).toBe('My edit of the notes');
+  });
+
+  it('a note the assistant saved after the draft took the earlier ones goes in on its own: no note twice', () => {
+    const studio = makeFakeStudio();
+    const n1 = { id: 'n1', text: 'A lighthouse on the cliff.', at: 1 };
+    const n2 = { id: 'n2', text: 'A storm at dusk.', at: 2 };
+    const n3 = { id: 'n3', text: 'The keeper has a cat.', at: 3 };
+    const first = render(owned(<StudioComposer studio={studio} initialIdea={directorSeedOf([n1])} />));
+    expect(box().value).toBe(`${DIRECTOR_NOTES_HEADING}\n\n${n1.text}`);
+    first.unmount(); // left without Send: the note waits, and so does the draft holding it
+
+    const second = render(owned(<StudioComposer studio={studio} initialIdea={directorSeedOf([n1, n2])} />));
+    expect(box().value).toBe(`${DIRECTOR_NOTES_HEADING}\n\n${n1.text}\n\n${n2.text}`);
+    // Edited by hand (the first note taken out): the next note still never brings it back.
+    type(`My own take.\n\n${n2.text}`);
+    second.unmount();
+    __reloadComposerDraftsForTests();
+    render(owned(<StudioComposer studio={studio} initialIdea={directorSeedOf([n1, n2, n3])} />));
+    expect(box().value).toBe(`My own take.\n\n${n2.text}\n\n${n3.text}`);
+  });
+
+  it('taking out a photo that came back with the draft deletes the inbox copy this box uploaded, a reused one never', async () => {
+    vi.mocked(deleteInboxRef).mockClear().mockImplementation(async () => undefined);
+    const doc = makeSampleDoc({ refInbox: [{ path: INBOX, name: 'cat.png', source: 'upload', at: 1 }] });
+    const uploadRef = vi.fn(async () => ({ ref: { path: INBOX } }));
+    const studio = makeFakeStudio({ doc, uploadRef: uploadRef as never });
+    const first = render(owned(<StudioComposer studio={studio} />));
+    fireEvent.change(fileInput(), { target: { files: [new File(['x'], 'cat.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    first.unmount();
+    __reloadComposerDraftsForTests(); // the pipeline that uploaded it is gone, and so is module memory
+
+    const second = render(owned(<StudioComposer studio={studio} />));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove cat.png' }));
+    expect(deleteInboxRef).toHaveBeenCalledWith(doc.id, INBOX);
+    second.unmount();
+
+    // The server's exact duplicate of a photo already in the inbox: someone else's copy, kept.
+    vi.mocked(deleteInboxRef).mockClear();
+    const reused = makeFakeStudio({ doc, uploadRef: vi.fn(async () => ({ duplicateOf: INBOX })) as never });
+    const third = render(owned(<StudioComposer studio={reused} />));
+    fireEvent.change(fileInput(), { target: { files: [new File(['y'], 'cat.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    third.unmount();
+    render(owned(<StudioComposer studio={reused} />));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove cat.png' }));
+    expect(deleteInboxRef).not.toHaveBeenCalled();
   });
 });
 

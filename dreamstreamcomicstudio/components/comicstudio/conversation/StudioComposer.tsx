@@ -142,6 +142,11 @@ interface ComposerAttachment extends PendingAttachment {
   error?: string;
   /** The server stored it but it looks like a photo already in the inbox. */
   near?: boolean;
+  /**
+   * This box stored that inbox copy itself (kept on the photo, so it still holds once the photo is back from a draft
+   * and the upload pipeline that knew it has gone): taking the photo out deletes the copy. A reused copy never is.
+   */
+  owned?: boolean;
   /** Quick-assign: who/what this photo is (undefined = the director decides). */
   target?: AttachmentTarget;
   /** Its row (failed / looks-the-same) was dismissed; the photo stays in the message. */
@@ -460,6 +465,11 @@ export interface ComposerSeed {
   text: string;
   hint?: string;
   keepUntilSent?: boolean;
+  /**
+   * A seed made of parts (the assistant's notes, one per reply, the last one's id the seed's): a draft that already
+   * holds some of them gets only the new ones, after its words.
+   */
+  parts?: ReadonlyArray<{ id: string; text: string }>;
 }
 
 export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, className, variant = 'docked', onSent, placeholder: placeholderProp, initialIdea, onInitialIdeaConsumed }) => {
@@ -477,17 +487,34 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     () => (draftOwner && doc?.id ? { owner: draftOwner, surface: inSheet ? ('director-ask' as const) : ('director' as const), id: doc.id } : null),
     [draftOwner, doc?.id, inSheet]
   );
-  const draftDocRef = useRef(doc);
+  // The comic on screen, for a reload's first read of the draft (which photos the inbox still has). The store keeps this
+  // codec after the box goes (a late save still needs its inbox paths), so the box lets go of the comic when it
+  // unmounts: a session that opens many comics never holds on to each one's last doc.
+  const draftDocRef = useRef<typeof doc | null>(doc);
   draftDocRef.current = doc;
   const draftCodec = React.useMemo<DraftCodec<ComposerAttachment>>(
     () => ({
-      toRef: (a) => ({ id: a.id, name: a.name, ...(a.kind === 'image' && a.upload === 'done' && a.inboxPath ? { inboxPath: a.inboxPath } : {}) }),
+      toRef: (a) => ({
+        id: a.id,
+        name: a.name,
+        ...(a.kind === 'image' && a.upload === 'done' && a.inboxPath ? { inboxPath: a.inboxPath, ...(a.owned ? { owned: true as const } : {}) } : {})
+      }),
       fromRef: (ref) => {
-        if (!ref.inboxPath) return null;
+        // Only a box on screen reads a reload's draft, with its comic loaded (the draft is keyed by the comic's id).
         const d = draftDocRef.current;
-        const photo = d ? refInboxOf(d).find((r) => r.path === ref.inboxPath) : undefined;
-        if (d && !photo) return null;
-        return { id: ref.id, kind: 'image', name: photo?.name || ref.name, mimeType: 'image/webp', dataUrl: '', inboxPath: ref.inboxPath, upload: 'done' };
+        if (!ref.inboxPath || !d) return null;
+        const photo = refInboxOf(d).find((r) => r.path === ref.inboxPath);
+        if (!photo) return null;
+        return {
+          id: ref.id,
+          kind: 'image',
+          name: photo.name || ref.name,
+          mimeType: 'image/webp',
+          dataUrl: '',
+          inboxPath: ref.inboxPath,
+          upload: 'done',
+          ...(ref.owned ? { owned: true } : {})
+        };
       }
     }),
     []
@@ -643,12 +670,19 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     consumedIdeas.current.add(key);
     // A person may have started typing while the project loaded, or come back to a draft: keep it, and put a seed in
     // a draft only once (the notes the assistant saved stay until a message goes, so a draft that already holds them,
-    // even edited or cleared by hand, never gets them again).
+    // even edited or cleared by hand, never gets them again). Notes saved since the draft took the earlier ones go in
+    // on their own, after the words: never the heading or an earlier note a second time.
     const seedId = initialIdea.id;
     const seedText = initialIdea.text;
-    boxDraftRef.current.update((d) =>
-      d.seeds.includes(seedId) ? d : { ...d, text: d.text.trim() ? `${d.text.trimEnd()}\n\n${seedText}` : seedText, seeds: [...d.seeds, seedId] }
-    );
+    const parts = initialIdea.parts ?? [];
+    boxDraftRef.current.update((d) => {
+      if (d.seeds.includes(seedId)) return d;
+      const fresh = parts.filter((p) => !d.seeds.includes(p.id));
+      if (parts.length && !fresh.length) return { ...d, seeds: [...d.seeds, seedId] };
+      const add = fresh.length < parts.length ? fresh.map((p) => p.text).join('\n\n') : seedText;
+      const ids = [seedId, ...fresh.map((p) => p.id).filter((id) => id !== seedId)];
+      return { ...d, text: withPrefill(d.text, add), seeds: [...d.seeds, ...ids] };
+    });
     lastPrefill.current = null;
     setHint(initialIdea.hint ?? 'Your idea is ready. Review it, then Send to the Director.');
     if (initialIdea.keepUntilSent) seedInBox.current = initialIdea.id;
@@ -759,6 +793,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // without this box's pipeline stays in it, and a photo that was still on its way in is named for next time.
   useEffect(() => {
     mountedRef.current = true;
+    draftDocRef.current = docRef.current;
     const map = runtime.current;
     return () => {
       mountedRef.current = false;
@@ -772,6 +807,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         if (!lost.length && kept.every((a, i) => a === d.attachments[i])) return d;
         return { ...d, attachments: kept, lost: lost.length ? [...d.lost, ...lost] : d.lost };
       });
+      // The store keeps this box's codec for a late save; it must not keep the comic too.
+      draftDocRef.current = null;
     };
   }, []);
 
@@ -851,7 +888,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         }
         rt.inboxPath = path;
         rt.owned = !!stored && !res?.duplicateOf;
-        patchAtt(id, { upload: 'done', inboxPath: path, progress: 1, near: !!stored && res?.notice?.kind === 'near_duplicate' });
+        patchAtt(id, { upload: 'done', inboxPath: path, progress: 1, near: !!stored && res?.notice?.kind === 'near_duplicate', owned: rt.owned });
       } catch (err) {
         if (!runtime.current.has(id)) return;
         const e = errorInfo(err);
@@ -1039,9 +1076,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   }, [stageFiles]);
 
   const removeAttachment = (id: string) => {
+    const att = attachmentsRef.current.find((a) => a.id === id);
     const rt = forget(id);
-    // Only the copy this composer uploaded: a reused inbox copy is someone else's to keep.
-    if (rt?.owned) dropInboxCopy(rt.inboxPath);
+    // Only the copy this composer uploaded: a reused inbox copy is someone else's to keep. A photo back from a draft
+    // (the pipeline that uploaded it went with the old box) carries that on itself, unless another photo of this
+    // message still uses the same copy.
+    if (rt) {
+      if (rt.owned) dropInboxCopy(rt.inboxPath);
+    } else if (att?.owned && att.inboxPath && !attachmentsRef.current.some((a) => a.id !== id && a.inboxPath === att.inboxPath)) {
+      dropInboxCopy(att.inboxPath);
+    }
     // Its "Who's this?" menu (or "Assign all" over fewer than two photos) has nothing left to point at.
     setAssigning((cur) => (cur === id || (cur === 'all' && attachmentsRef.current.filter((a) => a.kind === 'image' && a.id !== id).length < 2) ? null : cur));
   };

@@ -65,6 +65,10 @@ describe('director notes', () => {
     addDirectorNote('acct', 'studio-1', 'Second idea.');
     const seed = directorSeedOf(directorNotesFor('acct', 'studio-1'))!;
     expect(seed.text).toBe(`${DIRECTOR_NOTES_HEADING}\n\nFirst idea.\n\nSecond idea.`);
+    // Each note on its own too (a draft that already holds the first gets only the second), the last one's id the seed's.
+    expect(seed.parts.map((p) => p.text)).toEqual(['First idea.', 'Second idea.']);
+    expect(seed.parts[1].id).toBe(seed.id);
+    expect(new Set(seed.parts.map((p) => p.id)).size).toBe(2);
     addDirectorNote('acct', 'studio-1', 'Third idea.');
     consumeDirectorSeed('acct', 'studio-1', seed.id);
     expect(directorNotesFor('acct', 'studio-1').map((n) => n.text)).toEqual(['Third idea.']);

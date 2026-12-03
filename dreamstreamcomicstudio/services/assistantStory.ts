@@ -123,6 +123,11 @@ export interface DirectorSeed {
   text: string;
   hint: string;
   keepUntilSent: true;
+  /**
+   * Each note on its own, by id (the last one's id is the seed's). A box whose draft already holds some of them (the
+   * comic was opened and left without Send, then the assistant saved another) adds only the new ones.
+   */
+  parts: Array<{ id: string; text: string }>;
 }
 
 export const DIRECTOR_NOTES_HINT = 'Your notes from the assistant are ready. Review them, then Send to the Director.';
@@ -135,7 +140,8 @@ export const directorSeedOf = (notes: readonly DirectorNote[]): DirectorSeed | u
     id: `${SEED_PREFIX}${notes[notes.length - 1].id}`,
     text: `${DIRECTOR_NOTES_HEADING}\n\n${notes.map((n) => n.text).join('\n\n')}`,
     hint: DIRECTOR_NOTES_HINT,
-    keepUntilSent: true
+    keepUntilSent: true,
+    parts: notes.map((n) => ({ id: `${SEED_PREFIX}${n.id}`, text: n.text }))
   };
 };
 

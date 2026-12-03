@@ -60,6 +60,8 @@ export interface DraftRef {
   name: string;
   /** A photo already in a comic's inbox (the server has it; the box can show and send it by path). */
   inboxPath?: string;
+  /** That inbox copy was stored by this box (taking the photo out of the draft deletes it); a reused one never is. */
+  owned?: true;
 }
 
 /** An attachment that could not come back with its draft, by name. */
@@ -154,7 +156,7 @@ const sanitizeRef = (raw: unknown): DraftRef | null => {
   if (typeof r.id !== 'string' || !r.id) return null;
   const name = typeof r.name === 'string' && r.name ? r.name.slice(0, 200) : 'Attachment';
   const inboxPath = typeof r.inboxPath === 'string' && r.inboxPath ? r.inboxPath.slice(0, 400) : undefined;
-  return { id: r.id.slice(0, 120), name, ...(inboxPath ? { inboxPath } : {}) };
+  return { id: r.id.slice(0, 120), name, ...(inboxPath ? { inboxPath, ...(r.owned === true ? { owned: true as const } : {}) } : {}) };
 };
 
 const sanitizeSlot = (raw: unknown, now: number): StoredSlot | null => {
