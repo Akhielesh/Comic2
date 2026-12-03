@@ -23,7 +23,10 @@ import { assistantSeesProject } from '../services/assistantChrome';
 import { useComposerDraft } from '../services/composerDrafts';
 import { identityKey } from '../services/sessionIdentity';
 import { Project } from '../types';
-import { buildProjectSnapshot, summarizeAllProjects, summarizeProject } from '../services/assistantContext';
+import { assistantProjectSnapshot, summarizeAllProjects, summarizeProject } from '../services/assistantContext';
+import { isStudioV4Project } from '../services/studioDeepLink';
+import { refreshAllowanceStatus } from '../services/usageAllowance';
+import { costContextFromAllowance } from '../services/costDisplay';
 import { loadArtifactsForProject } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
 import { captureError, captureEvent } from '../services/telemetry';
@@ -101,7 +104,8 @@ const getArtifactSummary = (artifacts: Array<{ stage?: string; type?: string; mo
 
 const SUGGESTIONS: Array<{ label: string; prompt: string }> = [
   { label: 'Explain a concept', prompt: 'Explain how rainbows form in everyday language.' },
-  { label: 'Tokens & limits', prompt: 'How do tokens, plans, and usage limits work on my account?' },
+  // Usage is a share of the included usage (a percent left), never tokens or money: the assistant is told the same.
+  { label: 'Usage & limits', prompt: 'How much of my usage is left, and how do limits work on my account?' },
   { label: 'Fix my API keys', prompt: 'Help me check and fix my API key configuration.' }
 ];
 
@@ -186,33 +190,47 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
     const base: UniversalAssistantContext = { view: currentView };
     if (!isAuthenticated || !shareWorkspace) return base;
 
-    const [activeSummary, allSummaries, artifacts] = await Promise.all([
+    const [activeSummary, allSummaries, artifacts, allowance] = await Promise.all([
       activeProject ? summarizeProject(activeProject) : Promise.resolve(undefined),
       summarizeAllProjects(projects.slice(0, 12)),
-      activeProject ? loadArtifactsForProject(activeProject.id) : Promise.resolve([])
+      activeProject ? loadArtifactsForProject(activeProject.id) : Promise.resolve([]),
+      // Read on this send (never polled), only when there is a project cost to decide about.
+      activeProject ? refreshAllowanceStatus() : Promise.resolve(null)
     ]);
 
-    const generatedPanels = activeProject
-      ? activeProject.state.panels.filter((panel) => !!panel.imageId || !!panel.imageUrl).length
+    // A comic's cost is money: sent only when the usage status positively says no limit applies (an admin, an
+    // exempt account). Governed people, and a status that is unknown, never send it (the server drops it too).
+    const showCost = !costContextFromAllowance(allowance).governed;
+    // A Comic Studio (v4) comic has no classic panels: its pages travel in its summary and snapshot instead.
+    const studioActive = !!activeProject && isStudioV4Project(activeProject);
+    const classicActive = activeProject && !studioActive ? activeProject : undefined;
+    const generatedPanels = classicActive
+      ? classicActive.state.panels.filter((panel) => !!panel.imageId || !!panel.imageUrl).length
       : undefined;
+
+    // The classic report counts the mirror's panels (always 0 for a v4 comic) and its images (only the cover thumbnail):
+    // beside "3 of 8 pages drawn" they would read as an empty comic, so a v4 comic sends neither.
+    const storage = studioActive
+      ? { artifactsCount: activeSummary?.storage?.artifactsCount, indexedDb: activeSummary?.storage?.indexedDb }
+      : activeSummary?.storage;
 
     return {
       ...base,
       reportSummary: activeSummary ? {
-        cost: activeSummary.cost,
-        storage: activeSummary.storage,
+        ...(showCost ? { cost: activeSummary.cost } : {}),
+        storage,
         aiUsage: {
           totalArtifacts: activeSummary.artifacts
         }
       } : undefined,
       artifactSummary: getArtifactSummary(artifacts),
-      panelPlanSummary: activeProject ? {
-        plannedPanels: activeProject.state.panels.length,
+      panelPlanSummary: classicActive ? {
+        plannedPanels: classicActive.state.panels.length,
         generatedPanels,
-        textLayout: activeProject.state.textLayout
+        textLayout: classicActive.state.textLayout
       } : undefined,
       allProjectsSummary: allSummaries,
-      projectSnapshot: activeProject ? buildProjectSnapshot(activeProject) : undefined,
+      projectSnapshot: activeProject ? assistantProjectSnapshot(activeProject) : undefined,
       appSnapshot: {
         view: currentView,
         totalProjects: projects.length,
@@ -380,6 +398,11 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
   const threadProjectName = (threadProject && (projects.find((p) => p.id === threadProject.id)?.name || threadProject.name)) || 'another comic';
 
   const showEmptyState = messages.length === 0 && !isSending;
+  // The footer counts a guest's questions this hour (5). A signed-in account's limit is its usage, which the usage
+  // meter shows as a percent: its CT wallet figures are money and never shown here (the server drops them too).
+  const guestRequestsLeft = lastLimitInfo?.scope === 'guest' && typeof lastLimitInfo.remaining === 'number' && typeof lastLimitInfo.limit === 'number'
+    ? { remaining: lastLimitInfo.remaining, limit: lastLimitInfo.limit }
+    : null;
 
   // Opaque Atlas panel (OVERLAY: the raised step, the overlay edge and shadow). Phones: a bottom sheet on the sheet
   // layer; from sm a floating panel bottom-left on the same layer, above the page chrome.
@@ -646,11 +669,11 @@ export const UniversalAssistant: React.FC<UniversalAssistantProps> = ({
                 )}
               </div>
 
-              {/* The server's sentences live in the thread's own bubbles; this line is only the limit counter. */}
-              {lastLimitInfo?.scope !== 'bypass' && typeof lastLimitInfo?.remaining === 'number' && typeof lastLimitInfo?.limit === 'number' && (
+              {/* The server's sentences live in the thread's own bubbles; this line is only a guest's request counter. */}
+              {guestRequestsLeft && (
                 <div className="mt-1.5 flex items-center justify-end gap-3 text-[11px]">
-                  <span className={cn('shrink-0 tabular-nums', lastLimitInfo.remaining <= 5 ? `font-semibold ${TONE_TEXT.danger}` : MUTED)}>
-                    {lastLimitInfo.remaining}/{lastLimitInfo.limit} left
+                  <span className={cn('shrink-0 tabular-nums', guestRequestsLeft.remaining <= 5 ? `font-semibold ${TONE_TEXT.danger}` : MUTED)}>
+                    {guestRequestsLeft.remaining}/{guestRequestsLeft.limit} left
                   </span>
                 </div>
               )}

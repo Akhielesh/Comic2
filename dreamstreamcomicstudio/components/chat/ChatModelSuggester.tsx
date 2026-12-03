@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Wand2, ArrowRight, Sparkles } from 'lucide-react';
 import { recommendModels, type ModelSuggestion } from '../../services/chatSuggest';
-import { sourceLabel, providerOrigin, costLabel, type CatalogModel } from '../../services/modelCatalog';
+import { chatModelPriceText, textPriceAnchor } from '../models/priceWords';
+import { costContextFromAllowance } from '../../services/costDisplay';
+import { useUsageAllowance } from '../usage/useUsageAllowance';
+import { sourceLabel, providerOrigin, type CatalogModel } from '../../services/modelCatalog';
 import {
   GLASS, HAIRLINE, MUTED, INK, TRANSITION, SHADOW_SOFT,
   ACCENT_BG, ACCENT_BG_HOVER, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, FOCUS_RING
@@ -17,6 +20,9 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
   const [open, setOpen] = useState(false);
   const [goal, setGoal] = useState('');
   const [suggestions, setSuggestions] = useState<ModelSuggestion[] | null>(null);
+  // Prices in this person's words (as Chat's model picker): no dollar figure unless no usage limit applies.
+  const costs = costContextFromAllowance(useUsageAllowance());
+  const priceAnchor = useMemo(() => textPriceAnchor(models), [models]);
 
   const suggest = () => {
     if (!goal.trim()) return;
@@ -73,6 +79,9 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
 
       {suggestions && (
         <div className="mt-3 space-y-2">
+          {costs.governed && priceAnchor && suggestions.length > 0 && (
+            <p className={`text-[11px] ${MUTED}`}>Prices are compared with {priceAnchor.name}.</p>
+          )}
           {suggestions.length === 0 ? (
             <p className={`text-[11px] ${MUTED}`}>No strong match — pick any model from the switcher above.</p>
           ) : (
@@ -83,7 +92,7 @@ export const ChatModelSuggester: React.FC<ChatModelSuggesterProps> = ({ models, 
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{sourceLabel(providerOrigin(model))}{i === 0 ? ' · Best match' : ''}</div>
                     <div className={`font-semibold text-sm leading-tight truncate ${INK}`}>{model.name}</div>
                   </div>
-                  <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{costLabel(model)}</span>
+                  <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{chatModelPriceText(model, priceAnchor, costs)}</span>
                 </div>
                 <p className={`text-[11px] ${MUTED} mt-1`}>{reasons.slice(0, 3).join(' · ')}</p>
                 <button

@@ -378,6 +378,16 @@ export type AssistantProjectSummary = {
   panelCount?: number;
   generatedPanels?: number;
   hasCover?: boolean;
+  /**
+   * A Comic Studio (v4) comic, summarized from its listing mirror (studioPages, studioRendered, overview,
+   * styleCategory). Such a row never carries the classic step / panel counts: the mirror's are always 0.
+   */
+  kind?: 'comic_studio';
+  title?: string;
+  logline?: string;
+  pagesPlanned?: number;
+  pagesDrawn?: number;
+  styleCategory?: string;
 };
 
 export type AssistantAppSnapshot = {
@@ -393,6 +403,22 @@ export type AssistantAccountSummary = {
   maskedEmail?: string;
   isAdmin?: boolean;
   planTier?: 'free' | 'creator' | 'pro' | 'studio' | 'custom' | 'admin';
+  /**
+   * False only when the server read that no usage limit applies (an admin, an exempt account, metering off): then
+   * `usage` carries the CT figures. Otherwise the account is on DreamStream's included usage and the assistant
+   * hears only `allowance` (the percent the usage meter shows), never a money or CT amount.
+   */
+  governed?: boolean;
+  /** Governed accounts: the same figures GET /api/usage/allowance gives the usage meter. Absent when unreadable. */
+  allowance?: {
+    /** The meter's whole percent left (floored; 0 once used up). */
+    pctLeft: number;
+    /** The meter's own words for it: "55%", "<1%" for a sliver, "0%" once used up. */
+    left: string;
+    exhausted: boolean;
+    /** Next reset for a monthly allowance; null when it does not reset on its own. */
+    resetsAt: string | null;
+  };
   usage?: {
     imagesGenerated?: number;
     maxImagesAllowed?: number;

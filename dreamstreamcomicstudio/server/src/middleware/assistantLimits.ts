@@ -53,7 +53,20 @@ const resolveBucket = (key: string, limit: number, windowMs: number, now = Date.
   };
 };
 
-const setLimitHeaders = (res: Response, limitInfo: AssistantLimitInfo) => {
+/**
+ * The limit as the browser may see it. A guest's figures are request counts (5 an hour). A signed-in account's are its
+ * CT wallet and daily guardrail, which are dollars at a fixed rate: they stay on `req.assistantLimitInfo` for the route,
+ * which passes them on only to an account no usage limit applies to (routes/assistant.ts), and never travel in a header
+ * or a refusal, where the account is not known yet (P1-LIMITS: governed people never see money).
+ */
+export const publicLimitInfo = (limitInfo: AssistantLimitInfo): AssistantLimitInfo => {
+  if (limitInfo.scope === 'guest') return limitInfo;
+  const { limit: _limit, remaining: _remaining, ...rest } = limitInfo;
+  return rest;
+};
+
+const setLimitHeaders = (res: Response, info: AssistantLimitInfo) => {
+  const limitInfo = publicLimitInfo(info);
   res.setHeader('X-Assistant-Limit-Scope', limitInfo.scope);
   if (typeof limitInfo.limit === 'number') res.setHeader('X-Assistant-Limit', String(limitInfo.limit));
   if (typeof limitInfo.remaining === 'number') res.setHeader('X-Assistant-Remaining', String(limitInfo.remaining));
@@ -116,13 +129,13 @@ export const assistantLimits = async (req: Request, res: Response, next: NextFun
 
     const canUseOverage = summary.hasPaymentMethodOnFile && summary.overageEnabled && summary.plan.id !== 'free';
     if (remainingCt < MIN_ASSISTANT_CT && !canUseOverage) {
+      // The panel shows this sentence as it is: no CT figure (the account's governance is not read here).
       res.status(402).json({
         error: {
-          message: `Assistant limit reached. At least ${MIN_ASSISTANT_CT} CT are required per request estimate.`,
+          message: 'The assistant has reached its limit on your account for now. Try again later.',
           code: 'ASSISTANT_TOKEN_LIMIT_REACHED',
           details: {
-            ...info,
-            minRequiredCt: MIN_ASSISTANT_CT,
+            ...publicLimitInfo(info),
             options: {
               canUpgrade: true,
               canAddCredits: true,
