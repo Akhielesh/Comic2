@@ -299,6 +299,10 @@ applied it after B-TOOL merged (`server/src/comic/director.settle.test.ts`). It 
   - a fresh user message gets `ds-rise-in`; a fresh reply's column gets `ds-stagger`, so its words and first 12
     cards arrive one after another. `styles/ds-motion.css` turns both off under reduced motion;
   - the old `studio-reveal` on every row and card (which replayed on every mount) is gone.
+- **The work receipt (kids-talk ag-receipts; `docs/features/work-receipts.md`):** a Director reply that changed the
+  comic ends with one row, "Changed 4 things · Details", after its cards and chips. It shares its line with the reply's
+  rating and never sits inside the reply's More. Settled cards above it are unchanged. A reply still streaming has no
+  row.
 - **Memoised rows (PF-7a; perf F9):** the pane renders `UserMessageRow`, `AssistantMessageRow` (React.memo) and
   `PendingMessageRow`. `useRowStudio` keeps the controller's identity while only `drafts` changes, so a token delta
   re-renders only the row it streams into. Any other change (a doc revision, busy, caps, …) is a new controller and

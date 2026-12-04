@@ -89,6 +89,9 @@ question at a time.
   without the young-only rules. It goes after the doc summary.
 - **Three sample replies per voice:** `VOICE_SAMPLES`. None carries a price.
 - **Rules 2, 3 and 8** say to follow VOICE.
+- **The why (ag-receipts):** on a turn that acts, balanced and detailed get "Say why you changed it."; young and simple
+  are told "choose, say what and why, say it can change". Talking it through has no why clause. The reply says why;
+  the work receipt under it says what changed (`docs/features/work-receipts.md`).
 - **The young voice also:** a friendly art buddy.
 - **For a young creator, whatever the voice** (`TurnVoice.young`):
   - never ask for names, age, school or home;
