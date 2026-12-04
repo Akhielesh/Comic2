@@ -47,6 +47,14 @@ export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput): T[] 
   return chips.slice(0, CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced);
 };
 
+// ── "You decide" (docs/features/live-agent.md § You decide) ─────────────────
+
+/** The words the "You decide" chip on an open question sends. */
+export const YOU_DECIDE = 'You decide';
+const YOU_DECIDE_RE = /^\s*(?:you (?:decide|pick|choose)(?: for me)?|surprise me|up to you|(?:just )?pick (?:one|for me)|dealer'?s choice|whatever you (?:think|like))[\s.!]*$/i;
+/** A message that hands the choice to the Director (it picks, says what in one clause and carries on). */
+export const isYouDecide = (text: unknown): boolean => typeof text === 'string' && text.length <= 40 && YOU_DECIDE_RE.test(text);
+
 // ── The chip table per voice (docs/features/simple-creation.md § Chips) ──────
 
 /** Filler chips no voice offers: they spend a turn without moving the comic on. */
@@ -63,6 +71,9 @@ export type ChipDocFacts = Pick<ComicDoc, 'planStatus' | 'pages'> | null | undef
 const isStylesStep = (s: NextStep): boolean => s.action?.type === 'render_style_options' || /^show me 3 styles$/i.test(s.label.trim());
 const isSheetsStep = (s: NextStep): boolean => s.action?.type === 'render_sheets';
 const isReadStep = (s: NextStep): boolean => s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim());
+/** A free studio step that arrived as words only (a reply's legacy text suggestions): it runs as the step, not as a message. */
+const knownStep = (s: NextStep): NextStep | undefined =>
+  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
 
 /** Every page is drawn (the comic is done for now). */
 export const comicDone = (doc: ChipDocFacts): boolean =>
@@ -74,10 +85,15 @@ export const comicDone = (doc: ChipDocFacts): boolean =>
  * drawn, Read it · Make another. `stepOf`/`make` let the client run it over its chip models.
  */
 export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFacts, stepOf: (t: T) => NextStep, make: (s: NextStep) => T): T[] {
-  const kept = (items || []).filter((t) => {
-    const s = stepOf(t);
-    return !!s && typeof s.label === 'string' && !FILLER_RE.test(s.label.trim());
-  });
+  const kept = (items || [])
+    .filter((t) => {
+      const s = stepOf(t);
+      return !!s && typeof s.label === 'string' && !FILLER_RE.test(s.label.trim());
+    })
+    .map((t) => {
+      const known = knownStep(stepOf(t));
+      return known ? make(known) : t;
+    });
   if (voice !== 'young' && voice !== 'simple') return kept;
   if (comicDone(doc)) {
     const read = kept.find((t) => isReadStep(stepOf(t)));

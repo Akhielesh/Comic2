@@ -90,6 +90,9 @@ describe('voiceProfile', () => {
     expect(voiceProfile('balanced', 'desktop')).toMatchObject({ shown: 3, actWords: 80, discussWords: 220, chips: 3, recap: true });
     expect(voiceProfile('balanced', 'tablet').discussWords).toBe(150);
     expect(voiceProfile('balanced', 'phone')).toMatchObject({ shown: 2, discussWords: 80, options: 4 });
+    // A question shows 4 options on a phone, 5 elsewhere, for detailed too (live-agent.md § Asking).
+    expect(voiceProfile('detailed', 'phone').options).toBe(4);
+    expect(voiceProfile('detailed', 'tablet').options).toBe(5);
     expect(voiceProfile('detailed', 'desktop')).toMatchObject({ shown: 3, discussWords: 220, chips: 4, words: 'craft' });
     expect(voiceProfile('detailed', 'phone').shown).toBe(2);
   });

@@ -46,7 +46,7 @@ export const voiceProfile = (voice: Voice, surface: Surface = 'desktop'): VoiceP
     case 'simple':
       return { voice, surface, shown: 2, actWords: 35, discussWords: 60, chips: 2, options: 3, questions: 0, recap: false, words: 'plain' };
     case 'detailed':
-      return { voice, surface, shown: phone ? 2 : 3, actWords: 100, discussWords: phone ? 120 : 220, chips: 4, options: 5, questions: 1, recap: true, words: 'craft' };
+      return { voice, surface, shown: phone ? 2 : 3, actWords: 100, discussWords: phone ? 120 : 220, chips: 4, options: phone ? 4 : 5, questions: 1, recap: true, words: 'craft' };
     default:
       return {
         voice: 'balanced',

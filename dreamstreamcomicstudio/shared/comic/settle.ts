@@ -169,7 +169,7 @@ export const carriesAsk = (m: Msg | null | undefined): boolean =>
   );
 
 /** A Picked-for-you card (blocking: false): it reports a choice already made and never holds the chat. */
-export const isPickedCard = (card: unknown): card is OptionsCard => isCard(card) && card.type === 'options' && (card as OptionsCard).blocking === false;
+export const isPickedCard = (card: unknown): card is OptionsCard & { blocking: false } => isCard(card) && card.type === 'options' && (card as OptionsCard).blocking === false;
 
 /** An options card that asks: it has choices and is not a Picked-for-you card. */
 const isAskingOptions = (card: unknown): card is OptionsCard => isCard(card) && card.type === 'options' && Array.isArray(card.choices) && card.choices.length > 0 && !isPickedCard(card);
