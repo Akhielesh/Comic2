@@ -1,11 +1,11 @@
 {
   "name": "lake-kids",
-  "about": "The owner's real session (2026-10-22): a baby by a lake with 'other animals', a kids comic, single page. The director must understand out loud, cast the animals (ducklings, frog, bunny) as first-class cast, never reply with empty text, and 'generate all pages' on the drawn page must cost $0.",
+  "about": "The owner's real session (2026-10-22): a baby by a lake with 'other animals', a kids comic, single page. The director must understand out loud, cast the animals (ducklings, frog, bunny) as first-class cast, never reply with empty text, pick the look for the creator as Picked tiles (a tap changes it at once, free, with no model call) instead of asking, and 'generate all pages' on the drawn page must cost $0.",
   "doc": "empty",
   "turns": [
     {
       "say": "baby playing near a lake with other naimals a kids commic single page.",
-      "expectTools": ["update_brief", "set_format", "upsert_character", "ask_user"],
+      "expectTools": ["update_brief", "set_format", "upsert_character", "offer_choices"],
       "director": [
         {
           "text": "",
@@ -16,17 +16,25 @@
             { "name": "upsert_character", "args": { "name": "Ducklings", "kind": "animal", "count": 3, "look": { "summary": "Three fluffy yellow ducklings", "species": "mallard duckling" } } },
             { "name": "upsert_character", "args": { "name": "Frog", "kind": "animal", "look": { "summary": "A round green frog with a pale belly", "species": "tree frog" } } },
             { "name": "upsert_character", "args": { "name": "Bunny", "kind": "animal", "look": { "summary": "A small grey bunny with a white tail", "species": "rabbit" } } },
-            { "name": "ask_user", "args": { "question": "Which art style?", "options": [{ "label": "Watercolor storybook" }, { "label": "Bright cartoon" }, { "label": "Soft crayon" }] } }
+            { "name": "offer_choices", "args": { "about": "style", "picked": 1, "options": [{ "label": "Watercolor storybook", "id": "watercolor-storybook" }, { "label": "Bright cartoon", "id": "cartoon-strip" }, { "label": "Soft chalk", "id": "chalk-pastel" }] } }
           ]
-        }
+        },
+        { "text": "" }
       ],
       "expect": {
         "replyStartsWith": "Got it — a 1-page storybook for kids 2–6",
-        "replyEndsWith": "Which art style?",
         "cards": ["options"],
+        "picked": { "about": "style", "label": "Watercolor storybook", "tiles": ["Watercolor storybook", "Bright cartoon", "Soft chalk"] },
+        "stylePreset": "watercolor-storybook",
+        "chips": true,
         "cast": [["The Baby", "person", 1], ["Ducklings", "animal", 3], ["Frog", "animal", 1], ["Bunny", "animal", 1]],
         "imageCalls": 0
       }
+    },
+    {
+      "pick": "Bright cartoon",
+      "about": "The user taps another look on the Picked card: it applies at once, free, with no model call.",
+      "expect": { "stylePreset": "cartoon-strip", "modelCalls": 0, "newImageCalls": 0, "newSpendUsd": 0 }
     },
     {
       "say": "Use watercolor storybook style",

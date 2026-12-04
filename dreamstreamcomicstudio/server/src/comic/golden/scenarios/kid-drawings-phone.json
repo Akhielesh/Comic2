@@ -1,0 +1,46 @@
+{
+  "name": "kid-drawings-phone",
+  "about": "A young creator on a phone sends a drawing of a girl with a kite. Never 'Who or what is in this photo?': the drawing is the look and the hero at once, a Picked card says so in kid words with Draw like this · Just the hero · Just the look, a tap changes it free with no model call, and the Director never asks before Approve.",
+  "doc": "empty",
+  "caps": { "youngCreator": true },
+  "hint": { "surface": "phone", "input": "text", "viewing": "chat" },
+  "turns": [
+    {
+      "say": "this is my drawing",
+      "attach": [{ "path": "u/user-1/p/golden_empty/ref/up-kite.webp", "source": "upload", "at": 1, "photo": false, "subject": "person", "caption": "a crayon drawing of a girl with a red kite" }],
+      "director": [{ "text": "I love your drawing! She is our hero now." }],
+      "expect": {
+        "picked": {
+          "about": "drawing",
+          "question": "Your drawing is the look, and the girl in it is the hero.",
+          "label": "Draw like this",
+          "tiles": ["Draw like this", "Just the hero", "Just the look"],
+          "consequences": { "Just the look": "Shows how to draw it" }
+        },
+        "noQuestion": "Who or what is in this photo?",
+        "drawingOn": ["style", "hero"],
+        "hero": "Hero",
+        "maxChips": 2,
+        "noChips": ["Show me 3 styles", "Draw the character sheets", "Make it funnier", "Add a twist on the last page"],
+        "newImageCalls": 0
+      }
+    },
+    {
+      "pick": "Just the look",
+      "expect": { "drawingOn": ["style"], "modelCalls": 0, "newImageCalls": 0 }
+    },
+    {
+      "say": "she flies with the kite to the moon",
+      "director": [
+        { "text": "", "toolCalls": [{ "name": "ask_user", "args": { "question": "How many pages?", "options": [{ "label": "One page" }, { "label": "Three pages" }] } }] },
+        { "text": "Up she goes! One page, with the moon." }
+      ],
+      "expect": {
+        "toolRefused": "Decide this yourself",
+        "replyIs": "Up she goes! One page, with the moon.",
+        "noBlockingCard": true,
+        "newImageCalls": 0
+      }
+    }
+  ]
+}
