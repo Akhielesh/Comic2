@@ -45,7 +45,8 @@ jobs:
       # Once EGRESS_SHARED_SECRET is set on the Worker, a call without x-egress-key is refused.
       # With the same value in this Environment as DATA_EGRESS_SECRET (the backend's name for it),
       # the probe goes through the relay the way the backend does and also confirms that a call
-      # without the key is refused. Without it, that refusal reads as "relay locked", not a failure.
+      # without the key is refused (advice to set the Worker's secret only when the relay itself
+      # answered that call). Without it, that refusal reads as "relay locked", not a failure.
       # The key goes to curl on stdin, never on its command line.
       - name: Verify the relay reaches an allowlisted upstream
         env:
@@ -53,7 +54,7 @@ jobs:
         run: |
           sleep 10
           probe='https://dreamstreamstudio.ai/egress/fetch?url=https%3A%2F%2Fquery1.finance.yahoo.com%2Fv8%2Ffinance%2Fchart%2FAAPL%3Frange%3D1d%26interval%3D1d'
-          keyless_status=$(curl -s -o keyless.txt -w '%{http_code}' --max-time 25 "$probe")
+          keyless_status=$(curl -s -D keyless.headers -o keyless.txt -w '%{http_code}' --max-time 25 "$probe")
           if [ -n "$EGRESS_KEY" ]; then
             body=$(printf 'x-egress-key: %s\n' "$EGRESS_KEY" | curl -s --max-time 25 -H @- "$probe")
           else
@@ -72,7 +73,11 @@ jobs:
           if [ -n "$EGRESS_KEY" ]; then
             if [ "$keyless_status" = 403 ] && grep -q 'x-egress-key' keyless.txt; then
               echo "A call without x-egress-key is refused."
-            else
+            elif grep -qsi '^x-egress-host:' keyless.headers || grep -qs '"chart"' keyless.txt; then
               echo "::warning::The relay answered a call without x-egress-key (HTTP $keyless_status) — set EGRESS_SHARED_SECRET on the Worker to the backend's DATA_EGRESS_SECRET."
+            elif grep -qsi 'challenge-platform\|Just a moment' keyless.txt; then
+              echo '::warning::Cloudflare bot challenge served to the call without x-egress-key — could not verify from CI that the relay refuses it.'
+            else
+              echo "::warning::Could not verify from CI that the relay refuses a call without x-egress-key (HTTP $keyless_status)."
             fi
           fi

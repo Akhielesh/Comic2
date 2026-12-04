@@ -16,7 +16,7 @@
 
 const DEFAULT_EGRESS_BASE = 'https://dreamstreamstudio.ai/egress';
 
-/** Hosts the relay may fetch — keep in sync with data-egress/src/index.ts. */
+/** Hosts the relay may fetch — keep in sync with ALLOWED_HOSTS in data-egress/src/relay.ts. */
 export const EGRESS_HOSTS = new Set([
   'query1.finance.yahoo.com',
   'query2.finance.yahoo.com',
