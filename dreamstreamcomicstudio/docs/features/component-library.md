@@ -169,7 +169,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `yield_curve` | `YieldCurveCard.tsx` | US Treasury par yield curve morphing today ↔ 1M ↔ 1Y ago; 2s10s spread + inversion badge. | yes | no |
 | `portfolio` | `PortfolioCard.tsx` | Live-priced holdings: totals + day/total P&L, allocation donut, holdings table. | yes | yes |
 | `whats_changed` | `WhatsChangedCard.tsx` | Agent changelog "since you last looked": weighted rows, kind icons, delta pills. | yes | no |
-| `boarding_pass` | `BoardingPass.tsx` | Wallet-style flight pass: 3D flip to details, status edge glow, QR. | yes | no |
+| `boarding_pass` | `BoardingPass.tsx` | Wallet-style flight pass: 3D flip to details, status edge glow, QR of the confirmation drawn on the device as inline SVG (`live/monitor/qr.ts`, no QR service). | yes | no |
 | `currency_converter` | `CurrencyConverter.tsx` | Live ECB converter: editable amount, ⇄ swap, 30-day trend + verdict. | yes | no |
 | `world_clocks` | `WorldClocks.tsx` | Ticking analog+digital clocks per zone, sleep shading, "good time to call" window. | yes | no |
 | `packing_list` | `PackingListCard.tsx` | Interactive packing checklist; check-offs persist locally (`ds.packing.v1`). | yes | no |
