@@ -108,6 +108,21 @@ describe('VOICE block', () => {
     expect(voiceRules(voiceProfile('young'), 'act')).toContain('25 words');
   });
 
+  it('asks for a short why on turns that change things (the reply’s receipt lists the what)', () => {
+    for (const voice of ['balanced', 'detailed'] as const) {
+      expect(voiceRules(voiceProfile(voice), 'act'), voice).toContain('Say why you changed it.');
+      // Talking it through changes nothing, so no why.
+      expect(voiceRules(voiceProfile(voice), 'discuss'), voice).not.toContain('Say why');
+      expect(voiceRules(voiceProfile(voice), 'side'), voice).not.toContain('Say why');
+    }
+    // The voices that never ask say what they chose and why in the same breath.
+    for (const voice of ['young', 'simple'] as const) {
+      const block = voiceRules(voiceProfile(voice), 'act');
+      expect(block, voice).toContain('choose, say what and why, say it can change');
+      expect(block, voice).not.toContain('Say why you changed it.');
+    }
+  });
+
   it('shows no dollar sign in any sample (a governed person never reads one)', () => {
     for (const voice of VOICES) expect(voiceRules(voiceProfile(voice))).not.toMatch(/\$/);
   });
