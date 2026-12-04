@@ -131,6 +131,15 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
   handmade gallery, the Languages tab (Translate, the overlay redraw, the textless cover) and the plan of work's Approve
   and Resume. Governed people read a share of their usage on the button; the quote sent is still the dollar figure behind
   it, which the server checks.
+- **One price per draw, the one the server quotes.** A page's Draw or Redraw is the page plus the character sheets it
+  still needs, which the server draws and bills in the same run (`pageDrawUsd` in `components/comicstudio/board/boardModel.ts`,
+  the server's `quoteRenderPages`). The page card, its ⋯ menu row ("Draw this page" / "Redraw (new take)"), Redraw safer,
+  the timeline's clip and its menu show that one figure and bind it, so the same draw never reads two prices on one
+  screen.
+- **Who pays is the server's answer.** Every board button (Pages, Cast, Style, refs, the timeline) prices and binds with
+  the studio's `byok` (`studioByok`: the server's `caps.byok`), never a guess from an older spend entry; that guess is
+  only the fallback while no caps have arrived. A person who drew on their own key and now draws on the allowance sees
+  the allowance's price, and a tap does not open a "price changed" Approve the screen didn't cause.
 - **A stale price opens Approve instead of spending.** The server re-quotes with its own price book (`quoteIsStale` in
   `server/src/comic/jobs.ts`): a fresh estimate past quoted × 1.15 + $0.01 starts nothing and opens the approval at the
   fresh price, with "The price changed since that button was shown". Resume on a paused plan of work sends the rest it
@@ -146,17 +155,25 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
 ### Planning states its cost
 
 - "Draft it for me" on Home and "Draft page plan" in the studio carry a line under the idea, in ink, that the button reads
-  as its description: "Planning 6 pages uses about 2% of your usage." for a governed person (never $ or cents; "uses a
-  little of your usage" while the share is not known yet), "Planning 6 pages uses about $0.04." on an own key, "Planning is
-  free." when it is. Home has no line while the idea is empty.
+  as its description: "Planning 6 pages uses about 2% of your usage, up to 6% if the plan needs a repair." for a governed
+  person (never $ or cents; "uses a little of your usage, more if the plan needs a repair" while the share is not known
+  yet), "Planning 6 pages uses about $0.04, up to $0.12 if the plan needs a repair." on an own key, "Planning is free."
+  when it is. Home has no line while the idea is empty.
+- The bound is the server's: a whole plan takes at most `PLAN_WRITER_PASSES` writer calls (the pass, its repair round
+  and a page-count repair; `shared/comic/priceBook.ts`, re-exported by `server/src/comic/writer.ts`). The balance check
+  and the Director's draft offer ("≈ $0.04 for 6 pages (up to ≈ $0.12 if the writer has to repair the plan)") use the
+  same bound, so the studio states one price for planning.
 - The pages are the ones the draft will plan: a "Format: 12-page manga…" line, else a stated length ("an 8 page comic",
   "make it 9 pages"), else the comic's own count (Home: the default 6), never past the person's page limit (Home: the
   document limit, 40). One reading serves both sides: `shared/comic/draftLength.ts` (`draftPageCount`), which the server's
   draft (`server/src/comic/directorDraft.ts`) runs too.
 - The price is the shared planning rate (`planUsd` in `shared/comic/priceBook.ts`: the book's observed rate per page, the
   platform markup unless the person's own key pays). `components/comicstudio/conversation/planningQuote.ts` turns it into
-  the line with the person's cost words (`useCostFormat`). In the studio the payer is `studio.byok`; on Home it is the
-  allowance status (the platform allowance off with a key available).
+  the line with the person's cost words (`useCostFormat`). In the studio the payer is `studio.byok`. On Home it is
+  `planningOnOwnKey`: planning is a writer call and text runs OpenRouter-first (`spendIsByok`), so it is the person's own
+  key only when an OpenRouter key is on the account and the allowance does not cover the call (turned off, or used up
+  with the automatic fallback). A Gemini-only key leaves the platform's OpenRouter key in place, so that person's
+  planning is the allowance's and reads as a share. No status yet reads as the allowance.
 - The Home help line no longer speaks of "model allowance": "The Director plans the story and chooses a look. Approve one
   drawing estimate, then read your private comic." The price is on the line beside the button instead.
 
@@ -181,7 +198,9 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
   if no free model can do it, the step stops and says why; some image models look free but charge per picture, so they do
   not count. Model ids, `:free` suffixes, the NVIDIA tier and `nvapi-` keys are for admins only (`isAdmin`).
 - The model picker's fallback line reads "Live models are unavailable right now, so Auto picks for you."; the
-  "add an OpenRouter key, or set OPENROUTER_API_KEY" hint is shown to admins only (`ModelSelectionPanel admin`).
+  "add an OpenRouter key, or set OPENROUTER_API_KEY" hint is shown to admins only (`ModelSelectionPanel admin`), in
+  Settings and in the Model Library's Connections dialog alike (`ApiConfiguration admin`; Connections reads the role when
+  it opens).
 
 ### Compact page cards
 
@@ -194,10 +213,16 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
 ### Tests
 
 - `tests/config/spendQuoteGuard.test.ts`; `server/src/routes/comic.routes.test.ts` (a stale bound price opens Approve at
-  the fresh price and draws nothing; the right price draws); `server/src/comic/workPlan.test.ts` (Resume at a stale rest).
+  the fresh price and draws nothing; the right price draws); `server/src/comic/workPlan.test.ts` (Resume at a stale rest);
+  `components/comicstudio/board/PagesTab.test.tsx` and `components/comicstudio/timeline/BookTimeline.test.tsx` (a page
+  that still needs sheets: its card, menu row and bound quote are the server's quote; an older own-key spend never
+  prices a draw the allowance pays for); `components/comicstudio/board/tabs.test.tsx` (Render sheet, Render N sheets,
+  the location sheet, style Retry and Explore bind the figure they show); `components/comicstudio/usage/onePrice.test.tsx`
+  (`pageDrawUsd` is handed the price book on the board and the timeline).
 - `components/comicstudio/conversation/planningQuote.test.ts`, `DirectorDraftControl.test.tsx`,
   `components/comicstudio/ComicIdeaForm.planning.test.tsx` (governed: no $, and the colour guards read the line as a
-  price through `tests/config/priceDetect.ts`).
+  price through `tests/config/priceDetect.ts`; the repair bound; an allowance-off person with only a Gemini key reads a
+  share, never dollars).
 - `components/comicstudio/i18n/LanguagesTab.test.tsx` (a failed lettering save starts no redraw),
   `components/images/ImageWorkspace.test.tsx` (focus asks nothing; a refresh keeps the hint),
   `components/usage/ProviderActivity.test.tsx` (no timer read; Check again reads once per tap),

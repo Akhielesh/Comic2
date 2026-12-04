@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { createEmptyDoc } from '../../../shared/comic/doc';
 import { formatUsd } from '../../../shared/comic/models';
-import { planUsd } from '../../../shared/comic/priceBook';
+import { PLAN_WRITER_PASSES, planUsd } from '../../../shared/comic/priceBook';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory';
 import { OPEN_HANDMADE_EVENT } from '../handmade/openBench';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showUsagePrices } from './testing/fixtures';
@@ -141,13 +141,19 @@ describe('Draft page plan states what planning uses', () => {
     return { ...doc, format: { ...doc.format, pageCount: 10 } };
   };
 
-  it('own key: the price for the pages this idea plans, following a stated length', () => {
+  /** The pass and the bound its repairs can reach, as the Director's own offer states them. */
+  const ownKeyLine = (pages: number) => {
+    const pass = planUsd(pages, true);
+    return `Planning ${pages} pages uses about ${formatUsd(pass)}, up to ${formatUsd(Math.round(PLAN_WRITER_PASSES * pass * 10000) / 10000)} if the plan needs a repair.`;
+  };
+
+  it('own key: the price for the pages this idea plans and its repair bound, following a stated length', () => {
     const studio = makeFakeStudio({ doc: tenPages(), byok: true, caps: { ...DEFAULT_CAPS, byok: true } });
     render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
     open();
-    expect(costLine()).toHaveTextContent(`Planning 10 pages uses about ${formatUsd(planUsd(10, true))}.`);
+    expect(costLine()).toHaveTextContent(ownKeyLine(10));
     fireEvent.change(screen.getByLabelText('Idea for the Director'), { target: { value: 'A 4 page comic: a ferryman finds a second moon.' } });
-    expect(costLine()).toHaveTextContent(`Planning 4 pages uses about ${formatUsd(planUsd(4, true))}.`);
+    expect(costLine()).toHaveTextContent(ownKeyLine(4));
     expect(screen.queryByText(/model allowance/)).toBeNull();
     // Ink, never a colour beside a spend.
     expect(costLine().className).toMatch(/text-\[var\(--ds-ink\)\]/);
@@ -159,7 +165,7 @@ describe('Draft page plan states what planning uses', () => {
     const studio = makeFakeStudio({ doc: tenPages(), byok: false });
     const { container } = render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
     open();
-    expect(costLine()).toHaveTextContent(/^Planning 10 pages uses (?:about|less than) [\d.]+% of your usage\.$/);
+    expect(costLine()).toHaveTextContent(/^Planning 10 pages uses (?:about|less than) [\d.]+% of your usage(?:, up to [\d.]+% if the plan needs a repair)?\.$/);
     expect(document.body.textContent).not.toMatch(/\$|¢/);
     expect(container.textContent).not.toMatch(/\$/);
   });

@@ -4,7 +4,8 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { formatUsd } from '../../shared/comic/models';
-import { planUsd } from '../../shared/comic/priceBook';
+import { PLAN_WRITER_PASSES, planUsd } from '../../shared/comic/priceBook';
+import { setAccountKeyMeta } from '../../services/apiKeys';
 import { normalizeAllowanceStatus, publishAllowanceStatus } from '../../services/usageAllowance';
 import { ComicIdeaForm } from './ComicCreationWorkspace';
 import { HOME_START_HELP } from './home/homeModel';
@@ -22,6 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetUsageStatus();
+  setAccountKeyMeta([]);
   vi.unstubAllGlobals();
 });
 
@@ -35,21 +37,43 @@ describe('Draft it for me: planning states its cost', () => {
   it('governed: what planning this idea uses as a share of the usage, never dollars', () => {
     showUsagePrices(1);
     const { container } = render(form('An 8 page comic about a lighthouse keeper and a vanished ship.'));
-    expect(start()).toHaveAccessibleDescription(/^Planning 8 pages uses (?:about|less than) [\d.]+% of your usage\.$/);
+    expect(start()).toHaveAccessibleDescription(/^Planning 8 pages uses (?:about|less than) [\d.]+% of your usage(?:, up to [\d.]+% if the plan needs a repair)?\.$/);
     expect(field()).toHaveAccessibleDescription(new RegExp(`^${HOME_START_HELP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} Planning 8 pages uses`));
     expect(container.textContent).not.toMatch(/\$|¢/);
   });
 
   it('a governed person whose share is not known yet still never sees dollars', () => {
     const { container } = render(form('A lighthouse keeper and a vanished ship.'));
-    expect(start()).toHaveAccessibleDescription('Planning 6 pages uses a little of your usage.');
+    expect(start()).toHaveAccessibleDescription('Planning 6 pages uses a little of your usage, more if the plan needs a repair.');
     expect(container.textContent).not.toMatch(/\$/);
   });
 
-  it('own key (the platform allowance off, a key on file): a price, without the platform markup', () => {
+  it('own key (the platform allowance off, an OpenRouter key on the account): a price and its bound, without the markup', () => {
+    setAccountKeyMeta([{ provider: 'openrouter', suffix: 'k9x2' }]);
     publishAllowanceStatus(normalizeAllowanceStatus({ enabled: true, governed: true, pctUsed: 10, pctLeft: 90, usePlatformAllowance: false, byokAvailable: true })!);
     render(form('A lighthouse keeper and a vanished ship.'));
-    expect(start()).toHaveAccessibleDescription(`Planning 6 pages uses about ${formatUsd(planUsd(6, true))}.`);
+    const pass = planUsd(6, true);
+    const most = Math.round(PLAN_WRITER_PASSES * pass * 10000) / 10000;
+    expect(start()).toHaveAccessibleDescription(`Planning 6 pages uses about ${formatUsd(pass)}, up to ${formatUsd(most)} if the plan needs a repair.`);
+  });
+
+  it('allowance off with only a Gemini key: planning (a writer call) still runs on the allowance, so no dollars', () => {
+    // Text runs OpenRouter-first: a Gemini-only key leaves the platform's OpenRouter key in place (server spendIsByok).
+    setAccountKeyMeta([{ provider: 'gemini', suffix: 'g7q1' }]);
+    publishAllowanceStatus(
+      normalizeAllowanceStatus({
+        enabled: true,
+        governed: true,
+        pctUsed: 10,
+        pctLeft: 90,
+        usePlatformAllowance: false,
+        byokAvailable: true,
+        friendlyUnits: { standardPages: 90, draftPages: 120, pctPerStandardPage: 1, label: 'about 90 standard comic pages left' }
+      })!
+    );
+    const { container } = render(form('A lighthouse keeper and a vanished ship.'));
+    expect(start()).toHaveAccessibleDescription(/^Planning 6 pages uses (?:about|less than) [\d.]+% of your usage/);
+    expect(container.textContent).not.toMatch(/\$|¢/);
   });
 
   it('the line is ink, not a colour, beside the button that spends', () => {

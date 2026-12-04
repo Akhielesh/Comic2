@@ -42,7 +42,7 @@ import { EmptyIllustration, FrameBadge, ImageFrame, THUMB_MAX_W, VersionsButton,
 import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
-import { byokFromDoc, estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus } from './boardModel';
+import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
@@ -142,8 +142,9 @@ const pageGateTargets = (doc: ComicDoc): { pageIds: ReadonlySet<string>; cover: 
   const gate = doc.gate;
   if (gate?.status !== 'open' || gate.action.type !== 'render_pages') return null;
   const a = gate.action;
+  // Who pays changes no target, so no payer is read here.
   // Targets only (which pages and the cover), never a price: the approval's own banner prices this spend.
-  const q = quoteRenderPages(doc, { pageIds: a.pageIds, force: a.force, includeCover: a.includeCover, byok: byokFromDoc(doc), tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
+  const q = quoteRenderPages(doc, { pageIds: a.pageIds, force: a.force, includeCover: a.includeCover, byok: false, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
   return { pageIds: new Set(q.pageIds), cover: q.cover };
 };
 
@@ -202,14 +203,15 @@ export const PageCard: React.FC<{
   const drawn = hasImage(page.render);
   const busy = isBusy(page.render);
   const spec = jobModel(doc, 'page');
-  const price = estimateDraw(doc, pagesForIds(doc, [page.id]), byok, prices).estimate.usd;
-  // "Redraw safer" is one forced page render, priced for THIS user (governed users read usage, never dollars).
-  const saferUsd = redrawPrice(doc, 'page', byok, prices);
-  const saferPrice = cost.quote(saferUsd);
+  // The page and any sheets it still needs (the server draws and bills those first): one price for every way in.
+  const price = pageDrawUsd(doc, page.id, byok, prices);
+  // "Redraw safer" is the same forced page render (the server prices it the same), worded for THIS user (governed users
+  // read usage, never dollars).
+  const saferPrice = cost.quote(price);
   const target: RenderTarget = { kind: 'page', id: page.id };
   // Each draw carries the price its button shows: a fresh price past it opens Approve instead of spending.
   const render = (safe = false) =>
-    fire('render', () => studio.act({ type: 'render_pages', pageIds: [page.id], force: true, ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
+    fire('render', () => studio.act({ type: 'render_pages', pageIds: [page.id], force: true, ...(safe ? { safe: true } : {}), quotedUsd: price }));
   const open = () => studio.openPage(page.id);
   // Pro editor flag on (PE-SHELL; master plan §2.2 Entry): "Edit lettering" opens the same editor on the lettering, with
   // the first balloon in reading order selected so its lettering panel is open (Select tool). Overlay lettering only.
@@ -824,7 +826,8 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
 type VersionsDialog = { target: RenderTarget; title: string; compare: boolean };
 
 export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
-  const byok = byokFromDoc(doc);
+  // The server's answer to who pays (caps.byok), never a guess from an older spend: every button binds its price.
+  const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const ff = useFormFactor();
@@ -879,7 +882,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const menuItems = (clip: ClipVM | null): ClipMenuItem[] => {
     if (!clip) return [];
     const idx = pageIndex(clip.key);
-    const redrawUsd = redrawPrice(doc, 'page', byok, prices);
+    // A page's Draw/Redraw row names the page card's price: the page plus the sheets it still needs.
+    const redrawUsd = clip.page ? pageDrawUsd(doc, clip.page.id, byok, prices) : redrawPrice(doc, 'page', byok, prices);
     const coverUsd = redrawPrice(doc, 'cover', byok, prices);
     const writeUsd = planUsd(1, byok, prices);
     // The person's prices (their PriceBook), printed for THIS user (governed users never see dollars).
@@ -906,8 +910,9 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         return setVersions({ target: clip.target, title: `${clip.label} · versions`, compare: action === 'compare' });
       case 'redraw':
         if (!page) return;
-        // The price the menu row showed (menuItems' redrawUsd) is the quote: a stale one opens Approve.
-        return void studio.act({ type: 'render_pages', pageIds: [page.id], ...(clip.drawn ? { force: true } : {}), quotedUsd: redrawPrice(doc, 'page', byok, prices) });
+        // The price the menu row showed (menuItems' redrawUsd: the page and its missing sheets) is the quote: a stale
+        // one opens Approve.
+        return void studio.act({ type: 'render_pages', pageIds: [page.id], ...(clip.drawn ? { force: true } : {}), quotedUsd: pageDrawUsd(doc, page.id, byok, prices) });
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target, mode: 'auto' });

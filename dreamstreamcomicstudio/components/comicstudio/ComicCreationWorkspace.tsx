@@ -11,10 +11,11 @@ import { ComicSidePanel, PANEL_LABEL, type ComicPanelLinks, type PanelPlace } fr
 import { usePanelOpen } from './panel/panelPreference';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import { useAuth } from '../../contexts/AuthContext';
+import { hasAccountKey } from '../../services/apiKeys';
 import { usePriceBook } from '../../services/priceSheet';
 import { getLastAllowanceStatus, subscribeAllowanceStatus } from '../../services/usageAllowance';
 import { useCostFormat } from './conversation/cost';
-import { planningCostText, planningQuote } from './conversation/planningQuote';
+import { planningCostText, planningOnOwnKey, planningQuote } from './conversation/planningQuote';
 import { HOME_START_HELP } from './home/homeModel';
 import '../comicshost/comicsShell.css';
 import './comicCreationWorkspace.css';
@@ -110,16 +111,17 @@ function HandmadeStart({ className, disabled, onClick }: { className: string; di
 
 /**
  * What "Draft it for me" will spend on planning, in the person's words (docs/features/cost-optimization.md § Planning
- * states its cost): the pages this idea plans, at their price book. A new comic is paid from the person's own key only
- * when they turned the platform allowance off and keep a key on file (services/usageAllowance); otherwise it is the
- * allowance, so a governed person reads a share of it and never a dollar figure. Read when the idea has words.
+ * states its cost): the pages this idea plans, at their price book, and the bound its repairs can reach. Planning is a
+ * writer call, so it is paid from the person's own key only when their OpenRouter key is on the account and the
+ * allowance does not cover it (planningOnOwnKey: the server's own text route); otherwise it is the allowance, so a
+ * governed person reads a share of it and never a dollar figure. Read when the idea has words.
  */
 function usePlanningCost(idea: string): string | null {
   const { user } = useAuth();
   const hasIdea = Boolean(idea.trim());
   const prices = usePriceBook(user?.id, { enabled: hasIdea });
   const status = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, () => null);
-  const byok = status?.usePlatformAllowance === false && status.byokAvailable;
+  const byok = planningOnOwnKey(status, hasIdea && hasAccountKey('openrouter'));
   const cost = useCostFormat({ byok });
   return hasIdea ? planningCostText(planningQuote(idea, { byok, prices }), cost) : null;
 }

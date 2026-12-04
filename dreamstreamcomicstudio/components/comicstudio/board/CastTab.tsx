@@ -30,7 +30,7 @@ import type { StudioController } from '../types';
 import { RefStrip } from '../refs/RefStrip';
 import { sheetHint } from '../refs/refsModel';
 import { EmptyIllustration, FrameBadge, ImageFrame, VersionsButton, frameSources } from './ImageFrame';
-import { CLEAR, byokFromDoc, estimateOne, hasImage, initials, isBusy, jobModel, nameHue, plural, renderModelNickname, sheetVisualStatus } from './boardModel';
+import { CLEAR, estimateOne, hasImage, initials, isBusy, jobModel, nameHue, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { CharacterDetail, characterCardId } from './CharacterDetail';
@@ -557,7 +557,8 @@ export const PlaceCard: React.FC<{ studio: StudioController; doc: ComicDoc; plac
 };
 
 export const CastTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
-  const byok = byokFromDoc(doc);
+  // Who pays is the server's answer (caps.byok): every Render button binds the price it shows.
+  const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;

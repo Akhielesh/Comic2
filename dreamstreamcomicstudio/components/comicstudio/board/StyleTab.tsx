@@ -29,7 +29,7 @@ import { presetOps as letteringPresetOps } from '../lettering/styleOps';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { RefStrip } from '../refs/RefStrip';
 import { EmptyIllustration, ImageFrame, VIEW_MAX_W, VersionsButton, frameSources } from './ImageFrame';
-import { byokFromDoc, hasImage, isBusy, jobModel, presetOps, quoteStyleOptions, sheetVisualStatus } from './boardModel';
+import { hasImage, isBusy, jobModel, presetOps, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { Chip, ConfirmStrip, EmptyHint, GhostButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Surface, cx, useClickGuard } from './ui';
@@ -237,7 +237,8 @@ const PresetArt: React.FC<{ preset: StylePreset; className?: string }> = ({ pres
 export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const style = doc.style;
   const customBoardsRef = useRef<HTMLElement>(null);
-  const byok = byokFromDoc(doc);
+  // Who pays is the server's answer (caps.byok): Explore and Retry bind the price they show.
+  const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;

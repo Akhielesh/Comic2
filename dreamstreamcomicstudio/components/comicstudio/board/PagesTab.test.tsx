@@ -652,6 +652,35 @@ describe('PagesTab', () => {
     expect(boundQuote(studio)).toBeGreaterThan(0);
   });
 
+  it('a page that still needs a sheet: its menu row and the quote it binds are the card’s one price, the server’s quote', () => {
+    const studio = dollarStudio();
+    const doc = studio.doc!;
+    // Page 2 is undrawn and Arjun (support cast on it) has no sheet yet: the server draws and bills that sheet first.
+    const server = quoteRenderPages(doc, { pageIds: ['pg_2'], byok: true, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
+    expect(server.sheetIds).toEqual(['ch_arjun']);
+    render(<PagesTab studio={studio} doc={doc} />);
+    expect(document.getElementById('price-pg_2')).toHaveTextContent(`≈ ${formatUsd(server.usd)}`);
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Page 2 actions' }));
+    const draw = within(screen.getByRole('menu', { name: 'Page 2 actions' })).getByRole('menuitem', { name: /Draw this page/ });
+    expect(draw).toHaveTextContent(`≈ ${formatUsd(server.usd)}`);
+    fireEvent.click(draw);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(server.usd, 6);
+  });
+
+  it('who pays is the server’s answer: an older own-key spend never prices a draw the allowance pays for', () => {
+    // The latest image spend was on the person's own key, but the server (caps.byok, studio.byok) says the allowance
+    // pays now: the bound quote is the server's estimate with the platform markup, so the tap starts at once.
+    const doc = makeSampleDoc();
+    expect(byokFromDoc(doc)).toBe(true);
+    const studio = Object.assign(makeStudio(doc), { byok: false });
+    render(<PagesTab studio={studio} doc={doc} />);
+    fireEvent.click(within(card(2)).getByRole('button', { name: /^Render/ }));
+    const quote = (byok: boolean) => quoteRenderPages(doc, { pageIds: ['pg_2'], force: true, byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride }).usd;
+    expect(boundQuote(studio)).toBeCloseTo(quote(false), 6);
+    expect(quote(false)).toBeGreaterThan(quote(true));
+  });
+
   it('density: compact cards fit two columns on a phone and the choice is remembered', () => {
     const studio = makeStudio();
     const { container } = render(<PagesTab studio={studio} doc={studio.doc!} />);

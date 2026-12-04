@@ -36,7 +36,7 @@ vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 
 const ROOT = resolve(__dirname, '../..');
 /** Every surface that shows an image (or text-step) price, and the quote helpers it calls. */
 const SURFACES: Record<string, string[]> = {
-  'comicstudio/board/PagesTab.tsx': ['quoteRenderPages', 'estimateDraw', 'estimateOne', 'redrawPrice', 'planUsd'],
+  'comicstudio/board/PagesTab.tsx': ['quoteRenderPages', 'estimateDraw', 'estimateOne', 'redrawPrice', 'pageDrawUsd', 'planUsd'],
   'comicstudio/board/CastTab.tsx': ['estimateOne', 'estimateDraw', 'sheetHint'],
   'comicstudio/board/StyleTab.tsx': ['quoteStyleOptions'],
   'comicstudio/board/PageEditor.tsx': ['estimateOne', 'estimateDraw', 'recheckQuoteUsd'],
@@ -54,7 +54,7 @@ const SURFACES: Record<string, string[]> = {
   'comicstudio/conversation/cards/NoticeCard.tsx': ['quoteRenderPages', 'liveNoticeChip', 'liveRenderQuote'],
   'comicstudio/conversation/panels/StylePanel.tsx': ['estimateDocJobs', 'quoteStyleOptions', 'styleDirectionsQuoteUsd'],
   'comicstudio/conversation/panels/QualityPanel.tsx': ['jobUnitUsd', 'jobQcUsd'],
-  'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'planUsd'],
+  'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'pageDrawUsd', 'planUsd'],
   'comicstudio/timeline/VersionStack.tsx': ['redrawPrice'],
   'comicstudio/history/HistoryPanel.tsx': ['redrawPrice'],
   'images/ImagePrice.tsx': ['standaloneQuoteUsd'],

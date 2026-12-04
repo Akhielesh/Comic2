@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_FORMAT } from '../../../shared/comic/doc';
 import { draftPageCount } from '../../../shared/comic/draftLength';
 import { formatUsd } from '../../../shared/comic/models';
-import { planUsd } from '../../../shared/comic/priceBook';
+import { PLAN_WRITER_PASSES, planUsd } from '../../../shared/comic/priceBook';
 import { DOLLAR_CONTEXT } from '../../../services/costDisplay';
 import { PRICE_TEXT } from '../../../tests/config/priceDetect';
 import { costFormat } from './cost';
-import { planningCostText, planningQuote } from './planningQuote';
+import { planningCostText, planningOnOwnKey, planningQuote } from './planningQuote';
 
 const IDEA = 'A lighthouse keeper finds a letter from a ship that vanished years ago.';
 const ownKey = costFormat(DOLLAR_CONTEXT);
@@ -38,29 +38,59 @@ describe('planningQuote', () => {
     const book = { text: { planPerPageUsd: 0.05, styleDirectionsUsd: 0.01, translateFactor: 1 } };
     expect(planningQuote(IDEA, { byok: true, prices: book }).usd).toBeCloseTo(0.3, 6);
   });
+
+  it('states the bound the server checks the balance against: the pass and its repairs (PLAN_WRITER_PASSES)', () => {
+    const quote = planningQuote(IDEA, { byok: false });
+    expect(PLAN_WRITER_PASSES).toBe(3);
+    expect(quote.maxUsd).toBeCloseTo(PLAN_WRITER_PASSES * quote.usd, 4);
+  });
+});
+
+describe('planningOnOwnKey: who pays for a new comic’s planning (a writer call, OpenRouter-first)', () => {
+  const status = (over: Partial<{ usePlatformAllowance: boolean; exhausted: boolean; byokFallbackMode: 'ask' | 'auto' | 'never' }> = {}) => ({
+    usePlatformAllowance: true,
+    exhausted: false,
+    byokFallbackMode: 'ask' as const,
+    ...over
+  });
+
+  it('the person’s own key only when their OpenRouter key is on file and the allowance does not cover the call', () => {
+    expect(planningOnOwnKey(status({ usePlatformAllowance: false }), true)).toBe(true);
+    expect(planningOnOwnKey(status({ exhausted: true, byokFallbackMode: 'auto' }), true)).toBe(true);
+  });
+
+  it('otherwise the allowance: a Gemini-only key (no OpenRouter key), the allowance on, a manual fallback, no status yet', () => {
+    expect(planningOnOwnKey(status({ usePlatformAllowance: false }), false)).toBe(false);
+    expect(planningOnOwnKey(status(), true)).toBe(false);
+    expect(planningOnOwnKey(status({ exhausted: true, byokFallbackMode: 'ask' }), true)).toBe(false);
+    expect(planningOnOwnKey(status({ exhausted: true, byokFallbackMode: 'never' }), true)).toBe(false);
+    expect(planningOnOwnKey(null, true)).toBe(false);
+  });
 });
 
 describe('planningCostText', () => {
-  it('own key: a price', () => {
+  it('own key: a price and the bound its repairs can reach (the Director offer’s own bound)', () => {
     const quote = planningQuote(IDEA, { byok: true });
-    expect(planningCostText(quote, ownKey)).toBe(`Planning 6 pages uses about ${formatUsd(quote.usd)}.`);
-    expect(planningCostText({ pages: 1, usd: quote.usd / 6 }, ownKey)).toMatch(/^Planning 1 page uses about \$/);
+    expect(planningCostText(quote, ownKey)).toBe(`Planning 6 pages uses about ${formatUsd(quote.usd)}, up to ${formatUsd(quote.maxUsd)} if the plan needs a repair.`);
+    expect(planningCostText({ pages: 1, usd: quote.usd / 6, maxUsd: quote.maxUsd / 6 }, ownKey)).toMatch(/^Planning 1 page uses about \$[\d.]+, up to \$[\d.]+ if the plan needs a repair\.$/);
   });
 
   it('governed: a share of the usage, never dollars, and the colour guards read it as a price (priceDetect)', () => {
     const quote = planningQuote(IDEA, { byok: false });
     const text = planningCostText(quote, governed);
-    expect(text).toMatch(/^Planning 6 pages uses (?:about|less than) [\d.]+% of your usage\.$/);
+    expect(text).toMatch(/^Planning 6 pages uses (?:about|less than) [\d.]+% of your usage(?:, up to [\d.]+% if the plan needs a repair)?\.$/);
+    // A known share states its bound as a share too.
+    expect(planningCostText({ pages: 6, usd: 0.026, maxUsd: 0.078 }, governed)).toBe('Planning 6 pages uses about 2% of your usage, up to 6% if the plan needs a repair.');
     expect(text).not.toMatch(/\$|¢|cent/i);
     expect(text).toMatch(PRICE_TEXT);
     // While the share is unknown it still never shows dollars.
     const unknown = planningCostText(quote, governedUnknown);
-    expect(unknown).toBe('Planning 6 pages uses a little of your usage.');
+    expect(unknown).toBe('Planning 6 pages uses a little of your usage, more if the plan needs a repair.');
     expect(unknown).toMatch(PRICE_TEXT);
   });
 
   it('free planning says so plainly', () => {
-    expect(planningCostText({ pages: 6, usd: 0 }, ownKey)).toBe('Planning is free.');
-    expect(planningCostText({ pages: 6, usd: 0 }, governed)).toBe('Planning is free.');
+    expect(planningCostText({ pages: 6, usd: 0, maxUsd: 0 }, ownKey)).toBe('Planning is free.');
+    expect(planningCostText({ pages: 6, usd: 0, maxUsd: 0 }, governed)).toBe('Planning is free.');
   });
 });
