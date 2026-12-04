@@ -229,15 +229,19 @@ describe('ComicStudio shell', () => {
   it('renaming the title patches the brief on blur; Escape reverts', () => {
     const studio = makeFakeStudio();
     mount(studio);
-    const title = screen.getByLabelText('Comic title');
-    fireEvent.focus(title);
+    // Real focus, so the field's own blur() really fires onBlur (fireEvent.focus leaves the field unfocused and hid a
+    // save on Escape).
+    const title = screen.getByLabelText('Comic title') as HTMLInputElement;
+    act(() => title.focus());
     fireEvent.change(title, { target: { value: 'Night Heist' } });
-    fireEvent.blur(title);
+    act(() => title.blur());
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'brief', patch: { title: 'Night Heist' } }]);
 
-    fireEvent.focus(title);
+    act(() => title.focus());
+    expect(document.activeElement).toBe(title);
     fireEvent.change(title, { target: { value: 'Oops' } });
     fireEvent.keyDown(title, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(title);
     expect(title).toHaveValue('Rooftop Heist');
     expect(studio.patch).toHaveBeenCalledTimes(1);
   });

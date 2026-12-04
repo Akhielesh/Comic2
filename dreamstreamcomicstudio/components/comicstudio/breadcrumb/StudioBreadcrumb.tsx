@@ -51,11 +51,18 @@ export interface StudioBreadcrumbProps extends StudioTrail {
 export const TitleField: React.FC<{ title: string; onCommit: (title: string) => void; current?: boolean }> = ({ title, onCommit, current }) => {
   const [draft, setDraft] = useState(title);
   const editing = useRef(false);
+  // Escape blurs the field, and blur saves; this tells that blur to put the name back instead (board/ui.tsx InlineField).
+  const cancelled = useRef(false);
   useEffect(() => {
     if (!editing.current) setDraft(title);
   }, [title]);
   const commit = () => {
     editing.current = false;
+    if (cancelled.current) {
+      cancelled.current = false;
+      setDraft(title);
+      return;
+    }
     const next = draft.trim().slice(0, 200);
     if (!next) {
       setDraft(title);
@@ -80,7 +87,7 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
             (e.target as HTMLInputElement).blur();
           } else if (e.key === 'Escape') {
             e.preventDefault();
-            editing.current = false;
+            cancelled.current = true;
             setDraft(title);
             (e.target as HTMLInputElement).blur();
           }
