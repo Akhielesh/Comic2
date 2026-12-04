@@ -43,10 +43,10 @@ describe('picked-card QA scene', () => {
     expect(tiles[2]).toHaveFocus();
   });
 
-  it('a drawing shows the drawing itself on every tile', () => {
+  it('a drawing shows the drawing itself on its look tiles', () => {
     at('&state=drawing');
     const { container } = render(<scene.Scene />);
-    expect(container.querySelectorAll('img[data-visual="drawing"]')).toHaveLength(3);
+    expect(container.querySelectorAll('img[data-visual="drawing"]')).toHaveLength(2);
     expect(screen.getByRole('radio', { checked: true })).toHaveAccessibleName(/Draw like this.*Picked/);
   });
 

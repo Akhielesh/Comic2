@@ -6,7 +6,7 @@
 // a tap reaches no server and spends nothing.
 
 import React from 'react';
-import type { Card, ComicDoc, Msg } from '../../../../shared/comic/doc';
+import { createEmptyDoc, type Card, type Msg } from '../../../../shared/comic/doc';
 import { FormFactorProvider, formFactorFor } from '../../mobile/useFormFactor';
 import type { ComicStudioController } from '../../useStudio';
 import { OptionsCard } from './OptionsCard';
@@ -48,17 +48,18 @@ const drawingChoice = (id: string, label: string, consequence: string) => ({
   action: { type: 'patch' as const, ops: [] }
 });
 
+/** The drawings card as the server writes it (server/src/comic/refs/carried.ts drawingsPicked), for a young creator. */
 const PICKED_DRAWING: OptionsCardData = {
   type: 'options',
   id: 'gl_pk_drawing',
-  question: 'Your drawing: I used it as the look.',
+  question: 'Your drawing is the look, and the fox in it is the hero.',
   about: 'drawing',
   blocking: false,
-  picked: 'gl_dr_style',
+  picked: 'gl_dr_both',
   choices: [
-    drawingChoice('gl_dr_style', 'Draw like this', 'Every page copies its colours and lines'),
-    drawingChoice('gl_dr_lead', 'Make it the hero', 'The fox leads the story'),
-    drawingChoice('gl_dr_both', 'Both', 'Its look, and the fox leads')
+    drawingChoice('gl_dr_both', 'Draw like this', 'The look and the hero'),
+    { id: 'gl_dr_hero', label: 'Just the hero', consequence: 'The hero only', visual: { kind: 'cast', characterId: 'gl_fox' }, action: { type: 'patch', ops: [] } },
+    drawingChoice('gl_dr_look', 'Just the look', 'Shows how to draw it')
   ]
 };
 
@@ -92,7 +93,8 @@ const messageWith = (card: Card): Msg => ({ id: `${card.id}_msg`, role: 'assista
 
 const studioFor = (): ComicStudioController =>
   ({
-    doc: { id: 'gl_picked', conversation: [] } as unknown as ComicDoc,
+    // An empty invented comic (no cast: the hero tile shows its kind icon).
+    doc: createEmptyDoc('gl_picked', 'Gallery comic', 0),
     act: async () => ({ ok: true, gated: false, aborted: false, retryable: false }),
     send: async () => undefined,
     urlFor: (asset: unknown) => (asset === DRAWING_PATH ? DRAWING_SRC : undefined),
@@ -127,7 +129,7 @@ export function PickedGallery() {
         </FormFactorProvider>
       </figure>
       <figure className="m-0 space-y-1.5">
-        <Caption>A drawing · used as the look, the hero, or both</Caption>
+        <Caption>A drawing · the look and the hero, just the hero, or just the look</Caption>
         <FormFactorProvider value={DESKTOP}>
           <OptionsCard card={PICKED_DRAWING} studio={studios.drawing} message={messageWith(PICKED_DRAWING)} />
         </FormFactorProvider>

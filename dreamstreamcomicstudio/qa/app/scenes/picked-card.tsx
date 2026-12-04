@@ -4,7 +4,7 @@
 // once (pick_option, free, no model call) and the toast offers Undo.
 //
 //   ?surface=app&scene=picked-card                  a Picked card (6 pages; 4, 8 and 10 one tap away)
-//                                 &state=drawing    a drawing: used as the look, the hero, or both
+//                                 &state=drawing    a drawing: the look and the hero, just the hero, or just the look
 //                                 &state=question   one clear question: what each choice means, one Recommended, You decide
 //                                 &state=must-ask   who is in a photo: no You decide
 //
@@ -51,18 +51,19 @@ const CARDS: Record<PickedCardState, { ask: string; reply: string; card: Card }>
   },
   drawing: {
     ask: 'Here is my drawing of the fox',
-    reply: 'I love it! I used it as the look for every page.',
+    reply: 'I love it! I used it for the look and the hero.',
+    // As the server writes it (server/src/comic/refs/carried.ts drawingsPicked).
     card: {
       type: 'options',
       id: 'pc_drawing',
-      question: 'Your drawing: I used it as the look.',
+      question: 'I used your drawing for the look, and the fox in it as the hero.',
       about: 'drawing',
       blocking: false,
-      picked: 'pc_dr_style',
+      picked: 'pc_dr_both',
       choices: [
-        drawing('pc_dr_style', 'Draw like this', 'Every page copies its colours and lines'),
-        drawing('pc_dr_lead', 'Make it the hero', 'The fox leads the story'),
-        drawing('pc_dr_both', 'Both', 'Its look, and the fox leads')
+        drawing('pc_dr_both', 'Draw like this', 'The look and the hero'),
+        { id: 'pc_dr_hero', label: 'Just the hero', consequence: 'The hero only; the look stays as it was', visual: { kind: 'cast', characterId: 'pc_hero' }, action: { type: 'patch', ops: [] } },
+        drawing('pc_dr_look', 'Just the look', 'Shows how to draw it')
       ]
     }
   },
@@ -137,7 +138,7 @@ const Column: React.FC<{ state: PickedCardState }> = ({ state }) => {
 
 const LEADS: Record<PickedCardState, string> = {
   picked: 'The Director picked and carried on: the picked tile is checked; a tap on another applies it free, with Undo.',
-  drawing: 'A drawing is used as the look, the hero, or both; the tiles show the drawing itself.',
+  drawing: 'A drawing is used for the look and the hero; a tap keeps just the hero or just the look.',
   question: 'One clear question: what each choice means, one Recommended, and You decide.',
   'must-ask': 'Only the creator can answer this: no You decide.'
 };

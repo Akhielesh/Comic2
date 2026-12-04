@@ -23,7 +23,7 @@ describe('PickedGallery', () => {
     for (const t of within(desk).getAllByRole('radio')) expect(t).toHaveAttribute('data-tile-px', '160');
     const drawing = figures.find((f) => /A drawing/.test(f.textContent ?? ''))!;
     expect(within(drawing).getByRole('radio', { checked: true })).toHaveAccessibleName(/Draw like this.*Picked/);
-    expect(drawing.querySelectorAll('img[data-visual="drawing"]')).toHaveLength(3);
+    expect(drawing.querySelectorAll('img[data-visual="drawing"]')).toHaveLength(2);
     const question = figures.find((f) => /One clear question/.test(f.textContent ?? ''))!;
     expect(within(question).getByRole('button', { name: 'You decide' })).toBeInTheDocument();
     expect(within(question).getByText('Recommended')).toBeInTheDocument();
