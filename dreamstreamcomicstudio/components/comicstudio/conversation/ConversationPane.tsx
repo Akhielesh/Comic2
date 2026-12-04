@@ -217,12 +217,13 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
     if (pendingMessage?.status === 'sending') scrollToBottom(true);
   }, [pendingMessage?.id, pendingMessage?.status, scrollToBottom]);
 
-  // Images and cards change height after mount — keep pinned content pinned.
+  // Images and cards change height after mount — keep pinned content pinned. Not the empty state: its welcome loading
+  // in (starters, the ways in) must not carry a new comic past its heading.
   useEffect(() => {
     const content = contentRef.current;
     if (!content || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      if (pinnedRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      if (pinnedRef.current && !isEmptyRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     });
     ro.observe(content);
     return () => ro.disconnect();
