@@ -1,5 +1,6 @@
-# Node 22: @supabase/supabase-js ≥ 2.118 requires it (see Dockerfile.cloudflare).
-FROM node:22-slim
+# Node 22: @supabase/supabase-js ≥ 2.118 requires it. The same exact release, pinned by digest,
+# as Dockerfile.cloudflare (see the note there).
+FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 WORKDIR /app
 
