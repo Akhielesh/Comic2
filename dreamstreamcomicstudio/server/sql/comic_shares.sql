@@ -1,6 +1,8 @@
 -- Comic Sharing System
 -- Supports public links (login required to view) and private sharing
 -- with email/username access control, time limits, and download protection.
+-- A link only ever serves a project owned by the share's owner (checked by the server on
+-- every token read, GET /api/shares/token/:token).
 
 create table if not exists public.comic_shares (
   id uuid primary key default gen_random_uuid(),
@@ -21,24 +23,13 @@ create table if not exists public.comic_shares (
 create index if not exists idx_comic_shares_token on public.comic_shares (share_token);
 create index if not exists idx_comic_shares_project on public.comic_shares (project_id);
 
--- RLS
+-- Access: the backend is the only reader and writer of this table (server/src/routes/sharing.ts
+-- uses the service role for create, list, revoke and token reads), and no browser code queries
+-- it. So the API roles get no grants and no policies: RLS stays on with nothing allowed, and
+-- the service role (which bypasses RLS) keeps working. Safe to run again.
 alter table public.comic_shares enable row level security;
 
--- Owner can do everything
 drop policy if exists shares_owner_all on public.comic_shares;
-create policy shares_owner_all on public.comic_shares
-  for all to authenticated
-  using (owner_id = auth.uid());
-
--- Recipients can read public shares or shares where their email is allowed
 drop policy if exists shares_recipient_read on public.comic_shares;
-create policy shares_recipient_read on public.comic_shares
-  for select to authenticated
-  using (
-    revoked_at is null
-    and (expires_at is null or expires_at > now())
-    and (
-      share_type = 'public'
-      or auth.jwt()->>'email' = any(allowed_emails)
-    )
-  );
+
+revoke all on public.comic_shares from anon, authenticated;

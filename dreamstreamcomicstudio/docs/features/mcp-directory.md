@@ -9,7 +9,11 @@ agents (Claude/Cursor/…).
 
 `server/src/services/mcpRegistry.ts` persists a user's custom MCP servers in Supabase
 (`mcp_servers` table) so they sync across devices instead of living in per-device
-localStorage (`mcpRegistry.ts:1-4`).
+localStorage (`mcpRegistry.ts:1-4`). The table is server-only: the backend reads and
+writes it with the service role, and `server/sql/mcp_servers.sql` revokes every
+privilege from the `anon` and `authenticated` roles (the browser never queries it;
+its own list lives in localStorage, below). Harness test:
+`server/sql/tests/comic_shares_access.test.sql`.
 
 - `listMcpServers(userId)` — newest-first, max 50 (`:33-42`). Rows carry
   `enabled`, `health: ok|error|unknown`, `lastCheckedAt`, `failCount` (`:14-19`).

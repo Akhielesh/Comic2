@@ -200,8 +200,10 @@ Share-link states (DS-3): before the comic opens, a legacy link shows one calm A
 - not active, in four forms: turned off or never existed (404), expired (410), not shared with this signed-in account (403), or moved to a Comic Studio link (409);
   a link only ever opens a comic owned by the person who made it: when the comic's owner is not the link's
   owner (or the comic is gone), `GET /api/shares/token/:token` gives the same 404 as a link that never existed,
-  before the expiry and sign-in checks (`resolveShareToken` in `server/src/routes/sharing.ts`; the
-  `comic_shares` table is read and written by the server only, `server/sql/comic_shares.sql`);
+  before the expiry and sign-in checks (`resolveShareToken` in `server/src/routes/sharing.ts`). The
+  `comic_shares` table is read and written by the server only: `server/sql/comic_shares.sql` keeps RLS on
+  with no policies and revokes every privilege from `anon` and `authenticated` (harness test
+  `server/sql/tests/comic_shares_access.test.sql`);
 - Couldn’t open this comic (anything else), an alert with a reader-pressed Try again and never a timer. The raw server text stays in the console.
 
 Project info shows governed users their usage as shares, never dollars (the totals, the per-artifact list, the generation log and its View JSON). Its ZIP gives them token counts in report/*, artifacts without `cost`, and a project.json without dollar fields (`estimatedCostRange` and any `…Usd`). Admins and no-limit accounts keep the dollar report.
