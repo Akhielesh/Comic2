@@ -92,7 +92,7 @@ import { StudioLayout, SPLIT_STORAGE_KEY } from './mobile/shell/StudioLayout';
 import { phoneChromeVars } from './mobile/shell/phoneChrome';
 import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './panel/ComicSidePanel';
 import { ComicSection } from './panel/ComicSection';
-import { usePanelOpen } from './panel/panelPreference';
+import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
 import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
 import { partLabelOf, partTab, type BoardPart } from './panel/partsModel';
 import { boardTabsFor } from './board/boardNavigation';
@@ -1008,15 +1008,22 @@ export const ComicStudioShell: React.FC<
   useThemeColor();
   const { user } = useAuth();
   const phone = isPhoneLayout(ff.layout);
-  const navigationOverlay = phone || ff.width < 1024 || ff.layout === 'dual-screen';
-  // The side panel, docked from 1024 px: open by default on a wide desktop, the viewer's choice remembered (panelPreference.ts).
-  const [navigationExpanded, setNavigationExpanded] = usePanelOpen(user?.id, ff.width);
+  // The slim rail docks from 1024 px. Below, the panel is only ever a sheet over the studio.
+  const railDocked = !(phone || ff.width < 1024 || ff.layout === 'dual-screen');
+  // The open panel docks only where the split keeps 900 px beside it, and on touch from a wide desktop (panelPreference.ts
+  // studioPanelDocksOpen); elsewhere opening it lays the same panel over the studio, over the rail where there is one.
+  const navigationOverlay = !railDocked || !studioPanelDocksOpen(ff);
+  // Docked open: open by default on a wide desktop, the viewer's choice remembered. Where it cannot dock, that choice is
+  // neither restored nor written (an iPad keeps the rail however the same account left a desktop).
+  const [panelChoice, setNavigationExpanded] = usePanelOpen(user?.id, ff.width);
+  const navigationExpanded = !navigationOverlay && panelChoice;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationButton = useRef<HTMLButtonElement | null>(null);
   const toggleNavigation = () => {
     if (navigationOverlay) setNavigationOpen((open) => !open);
     else setNavigationExpanded(!navigationExpanded);
   };
+  // Turning an iPad or resizing the window moves between the sheet and the docked panel: a sheet left open would cover it.
   useEffect(() => { setNavigationOpen(false); }, [navigationOverlay]);
   useEffect(() => {
     const closeNavigation = () => setNavigationOpen(false);
@@ -1266,7 +1273,7 @@ export const ComicStudioShell: React.FC<
 
   // The one side panel (SH-C1): where you are, this comic's own section, your comics, and App's destinations. In the
   // drawer every choice closes it first; docked, it stays.
-  const sidePanel = (compact: boolean, drawer: boolean) => {
+  const sidePanel = (compact: boolean, drawer: boolean, id = PANEL_ID) => {
     const closing = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => {
       if (drawer) setNavigationOpen(false);
       action(...args);
@@ -1284,6 +1291,7 @@ export const ComicStudioShell: React.FC<
     };
     return (
       <ComicSidePanel
+        id={id}
         place="comic"
         compact={compact}
         // The header's breadcrumb is the document's one current page.
@@ -1450,8 +1458,9 @@ export const ComicStudioShell: React.FC<
       {!phone && stageStrip}
 
       <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip">
-        {!navigationOverlay && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
-          {sidePanel(!navigationExpanded, false)}
+        {railDocked && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
+          {/* Where the open panel is a sheet, the sheet's panel is the one the header's toggle opens (PANEL_ID). */}
+          {sidePanel(!navigationExpanded, false, navigationOverlay ? `${PANEL_ID}-rail` : PANEL_ID)}
         </aside>}
         <div className="flex min-h-0 min-w-0 flex-1 overflow-clip">
           <StudioLayout ff={ff} chat={chat} board={board} view={view} paneMode={paneMode} navItems={navItems} onBack={onBack} />

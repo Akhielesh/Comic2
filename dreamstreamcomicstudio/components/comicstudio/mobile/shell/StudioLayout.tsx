@@ -14,7 +14,7 @@
 // layout is active adopts that node into its slot. The React trees (drafts, upload progress, open
 // editors) never remount; only the host node moves.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { applyGutterDelta } from '../../../studio/kit/ResizableSplit';
 import { RADIUS_PILL, SHADOW_SOFT, TRANSITION } from '../../../chat/studioDesign';
@@ -41,25 +41,53 @@ export const readSplit = (fallback: number[]): number[] => {
   return fallback.slice();
 };
 
+/** The smallest share either pane may take of `sum` in a split `width` px wide: minPanePx, never past 45 %. */
+export const splitMinShare = (sum: number, width: number): number =>
+  width > 0 ? Math.min(sum * 0.45, (minPanePx(width) / width) * sum) : sum * 0.25;
+
+/**
+ * The split as shown: each pane keeps its minimum at any stored or default split, not only while dragging, so a default
+ * of 42/58 or 38/62 never leaves the conversation under 320 (360) px in a narrow window. Unmeasured (0): as stored.
+ */
+export const clampSplit = (sizes: number[], width: number): number[] => {
+  if (!(width > 0)) return sizes;
+  const sum = sizes[0] + sizes[1];
+  const min = splitMinShare(sum, width);
+  if (sizes[0] < min) return [min, sum - min];
+  if (sizes[1] < min) return [sum - min, min];
+  return sizes;
+};
+
 /** Two-pane horizontal split; the gutter drags (mouse, touch, pen), takes arrow keys and resets on double tap. */
 export const SplitView: React.FC<{ left: React.ReactNode; right: React.ReactNode; ff: FormFactor; mode?: PaneMode }> = ({ left, right, ff, mode = 'both' }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const defaults = defaultSplitFor(ff);
-  const [sizes, setSizes] = useState<number[]>(() => readSplit(defaults));
+  const [stored, setSizes] = useState<number[]>(() => readSplit(defaults));
   const lastTap = useRef<Tap | null>(null);
+  // The split's own width, measured (a docked panel or a window resize changes it without a form-factor change).
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => setWidth(el.getBoundingClientRect().width);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // What the panes show; a drag or a key starts from it. What is stored changes only when the person moves the split.
+  const sizes = clampSplit(stored, width);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(SPLIT_STORAGE_KEY, JSON.stringify(sizes));
+      window.localStorage.setItem(SPLIT_STORAGE_KEY, JSON.stringify(stored));
     } catch {
       /* not persisted */
     }
-  }, [sizes]);
+  }, [stored]);
 
-  const minFrac = (sum: number) => {
-    const width = containerRef.current?.getBoundingClientRect().width || 0;
-    return width > 0 ? Math.min(sum * 0.45, (minPanePx(width) / width) * sum) : sum * 0.25;
-  };
+  const minFrac = (sum: number) => splitMinShare(sum, containerRef.current?.getBoundingClientRect().width || 0);
 
   const reset = () => setSizes(defaults.slice());
 
@@ -103,7 +131,7 @@ export const SplitView: React.FC<{ left: React.ReactNode; right: React.ReactNode
     const step = sum * 0.03;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
-      setSizes((s) => applyGutterDelta(s, 0, e.key === 'ArrowLeft' ? -step : step, minFrac(sum)));
+      setSizes(applyGutterDelta(sizes, 0, e.key === 'ArrowLeft' ? -step : step, minFrac(sum)));
     } else if (e.key === 'Home' || e.key === 'Enter') {
       e.preventDefault();
       reset();

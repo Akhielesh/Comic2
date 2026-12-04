@@ -13,6 +13,19 @@ export const PANEL_PREFERENCE_KEY = 'dreamstream.comic-panel';
  */
 export const PANEL_OPEN_BY_DEFAULT_MIN = 1280;
 
+/** The studio's open panel where it docks (w-56). */
+export const STUDIO_PANEL_OPEN_PX = 224;
+/** The studio's split (the conversation and the board) keeps at least this much beside the open panel. */
+export const STUDIO_SPLIT_BESIDE_PANEL_MIN = 900;
+
+/**
+ * Whether the studio's open panel docks beside the split. Where it would leave the split under 900 px (below 1124 px),
+ * or on touch below a wide desktop (an iPad held either way), the slim rail stays docked and opening the panel lays it
+ * over the studio instead, so the conversation is never crushed. There, a remembered "open" is not restored either.
+ */
+export const studioPanelDocksOpen = (ff: { width: number; coarse: boolean }): boolean =>
+  ff.width - STUDIO_PANEL_OPEN_PX >= STUDIO_SPLIT_BESIDE_PANEL_MIN && (!ff.coarse || ff.width >= PANEL_OPEN_BY_DEFAULT_MIN);
+
 const keyFor = (accountId?: string | null) => (accountId ? `${PANEL_PREFERENCE_KEY}.${accountId}` : PANEL_PREFERENCE_KEY);
 /** This session's choices, by key, kept only when storage could not keep them. */
 const session = new Map<string, boolean>();

@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './conversation/testing/fixtures';
 
@@ -49,7 +49,7 @@ import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
 import type { Project } from '../../types';
-import { resetPanelPreferenceForTests } from './panel/panelPreference';
+import { resetPanelPreferenceForTests, studioPanelDocksOpen } from './panel/panelPreference';
 import { DIRECTOR_NOTES_HEADING, addDirectorNote, directorNotesFor, resetDirectorNotesForTests } from '../../services/assistantStory';
 
 const mount = (studio: FakeStudio, onBack = vi.fn()) => {
@@ -135,7 +135,79 @@ describe('ComicStudio shell', () => {
     expect(within(rail).getByRole('tab', { name: 'Pages' })).toHaveAttribute('title', 'Pages');
     expect(within(rail).getByRole('button', { name: 'Ask the Director' })).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Back to My comics' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand project navigation' })).toHaveAttribute('aria-controls', rail.id);
+  });
+
+  describe('the open panel never crushes the split (it lays over the studio where it would leave the split under 900 px)', () => {
+    const aside = () => document.querySelector('[data-persistent-stage-navigation]') as HTMLElement;
+    const at = (ff: FormFactor) =>
+      render(<FormFactorProvider value={ff}><ComicStudioShell studio={makeFakeStudio()} onBack={vi.fn()} panel={panelLinks()} /></FormFactorProvider>);
+
+    /** The rail stays docked and the header opens the full panel as a sheet over it, without touching the remembered choice. */
+    const expectSheetOverRail = async (stored: string | null) => {
+      const rail = screen.getByRole('navigation', { name: 'Project navigation' });
+      expect(rail).toHaveAttribute('data-comic-panel', 'rail');
+      expect(aside().className.split(' ')).toContain('w-14');
+      const toggle = screen.getByRole('button', { name: 'Open project navigation' });
+      expect(toggle).toHaveAttribute('aria-haspopup', 'dialog');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).not.toHaveAttribute('aria-controls');
+      fireEvent.click(toggle);
+      const sheet = screen.getByRole('dialog', { name: 'Project navigation' });
+      const open = within(sheet).getByRole('navigation', { name: 'Project navigation' });
+      expect(open).toHaveAttribute('data-comic-panel', 'open');
+      expect(within(sheet).getByRole('link', { name: /^Recent comic/ })).toBeInTheDocument();
+      // One id per element: the toggle controls the sheet's panel, the rail has its own.
+      expect(toggle).toHaveAttribute('aria-controls', open.id);
+      expect(rail.id).not.toBe(open.id);
+      expect(aside().className.split(' ')).toContain('w-14');
+      expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe(stored);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Project navigation' })).not.toBeInTheDocument());
+      expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe(stored);
+    };
+
+    it('at 1024 px, fine pointer or touch, the panel opens as a sheet over the docked rail', async () => {
+      at(formFactorFor({ w: 1024, h: 768 }));
+      await expectSheetOverRail(null);
+      cleanup();
+      at(formFactorFor({ w: 1024, h: 768, coarse: true }));
+      await expectSheetOverRail(null);
+    });
+
+    it('at 1100 px (a 224 px panel would leave the split 876 px) it is a sheet too', async () => {
+      at(LAPTOP);
+      await expectSheetOverRail(null);
+    });
+
+    it('an iPad at 1180 px gets the rail and the sheet, even when the same account left the panel open on a desktop', async () => {
+      window.localStorage.setItem('dreamstream.comic-panel', 'open');
+      at(formFactorFor({ w: 1180, h: 820, coarse: true }));
+      await expectSheetOverRail('open');
+    });
+
+    it('with a fine pointer at 1180 px the split keeps 956 px, so the panel docks and the choice is remembered', () => {
+      window.localStorage.setItem('dreamstream.comic-panel', 'open');
+      at(formFactorFor({ w: 1180, h: 820 }));
+      expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'open');
+      expect(aside().className.split(' ')).toContain('w-56');
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse project navigation' }));
+      expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'rail');
+      expect(screen.getByRole('button', { name: 'Expand project navigation' })).toHaveAttribute('aria-controls', screen.getByRole('navigation', { name: 'Project navigation' }).id);
+      expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe('closed');
+    });
+
+    it('touch from 1280 px docks the open panel as a desktop does', () => {
+      at(formFactorFor({ w: 1366, h: 1024, coarse: true }));
+      expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'open');
+      expect(screen.getByRole('button', { name: 'Collapse project navigation' })).toBeInTheDocument();
+    });
+
+    it('studioPanelDocksOpen: the split keeps 900 px beside the panel, and touch docks it from 1280', () => {
+      expect(studioPanelDocksOpen({ width: 1123, coarse: false })).toBe(false);
+      expect(studioPanelDocksOpen({ width: 1124, coarse: false })).toBe(true);
+      expect(studioPanelDocksOpen({ width: 1279, coarse: true })).toBe(false);
+      expect(studioPanelDocksOpen({ width: 1280, coarse: true })).toBe(true);
+    });
   });
 
   it('phone navigation includes project links and closes after choosing a stage', async () => {
