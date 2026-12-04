@@ -210,3 +210,81 @@ describe('P0-SEC hardening: moderation and v4 through classic shares', () => {
     expect(Object.keys(body.project).some((k) => k.includes('forced_private') || k.startsWith('republish_'))).toBe(false);
   });
 });
+
+describe('GET /api/shares/token/:token: the share owner must own the project', () => {
+  const OTHER_PROJECT = '44444444-4444-4444-8444-444444444444';
+  const link = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    project_id: CLASSIC,
+    owner_id: OWNER,
+    share_token: `tok-${id}`,
+    share_type: 'public',
+    revoked_at: null,
+    expires_at: null,
+    allow_download: true,
+    allow_reshare: false,
+    ...extra
+  });
+  const openShare = (token: string) => fetch(`${base}/api/shares/token/${token}`);
+  const answer = async (token: string) => {
+    const res = await openShare(token);
+    return { status: res.status, body: await res.json() };
+  };
+
+  beforeEach(() => {
+    db.tables.projects.push({ id: OTHER_PROJECT, user_id: OWNER, is_public: false, state: {}, title: 'Owner comic' });
+    db.tables.comic_shares = [
+      link('own'),
+      // Rows whose owner_id is not the project's owner.
+      link('foreign-public', { owner_id: STRANGER, project_id: OTHER_PROJECT }),
+      link('foreign-private', { owner_id: STRANGER, project_id: OTHER_PROJECT, share_type: 'private' }),
+      link('foreign-expired', { owner_id: STRANGER, project_id: OTHER_PROJECT, expires_at: '2020-01-01T00:00:00.000Z' }),
+      link('gone', { project_id: '55555555-5555-4555-8555-555555555555' })
+    ];
+  });
+
+  it('returns not found when the share owner does not own the project, with the unknown-token answer', async () => {
+    caller = STRANGER;
+    const unknown = await answer('tok-never-issued');
+    expect(unknown.status).toBe(404);
+    const foreign = await answer('tok-foreign-public');
+    expect(foreign).toEqual(unknown);
+    expect(JSON.stringify(foreign.body)).not.toContain('Owner comic');
+  });
+
+  it('returns not found to the share owner on a private share of a project they do not own', async () => {
+    caller = STRANGER;
+    const res = await answer('tok-foreign-private');
+    expect(res).toEqual(await answer('tok-never-issued'));
+  });
+
+  it('answers before expiry and sign-in checks, so those replies never tell such a link apart', async () => {
+    caller = STRANGER;
+    expect(await answer('tok-foreign-expired')).toEqual(await answer('tok-never-issued'));
+    caller = null;
+    expect(await answer('tok-foreign-public')).toEqual(await answer('tok-never-issued'));
+  });
+
+  it('returns not found when the project is gone', async () => {
+    caller = STRANGER;
+    expect(await answer('tok-gone')).toEqual(await answer('tok-never-issued'));
+  });
+
+  it("keeps the owner's own links working for anyone signed in", async () => {
+    caller = STRANGER;
+    const res = await answer('tok-own');
+    expect(res.status).toBe(200);
+    expect(res.body.project.id).toBe(CLASSIC);
+    expect(res.body.share).toMatchObject({ shareType: 'public', allowDownload: true });
+  });
+
+  it('still asks a signed-out reader to sign in on a valid link, and still says when a valid link expired', async () => {
+    caller = null;
+    const signedOut = await answer('tok-own');
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.body.loginRequired).toBe(true);
+    db.tables.comic_shares[0].expires_at = '2020-01-01T00:00:00.000Z';
+    caller = STRANGER;
+    expect((await answer('tok-own')).status).toBe(410);
+  });
+});
