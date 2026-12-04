@@ -46,6 +46,41 @@ no-reply message it lands somewhere a human can see.
 > Cloudflare **Email Routing** rule (`support@dreamstreamstudio.ai` → your inbox). Sending
 > from these addresses needs nothing extra.
 
+## Subjects and links
+
+**Each template owns its subject.** It is built from the template's own params (the studio
+names and inviter of an invite, the brand, …); a `/send` request has no subject field, and one
+in the body is ignored. The two composed templates take theirs from params the admin Email
+Console sends: `announcement` uses `subject`, else its heading; `product-update` uses
+`subject`, else its title.
+
+**Links stay on our own origins.** Every link param (`ctaUrl`, `actionUrl`, `confirmUrl`,
+`secureUrl`, `inviteUrl`, `unsubscribeUrl`, `ackUrl`, `pixelUrl`: any key ending in `Url`)
+must open one of:
+
+- the product's hosts: `https://dreamstreamstudio.ai`, `https://comics.dreamstreamstudio.ai`,
+  `https://stream.dreamstreamstudio.ai`;
+- the Worker's `APP_URL` and receipt origin (`EMAIL_RECEIPT_ORIGIN`, else `APP_URL`), which
+  match the backend's `APP_PUBLIC_URL` and `EMAIL_PUBLIC_BASE_URL`;
+- the exact origins in the Worker's `EMAIL_LINK_ORIGINS` (blank by default; for a local
+  backend whose `AUTH_LINK_ORIGINS` names `http://localhost:…`).
+
+A link anywhere else (or one that isn't http(s), or carries a user name or password) is left
+out, and the message renders as it does without that param: the template's own default link
+(welcome, invites, sign-in alerts) or no button (an announcement, an auth link's "missing
+link" line). The send still goes out; the Worker logs which params it left out and returns
+them as `dropped`. Links already in their normal form go out exactly as sent. Receipt links
+are held to more: their own route and the receipt origin (see
+[receipts](SETUP.md#message-acknowledgements-and-image-signals)). The admin Email Console's
+preview and product updates sent through Postmark apply the same rule with the backend's
+origins (the product's hosts, `APP_PUBLIC_URL`, `EMAIL_PUBLIC_BASE_URL` and `AUTH_LINK_ORIGINS`;
+[`server/src/services/emailLinkOrigins.ts`](../../server/src/services/emailLinkOrigins.ts)), and
+the preview names any link the email goes out without. The rule lives in
+[`shared/email/links.ts`](../../shared/email/links.ts).
+
+The Supabase Send Email Hook (`/auth-hook`) and sign-in alerts (`/security`) build their own
+links and subjects and are unchanged by this.
+
 ## Architecture
 
 ```

@@ -14,6 +14,8 @@ export interface EmailPreview {
   html: string;
   text: string;
   kind: string;
+  /** Link params left out because they don't open one of our own origins (the sent email leaves them out too). */
+  droppedLinks?: string[];
 }
 
 export interface EmailUsage {
