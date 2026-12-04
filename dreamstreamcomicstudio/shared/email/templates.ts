@@ -667,8 +667,10 @@ const RENDERERS: Record<EmailTemplateName, Renderer> = {
  * the unsubscribe/essential/read-receipt concerns. Throws on an unknown name.
  *
  * Recognised params (all optional, per template): confirmUrl, actionUrl, ctaUrl, secureUrl,
- * unsubscribeUrl (marketing only), pixelUrl, firstName, token, newEmail, time, device,
- * location, ip, title, body, bodyHtml, subject. Auth-hook extras: codeFirst (auth-magic-link),
+ * inviteUrl, unsubscribeUrl (marketing only), ackUrl, pixelUrl, firstName, token, newEmail, time,
+ * device, location, ip, title, body, bodyHtml, and subject (announcement and product-update only:
+ * every other template builds its own subject). Link params end in "Url"; the Worker's /send keeps
+ * only those on our own origins (./links.ts). Auth-hook extras: codeFirst (auth-magic-link),
  * emailChangeStep / currentEmail / bothRequired (auth-email-change), notice / email / oldEmail /
  * oldPhone / phone / provider / factorType (auth-security-notice).
  */

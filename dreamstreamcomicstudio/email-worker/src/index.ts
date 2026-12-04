@@ -5,8 +5,12 @@
 // so the sender can never be abused from the open internet:
 //
 //   POST /send       — HMAC-signed (x-email-signature) calls from the backend.
-//                      Body: { template, to, params?, subject?, replyTo?, brand? }.
+//                      Body: { template, to, params?, replyTo?, brand? }.
 //                      A signed backend request may select the Stream Studio or Comic Studio brand.
+//                      Each template builds its own subject from its params. Every link param
+//                      (ctaUrl, actionUrl, inviteUrl, …) must open one of our own origins
+//                      (shared/email/links.ts); any other link is left out and the message
+//                      renders as it does without it, so the send still goes out.
 //   POST /auth-hook   — Supabase "Send Email Hook" (Standard Webhooks signature). Turns every
 //                      GoTrue email (signup, magic link/OTP, recovery, invite, email change,
 //                      reauthentication, security notifications) into branded mail. The
@@ -27,6 +31,9 @@ import {
   resolveBrand,
   isEmailTemplateName,
   isMarketing,
+  linkOrigins,
+  parseOrigins,
+  pinLinkParams,
   senderRoleFor,
   type BrandConfig,
   type EmailParams,
@@ -95,6 +102,12 @@ export interface Env {
   APP_URL?: string;
   /** Optional when the backend receipt origin differs from the public app. */
   EMAIL_RECEIPT_ORIGIN?: string;
+  /**
+   * Extra exact origins (comma-separated) links in /send mail may open, besides APP_URL's, the
+   * receipt origin and the product's own hosts. For a local backend whose AUTH_LINK_ORIGINS
+   * names one, e.g. `http://localhost:3000`. Blank (the default) adds none.
+   */
+  EMAIL_LINK_ORIGINS?: string;
   SUPPORT_EMAIL?: string;
   COMPANY_NAME?: string;
   COMPANY_ADDRESS?: string;
@@ -262,10 +275,17 @@ async function handleSecurity(req: Request, env: Env): Promise<Response> {
   }
 }
 
+/** Where the backend's receipt and unsubscribe routes live. */
+const receiptOrigin = (env: Env): string => env.EMAIL_RECEIPT_ORIGIN || env.APP_URL || 'https://dreamstreamstudio.ai';
+
+/** The origins a link in /send mail may open: the receipt origin, APP_URL's, the product's hosts and any extras. */
+const sendLinkOrigins = (env: Env): string[] =>
+  linkOrigins([receiptOrigin(env), env.APP_URL, ...parseOrigins(env.EMAIL_LINK_ORIGINS)]);
+
 /** Accept only first-party receipt routes. Client-supplied trackers cannot survive a signed relay. */
 const receiptParams = (input: EmailParams | undefined, env: Env): EmailParams => {
   const params = { ...input };
-  const origin = env.EMAIL_RECEIPT_ORIGIN || env.APP_URL || 'https://dreamstreamstudio.ai';
+  const origin = receiptOrigin(env);
   for (const [key, path] of [
     ['ackUrl', /^\/api\/email\/ack\/[A-Za-z0-9_-]{43}$/],
     ['pixelUrl', /^\/api\/email\/o\/[A-Za-z0-9_-]{43}\.gif$/]
@@ -289,7 +309,8 @@ async function handleSend(req: Request, env: Env): Promise<Response> {
     return json({ error: 'invalid signature' }, 401);
   }
 
-  let parsed: { template?: string; to?: string; params?: EmailParams; subject?: string; replyTo?: string; brand?: unknown };
+  // A `subject` in the body is ignored: each template builds its own from its params.
+  let parsed: { template?: string; to?: string; params?: EmailParams; replyTo?: string; brand?: unknown };
   try {
     parsed = JSON.parse(body);
   } catch {
@@ -305,11 +326,12 @@ async function handleSend(req: Request, env: Env): Promise<Response> {
   }
 
   try {
-    const params = receiptParams(parsed.params, env);
+    // Links stay on our own origins; one that doesn't is left out and the template renders without it.
+    const { params, dropped } = pinLinkParams(receiptParams(parsed.params, env), sendLinkOrigins(env));
+    if (dropped.length) console.warn(`[send] ${parsed.template}: left out ${dropped.join(', ')} (not on our origins)`);
     // Same merge as /auth-hook: a sub-brand overrides the env brand (name, home link, From name).
     const override = brandForSend(parsed.brand, env.APP_URL);
     const rendered = renderEmail(parsed.template, params, { ...brandFromEnv(env), ...override });
-    if (parsed.subject) rendered.subject = parsed.subject;
     // Only marketing mail gets a one-click unsubscribe header.
     const unsubscribeUrl = isMarketing(parsed.template) ? params.unsubscribeUrl : undefined;
     const messageId = await dispatch(env, parsed.to, rendered, {
@@ -317,7 +339,7 @@ async function handleSend(req: Request, env: Env): Promise<Response> {
       unsubscribeUrl,
       from: senderFrom(env, parsed.template, override.productName)
     });
-    return json({ ok: true, messageId });
+    return json({ ok: true, messageId, ...(dropped.length ? { dropped } : {}) });
   } catch (err) {
     return json({ error: (err as Error)?.message || 'send failed' }, 502);
   }

@@ -20,6 +20,12 @@ link/code/brand) is pure and lives in [`src/authHook.ts`](./src/authHook.ts), co
 Templates come from [`../shared/email`](../shared/email) — the same module the app and the
 preview script use, so the inbox matches the product UI.
 
+On `/send` each template builds its own subject (the body has no subject field), and every link
+param must open one of our own origins: APP_URL's, the receipt origin, the product's hosts and
+any in `EMAIL_LINK_ORIGINS` ([`../shared/email/links.ts`](../shared/email/links.ts)). Any other
+link is left out and the message renders without it. Details:
+[`../docs/email/README.md` § Subjects and links](../docs/email/README.md#subjects-and-links).
+
 ## Prerequisites (one-time, owner)
 
 1. **Workers Paid plan** — Email Sending needs it ($5/mo). It also covers the Studio worker.

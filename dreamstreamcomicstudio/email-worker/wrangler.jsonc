@@ -24,6 +24,11 @@
     "COMPANY_ADDRESS": "",
     "LOGO_URL": "",
     "SUPABASE_VERIFY_URL": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co",
+    // Links in /send mail open only our own origins: APP_URL's, the receipt origin and the
+    // product's hosts (shared/email/links.ts); any other link is left out of the message.
+    // Extra exact origins, comma-separated, e.g. a local backend's AUTH_LINK_ORIGINS
+    // ("http://localhost:3000"). Blank adds none.
+    "EMAIL_LINK_ORIGINS": "",
     // New-sign-in alerts (POST /security) carry the one-time "Not you? Secure my account" button
     // only when this is "on": the page it opens (#/secure, live/views/account/SecureAccount.tsx)
     // ships with it (ADR 0006 WS-5). Anything else → the email points to Settings → Security.
