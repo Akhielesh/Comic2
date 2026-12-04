@@ -3,7 +3,7 @@
 // one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4). Pure; the server runs
 // a reply's suggestions through it and the client runs whatever it would show.
 
-import type { Card, ComicDoc } from './doc.js';
+import type { Card, ComicDoc, NextStep } from './doc.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
 
 /** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
@@ -17,6 +17,8 @@ export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView):
   if (!card || typeof card !== 'object') return false;
   switch (card.type) {
     case 'options':
+      // A Picked-for-you card reports a choice already made: the chips stay.
+      if (card.blocking === false) return false;
       return !(Array.isArray(card.answered) && card.answered.length);
     case 'gate':
       return !!doc?.gate && doc.gate.id === card.gateId && doc.gate.status === 'open';
@@ -44,3 +46,53 @@ export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput): T[] 
   if ((input.cards || []).some((c) => isBlockingCard(c, input.doc))) return [];
   return chips.slice(0, CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced);
 };
+
+// ── The chip table per voice (docs/features/simple-creation.md § Chips) ──────
+
+/** Filler chips no voice offers: they spend a turn without moving the comic on. */
+const FILLER_RE = /^(?:make it funnier|add a twist on the last page)$/i;
+
+/** "Pick a look": the free Look picker on the Style tab, in place of the paid "Show me 3 styles" (young and simple). */
+export const PICK_A_LOOK: NextStep = { label: 'Pick a look', client: { type: 'open_tab', tab: 'style' }, usd: 0 };
+/** "Make another": a new comic (young and simple, once the comic is done). Free. */
+export const MAKE_ANOTHER: NextStep = { label: 'Make another', client: { type: 'new_comic' } };
+const READ_IT: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+
+export type ChipDocFacts = Pick<ComicDoc, 'planStatus' | 'pages'> | null | undefined;
+
+const isStylesStep = (s: NextStep): boolean => s.action?.type === 'render_style_options' || /^show me 3 styles$/i.test(s.label.trim());
+const isSheetsStep = (s: NextStep): boolean => s.action?.type === 'render_sheets';
+const isReadStep = (s: NextStep): boolean => s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim());
+
+/** Every page is drawn (the comic is done for now). */
+export const comicDone = (doc: ChipDocFacts): boolean =>
+  !!doc && Array.isArray(doc.pages) && doc.pages.length > 0 && doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset);
+
+/**
+ * The chips a voice offers, from the steps the studio worked out: fillers go for everyone; young and simple get
+ * "Pick a look" (free) instead of "Show me 3 styles", no character sheets before a plan, and, once every page is
+ * drawn, Read it · Make another. `stepOf`/`make` let the client run it over its chip models.
+ */
+export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFacts, stepOf: (t: T) => NextStep, make: (s: NextStep) => T): T[] {
+  const kept = (items || []).filter((t) => {
+    const s = stepOf(t);
+    return !!s && typeof s.label === 'string' && !FILLER_RE.test(s.label.trim());
+  });
+  if (voice !== 'young' && voice !== 'simple') return kept;
+  if (comicDone(doc)) {
+    const read = kept.find((t) => isReadStep(stepOf(t)));
+    return [read ?? make(READ_IT), make(MAKE_ANOTHER)];
+  }
+  const noPlan = (doc?.planStatus ?? 'none') === 'none';
+  const out: T[] = [];
+  for (const t of kept) {
+    const s = stepOf(t);
+    if (noPlan && isSheetsStep(s)) continue;
+    const next = isStylesStep(s) ? make(PICK_A_LOOK) : t;
+    if (!out.some((o) => stepOf(o).label.toLowerCase() === stepOf(next).label.toLowerCase())) out.push(next);
+  }
+  return out;
+}
+
+/** voiceChips over plain NextSteps (the server's nextStepsFor). */
+export const voiceSteps = (steps: readonly NextStep[], voice: Voice, doc: ChipDocFacts): NextStep[] => voiceChips(steps, voice, doc, (s) => s, (s) => s);

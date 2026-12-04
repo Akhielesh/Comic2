@@ -160,6 +160,11 @@ export interface RefAsset extends AssetRef {
   original?: { path: string; w?: number; h?: number };
   /** SERVER-ONLY. Crop box applied to `original` (normalized). */
   crop?: Box;
+  /**
+   * SERVER-ONLY. The upload check's verdict (safety/check.ts `photo`): true for a real photograph, false for a drawing
+   * or other artwork; absent when the check did not say (older refs). A drawing is never met with "Who is in this photo?".
+   */
+  photo?: boolean;
   addedBy?: 'user' | 'director' | 'import' | 'library';
 }
 
@@ -1168,7 +1173,9 @@ export type ClientAction =
   | { type: 'open_model_picker'; suggest?: string }
   /** Open Settings at a section: 'budget' = this comic's budget cap (the "Raise the budget" chip on a
    *  budget-cap notice), 'keys' = the account's Settings → API keys. */
-  | { type: 'open_settings'; section?: 'budget' | 'keys' };
+  | { type: 'open_settings'; section?: 'budget' | 'keys' }
+  /** "Make another": leave this comic for a new one (the studio shell starts it; nothing is spent). */
+  | { type: 'new_comic' };
 
 /** A tappable chip. Exactly ONE of say | action | client (validated by normalizeDoc + server). */
 export interface NextStep {
@@ -1196,15 +1203,33 @@ export type OptionVisual =
   /** A crop of this balloon from its page. */
   | { kind: 'balloon'; pageId: string; lineId: string }
   /** A page thumbnail with one cell highlighted: of panel `panelN` (frame 'panel') or of the whole page (frame 'page'). */
-  | { kind: 'spot'; pageId: string; panelN?: number; cell: Pos9; frame: 'panel' | 'page' };
+  | { kind: 'spot'; pageId: string; panelN?: number; cell: Pos9; frame: 'panel' | 'page' }
+  /** A crop of one of this comic's own images (a child's drawing); the server checks the path belongs to the comic. */
+  | { kind: 'drawing'; path: string };
+
+/** The doc ops a Picked-for-you choice may carry (free edits only: the format, settings, a cast member, the lettering,
+ *  and filing a drawing as the look or on a character). */
+export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'letter_style', 'ref_add', 'ref_remove']);
+
+/** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend. */
+export type ChoiceAction = { type: 'use_preset'; presetId: string } | { type: 'patch'; ops: import('./ops.js').DocOp[] };
+
+export const OPTION_LIMITS = { consequence: 80, about: 24 } as const;
 
 export interface OptionChoice {
   id: string;
   label: string;
   description?: string;
+  /** What picking it means, in one short line ("Six pages: about a 3-minute read"). A paid option's price is said here
+   *  by the server, in the person's cost terms, with no colour beside it. */
+  consequence?: string;
+  /** The Director's own pick, shown as the word "Recommended" (never a colour). At most one per card. */
+  recommended?: true;
   /** Message sent on the user's behalf when picked (defaults to label). */
   reply?: string;
   visual?: OptionVisual;
+  /** Picked for you: the free change a tap applies at once (pick_option), with no model call. */
+  action?: ChoiceAction;
 }
 
 /** One fix chip on a notice card (plan §5.1). Free fixes come first; a paid fix's action carries its quote. */
@@ -1332,7 +1357,22 @@ const WORK_PLAN_CARD_CLOSED: readonly WorkPlanCardClosed[] = ['replaced', 'decli
 
 /** Interactive cards that live inside the conversation. Every card renders LIVE doc state. */
 export type Card =
-  | { type: 'options'; id: string; question: string; choices: OptionChoice[]; multi?: boolean; allowCustom?: boolean; answered?: string[] }
+  | {
+      type: 'options';
+      id: string;
+      question: string;
+      choices: OptionChoice[];
+      multi?: boolean;
+      allowCustom?: boolean;
+      answered?: string[];
+      /** Picked for you: the choice applied now (the check and the word "Picked"). */
+      picked?: string;
+      /** false: a Picked-for-you card. It never holds the chat (no open question, chips stay) and stays tappable until
+       *  the conversation moves on or a newer card about the same thing replaces it. */
+      blocking?: false;
+      /** What the card decides ("style", "pages", "drawing"): one Picked card per `about` stays live. */
+      about?: string;
+    }
   | { type: 'style_choice'; id: string }
   | { type: 'cast'; id: string; characterIds: string[] }
   | { type: 'plan'; id: string }
@@ -1424,7 +1464,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'handmade_mask', 'handmade_forget_photos',
   // --- plan of work: approving or declining its card, and resuming a paused run (each paid step inside still goes
   //     through the spend gate, its balance check and its budget) ---
-  'approve_work_plan', 'decline_work_plan', 'resume_work_plan'
+  'approve_work_plan', 'decline_work_plan', 'resume_work_plan',
+  // --- Picked for you: another tile on a Picked card (its free action, no model call) ---
+  'pick_option'
 ]);
 
 export type RenderTarget =
@@ -2767,6 +2809,54 @@ export const normalizeWorkPlanCard = (v: unknown): WorkPlanCard | undefined => {
   return card;
 };
 
+/** A choice action a Picked card may carry: use_preset, or a patch of CHOICE_PATCH_OPS only. Never a spend. */
+export const isChoiceAction = (v: unknown): v is ChoiceAction => {
+  if (!isObject(v) || typeof v.type !== 'string' || SPEND_ACTION_TYPES.has(v.type)) return false;
+  if (v.type === 'use_preset') return typeof v.presetId === 'string' && !!v.presetId.trim();
+  if (v.type !== 'patch' || !Array.isArray(v.ops) || !v.ops.length || v.ops.length > 24) return false;
+  return v.ops.every((op) => isObject(op) && typeof op.op === 'string' && CHOICE_PATCH_OPS.has(op.op));
+};
+
+const OPTION_V2_KEYS = ['action', 'consequence', 'recommended'] as const;
+
+/**
+ * An options card with the KID-2 fields checked: a choice's action is dropped unless it is a free ChoiceAction (a spend
+ * injected into a stored card never survives a read), a consequence is one trimmed line, only the first `recommended`
+ * stays, `blocking` is only ever false, `picked` names one of its choices. Returns the SAME card when nothing changed.
+ */
+export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): Extract<Card, { type: 'options' }> => {
+  const raw = card as unknown as Record<string, unknown>;
+  const choices = Array.isArray(card.choices) ? card.choices : [];
+  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined));
+  if (!touched) return card;
+  let recommended = false;
+  const nextChoices = choices.map((c) => {
+    if (!isObject(c)) return c;
+    const out: OptionChoice = { ...c };
+    if (out.action !== undefined && !isChoiceAction(out.action)) delete out.action;
+    if (out.consequence !== undefined) {
+      const line = typeof out.consequence === 'string' ? out.consequence.replace(/\s+/g, ' ').trim().slice(0, OPTION_LIMITS.consequence) : '';
+      if (line) out.consequence = line;
+      else delete out.consequence;
+    }
+    if (out.recommended !== undefined) {
+      if ((out.recommended as unknown) === true && !recommended) recommended = true;
+      else delete out.recommended;
+    }
+    if (out.visual && (out.visual as { kind?: unknown }).kind === 'drawing' && !(typeof (out.visual as { path?: unknown }).path === 'string' && (out.visual as { path: string }).path)) delete out.visual;
+    return out;
+  });
+  const next: Extract<Card, { type: 'options' }> = { ...card, choices: nextChoices };
+  if (next.blocking !== undefined && (next.blocking as unknown) !== false) delete next.blocking;
+  if (next.picked !== undefined && !(typeof next.picked === 'string' && nextChoices.some((c) => isObject(c) && c.id === next.picked))) delete next.picked;
+  if (next.about !== undefined) {
+    const about = typeof next.about === 'string' ? next.about.trim().toLowerCase().slice(0, OPTION_LIMITS.about) : '';
+    if (about) next.about = about;
+    else delete next.about;
+  }
+  return stableStringify(next) === stableStringify(card) ? card : next;
+};
+
 /** Cards of a message: `model_outage` cards are validated (dropped when malformed), notice fix chips are validated and
  *  conflict, credit, research and work_plan cards are validated; every other card is kept
  *  exactly as stored (their renderers read live doc state). Returns the SAME array when nothing changed. */
@@ -2806,6 +2896,10 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
         continue;
       }
       if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && card.type === 'options') {
+      const next = normalizeOptionsCard(card);
+      if (next !== card) changed = true;
       out.push(next);
     } else if (isObject(card) && card.type === 'research') {
       const results = normalizeComicResearch(card.results);

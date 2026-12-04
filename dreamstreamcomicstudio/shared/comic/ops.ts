@@ -495,7 +495,10 @@ export type StudioAction =
   // --- history (versions plan §3.3): free, non-spend ---
   | HistoryStudioAction
   // --- live agent (agent-editor plan §3 A3; K3): free, non-spend ---
-  | ResolveConflictAction;
+  | ResolveConflictAction
+  /** Picked for you: another tile on a Picked card. Runs that choice's free action and moves the check; no model call.
+   *  A card the chat moved past, or one a newer card replaced, refuses it. */
+  | { type: 'pick_option'; msgId: string; cardId: string; optionId: string };
 
 /**
  * Answer a conflict card (agent-editor plan §3 A3; owner decision D3: the creator's edit always wins until they say

@@ -165,8 +165,14 @@ export const runStartOf = (m: Msg | null | undefined): number | null =>
  */
 export const carriesAsk = (m: Msg | null | undefined): boolean =>
   cardsOf(m ?? undefined).some(
-    (c) => isCard(c) && ((c.type === 'options' && Array.isArray(c.choices) && c.choices.length > 0) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets' || c.type === 'draft_offer' || c.type === 'work_plan')
+    (c) => isCard(c) && ((isAskingOptions(c)) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets' || c.type === 'draft_offer' || c.type === 'work_plan')
   );
+
+/** A Picked-for-you card (blocking: false): it reports a choice already made and never holds the chat. */
+export const isPickedCard = (card: unknown): card is OptionsCard => isCard(card) && card.type === 'options' && (card as OptionsCard).blocking === false;
+
+/** An options card that asks: it has choices and is not a Picked-for-you card. */
+const isAskingOptions = (card: unknown): card is OptionsCard => isCard(card) && card.type === 'options' && Array.isArray(card.choices) && card.choices.length > 0 && !isPickedCard(card);
 
 /**
  * Whether a message moves the conversation on past the cards before it (Q-SETTLE): any user message, and any assistant
@@ -249,6 +255,9 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
       return `translation:${(Array.isArray(card.languages) ? card.languages.filter((l) => typeof l === 'string') : []).slice().sort().join(',')}`;
     case 'history':
       return `history:${str((card as { view?: unknown }).view)}`;
+    case 'options':
+      // Picked for you: a newer card about the same thing replaces the older one (one live card per `about`).
+      return isPickedCard(card) && str(card.about) ? `picked:${str(card.about)}` : null;
     default:
       return null;
   }
@@ -389,6 +398,8 @@ const pendingAnswerOf = (conv: Msg[], lastUser: number, pending: SettlePending |
       if (m?.role !== 'assistant') continue;
       const card = cardsOf(m).find((c): c is OptionsCard => isCard(c) && c.type === 'options' && c.id === ref.id);
       if (!card) continue;
+      // A Picked card is answered by pick_option, never by a message.
+      if (isPickedCard(card)) return null;
       // A passed or answered card is kept as it is (answerByRef 'kept'): nothing is recorded, no other card is guessed.
       if (i <= lastUser || answeredOf(card).length) return null;
       const ids = [...new Set(Array.isArray(ref.choiceIds) ? ref.choiceIds.filter((id): id is string => typeof id === 'string') : [])];
@@ -406,7 +417,7 @@ const pendingAnswerOf = (conv: Msg[], lastUser: number, pending: SettlePending |
     const m = conv[i];
     if (m?.role !== 'assistant') continue;
     for (const card of cardsOf(m)) {
-      if (!isCard(card) || card.type !== 'options' || answeredOf(card).length) continue;
+      if (!isCard(card) || card.type !== 'options' || isPickedCard(card) || answeredOf(card).length) continue;
       const ids = matchChoices(card, pending.text);
       if (ids.length) return { msgIndex: i, cardId: card.id, ids, custom: false };
     }
@@ -465,6 +476,12 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
   const view = (): CardSettle => (!latest ? settled('newer') : passed ? settled('passed') : LIVE);
   switch (card.type) {
     case 'options': {
+      if (isPickedCard(card)) {
+        // Live (tappable) until the chat moves on or a newer card about the same thing replaces it; then one line.
+        const picked = typeof card.picked === 'string' && card.picked ? [card.picked] : [];
+        if (!latest || passed) return picked.length ? settled('picked', { picked, ...(!latest || movedOn ? {} : { pending: true }) }) : settled('skipped');
+        return LIVE;
+      }
       const answered = answeredOf(card);
       if (answered.length) {
         const ids = new Set((card.choices || []).filter(isObject).map((c) => c.id));
@@ -596,8 +613,7 @@ export function buildSettleIndex(doc: ComicDoc, opts: SettleOptions = {}): Settl
 export const settleOf = (index: SettleIndex, msg: Pick<Msg, 'id'>, card: Pick<Card, 'id'>): CardSettle | undefined => index.get(settleKey(msg.id, card.id));
 
 /** A question a reply asks: an options card with choices, or a conflict card. */
-const isQuestionCard = (card: unknown): card is Card =>
-  isCard(card) && ((card.type === 'options' && Array.isArray(card.choices) && card.choices.length > 0) || card.type === 'conflict');
+const isQuestionCard = (card: unknown): card is Card => isCard(card) && (isAskingOptions(card) || card.type === 'conflict');
 
 /**
  * The newest ask is a question the creator has not answered and has not moved past: an open options card (with
@@ -977,6 +993,11 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'options': {
       // Nothing was chosen: the question disappears entirely (Q-SETTLE), no line at all.
       if (settle.outcome === 'skipped') return HIDDEN;
+      if (isPickedCard(card)) {
+        const id = (settle.picked ?? [])[0] ?? card.picked ?? '';
+        const label = choiceLabel(card, id);
+        return { text: answeredOf(card).includes(id) ? `You picked ${label}` : `Picked for you: ${label}`, tone: 'done' };
+      }
       const picked = settle.picked ?? answeredOf(card);
       if (settle.outcome === 'answered') return { text: `You answered “${clip(picked.join(' '), 60)}”`, tone: 'done' };
       return { text: `You picked ${listWords(picked.map((id) => choiceLabel(card, id)))}`, tone: 'done' };
@@ -1141,6 +1162,10 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
   if (!settle || settle.state !== 'settled' || !isCard(card)) return '';
   switch (card.type) {
     case 'options':
+      if (isPickedCard(card)) {
+        const id = (settle.picked ?? [])[0] ?? card.picked ?? '';
+        return id ? `${answeredOf(card).includes(id) ? 'the creator picked' : 'picked for the creator'}: ${choiceLabel(card, id)}` : '';
+      }
       if (settle.outcome === 'skipped') return 'no option picked';
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
