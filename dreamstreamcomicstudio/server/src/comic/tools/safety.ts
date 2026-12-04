@@ -26,6 +26,7 @@ import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../
 import { appealMessage, runAppeal } from '../safety/cases.js';
 import { categoryWords, ceilingReasonText, contentPolicyBlock, type RatingReason } from '../safety/contentPolicy.js';
 import type { DirectorTurn } from '../tools.js';
+import type { TurnVoice } from '../voice.js';
 import type { StudioContext } from '../types.js';
 
 /** The rating facts for one doc + account ceiling. */
@@ -41,6 +42,8 @@ export const ratingFacts = (doc: ComicDoc, accountCeiling: ContentRating = PLATF
 
 /** promptRules(doc) has no context: remember the account ceiling seen by tools() for this doc. */
 const ceilingByDoc = new WeakMap<ComicDoc, ContentRating>();
+/** This turn's voice for the CONTENT RATING block (what to do with an idea past the rating differs by voice). */
+const voiceByDoc = new WeakMap<ComicDoc, TurnVoice>();
 
 const resolveTarget = (doc: ComicDoc, args: Record<string, unknown>): RenderTarget => {
   const kind = args.target;
@@ -135,11 +138,14 @@ export const safetyToolGroup: ToolGroup = {
   priority: 5,
   tools: (ctx, turn) => {
     ceilingByDoc.set(ctx.session.doc, ctx.caps?.ratingCeiling ?? PLATFORM_CEILING);
+    if (turn.voice) voiceByDoc.set(ctx.session.doc, turn.voice);
+    else voiceByDoc.delete(ctx.session.doc);
     return [setContentRating(ctx), requestSafetyReview(ctx, turn)];
   },
   promptRules: (doc) => {
     const facts = ratingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING);
-    return contentPolicyBlock(facts.rating, facts.reason, facts.ceiling);
+    const tv = voiceByDoc.get(doc);
+    return contentPolicyBlock(facts.rating, facts.reason, facts.ceiling, tv?.voice, { young: tv?.young });
   },
   summaryLines: (doc, turn) => {
     const facts = ratingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING);

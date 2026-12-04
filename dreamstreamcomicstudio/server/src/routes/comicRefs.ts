@@ -393,6 +393,8 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
             ...(describe?.caption ? { caption: String(describe.caption).replace(/\s+/g, ' ').trim().slice(0, 160) } : {}),
             ...(describe?.subject && REF_SUBJECTS.has(describe.subject) ? { subject: describe.subject } : {}),
             ...('verdict' in screened && screened.verdict ? { safety: screened.verdict } : {}),
+            // A drawing (false) is never asked "Who is in this photo?"; server-only, from the same check.
+            ...('photo' in screened && typeof screened.photo === 'boolean' ? { photo: screened.photo } : {}),
             addedBy: 'user'
           };
           op = { op: 'ref_add', owner, ref, ...(index !== undefined ? { index } : {}) };

@@ -26,6 +26,7 @@ import {
   type Character,
   type ComicDoc,
   type NextStep,
+  type RefAsset,
   type RenderTarget
 } from '../../../shared/comic/doc.js';
 import type { StudioFocus } from '../../../shared/comic/events.js';
@@ -40,6 +41,7 @@ import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/co
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
 import type { Voice } from '../../../shared/comic/voice.js';
+import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
 import { studioLine, type LineKey, type LineVars } from './voice/lines/index.js';
 
 // ── Text helpers ─────────────────────────────────────────────────────────────
@@ -280,10 +282,13 @@ export function recapLine(doc: ComicDoc): string {
 export type ContradictionGap = 'contradiction_pages' | 'contradiction_style' | 'contradiction_pinned' | 'contradiction_note';
 /** A dialogue request that matches several lines (plan §3 A3.2, Track B): dialogue_edit asks "Which line?". */
 export type DialogueGap = 'dialogue_target';
-export type MaterialGap = 'attachments_purpose' | 'vague_group' | 'page_count' | 'spend_intent' | ContradictionGap | DialogueGap;
+export type MaterialGap = 'photo_person' | 'attachments_purpose' | 'vague_group' | 'page_count' | 'spend_intent' | ContradictionGap | DialogueGap;
 
 /** What the OPEN QUESTIONS line may consider beyond the four classic gaps. */
 export interface GapOptions {
+  /** Who is asked (shared/comic/voice.ts): young and simple are never asked about page count, a vague group or what
+   *  images are for — the Director decides those and offers a change. */
+  voice?: Voice;
   /** The contradiction gaps (caps.liveAgent.conflicts, conflictGuardOn); off = exactly the classic gaps. */
   contradictions?: boolean;
   /** What the creator has selected (a pinned balloon they ask to move). */
@@ -695,45 +700,59 @@ export function materialGaps(doc: ComicDoc, userText: string, opts: GapOptions =
   const gaps: MaterialGap[] = opts.contradictions ? contradictionsOf(doc, userText, opts.focus).map((c) => c.gap) : [];
   // Behind the same flag as the contradictions (COMIC_CONFLICT_GUARD): the plan's A3.2 list carries it with them.
   if (opts.contradictions && dialogueTargetGap(doc, userText, opts.focus)) gaps.push('dialogue_target');
+  const plain = opts.voice === 'young' || opts.voice === 'simple';
   const lastUser = [...doc.conversation].reverse().find((m) => m.role === 'user');
-  const attached = lastUser?.attachments?.map((a) => a.path) || [];
+  const attached = (lastUser?.attachments || []).filter((a): a is RefAsset => !!a?.path);
   if (attached.length) {
     const used = new Set<string>([
       ...doc.style.refs.map((r) => r.path),
       ...doc.cast.flatMap((c) => c.refs.map((r) => r.path)),
       ...doc.places.flatMap((p) => p.refs.map((r) => r.path))
     ]);
-    if (attached.some((p) => !used.has(p)) && !PURPOSE_RE.test(text)) gaps.push('attachments_purpose');
+    // A drawing is the look and the hero (decided, never asked); a real photo of a person is asked about (the Director
+    // never guesses who a real person is); anything else is decided by young and simple, asked by the others.
+    const open = attached.filter((a) => !used.has(a.path) && a.photo !== false);
+    if (open.length && !PURPOSE_RE.test(text)) {
+      if (open.some((a) => a.photo === true && a.subject === 'person')) gaps.push('photo_person');
+      else if (!plain) gaps.push('attachments_purpose');
+    }
   }
   const premise = `${text} ${clean(doc.brief.premise)}`;
-  if (VAGUE_GROUP_RE.test(premise) && !doc.cast.some((c) => castKindOf(c) !== 'person')) gaps.push('vague_group');
+  if (!plain && VAGUE_GROUP_RE.test(premise) && !doc.cast.some((c) => castKindOf(c) !== 'person')) gaps.push('vague_group');
   const story = !!(clean(doc.brief.premise) || clean(doc.brief.logline) || doc.cast.length || clean(doc.source.script));
   const stated = PAGE_COUNT_RE.test(text) || doc.brief.notes.some((n) => PAGE_COUNT_RE.test(n)) || PAGE_COUNT_RE.test(clean(doc.brief.premise));
-  if (doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
+  if (!plain && doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
   const drawn = doc.pages.some((p) => p.render.status === 'ready') || doc.cover.render.status === 'ready' || doc.cast.some((c) => c.sheet.status === 'ready');
   if (drawn && COMPLAINT_RE.test(text) && drawIntentOf(text) === 'none') gaps.push('spend_intent');
   return gaps;
 }
 
 const GAP_TEXT: Record<Exclude<MaterialGap, ContradictionGap | DialogueGap>, string> = {
-  attachments_purpose: 'the user attached images without saying what they are — ask who/what they show (a character, the style to follow, or a place) unless it is obvious.',
+  photo_person: 'a real photo of a person, and the user did not say who they are in the story — ask once (ask_user, cast pictures first); never guess who a real person is.',
+  attachments_purpose: 'the user attached images without saying what they are for — pick one (a character, the look or a place) and say so in one clause.',
   vague_group: 'the user mentioned a vague group (e.g. "other animals") — pick 2–3 that fit, cast them (kind, count), name them in your reply; do not ask open-ended.',
-  page_count: 'no page count yet — propose one (default first) in an ask_user, or pick a sensible one and say so.',
+  page_count: 'no page count yet — pick one, say so, offer_choices (about pages).',
   spend_intent: 'the user gave feedback on drawn art — ask which fix they want (free options first, paid ones with prices) before spending anything.'
 };
+
+/** What the Director does with "You decide" (said in the OPEN QUESTIONS line, never a second rule in the prompt). */
+export const YOU_DECIDE_TEXT =
+  'The user said "you decide": take the recommended option of the open question (else the first; else your own best pick), say what you chose in one clause, and carry on. Ask nothing.';
 
 /**
  * The OPEN QUESTIONS line for the doc summary ('' when nothing is open). With `opts.contradictions` (the conflict
  * guard's flag) a contradiction comes first, in words that quote the earlier decision.
  */
 export const openQuestionsLine = (doc: ComicDoc, userText: string, opts: GapOptions = {}): string => {
+  // "You decide" (the chip on an open question, or typed): the Director picks; nothing is asked this turn.
+  if (isYouDecide(userText)) return `OPEN QUESTIONS: none. ${YOU_DECIDE_TEXT}`;
   if (opts.contradictions) {
     const first = contradictionsOf(doc, userText, opts.focus)[0];
     if (first) return `OPEN QUESTIONS: ${first.text}`;
     const which = dialogueTargetGap(doc, userText, opts.focus);
     if (which) return `OPEN QUESTIONS: ${which.text}`;
   }
-  const first = materialGaps(doc, userText)[0];
+  const first = materialGaps(doc, userText, { ...(opts.voice ? { voice: opts.voice } : {}) })[0];
   return first ? `OPEN QUESTIONS: ${GAP_TEXT[first as Exclude<MaterialGap, ContradictionGap | DialogueGap>]}` : '';
 };
 

@@ -228,7 +228,8 @@ import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
 import { sayLine, youngCreatorFor } from './voice.js';
-import { VOICE_CHOICES } from '../../../shared/comic/voice.js';
+import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
+import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
 
@@ -6652,7 +6653,7 @@ export const planPagesQuoteText = (doc: ComicDoc, cost: Pick<CostFormatter, 'app
  * - "Compare versions" before "Redraw" when a low-QC page has ≥ 2 versions.
  * - "Share it" after the last page; "Update the published version" when the comic is behind.
  */
-export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: PriceBook } = {}): NextStep[] {
+export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: PriceBook; voice?: Voice } = {}): NextStep[] {
   const byok = !!opts.byok;
   const prices = opts.prices;
   const out: NextStep[] = [];
@@ -6711,17 +6712,16 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     if (publicationBehind(doc)) add({ label: 'Update the published version', client: { type: 'open_share' } });
     else if (!doc.publication) add({ label: 'Share it', client: { type: 'open_share' } });
   }
-  if (out.length < 2 && doc.pages.length) add(say('Add a twist on the last page'));
-  if (out.length < 2) add(say('Make it funnier'));
-  return out.slice(0, DOC_NEXT_STEPS);
+  // No filler chips ("Make it funnier"): a chip moves the comic on. The voice's chip table (shared/comic/chipPolicy.ts)
+  // swaps in the free "Pick a look", holds sheets back until a plan, and ends a finished comic on Read it · Make another.
+  return (opts.voice ? voiceSteps(out, opts.voice, doc) : out).slice(0, DOC_NEXT_STEPS);
 }
 
 /**
- * 2–4 short next-step chips as text (legacy `Msg.suggestions` and the director's reply);
- * the labels of nextStepsFor().
+ * Short next-step chips as text (legacy `Msg.suggestions` and the director's reply); the labels of nextStepsFor().
  */
-export function suggestNextSteps(doc: ComicDoc): string[] {
-  return nextStepsFor(doc).map((s) => s.label);
+export function suggestNextSteps(doc: ComicDoc, voice?: Voice): string[] {
+  return nextStepsFor(doc, voice ? { voice } : {}).map((s) => s.label);
 }
 
 export { isSpendAction };

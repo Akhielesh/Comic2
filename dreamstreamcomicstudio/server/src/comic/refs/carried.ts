@@ -6,10 +6,13 @@
 // on no owner yet, so "yes, that's Maya" / "Images 1–5 are MAYA" can still file them.
 // Assignment is derived by path lookup: no new state, nothing to keep in sync.
 
-import { newId, type Card, type ComicDoc, type OptionChoice, type RefAsset } from '../../../../shared/comic/doc.js';
+import { CAST_KINDS, newId, type Card, type CastKind, type ComicDoc, type OptionChoice, type RefAsset, type RefOwner } from '../../../../shared/comic/doc.js';
 import { REF_LIMITS, findRefOwners } from '../../../../shared/comic/refs.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
-import { numberRanges, upperName } from './addRefs.js';
+import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
+import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
+import type { Voice } from '../../../../shared/comic/voice.js';
+import { numberRanges, planRefAdds, upperName } from './addRefs.js';
 
 /** How many earlier user messages we look back through for unassigned images. */
 export const CARRY_WINDOW = 3;
@@ -62,7 +65,8 @@ export const imageSpan = (from: number, count: number): string =>
  */
 export function whoIsInTheseCard(doc: ComicDoc, images: RefAsset[]): Card | null {
   const list = (images || []).filter((r) => !!r?.path);
-  const open = new Set(unassignedImages(doc, list).map((r) => r.path));
+  // A drawing is never asked "Who is in this photo?" (drawingsPicked decides it instead).
+  const open = new Set(unassignedImages(doc, list).filter((r) => !isDrawing(r)).map((r) => r.path));
   const numbers = list.map((r, i) => (open.has(r.path) ? i + 1 : 0)).filter((n) => n > 0);
   if (!numbers.length) return null;
   const span = numbers.length === 1 ? `Image ${numbers[0]}` : `Images ${numberRanges(numbers)}`;
@@ -90,4 +94,100 @@ export function whoIsInTheseCard(doc: ComicDoc, images: RefAsset[]): Card | null
     choices,
     allowCustom: true
   };
+}
+
+// ── Drawings: decide, then offer (simple-creation.md § Drawings) ─────────────
+
+/** The upload check said this is a drawing or other artwork, not a photograph (RefAsset.photo, server-only). */
+export const isDrawing = (r: RefAsset | null | undefined): boolean => !!r && r.photo === false;
+
+/** Words a child's drawing is usually of, read from the check's caption: "the girl in it is the hero". */
+const HERO_WORDS = [
+  'girl', 'boy', 'kid', 'baby', 'princess', 'prince', 'knight', 'superhero', 'hero', 'pirate', 'wizard', 'witch', 'fairy',
+  'mermaid', 'dragon', 'monster', 'unicorn', 'dinosaur', 'robot', 'alien', 'ghost', 'cat', 'kitten', 'dog', 'puppy', 'bunny',
+  'rabbit', 'bear', 'fox', 'horse', 'pony', 'bird', 'owl', 'fish', 'shark', 'lion', 'tiger', 'frog'
+];
+const SUBJECT_WORD: Partial<Record<string, string>> = { person: 'person', animal: 'animal', creature: 'creature', robot: 'robot', toy: 'toy', vehicle: 'car' };
+
+/** "girl" from "a crayon drawing of a girl with a red kite"; else a word for the subject; else ''. */
+export const heroWordOf = (refs: readonly RefAsset[]): string => {
+  for (const r of refs) {
+    const caption = typeof r?.caption === 'string' ? r.caption.toLowerCase() : '';
+    const word = HERO_WORDS.find((w) => new RegExp(`\\b${w}s?\\b`).test(caption));
+    if (word) return word;
+  }
+  for (const r of refs) if (r?.subject && SUBJECT_WORD[r.subject]) return SUBJECT_WORD[r.subject]!;
+  return '';
+};
+
+/** The Picked card's line: young and simple hear it plainly; everyone else reads what the Director did. */
+export const drawingsLine = (voice: Voice, hero: string, many: boolean): string => {
+  const it = many ? 'them' : 'it';
+  if (voice === 'young' || voice === 'simple') {
+    const lead = many ? 'Your drawings are the look' : 'Your drawing is the look';
+    return hero ? `${lead}, and the ${hero} in ${it} is the hero.` : `${lead} and the hero.`;
+  }
+  const used = many ? 'I used your drawings for the look' : 'I used your drawing for the look';
+  return hero ? `${used}, and the ${hero} in ${it} as the hero.` : `${used} and the hero.`;
+};
+
+/**
+ * Drawings nobody filed yet (verdict photo === false): the Director decides instead of asking. The default files them as
+ * the look (style) and on the lead — created as "Hero" when the comic has none — and the Picked card offers Draw like
+ * this · Just the hero · Just the look, each a free patch a tap applies at once (pick_option). Returns the default's ops
+ * (the caller commits them) and the card, or null when no drawing is waiting.
+ */
+export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice): { ops: DocOp[]; card: Card } | null {
+  const drawings = unassignedImages(doc, (images || []).filter((r) => !!r?.path)).filter(isDrawing);
+  if (!drawings.length) return null;
+  const createOps: DocOp[] = [];
+  let lead = doc.cast.find((c) => c.tier === 'lead') ?? (doc.cast.length >= DOC_LIMITS.cast ? doc.cast[0] : undefined);
+  if (!lead) {
+    const id = newId('c');
+    const kind = drawings.map((r) => r.subject).find((k): k is CastKind => CAST_KINDS.includes(k as CastKind));
+    const summary = (drawings[0].caption || '').slice(0, 160);
+    createOps.push({ op: 'character', id, patch: { name: 'Hero', tier: 'lead', look: { summary }, ...(kind && kind !== 'person' ? { kind } : {}) } });
+  }
+  const sim = createOps.length ? applyOps(doc, createOps) : doc;
+  lead = lead ?? sim.cast.find((c) => c.id === (createOps[0] as { id: string }).id);
+  if (!lead) return null;
+  const style: RefOwner = { kind: 'style' };
+  const hero: RefOwner = { kind: 'character', id: lead.id };
+  const asDirector = drawings.map((r) => ({ ...r, addedBy: r.addedBy ?? 'user' }) as RefAsset);
+  const toStyle = planRefAdds(sim, style, asDirector);
+  const toHero = planRefAdds(applyOps(sim, toStyle.ops), hero, asDirector, {}, { projectUsed: toStyle.projectUsed });
+  const ops = [...createOps, ...toStyle.ops, ...toHero.ops];
+  if (!ops.length) return null;
+  const add = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_add', owner, ref: { path: r.path } as RefAsset }));
+  const remove = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_remove', owner, path: r.path }));
+  const plain = voice === 'young' || voice === 'simple';
+  const picture = { kind: 'drawing' as const, path: drawings[0].path };
+  const both: OptionChoice = {
+    id: newId('opt'),
+    label: 'Draw like this',
+    consequence: 'The look and the hero',
+    visual: picture,
+    action: { type: 'patch', ops: [...add(style), ...add(hero)] }
+  };
+  const choices: OptionChoice[] = [
+    both,
+    {
+      id: newId('opt'),
+      label: 'Just the hero',
+      consequence: plain ? 'The hero only' : `${upperName(lead.name)} only; the look stays as it was`,
+      visual: { kind: 'cast', characterId: lead.id },
+      action: { type: 'patch', ops: [...remove(style), ...add(hero)] }
+    },
+    { id: newId('opt'), label: 'Just the look', consequence: 'Shows how to draw it', visual: picture, action: { type: 'patch', ops: [...remove(hero), ...add(style)] } }
+  ];
+  const card: Card = {
+    type: 'options',
+    id: newId('card'),
+    question: drawingsLine(voice, heroWordOf(drawings), drawings.length > 1),
+    choices,
+    picked: both.id,
+    blocking: false,
+    about: 'drawing'
+  };
+  return { ops, card };
 }

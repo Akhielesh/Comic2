@@ -45,6 +45,7 @@ import {
   type StyleBible
 } from '../../../shared/comic/doc.js';
 import { withPlanCounts } from '../../../shared/comic/settle.js';
+import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
 import { STEER_LIMITS, type ActivityWhere, type StudioFocus } from '../../../shared/comic/events.js';
 import { canServeToOwner, type ContentRating } from '../../../shared/comic/safety.js';
 import { applyOps, type DocOp, type SpendAction, type StudioAction } from '../../../shared/comic/ops.js';
@@ -73,7 +74,7 @@ import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePreset
 import { LIBRARY_IP_BLOCKLIST } from '../../../shared/comic/library.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, describeUncast, findUncastBeings } from './castScan.js';
-import { costFormatterFor, governDollars } from './costText.js';
+import { costFormatterFor, governDollars, type CostFormatter } from './costText.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import {
   ASPECT_RATIOS,
@@ -113,12 +114,17 @@ import { recentCommitsOf } from './session.js';
 import { LINE_TARGET_SCHEMA, balloonAtPosition, blockedLineIds, commitGuarded, lineIdsOfOp, sanitizeLetteringOps, styleArgsToPatch } from './tools/lettering.js';
 import { MODEL_ASK_RE } from './tools/models.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
-import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, nothingNextSteps } from './replies.js';
+import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, materialGaps, nothingNextSteps } from './replies.js';
+import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
 import { remainingSteps, runStepsFor } from '../../../shared/comic/workPlan.js';
 import { proposeWorkPlan } from './workPlan.js';
+import { turnVoiceOf, type TurnVoice } from './voice.js';
+import { SPEND_ACTION_TYPES, collectAssetPaths, isChoiceAction, OPTION_LIMITS, type ChoiceAction, type OptionVisual } from '../../../shared/comic/doc.js';
+import { LETTERING_PRESETS, type LetteringPresetId } from '../../../shared/comic/lettering/style.js';
+import { HANDMADE_PRESET_ID } from '../../../shared/comic/stylePresets.js';
 
 export type { DirectorTool, ToolCost } from './extensions.js';
 
@@ -135,6 +141,10 @@ export interface TurnLogEntry {
 export interface DirectorTurn {
   /** Cards for the assistant message being written this turn (options, gates, plan, notices). */
   cards: Card[];
+  /** How this person is talked to this turn (director.ts turnVoiceOf): ask_user and offer_choices read its limits. */
+  voice?: TurnVoice;
+  /** offer_choices: the `about` keys already offered this turn (one Picked card per about per turn). */
+  offered?: string[];
   /** ask_user ran: the director ends its turn after this round. */
   askedUser: boolean;
   question?: string;
@@ -1925,7 +1935,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     define(
       'ask_user',
       'free',
-      'Ask ONE question with 2–5 tappable options (default first; price in descriptions of options that spend).',
+      // Picked for you is the first resort while it is offered (choicesOffered): decide, apply, show the alternatives.
+      `Ask ONE question: 2–5 options, default first.${choicesOffered(doc(), state) ? ' Prefer deciding + offer_choices.' : ''}`,
       schema(
         {
           question: S('Short.'),
@@ -1934,13 +1945,11 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
               type: 'object',
               properties: {
                 label: S('≤ 5 words.'),
-                description: S('One line (price when it spends).'),
+                description: S('What it means.'),
+                recommended: { type: 'boolean' },
+                usd: { type: 'number' },
                 reply: { type: 'string' },
-                visual: {
-                  type: 'object',
-                  description: 'A balloon or spot picture.',
-                  properties: { kind: { type: 'string', enum: ['balloon', 'spot'] }, lineId: { type: 'string' }, page: { type: 'integer' }, panel: { type: 'integer' }, cell: { type: 'string' } }
-                }
+                visual: visualSchemaFor(doc())
               },
               required: ['label']
             },
@@ -1954,20 +1963,34 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       (args) => {
         const question = text(args.question, 300);
         if (!question) throw argError('Pass the question.');
+        const d = doc();
+        const tv = state.voice ?? turnVoiceOf(ctx, d, { text: state.userText });
+        const plainVoice = tv.voice === 'young' || tv.voice === 'simple';
+        // Young and simple are asked nothing before Approve but the three must-ask cases (simple-creation.md § Asks).
+        // The must-ask cases are the studio's own reading of this turn (never the model's say-so).
+        const mustAsk = !!mustAskOf(d, state, conflictGuardOn(ctx.caps));
+        if (plainVoice && !approvedYet(d) && !mustAsk) throw argError(decideYourself(d, state));
+        // "You decide" hands the choice over: pick, say it in one clause, carry on (never ask it back).
+        if (isYouDecide(state.userText) && !mustAsk) throw argError(decideYourself(d, state));
         const seen = new Set<string>();
-        const choices: OptionChoice[] = (Array.isArray(args.options) ? args.options : [])
-          .map((o) => (typeof o === 'string' ? { label: o } : o))
-          .filter(isObject)
-          .map((o) => ({ label: text(o.label, 60), description: text(o.description, 160), reply: text(o.reply, 600), visual: optionVisualOf(doc(), o.visual) }))
-          .filter((o) => o.label && !seen.has(o.label.toLowerCase()) && seen.add(o.label.toLowerCase()))
-          .slice(0, 5)
-          .map((o) => ({
-            id: newId('opt'),
-            label: o.label,
-            ...(o.description ? { description: o.description } : {}),
-            ...(o.reply ? { reply: o.reply } : {}),
-            ...(o.visual ? { visual: o.visual } : {})
-          }));
+        const raw = (Array.isArray(args.options) ? args.options : []).map((o) => (typeof o === 'string' ? { label: o } : o)).filter(isObject);
+        if (plainVoice) {
+          const long = raw.map((o) => text(o.label, 60)).find((l) => l.split(/\s+/).filter(Boolean).length > 3);
+          if (long) throw argError(`Keep each label to 3 words or fewer ("${long}").`);
+        }
+        let recommended = false;
+        const choices: OptionChoice[] = raw
+          .map((o) => ({ o, label: text(o.label, 60) }))
+          .filter(({ label }) => label && !seen.has(label.toLowerCase()) && seen.add(label.toLowerCase()))
+          .slice(0, maxOptionsOf(tv))
+          .map(({ o, label }) => {
+            const choice = choiceOf(d, o, label, cost, turnImages(state));
+            if (o.recommended === true && !recommended) {
+              recommended = true;
+              choice.recommended = true;
+            }
+            return choice;
+          });
         if (choices.length < 2) throw argError('Give 2–5 distinct options.');
         if (state.askedUser) throw argError('You already asked a question this turn — end your turn now.');
         state.cards.push({
@@ -1983,6 +2006,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         return 'Asked — the options are on screen. (Your reply in this message is what the user reads; if you wrote none, the studio adds a one-line recap.)';
       }
     ),
+
+    // Picked for you: only while there is something to pick (choicesOffered), so it never takes a seat a feature needs.
+    ...(choicesOffered(doc(), state) ? [offerChoicesTool(ctx, state, cost)] : []),
 
     // Core since wave 2 B-TOOL (plan §3 B3): dialogue never depends on GROUP_HINTS. offer_next is not core: it takes a
     // seat the feature groups leave free (buildTurnToolset), so it never trims a group a sentence needs.
@@ -2033,14 +2059,256 @@ export function workPlanTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
   );
 }
 
+// ── ask_user v2 and Picked for you (live-agent.md § Asking; simple-creation.md § Asks) ─────────────────────────────
+
+/** The only questions young and simple voices are asked before Approve. */
+export const MUST_ASK = ['photo_person', 'contradiction', 'dialogue_target'] as const;
+export type MustAsk = (typeof MUST_ASK)[number];
+/** What ask_user says to a turn that must not ask (young or simple before Approve, or after "you decide"). */
+export const decideYourself = (d: ComicDoc, turn?: Pick<DirectorTurn, 'safetyNote' | 'voice' | 'userText'>): string =>
+  `Decide this yourself and say what you picked in one clause${choicesOffered(d, turn) ? ', then call offer_choices' : ''}.`;
+
+/** Approve happened: the plan was approved or a page is drawn (young and simple may be asked after that). */
+export const approvedYet = (d: ComicDoc): boolean => d.planStatus === 'approved' || d.pages.some((p) => p.render?.status === 'ready' && !!p.render.asset);
+
+const plainVoiceOf = (tv: TurnVoice | undefined): boolean => tv?.voice === 'young' || tv?.voice === 'simple';
+
+/**
+ * The director gets offer_choices while the comic's look and shape are still being decided (no plan yet, and a story or
+ * an idea to decide for), and on a turn whose idea went past the rating for a voice that is offered ways forward
+ * (balanced and detailed). Never on a handmade book (its bench decides those). It costs a tool seat, so it is not
+ * offered where it has nothing to offer.
+ */
+export const choicesOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'safetyNote' | 'voice' | 'userText'>): boolean =>
+  !doc.handmade &&
+  ((doc.planStatus === 'none' && (hasStoryYet(doc) || IDEA_RE.test(turn?.userText ?? ''))) ||
+    (!!turn?.safetyNote && /\bSAFETY NOTE\b/.test(turn.safetyNote) && !plainVoiceOf(turn.voice)));
+
+/** Three words or more: enough to be an idea ("a fox in space"), where "hello" or "hi there" has nothing to pick yet. */
+const IDEA_RE = /\S+\s+\S+\s+\S+/;
+const hasStoryYet = (d: ComicDoc): boolean => !!(d.brief.premise?.trim() || d.brief.logline?.trim() || d.source.script?.trim() || d.cast.length);
+
+/** How many options a question or a Picked card shows for this voice on this surface (3, or 4 on phones, 5 elsewhere). */
+const maxOptionsOf = (tv: TurnVoice): number => Math.max(2, Math.min(5, tv.profile.options || 5));
+
+/**
+ * An option's picture, as the model may name it. Before a plan the setup kinds (a style, a page count, a layout, a
+ * lettering, a cast member, an attached drawing); once there are pages, a balloon or a spot on a page too. A kind the
+ * phase does not offer is still read if sent (optionVisualOf checks every one against the doc).
+ */
+const visualSchemaFor = (d: ComicDoc) =>
+  d.pages.length
+    ? {
+        type: 'object',
+        description: 'A picture.',
+        properties: {
+          kind: { type: 'string', enum: ['balloon', 'spot', 'cast'] },
+          id: { type: 'string' },
+          lineId: { type: 'string' },
+          page: { type: 'integer' },
+          panel: { type: 'integer' },
+          cell: { type: 'string' }
+        }
+      }
+    : {
+        type: 'object',
+        description: 'preset|lettering|cast {id}; pages|layout {count}; drawing {count: image no.}.',
+        properties: {
+          kind: { type: 'string', enum: ['preset', 'lettering', 'cast', 'pages', 'layout', 'drawing'] },
+          id: { type: 'string' },
+          count: { type: 'integer' }
+        }
+      };
+
+/**
+ * The one question a young or simple turn may ask before Approve (and any turn after "you decide"), read by the studio:
+ * a real photo of a person no one said who is, a contradiction with what was decided (the conflict guard), or a
+ * dialogue change that could mean more than one line.
+ */
+export const mustAskOf = (d: ComicDoc, turn: Pick<DirectorTurn, 'userText' | 'focus'>, contradictions: boolean): MustAsk | undefined => {
+  const gaps = materialGaps(d, turn.userText, { contradictions, ...(turn.focus ? { focus: turn.focus } : {}), voice: 'young' });
+  if (gaps.includes('photo_person')) return 'photo_person';
+  if (gaps.includes('dialogue_target')) return 'dialogue_target';
+  return gaps.some((g) => g.startsWith('contradiction_')) ? 'contradiction' : undefined;
+};
+
+/** One option from the model's arguments: label, a consequence line (with the price in the person's terms when it
+ *  spends), the reply it sends, and a picture the comic can show (dropped when it can't; the option stays). */
+const choiceOf = (d: ComicDoc, o: Record<string, unknown>, label: string, cost: CostFormatter, images: readonly RefAsset[]): OptionChoice => {
+  const usd = typeof o.usd === 'number' && Number.isFinite(o.usd) && o.usd > 0 ? o.usd : undefined;
+  const said = text(o.description, OPTION_LIMITS.consequence) || text(o.consequence, OPTION_LIMITS.consequence);
+  const consequence = [said, usd !== undefined ? cost.approx(usd) : ''].filter(Boolean).join(' · ').slice(0, OPTION_LIMITS.consequence + 24);
+  const reply = text(o.reply, 600);
+  const visual = optionVisualOf(d, o.visual, images);
+  return {
+    id: newId('opt'),
+    label,
+    ...(consequence ? { consequence } : {}),
+    ...(reply ? { reply } : {}),
+    ...(visual ? { visual } : {})
+  };
+};
+
+/** What a Picked card is about, as the model may name it (cast and drawing cards are the studio's own: refs/carried.ts). */
+const CHOICE_ABOUTS = ['style', 'pages', 'layout', 'lettering', 'idea'] as const;
+type ChoiceAbout = (typeof CHOICE_ABOUTS)[number];
+
+/**
+ * A Picked tile's free action and picture, built by the studio from the option's one value for its `about` (a style or
+ * lettering preset id, a page or panel count): the model never writes doc ops for a tile. 'spend' when the option
+ * carries a price or a paid action (never allowed on a tile); undefined when the value is not one the studio knows.
+ */
+export const pickedChoiceOf = (about: ChoiceAbout, o: Record<string, unknown>): { action: ChoiceAction; visual: OptionVisual } | 'spend' | undefined => {
+  if ((typeof o.usd === 'number' && o.usd > 0) || (isObject(o.action) && typeof o.action.type === 'string' && SPEND_ACTION_TYPES.has(o.action.type))) return 'spend';
+  const id = typeof o.id === 'string' ? o.id.trim() : '';
+  const count = int(o.count);
+  let out: { action: ChoiceAction; visual: OptionVisual } | undefined;
+  if (about === 'style' && id && id !== HANDMADE_PRESET_ID && getStylePreset(id)) out = { action: { type: 'use_preset', presetId: id }, visual: { kind: 'preset', presetId: id } };
+  else if (about === 'lettering' && id && Object.prototype.hasOwnProperty.call(LETTERING_PRESETS, id)) {
+    out = { action: { type: 'patch', ops: [{ op: 'letter_style', patch: { presetId: id as LetteringPresetId } }] }, visual: { kind: 'lettering', presetId: id } };
+  } else if (about === 'pages' && count !== undefined && count >= 1 && count <= DOC_LIMITS.pages) {
+    out = { action: { type: 'patch', ops: [{ op: 'format', patch: { pageCount: count } }] }, visual: { kind: 'pages', count } };
+  } else if (about === 'layout' && count !== undefined && count >= 1 && count <= DOC_LIMITS.panelsPerPage) {
+    out = { action: { type: 'patch', ops: [{ op: 'format', patch: { panelsPerPage: count } }] }, visual: { kind: 'layout', panels: count } };
+  }
+  return out && isChoiceAction(out.action) ? out : undefined;
+};
+
+const PICKED_TITLES: Readonly<Record<string, string>> = {
+  style: 'The look',
+  pages: 'How long',
+  layout: 'Panels per page',
+  lettering: 'Lettering',
+  cast: 'The cast',
+  drawing: 'Your drawing',
+  idea: 'I took it this way'
+};
+
+/**
+ * offer_choices (Picked for you): FREE. The Director has decided; it applies the picked option's free action now and
+ * posts a non-blocking card of picture tiles, the pick checked. A tap on another tile runs pick_option ($0, no model
+ * call). One card per `about` a turn; never sets askedUser (the turn goes on). A tricky idea ("idea") is already in the
+ * story: its other ways forward are words a tap says, and young and simple voices never get one (adapt and go).
+ */
+export function offerChoicesTool(ctx: StudioContext, turn: DirectorTurn, cost: CostFormatter): DirectorTool {
+  return define(
+    'offer_choices',
+    'free',
+    'Decided: apply your pick, show 2–4 free alternatives as tiles. Say it in one clause.',
+    schema(
+      {
+        about: S('What.', { enum: [...CHOICE_ABOUTS] }),
+        picked: I('1-based (default 1).'),
+        options: A(
+          {
+            type: 'object',
+            properties: {
+              label: S('≤ 3 words.'),
+              description: S('What it means.'),
+              id: S('Style or lettering preset.'),
+              count: I('Pages or panels.'),
+              reply: S('idea: what a tap says.')
+            },
+            required: ['label']
+          },
+          '3–5.'
+        )
+      },
+      ['about', 'options']
+    ),
+    async (args) => {
+      const d = ctx.session.doc;
+      const about = (CHOICE_ABOUTS as readonly string[]).includes(String(args.about)) ? (args.about as ChoiceAbout) : undefined;
+      if (!about) throw argError(`about is one of ${CHOICE_ABOUTS.join(', ')}.`);
+      if ((turn.offered || []).includes(about)) throw argError(`You already offered choices about ${about} this turn.`);
+      const tv = turn.voice ?? turnVoiceOf(ctx, d, { text: turn.userText });
+      // A tricky idea: young and simple never get options for it (adapt and go); for the others the take is already in
+      // the story, so the picked tile needs no action and the other ways forward are words a tap says.
+      const idea = about === 'idea';
+      if (idea && plainVoiceOf(tv)) throw argError('Adapt and go: say what you changed in one playful sentence. No options for this person.');
+      const seen = new Set<string>();
+      const raw = (Array.isArray(args.options) ? args.options : []).filter(isObject);
+      const pickedAt = Math.max(1, int(args.picked) ?? 1) - 1;
+      const rows = raw
+        .map((o, i) => ({ o, i, label: text(o.label, 60), made: idea ? undefined : pickedChoiceOf(about, o) }))
+        .filter(({ label }) => label && !seen.has(label.toLowerCase()) && seen.add(label.toLowerCase()));
+      const pickedRow = rows.find((r) => r.i === pickedAt) ?? rows[0];
+      if (!pickedRow) throw argError('Give 3–5 options.');
+      if (pickedRow.made === 'spend') throw argError('offer_choices takes free changes only. Paid work waits for the user: ask, or propose it.');
+      if (!pickedRow.made && !idea) throw argError(`Option "${pickedRow.label}" needs a known ${about === 'style' || about === 'lettering' ? `${about} preset id` : 'count'}.`);
+      // The picked one first in the budget; the others in the model's order. A paid alternative loses its action (a
+      // tap then says its words to the Director, who quotes it): a spend never rides a Picked tile.
+      const kept = [pickedRow, ...rows.filter((r) => r !== pickedRow)].slice(0, maxOptionsOf(tv)).sort((a, b) => a.i - b.i);
+      if (kept.length < 2) throw argError('Give 3–5 distinct options.');
+      const choices: OptionChoice[] = kept.map((r) => {
+        const choice = choiceOf(d, { ...r.o, usd: undefined, visual: undefined }, r.label, cost, turnImages(turn));
+        if (r.made && r.made !== 'spend') {
+          choice.action = r.made.action;
+          choice.visual = r.made.visual;
+        } else if (!choice.reply && r !== pickedRow) choice.reply = r.label;
+        return choice;
+      });
+      const pickedChoice = choices[kept.indexOf(pickedRow)];
+      // Apply the pick now (free; the same path a tap takes). An idea's take is already in the story.
+      if (pickedChoice.action) {
+        let applied: ActionOutcome;
+        try {
+          applied = (await startAction(ctx, pickedChoice.action as StudioAction, { confirmed: false, origin: 'director', collectCard: (c) => turn.cards.push(c) })).outcome;
+        } catch (err) {
+          throw argError(`Couldn't apply "${pickedChoice.label}": ${(err as Error)?.message || 'that change is not allowed'}.`);
+        }
+        if (applied.status !== 'done') throw argError(`Couldn't apply "${pickedChoice.label}": ${applied.message}`);
+      }
+      turn.offered = [...(turn.offered || []), about];
+      turn.cards.push({ type: 'options', id: newId('card'), question: PICKED_TITLES[about], choices, picked: pickedChoice.id, blocking: false, about });
+      return `Applied "${pickedChoice.label}"; the other ${choices.length - 1} are free taps on screen. Say what you picked in one clause and carry on (this is not a question).`;
+    }
+  );
+}
+
 /**
  * An ask_user option's picture (plan §3 A3.3), checked against the doc: a crop of one balloon (`{kind:'balloon', lineId}`;
  * its page is looked up), or a page thumbnail with one cell lit (`{kind:'spot', page | pageId, cell, panel?, frame?}`;
  * frame defaults to the panel when one is named). Anything else, or a page or line the comic does not have, is dropped
  * (the option still works without its picture).
  */
-export function optionVisualOf(d: ComicDoc, raw: unknown): OptionChoice['visual'] | undefined {
+export function optionVisualOf(d: ComicDoc, raw: unknown, images: readonly RefAsset[] = []): OptionChoice['visual'] | undefined {
   if (!isObject(raw)) return undefined;
+  const id = typeof raw.id === 'string' ? raw.id : '';
+  switch (raw.kind) {
+    case 'preset': {
+      const presetId = id || (typeof raw.presetId === 'string' ? raw.presetId : '');
+      return presetId && presetId !== HANDMADE_PRESET_ID && getStylePreset(presetId) ? { kind: 'preset', presetId } : undefined;
+    }
+    case 'pages': {
+      const count = int(raw.count);
+      return count !== undefined && count >= 1 && count <= DOC_LIMITS.pages ? { kind: 'pages', count } : undefined;
+    }
+    case 'layout': {
+      const panels = int(raw.panels ?? raw.count);
+      if (panels === undefined || panels < 1 || panels > 9) return undefined;
+      const layout = typeof raw.layout === 'string' && raw.layout.trim() ? raw.layout.trim().slice(0, 40) : undefined;
+      return { kind: 'layout', panels, ...(layout ? { layout } : {}) };
+    }
+    case 'cast': {
+      const c = resolveCharacter(d, id || (typeof raw.characterId === 'string' ? raw.characterId : typeof raw.name === 'string' ? raw.name : ''));
+      return c ? { kind: 'cast', characterId: c.id } : undefined;
+    }
+    case 'lettering': {
+      const presetId = id || (typeof raw.presetId === 'string' ? raw.presetId : '');
+      return presetId && Object.prototype.hasOwnProperty.call(LETTERING_PRESETS, presetId) ? { kind: 'lettering', presetId } : undefined;
+    }
+    case 'drawing': {
+      // Only this comic's own images: a turn image by number, or a path the comic already holds.
+      const n = int(raw.image ?? raw.count);
+      const path = n !== undefined ? images[n - 1]?.path : typeof raw.path === 'string' ? raw.path : '';
+      if (!path) return undefined;
+      const own = images.some((r) => r?.path === path) || collectAssetPaths(d).includes(path);
+      return own ? { kind: 'drawing', path } : undefined;
+    }
+    default:
+      break;
+  }
   const pageOf = () => (typeof raw.pageId === 'string' ? d.pages.find((p) => p.id === raw.pageId) : d.pages.find((p) => p.n === int(raw.page)));
   if (raw.kind === 'balloon') {
     const lineId = typeof raw.lineId === 'string' ? raw.lineId : typeof raw.line_id === 'string' ? raw.line_id : '';

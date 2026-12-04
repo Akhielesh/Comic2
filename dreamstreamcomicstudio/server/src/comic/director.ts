@@ -25,7 +25,7 @@ import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
-import { carriedImages, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
+import { carriedImages, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import {
   composeTurnReply,
   detectNamedIp,
@@ -42,6 +42,7 @@ import {
   wantsRecap
 } from './replies.js';
 import { REDIRECT_COPY, prefilterText } from './safety/index.js';
+import { YOUNG_REDIRECT_COPY } from './voice/lines/young.js';
 import { activityWhere, buildTurnToolset, createDirectorTurn, pushNextSteps, type DirectorTool, type DirectorTurn } from './tools.js';
 import { conflictCardFor, conflictCardText } from './conflictGuard.js';
 import { CONFLICT_PROMPT_LINE, decidedLine } from './decided.js';
@@ -49,6 +50,7 @@ import { LONG_MESSAGE_CHARS, openSteerOf, takeSteerOf, type SteerNote } from './
 import { toolGroups } from './tools/index.js';
 import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
 import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
+import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import {
   guardModelReply,
@@ -163,7 +165,7 @@ HOW TO USE TOOLS
 - Dialogue: dialogue_edit (asks which line itself); whole panels: edit_panel_text. A drawn page's art: edit_page; its script: revise_pages.
 
 ATTACHMENTS
-Images are numbered "Attached image 1, 2, …" (earlier unassigned images continue the numbering) and you can see them. Do what the user says they are for: a person or drawing for a character (attach_refs — keep every photo of them), a look to follow (set_style), or a location (upsert_place). If unclear, ask ("Is this Maya, or a style to follow?"). Also write what you see into the look fields. A SAFETY, IP or CARE NOTE after the message is from the studio: follow it.
+Images are numbered "Attached image 1, 2, …" (earlier unassigned images continue the numbering) and you can see them. Do what the user says they are for: a person or drawing for a character (attach_refs — keep every photo of them), a look to follow (set_style), or a location (upsert_place). If unclear, decide (a drawing is the look and the lead); ask only about a person's photo. Also write what you see into the look fields. A SAFETY, IP or CARE NOTE after the message is from the studio: follow it.
 
 The DOC SUMMARY below is the current truth — older messages may be out of date. Reply in the user's language.`;
 
@@ -224,7 +226,7 @@ export function summarizeDocForDirector(
   doc: ComicDoc,
   byok = false,
   extraLines: readonly string[] = [],
-  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook } = {}
+  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook; voice?: Voice } = {}
 ): string {
   // Prices in the user's terms: a governed user's director never even sees a dollar figure to repeat.
   const c = opts.cost ?? costFormatter();
@@ -255,7 +257,7 @@ export function summarizeDocForDirector(
     const decided = decidedLine(doc);
     if (decided) tail.push(decided);
   }
-  const open = opts.userText !== undefined ? openQuestionsLine(doc, opts.userText, { contradictions: opts.contradictions === true, focus: opts.focus }) : '';
+  const open = opts.userText !== undefined ? openQuestionsLine(doc, opts.userText, { contradictions: opts.contradictions === true, focus: opts.focus, ...(opts.voice ? { voice: opts.voice } : {}) }) : '';
   if (open) tail.push(open);
   const tailText = tail.join('\n');
 
@@ -337,6 +339,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
   const tail = outcome ? `; ${outcome}` : '';
   switch (card.type) {
     case 'options': {
+      if (card.blocking === false) {
+        // Picked for you: a decision already applied, never a question the user still owes.
+        const pick = card.choices.find((c) => c.id === card.picked)?.label ?? '';
+        const by = card.answered?.includes(card.picked ?? '') ? 'the creator picked' : 'you picked';
+        return `[picked for the creator (${clip(card.about || 'other', 24)}): ${clip(card.question, 120)} — ${by} ${clip(pick, 40)}; others: ${card.choices.filter((c) => c.id !== card.picked).map((c) => clip(c.label, 40)).join(' / ')}]`;
+      }
       const asked = `[asked: ${clip(card.question, 160)} — options: ${card.choices.map((c) => clip(c.label, 40)).join(' / ')}`;
       if (outcome !== undefined) return `${asked}${tail}]`;
       return `${asked}${card.answered?.length ? `; answered: ${answeredLabels(card).join(', ')}` : ''}]`;
@@ -485,7 +493,9 @@ const parseArgs = (raw: string | undefined): { args: Record<string, unknown>; ma
 async function loadTurnImages(ctx: StudioContext, images: RefAsset[], attachedCount: number): Promise<MessagePart[]> {
   const parts: MessagePart[] = [];
   for (const [i, a] of images.slice(0, MAX_TURN_IMAGES).entries()) {
-    const label = i < attachedCount ? `Attached image ${i + 1}:` : `Attached image ${i + 1} (from an earlier message, not assigned yet):`;
+    // The upload check's verdict (RefAsset.photo): a drawing is decided, never asked about (ATTACHMENTS).
+    const kind = a.photo === false ? ' (a drawing)' : a.photo === true ? ' (a photo)' : '';
+    const label = i < attachedCount ? `Attached image ${i + 1}${kind}:` : `Attached image ${i + 1}${kind} (from an earlier message, not assigned yet):`;
     try {
       let url: string;
       try {
@@ -588,6 +598,8 @@ function answerByRef(session: StudioContext['session'], userText: string, ref: O
     if (m.role !== 'assistant') continue;
     const card = m.cards?.find((c): c is OptionsCard => c.type === 'options' && c.id === ref.id);
     if (!card) continue;
+    // A Picked card is changed by pick_option; an old client's tap on it arrives as its words, for the Director to do.
+    if (card.blocking === false) return 'kept';
     // SETTLED_CARDS: a card the chat has moved past is settled; a late tap on it is ordinary text (the message being
     // routed is not committed yet, so it never counts).
     if (settled && isPassed(session.doc, i)) return 'kept';
@@ -630,7 +642,7 @@ export function recordOptionAnswer(session: StudioContext['session'], userText: 
     const m = conv[i];
     if (m.role !== 'assistant' || !m.cards?.length) continue;
     for (const card of m.cards) {
-      if (card.type !== 'options' || card.answered?.length) continue;
+      if (card.type !== 'options' || card.blocking === false || card.answered?.length) continue;
       const answered = matchChoices(card, userText);
       if (!answered.length) continue;
       commitAnswer(session, m, card.id, answered);
@@ -756,10 +768,12 @@ async function directorTurnBody(
     // The creator's commits after this rev win over the director's (agent-editor plan §3 A3, conflictGuard.ts).
     startRev: before.rev
   });
+  // How this person is talked to this turn (simple-creation.md): the voice, its lengths on this surface, the line seed.
+  // ask_user and offer_choices read it from the turn (how many options, what young and simple are asked).
+  const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });
+  turn.voice = tv;
   // Core tools + the feature groups active this turn (contract §12.1).
   const toolset = buildTurnToolset(ctx, turn, toolGroups());
-  // How this person is talked to this turn (simple-creation.md): the voice, its lengths on this surface, the line seed.
-  const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });
   const intent = attachments.length ? 'act' : turnIntentFor(before, userText);
   // A side question ("how tall is a giraffe?") is answered in place: look_up_fact is the turn's only tool, so nothing in
   // the comic can change; the reply ends with the link the lookup found. With the voices off (COMIC_SIMPLE), every turn
@@ -793,7 +807,7 @@ async function directorTurnBody(
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
@@ -1032,7 +1046,7 @@ async function directorTurnBody(
     if (failure) logger.info('comic_director_provider_refusal', { projectId: ctx.projectId, code: failure.code });
     failure = null;
     // The safety module's one copy (safety.md §3.5): warm text + options, never a strike.
-    const redirect = REDIRECT_COPY.provider;
+    const redirect = tv.young ? YOUNG_REDIRECT_COPY.provider : REDIRECT_COPY.provider;
     // In this person's voice (the voices off: the safety module's own words, which balanced variant 0 is).
     text = tv.seed || tv.voice !== 'balanced' ? studioLine('refusal', tv.voice, {}, tv.seed) : redirect.text;
     cards.push({
@@ -1110,11 +1124,17 @@ async function directorTurnBody(
   if (cancelled && !text) text = 'Stopped.';
   // Early turns: a live recap card of what the studio understood (director.md §3.2), unless the reply already says it.
   if (!cancelled && !failure && !refused && tv.profile.recap && !recapSaid && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
-  // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps).
-  if (!cancelled && !refused && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options')) {
+  // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps). Drawings
+  // are decided instead (the look and the lead) with a Picked card to change it; a Picked card never counts as asking.
+  if (!cancelled && !refused && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options' && c.blocking !== false)) {
     try {
       if (unassignedImages(after, images).length) {
-        const who = whoIsInTheseCard(after, images);
+        const drawn = drawingsPicked(after, images, tv.voice);
+        if (drawn) {
+          ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' });
+          cards.push(drawn.card);
+        }
+        const who = whoIsInTheseCard(ctx.session.doc, images);
         if (who) cards.push(who);
       }
     } catch (err) {
@@ -1176,7 +1196,7 @@ async function directorTurnBody(
     ...(more ? { more } : {}),
     // No chips while the reply asks something open (an unanswered question, an open approval…), and never more than
     // this voice shows (shared/comic/chipPolicy.ts).
-    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after), { voice: tv.voice, cards, doc: after }) } : {}),
+    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: after }) } : {}),
     ...(nextSteps.length ? { nextSteps } : {})
   };
   const ops = [{ op: 'message' as const, msg: final }];
