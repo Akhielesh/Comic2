@@ -46,7 +46,8 @@ import {
 /**
  * The cost and path copy (feature doc §4.8): Stream Studio must say who pays, honestly —
  *   1. never "free" for the relay or our server;
- *   2. never "end-to-end" for the server relay (only "not end-to-end encrypted");
+ *   2. never "end-to-end" (only "not end-to-end encrypted" for the server relay; a direct path is
+ *      "a direct, encrypted connection between your devices");
  *   3. dollars only inside "What this costs DreamStream (est.)", never as a charge;
  *   4. a path line before every action that uses our servers;
  *   5. never that a limit cuts the baby monitor's sound or alerts.
@@ -186,13 +187,21 @@ describe('rule 1 — "free" is never said of our relay or our server', () => {
   });
 });
 
-describe('rule 2 — the server relay is never called end-to-end encrypted', () => {
+describe('rule 2 — nothing is called end-to-end encrypted', () => {
   it('any clause about our server that says "end-to-end" says "not end-to-end"', () => {
     for (const s of everyString()) {
       for (const c of clauses(s)) if (/\bserver\b/i.test(c) && /end-to-end/i.test(c)) expect(c).toMatch(/not end-to-end/i);
     }
     expect(PATH_TIP.server).toMatch(/in memory only, never stored, not end-to-end encrypted/);
     expect(PATH_PILL.server).not.toMatch(/encrypted/i);
+  });
+
+  it('a direct path is a direct, encrypted connection between your devices, never "end-to-end"', () => {
+    for (const s of everyString()) {
+      for (const c of clauses(s)) if (/end-to-end/i.test(c)) expect(c).toMatch(/not end-to-end/i);
+    }
+    expect(PATH_TIP.direct).toBe('A direct, encrypted connection between your devices. No server in between.');
+    expect(USAGE.direct).toBe('encrypted, straight between your devices');
   });
 });
 

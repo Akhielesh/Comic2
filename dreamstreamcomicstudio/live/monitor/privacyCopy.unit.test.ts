@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest';
  * monitor must say what really happens (as the FAQ does): the picture and
  * sound pass through our server not only when a network blocks the direct
  * connection, but also for a moment while a connection starts and when the
- * camera is full — and that path is not end-to-end encrypted.
+ * camera is full — and that path is not end-to-end encrypted. The direct path
+ * is "a direct, encrypted connection between your devices", never called
+ * end-to-end.
  */
 const source = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -24,9 +26,19 @@ describe('privacy copy: the in-app statements match the FAQ', () => {
       // The old wording: "only when a network blocks that", inside "encrypted (…)".
       expect(text).not.toMatch(/only when a network blocks/);
       expect(text).not.toMatch(/encrypted \(through our server/);
-      expect(text).toMatch(/end-to-end encrypted, wherever the network allows/);
+      expect(text).toMatch(/a direct, encrypted connection between your devices wherever the network allows/);
       expect(text).toMatch(/For a moment while a connection starts, when a network blocks direct video, or when the camera is full/);
       expect(text).toMatch(/in memory only, never stored, not end-to-end encrypted/);
+    });
+
+    it(`${where}: never calls the direct picture end-to-end encrypted`, () => {
+      // Every user-facing sentence that says "end-to-end" says it is not, or is the relay sealed
+      // with the family's key (shown only while sealed pictures open). Code comments are skipped.
+      const ui = text.split('\n').filter((line) => !/^\s*(?:\/\/|\*|\/\*|\{\/\*)/.test(line)).join('\n');
+      const claims = ui.split(/(?<=[.!?])\s+|['`]/).filter((sentence) => /end-to-end/i.test(sentence));
+      expect(claims.length).toBeGreaterThan(0);
+      expect(claims.filter((sentence) => !/\bnot end-to-end\b|with your family’s key/.test(sentence))).toEqual([]);
+      expect(text).not.toMatch(/device-to-device, end-to-end|end-to-end\s+encrypted device-to-device|like a direct connection|the way the direct connection is/);
     });
   }
 });
