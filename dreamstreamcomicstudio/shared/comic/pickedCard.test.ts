@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, isChoiceAction, normalizeDoc, normalizeOptionsCard, NON_SPEND_ACTION_TYPES, type Card, type ComicDoc, type Msg, type NextStep } from './doc';
 import { buildSettleIndex, carriesAsk, cardSettle, isOpenQuestion, isPickedCard, outcomeForModel, summaryOf } from './settle';
-import { chipPolicy, isBlockingCard, MAKE_ANOTHER, PICK_A_LOOK, voiceSteps } from './chipPolicy';
+import { chipPolicy, isBlockingCard, isYouDecide, MAKE_ANOTHER, MUST_ASK_ABOUTS, offersYouDecide, PICK_A_LOOK, voiceSteps, YOU_DECIDE } from './chipPolicy';
 
 type OptionsCard = Extract<Card, { type: 'options' }>;
 
@@ -165,5 +165,35 @@ describe('the chip table per voice', () => {
     expect(voiceSteps([read, share], 'young', done)).toEqual([read, MAKE_ANOTHER]);
     expect(voiceSteps([share], 'simple', done).map((s) => s.label)).toEqual(['Read it', 'Make another']);
     expect(voiceSteps([read, share], 'balanced', done)).toEqual([read, share]);
+  });
+});
+
+describe('"You decide" on a question', () => {
+  const question = (extra: Partial<OptionsCard> = {}): OptionsCard => ({
+    type: 'options',
+    id: 'q1',
+    question: 'Who is the hero?',
+    choices: [
+      { id: 'a', label: 'The fox', consequence: 'Page 1 opens in the woods', recommended: true },
+      { id: 'b', label: 'The owl', consequence: 'Page 1 opens at night' }
+    ],
+    ...extra
+  });
+
+  it('an open question offers it; a Picked card does not (it is already decided)', () => {
+    expect(offersYouDecide(question())).toBe(true);
+    expect(offersYouDecide(picked())).toBe(false);
+    expect(offersYouDecide(null)).toBe(false);
+    expect(offersYouDecide({ type: 'notice', id: 'n', tone: 'info', text: 'Saved' })).toBe(false);
+  });
+
+  it('a must-ask never offers it: who is in a photo, which edit wins, who says a line', () => {
+    for (const about of MUST_ASK_ABOUTS) expect(offersYouDecide(question({ about }))).toBe(false);
+    // Any other subject keeps it.
+    expect(offersYouDecide(question({ about: 'pages' }))).toBe(true);
+  });
+
+  it('the chip sends words the Director reads as handing it the choice', () => {
+    expect(isYouDecide(YOU_DECIDE)).toBe(true);
   });
 });

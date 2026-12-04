@@ -55,6 +55,16 @@ const YOU_DECIDE_RE = /^\s*(?:you (?:decide|pick|choose)(?: for me)?|surprise me
 /** A message that hands the choice to the Director (it picks, says what in one clause and carries on). */
 export const isYouDecide = (text: unknown): boolean => typeof text === 'string' && text.length <= 40 && YOU_DECIDE_RE.test(text);
 
+/** The questions only the creator can answer (the server's MUST_ASK): their card names which in `about`. */
+export const MUST_ASK_ABOUTS: ReadonlySet<string> = new Set(['photo_person', 'contradiction', 'dialogue_target']);
+
+/**
+ * An open question offers the "You decide" chip: never on a Picked card (already decided) or a must-ask (the Director
+ * may not guess who is in a photo, which edit wins, or who says a line).
+ */
+export const offersYouDecide = (card: Card | null | undefined): boolean =>
+  !!card && card.type === 'options' && card.blocking !== false && !MUST_ASK_ABOUTS.has(typeof card.about === 'string' ? card.about : '');
+
 // ── The chip table per voice (docs/features/simple-creation.md § Chips) ──────
 
 /** Filler chips no voice offers: they spend a turn without moving the comic on. */

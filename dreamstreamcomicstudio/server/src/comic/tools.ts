@@ -1968,7 +1968,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const plainVoice = tv.voice === 'young' || tv.voice === 'simple';
         // Young and simple are asked nothing before Approve but the three must-ask cases (simple-creation.md § Asks).
         // The must-ask cases are the studio's own reading of this turn (never the model's say-so).
-        const mustAsk = !!mustAskOf(d, state, conflictGuardOn(ctx.caps));
+        const mustAskKind = mustAskOf(d, state, conflictGuardOn(ctx.caps));
+        const mustAsk = !!mustAskKind;
         if (plainVoice && !approvedYet(d) && !mustAsk) throw argError(decideYourself(d, state));
         // "You decide" hands the choice over: pick, say it in one clause, carry on (never ask it back).
         if (isYouDecide(state.userText) && !mustAsk) throw argError(decideYourself(d, state));
@@ -1999,7 +2000,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           question,
           choices,
           allowCustom: args.allowCustom !== false,
-          ...(args.multi === true ? { multi: true } : {})
+          ...(args.multi === true ? { multi: true } : {}),
+          // A must-ask question says which (the card offers no "You decide": only the creator can answer it).
+          ...(mustAskKind ? { about: mustAskKind } : {})
         });
         state.askedUser = true;
         state.question = question;

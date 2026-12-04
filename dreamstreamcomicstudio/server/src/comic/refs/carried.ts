@@ -92,7 +92,9 @@ export function whoIsInTheseCard(doc: ComicDoc, images: RefAsset[]): Card | null
     id: newId('card'),
     question: numbers.length === 1 ? 'Who or what is in this photo?' : "Who's in these photos?",
     choices,
-    allowCustom: true
+    allowCustom: true,
+    // A must-ask (never guess who a real person is): the card offers no "You decide".
+    about: 'photo_person'
   };
 }
 

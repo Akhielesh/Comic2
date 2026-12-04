@@ -5,14 +5,14 @@
 // synthetic docs only: no network, $0.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
-import { PICK_A_LOOK } from '../../../shared/comic/chipPolicy.js';
+import { MUST_ASK_ABOUTS, PICK_A_LOOK, offersYouDecide } from '../../../shared/comic/chipPolicy.js';
 import { createEmptyDoc, newId, normalizeOptionsCard, type Card, type ComicDoc, type Msg, type RefAsset } from '../../../shared/comic/doc.js';
 import { voiceProfile, type Voice } from '../../../shared/comic/voice.js';
 import { runDirectorTurn } from './director.js';
 import { JOB_TIMINGS, nextStepsFor, startAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
 import { materialGaps, openQuestionsLine, YOU_DECIDE_TEXT } from './replies.js';
-import { buildDirectorTools, createDirectorTurn, mustAskOf, offerChoicesTool, type DirectorTurn } from './tools.js';
+import { buildDirectorTools, createDirectorTurn, MUST_ASK, mustAskOf, offerChoicesTool, type DirectorTurn } from './tools.js';
 import { costFormatter } from './costText.js';
 import type { TurnVoice } from './voice.js';
 
@@ -94,6 +94,11 @@ describe('ask_user v2', () => {
     const out = await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Who is this?', options: [{ label: 'Our hero' }, { label: 'Someone new' }] });
     expect(out).not.toMatch(/^Error/);
     expect(turn.askedUser).toBe(true);
+    // The card says which must-ask it is, so it offers no "You decide" (only the creator can say who is in a photo).
+    expect(turn.cards[0]).toMatchObject({ type: 'options', about: 'photo_person' });
+    expect(offersYouDecide(turn.cards[0])).toBe(false);
+    // The client's list of must-ask kinds is the server's.
+    expect([...MUST_ASK_ABOUTS].sort()).toEqual([...MUST_ASK].sort());
     // Labels stay short for young and simple: 3 words or fewer.
     const again = createDirectorTurn({ userText: 'look', voice: tv('simple') });
     expect(await toolsFor(ctx, again).get('ask_user')!.execute({ question: 'Who?', options: [{ label: 'The brave new hero' }, { label: 'A friend' }] })).toMatch(/3 words or fewer/);
