@@ -12,6 +12,11 @@
 // aria-live="off", so collapsing old cards when the creator sends is not announced by the conversation log; the
 // summary takes focus (tabIndex −1, no scroll, a focus-visible ring for keyboard users) when the card held focus as it
 // settled, so a screen reader hears "You picked Noir ink" instead of losing focus to the page.
+//
+// ask_user v2 (KID-2; docs/features/settled-cards.md § Picked and v2 questions): a Picked card, or a question whose
+// options say what they mean, keeps its title (the question, muted) above the line and, after it, the picked option's
+// consequence and the word "Recommended" in muted ink. Its ✓ is ink, never a colour: a paid option's consequence
+// carries its price, and nothing coloured sits beside a price.
 
 import React, { useLayoutEffect, useRef } from 'react';
 import {
@@ -90,6 +95,35 @@ export const settledSummaryFor = (
   return typeof text === 'string' && text.trim() ? { ...line, text: text.trim() } : line;
 };
 
+/** What a v2 options row adds to its line: the question, and the picked option's consequence and "Recommended". */
+export interface SettledV2Detail {
+  title?: string;
+  detail?: string;
+}
+
+/**
+ * The v2 extras of a settled options card (a Picked card, or a question whose options carry a consequence or the word
+ * "Recommended"); null for every other card, and for a v1 question (its row stays as it was).
+ */
+export const settledV2DetailOf = (card: Card, settle?: CardSettle | null): SettledV2Detail | null => {
+  if (card.type !== 'options') return null;
+  const choices = Array.isArray(card.choices) ? card.choices.filter((c) => c && typeof c.label === 'string') : [];
+  const v2 = card.blocking === false || choices.some((c) => (typeof c.consequence === 'string' && c.consequence.trim()) || c.recommended === true);
+  if (!v2) return null;
+  const ids = settle?.picked?.length
+    ? settle.picked
+    : Array.isArray(card.answered) && card.answered.length
+      ? card.answered
+      : typeof card.picked === 'string'
+        ? [card.picked]
+        : [];
+  const chosen = choices.filter((c) => ids.includes(c.id) || ids.includes(c.label));
+  const one = chosen.length === 1 ? chosen[0] : undefined;
+  const parts = [one?.consequence?.trim() || undefined, one?.recommended === true ? 'Recommended' : undefined].filter((p): p is string => !!p);
+  const title = typeof card.question === 'string' && card.question.trim() ? card.question.trim() : undefined;
+  return { ...(title ? { title } : {}), ...(parts.length ? { detail: parts.join(' · ') } : {}) };
+};
+
 /** A fragment for the link (the click is handled in place, so the hash never changes; it only names the place). */
 const hrefOf = (client: ClientAction): string =>
   client.type === 'open_page' ? `#page-${encodeURIComponent(client.pageId)}` : client.type === 'open_tab' ? `#${client.tab}` : '#';
@@ -101,10 +135,12 @@ export interface SettledCardProps {
   onLink?: (client: ClientAction) => void;
   /** The card held focus as it settled: the summary takes it (tabIndex −1, preventScroll). */
   takeFocus?: boolean;
+  /** How it settled (a v2 options row names the picked option's consequence from it). */
+  settle?: CardSettle | null;
 }
 
 /** One settled row (D3): the mark, the words, and at most one plain link. Never a button, input or toggle. */
-export const SettledCard: React.FC<SettledCardProps> = ({ card, summary, onLink, takeFocus }) => {
+export const SettledCard: React.FC<SettledCardProps> = ({ card, summary, onLink, takeFocus, settle }) => {
   const textRef = useRef<HTMLSpanElement>(null);
   // Focus that was inside the live card fell to the page when its control unmounted: hand it to the words.
   useLayoutEffect(() => {
@@ -119,6 +155,7 @@ export const SettledCard: React.FC<SettledCardProps> = ({ card, summary, onLink,
   const quiet = summary.tone === 'quiet';
   const Icon = CARD_ICON[card.type] ?? Info;
   const link: SettledLink | undefined = summary.link && onLink ? summary.link : undefined;
+  const v2 = settledV2DetailOf(card, settle);
   return (
     <div
       data-settled={card.type}
@@ -128,7 +165,7 @@ export const SettledCard: React.FC<SettledCardProps> = ({ card, summary, onLink,
     >
       <span aria-hidden className="grid size-3.5 shrink-0 place-items-center self-center" data-settle-mark={summary.tone}>
         {summary.tone === 'done' ? (
-          <Check className={cn('size-3.5', TONE_TEXT.success)} strokeWidth={2.5} />
+          <Check className={cn('size-3.5', v2 ? 'text-[var(--ds-ink)]' : TONE_TEXT.success)} strokeWidth={2.5} />
         ) : quiet ? (
           <span className="size-1.5 rounded-full bg-[var(--ds-muted)]" />
         ) : (
@@ -148,7 +185,18 @@ export const SettledCard: React.FC<SettledCardProps> = ({ card, summary, onLink,
           card.type === 'notice' && 'line-clamp-2'
         )}
       >
+        {v2?.title && (
+          <span data-settled-title className={cn('block text-[12px] leading-snug', MUTED)}>
+            {v2.title}
+          </span>
+        )}
         {summary.text}
+        {v2?.detail && (
+          <span data-settled-detail className={MUTED}>
+            {' · '}
+            {v2.detail}
+          </span>
+        )}
       </span>
       {link && (
         <a
@@ -182,5 +230,5 @@ export const SettledCardView: React.FC<{
   const cost = useCostFormat(studio);
   const summary = settledSummaryFor(card, studio.doc, settle, cost, own);
   if (!summary || summary.folded) return null;
-  return <SettledCard card={card} summary={summary} onLink={studio.runClientAction} takeFocus={takeFocus} />;
+  return <SettledCard card={card} summary={summary} onLink={studio.runClientAction} takeFocus={takeFocus} settle={settle} />;
 };

@@ -15,7 +15,7 @@
 // (older hosts, tests, SETTLED_CARDS off) every card renders live, exactly as before.
 
 import React, { useRef } from 'react';
-import type { Card, ComicDoc, Msg } from '../../../../shared/comic/doc';
+import type { Card, Msg } from '../../../../shared/comic/doc';
 import type { CardSettle } from '../../../../shared/comic/settle';
 import type { ComicStudioController } from '../../useStudio';
 import { registeredCard } from '../../features';
@@ -25,6 +25,7 @@ import { DraftOfferCard } from './DraftOfferCard';
 import { GateCard } from './GateCard';
 import { NoticeCard } from './NoticeCard';
 import { OptionsCard } from './OptionsCard';
+import { messageOf } from './messageOf';
 import { PlanCard } from './PlanCard';
 import { RecapCard } from './RecapCard';
 import { ResearchCard } from './ResearchCard';
@@ -60,13 +61,6 @@ class CardBoundary extends React.Component<{ children: React.ReactNode }, { fail
   }
 }
 
-/** The message that carries a card (registry cards receive it; callers may pass it directly). */
-const messageOf = (doc: ComicDoc | null, cardId: string): Msg | undefined => {
-  const list = doc?.conversation;
-  if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i -= 1) if (list[i].cards?.some((c) => c.id === cardId)) return list[i];
-  return undefined;
-};
 
 export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController; message?: Msg; settle?: CardSettle | null }> = ({ card, studio, message, settle }) => {
   const settled = settle?.state === 'settled';
@@ -89,7 +83,7 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
   } else {
     switch (card.type) {
       case 'options':
-        body = <OptionsCard card={card} studio={studio} />;
+        body = <OptionsCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
         break;
       case 'style_choice':
         body = <StyleChoiceCard card={card} studio={studio} />;
