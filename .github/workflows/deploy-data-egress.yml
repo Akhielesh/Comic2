@@ -42,15 +42,37 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4.151.2 deploy
 
+      # Once EGRESS_SHARED_SECRET is set on the Worker, a call without x-egress-key is refused.
+      # With the same value in this Environment as DATA_EGRESS_SECRET (the backend's name for it),
+      # the probe goes through the relay the way the backend does and also confirms that a call
+      # without the key is refused. Without it, that refusal reads as "relay locked", not a failure.
+      # The key goes to curl on stdin, never on its command line.
       - name: Verify the relay reaches an allowlisted upstream
+        env:
+          EGRESS_KEY: ${{ secrets.DATA_EGRESS_SECRET }}
         run: |
           sleep 10
-          body=$(curl -s --max-time 25 'https://dreamstreamstudio.ai/egress/fetch?url=https%3A%2F%2Fquery1.finance.yahoo.com%2Fv8%2Ffinance%2Fchart%2FAAPL%3Frange%3D1d%26interval%3D1d')
+          probe='https://dreamstreamstudio.ai/egress/fetch?url=https%3A%2F%2Fquery1.finance.yahoo.com%2Fv8%2Ffinance%2Fchart%2FAAPL%3Frange%3D1d%26interval%3D1d'
+          keyless_status=$(curl -s -o keyless.txt -w '%{http_code}' --max-time 25 "$probe")
+          if [ -n "$EGRESS_KEY" ]; then
+            body=$(printf 'x-egress-key: %s\n' "$EGRESS_KEY" | curl -s --max-time 25 -H @- "$probe")
+          else
+            body=$(cat keyless.txt)
+          fi
           echo "egress AAPL probe -> ${body:0:200}"
           if echo "$body" | grep -q '"chart"'; then
             echo "Relay active — Yahoo JSON received through the edge."
+          elif [ -z "$EGRESS_KEY" ] && [ "$keyless_status" = 403 ] && grep -q 'x-egress-key' keyless.txt; then
+            echo "Relay active and locked — it requires x-egress-key. Add DATA_EGRESS_SECRET to the production-deploy Environment to probe through it."
           elif echo "$body" | grep -qi 'challenge-platform\|Just a moment'; then
             echo '::warning::Cloudflare bot challenge served to the CI runner — relay health could not be verified from CI (deploy itself succeeded).'
           else
             echo '::warning::Relay did not return Yahoo JSON from CI — check the worker logs (deploy itself succeeded).'
+          fi
+          if [ -n "$EGRESS_KEY" ]; then
+            if [ "$keyless_status" = 403 ] && grep -q 'x-egress-key' keyless.txt; then
+              echo "A call without x-egress-key is refused."
+            else
+              echo "::warning::The relay answered a call without x-egress-key (HTTP $keyless_status) — set EGRESS_SHARED_SECRET on the Worker to the backend's DATA_EGRESS_SECRET."
+            fi
           fi
