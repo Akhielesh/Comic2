@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, emptyRender, type AssetRef, type ComicDoc, type RefAsset } from '../../../../shared/comic/doc.js';
 import { CLIENT_PATCHABLE_OPS, applyOp, type DocOp } from '../../../../shared/comic/ops.js';
 import { effectiveRating, safetyStatusOf, type SafetyVerdict } from '../../../../shared/comic/safety.js';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { blockedAssetPaths } from '../ownerAssetVisibility.js';
 import { safetyPatchScreen } from '../sanitize/safety.js';
@@ -227,6 +228,31 @@ describe('screenTurnInput: review fixes', () => {
     expect(r.strike).toBe(0);
     expect(r.note).toMatch(/^CARE NOTE:/m);
     expect(r.note).toMatch(/helpline/);
+    expect(r.note).not.toMatch(/grown-up/);
+  });
+});
+
+describe('screenTurnInput: a young creator (simple-creation.md § Young creators)', () => {
+  const youngCtx = () => testContext(newSession(plannedDoc(), undefined, USER), { caps: { ...DEFAULT_CAPS, youngCreator: true } });
+
+  it('a blocked message is still blocked and struck the same way; the reply is the young copy', async () => {
+    const ctx = youngCtx();
+    const r = await screenTurnInput(ctx, { text: expand(FIXTURES.mustBlock[0].text), attachments: [], rating: 'PG-13' });
+    expect(r).toMatchObject({ decision: 'block', strike: 1, categories: ['sexual'] });
+    await respondBlocked(ctx, { userMsgId: 'm1' }, r);
+    const reply = ctx.session.doc.conversation.at(-1)!;
+    expect(reply.text).toBe('Our comics never have that. Want to keep going with “Spice Run”?');
+    const options = reply.cards?.find((c) => c.type === 'options');
+    expect(options && options.type === 'options' ? options.choices.map((c) => c.label) : []).toEqual(['Keep going', 'Plan next page']);
+    const severe = await screenTurnInput(youngCtx(), { text: expand(FIXTURES.mustBlock[1].text), attachments: [], rating: 'PG-13' });
+    expect(severe).toMatchObject({ decision: 'block', strike: 3 });
+  });
+
+  it('the care note says to talk to a grown-up you trust', async () => {
+    const r = await screenTurnInput(youngCtx(), { text: 'honestly I want to die, nothing works', attachments: [], rating: 'PG' });
+    expect(r.decision).toBe('allow');
+    expect(r.note).toMatch(/^CARE NOTE:/m);
+    expect(r.note).toContain('a grown-up you trust');
   });
 });
 

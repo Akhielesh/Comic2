@@ -15,7 +15,8 @@ import { phaseHint } from './replies.js';
 import { signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
 import { BALANCED_LINES } from './voice/lines/balanced.js';
 import { LINE_POOLS, fillLine, lineVariants, studioLine, variantIndex, type LineKey } from './voice/lines/index.js';
-import { YOUNG_LINES } from './voice/lines/young.js';
+import { YOUNG_LINES, YOUNG_REDIRECT_COPY } from './voice/lines/young.js';
+import { fillTitle } from './safety/contentPolicy.js';
 import { plannedDoc } from './orchestrator.fakes.js';
 
 /** DIRECTOR_SYSTEM_PROMPT's length at the base this package started from (8cca9b29), before VOICE existed. */
@@ -185,6 +186,28 @@ describe('studio lines', () => {
       const openings = rendered.map(({ line }) => line.toLowerCase().replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' '));
       const dupes = openings.filter((o, i) => openings.indexOf(o) !== i);
       expect(dupes).toEqual([]);
+    });
+
+    it('the young redirects (a blocked or tricky idea) read the same way: grade 3.5, short sentences, no jargon, no $', () => {
+      const lines = Object.entries(YOUNG_REDIRECT_COPY).flatMap(([key, copy]) => [
+        { key, line: fillTitle(copy.text, 'Sunny and the Kite') },
+        ...copy.options.map((o) => ({ key: `${key}.reply`, line: o.reply }))
+      ]);
+      for (const { key, line } of lines) {
+        expect(readingGrade(line), `${key}: ${line}`).toBeLessThanOrEqual(3.5);
+        for (const s of sentencesOf(line)) expect(s.split(/\s+/).filter(Boolean).length, `${key}: ${s}`).toBeLessThanOrEqual(18);
+        expect(jargonIn(line), `${key}: ${line}`).toEqual([]);
+        expect(line, key).not.toContain('$');
+      }
+      // A label is a tile's few words: 3 or fewer, plain (a grade means nothing for two words).
+      for (const [key, copy] of Object.entries(YOUNG_REDIRECT_COPY)) {
+        for (const o of copy.options) {
+          expect(o.label.split(/\s+/).length, `${key}: ${o.label}`).toBeLessThanOrEqual(3);
+          expect(jargonIn(o.label), `${key}: ${o.label}`).toEqual([]);
+        }
+      }
+      const openings = Object.values(YOUNG_REDIRECT_COPY).map((c) => c.text.toLowerCase().replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' '));
+      expect(openings.filter((o, i) => openings.indexOf(o) !== i)).toEqual([]);
     });
 
     it('runs filled-in words through the kid glossary too', () => {

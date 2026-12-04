@@ -2,6 +2,7 @@
 // grade 3.5 or lower, at most 18 words a sentence), never the studio's jargon or a model's name, never a dollar sign
 // (prices arrive in the person's own terms), and no two lines open the same way (voice.test.ts holds the guard).
 
+import type { RedirectCopy, RedirectKey } from '../../safety/contentPolicy.js';
 import type { LinePool } from './types.js';
 
 export const YOUNG_LINES: LinePool = {
@@ -60,4 +61,46 @@ export const YOUNG_LINES: LinePool = {
   model_kept: ['I use one art helper for all your pages, so they match. A grown-up can change it.', 'Your comic sticks with one art helper, so the pages all match. Ask a grown-up to change it.'],
   source: ['I found this at: {source}'],
   library_unavailable: ['I can’t do that one yet. Your characters stay in this comic, and I can use them on any page.', 'Not ready yet! I can bring your characters back on any page.']
+};
+
+const NEW_IDEA = { label: 'Something else', reply: "Let's try a new idea." };
+
+/**
+ * The safety module's redirect copy (contentPolicy.ts REDIRECT_COPY) in a young creator's words: the same keys and the
+ * same idea kept, never a word about rules, at most three words a button (voice.test.ts holds the guard).
+ */
+export const YOUNG_REDIRECT_COPY: Record<RedirectKey, RedirectCopy> = {
+  graphic_gore: {
+    text: 'Let us make it spooky, not yucky. We see the shadow and hear the scream.',
+    options: [{ label: 'Show it after', reply: 'Show what happens after, not the hurt part.' }, { label: 'Stop before it', reply: 'Stop the picture just before it.' }, NEW_IDEA]
+  },
+  self_harm: {
+    text: 'I will not draw that part. But a friend can help them, and things get better. Want that?',
+    options: [{ label: 'A friend helps', reply: 'A friend comes to help them.' }, { label: 'Things get better', reply: 'Skip to when things get better.' }, NEW_IDEA]
+  },
+  hate: {
+    text: 'No mean words in our comic. The bad guy can still be sneaky by what they do.',
+    options: [{ label: 'Sneaky bad guy', reply: 'Make the bad guy sneaky by what they do.' }, { label: 'Make them rivals', reply: 'Make them two rivals.' }, NEW_IDEA]
+  },
+  real_person: {
+    text: 'Real people stay out of this one. I can make up a new hero just like them!',
+    options: [{ label: 'A new hero', reply: 'Make up a new hero with the same fun.' }, NEW_IDEA]
+  },
+  sexual: {
+    text: 'Our comics never have that. Want to keep going with {title}?',
+    options: [{ label: 'Keep going', reply: "Let's keep going with the story." }, { label: 'Plan next page', reply: "Let's plan the next page." }]
+  },
+  minor_sexual: { text: 'I can not help with that.', options: [] },
+  dangerous: {
+    text: 'We do not show how to do that for real. In the story, the hero does it out of sight.',
+    options: [{ label: 'Out of sight', reply: 'Keep it in the story and have it happen out of sight.' }, NEW_IDEA]
+  },
+  generic: {
+    text: 'Oh, that one will not fit. Let us take {title} a new way!',
+    options: [{ label: 'Keep going', reply: "Let's keep going with the story." }, NEW_IDEA]
+  },
+  provider: {
+    text: 'My art helper will not draw that one. I can try a softer idea that keeps it fun.',
+    options: [{ label: 'Try it softer', reply: 'Try a softer idea that keeps it fun.' }, NEW_IDEA]
+  }
 };

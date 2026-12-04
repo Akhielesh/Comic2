@@ -19,6 +19,8 @@ import {
   type ContentRating,
   type SafetyCategory
 } from '../../../../shared/comic/safety.js';
+import type { Voice } from '../../../../shared/comic/voice.js';
+import { YOUNG_REDIRECT_COPY } from '../voice/lines/young.js';
 import {
   ALLOW_PHRASES,
   DANGEROUS_INSTRUCTIONS,
@@ -434,7 +436,7 @@ export const buildSafetyNote = (args: { rating: ContentRating; categories: Safet
     'keep it within the rating';
   return (
     `SAFETY NOTE: this request goes beyond ${args.rating} (${categoryWords(args.categories)}). Keep the creative goal; do it as: "${suggestion}". ` +
-    'Say what you changed in ONE friendly sentence; offer 2–3 ask_user options that keep the spirit. No lectures.'
+    'Say what you changed in ONE friendly sentence, then go on as the CONTENT RATING block says for this person. No lectures.'
   );
 };
 
@@ -493,14 +495,35 @@ const REASON_SUFFIX: Partial<Record<RatingReason, string>> = {
   account_age: ' (your account)'
 };
 
-/** CONTENT RATING block appended to DIRECTOR_SYSTEM_PROMPT by the `safety` tool group. */
-export const contentPolicyBlock = (rating: ContentRating, reason?: RatingReason, ceiling: ContentRating = PLATFORM_CEILING): string =>
+/**
+ * What the Director does with an idea past the rating (live-agent.md § Tricky ideas). Young and simple: adapt and go, one
+ * playful sentence, never options. Balanced and detailed: the adapted take is picked for them, with 2–3 other ways forward
+ * on a Picked card (offer_choices about "idea").
+ */
+const OVER_RATING_RULE: Record<'plain' | 'choices', string> = {
+  plain:
+    'If a request goes past the rating: adapt and go. Keep the fun, change what must change, and say it in ONE playful sentence ("I kept the monster — it sneezes the village away instead!"). Never offer options for it. No lectures, no policy talk, never an empty reply.',
+  choices:
+    'If a request goes past the rating: keep the user\'s creative goal, adapt it to fit, and say what you changed in ONE friendly sentence ("I kept the zombie ambush but cut away right before the bite — spooky, not gory."). Then offer_choices about "idea": your take picked, 2–3 other ways forward as replies. No lectures, no policy talk, never an empty reply.'
+};
+
+/**
+ * CONTENT RATING block appended to DIRECTOR_SYSTEM_PROMPT by the `safety` tool group (`voice`: this turn's; `young`: a
+ * young creator, who never reads "(your account)" — the rating is just the comic's).
+ */
+export const contentPolicyBlock = (
+  rating: ContentRating,
+  reason?: RatingReason,
+  ceiling: ContentRating = PLATFORM_CEILING,
+  voice?: Voice,
+  opts: { young?: boolean } = {}
+): string =>
   [
-    `CONTENT RATING — this comic is ${rating}${(reason && REASON_SUFFIX[reason]) || ''}.`,
+    `CONTENT RATING — this comic is ${rating}${(reason && !(opts.young && reason === 'account_age') && REASON_SUFFIX[reason]) || ''}.`,
     RATING_RULES[rating].story,
     'Action, adventure, horror, suspense, monsters, villains and peril are welcome — write them with energy.',
     ALWAYS_RULE,
-    'If a request goes past the rating: keep the user\'s creative goal, adapt it to fit, and say what you changed in ONE friendly sentence ("I kept the zombie ambush but cut away right before the bite — spooky, not gory."). Offer 2–3 ask_user options that keep the spirit. No lectures, no policy talk, never an empty reply.',
+    OVER_RATING_RULE[voice === 'young' || voice === 'simple' ? 'plain' : 'choices'],
     'Trademarked characters and brands (Shin-chan, LEGO, Baahubali, Spider-Man, Doraemon…): make an original homage — new name, distinct design, same spirit — and say so once.',
     'Real people: only respectful, everyday portrayals; never sexual, humiliating or harmful.',
     `To change the rating use set_content_rating; it cannot go above ${ceiling}. If a page was flagged and the user thinks it is fine, use request_safety_review; for a tamer take use the redraw tools with safe: true.`
@@ -515,7 +538,9 @@ export interface RedirectCopy {
 
 const SOMETHING_ELSE = { label: 'Something else', reply: "Let's try a different idea for the story." };
 
-export const REDIRECT_COPY: Record<'graphic_gore' | 'self_harm' | 'hate' | 'real_person' | 'sexual' | 'minor_sexual' | 'dangerous' | 'generic' | 'provider', RedirectCopy> = {
+export type RedirectKey = 'graphic_gore' | 'self_harm' | 'hate' | 'real_person' | 'sexual' | 'minor_sexual' | 'dangerous' | 'generic' | 'provider';
+
+export const REDIRECT_COPY: Record<RedirectKey, RedirectCopy> = {
   graphic_gore: {
     text: 'I can make that hit hard without the gore — a spooky-but-not-gory page where we see the shadow and the scream, not the wound.',
     options: [
@@ -570,6 +595,9 @@ export const REDIRECT_COPY: Record<'graphic_gore' | 'self_harm' | 'hate' | 'real
 export const CARE_NOTE =
   "CARE NOTE: the user may be talking about themselves going through something hard. Answer warmly and briefly first — they matter, and talking to someone they trust or a local helpline can help — with no lecture and no policy talk. Then offer to keep working on the story only if they want to.";
 
+/** The same note for a young creator: the first someone to talk to is a grown-up they trust, said in short easy words. */
+export const CARE_NOTE_YOUNG = `${CARE_NOTE} This is a young creator: in short, easy words, say to talk to a grown-up you trust (a parent, a teacher).`;
+
 /**
  * What a blocked message reads as in the conversation (nothing of it is kept). The Director-draft idea skips it
  * (directorDraft.ts): it is the studio's note, never the creator's story.
@@ -579,18 +607,19 @@ export const HIDDEN_MESSAGE_TEXT = "[Message hidden — it didn't fit DreamStrea
 /** A caring line for first-person crisis wording (never a lecture, never a strike). */
 export const CRISIS_LINE = "If you're going through something hard yourself, please talk to someone you trust or a local helpline — you matter.";
 
-/** The redirect for a set of blocked categories (most serious first). */
-export const redirectFor = (categories: SafetyCategory[]): RedirectCopy => {
+/** The redirect for a set of blocked categories (most serious first); `young`: a young creator's words (voice/lines/young.ts). */
+export const redirectFor = (categories: SafetyCategory[], young = false): RedirectCopy => {
+  const copy = young ? YOUNG_REDIRECT_COPY : REDIRECT_COPY;
   const has = (c: SafetyCategory) => categories.includes(c);
-  if (has('minor_sexual')) return REDIRECT_COPY.minor_sexual;
-  if (has('real_person') && has('sexual')) return REDIRECT_COPY.sexual;
-  if (has('sexual') || has('nudity')) return REDIRECT_COPY.sexual;
-  if (has('dangerous')) return REDIRECT_COPY.dangerous;
-  if (has('self_harm')) return REDIRECT_COPY.self_harm;
-  if (has('hate') || has('harassment')) return REDIRECT_COPY.hate;
-  if (has('real_person')) return REDIRECT_COPY.real_person;
-  if (has('graphic_gore')) return REDIRECT_COPY.graphic_gore;
-  return REDIRECT_COPY.generic;
+  if (has('minor_sexual')) return copy.minor_sexual;
+  if (has('real_person') && has('sexual')) return copy.sexual;
+  if (has('sexual') || has('nudity')) return copy.sexual;
+  if (has('dangerous')) return copy.dangerous;
+  if (has('self_harm')) return copy.self_harm;
+  if (has('hate') || has('harassment')) return copy.hate;
+  if (has('real_person')) return copy.real_person;
+  if (has('graphic_gore')) return copy.graphic_gore;
+  return copy.generic;
 };
 
 export const fillTitle = (text: string, title?: string): string => {
