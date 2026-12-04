@@ -9,6 +9,7 @@ import {
   receiptHeadline,
   receiptItemState,
   receiptShows,
+  receiptUndoLabel,
   restoreOp,
   RECEIPT_LIMITS,
   type ReceiptCommit,
@@ -349,6 +350,15 @@ describe('per-item undo against the live doc', () => {
     expect(receiptItemState(t.doc, item)).toBe('live');
     const drawing = apply(t.doc, [{ op: 'render', target: { kind: 'page', id: 'pg_1' }, patch: { status: 'rendering' } }]);
     expect(receiptItemState(drawing, item)).toBe('waiting');
+  });
+});
+
+describe('receiptUndoLabel', () => {
+  it('names the press for the studio undo stack ("Undid: take back the cast change.")', () => {
+    const item = (target: string): ReceiptItem => ({ id: 'x', kind: 'cast', target, label: 'x', undoable: false });
+    expect(receiptUndoLabel(item('Cast'))).toBe('take back the cast change');
+    expect(receiptUndoLabel(item('Page 3'), true)).toBe('bring back the page 3 change');
+    expect(receiptUndoLabel(item(''))).toBe('take back the last change');
   });
 });
 

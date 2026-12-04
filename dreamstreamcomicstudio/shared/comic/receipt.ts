@@ -743,5 +743,7 @@ export function receiptHeadline(r: Receipt): string {
   return failed === 1 ? 'One step couldn’t finish' : `${failed} steps couldn’t finish`;
 }
 
-/** The studio undo stack's label for pressing an item's Undo or Redo (the stack's own Undo then reverses that press). */
-export const receiptUndoLabel = (item: ReceiptItem, redo = false): string => `${redo ? 'bring back' : 'take back'} ${item.target.toLowerCase()}`;
+/** The studio undo stack's label for pressing an item's Undo or Redo ("Undid: take back the cast change."; the stack's
+ *  own Undo then reverses that press). */
+export const receiptUndoLabel = (item: ReceiptItem, redo = false): string =>
+  `${redo ? 'bring back' : 'take back'} the ${(item.target || 'last').replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())} change`;
