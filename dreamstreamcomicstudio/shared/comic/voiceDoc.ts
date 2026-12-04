@@ -3,7 +3,7 @@
 // never disagree about who is talking. Pure; nothing here is stored.
 
 import type { ComicDoc, Msg } from './doc.js';
-import { deriveVoice, latestStatedAge, writingSignals, type SignalText, type Voice, type VoiceChoice } from './voice.js';
+import { deriveVoice, isPaste, latestStatedAge, writingSignals, type SignalText, type Voice, type VoiceChoice } from './voice.js';
 
 /** How far back the person's own messages are read for a stated age and writing signals. */
 export const VOICE_HISTORY = 40;
@@ -35,13 +35,43 @@ export const signalTextsOf = (doc: Pick<ComicDoc, 'conversation'> | null | undef
   return out.slice(-limit);
 };
 
-/** Whether the newest age the person stated in this comic (this message included) is under 13. Recomputed every turn. */
+/** Whether `text` answers what the newest assistant message offered (an option, a chip): the studio's words, not the
+ *  person's ("Keep it simple" tapped on a question about the background is an answer, never a way of talking). */
+export const answersLastOffer = (doc: Pick<ComicDoc, 'conversation'> | null | undefined, text: string): boolean => {
+  const conv = Array.isArray(doc?.conversation) ? doc!.conversation : [];
+  for (let i = conv.length - 1; i >= 0; i -= 1) if (conv[i]?.role === 'assistant') return answersOffer(text, conv[i]);
+  return false;
+};
+
+/**
+ * This comic's typed messages plus `text` (the message being answered), once: a turn whose message is already in the
+ * conversation (the Director's) never counts it twice.
+ */
+const withCurrent = (msgs: SignalText[], text: string): SignalText[] => {
+  if (!text.trim()) return msgs;
+  const last = msgs[msgs.length - 1];
+  return last && last.text === text ? msgs : [...msgs, { text }];
+};
+
+/**
+ * Whether the newest age the person stated in this comic (this message included) is under 13. Recomputed every turn.
+ * Pastes (a script, notes) and option taps never state the person's age.
+ */
 export const statedYoungIn = (doc: Pick<ComicDoc, 'conversation'> | null | undefined, text = ''): boolean => {
-  const texts = signalTextsOf(doc).filter((m) => !m.option).map((m) => m.text);
-  if (text.trim()) texts.push(text);
+  const texts = withCurrent(signalTextsOf(doc), text)
+    .filter((m) => !m.option && !isPaste(m.text))
+    .map((m) => m.text);
   const age = latestStatedAge(texts);
   return age !== null && age < YOUNG_AGE;
 };
+
+/**
+ * A young creator (owner decisions #1-#4): an under-13 account, or a young age said in this comic. The protections
+ * follow the person, not the voice they chose: no personal details asked, no Library suggested, "Ask a grown-up for
+ * more" when the allowance runs out.
+ */
+export const youngPersonIn = (youngCreator: boolean, doc: Pick<ComicDoc, 'conversation'> | null | undefined, text = ''): boolean =>
+  youngCreator || statedYoungIn(doc, text);
 
 export interface DocVoiceInputs {
   /** COMIC_SIMPLE admits this person (caps.simple). */
@@ -55,8 +85,7 @@ export interface DocVoiceInputs {
 /** The voice for this person on this comic (`text`: the message being answered, when there is one). */
 export const voiceOfDoc = (i: DocVoiceInputs, doc: Pick<ComicDoc, 'conversation' | 'settings'> | null | undefined, text = ''): Voice => {
   if (!i.simpleOn) return 'balanced';
-  const msgs = signalTextsOf(doc);
-  if (text.trim()) msgs.push({ text });
+  const msgs = withCurrent(signalTextsOf(doc), text);
   return deriveVoice({
     simpleOn: true,
     choice: doc?.settings?.voice,

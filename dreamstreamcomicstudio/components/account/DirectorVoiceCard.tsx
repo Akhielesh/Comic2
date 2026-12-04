@@ -1,14 +1,14 @@
 /**
  * "How the Director talks" (docs/features/simple-creation.md § Preferences): the account's voice for Comic Studio's
- * Director — Automatic, Simple, Balanced or Detailed, each with a sample reply — and "Start new comics the simple way".
- * Like Appearance it applies at once, with no Save, and follows the account to every device (services/comicVoicePrefs.ts
+ * Director — Automatic, Simple, Balanced or Detailed, each with a sample reply. "Start new comics the simple way" waits
+ * for SimpleStart (KID-4), the thing it turns on: until then the card shows no switch that does nothing, and the stored
+ * `startSimple` field only round-trips. Like Appearance it applies at once, with no Save, and follows the account to every device (services/comicVoicePrefs.ts
  * through cloudSync). A comic can still pick its own voice from the studio's ⋯ menu, or by saying "talk simpler".
  * Rows are 48 px tall under a coarse pointer.
  */
 import React, { useId } from 'react';
 import { cn } from '../../lib/utils';
-import { OVERLINE, RADIUS_CONTROL, SECTION_TITLE } from '../chat/studioDesign';
-import { Switch } from '../ds/Switch';
+import { RADIUS_CONTROL, SECTION_TITLE } from '../chat/studioDesign';
 import { VOICE_SAMPLES } from '../../shared/comic/voice';
 import { useComicVoicePrefs, type VoicePreference } from '../../services/comicVoicePrefs';
 
@@ -35,7 +35,6 @@ const ROW = cn(
 export function DirectorVoiceCard({ userId, className }: { userId: string | null | undefined; className?: string }): React.ReactElement {
   const [prefs, setPrefs] = useComicVoicePrefs(userId);
   const name = useId();
-  const switchId = useId();
   const current: VoicePreference = prefs.voice ?? 'auto';
   return (
     <div className={className}>
@@ -61,14 +60,6 @@ export function DirectorVoiceCard({ userId, className }: { userId: string | null
             </span>
           </label>
         ))}
-      </div>
-      <div className="mt-4 flex items-start justify-between gap-3 coarse:min-h-12">
-        <label htmlFor={switchId} className="min-w-0 flex-1 cursor-pointer">
-          <span className={cn('block', OVERLINE)}>New comics</span>
-          <span className="block font-semibold text-[var(--ds-ink)]">Start new comics the simple way</span>
-          <span className="block text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">A few easy steps to begin, and the Director keeps it simple.</span>
-        </label>
-        <Switch id={switchId} checked={prefs.startSimple === true} onCheckedChange={(on) => setPrefs({ startSimple: on })} className="mt-1" />
       </div>
     </div>
   );

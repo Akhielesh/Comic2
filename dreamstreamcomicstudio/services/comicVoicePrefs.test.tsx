@@ -105,13 +105,13 @@ describe('Preferences: "How the Director talks"', () => {
     expect(loadComicVoicePrefs(A)).toEqual({ voice: 'auto' });
   });
 
-  it('"Start new comics the simple way" is a switch kept with the account', () => {
+  it('no "Start new comics the simple way" switch until SimpleStart reads it; a stored choice is kept untouched', () => {
+    setComicVoicePrefs(A, { startSimple: true });
     render(<DirectorVoiceCard userId={A} />);
-    const toggle = screen.getByRole('switch', { name: /Start new comics the simple way/ });
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(toggle);
-    expect(loadComicVoicePrefs(A)).toEqual({ startSimple: true });
-    expect(screen.getByRole('switch', { name: /Start new comics the simple way/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByText(/Start new comics the simple way/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^Detailed/ }));
+    expect(loadComicVoicePrefs(A)).toEqual({ voice: 'detailed', startSimple: true });
   });
 
   it('rows are 48 px under a coarse pointer', () => {

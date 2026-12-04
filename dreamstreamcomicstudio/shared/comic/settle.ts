@@ -1081,7 +1081,8 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       // Words only, never an amount: the line is the same for every viewer.
       const names = (card.keys?.length ? card.keys.map((k) => k.provider) : [card.provider]).map((p) => (p === 'gemini' ? 'Gemini' : 'OpenRouter'));
       const key = `${names.join(' and ')} key${names.length > 1 ? 's' : ''}`;
-      if (card.reason === 'short') return { text: `Not enough credit · nothing started`, tone: 'quiet' };
+      // The allowance is never "credit" (a young creator reads this line too).
+      if (card.reason === 'short') return { text: card.payer === 'own_key' ? 'Not enough credit · nothing started' : 'Not enough usage left · nothing started', tone: 'quiet' };
       const n = typeof card.notStarted === 'number' && card.notStarted > 0 ? card.notStarted : 0;
       const head =
         card.payer !== 'own_key'

@@ -143,7 +143,15 @@ describe('statedYoungAge', () => {
     'make it 8 pages',
     'grade 3 paper texture',
     "I'm happy",
-    ''
+    '',
+    // Story text: a character's age, dialogue, a script line, a teacher, a pupil in the story.
+    'Mia, age 8, finds a dragon',
+    "I'm ten years into drawing comics",
+    'A comic about a kindergarten teacher',
+    'Sam is a 4th grader who finds a robot',
+    'Panel 2: Mia: "I\'m 9 and I can fly!"',
+    'MIA: I\'m 7!',
+    'She says “I’m 6 and I’m brave.”'
   ])('no young age in %j', (text) => {
     expect(statedYoungAge(text)).toBeNull();
   });
@@ -252,21 +260,52 @@ describe('voicePhraseChoice and turnIntentOf', () => {
     ['use easy words', 'simple'],
     ['can you use simple words?', 'simple'],
     ['explain more', 'detailed'],
-    ['More detail please', 'detailed'],
+    ['Answer in more detail please', 'detailed'],
     ['talk like a pro', 'detailed'],
     ['talk normally', 'balanced'],
     ['automatic', 'auto']
   ])('%s → %s', (text, choice) => {
     expect(voicePhraseChoice(text as string)).toBe(choice);
   });
-  it.each(['explain more about the dragon and why she left home', 'make it simpler to read the sign', 'talk', 'Simple Sam is the hero'])('not a voice phrase: %s', (text) => {
+  it.each([
+    'explain more about the dragon and why she left home',
+    'make it simpler to read the sign',
+    'talk',
+    'Simple Sam is the hero',
+    // About the art, or the answer to an option of that name: the Director answers it, the voice stays.
+    'More detail please',
+    'more detail',
+    'Keep it simple',
+    'simpler',
+    'details',
+    // About the last answer: the Director says more, the voice stays.
+    'tell me more',
+    'go deeper',
+    'say more'
+  ])('not a voice phrase: %s', (text) => {
     expect(voicePhraseChoice(text)).toBeNull();
   });
   it('side questions: real-world facts with nothing about this comic', () => {
+    expect(turnIntentOf('How tall is a giraffe?')).toBe('side');
+    expect(turnIntentOf('What do owls eat?')).toBe('side');
     expect(turnIntentOf('How tall is the Eiffel Tower?')).toBe('side');
     expect(turnIntentOf('who invented the bicycle?')).toBe('side');
     expect(turnIntentOf('What year did the Titanic sink?')).toBe('side');
   });
+  it.each([
+    'What happens next?',
+    'Who is the villain?',
+    "What's a good name for the cat?",
+    'What should the ending be?',
+    'How about a purple dragon?',
+    'Can the cat wear a hat?',
+    'Could the dragon breathe ice?',
+    'What about Sparky?',
+    'Why is the sky green?'
+  ])('a story question or suggestion is never a side question: %s', (text) => {
+    expect(turnIntentOf(text)).not.toBe('side');
+  });
+
   it('a question about this comic, a name in it or a command is never a side question', () => {
     expect(turnIntentOf('How tall is Maya?', { names: ['Maya'] })).not.toBe('side');
     expect(turnIntentOf('What is on page 2?')).not.toBe('side');

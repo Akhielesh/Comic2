@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Card, Msg, NextStep } from '../../../shared/comic/doc';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
-import { fullReplyText, shapeReply } from '../../../shared/comic/voice';
+import { fullReplyText, HEARD_LEADS, shapeReply } from '../../../shared/comic/voice';
 import { DENSITY } from '../../chat/studioDesign';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { AssistantMessage, foldReply } from './MessageItem';
@@ -49,11 +49,23 @@ describe('foldReply', () => {
     expect(fullReplyText(folded)).toBe(LONG);
   });
 
-  it('the "I heard:" read-back of dictated words never counts toward the shown sentences', () => {
-    const heard = 'I heard: make the cape red\n\n';
-    const folded = foldReply(`${heard}${LONG}`, undefined, { streaming: true, shown: 2 });
-    expect(folded.text.startsWith(heard)).toBe(true);
-    expect(folded.text.slice(heard.length)).toBe('Got it — Mia’s cape is red now. Page 2 is planned: the chase, then the rescue.');
+  it('the read-back of dictated words never counts toward the shown sentences, whichever lead the voice reads', () => {
+    // Every lead the studio's heard lines use (server/src/comic/voice/lines): young, simple, balanced and detailed.
+    for (const lead of HEARD_LEADS) {
+      const heard = `${lead} “make the cape red”.\n\n`;
+      const folded = foldReply(`${heard}${LONG}`, undefined, { streaming: true, shown: 2 });
+      expect(folded.text.startsWith(heard), lead).toBe(true);
+      expect(folded.text.slice(heard.length), lead).toBe('Got it — Mia’s cape is red now. Page 2 is planned: the chase, then the rescue.');
+    }
+    // A reply the model opens with "You said:" in its own words is not a read-back: it counts.
+    expect(foldReply(`You said: make it red. ${LONG}`, undefined, { streaming: true, shown: 2 }).text).toBe('You said: make it red. Got it — Mia’s cape is red now.');
+  });
+
+  it('a side answer’s "Source:" line stays shown under the folded words, never behind More', () => {
+    const answer = 'Giraffes are the tallest land animals. They can be over five metres tall. Their necks have seven bones. They eat leaves.';
+    const folded = foldReply(`${answer}\n\nSource: https://example.org/giraffe`, undefined, { streaming: true, shown: 2 });
+    expect(folded.text).toBe('Giraffes are the tallest land animals. They can be over five metres tall.\n\nSource: https://example.org/giraffe');
+    expect(folded.more).toBe('Their necks have seven bones. They eat leaves.');
   });
 
   it('a question to the person, a price or a failure never waits behind More', () => {
@@ -73,6 +85,10 @@ describe('More', () => {
     fireEvent.click(more);
     expect(screen.getByText(/The cat gets a panel of its own/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    // The button is gone, so focus moves to the words it opened (never dropped back to the top of the page).
+    const words = document.querySelector('[data-reply-more]') as HTMLElement;
+    expect(words).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(words);
   });
 
   it('on a desktop: inline, with More / Less that names what it opens', () => {

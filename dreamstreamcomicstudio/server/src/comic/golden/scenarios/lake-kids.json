@@ -23,7 +23,7 @@
       "expect": {
         "replyStartsWith": "Got it — a 1-page storybook for kids 2–6",
         "replyEndsWith": "Which art style?",
-        "cards": ["recap", "options"],
+        "cards": ["options"],
         "cast": [["The Baby", "person", 1], ["Ducklings", "animal", 3], ["Frog", "animal", 1], ["Bunny", "animal", 1]],
         "imageCalls": 0
       }

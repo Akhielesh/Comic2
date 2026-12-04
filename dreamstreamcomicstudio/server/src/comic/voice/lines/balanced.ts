@@ -86,5 +86,9 @@ export const BALANCED_LINES: LinePool = {
     'That hit the AI’s filter. I can try a toned-down take on the same idea.'
   ],
   run_out: ['You’ve used up what’s available for now.', 'There’s nothing left to spend for now.'],
-  source: ['Source: {source}']
+  source: ['Source: {source}'],
+  library_unavailable: [
+    'That isn’t ready yet. Your characters and style stay in this comic, and I can reuse them on any page.',
+    'Not ready yet — everything you made stays in this comic, and I can bring your characters back on any page.'
+  ]
 };

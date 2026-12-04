@@ -11,10 +11,15 @@
 // price of the spend it offers again goes through the viewer's cost format. There is no self-serve top-up for the
 // allowance, so "Ask for a top-up" writes to support. Ink on paper throughout: no colour on or beside a price or a
 // control that spends.
+//
+// A young creator (an under-13 account, or a young age said in this comic; owner decision #3) on the allowance reads
+// only "Ask a grown-up for more": no top-up request, no own key, no credit. Draw what fits stays (it spends nothing new).
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ExternalLink, KeyRound, Mail, Wallet } from 'lucide-react';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { creditProviderName, creditShareWords, type CreditCard as CreditCardData, type CreditKey } from '../../../shared/comic/credit';
+import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { getProviderDef } from '../../../shared/providers';
 import { readingAge } from '../../../services/keyBalance';
 import { SUPPORT_EMAIL } from '../../legal/contacts';
@@ -49,18 +54,24 @@ export interface CreditWords {
   body: string;
   /** A quieter line: when the provider reported the balance. */
   detail?: string;
-  /** "Switch key" (own key) · "Use my own key" (the allowance). */
-  keyLabel: string;
+  /** "Switch key" (own key) · "Use my own key" (the allowance) · null: no key button (a young creator). */
+  keyLabel: string | null;
+}
+
+export interface CreditWordsOptions {
+  /** A young creator: the allowance reads "Ask a grown-up for more" and offers no top-up and no own key. */
+  young?: boolean;
 }
 
 /** Own-key money is the person's own dollars, printed by the studio's one format (conversation/cost.ts). */
 const OWN = costFormat(DOLLAR_CONTEXT);
 
 /** The card's words (pure). Own-key amounts are dollars; the allowance is only ever a share of the usage. */
-export function creditWords(card: CreditCardData, now: number = Date.now()): CreditWords {
+export function creditWords(card: CreditCardData, now: number = Date.now(), opts: CreditWordsOptions = {}): CreditWords {
   const provider = creditProviderName(card.provider);
   const own = card.payer === 'own_key';
-  const keyLabel = own ? 'Switch key' : 'Use my own key';
+  const young = !own && opts.young === true;
+  const keyLabel = own ? 'Switch key' : young ? null : 'Use my own key';
   if (card.reason === 'stopped') {
     const drawn = card.drawn ?? 0;
     const rest = card.notStarted ?? 0;
@@ -73,7 +84,9 @@ export function creditWords(card: CreditCardData, now: number = Date.now()): Cre
     if (!own) {
       return {
         title: 'Drawing paused',
-        body: `DreamStream’s drawing service ran out of capacity, so I stopped before the rest of this run. ${counts} Nothing more was used from your usage. Try again later, or use your own key.`.replace(/\s+/g, ' ').trim(),
+        body: `DreamStream’s drawing service ran out of capacity, so I stopped before the rest of this run. ${counts} Nothing more was used from your usage. ${young ? 'Try again later.' : 'Try again later, or use your own key.'}`
+          .replace(/\s+/g, ' ')
+          .trim(),
         keyLabel
       };
     }
@@ -115,8 +128,15 @@ export function creditWords(card: CreditCardData, now: number = Date.now()): Cre
       keyLabel
     };
   }
-  const need = typeof card.needPct === 'number' ? `about ${creditShareWords(card.needPct)} of your usage` : 'more of your usage than is left';
   const leftPct = card.leftPct ?? 0;
+  if (young) {
+    return {
+      title: leftPct > 0 ? 'Not enough drawing time' : 'Drawing time is used up',
+      body: `There is not enough drawing time left${forWhat || ' for this'}. Nothing was started. Ask a grown-up for more.`,
+      keyLabel
+    };
+  }
+  const need = typeof card.needPct === 'number' ? `about ${creditShareWords(card.needPct)} of your usage` : 'more of your usage than is left';
   const left = leftPct > 0 ? `${creditShareWords(leftPct)} is left${after}` : `none is left${after}`;
   return {
     title: 'Not enough credit',
@@ -140,9 +160,11 @@ export const CreditCardView: React.FC<CardProps<CreditCardData>> = ({ card, stud
   const viewerCost = useCostFormat(studio);
   const ownCost = useCostFormat({ byok: true });
   const { run, isPending } = useAction(studio.act);
+  const youngCreator = youngCreatorOf(studio.caps);
+  const young = useMemo(() => !own && youngPersonIn(youngCreator, studio.doc), [own, youngCreator, studio.doc]);
   if (!card || card.type !== 'credit') return null;
   const cost = own ? ownCost : viewerCost;
-  const words = creditWords(card);
+  const words = creditWords(card, Date.now(), { young });
   // Own key: one Top up per key that ran out of credit (a key with no image quota needs billing turned on, which its
   // provider page also is); named when there are two. The allowance has no self-serve top-up: ask support.
   const keys = own ? keysOf(card) : [];
@@ -151,35 +173,41 @@ export const CreditCardView: React.FC<CardProps<CreditCardData>> = ({ card, stud
     .filter((k): k is { provider: CreditKey['provider']; href: string } => !!k.href);
   const offer = card.reason === 'short' ? card.fits : card.rest;
   const offerLabel = card.reason === 'short' && card.fits ? `Draw what fits · ${plural(card.fits.pages, 'page')}` : 'Draw the rest';
+  const askSupport = !own && !young && card.reason === 'short';
+  const hasWays = fundLinks.length > 0 || askSupport || !!words.keyLabel || !!offer;
   return (
     <CardShell title={words.title} icon={<Wallet className="h-4 w-4" aria-hidden />} aria-label={words.title} className="min-w-0">
       <div className="min-w-0 space-y-3" data-card="credit">
         <p className="text-[13.5px] leading-relaxed text-[var(--ds-ink)] [overflow-wrap:anywhere]">{words.body}</p>
         {words.detail && <p className={cn('text-[11.5px] [overflow-wrap:anywhere]', MUTED)}>{words.detail}</p>}
-        <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label="Ways to continue">
-          {fundLinks.map((link) => (
-            <a key={link.provider} href={link.href} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
-              {fundLinks.length > 1 ? `Top up ${creditProviderName(link.provider)}` : 'Top up'}
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-              <span className="sr-only">(opens {link.provider === 'gemini' ? 'Google AI Studio' : 'OpenRouter'} in a new tab)</span>
-            </a>
-          ))}
-          {!own && card.reason === 'short' && (
-            <a href={TOP_UP_REQUEST_HREF} className={LINK_BUTTON}>
-              <Mail className="h-3.5 w-3.5" aria-hidden />
-              Ask for a top-up
-              <span className="sr-only">(writes to {SUPPORT_EMAIL})</span>
-            </a>
-          )}
-          <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'open_settings', section: 'keys' })}>
-            <KeyRound className="h-3.5 w-3.5" aria-hidden /> {words.keyLabel}
-          </GhostButton>
-          {offer && (
-            <GhostButton size="sm" busy={isPending('offer')} keepFocusWhileBusy onClick={() => void run('offer', offer.action)}>
-              {offerLabel} · <span className="tabular-nums">{cost.approx(offer.usd)}</span>
-            </GhostButton>
-          )}
-        </div>
+        {hasWays && (
+          <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label="Ways to continue">
+            {fundLinks.map((link) => (
+              <a key={link.provider} href={link.href} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
+                {fundLinks.length > 1 ? `Top up ${creditProviderName(link.provider)}` : 'Top up'}
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                <span className="sr-only">(opens {link.provider === 'gemini' ? 'Google AI Studio' : 'OpenRouter'} in a new tab)</span>
+              </a>
+            ))}
+            {askSupport && (
+              <a href={TOP_UP_REQUEST_HREF} className={LINK_BUTTON}>
+                <Mail className="h-3.5 w-3.5" aria-hidden />
+                Ask for a top-up
+                <span className="sr-only">(writes to {SUPPORT_EMAIL})</span>
+              </a>
+            )}
+            {words.keyLabel && (
+              <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'open_settings', section: 'keys' })}>
+                <KeyRound className="h-3.5 w-3.5" aria-hidden /> {words.keyLabel}
+              </GhostButton>
+            )}
+            {offer && (
+              <GhostButton size="sm" busy={isPending('offer')} keepFocusWhileBusy onClick={() => void run('offer', offer.action)}>
+                {offerLabel} · <span className="tabular-nums">{cost.approx(offer.usd)}</span>
+              </GhostButton>
+            )}
+          </div>
+        )}
       </div>
     </CardShell>
   );

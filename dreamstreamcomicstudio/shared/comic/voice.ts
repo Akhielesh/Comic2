@@ -126,7 +126,8 @@ export interface SignalText {
 
 /** Past this a message is a paste (a script, notes): its words are not how the person talks. */
 const PASTE_CHARS = 600;
-const isPaste = (text: string) => text.length > PASTE_CHARS || (text.match(/\n/g)?.length ?? 0) >= 4;
+/** A pasted script or notes (long, or four or more lines): read for neither writing signals nor a stated age. */
+export const isPaste = (text: string): boolean => text.length > PASTE_CHARS || (text.match(/\n/g)?.length ?? 0) >= 4;
 
 const CRAFT_RE =
   /\b(?:splash(?: page)?|gutters?|establishing shot|close[- ]?ups?|beats?|pacing|tiers?|inks?|inking|inker|colou?rists?|letterers?|thumbnails?|captions?|bleed|double[- ]page|spreads?|foreshadow\w*|arcs?|subtext|dutch angle|over[- ]the[- ]shoulder|page[- ]turns?|crosshatch\w*|halftones?|silhouettes?|framing|composition|staging|blocking|negative space|line weight|panel flow|reading flow)\b/gi;
@@ -161,26 +162,63 @@ const ORDINALS: Record<string, number> = { first: 1, second: 2, third: 3, fourth
 /** "I'm 8 pages in", "I'm 3 chapters deep": a number that counts something is not an age. */
 const NOT_AGE_AFTER =
   /^\s*(?:pages?|panels?|chapters?|issues?|episodes?|scenes?|books?|comics?|characters?|words?|lines?|drafts?|tries|times|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|steps?|%|percent|x\b|dollars?|cents?|bucks|in\b|out\b|of\b|on\b|into\b|deep|ft|feet|foot|inches|cm|kg|lbs?|am\b|pm\b|o['’]clock|th\b|st\b|nd\b|rd\b|\.\d|,\d|:\d)/i;
-const AGE_RE = /\b(?:i['’]?m|i am|im|my age is|age)\s+(\d{1,2}|[a-z]+)\b(\s*(?:years?|yrs?)(?:\s*old)?)?/gi;
-const GRADE_RE = /\b(?:(\d{1,2})(?:st|nd|rd|th)|(first|second|third|fourth|fifth|sixth|seventh|eighth))\s+grade(?:r)?\b|\bgrade\s+(\d{1,2})\b(?!\s*(?:paper|pencil|level|reading))|\b(kindergarten)\b/gi;
+/** "I'm ten years into drawing", "I'm 30 years in": years that count time spent, not an age. */
+const NOT_AGE_AFTER_YEARS = /^\s*(?:into|in|of|since|ago|on|at|now|deep|behind|ahead|away|older|younger|running|straight|experience)\b/i;
+/** Every age form names the speaker ("I'm 8", "my age is 8"): a character's age ("Mia, age 8") is story, not the person. */
+const ME = String.raw`(?:i['’]?m|i am|im)`;
+const AGE_RE = new RegExp(String.raw`\b(?:${ME}|my age is)\s+(\d{1,2}|[a-z]+)\b(\s*(?:years?|yrs?)(\s*old)?)?`, 'gi');
+const ORDINAL = String.raw`(?:(\d{1,2})(?:st|nd|rd|th)|(first|second|third|fourth|fifth|sixth|seventh|eighth))`;
+/** "I'm in 3rd grade", "I am a third grader", "I'm in grade 3", "I'm in kindergarten", "I go to kindergarten". */
+const GRADE_RE = new RegExp(
+  String.raw`\b${ME}\s+(?:in\s+(?:the\s+)?|a\s+)?${ORDINAL}[\s-]+grader?\b|\b${ME}\s+in\s+grade\s+(\d{1,2})\b|\b(?:${ME}\s+(?:in|at)\s+|i\s+go\s+to\s+)(kindergarten)\b`,
+  'gi'
+);
+/** A message that is only a grade ("3rd grade", "grade 3", "third grader here", "kindergarten!"): about the person. */
+const GRADE_ONLY_RE = new RegExp(String.raw`^\s*(?:${ORDINAL}[\s-]+grader?|grade\s+(\d{1,2})|(kindergarten))(?:\s+here)?\s*[.!]*\s*$`, 'i');
+
+/**
+ * The person's own words in a message: quoted speech and script lines ("Panel 2: Mia: …", "MIA: I'm 9!") are the story
+ * talking, never the person, so a stated age is never read from them.
+ */
+const SCRIPT_SLOT_RE = /^\s*(?:panel|page|scene|chapter|caption)\s*\d*\s*[:.)-]/i;
+/** "Mia: …", "MIA (whispering): …", "Old Tom: …": a speaker label (capitalised words, then a colon). */
+const SPEAKER_RE = /^\s*[A-Z][\w'’.-]*(?:\s+[A-Z][\w'’.-]*){0,2}\s*(?:\([^)\n]*\))?\s*:\s/;
+const SPEAKS_FOR_SELF_RE = /^\s*(?:i['’]?m|i am|im|my)\b/i;
+const ownWords = (text: string): string =>
+  text
+    .replace(/"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»/g, ' ')
+    .split('\n')
+    .filter((line) => SPEAKS_FOR_SELF_RE.test(line) || !(SCRIPT_SLOT_RE.test(line) || SPEAKER_RE.test(line)))
+    .join('\n');
+
+const gradeAge = (m: RegExpMatchArray, at: { num: number; word: number; grade: number; kinder: number }): number | null => {
+  const grade = m[at.kinder] ? 0 : m[at.num] ? Number(m[at.num]) : m[at.word] ? ORDINALS[m[at.word].toLowerCase()] : Number(m[at.grade]);
+  return Number.isFinite(grade) && grade >= 0 && grade <= 12 ? grade + 5 : null;
+};
 
 /** The age a message states, if any (any age: an older age said later replaces a younger one). */
 export const statedAge = (text: string): number | null => {
   if (typeof text !== 'string' || !text) return null;
+  const own = ownWords(text);
   let found: number | null = null;
-  for (const m of text.matchAll(AGE_RE)) {
+  for (const m of own.matchAll(AGE_RE)) {
     const raw = m[1].toLowerCase();
     const n = /^\d+$/.test(raw) ? Number(raw) : NUMBER_WORDS[raw];
     if (n === undefined || n < 3 || n > 99) continue;
-    const rest = text.slice((m.index ?? 0) + m[0].length);
+    const rest = own.slice((m.index ?? 0) + m[0].length);
+    // "I'm 8 pages in": a count. "I'm ten years into drawing": time spent. "I'm 8", "I am eight years old": an age.
     if (!m[2] && NOT_AGE_AFTER.test(rest)) continue;
-    // "I'm 8 and…", "I'm 8." or "I am eight years old": an age.
+    if (m[2] && !m[3] && NOT_AGE_AFTER_YEARS.test(rest)) continue;
     found = n;
   }
-  for (const m of text.matchAll(GRADE_RE)) {
-    const grade = m[4] ? 0 : m[1] ? Number(m[1]) : m[2] ? ORDINALS[m[2].toLowerCase()] : Number(m[3]);
-    if (!Number.isFinite(grade) || grade < 0 || grade > 12) continue;
-    found = grade + 5;
+  for (const m of own.matchAll(GRADE_RE)) {
+    const age = gradeAge(m, { num: 1, word: 2, grade: 3, kinder: 4 });
+    if (age !== null) found = age;
+  }
+  const only = GRADE_ONLY_RE.exec(own);
+  if (only) {
+    const age = gradeAge(only, { num: 1, word: 2, grade: 3, kinder: 4 });
+    if (age !== null) found = age;
   }
   return found;
 };
@@ -322,6 +360,29 @@ export const shapeReply = (reply: string, shown: number): ShapedReply => {
   return tail ? { text: head, more: tail } : { text: head };
 };
 
+/**
+ * How every read-back of dictated words opens (the `heard` line in each voice, server/src/comic/voice/lines; voice.test.ts
+ * holds every variant to this list). The read-back is its own first paragraph and never counts toward the shown
+ * sentences, on the server or in a reply the client is still folding.
+ */
+export const HEARD_LEADS: readonly string[] = ['I heard you say:', 'You told me:', 'I heard:', 'Heard you:', 'You said:', 'Transcribed:'];
+
+/** The read-back paragraph a reply opens with, its blank line included ("I heard: “…”\n\n"), else ''. */
+export const readBackOf = (text: string): string => {
+  if (typeof text !== 'string' || !HEARD_LEADS.some((lead) => text.startsWith(`${lead} “`))) return '';
+  const end = text.indexOf('\n\n');
+  if (end < 0 || text.slice(0, end).includes('\n')) return '';
+  let cut = end;
+  while (cut < text.length && /\s/.test(text[cut])) cut += 1;
+  return text.slice(0, cut);
+};
+
+/** A side answer's closing "Source: <link>" line, split from the words before it (never folded behind More). */
+export const sourceTailOf = (text: string): { body: string; source: string } => {
+  const tail = typeof text === 'string' ? /\n*[ \t]*Source:[ \t]*(\S+)[ \t]*$/i.exec(text) : null;
+  return tail ? { body: text.slice(0, tail.index).trim(), source: tail[1] } : { body: typeof text === 'string' ? text : '', source: '' };
+};
+
 /** The whole reply a message holds (shown + More). */
 export const fullReplyText = (m: { text?: string; more?: string }): string => [m.text || '', m.more || ''].filter((s) => s.trim()).join(' ');
 
@@ -380,7 +441,12 @@ export const plainCopy = (text: string, voice: Voice): string => {
 
 // ── What a turn is ──────────────────────────────────────────────────────────
 
-/** "talk simpler" and friends: the choice a short message asks for ('auto' clears it), else null. */
+/**
+ * "talk simpler" and friends: the choice a short message asks for ('auto' clears it), else null. Only phrasings that
+ * name the way of talking count: a bare "simpler", "keep it simple", "more detail" or "details" is about the art (or
+ * answers an option of that name), and "tell me more" or "go deeper" asks about the last answer, so all of those reach
+ * the Director as an ordinary turn.
+ */
 export const voicePhraseChoice = (text: string): VoiceChoice | 'auto' | null => {
   const t = (typeof text === 'string' ? text : '')
     .toLowerCase()
@@ -390,8 +456,16 @@ export const voicePhraseChoice = (text: string): VoiceChoice | 'auto' | null => 
     .replace(/\s+/g, ' ')
     .trim();
   if (!t || t.split(' ').length > 6) return null;
-  if (/^(?:talk|speak|write|explain|say it|answer)(?: to me)? (?:simpler|more simply|simply|in (?:easy|simple|plain) words|like i'm (?:a kid|five|5))$|^(?:use )?(?:easy|easier|simple|simpler|plain) words$|^(?:keep it|make it) simple$|^simpler$/.test(t)) return 'simple';
-  if (/^(?:explain|tell me|say) more$|^more detail(?:s)?$|^(?:give me )?(?:more )?details$|^(?:talk|speak|write) like a pro$|^be more detailed$|^go deeper$/.test(t)) return 'detailed';
+  if (
+    /^(?:talk|speak|write|explain|say it|answer)(?: to me)?(?: things)? (?:simpler|more simply|simply|in (?:easy|easier|simple|simpler|plain) words|like i'm (?:a kid|five|5))$|^(?:use )?(?:easy|easier|simple|simpler|plain) words$|^(?:keep|make) (?:your )?(?:answers|replies) (?:simple|simpler|short|shorter)$/.test(
+      t
+    )
+  )
+    return 'simple';
+  if (
+    /^explain more$|^(?:talk|explain|answer|reply) (?:to me )?in more detail$|^(?:more detailed|longer) (?:answers|replies)$|^(?:talk|speak|write) like a pro$|^be more detailed$/.test(t)
+  )
+    return 'detailed';
   if (/^(?:talk|speak|write) normally$|^(?:use )?normal words$|^(?:talk|speak) like (?:a )?grown ?ups?$/.test(t)) return 'balanced';
   if (/^(?:talk |voice )?(?:automatic(?:ally)?|auto)$|^(?:talk|speak) (?:the )?usual way$/.test(t)) return 'auto';
   return null;
@@ -402,25 +476,39 @@ export type TurnIntent = 'voice' | 'side' | 'discuss' | 'act';
 /** Words that make a question about this comic (never a side question). */
 const STUDIO_RE =
   /\b(?:comic|comics|page|pages|panel|panels|cover|story|stories|character|characters|cast|draw|drawing|drawn|style|chapter|scene|plan|book|art|picture|pictures|colou?r|colou?rs|dialogue|bubble|title|font|make|change|add|remove|delete|redraw|my|our|we|us|you|your|this|that|these|those|here|it|him|her|them|they|he|she|publish|share|price|cost)\b/i;
-const QUESTION_START = /^(?:who|what|when|where|which|how|is|are|was|were|do|does|did|can|could|why)\b/i;
+/**
+ * The shapes a real-world question takes: "what is a narwhal", "who invented the telescope", "when did dinosaurs live",
+ * "where do penguins live", "how tall is a giraffe", "how do volcanoes work", "what do owls eat". Anything else ("what
+ * happens next?", "how about a purple dragon?", "can the cat wear a hat?") is about the comic.
+ */
+const FACT_QUESTION_RE =
+  /^(?:(?:who|what) (?:is|are|was|were) (?:a |an |the )?[a-z]|(?:who|what) (?:invented|discovered|wrote|painted|built|founded|first)\b|when (?:did|was|were|is|are|do|does)\b|(?:what|which) (?:year|century|country|planet|continent|ocean) (?:did|was|were|is|are|do|does)\b|where (?:is|are|was|were|do|does|did)\b|how (?:tall|big|small|long|old|far|fast|many|much|heavy|deep|high|hot|cold|wide|loud|strong)\b|how (?:do|does|did) (?!i\b|we\b|you\b)[a-z]+(?: [a-z]+){0,3} (?:work|live|fly|grow|eat|sleep|swim|breathe|move|hunt|survive|form|see|hear)\b|what (?:do|does|did) (?!i\b|we\b|you\b)(?:a |an |the )?[a-z]+ (?:eat|weigh|look like|sound like|mean)\b)/;
+/** Story and opinion words: "who is the villain?", "what is a good name for the cat?" ask about this comic. */
+const STORY_QUESTION_RE =
+  /\b(?:villains?|heroe?s?|heroine|sidekicks?|endings?|end|next|happens?|happened|plot|twist|names?|called|named|should|could|would|might|best|better|good|cool|fun|funny|nice|scary|cute|idea|ideas|i|me|mine)\b/;
 const DISCUSS_RE =
   /\b(?:explain|why|what do you think|your thoughts|thoughts on|ideas? for|suggest|tell me (?:about|more)|how (?:does|do|should|would|can|could) (?:i|we|it|this)|what if|discuss|talk (?:about|through|me through)|brainstorm|compare|difference between|advice|help me (?:think|decide|understand|choose)|which (?:is|would be) better|pros and cons)\b/i;
 
 /**
  * What a message asks for: 'voice' (talk simpler…), 'side' (a real-world question with nothing about this comic in
  * it: answered in place, the doc untouched), 'discuss' (talk it through: the longer budget), else 'act'.
+ *
+ * 'side' takes all of: a real-world question shape (FACT_QUESTION_RE), 3-30 words on one line, no studio word, no story
+ * or opinion word and none of this comic's names (`names`: cast, places, title, cast kinds). In doubt it is never side:
+ * a side turn cannot change the comic, while an ordinary turn can still answer a fact.
  */
 export const turnIntentOf = (text: string, opts: { names?: readonly string[] } = {}): TurnIntent => {
   const t = (typeof text === 'string' ? text : '').trim();
   if (!t) return 'act';
   if (voicePhraseChoice(t)) return 'voice';
   const words = t.split(/\s+/).length;
-  const question = /\?\s*$/.test(t) || QUESTION_START.test(t);
+  const q = t.toLowerCase().replace(/[’]/g, "'").replace(/\b(what|who|where|how|when)'s\b/g, '$1 is').replace(/\s+/g, ' ');
   const named = (opts.names || []).some((n) => {
     const name = typeof n === 'string' ? n.trim() : '';
-    return name.length >= 2 && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(t);
+    return name.length >= 2 && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:e?s)?\\b`, 'i').test(t);
   });
-  if (question && words >= 3 && words <= 30 && !t.includes('\n') && !STUDIO_RE.test(t) && !named && !DISCUSS_RE.test(t)) return 'side';
+  const factual = FACT_QUESTION_RE.test(q) && !STORY_QUESTION_RE.test(q);
+  if (factual && words >= 3 && words <= 30 && !t.includes('\n') && !STUDIO_RE.test(t) && !named && !DISCUSS_RE.test(t)) return 'side';
   if (DISCUSS_RE.test(t)) return 'discuss';
   return 'act';
 };

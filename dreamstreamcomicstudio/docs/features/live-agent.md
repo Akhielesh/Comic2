@@ -693,7 +693,8 @@ card the creator approves once; the server then runs every step itself, one afte
     - the plan grew (more pages, more cast, a step it did not have);
     - a price moved past the approved quote × 1.15 + $0.01 (per step or in sum);
     - the payer's balance check says there is not enough ("Not enough … for drawing 6 pages", then the payer's own ways
-      out: "Top up or switch key" on an own key, "Ask for a top-up or use your own key" on DreamStream's allowance);
+      out: "Top up or switch key" on an own key, "Ask for a top-up or use your own key" on DreamStream's allowance,
+      "Ask a grown-up for more" with "not enough drawing time" for a young creator);
     - a checkpoint the creator ticked.
   - **Pause** (the message says why and points at the card; the budget cap adds "Raise the budget"):
     - Stop;

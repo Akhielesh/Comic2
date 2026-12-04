@@ -95,6 +95,7 @@ import {
 import { CRISIS_LINE, HIDDEN_MESSAGE_TEXT } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
+import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { simpleOn } from '../../../shared/comic/capabilities.js';
 import {
   LONG_MESSAGE_CHARS,
@@ -1957,7 +1958,13 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         routed = intentFor(session.doc, text, {
           byok: spendIsByok(ctx.keys),
           cost,
-          voice: { on: simpleOn(ctx.caps), young: voiceNow.voice === 'young' || ctx.caps?.youngCreator === true, seed: newId('line') }
+          voice: {
+            on: simpleOn(ctx.caps),
+            young: voiceNow.voice === 'young' || ctx.caps?.youngCreator === true,
+            seed: newId('line'),
+            // A tapped option or chip ("Keep it simple", "More detail") answers its question: never a voice change.
+            answering: !!prepared.answer || answersLastOffer(session.doc, text)
+          }
         });
       } catch (err) {
         logger.warn('comic_intent_failed', { requestId: req.requestId, projectId: ctx.projectId, message: (err as Error)?.message });

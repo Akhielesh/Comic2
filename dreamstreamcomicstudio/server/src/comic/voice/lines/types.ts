@@ -40,6 +40,9 @@ export type LineKey =
   | 'phase_done'
   | 'refusal'
   | 'run_out'
+  | 'run_short'
+  | 'model_kept'
+  | 'library_unavailable'
   | 'source';
 
 export type LinePool = Partial<Record<LineKey, readonly string[]>>;

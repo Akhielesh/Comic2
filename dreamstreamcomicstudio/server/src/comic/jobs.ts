@@ -227,7 +227,7 @@ import { MODEL_LOCKED_CODE, assertSettingsPatchAllowed, modelLockedError, modelN
 import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
-import { sayLine } from './voice.js';
+import { sayLine, youngCreatorFor } from './voice.js';
 import { VOICE_CHOICES } from '../../../shared/comic/voice.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
@@ -1588,7 +1588,7 @@ export async function planCreditShort(ctx: StudioContext, opts: RunActionOptions
   if (!payer || !(step.usd > 0)) return null;
   const budget = await creditBudgetFor(ctx, payer, { needUsd: step.usd, heldUsd: heldUsdFor(ctx.session, payer) });
   if (!budget.known || fitsBudget(budget, step.usd)) return null;
-  const words = shortCreditText(budget, step, costOf(ctx));
+  const words = shortCreditText(budget, step, costOf(ctx), undefined, { young: youngCreatorFor(ctx, ctx.session.doc) });
   deliver(ctx, opts, words.text, [shortCreditCard(budget, step)]);
   logger.info('comic_credit_short', { projectId: ctx.projectId, action: 'plan_pages', payer: budget.payer, fits: 0 });
   return { status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' };
@@ -2533,7 +2533,7 @@ const notEnoughCredit = (
   const step = { what: go.plan.what, usd: go.estimate.usd };
   const fits = action.type === 'render_pages' ? drawWhatFits(doc, action, go.byok, prices, (usd) => fitsBudget(budget, usd)) : null;
   const card = shortCreditCard(budget, step, fits ?? undefined);
-  const words = shortCreditText(budget, step, costOf(ctx), fits ?? undefined);
+  const words = shortCreditText(budget, step, costOf(ctx), fits ?? undefined, { young: youngCreatorFor(ctx, doc) });
   deliver(ctx, opts, words.text, [card]);
   logger.info('comic_credit_short', { projectId: ctx.projectId, action: action.type, payer: budget.payer, fits: fits?.pages ?? 0 });
   return finished({ status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' });

@@ -44,7 +44,7 @@ import { DENSITY, FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '
 import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
-import { shapeReply } from '../../../shared/comic/voice';
+import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voice';
 import { chipPolicy } from '../../../shared/comic/chipPolicy';
 import { useVoice } from '../voice/useVoice';
 
@@ -472,22 +472,20 @@ export const assistantRowEmpty = (
   return !(opts.showSuggestions && chipsFor(msg, opts.doc ?? null, { fallback: true }).length > 0);
 };
 
-/** The read-back that opens a reply to dictated words (the server adds it before shaping, so it never counts). */
-const HEARD_RE = /^I heard: [^\n]*\n\n/;
-
 /**
  * What a reply shows and what waits behind More (simple-creation.md § More). A committed reply carries its own split
  * (Msg.more); a reply still streaming folds the same way the server will (shapeReply after the voice's shown count),
- * so the words never jump when it lands.
+ * so the words never jump when it lands. The read-back that opens a reply to dictated words (any of its leads,
+ * readBackOf) and a side answer's closing "Source:" line sit outside the fold on both sides, so neither counts.
  */
 export const foldReply = (text: string, more: string | undefined, opts: { streaming?: boolean; shown: number }): { text: string; more: string } => {
   const committedMore = typeof more === 'string' ? more.trim() : '';
   if (committedMore || !opts.streaming) return { text, more: committedMore };
-  const heard = HEARD_RE.exec(text)?.[0] ?? '';
-  const body = text.slice(heard.length);
-  const shaped = shapeReply(body, opts.shown);
+  const heard = readBackOf(text);
+  const tail = sourceTailOf(text.slice(heard.length));
+  const shaped = shapeReply(tail.body, opts.shown);
   if (!shaped.more) return { text, more: '' };
-  return { text: `${heard}${shaped.text}`, more: shaped.more };
+  return { text: `${heard}${shaped.text}${tail.source ? `\n\nSource: ${tail.source}` : ''}`, more: shaped.more };
 };
 
 /**
@@ -497,8 +495,23 @@ export const foldReply = (text: string, more: string | undefined, opts: { stream
  */
 export const ReplyMore: React.FC<{ id: string; text: string; phone: boolean }> = ({ id, text, phone }) => {
   const [open, setOpen] = useState(false);
+  // On a phone the More row is swapped for the words: focus moves to them (a keyboard or screen reader would otherwise
+  // be left on a button that no longer exists, back at the top of the page).
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const movedFocus = useRef(false);
+  useEffect(() => {
+    if (!phone || !open || movedFocus.current) return;
+    movedFocus.current = true;
+    wordsRef.current?.focus({ preventScroll: true });
+  }, [phone, open]);
   const body = (
-    <div className={cx('min-w-0 text-[14px] leading-relaxed text-[var(--ds-ink)] [overflow-wrap:anywhere]', phone && RISE_IN)} data-reply-more="">
+    <div
+      ref={wordsRef}
+      id={phone ? id : undefined}
+      tabIndex={phone ? -1 : undefined}
+      className={cx('min-w-0 text-[14px] leading-relaxed text-[var(--ds-ink)] [overflow-wrap:anywhere] outline-none', phone && RISE_IN)}
+      data-reply-more=""
+    >
       <ChatMarkdown text={text} className="comicstudio-md" />
     </div>
   );

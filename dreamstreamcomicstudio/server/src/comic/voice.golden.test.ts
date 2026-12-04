@@ -82,12 +82,29 @@ describe('the same request in three voices', () => {
   });
 });
 
+describe('a young creator on another voice', () => {
+  it('keeps the young-only rules when an under-13 account picks Detailed (owner decisions #3, #4)', async () => {
+    const { system } = await turn({ voice: 'detailed', surface: 'desktop', caps: { ...ON, youngCreator: true } });
+    expect(system).toContain('VOICE (detailed):');
+    expect(system).toContain('Never suggest the Library');
+    expect(system).toContain('Never ask for names, age, school or home');
+  });
+
+  it('keeps them for a young age said in this comic too, and drops them for an adult', async () => {
+    const young = await turn({ voice: 'balanced', surface: 'desktop', text: "I'm 9 and Mia wears a red cape." });
+    expect(young.system).toContain('Never suggest the Library');
+    const adult = await turn({ voice: 'balanced', surface: 'desktop', text: 'Mia, age 9, wears a red cape.' });
+    expect(adult.system).not.toContain('Never suggest the Library');
+  });
+});
+
 describe('the hint', () => {
   it('reads words that came in by voice back first, before the reply streams', async () => {
     const { reply, ctx } = await turn({ surface: 'phone', input: 'voice', reply: 'Done — the cape is red.', caps: { ...DEFAULT_CAPS } });
-    expect(reply.text).toBe('I heard: “Mia wears a red cape and her dog wears a hat.”.\n\nDone — the cape is red.');
+    // The quote ends its own sentence, so no second stop follows it.
+    expect(reply.text).toBe('I heard: “Mia wears a red cape and her dog wears a hat.”\n\nDone — the cape is red.');
     const deltas = ctx.events.filter((e) => e.type === 'delta').map((e) => (e as { text: string }).text);
-    expect(deltas[0]).toBe('I heard: “Mia wears a red cape and her dog wears a hat.”.');
+    expect(deltas[0]).toBe('I heard: “Mia wears a red cape and her dog wears a hat.”');
     expect(deltas[1]).toBe('\n\n');
   });
 });
@@ -99,6 +116,20 @@ describe('a side question', () => {
     expect(llm.calls[0].tools!.map((t) => t.function.name)).toEqual([LOOK_UP_FACT]);
     expect(llm.calls[0].messages[0].content).toContain('SIDE QUESTION');
     expect(reply.text.endsWith('Source: https://en.wikipedia.org/wiki/Giraffe')).toBe(true);
+  });
+
+  it('waits while a question card is open: the answer to it is never a side turn', async () => {
+    const doc = docIn('simple');
+    doc.conversation = [
+      { id: 'm0', role: 'user', text: 'a comic about a giraffe', at: 1 },
+      { id: 'm1', role: 'assistant', text: 'Which look?', at: 2, cards: [{ type: 'options', id: 'c1', question: 'Which look?', choices: [{ id: 'o1', label: 'Bright' }] }] }
+    ];
+    const session = newSession(doc);
+    const llm = scriptedLlm({ director: [{ text: 'Quite tall.' }] });
+    const ctx = testContext(session, { llm, caps: ON });
+    ctx.hint = { surface: 'phone', input: 'touch', viewing: 'chat' };
+    await runDirectorTurn(ctx, { text: 'How tall is a giraffe?', attachments: [] });
+    expect(llm.calls[0].tools!.map((t) => t.function.name)).not.toEqual([LOOK_UP_FACT]);
   });
 
   it('is never a question about the comic or one of its names', async () => {

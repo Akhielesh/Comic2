@@ -48,6 +48,8 @@ export interface VoiceIntentOpts {
   on: boolean;
   young?: boolean;
   seed?: string;
+  /** The message answers an option or a chip ("Keep it simple" on a question about the background): never a voice. */
+  answering?: boolean;
 }
 
 const VOICE_LINE: Readonly<Record<'simple' | 'balanced' | 'detailed' | 'auto', LineKey>> = {
@@ -63,7 +65,7 @@ const VOICE_LINE: Readonly<Record<'simple' | 'balanced' | 'detailed' | 'auto', L
  * young voice for "simpler"). Null with the voices off, or for anything else.
  */
 export function voiceIntent(text: string, opts: VoiceIntentOpts): RoutedIntent | null {
-  if (!opts.on) return null;
+  if (!opts.on || opts.answering) return null;
   const choice = voicePhraseChoice(text);
   if (!choice) return null;
   const voice: Voice = opts.young && (choice === 'simple' || choice === 'auto') ? 'young' : choice === 'auto' ? 'balanced' : choice;

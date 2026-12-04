@@ -56,5 +56,8 @@ export const YOUNG_LINES: LinePool = {
   phase_done: ['It is ready to read! Or tell me what to change.', 'Read your comic, or tell me what to change.'],
   refusal: ['Hmm, I can not make that one. I can try a softer idea that keeps the fun!', 'That one is not something I can draw. I can try a kinder version of it.'],
   run_out: ['That is all the drawing time for now. Ask a grown-up for more.', 'Your drawing time is used up. Ask a grown-up for more.'],
-  source: ['I found this at: {source}']
+  run_short: ['There is not enough drawing time left for {what}. Nothing was started.', 'Not enough drawing time is left for {what}, so I did not start.'],
+  model_kept: ['I use one art helper for all your pages, so they match. A grown-up can change it.', 'Your comic sticks with one art helper, so the pages all match. Ask a grown-up to change it.'],
+  source: ['I found this at: {source}'],
+  library_unavailable: ['I can’t do that one yet. Your characters stay in this comic, and I can use them on any page.', 'Not ready yet! I can bring your characters back on any page.']
 };

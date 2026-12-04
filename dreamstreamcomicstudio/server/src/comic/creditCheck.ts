@@ -27,6 +27,7 @@ import { balanceIsFresh, spendableUsd, type ProviderBalanceReport } from '../../
 import { latestOwnKeyBalance } from '../services/accountProviderUsage.js';
 import { costViewFor, type CostFormatter } from './costText.js';
 import type { CreditPort, StudioContext, StudioKeys } from './types.js';
+import { studioLine } from './voice/lines/index.js';
 
 /** The key a paid step spends on: its route and whether that key is the person's own. */
 export interface SpendPayer {
@@ -150,7 +151,22 @@ export function shortCreditCard(budget: Extract<CreditBudget, { known: true }>, 
  * The message beside the card and the outcome the director reads, in the viewer's terms (a governed user's text never
  * holds a dollar amount: the cost formatter words the quote and the left part is a percentage).
  */
-export function shortCreditText(budget: Extract<CreditBudget, { known: true }>, step: { what: string; usd: number }, cost: CostFormatter, fits?: { pages: number; usd: number }): { text: string; outcome: string } {
+export function shortCreditText(
+  budget: Extract<CreditBudget, { known: true }>,
+  step: { what: string; usd: number },
+  cost: CostFormatter,
+  fits?: { pages: number; usd: number },
+  opts: { young?: boolean } = {}
+): { text: string; outcome: string } {
+  // A young creator on DreamStream's allowance (owner decision #3): no shares, no top-up, no own key. The card under it
+  // says "Ask a grown-up for more" and nothing else to do.
+  if (opts.young && budget.payer === 'allowance') {
+    const fitsWay = fits ? `, or draw what fits (${fits.pages} ${fits.pages === 1 ? 'page' : 'pages'})` : '';
+    return {
+      text: studioLine('run_short', 'young', { what: step.what }),
+      outcome: `Not started: not enough of the allowance is left for ${step.what}. Nothing was drawn and nothing was charged; the card offers: ask a grown-up for more${fitsWay}. The creator is a child: never mention a top-up, buying, a price or an own key, and do not say the drawing is under way.`
+    };
+  }
   const after = budget.held ? ' after what’s drawing now' : '';
   const left =
     budget.payer === 'own_key'

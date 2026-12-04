@@ -34,5 +34,6 @@ export const SIMPLE_LINES: LinePool = {
   phase_draw: ['Draw the pages next?', 'Ready to draw?'],
   phase_cover: ['The cover next?', 'Want a cover?'],
   phase_done: ['Read it, or tell me what to change.', 'It’s ready to read. Or tell me what to change.'],
-  refusal: ['The AI’s filter stopped that one. I can try a gentler version of the idea.', 'That hit the AI’s filter. Want a toned-down version?']
+  refusal: ['The AI’s filter stopped that one. I can try a gentler version of the idea.', 'That hit the AI’s filter. Want a toned-down version?'],
+  library_unavailable: ['That isn’t ready yet. Your characters stay in this comic, and I can use them again.', 'Not ready yet. I can reuse your characters on any page.']
 };

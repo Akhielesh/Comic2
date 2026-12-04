@@ -42,7 +42,13 @@ studio. No paid evaluation runs for any of this. `directorVoiceEval` is never ru
    young creator.
 2. **The account preference** (Preferences, sent with each request as `hint.voice`). The same rule as step 1.
 3. **An under-13 account** (`caps.youngCreator`): young. This is owner decision #1, Simple with the young voice.
-4. **A young age said in this comic** ("I'm 8", "3rd grade"): young (owner decision #2).
+4. **A young age said in this comic**: young (owner decision #2). Only the person's own first-person words count:
+   "I'm 8", "I am 7 years old", "my age is 9", "I'm in 3rd grade", "I'm a 3rd grader", "I go to kindergarten", or a
+   message that is only a grade ("grade 2", "third grader here"). Never read as the person's age:
+   - story text: "Mia, age 8, …", "Sam is a 4th grader…", "a kindergarten teacher";
+   - quoted speech and script lines ("Panel 2: Mia: …", "MIA: I'm 7!");
+   - years of something ("I'm ten years into drawing comics", "I'm 8 pages in");
+   - pastes and option taps.
 5. **How the person writes**, at most one step from balanced:
    - craft words or "why" questions lean detailed;
    - "easy words" or "simpler" lean simple;
@@ -53,6 +59,10 @@ studio. No paid evaluation runs for any of this. `directorVoiceEval` is never ru
 `caps.youngCreator` is true only when the account-age lookup succeeded and answered PG. A failed lookup never sets it,
 and neither does a missing birth date. It rides on the caps only: it is never written to the doc, a log line or a
 snapshot.
+
+**A young creator** is an under-13 account or a young age said in this comic (`youngPersonIn`, shared by the server
+and the studio). The protections follow the person, not the voice they picked: an under-13 account on Detailed, or a
+comic set to Balanced after "I'm 9", still gets the young-only rules (§4) and the young running-out words.
 
 **A stated age** (owner decision #2) also clamps the turn's rating to PG (`turnRating`):
 - the clamp only lowers;
@@ -75,27 +85,45 @@ question at a time.
 
 ## 4. What the Director is told
 
-- **The VOICE block:** `voiceRules(profile, intent)`, at most 450 characters. It goes after the doc summary.
+- **The VOICE block:** `voiceRules(profile, intent, { young })`, at most 450 characters for every voice, with or
+  without the young-only rules. It goes after the doc summary.
 - **Three sample replies per voice:** `VOICE_SAMPLES`. None carries a price.
 - **Rules 2, 3 and 8** say to follow VOICE.
-- **For a young creator also:**
-  - a friendly art buddy;
+- **The young voice also:** a friendly art buddy.
+- **For a young creator, whatever the voice** (`TurnVoice.young`):
   - never ask for names, age, school or home;
-  - never suggest the Library (owner decision #4).
+  - never suggest the Library (owner decision #4). The publish tools' rules say the same for them: always unlisted,
+    and the Library is never mentioned unless the person asks.
 - **The final text runs:** read-back, then body, then `shapeReply`, then `governDollars` (on the shown part and on
-  More), then `plainCopy` (the `KID_WORDS` glossary, young only).
+  More). The studio's own words (failure lines, the composed reply, the empty-reply guard) run `plainCopy` (the
+  `KID_WORDS` glossary, young voice only). A young voice that asks about the art model reads one line that the comic
+  keeps one art helper (`model_kept`), never a model's name or price.
 - **The log:** each turn logs `comic_director_voice {voice}` and nothing else about the person.
 
-**Running out** (owner decision #3): a young creator who has run out reads only "Ask a grown-up for more". They see no
-limits and no prices.
+**Running out** (owner decision #3): a young creator reads only "Ask a grown-up for more", whatever voice they picked:
+- the Director's reply when the allowance is used up (`BILLING_DENIED` only; other limits keep their own words);
+- a paid step that would not fit (`shortCreditText` with `young`: the `run_short` line, "not enough drawing time");
+- a plan of work that stops or pauses for it ("not enough drawing time", "Nothing was used up");
+- the `credit` card (`CreditCard`): "Not enough drawing time" (or "Drawing time is used up"), "Ask a grown-up for
+  more", and no "Ask for a top-up", no "Use my own key" and no Top up link. "Draw what fits" stays, because it spends
+  nothing new.
+
+They see no limits and no prices.
 
 ### Studio lines
 
 The studio's own lines (heard, voice set, gate reasons, plan ready, style locked or set, Library unavailable, estimate
-ready, the turn reply's clauses, phase lines, refusal, run out) come from `studioLine(key, voice, vars, seed)`:
+ready, the turn reply's clauses, phase lines, refusal, run out, run short, model kept) come from
+`studioLine(key, voice, vars, seed)`:
 - each key has 2 to 4 variants, picked by the turn or message id;
 - every variant carries the same facts;
 - prices come in as variables from the one price formatter;
+- the person's own words, a name and a link (`text`, `name`, `source`) go in as written: the young glossary never
+  rewords them, so the read-back shows exactly what was heard;
+- a quote that ends its own sentence carries the stop (`I heard: “… a hat.”`, never `”.` after it);
+- "Library unavailable" (`library_unavailable`) is what `library_save`, `library_use` and `import_classic_cast` say
+  until the Library ships: the characters and the style stay in this comic and can be reused on any page. The young
+  line never names the Library;
 - the young pool is held to grade 3.5 or lower, with at most 18 words a sentence, no banned words, no model names and
   no two openings alike (`server/src/comic/voice.test.ts`).
 
@@ -103,20 +131,34 @@ With the voices off, each line keeps its original wording.
 
 ### Saying it
 
-"talk simpler", "use easy words", "explain more", "more detail", "talk like a pro", "talk normally" and "talk
-automatically" are caught by `voiceIntent` before the model. Each:
+"talk simpler", "use easy words", "keep your answers short", "explain more", "answer in more detail", "talk like a
+pro", "talk normally" and "talk automatically" are caught by `voiceIntent` before the model. Each:
 - commits the comic's choice (a settings patch);
 - makes no model call;
 - replies with one studio line.
 
-It works from the first message, before any page exists.
+It works from the first message, before any page exists. Only phrasings that name the way of talking count:
+- a bare "simpler", "keep it simple", "more detail" or "details" is about the art, and reaches the Director;
+- "tell me more", "say more" and "go deeper" ask about the last answer, and reach the Director;
+- a message that answers what the last reply offered (an option, a chip) is an answer, never a voice switch.
 
 ### Side questions
 
-A real-world question with no studio words and no names from the comic ("How tall is a giraffe?") is a side turn:
+A real-world question ("How tall is a giraffe?") is a side turn. It needs all of:
+- a fact shape: "what is a …", "who invented …", "when did …", "what year did …", "where do …", "how tall …",
+  "how do … work", "what do … eat";
+- no story or opinion word ("villain", "ending", "next", "name", "should", "good", "idea", "I", "me");
+- no studio word and none of this comic's names, places, title, or cast kinds ("dragon" for a cast dragon);
+- 3 to 30 words on one line;
+- the voices on (`COMIC_SIMPLE`);
+- no open question card, no open gate and no plan of work waiting for its Approve.
+
+"What happens next?", "What's a good name for the cat?", "How about a purple dragon?" and "Can the cat wear a hat?"
+are ordinary turns. In doubt a turn is never side: a side turn cannot change the comic, while an ordinary turn can still
+answer a fact. On a side turn:
 - the Director gets only `look_up_fact`, which reuses Chat's Wikipedia lookup under the same budget, so the comic
   cannot change;
-- the reply ends with a "Source:" line.
+- the reply ends with a "Source:" line, which stays shown under More.
 
 ### Refusals
 
@@ -135,11 +177,13 @@ A real-world question with no studio words and no names from the comic ("How tal
 reads both parts.
 
 **On screen** (`ReplyMore` in `MessageItem.tsx`):
-- **Phone:** a full-width 44 px "More" row (`DENSITY.touch`). Tapping it swaps in the rest.
+- **Phone:** a full-width 44 px "More" row (`DENSITY.touch`). Tapping it swaps in the rest and moves focus to it, so
+  a keyboard or a screen reader is never left on a button that is gone.
 - **Tablet and desktop:** an inline ghost "More" / "Less" button over a ds `Collapse`, which rises in, or swaps at once
   under reduced motion. `aria-controls` names the region only while it is open, because a closed `Collapse` unmounts it.
 - **A reply still streaming:** folded the same way the server will fold it (`foldReply`), so the words never jump when
-  it lands. The "I heard: …" read-back of dictated words never counts toward the shown sentences.
+  it lands. The read-back of dictated words (any of its leads, `HEARD_LEADS`: "I heard:", "You told me:", "Heard
+  you:" and the rest) and a side answer's "Source:" line never count toward the shown sentences.
 
 ## 6. Next-step chips
 
@@ -156,8 +200,9 @@ steps, then suggestions, then the fallback):
 
 ## 7. The recap
 
-The early recap line and the recap card show for balanced and detailed only, and only when the reply has no recap of
-its own. The studio hides older recap cards for young and simple (`RecapCard` reads `useVoice`).
+The early recap line and the recap card show for balanced and detailed only. A reply carries one recap at most: the
+card shows only when the words have none (the model's own "Got it — …", the studio's early recap line, or the
+composed reply's recap). The studio hides older recap cards for young and simple (`RecapCard` reads `useVoice`).
 
 ## 8. The hint
 
@@ -185,8 +230,10 @@ What it changes:
 
 **Preferences → "How the Director talks"** (`DirectorVoiceCard`):
 - a radiogroup of Automatic, Simple, Balanced and Detailed, each with its first sample reply, and 48 px rows on a
-  touch screen;
-- a "Start new comics the simple way" switch, which KID-4's SimpleStart reads (this package only stores it).
+  touch screen.
+
+"Start new comics the simple way" ships with KID-4's SimpleStart, the thing it turns on: until then the card shows no
+switch, and a stored `startSimple` is kept as it is.
 
 The choice applies at once. It is kept per account in this browser (`ds.comic-voice.v1:<user id>`), and blocked
 storage keeps it for the page. It syncs through the account snapshot (`studios.comic {voice?, startSimple?,
@@ -226,8 +273,9 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - `intents`, `access`, `llm` (refusals), `replies` and `director` tests.
 
 **Client:**
-- `components/comicstudio/conversation/MessageItem.voice.test.tsx`: `foldReply`, More on a phone and a desktop, chip
-  caps and blocking, the recap by voice.
+- `components/comicstudio/conversation/MessageItem.voice.test.tsx`: `foldReply` (every read-back lead, the source
+  line), More on a phone (focus moves to the words) and a desktop, chip caps and blocking, the recap by voice.
+- `components/comicstudio/usage/CreditCard.test.tsx`: a young creator's credit card.
 - `ConversationPane.settle.test.tsx`: no chips under an open question; a typed reply takes the chips away.
 - `components/comicstudio/voice/voiceClient.test.tsx`, `sendHint.test.ts`, `ComicStudio.voiceMenu.test.tsx`.
 - `services/comicVoicePrefs.test.tsx`, `services/cloudSync.comicVoice.test.ts`, `qa/app/scenes/adaptive-reply.test.tsx`.
@@ -235,7 +283,9 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 ## 12. Left out on purpose
 
 - **KID-2:** ask_user v2, OptionsCard v2, the material gaps, `nextStepsFor` in a voice, young redirect copy.
-- **KID-4:** SimpleStart. It reads `startSimple`, which this package only stores.
+- **KID-4:** SimpleStart, and its "Start new comics the simple way" switch. It reads `startSimple`, which this package
+  only keeps.
+- **Background run notices** (a job's own failure line outside the Director's reply) read as written in every voice.
 - **KID-5:** typing help (`fixed` is only validated).
 - **Read-aloud:** fn-readaloud.
 - **The coach's lines:** fn-coach.

@@ -125,6 +125,12 @@ feature module).
 | stopped · allowance | "Drawing paused" | Use my own key · Draw the rest (in usage words) |
 | short · own key | "Not enough credit": needs ≈ $X, key has $Y left, when it was read | Top up · Switch key · Draw what fits |
 | short · allowance | "Not enough credit": about N% of your usage needed, M% left; ask for a top-up, or use your own key | Ask for a top-up (a mail to support, subject prefilled, nothing about the account) · Use my own key · Draw what fits |
+| short · allowance, young creator | "Not enough drawing time" (none left: "Drawing time is used up"): "Ask a grown-up for more" | Draw what fits only (owner decision #3; simple-creation.md § Running out) |
+| stopped · allowance, young creator | "Drawing paused", "Try again later." | Draw the rest only |
+
+A young creator (an under-13 account, or a young age said in this comic) never sees a top-up, an own key or the word
+credit on this card; the server's words for the same stop say "drawing time" too. The settled line for an allowance card
+reads "Not enough usage left · nothing started".
 
 What is left and what the step needs are stored in the payer's terms: `needUsd` / `leftUsd` on an own-key card,
 `needPct` / `leftPct` on an allowance card (the normalizer drops the other payer's fields). The one dollar figure an

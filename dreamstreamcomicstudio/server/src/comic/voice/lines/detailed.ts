@@ -45,5 +45,9 @@ export const DETAILED_LINES: LinePool = {
   phase_style: ['Next: lock a style?', 'A style pass next?'],
   phase_plan: ['Next: break the story into pages?', 'Shall I do the page breakdown next?'],
   phase_draw: ['Next: render the pages?', 'Ready to render the pages?'],
-  phase_done: ['Read it through, or tell me what to revise.', 'It reads end to end now — tell me what to revise.']
+  phase_done: ['Read it through, or tell me what to revise.', 'It reads end to end now — tell me what to revise.'],
+  library_unavailable: [
+    'That isn’t available yet. The cast and the style stay with this comic, and I can reuse them on any page.',
+    'Not available yet — everything stays in this comic, so I can reuse the cast and the style on any page.'
+  ]
 };

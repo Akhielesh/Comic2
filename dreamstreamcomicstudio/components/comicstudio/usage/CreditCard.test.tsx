@@ -140,3 +140,45 @@ describe('"Not enough credit" before a paid step', () => {
     expect(creditWords({ type: 'credit', id: 'c7', reason: 'stopped', payer: 'own_key' }).body).toMatch(/^I stopped before the rest of this run\. Top up OpenRouter/);
   });
 });
+
+describe('a young creator on DreamStream\'s allowance (owner decision #3)', () => {
+  const short: CreditCard = {
+    type: 'credit', id: 'c11', reason: 'short', payer: 'allowance', what: 'pages 1–3', needPct: 4.2, leftPct: 0.5,
+    fits: { action: { type: 'render_pages', pageIds: ['pg_1'], quotedUsd: 0.06 }, usd: 0.06, pages: 1 }
+  };
+  const youngStudio = () =>
+    makeFakeStudio({ caps: { ...DEFAULT_CAPS, byok: false, youngCreator: true, usage: { governed: true, pctLeft: 0.5, exhausted: false, pctPerStandardPage: 2 } } });
+
+  it('an under-13 account reads only "Ask a grown-up for more": no top-up, no own key, no credit', () => {
+    showUsagePrices(2);
+    const { section } = renderCard(short, youngStudio());
+    expect(within(section).getByText('Not enough drawing time')).toBeInTheDocument();
+    expect(section).toHaveTextContent('There is not enough drawing time left for pages 1–3. Nothing was started. Ask a grown-up for more.');
+    expect(section.textContent).not.toMatch(/\$|¢|credit|top-up|own key/i);
+    expect(within(section).queryByRole('link', { name: /top-up/i })).toBeNull();
+    expect(within(section).queryByRole('button', { name: /own key/i })).toBeNull();
+    // Drawing what fits spends nothing new and stays.
+    expect(within(section).getByRole('button', { name: /Draw what fits · 1 page/ })).toBeInTheDocument();
+  });
+
+  it('a young age said in this comic does the same, and nothing to do leaves no empty group behind', () => {
+    const studio = makeFakeStudio({ caps: { ...DEFAULT_CAPS, byok: false } });
+    const said: Msg = { id: 'm_age', role: 'user', text: "I'm 9 and I love dragons", at: 0 };
+    const card: CreditCard = { type: 'credit', id: 'c12', reason: 'short', payer: 'allowance', leftPct: 0 };
+    const message: Msg = { id: 'm_credit', role: 'assistant', text: '', at: 1, cards: [card] };
+    const doc = makeSampleDoc({ conversation: [said, message] });
+    render(<CardRenderer card={card} studio={{ ...studio, doc }} message={message} />);
+    const section = screen.getByRole('region');
+    expect(within(section).getByText('Drawing time is used up')).toBeInTheDocument();
+    expect(section).toHaveTextContent('There is not enough drawing time left for this. Nothing was started. Ask a grown-up for more.');
+    expect(within(section).queryByRole('group', { name: 'Ways to continue' })).toBeNull();
+  });
+
+  it('a run that stopped drops "or use your own key"; an adult on the allowance keeps every way', () => {
+    expect(creditWords({ ...stopped, payer: 'allowance', provider: undefined }, 0, { young: true })).toMatchObject({ keyLabel: null });
+    expect(creditWords({ ...stopped, payer: 'allowance', provider: undefined }, 0, { young: true }).body).toMatch(/Try again later\.$/);
+    expect(creditWords(short).body).toMatch(/Ask for a top-up, or use your own key\.$/);
+    // Own key is the person's own money: a young flag never changes it.
+    expect(creditWords({ ...stopped }, 0, { young: true }).keyLabel).toBe('Switch key');
+  });
+});

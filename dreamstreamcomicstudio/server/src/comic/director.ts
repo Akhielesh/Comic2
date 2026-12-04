@@ -19,7 +19,8 @@ import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
-import { fullReplyText, shapeReply } from '../../../shared/comic/voice.js';
+import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
+import { simpleOn } from '../../../shared/comic/capabilities.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
@@ -47,7 +48,7 @@ import { CONFLICT_PROMPT_LINE, decidedLine } from './decided.js';
 import { LONG_MESSAGE_CHARS, openSteerOf, takeSteerOf, type SteerNote } from './session.js';
 import { toolGroups } from './tools/index.js';
 import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
-import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules } from './voice.js';
+import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
 import { studioLine } from './voice/lines/index.js';
 import {
   guardModelReply,
@@ -524,6 +525,17 @@ const ipToSteer = (doc: ComicDoc, text: string, rating: ContentRating): string[]
   return names.slice(0, 4);
 };
 
+/**
+ * What a failed turn says. A young creator whose allowance ran out reads only "Ask a grown-up for more" (owner decision
+ * #3): no limits, no prices, no top-up, whatever voice they chose. Any other failure (LIMIT included: a comic too large
+ * to save says what to delete) keeps its own words, in everyday words for the young voice.
+ */
+export const failureWords = (failure: { code: string; userMessage: string }, tv: Pick<TurnVoice, 'voice' | 'young' | 'seed'>): string =>
+  tv.young && failure.code === 'BILLING_DENIED' ? studioLine('run_out', 'young', {}, tv.seed) : plainCopy(failure.userMessage, tv.voice);
+
+/** A reply that opens with a recap of its own ("Got it — a ninja comic for teens…", "Here's what I have…"). */
+const OWN_RECAP_RE = /^\s*(?:got it\s*[—–:-]|so:|here['’]?s what (?:i|we)\b)/i;
+
 /** The model's own words, opened with the recap on the first turns when it gave none (never a duplicate). */
 const withEarlyRecap = (text: string, before: ComicDoc, after: ComicDoc, userText: string): string => {
   if (!text || userTurnCount(after) > 2 || understandingChanges(before, after) < 2) return text;
@@ -750,8 +762,9 @@ async function directorTurnBody(
   const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });
   const intent = attachments.length ? 'act' : turnIntentFor(before, userText);
   // A side question ("how tall is a giraffe?") is answered in place: look_up_fact is the turn's only tool, so nothing in
-  // the comic can change; the reply ends with the link the lookup found.
-  const side = intent === 'side';
+  // the comic can change; the reply ends with the link the lookup found. With the voices off (COMIC_SIMPLE), every turn
+  // keeps the full toolset.
+  const side = intent === 'side' && simpleOn(ctx.caps);
   let factSource = '';
   const tools: DirectorTool[] = side ? [lookUpFactTool(ctx.signal, (url) => (factSource = url))] : toolset.tools;
   logger.info('comic_director_voice', { projectId: ctx.projectId, voice: tv.voice, ...(side ? { side: true } : {}) });
@@ -782,7 +795,7 @@ async function directorTurnBody(
     prompt,
     summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
-    voiceRules(tv.profile, intent),
+    voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
   ]
     .filter(Boolean)
@@ -1031,25 +1044,35 @@ async function directorTurnBody(
     });
   }
   const notTransient = !!failure && NOT_TRANSIENT_FAILURES.has(failure.code);
-  // A young creator who has run out reads only "Ask a grown-up for more" (owner decision #3): no limits, no prices.
-  const failureText = failure && tv.voice === 'young' && (failure.code === 'LIMIT' || failure.code === 'BILLING_DENIED') ? studioLine('run_out', 'young', {}, tv.seed) : failure?.userMessage ?? '';
+  const failureText = failure ? failureWords(failure, tv) : '';
   // When the model said nothing, a not-transient reason is the reply itself (said once, not also as a card).
   const reasonIsReply = notTransient && !text;
   if (failure && !reasonIsReply) cards.push(noticeCard('error', failureText));
   for (const card of turn.cards) if (card.type === 'model_outage' && !outages.some((o) => o.id === card.id)) outages.push(card);
   const advice = modelAdviceOf(turn);
+  // Whether the reply already carries a recap line (the model's own "Got it — …", the studio's early line or the
+  // composed reply's recap): then no recap card repeats it (one recap per reply).
+  let recapSaid = false;
+  // The words are the studio's (a template), not the model's: the young voice reads them in everyday words.
+  let templated = false;
   if (!cancelled && !refused) {
     // The early recap line only for the voices that recap (balanced, detailed).
-    if (text) text = reconcileReply(tv.profile.recap ? withEarlyRecap(text, before, after, userText) : text, { after, turn });
-    else if (!failure && !outages.length && advice) {
-      // The model asked model_options and wrote nothing: the studio says the trade-off from the same numbers.
+    if (text) {
+      const opened = tv.profile.recap ? withEarlyRecap(text, before, after, userText) : text;
+      recapSaid = opened !== text || OWN_RECAP_RE.test(text);
+      text = reconcileReply(opened, { after, turn });
+    } else if (!failure && !outages.length && advice) {
+      // The model asked model_options and wrote nothing: the studio says the trade-off from the same numbers. The young
+      // voice never reads a model's name or price: one line that the comic keeps its art helper.
       const said = modelAdviceReply(advice, cost);
-      text = said.text;
+      text = tv.voice === 'young' ? studioLine('model_kept', 'young', {}, tv.seed) : said.text;
+      templated = true;
       // R5 / an outage: waiting comes first, so the retry chips lead (models.md §3.6 G); one picker chip.
       if (advice.streak.count >= R5_FAILURES || advice.outage) pushOutageSteps(turn, after, byok, said.steps);
       else pushNextSteps(turn, said.steps);
     } else if (failure) {
       // Never claim work "keeps drawing" when it already failed (b4b5774f): say what really happened.
+      templated = true;
       const runLine = runFailureLine(after, runOutcome(after, turn));
       text = reasonIsReply
         ? [failureText, runLine].filter(Boolean).join(' ')
@@ -1058,10 +1081,19 @@ async function directorTurnBody(
           : turn.outcome === 'started' && !(outages.length && !turn.runs?.length)
             ? "Sorry — I couldn't finish my reply, but what I already started keeps drawing."
             : "Sorry — I couldn't finish that just now. Try again in a moment.";
-    } else if (!outages.length) text = composeTurnReply({ before, after, turn, userText, voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined });
+    } else if (!outages.length) {
+      text = composeTurnReply({ before, after, turn, userText, voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined });
+      templated = true;
+      const recap = recapLine(after);
+      recapSaid = !!recap && text.includes(recap);
+    }
     // Never a switch the director can't make, never a start the studio paused (an empty reply gets the outage line).
+    const wasEmpty = !text;
     const guarded = guardModelReply(text, { doc: after, outages, queued: turn.runs?.length ?? 0, cost });
     text = guarded.text;
+    if (wasEmpty && text) templated = true;
+    // The studio's own words in the young voice: everyday words, never "panel" or "render" (the model hears it in VOICE).
+    if (templated && text) text = plainCopy(text, tv.voice);
     pushNextSteps(turn, guarded.steps);
     if (advice) {
       // model_options ran: the picker is always one tap away; a failing provider also gets its retry chips (§3.6 G).
@@ -1076,8 +1108,8 @@ async function directorTurnBody(
   }
   const spokeBeforeStop = cancelled && !!text;
   if (cancelled && !text) text = 'Stopped.';
-  // Early turns: a live recap card of what the studio understood (director.md §3.2).
-  if (!cancelled && !failure && !refused && tv.profile.recap && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
+  // Early turns: a live recap card of what the studio understood (director.md §3.2), unless the reply already says it.
+  if (!cancelled && !failure && !refused && tv.profile.recap && !recapSaid && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
   // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps).
   if (!cancelled && !refused && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options')) {
     try {
@@ -1098,10 +1130,10 @@ async function directorTurnBody(
   // A side question's answer ends with where it came from (the link stays shown, never folded behind More).
   let sourceLine = '';
   if (side && !cancelled && text) {
-    const tail = /\n*[ \t]*Source:[ \t]*(\S+)[ \t]*$/i.exec(text);
-    if (tail) {
-      text = text.slice(0, tail.index).trim();
-      sourceLine = `Source: ${tail[1]}`;
+    const tail = sourceTailOf(text);
+    if (tail.source) {
+      text = tail.body;
+      sourceLine = `Source: ${tail.source}`;
     } else if (factSource && !text.includes(factSource)) sourceLine = studioLine('source', tv.voice, { source: factSource }, tv.seed);
   }
   // More (simple-creation.md § More): the first sentences show and the rest waits behind More. A sentence with a price,

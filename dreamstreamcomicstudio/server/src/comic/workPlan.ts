@@ -56,6 +56,7 @@ import {
 import { logger } from '../lib/logger.js';
 import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
 import { costFormatterFor } from './costText.js';
+import { youngCreatorFor } from './voice.js';
 import { planCheckGate } from './planCheckGate.js';
 import {
   budgetOf,
@@ -216,9 +217,11 @@ const leftOf = (budget: CreditBudget): WorkPlan['left'] | undefined => {
  * What a person short of credit can do, in their payer's words (the usage CreditCard's): an own key tops up or switches
  * key; DreamStream's allowance has no self-serve top-up, so it asks for one or uses an own key.
  */
-export const creditWays = (ctx: Pick<StudioContext, 'keys'>, budget?: CreditBudget): string => {
+export const creditWays = (ctx: Pick<StudioContext, 'keys'> & Partial<Pick<StudioContext, 'caps' | 'session'>>, budget?: CreditBudget): string => {
   const ownKey = budget?.known ? budget.payer === 'own_key' : spendIsByok(ctx.keys);
-  return ownKey ? 'Top up or switch key' : 'Ask for a top-up or use your own key';
+  if (ownKey) return 'Top up or switch key';
+  // A young creator on the allowance (owner decision #3): only a grown-up, never a top-up or an own key.
+  return youngCreatorFor({ caps: ctx.caps }, ctx.session?.doc) ? 'Ask a grown-up for more' : 'Ask for a top-up or use your own key';
 };
 
 // ── Cards and stamps ─────────────────────────────────────────────────────────
@@ -406,7 +409,7 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
   const balance = await pageBalanceFor(ctx, total);
   if (!offeredPlan(ctx, plan.id)) return lateApprove(ctx, opts, plan.id);
   if (balance.known && !fitsBudget(balance, total)) {
-    const words = shortCreditText(balance, { what: 'this plan of work', usd: total }, costFormatterFor(ctx));
+    const words = shortCreditText(balance, { what: 'this plan of work', usd: total }, costFormatterFor(ctx), undefined, { young: youngCreatorFor(ctx, ctx.session.doc) });
     const text = `${words.text} ${creditWays(ctx, balance)}, then approve.`;
     const offered = await proposeWorkPlan(ctx, plan.kind, { ...offerOpts, stop: { reason: 'credit', at: Date.now() }, text: () => text });
     logger.info('comic_work_plan_credit_short', { projectId: ctx.projectId, at: 'approve' });
@@ -732,6 +735,9 @@ async function stopPlan(
 ): Promise<void> {
   const at = Date.now();
   const cost = costFormatterFor(ctx);
+  // A young creator's allowance is drawing time, never credit (owner decision #3).
+  const young = youngCreatorFor(ctx, ctx.session.doc);
+  const shortOf = young ? 'drawing time' : 'credit';
   logger.info('comic_work_plan_stopped', { projectId: ctx.projectId, reason, step: step.kind });
   if (reason === 'grew' || reason === 'price' || reason === 'credit' || reason === 'checkpoint') {
     // The fresh plan keeps the person's checkpoints, except the one just reached (they are seeing it now).
@@ -740,9 +746,9 @@ async function stopPlan(
       reason === 'checkpoint'
         ? `Here’s ${seenWords(plan, step)}, as you asked. Approve to carry on with “${step.label}”.`
         : reason === 'credit' && facts.balance?.known
-          ? `${shortCreditText(facts.balance, { what: stepNoun(step), usd: facts.need ?? rowBound(step, facts.fresh) }, cost).text} ${creditWays(ctx, facts.balance)}, then approve the rest.`
+          ? `${shortCreditText(facts.balance, { what: stepNoun(step), usd: facts.need ?? rowBound(step, facts.fresh) }, cost, undefined, { young }).text} ${creditWays(ctx, facts.balance)}, then approve the rest.`
           : reason === 'credit'
-            ? `Not enough credit for ${stepNoun(step)}, so it didn’t start. Nothing was charged. ${creditWays(ctx, facts.balance)}, then approve the rest.`
+            ? `Not enough ${shortOf} for ${stepNoun(step)}, so it didn’t start. ${young ? 'Nothing was used up.' : 'Nothing was charged.'} ${creditWays(ctx, facts.balance)}, then approve the rest.`
             : `${stopHeadline(reason)}: ${why(ctx, reason, plan, step, facts.needs, facts.fresh)} Nothing more starts until you approve the rest, priced now.`;
     const offered = await proposeWorkPlan(ctx, plan.kind, {
       origin: 'job',
@@ -771,7 +777,7 @@ async function stopPlan(
       : reason === 'budget'
         ? `Paused before ${position}: “${step.label}” would pass the comic’s budget cap. Raise the budget, then press Resume on the plan’s card.`
         : reason === 'credit'
-          ? `Paused before ${position}: not enough credit for ${stepNoun(step)}. ${creditWays(ctx, facts.balance)}, then press Resume on the plan’s card.`
+          ? `Paused before ${position}: not enough ${shortOf} for ${stepNoun(step)}. ${creditWays(ctx, facts.balance)}, then press Resume on the plan’s card.`
           : `Paused at ${position}: “${step.label}” didn’t finish. Resume on the plan’s card tries it again under the same approval.`;
   const chips: NextStep[] = reason === 'budget' ? [RAISE_BUDGET_STEP] : [];
   commitWithMessage(ctx, facts.say, [{ op: 'work_plan', plan: paused }], text, [], chips);

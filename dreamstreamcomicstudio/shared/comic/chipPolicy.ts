@@ -4,9 +4,10 @@
 // a reply's suggestions through it and the client runs whatever it would show.
 
 import type { Card, ComicDoc } from './doc.js';
-import type { Voice } from './voice.js';
+import { VOICES, voiceProfile, type Voice } from './voice.js';
 
-export const CHIP_CAPS: Readonly<Record<Voice, number>> = { young: 2, simple: 2, balanced: 3, detailed: 4 };
+/** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
+export const CHIP_CAPS: Readonly<Record<Voice, number>> = Object.fromEntries(VOICES.map((v) => [v, voiceProfile(v).chips])) as Record<Voice, number>;
 
 /** The doc state a card's openness reads (the open gate, the plan of work). */
 export type ChipDocView = Pick<ComicDoc, 'gate' | 'workPlan'> | null | undefined;

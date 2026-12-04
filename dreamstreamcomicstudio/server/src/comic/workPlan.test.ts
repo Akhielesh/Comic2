@@ -269,6 +269,20 @@ describe('approve: one Approve runs every step', () => {
     expect(fresh).not.toMatch(/switch key/);
   });
 
+  it('a young creator short of allowance reads drawing time and "Ask a grown-up for more", never a top-up or a key', async () => {
+    const session = newSession(plannedDoc());
+    const caps = { ...GOVERNED(0.5), youngCreator: true as const };
+    const ctx = testContext(session, { caps });
+    const plan = await offered(ctx);
+    const outcome = await approve(ctx, plan, {}, { ...USER, caps });
+    expect(outcome).toMatchObject({ status: 'blocked', code: 'BILLING_DENIED' });
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    const fresh = findWorkPlanCard(session.doc, session.doc.workPlan!.id)!.msg.text ?? '';
+    expect(fresh).toMatch(/drawing time/);
+    expect(fresh).toMatch(/Ask a grown-up for more, then approve\.$/);
+    expect(fresh).not.toMatch(/credit|top-up|own key|switch key|\$|¢/i);
+  });
+
   it('the comic’s budget cap: the at-most total must fit before anything starts (Raise the budget)', async () => {
     const doc = plannedDoc();
     doc.settings = { ...doc.settings, budgetUsd: 0.05 };
