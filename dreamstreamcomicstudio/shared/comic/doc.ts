@@ -30,6 +30,7 @@ import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS
 import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
 import { normalizeCreditCard, type CreditCard } from './credit.js';
+import { normalizeReceipt, type Receipt } from './receiptDoc.js';
 // --- history (versions plan §3.3; H0): type-only, so doc.ts stays the dependency root ---
 import type { HistoryCard } from './history/types.js';
 // --- Pro Edit (master plan §2.3; PE-0): the dependency-free shape modules (no registry, no catalogue, no generator code
@@ -1456,6 +1457,12 @@ export interface Msg {
    * itself (shared/comic/settle.ts movesOn): a render that finishes never closes a question asked while it drew.
    */
   runAt?: number;
+  /**
+   * The work receipt of a Director reply (shared/comic/receiptDoc.ts, docs/features/work-receipts.md): what the turn
+   * changed, each change with its own Undo, the drawings it started and the steps it took. Absent on older messages and
+   * on replies that changed nothing.
+   */
+  receipt?: Receipt;
 }
 
 export const DIRECTOR_DRAFT_IDEA_LIMIT = 200_000;
@@ -2835,6 +2842,11 @@ const normalizeMsg = (m: Msg): Msg => {
     else delete msg.nextSteps;
   }
   if (m.more !== undefined && (typeof m.more !== 'string' || !m.more.trim())) delete msg.more;
+  if (m.receipt !== undefined) {
+    const receipt = normalizeReceipt(m.receipt);
+    if (receipt) msg.receipt = receipt;
+    else delete msg.receipt;
+  }
   return msg;
 };
 

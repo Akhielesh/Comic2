@@ -615,3 +615,132 @@ export function describeOps(ops: DocOp[]): string {
   const [first] = LABELS[relevant[0].op] || ['edit'];
   return `${first} and ${relevant.length - 1} more ${relevant.length - 1 === 1 ? 'change' : 'changes'}`;
 }
+
+// ── Wire helpers (the studio's undo stack, components/comicstudio/useUndo.ts, and the work receipts, receipt.ts) ──
+
+/**
+ * Ops the server accepts in a client patch. `translations` (server-only) — which inverseOps emits
+ * when an edition removal is undone — becomes the equivalent per-line `translation` ops.
+ */
+export const sendableOps = (ops: readonly DocOp[]): DocOp[] => {
+  const out: DocOp[] = [];
+  for (const op of ops) {
+    if (!op || typeof op !== 'object') continue;
+    if (op.op === 'translations') {
+      for (const [lineId, t] of Object.entries(op.lines || {})) if (t) out.push({ op: 'translation', lang: op.lang, lineId, patch: t });
+      continue;
+    }
+    if (CLIENT_PATCHABLE_OPS.has(op.op)) out.push(op);
+  }
+  return out;
+};
+
+const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
+const SHALLOW_TARGET: Partial<Record<DocOp['op'], (op: Rec) => string>> = {
+  brief: () => '',
+  format: () => '',
+  settings: () => '',
+  source: () => '',
+  style: () => '',
+  cover: () => '',
+  book: () => '',
+  reader: () => '',
+  page: (o) => String(o.id),
+  panel: (o) => `${o.pageId}/${o.id}`
+};
+
+/** Identity of an op for compaction: two adjacent ops with the same key can merge exactly. */
+const compactKey = (op: DocOp): string | null => {
+  const o = op as unknown as Rec;
+  switch (op.op) {
+    case 'balloons':
+      return `balloons:${op.pageId}`;
+    case 'pages_reorder':
+    case 'plan_status':
+      return op.op;
+    case 'line_style':
+      return op.mode === 'replace' && op.lineIds.length === 1 ? `line_style:${op.pageId}:${op.lineIds[0]}` : null;
+    case 'balloon':
+      return isRec(op.patch) && !('locked' in op.patch) ? `balloon:${op.pageId}:${op.lineId}` : null;
+    case 'line':
+      return isRec(op.patch) && !('style' in op.patch) && op.index === undefined ? `line:${op.pageId}:${op.panelId}:${op.id}` : null;
+    case 'edition_balloon':
+      return isRec(op.patch) ? `edition_balloon:${op.lang}:${op.lineId}` : null;
+    default: {
+      const target = SHALLOW_TARGET[op.op];
+      return target && isRec(o.patch) ? `${op.op}:${target(o)}` : null;
+    }
+  }
+};
+
+/** Replace-type ops: the later one fully wins. Everything else with a key is a shallow merge. */
+const REPLACES = new Set<DocOp['op']>(['balloons', 'pages_reorder', 'plan_status', 'line_style']);
+
+/**
+ * Merge ADJACENT ops on the same target when applying the merged op is exactly the same as
+ * applying both (replace ops: keep the later; shallow patches: union, later keys win).
+ * A 300-tick slider scrub becomes one op instead of 300.
+ */
+export const compactOps = (ops: readonly DocOp[]): DocOp[] => {
+  const out: DocOp[] = [];
+  let lastKey: string | null = null;
+  for (const op of ops) {
+    const key = compactKey(op);
+    if (key !== null && key === lastKey && out.length) {
+      const prev = out[out.length - 1];
+      out[out.length - 1] = REPLACES.has(op.op)
+        ? op
+        : ({ ...op, patch: { ...((prev as unknown as Rec).patch as Rec), ...((op as unknown as Rec).patch as Rec) } } as DocOp);
+    } else {
+      out.push(op);
+    }
+    lastKey = key;
+  }
+  return out;
+};
+
+/** Wire equality (R4): null ≡ unset; reference-equal subtrees short-circuit (cheap on immutable docs). */
+export const sameWire = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (a === null || a === undefined || b === null || b === undefined) return (a ?? null) === (b ?? null);
+  if (typeof a !== 'object' || typeof b !== 'object') return Number.isNaN(a) && Number.isNaN(b);
+  const arrA = Array.isArray(a);
+  if (arrA !== Array.isArray(b)) return false;
+  if (arrA) {
+    const x = a as unknown[];
+    const y = b as unknown[];
+    return x.length === y.length && x.every((v, i) => sameWire(v, y[i]));
+  }
+  const x = a as Rec;
+  const y = b as Rec;
+  for (const k of Object.keys(x)) if (!sameWire(x[k], y[k])) return false;
+  for (const k of Object.keys(y)) if (!(k in x) && !sameWire(undefined, y[k])) return false;
+  return true;
+};
+
+/** True when applying `ops` to `doc` would change nothing (target gone, or already in that state). */
+export const isNoopOn = (doc: ComicDoc, ops: readonly DocOp[]): boolean => {
+  if (!ops.length) return true;
+  const next = ops.reduce((d, op) => applyOp(d, op), doc);
+  return next === doc || sameWire({ ...next, updatedAt: 0 }, { ...doc, updatedAt: 0 });
+};
+
+const isDrawing = (r: { status?: unknown } | undefined): boolean => !!r && (r.status === 'queued' || r.status === 'rendering');
+
+/**
+ * True when `ops` touch an image that is queued or drawing right now (applyOp leaves `render_use`,
+ * `page_delete` and `page_duplicate` alone while the target is busy, and the server answers 409).
+ * Such an entry is not "gone": it applies once the drawing finishes, so it must not be skipped.
+ */
+export const waitsOnDrawing = (doc: ComicDoc, ops: readonly DocOp[]): boolean =>
+  ops.some((op) => {
+    switch (op?.op) {
+      case 'render_use':
+        return !!op.target && typeof op.target === 'object' && isDrawing(getRender(doc, op.target));
+      case 'page_delete':
+      case 'page_duplicate':
+        return isDrawing(doc.pages.find((p) => p.id === op.id)?.render);
+      default:
+        return false;
+    }
+  });
