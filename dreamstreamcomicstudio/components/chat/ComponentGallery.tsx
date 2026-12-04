@@ -1716,6 +1716,8 @@ const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/Handma
 const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/cards/WorkPlanGallery'));
 /** Adaptive reply: one ask in the four voices, folded behind More and with the voice's chips (synthetic replies only). */
 const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
+/** Asks less, asks well: Picked for you tiles, a v2 question (consequence, Recommended, You decide), a must-ask, the drawings card and the settled row (synthetic cards only). */
+const PickedShowcase = React.lazy(() => import('../comicstudio/conversation/cards/PickedGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1769,6 +1771,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the adaptive reply showcase" />}>
         <AdaptiveReplyShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Picked for you: the Director picks and shows the choice as tiles you can change with one free tap; it asks only what it must, with what each answer means.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Picked for you showcase" />}>
+        <PickedShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
