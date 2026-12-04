@@ -1716,6 +1716,8 @@ const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/Handma
 const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/cards/WorkPlanGallery'));
 /** Adaptive reply: one ask in the four voices, folded behind More and with the voice's chips (synthetic replies only). */
 const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
+/** Work receipts: what a reply changed, each change with its own Undo, the redraw's previous version, the steps (synthetic comic only). */
+const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/ReceiptGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1769,6 +1771,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the adaptive reply showcase" />}>
         <AdaptiveReplyShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Work receipts: under each reply, what it changed — every change with its own Undo, and a redraw’s previous version one tap away.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the work receipts showcase" />}>
+        <ReceiptShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
