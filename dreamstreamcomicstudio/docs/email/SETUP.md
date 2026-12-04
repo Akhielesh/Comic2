@@ -178,7 +178,11 @@ EMAIL_MAX_PER_MONTH=2500     # keep < 3000 to stay free; raising it past 3000 ri
 
 > `EMAIL_PUBLIC_BASE_URL` is **required for marketing mail** (it builds the working
 > unsubscribe + read-receipt links). Without it, essential mail still sends; marketing mail is
-> skipped with `status='skipped'`.
+> skipped with `status='skipped'`. It must also be one of the email Worker's origins: its
+> `APP_URL`, or `EMAIL_RECEIPT_ORIGIN` when the API is on its own host (for example after moving
+> the backend to another host). Otherwise the Worker refuses marketing mail (no unsubscribe link
+> on its origins) and sends newsletter confirmations without their link
+> ([Subjects and links](./README.md#subjects-and-links)).
 
 The newsletter form then sends a double opt-in confirmation; the welcome email goes out when
 the recipient clicks confirm. These caps also cover the backend's own auth emails (sign-up

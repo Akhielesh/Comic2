@@ -10,7 +10,8 @@
 //                      Each template builds its own subject from its params. Every link param
 //                      (ctaUrl, actionUrl, inviteUrl, …) must open one of our own origins
 //                      (shared/email/links.ts); any other link is left out and the message
-//                      renders as it does without it, so the send still goes out.
+//                      renders as it does without it, so the send still goes out. Marketing
+//                      mail without an unsubscribe link on our origins is refused (422).
 //   POST /auth-hook   — Supabase "Send Email Hook" (Standard Webhooks signature). Turns every
 //                      GoTrue email (signup, magic link/OTP, recovery, invite, email change,
 //                      reauthentication, security notifications) into branded mail. The
@@ -325,10 +326,16 @@ async function handleSend(req: Request, env: Env): Promise<Response> {
     return json({ error: 'Product updates require the broadcast transport' }, 422);
   }
 
+  // Links stay on our own origins; one that doesn't is left out and the template renders without it.
+  const { params, dropped } = pinLinkParams(receiptParams(parsed.params, env), sendLinkOrigins(env));
+  if (dropped.length) console.warn(`[send] ${parsed.template}: left out ${dropped.join(', ')} (not on our origins)`);
+  // Marketing mail always carries a working unsubscribe link (footer and header). Without one on
+  // our origins it is not sent at all, as the backend's mailer never sends it without one.
+  if (isMarketing(parsed.template) && !params.unsubscribeUrl) {
+    return json({ error: 'Marketing mail needs an unsubscribe link on our origins', ...(dropped.length ? { dropped } : {}) }, 422);
+  }
+
   try {
-    // Links stay on our own origins; one that doesn't is left out and the template renders without it.
-    const { params, dropped } = pinLinkParams(receiptParams(parsed.params, env), sendLinkOrigins(env));
-    if (dropped.length) console.warn(`[send] ${parsed.template}: left out ${dropped.join(', ')} (not on our origins)`);
     // Same merge as /auth-hook: a sub-brand overrides the env brand (name, home link, From name).
     const override = brandForSend(parsed.brand, env.APP_URL);
     const rendered = renderEmail(parsed.template, params, { ...brandFromEnv(env), ...override });

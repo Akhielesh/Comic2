@@ -192,14 +192,35 @@ describe('POST /send links', () => {
     expect(sent.map((m) => m.html + m.text).join('')).not.toContain('example.com/');
   });
 
-  it('keeps an unsubscribe link on the receipt origin, header included, and leaves out any other', async () => {
+  it('keeps an unsubscribe link on the receipt origin, header and footer included', async () => {
     const { env, sent } = makeEnv();
     const unsubscribeUrl = `${APP}/api/newsletter/unsubscribe?e=ada%40example.com&t=abc`;
-    await send(env, { template: 'newsletter-welcome', to: 'ada@example.com', params: { unsubscribeUrl } });
-    await send(env, { template: 'newsletter-welcome', to: 'ada@example.com', params: { unsubscribeUrl: 'https://example.com/unsubscribe' } });
+    expect(await send(env, { template: 'newsletter-welcome', to: 'ada@example.com', params: { unsubscribeUrl } }))
+      .toEqual({ status: 200, json: { ok: true, messageId: 'm1' } });
     expect(sent[0].headers?.['List-Unsubscribe']).toBe(`<${unsubscribeUrl}>`);
-    expect(sent[1].headers?.['List-Unsubscribe']).toBeUndefined();
-    expect(sent[1].html + sent[1].text).not.toContain('example.com/unsubscribe');
+    expect(sent[0].text).toContain(`Unsubscribe: ${unsubscribeUrl}`);
+  });
+
+  it('does not send marketing mail whose unsubscribe link is on another site, or missing', async () => {
+    const { env, sent } = makeEnv();
+    const welcome = (params: Record<string, string>) => ({ template: 'newsletter-welcome', to: 'ada@example.com', params });
+    expect(await send(env, welcome({ unsubscribeUrl: 'https://example.com/unsubscribe' }))).toEqual({
+      status: 422,
+      json: { error: 'Marketing mail needs an unsubscribe link on our origins', dropped: ['unsubscribeUrl'] }
+    });
+    expect(await send(env, welcome({ firstName: 'Ada' }))).toEqual({
+      status: 422,
+      json: { error: 'Marketing mail needs an unsubscribe link on our origins' }
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('sends marketing mail once the receipt origin names the backend host its unsubscribe link is on', async () => {
+    const api = 'https://api.example.test';
+    const unsubscribeUrl = `${api}/api/newsletter/unsubscribe?e=ada%40example.com&t=abc`;
+    const { env, sent } = makeEnv({ EMAIL_RECEIPT_ORIGIN: api });
+    expect((await send(env, { template: 'newsletter-welcome', to: 'ada@example.com', params: { unsubscribeUrl } })).status).toBe(200);
+    expect(sent[0].headers?.['List-Unsubscribe']).toBe(`<${unsubscribeUrl}>`);
   });
 
   it('accepts the exact extra origins in EMAIL_LINK_ORIGINS, and only those', async () => {

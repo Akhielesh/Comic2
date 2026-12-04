@@ -2,12 +2,15 @@
 // (ctaUrl, actionUrl, confirmUrl, secureUrl, inviteUrl, unsubscribeUrl, ackUrl, pixelUrl: any
 // key ending in "Url") must open one of our own origins. A link that doesn't is left out, so
 // the template renders as it does without that parameter (its own default link, or no button)
-// and the rest of the message still goes out.
+// and the rest of the message still goes out. A param that carries raw HTML (bodyHtml) is
+// always left out: the links inside markup can't be held to our origins one by one, so the
+// template renders its plain-text body instead.
 //
 // The origins: the product's fixed hosts (the suite, Comic Studio, Stream Studio) plus whatever
 // the caller configures: the Worker's APP_URL, its receipt origin and EMAIL_LINK_ORIGINS; the
-// backend's APP_PUBLIC_URL, EMAIL_PUBLIC_BASE_URL and AUTH_LINK_ORIGINS for the admin preview.
-// Pure: used by the email Worker's /send route and the backend's admin preview.
+// backend's APP_PUBLIC_URL, EMAIL_PUBLIC_BASE_URL and AUTH_LINK_ORIGINS for the admin preview and
+// product updates. Pure: used by the email Worker's /send route, the backend's admin preview and
+// product updates sent through Postmark.
 
 import { MAIN_ORIGIN, STREAM_ORIGIN } from '../streamHost.js';
 import { COMICS_ORIGIN } from '../../services/productHost.js';
@@ -19,8 +22,11 @@ export const PRODUCT_ORIGINS: readonly string[] = [MAIN_ORIGIN, COMICS_ORIGIN, S
 /** A params key that carries a link (`ctaUrl`, `actionUrl`, …). New link params end in "Url". */
 export const isLinkParam = (key: string): boolean => /Url$/.test(key);
 
+/** Params that carry raw HTML, whose links can't be checked one by one: always left out. */
+const RAW_HTML_PARAMS: ReadonlySet<string> = new Set(['bodyHtml']);
+
 /** `https://Example.com/x` → `https://example.com`; null for blanks, wildcards and anything not http(s). */
-export const originOf = (raw: string | undefined): string | null => {
+const originOf = (raw: string | undefined): string | null => {
   const value = (raw || '').trim();
   if (!value || value.includes('*')) return null;
   try {
@@ -56,19 +62,28 @@ const pinLink = (value: string, allowed: ReadonlySet<string>): string | null => 
 };
 
 export interface PinnedLinks {
-  /** The params with every link on an allowed origin and every other link removed. */
+  /** The params with every link on an allowed origin, and every other link and raw HTML param removed. */
   params: EmailParams;
   /** The keys that were removed, in the order they were sent. */
   dropped: string[];
 }
 
-/** Keep each link param only when it opens one of `origins`; every other param passes untouched. */
+/**
+ * Keep each link param only when it opens one of `origins`, and leave out raw HTML params;
+ * every other param passes untouched.
+ */
 export const pinLinkParams = (input: EmailParams | undefined, origins: readonly string[]): PinnedLinks => {
   const params: EmailParams = { ...input };
   const allowed = new Set(origins);
   const dropped: string[] = [];
   for (const [key, value] of Object.entries(params)) {
-    if (!isLinkParam(key) || !value) continue;
+    if (!value) continue;
+    if (RAW_HTML_PARAMS.has(key)) {
+      delete params[key];
+      dropped.push(key);
+      continue;
+    }
+    if (!isLinkParam(key)) continue;
     const pinned = typeof value === 'string' ? pinLink(value, allowed) : null;
     if (pinned === null) {
       delete params[key];

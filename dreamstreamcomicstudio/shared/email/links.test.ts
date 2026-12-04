@@ -93,6 +93,14 @@ describe('pinLinkParams', () => {
     expect(dropped).toEqual(['ctaUrl']);
   });
 
+  it('always leaves out raw HTML, whose links it cannot check one by one', () => {
+    for (const bodyHtml of ['<p><a href="https://example.com/x">Read</a></p>', '<p><a href="https://dreamstreamstudio.ai/x">Read</a></p>']) {
+      expect(pinLinkParams({ title: 'News', body: 'The studio is open.', bodyHtml }, ORIGINS))
+        .toEqual({ params: { title: 'News', body: 'The studio is open.' }, dropped: ['bodyHtml'] });
+    }
+    expect(pinLinkParams({ title: 'News', bodyHtml: '' }, ORIGINS)).toEqual({ params: { title: 'News', bodyHtml: '' }, dropped: [] });
+  });
+
   it('does not change the params it was given', () => {
     const input = { ctaUrl: 'https://example.com/' };
     pinLinkParams(input, ORIGINS);

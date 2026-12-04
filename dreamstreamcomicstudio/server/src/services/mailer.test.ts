@@ -18,7 +18,7 @@ vi.mock('./emailStore.js', async (importOriginal) => ({
   patchLog: vi.fn(async () => undefined)
 }));
 
-const { logSend } = await import('./emailStore.js');
+const { logSend, patchLog } = await import('./emailStore.js');
 const { sendEmail } = await import('./mailer.js');
 
 const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ ok: true, messageId: 'm1' })));
@@ -80,5 +80,44 @@ describe('sendEmail → email Worker', () => {
     const { body } = lastRequest();
     expect(body.brand).toBe('stream-studio');
     expect(body.params).toEqual({ actionUrl: 'https://dreamstreamstudio.ai/live?token_hash=h&type=signup' });
+  });
+});
+
+describe('sendEmail → links the Worker left out', () => {
+  const answer = (json: Record<string, unknown>) =>
+    fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(json)));
+
+  it('records left-out links on a sent row and still reports a message with a fallback as sent', async () => {
+    answer({ ok: true, messageId: 'm2', dropped: ['ctaUrl'] });
+    expect(await sendEmail({ to: 'ada@example.com', template: 'welcome', params: { ctaUrl: 'https://elsewhere.test/' } }))
+      .toEqual({ ok: true, messageId: 'm2' });
+    expect(vi.mocked(patchLog).mock.lastCall).toEqual(['log-1', { status: 'sent', messageId: 'm2', error: 'link_dropped: ctaUrl' }]);
+  });
+
+  it('reports a sign-in or confirm message without its own link as not done', async () => {
+    for (const [template, key] of [['auth-magic-link', 'actionUrl'], ['newsletter-confirm', 'confirmUrl']] as const) {
+      answer({ ok: true, messageId: 'm3', dropped: [key] });
+      expect(await sendEmail({ to: 'ada@example.com', template, params: { [key]: 'https://elsewhere.test/x' }, track: false }))
+        .toEqual({ ok: false, messageId: 'm3', error: 'link_dropped' });
+      // It went out, so it counts as sent (cost cap, per-address throttle, no resend of a queued job).
+      expect(vi.mocked(patchLog).mock.lastCall).toEqual(['log-1', { status: 'sent', messageId: 'm3', error: `link_dropped: ${key}` }]);
+    }
+  });
+
+  it('keeps an answer with nothing left out, or an unreadable list, as a plain send', async () => {
+    for (const dropped of [[], 'actionUrl', [42], undefined]) {
+      answer({ ok: true, messageId: 'm4', dropped });
+      expect(await sendEmail({ to: 'ada@example.com', template: 'auth-recovery', params: { actionUrl: 'https://dreamstreamstudio.ai/r' }, track: false }))
+        .toEqual({ ok: true, messageId: 'm4' });
+      expect(vi.mocked(patchLog).mock.lastCall).toEqual(['log-1', { status: 'sent', messageId: 'm4' }]);
+    }
+  });
+
+  it('logs a refused marketing send as failed with the Worker’s reason', async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      new Response(JSON.stringify({ error: 'Marketing mail needs an unsubscribe link on our origins', dropped: ['unsubscribeUrl'] }), { status: 422 }));
+    expect(await sendEmail({ to: 'ada@example.com', template: 'newsletter-welcome' }))
+      .toEqual({ ok: false, error: 'Marketing mail needs an unsubscribe link on our origins' });
+    expect(vi.mocked(patchLog).mock.lastCall).toEqual(['log-1', { status: 'failed', error: 'Marketing mail needs an unsubscribe link on our origins' }]);
   });
 });

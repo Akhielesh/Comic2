@@ -37,11 +37,11 @@ beforeAll(async () => {
 });
 afterAll(() => server.close());
 
-const preview = async (params: Record<string, string>) => {
+const preview = async (params: Record<string, string>, template = 'announcement') => {
   const res = await fetch(`${base}/preview`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ template: 'announcement', params: { heading: 'Studio notice', ctaLabel: 'Read more', ...params } })
+    body: JSON.stringify({ template, params: { heading: 'Studio notice', ctaLabel: 'Read more', ...params } })
   });
   expect(res.status).toBe(200);
   return (await res.json()) as { subject: string; html: string; text: string; droppedLinks?: string[] };
@@ -61,6 +61,13 @@ describe('POST /api/admin/email/preview', () => {
     expect(out.droppedLinks).toEqual(['ctaUrl']);
     expect(out.html + out.text).not.toContain('example.com/post');
     expect(out.text).not.toContain('Read more');
+  });
+
+  it('shows a product update from its text body and names HTML in the params as left out', async () => {
+    const out = await preview({ title: 'News', body: 'The studio is open.', bodyHtml: '<p><a href="https://example.com/x">Read</a></p>' }, 'product-update');
+    expect(out.droppedLinks).toEqual(['bodyHtml']);
+    expect(out.html).toContain('The studio is open.');
+    expect(out.html + out.text).not.toContain('example.com/x');
   });
 
   it('takes the subject from the announcement’s own params', async () => {

@@ -75,8 +75,24 @@ are held to more: their own route and the receipt origin (see
 preview and product updates sent through Postmark apply the same rule with the backend's
 origins (the product's hosts, `APP_PUBLIC_URL`, `EMAIL_PUBLIC_BASE_URL` and `AUTH_LINK_ORIGINS`;
 [`server/src/services/emailLinkOrigins.ts`](../../server/src/services/emailLinkOrigins.ts)), and
-the preview names any link the email goes out without. The rule lives in
+the preview names any link the email goes out without. Raw HTML in the params (`bodyHtml`) is
+always left out, on every path: the links inside markup can't be checked one by one, so a
+product update renders its text `body` (as the Email Console composes it). The rule lives in
 [`shared/email/links.ts`](../../shared/email/links.ts).
+
+Two cases are stricter than "send without it":
+
+- **Marketing mail** (`newsletter-welcome`) is never sent without a working unsubscribe link.
+  If its `unsubscribeUrl` is missing or not on the Worker's origins, `/send` answers 422 and
+  sends nothing; the backend logs the send as `failed`. The unsubscribe link is built on
+  `EMAIL_PUBLIC_BASE_URL`, so when that names a host other than the Worker's `APP_URL` (the API
+  on its own host), set the Worker's `EMAIL_RECEIPT_ORIGIN` to the same origin.
+- **A message whose link is its purpose** (the auth templates' `actionUrl`, `newsletter-confirm`'s
+  `confirmUrl`) still goes out without it, but the backend's mailer reads `dropped` and reports
+  the send as not done (`error: 'link_dropped'`), so the sign-in or sign-up route says the email
+  couldn't be sent instead of "check your inbox". Its `email_log` row stays `sent` (the message
+  went out and counts as sent) with `link_dropped: <params>` in `error`; any other left-out link
+  is recorded there the same way.
 
 The Supabase Send Email Hook (`/auth-hook`) and sign-in alerts (`/security`) build their own
 links and subjects and are unchanged by this.
