@@ -102,6 +102,7 @@ import type { StudioNavItem } from './mobile/shell/MobileTabBar';
 import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobile/shell/PaneSwitcher';
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
 import { useOpenSettingsRequests } from './openSettings';
+import { useNewComicRequests } from './newComic';
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
 import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
@@ -1028,6 +1029,8 @@ export const ComicStudioShell: React.FC<
   const [settingsOpen, setSettingsOpen] = useState(false);
   // A "Raise the budget" chip (ClientAction open_settings) opens Comic settings at the budget cap.
   useOpenSettingsRequests(() => setSettingsOpen(true));
+  // "Make another" (ClientAction new_comic) starts a new comic the way the side panel's New comic link does.
+  useNewComicRequests(panel?.onNewComic);
   const [readerOpen, setReaderOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const composerApi = useRef<StudioComposerHandle | null>(null);

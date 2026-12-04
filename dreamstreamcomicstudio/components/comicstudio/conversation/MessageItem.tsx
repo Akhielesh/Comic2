@@ -45,7 +45,7 @@ import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
 import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voice';
-import { chipPolicy } from '../../../shared/comic/chipPolicy';
+import { chipPolicy, voiceChips } from '../../../shared/comic/chipPolicy';
 import { useVoice } from '../voice/useVoice';
 
 const CLAMP_CHARS = 700;
@@ -567,7 +567,14 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // ("See the pages" / "Read it") so the conversation never dead-ends — except under a card still waiting for an answer
   // (its own buttons are the next step), and never more than the voice's cap (shared/comic/chipPolicy.ts).
   const liveCards = shown.filter((c) => settleFor(c)?.state !== 'settled');
-  const chips = showSuggestions ? chipPolicy(chipsFor(msg, studio.doc, { fallback: true }), { voice: sv.voice, cards: liveCards, doc: studio.doc }) : [];
+  // The voice's chip table first (no fillers; young and simple get "Pick a look", no sheets before a plan, and
+  // Read it · Make another once every page is drawn), then the cap and the no-chips-under-a-question rule.
+  const chips = showSuggestions
+    ? chipPolicy(
+        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })),
+        { voice: sv.voice, cards: liveCards, doc: studio.doc }
+      )
+    : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
   if (assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc: studio.doc })) return null;
   // Never silent: a committed reply with no words and nothing this client can show (no cards, or

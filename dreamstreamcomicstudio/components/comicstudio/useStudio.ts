@@ -144,6 +144,7 @@ import {
 } from './studioReducer';
 import { useStudioMode } from './useStudioMode';
 import { requestOpenSettings, settingsSectionOf } from './openSettings';
+import { requestNewComic } from './newComic';
 import { API_KEYS_HREF } from '../usage/links';
 import { isNoopOn, makeUndoEntry, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
 // --- history (versions plan §8, §6.1; H0 seams — the intents are stubs until H5) ---
@@ -1740,6 +1741,10 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           return;
         case 'set_mode':
           setMode(action.mode);
+          return;
+        case 'new_comic':
+          // "Make another" (young and simple, once the comic is done): the shell's own New comic link answers it.
+          if (!requestNewComic()) say({ kind: 'info', text: 'Start a new comic from My comics.' });
           return;
         default:
           return;
