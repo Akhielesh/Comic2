@@ -763,3 +763,92 @@ The whole feature: `docs/features/simple-creation.md`. What it changes about the
   question.
 - **Side questions:** a real-world question mid-comic runs as a side turn with `look_up_fact` only, so the doc cannot
   change during it.
+
+## 15. Asking less and asking well (kids-talk KID-2)
+
+The Director decides what it sensibly can, says what it picked in one clause and carries on. It asks only what it must:
+at most one material question per reply. The voice rules (young, simple) are in `docs/features/simple-creation.md`
+§ Asks.
+
+### 15.1 Asking (ask_user v2)
+
+- **One question, 2-5 options** (`voiceProfile(voice, surface).options`): young and simple 3; balanced and detailed 4 on
+  a phone and 5 elsewhere. The default comes first.
+- **Each option may say what picking it means** in one line (`OptionChoice.consequence`, ≤ 80 characters). A paid
+  option's price is in those words, worded by the server for this person (`cost.approx`, joined with " · "): governed
+  people read a share of their usage, never `$` or `¢`.
+- **At most one option is "Recommended"** (`recommended: true`; `normalizeOptionsCard` keeps the first).
+- **Pictures where a kind fits** (`optionVisualOf`): preset, pages, layout, cast, lettering, balloon, spot and
+  `drawing` (a path of this comic only). An invalid visual is dropped and the option kept.
+- **Must-ask** (`MUST_ASK` in `server/src/comic/tools.ts`): who is in a photo (`photo_person`), which edit wins
+  (`contradiction`) and who says a line (`dialogue_target`). The studio reads which one applies (`mustAskOf`), not the
+  model, and the card names it in `about`.
+- **Young and simple before Approve** may ask only a must-ask. Otherwise ask_user answers "Decide this yourself and say
+  what you picked in one clause, then call offer_choices." Labels over 3 words are refused.
+- **On screen** (`conversation/cards/OptionsCard.tsx`):
+  - The title is the question. Each option shows its label, its consequence in muted ink and the word "Recommended" as
+    a hairline tag in ink. These are words, never a colour, and nothing coloured sits beside a price.
+  - Text options are rectangular buttons: one per row at full width on a phone (4 at most), two per row on a tablet
+    and on a phone held sideways, and up to three on a desktop once the card is 36rem wide.
+  - Picture tiles are 88 px wide at 320, 104 px from 390, 128 px on a tablet and 160 px on a desktop. A phone held
+    sideways shows 4 across. `optionLayoutFor(ff)` reads the screen through the hint's own rule (`surfaceOf`).
+  - The phone's cap of 4 keeps the picked, the chosen and the Recommended option (`capChoices`).
+  - The sides are logical (`text-start`, `end-*`), so right to left mirrors.
+  - On a phone, the own-answer box waits behind "Something else". It opens on its own when a draft is waiting. On a
+    tablet or desktop it shows as before.
+
+### 15.2 Picked for you (`offer_choices`, `pick_option`)
+
+- **`offer_choices {about, picked, options[]}`** is free. The Director has already decided. The tool applies the picked
+  option's free action now (`use_preset`, or a sanitized `patch` of `format | settings | character | letter_style |
+  ref_add | ref_remove`) and posts a non-blocking options card (`blocking: false`, `picked`, `about`).
+  - A spend action is refused.
+  - The tool never ends the turn as a question.
+  - There is at most one card per `about` per turn.
+- **The card** has 3-5 picture tiles. It is a `radiogroup` named by its question:
+  - Each tile is a `radio`.
+  - The picked tile is `aria-checked` and shows a check and the word "Picked", so a screen reader hears
+    "6 pages, Picked".
+  - Only the checked tile takes Tab.
+  - Arrow keys move focus (mirrored right to left), Home and End go to the ends, and Enter, Space or a tap picks. A
+    pick changes the comic, so moving never picks.
+- **A tap** sends `pick_option {msgId, cardId, optionId}` (`server/src/comic/actions/pickOption.ts`).
+  - It is free, with no model call. The check moves at once.
+  - The server re-checks that the action is free, runs it through the normal free-edit path and stamps `picked` and
+    `answered`.
+  - On success the app's toast reads "Picked “X”." with **Undo**. Undo is another `pick_option` back to the tile before,
+    and focus returns to that tile.
+  - A refusal puts the check back. The studio says why: "That choice was replaced — ask the Director to change it." or
+    "That choice needs the Director — say it in the chat.".
+  - A tile with no free action of its own sends its words to the Director instead.
+- **It never holds the chat:** no attention dot, no blocking of chips, and a typed message never answers it. It settles
+  once the chat moves on ("Picked for you: 6 pages", or "You picked 8 pages" after a tap). A newer card with the same
+  `about` settles the older one.
+- **Drawings** (`server/src/comic/refs/carried.ts` `drawingsPicked`): a drawing (the upload check's `photo === false`;
+  `RefAsset.photo` is server-only) is never met with "Who or what is in this photo?".
+  - The studio files it with attach_refs as the look and on the lead, creating "Hero" when the comic has none.
+  - It posts a Picked card: **Draw like this** (the look and the hero) · **Just the hero** · **Just the look**.
+
+### 15.3 You decide
+
+- **Every open question offers "You decide"** (`offersYouDecide` in `shared/comic/chipPolicy.ts`), except a must-ask
+  and a Picked card. It sends "You decide" naming no card.
+- **The Director** takes its Recommended (or first) option, says what it chose in one clause and carries on. A typed
+  "you pick", "surprise me" or "up to you" works the same (`isYouDecide`).
+- **The card** shows "You let the Director pick." and its question settles once the reply lands.
+
+### 15.4 Tricky ideas
+
+- **An idea over the comic's rating:** young and simple get it adapted with one happy line and never options. Balanced
+  and detailed get a Picked card with 2-3 ways forward. The always-never list is unchanged.
+
+### 15.5 Tests
+
+- `server/src/comic/askLess.test.ts`: must-ask and `about`, young refusals, 3-word labels, offer_choices (free only,
+  one per about), pick_option (no model call, stale refusal).
+- `shared/comic/pickedCard.test.ts`: the stored card, settle, the chip table, `offersYouDecide`.
+- `components/comicstudio/conversation/cards/OptionsCard.v2.test.tsx`: right to left at 320, 768 and 1440, tile widths,
+  arrows, the free pick with Undo, a refused pick, Recommended and consequence with no colour, text columns, the phone
+  cap, You decide (and none on a must-ask), Something else.
+- `SettledCard.test.tsx` (the v2 row), `PickedGallery.test.tsx`, `qa/app/scenes/picked-card.test.tsx`.
+- Golden runs: `kidAsks.golden.test.ts`.

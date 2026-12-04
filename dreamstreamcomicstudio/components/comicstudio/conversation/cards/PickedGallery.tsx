@@ -1,8 +1,8 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for ask_user v2 and Picked for you (docs/features/live-agent.md
 // § Asking, § Picked for you): a Picked card on a phone at 320 and on a desktop (a tap applies at once, free, with
 // Undo in the app's toast), a question whose options say what they mean (one Recommended, a paid one's price in its
-// words, "You decide"), a must-ask with no "You decide", the drawings card ("Draw like this", "Make it the hero",
-// both), and the settled v2 row. Synthetic only: invented cards, an invented drawing drawn here as an inline picture;
+// words, "You decide"), a must-ask with no "You decide", the drawings card ("Draw like this", "Just the hero",
+// "Just the look"), and the settled v2 row. Synthetic only: invented cards, an invented drawing drawn here as an inline picture;
 // a tap reaches no server and spends nothing.
 
 import React from 'react';

@@ -197,6 +197,20 @@ steps, then suggestions, then the fallback):
   - an unanswered draft offer;
   - an unresolved conflict.
 - **An answered question blocks nothing.** A typed reply takes the chips away at once, as before.
+- **A Picked card blocks nothing either** (KID-2): it reports a choice already made.
+
+### The chip table per voice (KID-2)
+
+`voiceChips` / `voiceSteps` (`shared/comic/chipPolicy.ts`) run before the cap. The server applies them in
+`nextStepsFor`, and the conversation applies them in `MessageItem`:
+- **No fillers for anyone:** "Make it funnier" and "Add a twist on the last page" spend a turn without moving the comic
+  on.
+- **Young and simple:**
+  - "Pick a look" (free; it opens the Style tab's Look picker) instead of the paid "Show me 3 styles".
+  - No character-sheet chips before there is a plan.
+  - Once every page is drawn: **Read it · Make another**. "Make another" is the `new_comic` client action: the studio
+    asks its shell (`components/comicstudio/newComic.ts`), and the shell's own New comic link starts one.
+- **Balanced and detailed** keep their steps.
 
 ## 7. The recap
 
@@ -257,6 +271,10 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
   four voices, each with its More and chips, plus the phone's More row.
 - **QA scene `adaptive-reply`** (`?surface=app&scene=adaptive-reply`, `&voice=young|simple|balanced|detailed`,
   `&state=reply|question`): the real reply rows; a reply that asks shows its options and no chips.
+- **Settings → Gallery → Comic Studio, "Picked for you"** (`conversation/cards/PickedGallery.tsx`): the Picked card at
+  320 and on a desktop, the drawings card, a clear question, a must-ask, and the settled row.
+- **QA scene `picked-card`** (`?surface=app&scene=picked-card`, `&state=picked|drawing|question|must-ask`,
+  `&dir=rtl`): the real reply rows; a tap is a recorded `pick_option` with Undo.
 
 ## 11. Tests
 
@@ -280,9 +298,19 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - `components/comicstudio/voice/voiceClient.test.tsx`, `sendHint.test.ts`, `ComicStudio.voiceMenu.test.tsx`.
 - `services/comicVoicePrefs.test.tsx`, `services/cloudSync.comicVoice.test.ts`, `qa/app/scenes/adaptive-reply.test.tsx`.
 
+**KID-2:**
+- `server/src/comic/askLess.test.ts`, `server/src/comic/kidAsks.golden.test.ts`.
+- `shared/comic/pickedCard.test.ts`.
+- `OptionsCard.v2.test.tsx`, `SettledCard.test.tsx`, `PickedGallery.test.tsx`.
+- `MessageItem.test.tsx` (no fillers; young done chips), `components/comicstudio/newComic.test.ts`,
+  `qa/app/scenes/picked-card.test.tsx`.
+
 ## 12. Left out on purpose
 
-- **KID-2:** ask_user v2, OptionsCard v2, the material gaps, `nextStepsFor` in a voice, young redirect copy.
+- **After KID-2:**
+  - A speaker on tiles and "Read to me" (fn-readaloud).
+  - The `original` picture kind for options (STY-5).
+  - "Draw like this" through the style samples path (STY): today it attaches the drawing as the style and on the lead.
 - **KID-4:** SimpleStart, and its "Start new comics the simple way" switch. It reads `startSimple`, which this package
   only keeps.
 - **Background run notices** (a job's own failure line outside the Director's reply) read as written in every voice.
@@ -290,3 +318,40 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - **Read-aloud:** fn-readaloud.
 - **The coach's lines:** fn-coach.
 - **Narrow-screen menu moves:** ag-shell. The three voice rows stay one group.
+
+## 13. Asks less (kids-talk KID-2)
+
+The Director decides what it sensibly can and says what it picked in one clause. Then it shows the choice on a
+**Picked for you** card that a tap changes for free. The mechanics are in `docs/features/live-agent.md` §15.
+
+### Asks
+
+- **At most one material question per reply** (`materialGaps` in `server/src/comic/replies.ts`).
+- **Young and simple are never asked** about the page count (`page_count`), a vague group (`vague_group`) or what the
+  attachments are for (`attachments_purpose`). The Director picks.
+- **Before Approve, young and simple are asked only what only they can answer:** who is in a photo, which edit wins,
+  who says a line. Any other ask_user is turned back with "Decide this yourself and say what you picked in one clause,
+  then call offer_choices.".
+- **Labels are 3 words or fewer, with 3 options.**
+- **Balanced and detailed questions** get pictures where they fit: 4 options on a phone, 5 elsewhere. Each option says
+  what picking it means, and at most one is Recommended. These are words, never a colour.
+- **"You decide"** sits under every open question except a must-ask.
+
+### Drawings
+
+- **A drawing is never asked "Who or what is in this photo?".** The upload check's verdict (`photo === false`) marks it
+  as a drawing.
+- **The studio uses it for the look and the hero** (creating "Hero" when there is none). It posts a Picked card:
+  - **Draw like this:** the look and the hero.
+  - **Just the hero.**
+  - **Just the look:** "Shows how to draw it".
+- **Young and simple** read "Your drawing is the look, and the fox in it is the hero.". Everyone else reads "I used your
+  drawing for the look, and the fox in it as the hero.".
+
+### Young creators
+
+- **An idea over the rating is adapted with one happy line, never options.** Balanced and detailed get a Picked card
+  with 2-3 ways forward.
+- **The young redirect and refusal copy is kind and simple.** It never says "(your account)", and it points to a
+  grown-up they trust.
+- **Chips:** see §6, "The chip table per voice".
