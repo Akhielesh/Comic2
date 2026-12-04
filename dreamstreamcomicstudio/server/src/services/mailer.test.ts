@@ -46,6 +46,7 @@ describe('sendEmail → email Worker', () => {
     expect(req.body.params).not.toHaveProperty('pixelUrl');
     expect(vi.mocked(logSend).mock.lastCall?.[0].ackReceiptHash).toBe(crypto.createHash('sha256').update(req.body.params.ackUrl.split('/').pop()).digest('hex'));
     expect(req.body).not.toHaveProperty('brand');
+    expect(req.body).not.toHaveProperty('subject');
   });
 
   it('mints separate random tokens per purpose and message and discards supplied trackers', async () => {

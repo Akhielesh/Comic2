@@ -58,8 +58,8 @@ export interface SendResult {
 export interface SendOptions {
   to: string;
   template: EmailTemplateName;
+  /** Each template builds its own subject from these (announcement and product-update read `subject`). */
   params?: EmailParams;
-  subject?: string;
   replyTo?: string;
   userId?: string | null;
   requestId?: string | null;
@@ -169,7 +169,6 @@ export const sendEmail = async (opts: SendOptions): Promise<SendResult> => {
     template,
     to,
     params,
-    subject: opts.subject,
     replyTo: opts.replyTo,
     ...(opts.brand ? { brand: opts.brand } : {})
   });
@@ -177,7 +176,7 @@ export const sendEmail = async (opts: SendOptions): Promise<SendResult> => {
   const timer = setTimeout(() => controller.abort(), EMAIL_REQUEST_TIMEOUT_MS);
   try {
     if (campaign) {
-      const messageId = await deliverProductUpdate(to, params, controller.signal, opts.subject);
+      const messageId = await deliverProductUpdate(to, params, controller.signal);
       if (logId) await patchLog(logId, { status: 'sent', messageId });
       return { ok: true, messageId };
     }
