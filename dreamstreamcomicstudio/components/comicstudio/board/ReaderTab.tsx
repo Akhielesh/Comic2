@@ -292,6 +292,15 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     };
   }, []);
 
+  // The premiere's Read it (and Replay's): the reader from its cover intro, ending on the owner's next steps. A fresh
+  // instance (readerRun), so a reader already open (the owner reading while the last page drew) starts over on the
+  // cover instead of taking the premiere as a prop change on the page it was on; the plan reader gives way to it.
+  const openPremiere = () => {
+    setStoryboard(false);
+    setImmersive({ intro: true, premiere: true });
+    setReaderRun((n) => n + 1);
+  };
+
   // Older action cards with guided=true still open the full-screen reader; "Publish…", the stage strip's and My comics'
   // "Publish your changes" open the Share sheet.
   const request = studio.readerRequest;
@@ -304,7 +313,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     // every page is drawn, the tab itself shows the finished book).
     if (request.storyboard) {
       if (storyboardOffered(doc)) setStoryboard(true);
-    } else if (request.premiere) setImmersive({ intro: true, premiere: true });
+    } else if (request.premiere) openPremiere();
     else if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
     else if (request.share) setShareOpen(true);
     // The doc is read once, for this request.
@@ -458,7 +467,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const readPremiere = () => {
     setReplay(false);
     setSheetOpen(false);
-    setImmersive({ intro: true, premiere: true });
+    openPremiere();
   };
   // Table read (fn-readaloud): the owner hears the comic read aloud by this device (free) and flags lines that do not
   // sound right. Offered only when the device has a voice for the edition on screen.

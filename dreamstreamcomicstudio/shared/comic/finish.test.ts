@@ -10,7 +10,9 @@ import {
   castPageShown,
   castPlateMembers,
   castPlateRole,
+  completedAt,
   dedicationFor,
+  finishInProgress,
   PREMIERE_SINCE,
   premiereDue,
   titleIdeas
@@ -135,6 +137,37 @@ describe('the premiere', () => {
   it('an older comic finished before the premiere shipped never suddenly premieres', () => {
     expect(premiereDue(docWith({ pages: [drawnPage(1, PREMIERE_SINCE - 86_400_000)] }))).toBe(false);
     expect(premiereDue(docWith({ pages: [drawnPage(1, PREMIERE_SINCE - 86_400_000), drawnPage(2)] }))).toBe(true);
+  });
+
+  it('a redraw today of a comic finished before the cutoff is not a premiere (its pages were first drawn long ago)', () => {
+    const OLD = PREMIERE_SINCE - 30 * 86_400_000;
+    const redrawn = (p: Page): Page => ({ ...p, render: { ...p.render, asset: { ...p.render.asset!, path: `${p.render.asset!.path}-v2`, at: AFTER }, history: [p.render.asset!] } });
+    const old = docWith({ pages: [drawnPage(1, OLD), redrawn(drawnPage(2, OLD))] });
+    expect(completedAt(old)).toBe(OLD);
+    expect(premiereDue(old)).toBe(false);
+    // The earliest version moved to the archive still counts.
+    const archived = docWith({
+      pages: [drawnPage(1, OLD), drawnPage(2, AFTER)],
+      archive: [{ path: 'u/x/p/pg_2-v0.webp', source: 'generated', at: OLD, targetKey: 'page:pg_2', label: 'Page 2', archivedAt: AFTER }]
+    });
+    expect(premiereDue(archived)).toBe(false);
+    // A page drawn for the first time after the cutoff finishes the book now: that is a premiere.
+    expect(premiereDue(docWith({ pages: [drawnPage(1, OLD), drawnPage(2, AFTER)] }))).toBe(true);
+  });
+
+  it('waits while the finish is still on the way: a live plan of work, the cover or a page drawing', () => {
+    const done = docWith({ pages: [drawnPage(1), drawnPage(2)] });
+    const plan = (status: NonNullable<ComicDoc['workPlan']>['status']): ComicDoc['workPlan'] => ({ id: 'wp_1', kind: 'run', status, steps: [], createdAt: AFTER });
+    for (const status of ['proposed', 'running', 'paused'] as const) {
+      expect(finishInProgress({ ...done, workPlan: plan(status) })).toBe(true);
+      expect(premiereDue({ ...done, workPlan: plan(status) })).toBe(false);
+    }
+    for (const status of ['done', 'declined', 'replaced'] as const) expect(premiereDue({ ...done, workPlan: plan(status) })).toBe(true);
+    // The plan's cover step queued or drawing after the last page landed.
+    expect(premiereDue({ ...done, cover: { ...done.cover, render: { status: 'queued', history: [] } } })).toBe(false);
+    expect(premiereDue({ ...done, cover: { ...done.cover, render: { status: 'rendering', history: [] } } })).toBe(false);
+    // A failed cover is not on the way: the book premieres, and its End card offers to make one.
+    expect(premiereDue({ ...done, cover: { ...done.cover, render: { status: 'failed', history: [] } } })).toBe(true);
   });
 });
 

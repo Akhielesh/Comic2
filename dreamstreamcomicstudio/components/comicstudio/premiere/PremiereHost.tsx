@@ -1,7 +1,8 @@
 // The premiere's host (fn-premiere; docs/features/comic-reader.md § Premiere), mounted once by the board.
 //
 // The first time every planned page of a studio comic is drawn (shared/comic/finish.ts premiereDue: complete, never
-// premiered on any device, not a handmade book, finished after the feature shipped) it shows "Your comic is ready"
+// premiered on any device, not a handmade book, nothing of the finish still on the way (a live plan of work, a cover or
+// page drawing), completed after the feature's cutoff) it shows "Your comic is ready"
 // and marks the comic premiered: ONE `book` patch with premieredAt, off the undo stack, so it plays once per comic on
 // any device (the server keeps the first time and never clears it). It waits while a spend approval is open or a page
 // is being edited, so it never covers a decision. Read it opens the owner's reader on its cover intro, ending on the

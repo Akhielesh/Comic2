@@ -87,6 +87,29 @@ describe('premiereDue → the host', () => {
     expect(studio.patch).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for a running plan of work to draw its cover, then plays once', async () => {
+    // The last page landed; the plan's cover step is next (queued), the plan still running.
+    const midPlan = finished((d) => {
+      d.cover = { ...d.cover, render: { status: 'queued', history: [] } };
+      d.workPlan = { id: 'wp_1', kind: 'run', status: 'running', steps: [], createdAt: AFTER };
+    });
+    const studio = makeStudio(midPlan);
+    const { rerender } = render(<PremiereHost studio={studio} doc={midPlan} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The cover is drawing, the plan still running: still nothing.
+    const drawing = { ...midPlan, cover: { ...midPlan.cover, render: { status: 'rendering' as const, history: [] } } };
+    rerender(<PremiereHost studio={studio} doc={drawing} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(studio.patch).not.toHaveBeenCalled();
+    // The cover drawn and the plan done: the premiere plays, with the cover as its still, and is marked once.
+    const done = finished((d) => (d.workPlan = { id: 'wp_1', kind: 'run', status: 'done', steps: [], createdAt: AFTER }));
+    rerender(<PremiereHost studio={studio} doc={done} />);
+    const dialog = await screen.findByRole('dialog', { name: PREMIERE_HEADING });
+    expect(dialog.querySelector('[data-part="premiere-still"]')?.getAttribute('src')).toContain('cover.png');
+    rerender(<PremiereHost studio={studio} doc={{ ...done }} />);
+    expect(studio.patch).toHaveBeenCalledTimes(1);
+  });
+
   it('Read it opens the owner’s reader on the premiere; Not now and Escape only close', async () => {
     const doc = finished();
     const studio = makeStudio(doc, { runClientAction: vi.fn() });
@@ -138,6 +161,18 @@ describe('the layer', () => {
     expect(still.className).toContain('transition-opacity');
     expect(still.className).toContain('duration-[var(--ds-motion-fast)]');
     expect(still.querySelector('.ds-rise-in')).toBeNull();
+  });
+
+  it('a short screen can reach all of it: safe centring (never justify-center), the still beside the words when short', () => {
+    render(<PremiereLayer doc={finished()} urlFor={(a) => (typeof a === 'string' ? a : a?.path)} onRead={vi.fn()} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    // justify-center on a scroller pushes overflowing content above its start, out of reach (a phone on its side).
+    expect(dialog.className).not.toContain('justify-center');
+    expect(dialog.className).toContain('overflow-y-auto');
+    const content = dialog.querySelector('[data-part="premiere-content"]') as HTMLElement;
+    expect(content.className).toContain('my-auto');
+    expect(content.className).toContain('compact-h:flex-row');
+    expect(dialog.querySelector('[data-part="premiere-still"]')?.className).toContain('compact-h:max-w-[45%]');
   });
 
   it('the still is the drawn cover, else the first drawn page, never a blocked image', () => {

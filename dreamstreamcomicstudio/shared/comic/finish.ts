@@ -128,24 +128,61 @@ export const castPageShown = (doc: Pick<ComicDoc, 'book' | 'cast'>): boolean => 
 // ── The premiere ─────────────────────────────────────────────────────────────
 
 /**
- * When the premiere shipped (2026-12-01 UTC). A comic finished before it never premieres: "Your comic is ready" is
- * the moment a book is finished, not a surprise on a comic someone finished last year.
+ * The premiere's cutoff (2026-12-05 UTC, when it was built). A comic that was complete before it never premieres:
+ * "Your comic is ready" is the moment a book is finished, not a surprise on a comic someone finished last year.
  */
-export const PREMIERE_SINCE = Date.UTC(2026, 11, 1);
+export const PREMIERE_SINCE = Date.UTC(2026, 11, 5);
 
 /** Every planned page is drawn (progressState's own "drawn": a withheld or failed page is not). At least one page. */
 export const bookComplete = (doc: Pick<ComicDoc, 'pages'>): boolean =>
   (doc.pages || []).length > 0 && doc.pages.every((p) => progressState(p.render) === 'drawn');
 
-/** The newest page drawing's time (0 when none). */
-const lastDrawnAt = (doc: Pick<ComicDoc, 'pages'>): number => Math.max(0, ...(doc.pages || []).map((p) => (typeof p.render.asset?.at === 'number' ? p.render.asset.at : 0)));
+const atOf = (a: { at?: unknown } | undefined | null): number => (typeof a?.at === 'number' && a.at > 0 ? a.at : Infinity);
+
+/**
+ * When the book became complete: the latest of each page's FIRST drawing (its earliest version: the current one, its
+ * history, or one moved to the archive). A redraw of a page that was already drawn never moves it, so a comic
+ * finished last year stays finished last year when someone redraws a page today. 0 when a page has no known time.
+ */
+export const completedAt = (doc: Pick<ComicDoc, 'pages' | 'archive'>): number => {
+  const archived = new Map<string, number>();
+  for (const v of doc.archive || []) {
+    const at = atOf(v);
+    if (typeof v.targetKey === 'string' && at < (archived.get(v.targetKey) ?? Infinity)) archived.set(v.targetKey, at);
+  }
+  let latest = 0;
+  for (const p of doc.pages || []) {
+    const first = Math.min(atOf(p.render.asset), ...(p.render.history || []).map(atOf), archived.get(`page:${p.id}`) ?? Infinity);
+    if (first === Infinity) return 0;
+    latest = Math.max(latest, first);
+  }
+  return latest;
+};
+
+const PLAN_LIVE: ReadonlySet<string> = new Set(['proposed', 'running', 'paused']);
+const BUSY = new Set(['queued', 'drawing']);
+
+/**
+ * The finish is still being made: a plan of work is live (offered, running, or paused waiting on the person: its cover
+ * or other steps may still come; workPlan.ts isPlanLive), or the cover or a page is queued or drawing. The premiere
+ * waits for it, so it never plays on a book the plan is about to finish (and never offers a cover the plan will draw).
+ */
+export const finishInProgress = (doc: Pick<ComicDoc, 'pages' | 'cover' | 'workPlan'>): boolean =>
+  (!!doc.workPlan && PLAN_LIVE.has(doc.workPlan.status)) ||
+  BUSY.has(progressState(doc.cover?.render)) ||
+  (doc.pages || []).some((p) => BUSY.has(progressState(p.render)));
 
 /**
  * "Your comic is ready" plays now: the book is complete for the first time, it has not premiered on any device, it
- * is a studio comic (a handmade book has its own finale), and its last page was drawn after the premiere shipped.
+ * is a studio comic (a handmade book has its own finale), nothing of its finish is still on the way (a live plan of
+ * work, a cover or page drawing), and it became complete after the premiere's cutoff.
  */
-export const premiereDue = (doc: Pick<ComicDoc, 'pages' | 'book' | 'handmade'>): boolean =>
-  !bookOf(doc as ComicDoc).premieredAt && !doc.handmade && bookComplete(doc) && lastDrawnAt(doc) >= PREMIERE_SINCE;
+export const premiereDue = (doc: Pick<ComicDoc, 'pages' | 'book' | 'handmade' | 'cover' | 'workPlan' | 'archive'>): boolean =>
+  !bookOf(doc as ComicDoc).premieredAt &&
+  !doc.handmade &&
+  bookComplete(doc) &&
+  !finishInProgress(doc) &&
+  completedAt(doc) >= PREMIERE_SINCE;
 
 // ── Dedication ───────────────────────────────────────────────────────────────
 

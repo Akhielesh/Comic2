@@ -44,7 +44,23 @@ export const premiereSceneDoc = (opts: { cover?: boolean; played?: boolean } = {
     gate: null,
     cover: opts.cover ? base.cover : { ...base.cover, render: emptyRender() },
     book,
-    pages: base.pages.map((p) => (p.render.asset ? { ...p, render: { ...p.render, status: 'ready' as const, asset: { ...p.render.asset, at: PREMIERE_SCENE_DRAWN_AT } } } : p))
+    // Nothing of the finish still on the way (premiereDue waits for a live plan of work), and every page first drawn
+    // after the premiere shipped: its earlier versions too (premiereDue counts a page's FIRST drawing).
+    workPlan: undefined,
+    archive: (base.archive || []).filter((v) => !String(v.targetKey || '').startsWith('page:')),
+    pages: base.pages.map((p) =>
+      p.render.asset
+        ? {
+            ...p,
+            render: {
+              ...p.render,
+              status: 'ready' as const,
+              asset: { ...p.render.asset, at: PREMIERE_SCENE_DRAWN_AT },
+              history: (p.render.history || []).map((h) => ({ ...h, at: PREMIERE_SCENE_DRAWN_AT - 60_000 }))
+            }
+          }
+        : p
+    )
   };
 };
 

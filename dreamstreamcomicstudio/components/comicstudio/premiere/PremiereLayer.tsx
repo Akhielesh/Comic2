@@ -108,36 +108,47 @@ export const PremiereLayer: React.FC<PremiereLayerProps> = ({ doc, urlFor, onRea
       data-premiere=""
       data-ds-skin={COMIC_STUDIO_SKIN}
       data-reduced-motion={reduced ? '' : undefined}
+      // Safe centring: the content sits in the middle while it fits (my-auto) and starts at the top when it does not, so a
+      // short screen (a phone on its side) scrolls to every part of it; justify-center would push its top out of reach.
       className={cn(
-        'flex flex-col items-center justify-center overflow-y-auto bg-[var(--ds-canvas)] px-4 py-8 text-[var(--ds-ink)]',
+        'flex flex-col items-center overflow-y-auto overscroll-contain bg-[var(--ds-canvas)] px-4 py-8 text-[var(--ds-ink)]',
         inline ? 'relative min-h-[28rem] w-full' : cn('fixed inset-0', Z.reader),
         reduced ? cn('transition-opacity duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)]', shown ? 'opacity-100' : 'opacity-0') : FADE_IN
       )}
       style={inline ? undefined : { paddingTop: 'max(2rem, var(--sa-top, 0px))', paddingBottom: 'max(2rem, var(--sa-bottom-eff, 0px))' }}
     >
-      <div className={cn('flex w-full max-w-md min-w-0 flex-col items-center gap-5 text-center', reduced ? undefined : RISE_IN)}>
+      {/* A short screen (under 480 px tall: a phone on its side) lays the still beside the words, so it all fits. */}
+      <div
+        data-part="premiere-content"
+        className={cn(
+          'my-auto flex w-full max-w-md min-w-0 flex-col items-center gap-5 text-center compact-h:max-w-3xl compact-h:flex-row compact-h:justify-center compact-h:gap-8 compact-h:text-left',
+          reduced ? undefined : RISE_IN
+        )}
+      >
         {src && (
           <img
             src={src}
             alt=""
             draggable={false}
             data-part="premiere-still"
-            className={cn('max-h-[52vh] w-auto max-w-full overflow-hidden object-contain', RADIUS_CONTROL, SHADOW_HERO)}
+            className={cn('max-h-[52vh] w-auto max-w-full min-w-0 shrink overflow-hidden object-contain compact-h:max-h-[72vh] compact-h:max-w-[45%]', RADIUS_CONTROL, SHADOW_HERO)}
           />
         )}
-        <div className="min-w-0 space-y-1.5">
-          <h2 id={titleId} className={cn(HEADING, TEXT_3XL, WRAP_TEXT)}>
-            {PREMIERE_HEADING}
-          </h2>
-          {title && <p className={cn('text-[15px] leading-snug', MUTED, WRAP_TEXT)}>{title}</p>}
-        </div>
-        <div className="flex flex-col items-center gap-2">
-          <Button ref={readRef} size="lg" onClick={onRead} data-action="premiere-read">
-            <BookOpen aria-hidden /> Read it
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onClose} className={MUTED}>
-            Not now
-          </Button>
+        <div className="flex min-w-0 flex-col items-center gap-5 compact-h:items-start">
+          <div className="min-w-0 space-y-1.5">
+            <h2 id={titleId} className={cn(HEADING, TEXT_3XL, WRAP_TEXT)}>
+              {PREMIERE_HEADING}
+            </h2>
+            {title && <p className={cn('text-[15px] leading-snug', MUTED, WRAP_TEXT)}>{title}</p>}
+          </div>
+          <div className="flex flex-col items-center gap-2 compact-h:items-start">
+            <Button ref={readRef} size="lg" onClick={onRead} data-action="premiere-read">
+              <BookOpen aria-hidden /> Read it
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onClose} className={MUTED}>
+              Not now
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -8,13 +8,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ImmersiveReaderProps } from '../immersive/ImmersiveReader';
 import type { ReaderRequest } from '../types';
 
-const seen = vi.hoisted(() => ({ props: [] as ImmersiveReaderProps[] }));
+const seen = vi.hoisted(() => ({ props: [] as ImmersiveReaderProps[], mounts: 0 }));
 vi.mock('../immersive/ImmersiveReader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../immersive/ImmersiveReader')>()),
   ImmersiveReader: (p: ImmersiveReaderProps) => {
     seen.props.push(p);
+    // Which instance this is: the real reader reads its opening props (intro, page) once, on mount.
+    const [instance] = React.useState(() => (seen.mounts += 1));
     return (
-      <div data-testid="immersive" data-intro={p.intro ? 'yes' : 'no'} data-read-aloud={p.readAloudOnOpen ? 'yes' : 'no'}>
+      <div data-testid="immersive" data-instance={instance} data-intro={p.intro ? 'yes' : 'no'} data-read-aloud={p.readAloudOnOpen ? 'yes' : 'no'}>
         {p.premiere?.steps({ readAgain: () => undefined })}
         <button type="button" onClick={p.onExit}>
           Exit reader
@@ -33,6 +35,7 @@ import { PREMIERE_HEADING } from '../premiere/PremiereLayer';
 
 beforeEach(() => {
   seen.props = [];
+  seen.mounts = 0;
   vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
   vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
   vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
@@ -84,6 +87,26 @@ describe('ReaderTab: the premiere', () => {
     expect(steps.textContent).not.toMatch(/Library|Publish|cover|¢|\$/i);
     fireEvent.click(screen.getByRole('button', { name: 'Make another' }));
     expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'new_comic' });
+  });
+
+  it('a reader already open starts over on the cover for the premiere (a fresh instance, not a prop change)', () => {
+    const doc = makeSampleDoc();
+    const studio = makeStudio(doc, { runClientAction: vi.fn(), readerRequest: { seq: 1, immersive: true, guided: false } });
+    const tab = (s: typeof studio) => (
+      <FormFactorProvider value={formFactorFor({ w: 1280, h: 800 })}>
+        <ReaderTab studio={s} doc={doc} />
+      </FormFactorProvider>
+    );
+    const { rerender } = render(tab(studio));
+    const before = screen.getByTestId('immersive');
+    expect(before).toHaveAttribute('data-intro', 'no');
+    const first = before.getAttribute('data-instance');
+    // The last page drew while the owner was reading; "Your comic is ready" → Read it.
+    rerender(tab({ ...studio, readerRequest: { ...premiere(), seq: 2 } }));
+    const after = screen.getByTestId('immersive');
+    expect(after.getAttribute('data-instance')).not.toBe(first);
+    expect(after).toHaveAttribute('data-intro', 'yes');
+    expect(seen.props.at(-1)?.premiere).toBeTruthy();
   });
 
   it('an ordinary read has no premiere steps', () => {
