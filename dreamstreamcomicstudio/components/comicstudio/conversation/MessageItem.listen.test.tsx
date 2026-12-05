@@ -3,11 +3,13 @@
 // it streams; nothing where the browser cannot speak.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { Msg } from '../../../shared/comic/doc';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComicDoc, Msg, NextStep } from '../../../shared/comic/doc';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import { READ_TO_ME } from '../../../shared/comic/chipPolicy';
 import { resetSpeechForTests } from '../../../services/speech';
 import { AssistantMessage } from './MessageItem';
-import { makeFakeStudio, resetUsageStatus } from './testing/fixtures';
+import { makeFakeStudio, makeSampleDoc, resetUsageStatus } from './testing/fixtures';
 
 type Utterance = { text: string; lang?: string; voice?: { name: string }; onend?: () => void };
 const spoken: Utterance[] = [];
@@ -75,5 +77,40 @@ describe('Listen on a Director reply', () => {
     vi.unstubAllGlobals();
     render(<AssistantMessage msg={reply('Page 1 is ready.')} studio={makeFakeStudio()} />);
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+  });
+});
+
+describe('Read to me on a finished comic (young and simple)', () => {
+  const doneDoc = (settings: Partial<ComicDoc['settings']> = {}): ComicDoc => {
+    const base = makeSampleDoc();
+    const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
+    return { ...base, settings: { ...base.settings, ...settings }, cover: { ...base.cover, render: drawn }, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
+  };
+  const doneSteps: NextStep[] = [{ label: 'Read it', client: { type: 'open_reader' } }, { label: 'Share it', client: { type: 'open_share' } }];
+  const chipNames = () => within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button').map((b) => b.textContent);
+
+  it('young: Read to me · Read it · Make another; Read to me opens the reader reading aloud', () => {
+    const studio = makeFakeStudio({ doc: doneDoc(), caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
+    render(<AssistantMessage msg={reply('All done!', { nextSteps: doneSteps })} showSuggestions studio={studio} />);
+    expect(chipNames()).toEqual([expect.stringContaining('Read to me'), expect.stringContaining('Read it'), expect.stringContaining('Make another')]);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button')[0]);
+    expect(studio.runNextStep).toHaveBeenCalledWith(expect.objectContaining({ client: READ_TO_ME.client }));
+  });
+
+  it('simple: Read it · Read to me · Make another', () => {
+    const studio = makeFakeStudio({ doc: doneDoc({ voice: 'simple' }), caps: { ...DEFAULT_CAPS, simple: true } });
+    render(<AssistantMessage msg={reply('All done!', { nextSteps: doneSteps })} showSuggestions studio={studio} />);
+    expect(chipNames()).toEqual([expect.stringContaining('Read it'), expect.stringContaining('Read to me'), expect.stringContaining('Make another')]);
+  });
+
+  it('hidden where this device has no voice for the comic', () => {
+    synth.getVoices = () => [{ name: 'Cloud', lang: 'en-US', localService: false }] as never;
+    try {
+      const studio = makeFakeStudio({ doc: doneDoc(), caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
+      render(<AssistantMessage msg={reply('All done!', { nextSteps: doneSteps })} showSuggestions studio={studio} />);
+      expect(chipNames()).toEqual([expect.stringContaining('Read it'), expect.stringContaining('Make another')]);
+    } finally {
+      synth.getVoices = () => VOICES;
+    }
   });
 });

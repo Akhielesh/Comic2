@@ -137,7 +137,7 @@ describe('AssistantMessage — next-step chips', () => {
     expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Make the cover')]);
   });
 
-  it('a young creator with every page and the cover drawn sees Read it · Make another', () => {
+  it('a young creator with every page and the cover drawn sees Read it · Make another (no voice here, so no Read to me)', () => {
     const base = makeSampleDoc();
     const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
     const doc = { ...base, cover: { ...base.cover, render: drawn }, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
