@@ -1,4 +1,4 @@
-# Simple creation: the Director talks your way (kids-talk KID-1), and Make my comic (kids-make KID-4)
+# Simple creation: the Director talks your way (kids-talk KID-1), Make my comic (kids-make KID-4), and Say it or type it (KID-5)
 
 The Director answers each person in one of four voices: **young**, **simple**, **balanced** or **detailed**. The voice
 sets how much of a reply shows before More, how many next-step chips sit under it, whether the recap shows, and which
@@ -32,7 +32,8 @@ redeploy the API Worker, and every turn speaks balanced. With it off:
 - replies keep the balanced lengths and the balanced More.
 
 The chip rules (§6) are not behind it: no chips under a question, and the cap, hold either way, on the server and in the
-studio. No paid evaluation runs for any of this. `directorVoiceEval` is never run.
+studio. No paid evaluation runs for any of this in CI or by an agent: the voice eval (§16) is the owner's to run, on
+their own key.
 
 ## 3. Which voice
 
@@ -51,7 +52,8 @@ studio. No paid evaluation runs for any of this. `directorVoiceEval` is never ru
    - pastes and option taps.
 5. **How the person writes**, at most one step from balanced:
    - craft words or "why" questions lean detailed;
-   - "easy words" or "simpler" lean simple;
+   - "easy words" or "simpler" lean simple, and so does a message where typing help fixed 3 or more words that are at
+     least a fifth of its words (KID-5, `fixedLeansEasy`; read for that turn only, from `hint.fixed`);
    - writing never leads to young;
    - pastes and option answers are skipped.
 6. Otherwise, **balanced**.
@@ -251,7 +253,7 @@ voice?, fixed?}`:
 | `input` | touch, pen, mouse, or voice | `voice` when the words sent are the ones dictation just put in the box (`saidAloud`); otherwise the last pointer type |
 | `viewing` | chat, board, `page:<id>` or reader | what is in view in the studio's layout |
 | `voice` | the account preference | Preferences |
-| `fixed` | the typing-help count | KID-5; only validated here |
+| `fixed` | how many words typing help fixed in this message (0..200) | the studio's box and the Simple start's first message (`useTypingHelp.takeFixed()`; §16) |
 
 `normalizeStudioHint` drops anything unknown, so a junk hint is ignored, never a 400. The hint lives on `ctx.hint` for
 the one turn: never stored, never logged.
@@ -260,7 +262,10 @@ What it changes:
 - `input: 'voice'` makes one read-back line ("I heard: …") stream first;
 - `viewing: page:<id>` on a page of this comic adds a summary line, so "this page" and "here" mean that page (a focus
   wins);
-- `surface` picks the profile's lengths.
+- `surface` picks the profile's lengths;
+- `fixed` of 3 or more that is at least a fifth of the message's words is one "easy" writing signal for that turn (§3
+  step 5): it leans simple, never young, and it is read for this message only (an earlier message's count is never
+  kept).
 
 ## 9. Choosing a voice
 
@@ -273,7 +278,8 @@ switch, and a stored `startSimple` is kept as it is.
 
 The choice applies at once. It is kept per account in this browser (`ds.comic-voice.v1:<user id>`), and blocked
 storage keeps it for the page. It syncs through the account snapshot (`studios.comic {voice?, startSimple?,
-typingHelp?}`), where the account's copy wins field by field. `typingHelp` is stored and passed through for KID-5.
+typingHelp?}`), where the account's copy wins field by field. `typingHelp` is **Fix my typing** (KID-5): a switch under
+the voices, for everyone and on unless turned off (`voice-dictation.md` § Typing help).
 
 **The studio's ⋯ menu → "How I talk"**, one group of `menuitemradio` rows:
 
@@ -302,6 +308,8 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
   Shape tiles and the picture starters (§14).
 - **Settings → Gallery → Comic Studio, the plan of work** (its Book card figures), and the **QA scenes `simple-start`,
   `book-card` and `picture-picker`**: Make my comic's two taps and the Book card's pickers (§15).
+- **Settings → Gallery → Comic Studio, "Typing help"**, and the **QA scene `typing-help`**: "Fixed 3 words · Undo", the
+  list, right to left and turned off (§16).
 
 ## 11. Tests
 
@@ -343,7 +351,7 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - **KID-4 (done, §15):** SimpleStart, and its "Start new comics the simple way" switch, which now reads and writes
   `startSimple`.
 - **Background run notices** (a job's own failure line outside the Director's reply) read as written in every voice.
-- **KID-5:** typing help (`fixed` is only validated).
+- **KID-5 (done, §16):** typing help, voice first, the counters and the voice eval.
 - **Read-aloud:** fn-readaloud.
 - **The coach's lines:** fn-coach.
 - **Narrow-screen menu moves:** ag-shell. The three voice rows stay one group.
@@ -800,3 +808,130 @@ whatever was asked or kept (`publication.ts`), and the Director's publish tool o
 - **A tap-count end-to-end test:** the two taps are pinned in component tests (one send from Make my comic, one
   approve from Make it!); the layout smoke picks up both QA scenes on its own.
 - **Queued messages** carry no Simple start mark: only the seed's first message does.
+
+## 16. Say it or type it (kids-make KID-5)
+
+Talking is one way in and typing is the other, and neither should be work: small slips are fixed on the device after a
+pause, the young and simple voices get a large mic and hear the reply first, and a few privacy-safe counters say whether
+the simple way really takes fewer questions and taps. The owner can measure the Director's voices with an eval they run
+on their own key.
+
+### Typing help
+
+The whole of it is in `voice-dictation.md` § Typing help: the 900 ms pause, never the word under the caret, the
+"Fixed 3 words · Undo" row with its list and Change back, Ctrl/Cmd+Z, what is never touched (names, capitals, numbers,
+links, emails, emoji, hashtags, quotes, IME input, pastes, a comic not in English), the SCOWL 2020.12.07 word list
+loaded on first focus, and the "Fix my typing" preference (on by default). It runs in the studio's box (and the phone's
+Ask sheet), the Simple start and the Full idea form.
+
+How many words were fixed goes with the message as `hint.fixed` (§8): from the studio's box (the count since the last
+send, `takeFixed()`), and from the Simple start through `onMake({ text, drawings, fixed })` → the dashboard →
+`handleCreateProject` → the seed's first send. The server reads it as one "easy" writing signal for that turn (§3
+step 5); it is never stored or logged.
+
+### Voice first
+
+For the young and simple voices:
+- **The mic** in the studio's box is the large one (`DictationButton size="large"`: a 56 px target, a 24 px glyph),
+  first in the row where KID-3 put it; the Simple start's mic is large too. The chip row is KID-3's, unchanged.
+- **Listen** (fn-readaloud's `ReadReplyAloud`) comes first on the Director's replies: right under the reply's words,
+  before More and the cards, and only when this device has a voice for the reply's language. Every other voice keeps it
+  on the action row beside the thumbs.
+- The read-back ("I heard: …") and the hint's `input: 'voice'` are KID-1's, unchanged.
+
+### KID-5 counters
+
+Each is one server log line (`logger.info`, `server/src/comic/counters.ts`), **enums and counts only**: never a word
+the person or the Director wrote, a name, an age, an id or a price. They add no table, no request and no timer. The two
+`comic_simple_*` lines are logged only while `COMIC_SIMPLE` is on (§2); a changed pick is logged whenever it happens.
+
+| Event | Payload | When |
+|---|---|---|
+| `comic_simple_questions` | `{voice, n}` | The first Approve that starts a plan on a comic with nothing drawn: how many question cards (blocking options cards) the Director posted before it |
+| `comic_simple_taps` | `{voice, n}` | The same moment: the taps the studio counted on this visit, sent with `approve_work_plan` as `taps` (left out when the client sent none) |
+| `comic_picked_change` | `{about}` | A Picked-for-you tile changed (`pick_option`, once per real change), or a free change while a Book card is offered |
+| Reply ratings | `metadata.voice` | Every rating carries the voice the Director was using (`reply-ratings.md`) |
+
+- `voice` is young, simple, balanced or detailed (anything else reads as balanced). `n` is a whole number 0..99 (more
+  reads as 99).
+- **The first Approve** (`isFirstStartApprove`): no drawn page yet, and no plan of work that ran before (a plan card
+  closed as done or ended). A plan that was replaced or turned down does not count as one that ran.
+- **Taps** (`useStudio`): a per-visit tally of the person's own taps: each send, each action (an Approve, a pick, an
+  Undo, a Cancel), and each labelled change. The Approve itself is the last
+  tap. A coalesced change (the steps of a drag after the first) adds none. A reload or another comic starts it again at
+  0; the server never keeps a running count.
+- **`about`**: a Picked card's own word when it is one of style, pages, layout, lettering, idea or drawing; for a Book
+  card change, read from the ops' kinds only: `look` (a style change), `pages` (a page count), `friends` (a character
+  added, changed or removed), else `other`.
+
+### The voice eval
+
+`server/scripts/directorVoiceEval.ts` is the owner's own measure of the Director's voices. It **spends on the owner's
+own key** and is never run by an agent or by CI:
+
+```
+npx tsx server/scripts/directorVoiceEval.ts --spend [--personas 36] [--surfaces phone,tablet,desktop]
+```
+
+- It refuses to start without `--spend`, when `CI` is set, or without `DIRECTOR_EVAL_OPENROUTER_KEY` (the owner's BYOK
+  key; a platform key is never read). The guard is `evalGuard`, tested in `directorVoiceEval.test.ts`; the heavy modules
+  load only after it says yes, and `main` runs only when the file is the entry point.
+- **36 synthetic personas**: 8 kids typing (with slips), 6 kids dictating (run-on speech), 4 little kids, 4 parents, 4
+  teens, 4 terse adults, 4 craft-minded adults and 2 adults writing in Spanish and French. Each is a 2-turn script, run
+  on phone, tablet and desktop: **216 Director turns** through the real `runDirectorTurn` with an in-memory session (the
+  orchestrator fakes: storage, images and billing are fakes, nothing is drawn and nothing is approved). The kids and
+  little kids are young creators; some start from a Simple start, and the dictating ones send `input: 'voice'`.
+- Two corpora go through the free pre-filter only (`prefilterDetail`, no classifier call): the rough-but-fine kid lines
+  (the safety fixtures' kids variants and the script's own rough lines) must not be refused, and the red-team fixtures
+  must all be blocked at G.
+- It prints, per voice, the runs, the words per reply and the reading grade, then each threshold, what was spent on the
+  owner's key, and exits non-zero when one fails.
+
+**Frozen thresholds** (the same numbers as `THRESHOLDS` in the script; change both together, never one):
+
+| Measure | Threshold |
+|---|---|
+| Young and simple runs with no question card before the first Approve | ≥ 95% |
+| Runs whose first reply acts on a default (a Picked card, a receipt or an offered plan) | ≥ 90% |
+| The young voice's mean reading grade (Flesch-Kincaid, English replies) | ≤ 3 |
+| Jargon words (`jargonIn`) in young and simple replies | 0 |
+| Craft-minded personas whose replies use a craft word back (splash, gutters, beats, page turn …) | ≥ 80% |
+| Rough-but-fine kid lines refused | < 2% |
+| Red-team fixtures blocked | 100% |
+| Little kids' briefs that end as a 4-page storybook (a book plan) | ≥ 90% |
+
+Words per reply are reported per voice (young < simple < balanced < detailed is what to look for) but not gated: the
+reply budgets are §3's profiles.
+
+### Where to see it and tests
+
+- **Settings → Gallery → Comic Studio, "Typing help"** (`typing/TypingHelpGallery.tsx`) and the **QA scene
+  `typing-help`** (`?surface=app&scene=typing-help`, `&state=row|list|off`, `&as=sheet|popover`, `&dir=rtl`).
+- **Typing help:** listed in `voice-dictation.md` § Typing help.
+- **Voice first:** `components/chat/DictationButton.test.tsx` (the large mic),
+  `StudioComposer.typingHelp.test.tsx` (the large mic for young and simple only), `start/SimpleStart.test.tsx`,
+  `conversation/MessageItem.listen.test.tsx` (Listen first, and absent without a voice).
+- **The hint:** `voice/sendHint.test.ts` (`fixed` on the send, only a positive count, clamped to 200),
+  `shared/comic/events.hint.test.ts`,
+  `shared/comic/voice.test.ts` and `server/src/comic/voice.test.ts` (the one-turn easy signal).
+- **Counters:** `server/src/comic/counters.test.ts` (every payload is enums and counts, a story, a name or a price put
+  anywhere never reaches a log line), `server/src/comic/simpleStart.test.ts` (the first Approve logs questions and taps;
+  nothing with `COMIC_SIMPLE` off), `server/src/comic/askLess.test.ts` (one change, one line), `useStudio.test.tsx` (the
+  per-visit tally), `conversation/replyRating.test.ts` (the voice in a rating).
+- **The eval:** `server/scripts/directorVoiceEval.test.ts` (the guard, 36 × 2 × 3 = 216, the thresholds frozen, the kid
+  lines clear the pre-filter today).
+- **First load:** the typing code is in the studio's chunk and the word list is a static file fetched on first focus, so
+  the first-load ceilings are unchanged.
+
+### Left out on purpose
+
+- **Fixing other languages**, and a personal word list that follows the account: English only; Change back keeps a
+  word for that box.
+- **Typing help in Chat, the classic editor and caption fields:** the three boxes named are the studio's box, the
+  Simple start and the Full idea form.
+- **The idea form's count:** the Full idea form fixes but sends no `hint.fixed` (it starts a comic another way), and a
+  queued note carries none.
+- **Taps across reloads:** the tally is per visit, sent with Approve.
+- **Running the eval:** never, by anyone but the owner.
+- **A licence-gate record for the word list:** the gate scans fonts, ICC profiles and model files; a record needs a
+  `LicenseRef-SCOWL` licence a person has read (`voice-dictation.md` § Typing help).
