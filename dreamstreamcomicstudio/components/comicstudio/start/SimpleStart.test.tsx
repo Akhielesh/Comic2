@@ -26,7 +26,16 @@ const AT_390 = formFactorFor({ w: 390, h: 844, coarse: true });
 const SIDEWAYS = formFactorFor({ w: 844, h: 390, coarse: true });
 const AT_1440 = formFactorFor({ w: 1440, h: 900, coarse: false });
 
-const prepared = (f: File): PreparedImage => ({ blob: f, mimeType: f.type, w: 800, h: 600, hash: `h-${f.name}`, name: f.name, bytes: f.size, sourceBytes: f.size });
+const prepared = (f: File): PreparedImage => ({
+  blob: f,
+  mimeType: f.type,
+  w: 800,
+  h: 600,
+  hash: `h-${f.name}`,
+  name: f.name,
+  bytes: f.size,
+  sourceBytes: f.size
+});
 
 const ways = (): SimpleStartWays => ({ onDraft: vi.fn(), onStart: vi.fn(), onStartBlank: vi.fn(), onClassic: vi.fn(), onHandmade: vi.fn(), onImages: vi.fn() });
 

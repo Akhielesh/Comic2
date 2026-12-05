@@ -41,6 +41,8 @@ export interface DrawingTrayDeps {
   reject?: (file: DrawingFile) => Promise<string | null>;
   createUrl?: (blob: Blob) => string;
   revokeUrl?: (url: string) => void;
+  /** QA scenes and tests only: drawings the tray starts with, added once when it mounts. */
+  initial?: readonly DrawingFile[];
 }
 
 export interface DrawingTrayApi {
@@ -189,6 +191,14 @@ export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
     [commit, prepareOne]
   );
 
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current) return;
+    seeded.current = true;
+    const initial = depsRef.current.initial;
+    if (initial?.length) add(initial);
+  }, [add]);
+
   const ready = useMemo(() => drawings.flatMap((d) => (d.state === 'ready' && d.prepared ? [d.prepared] : [])), [drawings]);
   return {
     drawings,
@@ -278,8 +288,28 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
           {tray.full ? `${MAX_DRAWINGS} is the most` : canCapture ? `Up to ${MAX_DRAWINGS}` : `Up to ${MAX_DRAWINGS}, or drop them here`}
         </span>
       </div>
-      <input ref={pick} type="file" accept={RASTER_ACCEPT_ATTR} multiple hidden tabIndex={-1} onChange={(e) => take(e.currentTarget)} data-drawing-input="pick" />
-      {canCapture && <input ref={camera} type="file" accept={RASTER_ACCEPT_ATTR} capture="environment" hidden tabIndex={-1} onChange={(e) => take(e.currentTarget)} data-drawing-input="camera" />}
+      <input
+        ref={pick}
+        type="file"
+        accept={RASTER_ACCEPT_ATTR}
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(e) => take(e.currentTarget)}
+        data-drawing-input="pick"
+      />
+      {canCapture && (
+        <input
+          ref={camera}
+          type="file"
+          accept={RASTER_ACCEPT_ATTR}
+          capture="environment"
+          hidden
+          tabIndex={-1}
+          onChange={(e) => take(e.currentTarget)}
+          data-drawing-input="camera"
+        />
+      )}
 
       {count > 0 && (
         <ul aria-label="Your drawings" className="mt-3 flex flex-wrap gap-x-3 gap-y-2">
@@ -308,12 +338,24 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
                     onClick={() => removeAndRefocus(d.id)}
                     className={cn('absolute -end-4 -top-4 grid size-11 place-items-center disabled:opacity-50', RADIUS_ROUND, FOCUS_RING)}
                   >
-                    <span aria-hidden className={cn('grid size-6 place-items-center border border-[var(--ds-hairline)] bg-[var(--ds-surface)]', RADIUS_ROUND, SHADOW_SOFT, INK, TRANSITION)}>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'grid size-6 place-items-center border border-[var(--ds-hairline)] bg-[var(--ds-surface)]',
+                        RADIUS_ROUND,
+                        SHADOW_SOFT,
+                        INK,
+                        TRANSITION
+                      )}
+                    >
                       <X className="size-3.5" />
                     </span>
                   </button>
                 </div>
-                <span className={cn('w-full text-center text-[12px] leading-4', d.state === 'failed' ? INK : MUTED)} title={d.state === 'failed' ? d.message : undefined}>
+                <span
+                  className={cn('w-full text-center text-[12px] leading-4', d.state === 'failed' ? INK : MUTED)}
+                  title={d.state === 'failed' ? d.message : undefined}
+                >
                   {STATE_WORDS[d.state]}
                   {d.state === 'failed' && d.message && <span className="sr-only">: {d.message}</span>}
                 </span>

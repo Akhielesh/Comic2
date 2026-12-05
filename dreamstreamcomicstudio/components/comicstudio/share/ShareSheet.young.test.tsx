@@ -32,7 +32,15 @@ const view = (over: Partial<PublicationOwnerView> = {}): PublicationOwnerView =>
   publishedRev: 4,
   docRev: 4,
   behind: false,
-  readiness: { ok: true, drawnPages: 4, plannedPages: 4, missing: [], stalePages: [], safety: { status: 'cleared', blockedPages: [], reasons: [] }, languages: [{ lang: 'en', publishable: true, blocking: [] }] },
+  readiness: {
+    ok: true,
+    drawnPages: 4,
+    plannedPages: 4,
+    missing: [],
+    stalePages: [],
+    safety: { status: 'cleared', blockedPages: [], reasons: [] },
+    languages: [{ lang: 'en', publishable: true, blocking: [] }]
+  },
   ...over
 });
 const NEVER_PUBLISHED = view({ visibility: 'private', status: null, slug: undefined, url: undefined, stats: undefined });
@@ -67,7 +75,12 @@ describe('publishDefaultsFor', () => {
   });
 
   it('a handmade book keeps its family link; the byline and the Library are as they were', () => {
-    expect(publishDefaultsFor({ handmade: {} as never }, DEFAULT_CAPS)).toEqual({ familyLink: true, preselectLink: true, grownUpFirst: false, bylineOff: false });
+    expect(publishDefaultsFor({ handmade: {} as never }, DEFAULT_CAPS)).toEqual({
+      familyLink: true,
+      preselectLink: true,
+      grownUpFirst: false,
+      bylineOff: false
+    });
   });
 
   it('everyone else (and an older server with no caps): the sheet as it was', () => {
@@ -91,7 +104,10 @@ describe('ShareSheet for a young creator', () => {
     expect(screen.queryByText('Show my username')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     await waitFor(() =>
-      expect(api.publishComic).toHaveBeenCalledWith(studio.doc!.id, expect.objectContaining({ visibility: 'unlisted', allowDownload: true, showCreator: false }))
+      expect(api.publishComic).toHaveBeenCalledWith(
+        studio.doc!.id,
+        expect.objectContaining({ visibility: 'unlisted', allowDownload: true, showCreator: false })
+      )
     );
   });
 

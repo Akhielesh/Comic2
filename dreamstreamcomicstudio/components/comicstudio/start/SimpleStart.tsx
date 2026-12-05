@@ -160,7 +160,14 @@ export const SimpleStart: React.FC<SimpleStartProps> = ({ idea, onIdea, pending,
           )}
         />
         <div className="flex items-center gap-2 px-2 pb-2 pt-1">
-          <DictationButton disabled={pending} align="start" showHeard onStart={stopSpeaking} onFinal={onDictationFinal} onTypeInstead={() => box.current?.focus()} />
+          <DictationButton
+            disabled={pending}
+            align="start"
+            showHeard
+            onStart={stopSpeaking}
+            onFinal={onDictationFinal}
+            onTypeInstead={() => box.current?.focus()}
+          />
           <span className={cn('text-[length:var(--ds-text-sm)]', MUTED)}>Say it, or type it</span>
         </div>
       </div>
@@ -229,7 +236,14 @@ export const SimpleStart: React.FC<SimpleStartProps> = ({ idea, onIdea, pending,
         </div>
       </form>
       <details className="group min-w-0" data-simple-start-more="">
-        <summary className={cn('flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 px-1 text-[length:var(--ds-text-base)] [&::-webkit-details-marker]:hidden', INK, RADIUS_CONTROL, FOCUS_RING)}>
+        <summary
+          className={cn(
+            'flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 px-1 text-[length:var(--ds-text-base)] [&::-webkit-details-marker]:hidden',
+            INK,
+            RADIUS_CONTROL,
+            FOCUS_RING
+          )}
+        >
           More ways to start
           <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
         </summary>

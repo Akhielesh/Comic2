@@ -47,7 +47,11 @@ describe('uploadDrawingsToInbox', () => {
       running -= 1;
       return { ref: { path: `p/${params.name}` } as never, ops: [], urls: {} };
     });
-    await uploadDrawingsToInbox('proj_1', ['1', '2', '3', '4', '5', '6'].map((n) => drawing(`${n}.webp`)), upload);
+    await uploadDrawingsToInbox(
+      'proj_1',
+      ['1', '2', '3', '4', '5', '6'].map((n) => drawing(`${n}.webp`)),
+      upload
+    );
     expect(most).toBe(2);
   });
 
