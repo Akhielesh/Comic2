@@ -26,6 +26,7 @@ import {
   type Character,
   type ComicDoc,
   type NextStep,
+  type RefAsset,
   type RenderTarget
 } from '../../../shared/comic/doc.js';
 import type { StudioFocus } from '../../../shared/comic/events.js';
@@ -39,6 +40,9 @@ import { formatUsd, type ImageJobKind } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/comic/plan.js';
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
+import type { Voice } from '../../../shared/comic/voice.js';
+import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
+import { studioLine, type LineKey, type LineVars } from './voice/lines/index.js';
 
 // ── Text helpers ─────────────────────────────────────────────────────────────
 
@@ -88,7 +92,8 @@ export const REDRAW_RE =
 /** The user wants to skip reviewing a plan written this turn. */
 export const SKIP_REVIEW_RE = /\b(just|straight|skip|right away|immediately)\b.*\b(draw|render|generate|paint)|\b(draw|render|generate) (?:it |them |everything |all )?(?:all )?(?:now|right now|immediately|straight away)\b|\bno need to (?:show|review)\b/i;
 const NEGATED_DRAW_RE = /\b(?:don'?t|do not|dont|never|no need to|not yet|without|before you|stop)\b[^.?!]{0,24}\b(?:draw|render|generate|paint|spend)/i;
-const PRICE_QUESTION_RE = /\b(how much|what would it cost|cost(?:s)?\b|price|pricing|quote|estimate)\b/i;
+/** A question about what something costs (never a draw by itself; the plan of work answers it for the whole comic). */
+export const PRICE_QUESTION_RE = /\b(how much|what would it cost|cost(?:s)?\b|price|pricing|quote|estimate)\b/i;
 /** Complaints / feedback about drawn art (never a reason to spend by itself). */
 export const COMPLAINT_RE =
   /\b(bad|wrong|ugly|weird|awful|terrible|off|creepy|blurry|messy|broken|not right|isn'?t right|doesn'?t (?:look|match|represent|resemble)|does not (?:look|match|represent|resemble)|don'?t like|do not like|hate|not like (?:her|him|them|my|the)|looks? (?:off|strange|odd|wrong|bad))\b/i;
@@ -277,10 +282,13 @@ export function recapLine(doc: ComicDoc): string {
 export type ContradictionGap = 'contradiction_pages' | 'contradiction_style' | 'contradiction_pinned' | 'contradiction_note';
 /** A dialogue request that matches several lines (plan §3 A3.2, Track B): dialogue_edit asks "Which line?". */
 export type DialogueGap = 'dialogue_target';
-export type MaterialGap = 'attachments_purpose' | 'vague_group' | 'page_count' | 'spend_intent' | ContradictionGap | DialogueGap;
+export type MaterialGap = 'photo_person' | 'attachments_purpose' | 'vague_group' | 'page_count' | 'spend_intent' | ContradictionGap | DialogueGap;
 
 /** What the OPEN QUESTIONS line may consider beyond the four classic gaps. */
 export interface GapOptions {
+  /** Who is asked (shared/comic/voice.ts): young and simple are never asked about page count, a vague group or what
+   *  images are for — the Director decides those and offers a change. */
+  voice?: Voice;
   /** The contradiction gaps (caps.liveAgent.conflicts, conflictGuardOn); off = exactly the classic gaps. */
   contradictions?: boolean;
   /** What the creator has selected (a pinned balloon they ask to move). */
@@ -692,45 +700,60 @@ export function materialGaps(doc: ComicDoc, userText: string, opts: GapOptions =
   const gaps: MaterialGap[] = opts.contradictions ? contradictionsOf(doc, userText, opts.focus).map((c) => c.gap) : [];
   // Behind the same flag as the contradictions (COMIC_CONFLICT_GUARD): the plan's A3.2 list carries it with them.
   if (opts.contradictions && dialogueTargetGap(doc, userText, opts.focus)) gaps.push('dialogue_target');
+  const plain = opts.voice === 'young' || opts.voice === 'simple';
   const lastUser = [...doc.conversation].reverse().find((m) => m.role === 'user');
-  const attached = lastUser?.attachments?.map((a) => a.path) || [];
+  const attached = (lastUser?.attachments || []).filter((a): a is RefAsset => !!a?.path);
   if (attached.length) {
     const used = new Set<string>([
       ...doc.style.refs.map((r) => r.path),
       ...doc.cast.flatMap((c) => c.refs.map((r) => r.path)),
       ...doc.places.flatMap((p) => p.refs.map((r) => r.path))
     ]);
-    if (attached.some((p) => !used.has(p)) && !PURPOSE_RE.test(text)) gaps.push('attachments_purpose');
+    // A drawing is the look and the hero (decided, never asked); a real photo of a person is asked about (the Director
+    // never guesses who a real person is); anything else is decided by young and simple, asked by the others.
+    const open = attached.filter((a) => !used.has(a.path) && a.photo !== false);
+    if (open.length && !PURPOSE_RE.test(text)) {
+      // A photo whose verdict did not say photo or drawing (photo absent) still counts: only an explicit drawing is decided.
+      if (open.some((a) => a.subject === 'person')) gaps.push('photo_person');
+      else if (!plain) gaps.push('attachments_purpose');
+    }
   }
   const premise = `${text} ${clean(doc.brief.premise)}`;
-  if (VAGUE_GROUP_RE.test(premise) && !doc.cast.some((c) => castKindOf(c) !== 'person')) gaps.push('vague_group');
+  if (!plain && VAGUE_GROUP_RE.test(premise) && !doc.cast.some((c) => castKindOf(c) !== 'person')) gaps.push('vague_group');
   const story = !!(clean(doc.brief.premise) || clean(doc.brief.logline) || doc.cast.length || clean(doc.source.script));
   const stated = PAGE_COUNT_RE.test(text) || doc.brief.notes.some((n) => PAGE_COUNT_RE.test(n)) || PAGE_COUNT_RE.test(clean(doc.brief.premise));
-  if (doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
+  if (!plain && doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
   const drawn = doc.pages.some((p) => p.render.status === 'ready') || doc.cover.render.status === 'ready' || doc.cast.some((c) => c.sheet.status === 'ready');
   if (drawn && COMPLAINT_RE.test(text) && drawIntentOf(text) === 'none') gaps.push('spend_intent');
   return gaps;
 }
 
 const GAP_TEXT: Record<Exclude<MaterialGap, ContradictionGap | DialogueGap>, string> = {
-  attachments_purpose: 'the user attached images without saying what they are — ask who/what they show (a character, the style to follow, or a place) unless it is obvious.',
+  photo_person: 'a real photo of a person, and the user did not say who they are in the story — ask once (ask_user, cast pictures first); never guess who a real person is.',
+  attachments_purpose: 'the user attached images without saying what they are for — pick one (a character, the look or a place) and say so in one clause.',
   vague_group: 'the user mentioned a vague group (e.g. "other animals") — pick 2–3 that fit, cast them (kind, count), name them in your reply; do not ask open-ended.',
-  page_count: 'no page count yet — propose one (default first) in an ask_user, or pick a sensible one and say so.',
+  page_count: 'no page count yet — pick one, say so, offer_choices (about pages).',
   spend_intent: 'the user gave feedback on drawn art — ask which fix they want (free options first, paid ones with prices) before spending anything.'
 };
+
+/** What the Director does with "You decide" (said in the OPEN QUESTIONS line, never a second rule in the prompt). */
+export const YOU_DECIDE_TEXT =
+  'The user said "you decide": take the recommended option of the open question (else the first; else your own best pick), say what you chose in one clause, and carry on. Ask nothing.';
 
 /**
  * The OPEN QUESTIONS line for the doc summary ('' when nothing is open). With `opts.contradictions` (the conflict
  * guard's flag) a contradiction comes first, in words that quote the earlier decision.
  */
 export const openQuestionsLine = (doc: ComicDoc, userText: string, opts: GapOptions = {}): string => {
+  // "You decide" (the chip on an open question, or typed): the Director picks; nothing is asked this turn.
+  if (isYouDecide(userText)) return `OPEN QUESTIONS: none. ${YOU_DECIDE_TEXT}`;
   if (opts.contradictions) {
     const first = contradictionsOf(doc, userText, opts.focus)[0];
     if (first) return `OPEN QUESTIONS: ${first.text}`;
     const which = dialogueTargetGap(doc, userText, opts.focus);
     if (which) return `OPEN QUESTIONS: ${which.text}`;
   }
-  const first = materialGaps(doc, userText)[0];
+  const first = materialGaps(doc, userText, { ...(opts.voice ? { voice: opts.voice } : {}) })[0];
   return first ? `OPEN QUESTIONS: ${GAP_TEXT[first as Exclude<MaterialGap, ContradictionGap | DialogueGap>]}` : '';
 };
 
@@ -872,14 +895,24 @@ export function retryNextSteps(doc: ComicDoc, failed: RenderTarget[], byok = fal
   return steps;
 }
 
-/** The single most useful next step for a "Done." reply, by phase. */
-export function phaseHint(doc: ComicDoc): string {
-  if (!clean(doc.brief.premise) && !clean(doc.brief.logline) && !doc.cast.length && !clean(doc.source.script)) return 'Tell me about your story — who is in it and what happens?';
-  if (doc.style.status === 'empty') return 'Next: pick a style?';
-  if (!doc.pages.length) return 'Next: plan the pages?';
-  if (pageTargets(doc).length) return 'Next: draw the pages?';
-  if (coverNeedsDraw(doc)) return 'Want the cover next?';
-  return 'Read it, or tell me what to change.';
+/**
+ * The single most useful next step for a "Done." reply, by phase, in a voice (simple-creation.md § Studio lines; no
+ * voice or seed: the studio's original wording).
+ */
+export function phaseHint(doc: ComicDoc, voice: Voice = 'balanced', seed?: string): string {
+  const key: LineKey =
+    !clean(doc.brief.premise) && !clean(doc.brief.logline) && !doc.cast.length && !clean(doc.source.script)
+      ? 'phase_story'
+      : doc.style.status === 'empty'
+        ? 'phase_style'
+        : !doc.pages.length
+          ? 'phase_plan'
+          : pageTargets(doc).length
+            ? 'phase_draw'
+            : coverNeedsDraw(doc)
+              ? 'phase_cover'
+              : 'phase_done';
+  return studioLine(key, voice, {}, seed);
 }
 
 /**
@@ -916,6 +949,12 @@ export interface ComposeInput {
   after: ComicDoc;
   turn: DirectorTurn;
   userText: string;
+  /** The voice the lines read in (absent: balanced, the studio's original wording). */
+  voice?: Voice;
+  /** Which variant each line reads (absent: the original wording). */
+  seed?: string;
+  /** The word budget (absent: 60, or 48 with a question); young and simple pass their profile's. */
+  words?: number;
 }
 
 const BRIEF_KEYS = ['title', 'audience', 'genre', 'tone', 'setting', 'premise', 'logline'] as const;
@@ -962,6 +1001,8 @@ const approxPrice = (p: string): string => (/\$/.test(p) ? `≈ ${p.replace(/^[�
  */
 export function composeTurnReply(i: ComposeInput): string {
   const { before, after, turn } = i;
+  const voice: Voice = i.voice ?? 'balanced';
+  const say = (key: LineKey, vars: LineVars = {}) => studioLine(key, voice, vars, i.seed);
   // Each clause has a drop priority for the word budget: 0 = never dropped (money, failures,
   // the IP homage, errors — honesty beats brevity), higher numbers are dropped first.
   const clauses: Array<{ text: string; drop: number }> = [];
@@ -974,7 +1015,7 @@ export function composeTurnReply(i: ComposeInput): string {
   const changes = understandingChanges(before, after);
   const early = userTurnCount(after) <= 3;
   const recapped = !!recap && ((early && changes >= 1) || changes >= 2);
-  if (recapped) add(`Got it — ${recap}.`, 2);
+  if (recapped) add(say('recap', { recap }), 2);
 
   // 2) IP homage, said once (never dropped: doc.safety.ipNoted marks it as said).
   if (turn.ipNames?.length) {
@@ -985,46 +1026,47 @@ export function composeTurnReply(i: ComposeInput): string {
   }
 
   // 3) Style and cast changes not already covered by the recap.
-  if (!recapped && clean(before.style.name) !== clean(after.style.name) && clean(after.style.name)) add(`Style: ${clean(after.style.name)}.`, 3);
+  if (!recapped && clean(before.style.name) !== clean(after.style.name) && clean(after.style.name)) add(say('style_is', { name: clean(after.style.name) }), 3);
   const added = after.cast.filter((c) => !before.cast.some((b) => b.id === c.id));
-  if (!recapped && added.length) add(`Cast: ${joinList(added.slice(0, 5).map((c) => castNoun(c)))}${added.length > 5 ? ` and ${added.length - 5} more` : ''}.`, 3);
+  if (!recapped && added.length) add(say('cast_is', { list: `${joinList(added.slice(0, 5).map((c) => castNoun(c)))}${added.length > 5 ? ` and ${added.length - 5} more` : ''}` }), 3);
   else if (recapped && added.some((c) => castKindOf(c) !== 'person') && /\b(other|some|few|several|animals|creatures|friends|critters)\b/i.test(i.userText)) {
-    add('I picked those companions — change them any time.', 3);
+    add(say('companions'), 3);
   }
 
   // 4) The plan.
   const planned = turn.plannedThisTurn && after.pages.length;
   if (planned) {
     const p1 = [...after.pages].sort((a, b) => a.n - b.n)[0];
-    add(`Here's the plan — ${plural(after.pages.length, 'page')}, ${plural(totalPanels(after), 'panel')}${p1?.summary ? `: ${clip(clean(p1.summary), 90)}` : ''}.`, 1);
+    const panels = plural(totalPanels(after), 'panel');
+    add(say('plan_is', { pages: plural(after.pages.length, 'page'), panels, pictures: panels.replace(/\bpanels?\b/, (w) => (w === 'panel' ? 'picture' : 'pictures')), first: p1?.summary ? `: ${clip(clean(p1.summary), 90)}` : '' }), 1);
   }
 
   // 5) Money: failed runs, started runs, gates, nothing to draw.
   if (failure) add(failure);
   else {
     const started = turn.log.map((l) => STARTED_RE.exec(l.result)).find(Boolean);
-    if (started) add(`Drawing ${started[1]} now (${approxPrice(started[2])}) — it appears on the board as it finishes.`);
+    if (started) add(say('drawing_now', { what: started[1], price: approxPrice(started[2]) }));
     const gate = after.gate?.status === 'open' && before.gate?.id !== after.gate.id ? after.gate : null;
-    if (gate) add(`That's ≈ ${formatUsd(gate.estimateUsd)} for ${clean(gate.title).replace(/^Draw |\?$/g, '') || 'the drawing'} — tap Approve when you're ready.`);
+    if (gate) add(say('approve_price', { price: `≈ ${formatUsd(gate.estimateUsd)}`, what: clean(gate.title).replace(/^Draw |\?$/g, '') || 'the drawing' }));
     else if (!started) {
       const gatedLog = turn.log.map((l) => GATED_RE.exec(l.result)).find(Boolean);
-      if (gatedLog) add(`That's ${approxPrice(gatedLog[1])} for ${gatedLog[2]} — tap Approve when you're ready.`);
+      if (gatedLog) add(say('approve_price', { price: approxPrice(gatedLog[1]), what: gatedLog[2] }));
     }
     if (turn.outcome === 'nothing' && !started) add(nothingLine(after, turn));
   }
 
   // 6) Small free edits.
-  if (!clauses.length && turn.captured.length) add(`Done — ${joinList(turn.captured.slice(0, 4))}.`);
+  if (!clauses.length && turn.captured.length) add(say('done', { list: joinList(turn.captured.slice(0, 4)) }));
 
   // 7) Errors only.
   if (!clauses.length && turn.log.length && turn.log.every((l) => !l.ok)) {
     const err = firstErrorLine(turn);
-    add(err ? `I couldn't do that: ${err}` : "I couldn't do that one — could you say it another way?");
+    add(err ? say('couldnt_err', { err }) : say('couldnt'));
   }
 
   // 8) Fit the budget by dropping the least important clauses first (never the money/failure lines).
   const question = clean(turn.question);
-  const budget = question ? 48 : 60;
+  const budget = i.words ? (question ? Math.round(i.words * 0.8) : i.words) : question ? 48 : 60;
   const kept = [...clauses];
   const total = () => kept.reduce((n, c) => n + words(c.text), 0);
   while (total() > budget) {
@@ -1034,7 +1076,7 @@ export function composeTurnReply(i: ComposeInput): string {
   }
   let body = kept.map((c) => c.text).join(' ').trim();
   if (question) body = body ? `${body} ${/[?]$/.test(question) ? question : `${question}?`}` : question;
-  if (!body) body = turn.log.length ? `Done. ${phaseHint(after)}` : phaseHint(after);
+  if (!body) body = turn.log.length ? `${voice === 'young' ? 'Done!' : 'Done.'} ${phaseHint(after, voice, i.seed)}` : phaseHint(after, voice, i.seed);
   return body.trim();
 }
 

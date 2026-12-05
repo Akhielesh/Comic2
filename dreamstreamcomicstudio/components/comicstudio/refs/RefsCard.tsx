@@ -8,7 +8,7 @@ import { Images, Sparkles } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
 import { refsOf } from '../../../shared/comic/refs';
 import { effectiveRating } from '../../../shared/comic/safety';
-import { byokFromDoc } from '../board/boardModel';
+import { studioByok } from '../board/boardModel';
 import type { CardProps } from '../extensions';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../conversation/ui';
 import { SafetyVeil } from '../safety/SafetyVeil';
@@ -39,7 +39,7 @@ export const RefsCard: React.FC<CardProps<RefsCardType>> = ({ card, studio }) =>
   const wanted = new Set(card.paths || []);
   const here = list.filter((r) => wanted.has(r.path));
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
-  const hint = sheetHint(doc, card.owner, byokFromDoc(doc), cost.approx, prices);
+  const hint = sheetHint(doc, card.owner, studioByok(studio, doc), cost.approx, prices);
   const character = card.owner.kind === 'character' ? doc.cast.find((c) => c.id === (card.owner as { id: string }).id) : undefined;
   const target = card.owner.kind === 'style' ? 'the style' : name;
   const title = here.length ? `${plural(here.length, 'photo')} on ${target}` : `Photos for ${target}`;
@@ -73,7 +73,7 @@ export const RefsCard: React.FC<CardProps<RefsCardType>> = ({ card, studio }) =>
           <PrimaryButton
             className="min-h-[44px]"
             disabled={studio.isRendering({ kind: 'sheet', id: character.id })}
-            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}) })}
+            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}), quotedUsd: hint.usd })}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden />
             {hint.changed ? `Redraw ${name}'s sheet` : `Draw ${name}'s sheet`}

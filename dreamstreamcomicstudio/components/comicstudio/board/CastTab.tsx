@@ -30,11 +30,11 @@ import type { StudioController } from '../types';
 import { RefStrip } from '../refs/RefStrip';
 import { sheetHint } from '../refs/refsModel';
 import { EmptyIllustration, FrameBadge, ImageFrame, VersionsButton, frameSources } from './ImageFrame';
-import { CLEAR, byokFromDoc, estimateOne, hasImage, initials, isBusy, jobModel, nameHue, plural, renderModelNickname, sheetVisualStatus } from './boardModel';
+import { CLEAR, estimateOne, hasImage, initials, isBusy, jobModel, nameHue, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { CharacterDetail, characterCardId } from './CharacterDetail';
-import { ConfirmStrip, EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, Surface, cx, useClickGuard } from './ui';
+import { ConfirmStrip, EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, Surface, cx, drawButtonFor, useClickGuard } from './ui';
 
 type LookKey = Exclude<keyof CharacterLook, 'summary'>;
 
@@ -267,7 +267,7 @@ export const CharacterCard: React.FC<{ studio: StudioController; doc: ComicDoc; 
   const groupSize = typeof c.count === 'number' && c.count > 1 ? Math.min(CAST_GROUP_MAX, Math.floor(c.count)) : 1;
   // Likeness only matters once there is a photo to use (or someone already chose one).
   const showLikeness = c.refs.length > 0 || !!c.likeness;
-  const renderSheet = () => fire('sheet', () => studio.act({ type: 'render_sheets', characterIds: [c.id], force: true }));
+  const renderSheet = () => fire('sheet', () => studio.act({ type: 'render_sheets', characterIds: [c.id], force: true, quotedUsd: price }));
   const appearances = doc.pages.reduce((n, p) => n + p.panels.filter((panel) => panel.castIds.includes(c.id)).length, 0);
   // "Drawn from older photos": the ready sheet's photos differ from today's pick (a SET compare).
   const hint = sheetHint(doc, { kind: 'character', id: c.id }, byok, undefined, prices);
@@ -484,7 +484,7 @@ export const PlaceCard: React.FC<{ studio: StudioController; doc: ComicDoc; plac
   const src = frameSources(studio.urlFor, p.sheet.asset, { sizes: '(max-width: 640px) 90vw, 320px' });
   const price = estimateOne(doc, 'place', byok, 1, prices).usd;
   const set = (patch: Partial<Place>) => void studio.patch([{ op: 'place', id: p.id, patch }]);
-  const renderSheet = () => fire('sheet', () => studio.act({ type: 'render_sheets', characterIds: [p.id], force: true }));
+  const renderSheet = () => fire('sheet', () => studio.act({ type: 'render_sheets', characterIds: [p.id], force: true, quotedUsd: price }));
   const used = doc.pages.reduce((n, page) => n + page.panels.filter((panel) => panel.placeId === p.id).length, 0);
   const showFrame = drawn || busy || status === 'failed';
   const priceId = `price-place-${p.id}`;
@@ -557,7 +557,8 @@ export const PlaceCard: React.FC<{ studio: StudioController; doc: ComicDoc; plac
 };
 
 export const CastTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
-  const byok = byokFromDoc(doc);
+  // Who pays is the server's answer (caps.byok): every Render button binds the price it shows.
+  const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
@@ -566,6 +567,8 @@ export const CastTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({
   const cast = [...doc.cast].sort((a, b) => tierOrder[a.tier] - tierOrder[b.tier]);
   const missing = doc.cast.filter((c) => c.tier !== 'extra' && c.sheet.status !== 'ready' && !isBusy(c.sheet));
   const missingPrice = estimateOne(doc, 'sheet', byok, missing.length, prices).usd;
+  // A ghost while an approval is open: its Approve is the screen's one primary action.
+  const RenderAll = drawButtonFor(doc);
   const addCharacter = () =>
     void studio.patch([{ op: 'character', id: newId('ch'), patch: { name: `New character ${doc.cast.length + 1}`, tier: 'support', look: { summary: '' } } }]);
   const addPlace = () => void studio.patch([{ op: 'place', id: newId('pl'), patch: { name: `New place ${doc.places.length + 1}`, look: '' } }]);
@@ -586,14 +589,14 @@ export const CastTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({
         </SectionTitle>
         {missing.length > 0 && (
           <div className="mb-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <PrimaryButton
+            <RenderAll
               size="xs"
               busy={busyKey === 'all'}
               aria-describedby="cast-missing-price"
-              onClick={() => fire('all', () => studio.act({ type: 'render_sheets', characterIds: missing.map((c) => c.id) }))}
+              onClick={() => fire('all', () => studio.act({ type: 'render_sheets', characterIds: missing.map((c) => c.id), quotedUsd: missingPrice }))}
             >
               <Sparkles className="h-3 w-3" aria-hidden /> Render {plural(missing.length, 'sheet')}
-            </PrimaryButton>
+            </RenderAll>
             <span id="cast-missing-price" className="text-[11px] tabular-nums text-[var(--ds-muted)]">
               {cost.quote(missingPrice)} · {missing.map((c) => c.name).join(', ')}
             </span>

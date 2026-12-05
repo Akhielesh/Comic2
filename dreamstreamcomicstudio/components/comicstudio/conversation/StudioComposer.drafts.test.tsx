@@ -54,7 +54,7 @@ describe('the Director’s box keeps its draft', () => {
     type('Make page 2 rain');
     fireEvent.change(fileInput(), { target: { files: [new File(['x'], 'cat.png', { type: 'image/png' })] } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
-    first.unmount(); // All comics, Library, a recent comic: the studio goes away
+    first.unmount(); // My comics, Library, a recent comic: the studio goes away
 
     render(owned(<StudioComposer studio={studio} />));
     expect(box().value).toBe('Make page 2 rain');

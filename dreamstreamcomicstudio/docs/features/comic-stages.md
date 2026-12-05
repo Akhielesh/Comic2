@@ -80,6 +80,16 @@ is a look choice, which reopens Style, §2), in this order:
    one step: a drafted look with two looks drawn to compare reads "Style · 2 looks to compare · Next: pick a look"
    everywhere, never "Next: plan the pages" beside a panel row that says "Choose a look".
 
+A plan of work (`docs/features/live-agent.md` § Plan of work) is an approval too: offered, it reads "Review the plan of
+work" right after an open estimate. Between "Answer the Director" and the page plan come two more steps:
+- **A drawing run stopped for credit** (`top_up`), in the stop's payer's words (`creditStepLabel`; the payer rides on the
+  stage facts as `payer`, read from the live credit card): "Top up or switch key" only on an own key, "See how to keep
+  drawing" on DreamStream's allowance (and in lists, which do not know a stated age), "Ask a grown-up for more" for a
+  young creator in the studio (`StageOptions.young`, never stored).
+- **A paused plan of work** (`resume_work_plan`): "Resume the plan of work", place `approval` (the paused card, with
+  Resume and End plan). It is not Needs you in lists (`attention.ts`: the person paused it, or a restart did, and
+  nothing is asked of them), but the studio's step goes to its card, never to a tab whose Draw would spend outside it.
+
 A redraw running or failed leads in Draw and in Publish too (after the waits): "Watch the pages draw" while any page
 draws or redraws, then withheld pages, then "Review N failed pages" / "Review N failed redraws". A book never reads
 "Next: read and publish" while its pages are being drawn again.

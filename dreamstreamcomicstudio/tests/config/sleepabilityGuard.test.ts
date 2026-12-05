@@ -46,7 +46,6 @@ export const ALLOWLIST: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: 'Model status during an outage only: every 60 s while the tab is visible, and it stops 30 minutes after the trouble began.'
   },
-  'components/usage/ProviderActivity.tsx': { count: 1, reason: 'One follow-up read 12 s after a first read that says balances are refreshing; it never re-arms.' },
   'components/ventures/OperatorConsole.tsx': { count: 1, reason: 'Ventures operator console: polls the selected venture every 5 s while it is open (a push channel is planned, F4).' },
   'services/telemetry.ts': {
     count: 2,

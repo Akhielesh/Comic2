@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 
 import type { Msg } from '../../../shared/comic/doc';
@@ -110,26 +110,52 @@ describe('ConversationPane — messages', () => {
     expect(within(screen.getByRole('log')).getByText('Thinking…')).toBeInTheDocument();
   });
 
-  it('keeps recent Director steps behind a disclosure while the reply is pending', () => {
+  it('shows one live line while the reply is pending: the step under way, never a step list', () => {
     const studio = makeFakeStudio({
       doc: makeSampleDoc({ conversation: [...conversation, msg('u2', 'user', 'Keep the same outfit')] }),
       messageBusy: true,
       busy: true,
       activity: [
-        { id: 'scan', label: 'Reading the previous page', phase: 'end', at: 1, ok: true },
-        { id: 'draw', label: 'Drawing page 2', phase: 'start', at: 2 }
+        { id: 'scan', label: 'Reading the previous page', phase: 'end', at: 1, ok: true, source: 'director' },
+        { id: 'cast', label: 'Updating the cast', phase: 'start', at: 2, source: 'director' },
+        // A plan's drawing running in the background is the docked ActivityLine's, never the reply's live line.
+        { id: 'job', label: 'Drawing page 3', phase: 'start', at: 3 }
       ]
     });
     const { rerender } = render(<ConversationPane studio={studio} />);
     const log = within(screen.getByRole('log'));
-    const disclosure = log.getByText('Director activity').closest('details');
-    expect(disclosure).not.toHaveAttribute('open');
-    fireEvent.click(log.getByText('Director activity'));
-    expect(disclosure).toHaveAttribute('open');
-    expect(log.getByRole('list', { name: 'Recent Director steps' })).toHaveTextContent('Reading the previous page · Done');
-    expect(log.getByRole('list', { name: 'Recent Director steps' })).toHaveTextContent('Drawing page 2 · In progress');
-    rerender(<ConversationPane studio={{ ...studio, drafts: { a2: 'The coat matches now.' } }} />);
+    expect(log.getByText('Updating the cast…')).toBeInTheDocument();
+    expect(log.queryByText('Drawing page 3…')).not.toBeInTheDocument();
+    // The finished step lands in the reply's receipt, not here.
+    expect(log.queryByText(/Reading the previous page/)).not.toBeInTheDocument();
     expect(log.queryByText('Director activity')).not.toBeInTheDocument();
+    expect(log.queryByRole('list', { name: 'Recent Director steps' })).not.toBeInTheDocument();
+    // One place per step: the docked line leaves the turn's step to the reply's line and shows only the drawing beside it.
+    expect(screen.getAllByText('Updating the cast…')).toHaveLength(1);
+    const docked = () => screen.getAllByRole('status').filter((el) => !el.closest('[role="log"]'));
+    expect(docked()).toHaveLength(1);
+    expect(docked()[0]).toHaveTextContent('Drawing page 3…');
+    // Nothing of the Director's under way (only the background drawing): back to "Thinking…".
+    rerender(
+      <ConversationPane
+        studio={{
+          ...studio,
+          activity: [
+            { id: 'cast', label: 'Updating the cast', phase: 'end', at: 3, ok: true, source: 'director' },
+            { id: 'job', label: 'Drawing page 3', phase: 'start', at: 3 }
+          ]
+        }}
+      />
+    );
+    expect(log.getByText('Thinking…')).toBeInTheDocument();
+    expect(log.queryByText('Drawing page 3…')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Thinking…')).toHaveLength(1);
+    // Only the turn under way: its line in the conversation is the one live line, the dock says nothing.
+    rerender(<ConversationPane studio={{ ...studio, activity: [{ id: 'cast', label: 'Updating the cast', phase: 'start', at: 2, source: 'director' }] }} />);
+    expect(screen.getAllByText('Updating the cast…')).toHaveLength(1);
+    expect(docked()).toHaveLength(0);
+    rerender(<ConversationPane studio={{ ...studio, drafts: { a2: 'The coat matches now.' } }} />);
+    expect(log.queryByText('Updating the cast…')).not.toBeInTheDocument();
     expect(log.getByText('The coat matches now.')).toBeInTheDocument();
   });
 
@@ -197,6 +223,41 @@ describe('ConversationPane — layout (visualqa P2-1; mobile.md §3.9)', () => {
     const log = screen.getByRole('log', { name: 'Messages' });
     expect((log.parentElement as HTMLElement).scrollTop).toBe(0);
     expect(screen.getByRole('heading', { name: "What's your comic about?" })).toBeInTheDocument();
+  });
+
+  it('an empty comic stays at its heading when the welcome grows (its ResizeObserver does not pin it to the bottom)', () => {
+    const observers: Array<() => void> = [];
+    const RealObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: () => void) {
+        observers.push(() => this.cb());
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const grow = (scroller: HTMLElement) => {
+        Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1400 });
+        act(() => observers.forEach((fire) => fire()));
+      };
+      const { unmount } = render(<ConversationPane studio={makeFakeStudio()} />);
+      const empty = screen.getByRole('log', { name: 'Messages' }).parentElement as HTMLElement;
+      grow(empty);
+      expect(empty.scrollTop).toBe(0);
+      expect(screen.getByRole('heading', { name: "What's your comic about?" })).toBeInTheDocument();
+      unmount();
+
+      // A conversation with messages still follows its latest one as cards and images load.
+      observers.length = 0;
+      const conversation = [msg('m1', 'user', 'A lighthouse keeper'), msg('m2', 'assistant', 'Lovely. Who is she?')];
+      render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation }) })} />);
+      const log = screen.getByRole('log', { name: 'Messages' }).parentElement as HTMLElement;
+      grow(log);
+      expect(log.scrollTop).toBe(1400);
+    } finally {
+      globalThis.ResizeObserver = RealObserver;
+    }
   });
 
   it('pads the bottom safe area unless the phone tab bar owns it', () => {

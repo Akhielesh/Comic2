@@ -26,8 +26,11 @@ import { PANELS_ACTIONS } from './panels.js';
 import { CONFLICT_ACTIONS } from './conflict.js';
 // --- Director drafts (comic-studio-v4.md, Draft it for me): "Not now" on the chat's draft offer ---
 import { DRAFT_OFFER_ACTIONS } from './draftOffer.js';
+import { PICK_OPTION_ACTIONS } from './pickOption.js';
 // --- Handmade Books: free cleanup, the child's cover adopted as is, composer photos into the book ---
 import { HANDMADE_ACTIONS } from './handmade.js';
+// --- Plan of work (live-agent.md § Plan of work): approve, "Not now" and Resume on the work_plan card ---
+import { WORK_PLAN_ACTIONS } from './workPlan.js';
 
 /**
  * Ship 2 (pro plan §5.3): a Ship 2 action joins the registries once shared/comic/doc.ts names it among the StudioAction
@@ -68,7 +71,9 @@ const registry = createKeyedRegistry<ActionHandler>({
     SHIP2_ACTIONS(),
     CONFLICT_ACTIONS,
     DRAFT_OFFER_ACTIONS,
-    HANDMADE_ACTIONS
+    PICK_OPTION_ACTIONS,
+    HANDMADE_ACTIONS,
+    WORK_PLAN_ACTIONS
   ]
 });
 

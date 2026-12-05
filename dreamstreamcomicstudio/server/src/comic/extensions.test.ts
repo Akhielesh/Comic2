@@ -20,7 +20,7 @@ import {
 import { JOB_TIMINGS, sanitizePatchOps, startAction } from './jobs.js';
 import { newSession, opsOf, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { CORE_PATCH_OPS, OP_SANITIZERS, opSanitizerFor, patchScreens } from './sanitize/index.js';
-import { buildDirectorTools, buildTurnToolset, createDirectorTurn, directorToolNames } from './tools.js';
+import { buildDirectorTools, buildTurnToolset, createDirectorTurn, directorToolNames, workPlanOffered } from './tools.js';
 import { TOOL_GROUPS, toolGroupById, toolGroups } from './tools/index.js';
 import { StudioError } from './types.js';
 
@@ -39,6 +39,8 @@ const CORE_TOOL_NAMES = [
   // Wave 2 B-TOOL (agent-editor plan §3 B3): core, so dialogue never depends on GROUP_HINTS.
   'dialogue_edit'
 ];
+/** Core only while a plan of work has two or more steps to offer (tools.ts workPlanOffered). */
+const PLAN_TOOL = 'propose_work_plan';
 /** Not core: buildTurnToolset gives it a seat the feature groups left free, last of all (agent-editor plan §3 A4). */
 const SEAT_FILLER = 'offer_next';
 /** Core + the groups' tools, then offer_next exactly when the groups left a seat. */
@@ -95,20 +97,39 @@ describe('tool registry', () => {
       const turn = createDirectorTurn();
       const set = buildTurnToolset(ctx, turn, toolGroups());
       const names = directorToolNames(set.tools);
-      expect(names.slice(0, CORE_TOOL_NAMES.length)).toEqual(CORE_TOOL_NAMES);
-      expect(directorToolNames(buildDirectorTools(ctx, turn))).toEqual(CORE_TOOL_NAMES);
+      // propose_work_plan is core on a turn that asks to draw while two or more steps are left (live-agent.md § Plan of
+      // work); this turn asks nothing, so it is not offered.
+      const core = [...CORE_TOOL_NAMES, ...(workPlanOffered(doc, turn) ? [PLAN_TOOL] : [])];
+      expect(core).toEqual(CORE_TOOL_NAMES);
+      expect(names.slice(0, core.length)).toEqual(core);
+      expect(directorToolNames(buildDirectorTools(ctx, turn))).toEqual(core);
       const priorities = set.groups.map((id) => toolGroupById(id)!.priority);
       expect([...priorities].sort((a, b) => a - b)).toEqual(priorities);
       // offer_next only ever fills a seat the groups left: there exactly when one was free, and last.
-      const expected = withFiller([...CORE_TOOL_NAMES, ...set.groups.flatMap((id) => directorToolNames(toolGroupById(id)!.tools(ctx, turn)))]);
+      const expected = withFiller([...core, ...set.groups.flatMap((id) => directorToolNames(toolGroupById(id)!.tools(ctx, turn)))]);
       expect(names).toEqual(expected);
       expect(new Set(names).size).toBe(names.length);
       expect(names.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
       // The always-on content-rating and breakdown groups are offered on every doc.
       expect(set.groups.slice(0, 2)).toEqual(['safety', 'breakdown']);
       expect(set.promptRules.length).toBe(set.groups.filter((id) => toolGroupById(id)!.promptRules?.(ctx.session.doc)).length);
-      for (const tool of set.tools.slice(CORE_TOOL_NAMES.length)) expect(set.activity[tool.spec.function.name]).toEqual(expect.any(String));
+      for (const tool of set.tools.slice(core.length)) expect(set.activity[tool.spec.function.name]).toEqual(expect.any(String));
     }
+  });
+
+  it('propose_work_plan is the last core tool on a turn that asks to draw (or what it costs) with 2+ steps left', () => {
+    const ctx = testContext(newSession(plannedDoc()));
+    for (const userText of ['make the whole comic', 'draw everything', 'how much would it cost to finish?']) {
+      const turn = createDirectorTurn({ userText, drawIntent: userText.startsWith('how') ? 'none' : 'explicit' });
+      expect(workPlanOffered(ctx.session.doc, turn), userText).toBe(true);
+      const names = directorToolNames(buildTurnToolset(ctx, turn, toolGroups()).tools);
+      expect(names.slice(0, CORE_TOOL_NAMES.length + 1), userText).toEqual([...CORE_TOOL_NAMES, PLAN_TOOL]);
+      expect(names.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
+    }
+    // A lettering edit never gives it a seat; nor does a handmade book (its bench has its own Approve).
+    expect(workPlanOffered(ctx.session.doc, createDirectorTurn({ userText: 'make the caption bigger' }))).toBe(false);
+    const handmade = { ...plannedDoc(), handmade: {} as ComicDoc['handmade'] };
+    expect(workPlanOffered(handmade, createDirectorTurn({ userText: 'draw everything', drawIntent: 'explicit' }))).toBe(false);
   });
 
   it('the wave-1 groups the director relies on: safety and breakdown always on, lettering on overlay comics', () => {

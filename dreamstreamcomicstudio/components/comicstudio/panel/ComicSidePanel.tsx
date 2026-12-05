@@ -8,7 +8,7 @@
 //   4. Go to: New comic, Images, Chat, Library, the studio guide, Report a problem. On a tall window this group stays
 //      at the foot and the rest scrolls; on a short one the whole panel scrolls.
 // Ink only: no hue, no ultramarine, no wash, no spark, no price (tests/config/sparkGuard and colourUseGuard hold the
-// panel to the ink-only navigation rule). New comic is the All comics view's one fill, an outline on its own view, and
+// panel to the ink-only navigation rule). New comic is the My comics view's one fill, an outline on its own view, and
 // a plain row anywhere else, so every view keeps one fill.
 
 import React from 'react';
@@ -27,7 +27,7 @@ export const PANEL_ID = 'studio-project-navigation';
 /** The panel's one name, everywhere it is docked or drawn. */
 export const PANEL_LABEL = 'Project navigation';
 
-/** Where the person is: All comics (My comics), New comic, Images, or inside a comic. */
+/** Where the person is: My comics, New comic, Images, or inside a comic. */
 export type PanelPlace = 'all' | 'new' | 'images' | 'comic';
 
 /** App's destinations and the comic list (App.tsx and ProjectDashboard fill them; every entry uses App's routing). */

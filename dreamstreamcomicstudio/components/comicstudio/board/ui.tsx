@@ -4,11 +4,12 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, LoaderCircle, RotateCcw } from 'lucide-react';
-import type { RenderState } from '../../../shared/comic/doc';
+import type { ComicDoc, RenderState } from '../../../shared/comic/doc';
 import { ACCENT_FILL, ACCENT_FILL_HOVER, ACCENT_SOFT_BG, DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING as RECIPE_FOCUS_RING, FOCUS_RING_FLUSH, HAIRLINE, ON_ACCENT_TEXT, OVERLINE, RADIUS_PANEL, SEGMENTED_ACTIVE, SHADOW_SOFT, STATUS_DOT, STATUS_SURFACE, TONE_CHIP, TONE_CHIP_ON_ART, TONE_TEXT, TRANSITION } from '../../chat/studioDesign';
 import { failureCaption, failureFacts, formatFailedAt } from '../conversation/cards/failure';
 import { formatElapsed, type VisualStatus } from './boardModel';
 import { ARIA_DISABLED, busyButtonProps } from './busyButton';
+import { SWITCH_HIT_AREA } from '../../ds/Switch';
 
 // Re-exported so existing imports of the helper from the board kit keep working.
 export { busyButtonProps } from './busyButton';
@@ -103,9 +104,25 @@ export const GhostButton: React.FC<ButtonProps & { tone?: 'default' | 'danger' }
   </button>
 );
 
-export const IconButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; size?: 'sm' | 'md' }> = ({
+/**
+ * The board's draw buttons (a page, the cover, Draw all, Render N sheets): while any approval is open its Approve is the
+ * screen's one primary action, so a card's own draw button steps back to a ghost.
+ */
+export const drawButtonFor = (doc: Pick<ComicDoc, 'gate'>): React.FC<ButtonProps> => (doc.gate?.status === 'open' ? GhostButton : PrimaryButton);
+
+export const IconButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  size?: 'sm' | 'md';
+  /**
+   * How the 44 px touch target is made. 'box' (default): a real 44 px square. 'overlay': the button keeps its
+   * small box and a centred 44 px ::after takes the taps, for a LONE icon button where a real box would not fit
+   * (a compact page card's ⋯). Never two overlays side by side: their zones overlap and steal each other's taps.
+   */
+  hit?: 'box' | 'overlay';
+}> = ({
   label,
   size = 'md',
+  hit = 'box',
   className,
   children,
   type,
@@ -121,7 +138,9 @@ export const IconButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> 
       // Touch: a REAL 44 px square for both sizes. Two small icon buttons side by side (a page card's
       // "Show the script" + "actions") used to share overlapping 44 px ::after zones and steal each
       // other's taps; a real box can't.
-      size === 'sm' ? 'h-7 w-7 coarse:h-11 coarse:w-11' : 'h-8 w-8 coarse:h-11 coarse:w-11',
+      hit === 'overlay'
+        ? cx('relative', size === 'sm' ? 'h-7 w-7' : 'h-8 w-8', SWITCH_HIT_AREA)
+        : size === 'sm' ? 'h-7 w-7 coarse:h-11 coarse:w-11' : 'h-8 w-8 coarse:h-11 coarse:w-11',
       className
     )}
   >

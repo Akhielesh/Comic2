@@ -51,10 +51,11 @@ const sending = (text: string, extra: Partial<PendingUserMessage> = {}): Pending
   ({ id: 'pm1', text, attachments: [], status: 'sending', at: 4, ...extra }) as PendingUserMessage;
 
 describe('the options vanish once the conversation has moved on', () => {
-  it('control: the newest ask shows its question and its chips', () => {
+  it('control: the newest ask shows its question, and its options are the next step (no chips under it)', () => {
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: asked }), caps: DEFAULT_CAPS })} />);
     expect(slot(container, 'q_look')!.querySelectorAll(CONTROLS).length).toBeGreaterThan(1);
-    expect(screen.getByRole('group', { name: 'Next steps' })).toBeInTheDocument();
+    // simple-creation.md § Chips: chips never stack under an open question (shared/comic/chipPolicy.ts).
+    expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();
   });
 
   it('(c) a later assistant turn (the cover the creator asked for is drawing) takes the unanswered question away entirely, after a reload too', () => {
@@ -78,6 +79,15 @@ describe('the options vanish once the conversation has moved on', () => {
     const committed = makeSampleDoc({ conversation: [...asked, { id: 'u1', role: 'user', text: 'Actually, a western', at: 4 }] });
     rerender(<ConversationPane studio={{ ...studio, doc: reload(committed), pendingMessage: null, messageBusy: true }} />);
     expect(slot(container, 'q_look')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();
+  });
+
+  it('(b) a reply with no open question shows its chips, and a typed reply takes them away at once', () => {
+    const plain: Msg[] = [asked[0], { ...asked[1], cards: [] }];
+    const a = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: plain }), caps: DEFAULT_CAPS })} />);
+    expect(screen.getByRole('group', { name: 'Next steps' })).toBeInTheDocument();
+    a.unmount();
+    render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: plain }), caps: DEFAULT_CAPS, pendingMessage: sending('Actually, a western') })} />);
     expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();
   });
 
@@ -128,6 +138,28 @@ describe('the options vanish once the conversation has moved on', () => {
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: wordless }), caps: DEFAULT_CAPS })} />);
     expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(0);
     expect(screen.queryByText(/the board shows the latest/)).toBeNull();
+  });
+
+  it('a wordless question that changed the comic first keeps its row for the work receipt once the chat moved on', () => {
+    // The Director set the format, then asked; the creator wrote something else. The question settles away, but what
+    // the turn changed (and its Undo) must not vanish with it (work-receipts.md).
+    const changed: Msg[] = [
+      { id: 'u0', role: 'user', text: 'Start', at: 1 },
+      {
+        id: 'a1',
+        role: 'assistant',
+        text: '',
+        at: 2,
+        cards: [look],
+        receipt: { items: [{ id: 'format', kind: 'format', target: 'Format', label: 'Now 6 pages', undoable: false }] }
+      },
+      { id: 'u1', role: 'user', text: 'make it rain', at: 3 }
+    ];
+    const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: changed }), caps: DEFAULT_CAPS })} />);
+    expect(slot(container, 'q_look')).toBeNull();
+    const rows = container.querySelectorAll('[data-role="assistant"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/Changed 1 thing/);
   });
 });
 

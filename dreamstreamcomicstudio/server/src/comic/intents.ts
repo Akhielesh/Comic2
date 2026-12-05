@@ -6,7 +6,8 @@
 // real session redrew a ready page for that sentence), and "publish it" / "share it" (the
 // Publish card, or the Share card once the link is live; the card never publishes by itself).
 // Anything it is not sure about returns null and goes to the director. Narrow, whole-message
-// English patterns only.
+// English patterns only. "talk simpler" / "more detail" / "talk normally" (voiceIntent, simple-creation.md § Saying it)
+// set this comic's voice, also before any page exists.
 //
 // parseIntent: phase-2 structural edits (flag COMIC_FAST_INTENTS, wired by the route in wave 2):
 // "swap pages 2 and 3", "delete page 4", "make the shouts red" → one FREE tool call with its args.
@@ -30,12 +31,51 @@ import { breakdownCardFor } from './tools/breakdown.js';
 import { sanitizeLetteringOps } from './tools/lettering.js';
 import { andList, leftOutLine, publishCardFor } from './tools/publish.js';
 import type { StudioContext } from './types.js';
+import { voicePhraseChoice, type Voice } from '../../../shared/comic/voice.js';
+import { studioLine, type LineKey } from './voice/lines/index.js';
 
 export interface RoutedIntent {
-  kind: 'show_pages' | 'nothing_to_draw' | 'publish_card';
+  kind: 'show_pages' | 'nothing_to_draw' | 'publish_card' | 'voice';
   reply: string;
   cards: Card[];
   nextSteps: NextStep[];
+  /** Committed with the reply (voiceIntent: this comic's voice choice; voice undefined = Automatic again). */
+  ops?: DocOp[];
+}
+
+/** What voiceIntent needs from the turn: the voices on (caps.simple), a young creator, the line seed. */
+export interface VoiceIntentOpts {
+  on: boolean;
+  young?: boolean;
+  seed?: string;
+  /** The message answers an option or a chip ("Keep it simple" on a question about the background): never a voice. */
+  answering?: boolean;
+}
+
+const VOICE_LINE: Readonly<Record<'simple' | 'balanced' | 'detailed' | 'auto', LineKey>> = {
+  simple: 'voice_simple',
+  balanced: 'voice_balanced',
+  detailed: 'voice_detailed',
+  auto: 'voice_auto'
+};
+
+/**
+ * "talk simpler", "use easy words", "explain more", "talk like a pro", "talk normally", "talk automatically": this comic's
+ * voice choice, free and with no model call, answered with one line in the voice it chose (a young creator keeps the
+ * young voice for "simpler"). Null with the voices off, or for anything else.
+ */
+export function voiceIntent(text: string, opts: VoiceIntentOpts): RoutedIntent | null {
+  if (!opts.on || opts.answering) return null;
+  const choice = voicePhraseChoice(text);
+  if (!choice) return null;
+  const voice: Voice = opts.young && (choice === 'simple' || choice === 'auto') ? 'young' : choice === 'auto' ? 'balanced' : choice;
+  return {
+    kind: 'voice',
+    reply: studioLine(VOICE_LINE[choice], voice, {}, opts.seed),
+    cards: [],
+    nextSteps: [],
+    ops: [{ op: 'settings', patch: { voice: choice === 'auto' ? undefined : choice } }]
+  };
 }
 
 // ── Normalization ────────────────────────────────────────────────────────────
@@ -190,9 +230,13 @@ function publishCardIntent(doc: ComicDoc, asked: 'publish' | 'share'): RoutedInt
  * Answer a read-only request for $0 (no model call), or null to let the director handle it.
  * Callers skip this when the message has attachments.
  */
-export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean; cost?: CostFormatter } = {}): RoutedIntent | null {
+export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean; cost?: CostFormatter; voice?: VoiceIntentOpts } = {}): RoutedIntent | null {
   const t = normalizeIntentText(text);
-  if (!t || t.length > 90 || !doc?.pages?.length) return null;
+  if (!t || t.length > 90) return null;
+  // Before the no-pages return: "talk simpler" works from the first message on.
+  const voiced = opts.voice ? voiceIntent(text, opts.voice) : null;
+  if (voiced) return voiced;
+  if (!doc?.pages?.length) return null;
   const byok = !!opts.byok;
   // Prices in the user's terms (governed users: "≈2% of your usage").
   const cost = opts.cost ?? costFormatter();

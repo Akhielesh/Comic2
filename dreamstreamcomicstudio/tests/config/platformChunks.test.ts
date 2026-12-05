@@ -62,6 +62,10 @@ const PRO_ONLY: ProOnly[] = [
   { name: 'motion engine', markers: ['7.5625', '2654435761'] },
   // Handmade Books: the by-line card's own words (components/comicstudio/handmade/BylineCard.tsx), in no other module.
   { name: 'handmade by-line card', markers: ['Draw a box over the name'] },
+  // The Director's voice (shared/comic/voice.ts: its "I heard" leads, in no other client module). The account's voice
+  // preference syncs on every page's first load, which needs only the choice guard (shared/comic/voiceChoice.ts); the
+  // kids-talk release found the whole voice module riding along and past the index.html ceiling.
+  { name: "the Director's voice", markers: ['Heard you:'] },
 ];
 
 /**

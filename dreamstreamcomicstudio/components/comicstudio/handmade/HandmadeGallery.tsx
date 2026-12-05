@@ -89,7 +89,7 @@ const styleCheck: StyleCheckView = {
   redrawFailed: false,
   others: 14,
   chips: [],
-  redraw: { label: 'Redraw page 1 · ≈0.5%', spoken: 'Redraw page 1, about 0.5% of your usage', usd: 0.07, action: { type: 'handmade_redraw', pageId: 'gl_hm_p1' } }
+  redraw: { label: 'Redraw page 1 · ≈0.5%', spoken: 'Redraw page 1, about 0.5% of your usage', usd: 0.07, action: { type: 'handmade_redraw', pageId: 'gl_hm_p1', quotedUsd: 0.07 } }
 };
 const reveal: RevealView = {
   pages: [

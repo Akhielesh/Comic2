@@ -110,7 +110,7 @@ const count = (batch: BatchCounts, owner: RefOwner, delta: number, projectDelta 
 // ── ref_add rebuild ──────────────────────────────────────────────────────────
 
 const SERVER_KEYS = ['w', 'h', 'source', 'model', 'at', 'variants', 'safety', 'libraryId', 'derivedFrom'] as const;
-const REF_META_KEYS = ['caption', 'subject', 'hash', 'dhash', 'quality', 'name', 'original', 'crop', 'label', 'note'] as const;
+const REF_META_KEYS = ['caption', 'subject', 'photo', 'hash', 'dhash', 'quality', 'name', 'original', 'crop', 'label', 'note'] as const;
 
 /** The first AssetRef in the doc with this path (pages, sheets, refs, attachments, archive…). */
 const assetAt = (doc: ComicDoc, path: string): AssetRef | undefined => {

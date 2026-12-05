@@ -67,6 +67,8 @@ export interface ActivityItem {
   at: number;
   /** Tiny badge on the status line: free software work, a text-model call or an image. */
   cost?: 'free' | 'text' | 'image';
+  /** 'director': one of a Director turn's own tool steps (the reply's live line shows only these, never a job's). */
+  source?: 'director';
 }
 
 /**
@@ -156,6 +158,8 @@ export interface SendOptions {
   attachmentTargets?: AttachmentTarget[];
   /** 'selection' ⇒ derived from `selection`. */
   focus?: StudioFocus | 'selection';
+  /** 'voice': the words came from dictation (the Director reads them back first; simple-creation.md § The hint). */
+  input?: 'voice';
 }
 
 export interface RefUploadResult {

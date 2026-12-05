@@ -42,15 +42,16 @@ import { EmptyIllustration, FrameBadge, ImageFrame, THUMB_MAX_W, VersionsButton,
 import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
-import { byokFromDoc, estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus } from './boardModel';
+import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
-import { TONE_TEXT } from '../../chat/studioDesign';
+import { OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
+import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { proEditorV2On } from '../../../shared/comic/capabilities';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
-import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, useClickGuard } from './ui';
+import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
 
@@ -141,13 +142,11 @@ const pageGateTargets = (doc: ComicDoc): { pageIds: ReadonlySet<string>; cover: 
   const gate = doc.gate;
   if (gate?.status !== 'open' || gate.action.type !== 'render_pages') return null;
   const a = gate.action;
+  // Who pays changes no target, so no payer is read here.
   // Targets only (which pages and the cover), never a price: the approval's own banner prices this spend.
-  const q = quoteRenderPages(doc, { pageIds: a.pageIds, force: a.force, includeCover: a.includeCover, byok: byokFromDoc(doc), tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
+  const q = quoteRenderPages(doc, { pageIds: a.pageIds, force: a.force, includeCover: a.includeCover, byok: false, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
   return { pageIds: new Set(q.pageIds), cover: q.cover };
 };
-
-/** While any approval is open its Approve is the screen's one primary action, so a card's own draw button steps back. */
-const drawButtonFor = (doc: ComicDoc) => (doc.gate?.status === 'open' ? GhostButton : PrimaryButton);
 
 /** A free re-shape of art drawn at the wrong aspect (software, never billed). */
 const FitButton: React.FC<{ studio: StudioController; target: RenderTarget; want: string; disabled?: boolean; short?: boolean }> = ({ studio, target, want, disabled, short }) => {
@@ -204,11 +203,15 @@ export const PageCard: React.FC<{
   const drawn = hasImage(page.render);
   const busy = isBusy(page.render);
   const spec = jobModel(doc, 'page');
-  const price = estimateDraw(doc, pagesForIds(doc, [page.id]), byok, prices).estimate.usd;
-  // "Redraw safer" is one forced page render, priced for THIS user (governed users read usage, never dollars).
-  const saferPrice = cost.quote(redrawPrice(doc, 'page', byok, prices));
+  // The page and any sheets it still needs (the server draws and bills those first): one price for every way in.
+  const price = pageDrawUsd(doc, page.id, byok, prices);
+  // "Redraw safer" is the same forced page render (the server prices it the same), worded for THIS user (governed users
+  // read usage, never dollars).
+  const saferPrice = cost.quote(price);
   const target: RenderTarget = { kind: 'page', id: page.id };
-  const render = (safe = false) => fire('render', () => studio.act({ type: 'render_pages', pageIds: [page.id], force: true, ...(safe ? { safe: true } : {}) }));
+  // Each draw carries the price its button shows: a fresh price past it opens Approve instead of spending.
+  const render = (safe = false) =>
+    fire('render', () => studio.act({ type: 'render_pages', pageIds: [page.id], force: true, ...(safe ? { safe: true } : {}), quotedUsd: price }));
   const open = () => studio.openPage(page.id);
   // Pro editor flag on (PE-SHELL; master plan §2.2 Entry): "Edit lettering" opens the same editor on the lettering, with
   // the first balloon in reading order selected so its lettering panel is open (Select tool). Overlay lettering only.
@@ -224,6 +227,38 @@ export const PageCard: React.FC<{
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
   const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
+  const chapterTitle = page.chapterTitle ? `Page ${page.n} · ${page.chapterTitle}` : undefined;
+  // Large cards: a 44 px tap zone around a small visual box in the header (mobile.md §3.1). Compact cards (two
+  // columns on a 320 px phone): the box sits over the art's top corner, so the title is not squeezed to "Pa…";
+  // its 44 px touch zone is an ::after that reaches past the art's edge, not a box over a third of the page.
+  const select = (
+    <label
+      className={
+        compact
+          ? cx('absolute left-1 top-1 grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface)]', SWITCH_HIT_AREA)
+          : '-ml-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-[var(--ds-hover)] coarse:h-11 coarse:w-11'
+      }
+      data-testid={compact ? 'page-select' : undefined}
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={onToggleSelect}
+        disabled={!page.panels.length}
+        aria-label={`Select page ${page.n}`}
+        className="h-3.5 w-3.5 accent-[var(--ds-accent)] coarse:h-5 coarse:w-5"
+      />
+    </label>
+  );
+  const withCompactSelect = (artBox: React.ReactElement) =>
+    compact ? (
+      <div className="relative">
+        {artBox}
+        {select}
+      </div>
+    ) : (
+      artBox
+    );
 
   const art = (
     <ComicPageView
@@ -261,21 +296,19 @@ export const PageCard: React.FC<{
       {...press}
       className={cx('no-callout flex min-w-0 flex-col', compact ? 'p-1.5' : 'p-2.5', selected && 'ring-2 ring-[var(--ds-accent)] ring-offset-1 ring-offset-[var(--ds-canvas)]')}
     >
-      <header className="mb-1.5 flex min-w-0 items-center gap-1 px-0.5">
-        {/* A 44 px tap zone around a small visual box (mobile.md §3.1). */}
-        <label className="-ml-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-[var(--ds-hover)] coarse:h-11 coarse:w-11">
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={onToggleSelect}
-            disabled={!page.panels.length}
-            aria-label={`Select page ${page.n}`}
-            className="h-3.5 w-3.5 accent-[var(--ds-accent)] coarse:h-5 coarse:w-5"
-          />
-        </label>
-        <h4 className="min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]" title={page.chapterTitle ? `Page ${page.n} · ${page.chapterTitle}` : undefined}>
-          Page {page.n}
-        </h4>
+      <header className={cx('mb-1.5 flex min-w-0 items-center gap-1 px-0.5', compact && '[container-type:inline-size]')}>
+        {!compact && select}
+        {compact ? (
+          // "PAGE 12" as an overline where the card has room, "P12" where it has not; read as "Page 12" either way.
+          <h4 className={cx('min-w-0 flex-1 truncate', OVERLINE)} title={chapterTitle ?? `Page ${page.n}`}>
+            <span aria-hidden="true" className="[@container(min-width:6.5rem)]:hidden" data-testid="page-short-title">P{page.n}</span>
+            <span className="sr-only [@container(min-width:6.5rem)]:not-sr-only">Page {page.n}</span>
+          </h4>
+        ) : (
+          <h4 className="min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]" title={chapterTitle}>
+            Page {page.n}
+          </h4>
+        )}
         {!compact && <StatusChip status={status} label={status === 'stale' ? 'Out of date' : undefined} className="shrink-0" />}
         <span className="ml-auto flex shrink-0 items-center">
           {drawn && !compact && (
@@ -284,7 +317,8 @@ export const PageCard: React.FC<{
             </IconButton>
           )}
           {onMenu && (
-            <IconButton size="sm" label={`Page ${page.n} actions`} aria-haspopup="menu" onClick={(e) => onMenu(cardOf(e.currentTarget))}>
+            // Compact: the ⋯ is the header's only button, so it keeps its small box and a 44 px ::after takes taps.
+            <IconButton size="sm" hit={compact ? 'overlay' : 'box'} label={`Page ${page.n} actions`} aria-haspopup="menu" onClick={(e) => onMenu(cardOf(e.currentTarget))}>
               <MoreHorizontal className="h-3.5 w-3.5" />
             </IconButton>
           )}
@@ -303,42 +337,46 @@ export const PageCard: React.FC<{
         </div>
       ) : (
         // A pointer shortcut into the editor; keyboard and screen-reader users have the Edit button
-        // below (no nested interactive content, no name that hides the page's own text).
-        <div onClick={open} className="relative block w-full cursor-pointer overflow-hidden rounded-xl border border-[var(--ds-hairline)]" data-testid="page-art">
-          {blocked ? (
-            <div className="relative w-full" style={{ aspectRatio: String(pageAspectOf(doc, page)) }}>
-              <div className="absolute inset-0">
-                <SafetyVeil
-                  asset={asset}
-                  rating={rating}
-                  onRedrawSafer={() => render(true)}
-                  redrawPrice={saferPrice}
-                  onCheckAgain={() => void studio.act({ type: 'safety_recheck', target })}
-                >
-                  {null}
-                </SafetyVeil>
+        // below (no nested interactive content, no name that hides the page's own text). Compact: the select box
+        // follows the art (a sibling, so its taps never open the editor); `isolate` keeps the art's own layers under it.
+        withCompactSelect(
+          <div onClick={open} className={cx('relative block w-full cursor-pointer overflow-hidden rounded-xl border border-[var(--ds-hairline)]', compact && 'isolate')} data-testid="page-art">
+            {blocked ? (
+              <div className="relative w-full" style={{ aspectRatio: String(pageAspectOf(doc, page)) }}>
+                <div className="absolute inset-0">
+                  <SafetyVeil
+                    asset={asset}
+                    rating={rating}
+                    onRedrawSafer={() => render(true)}
+                    redrawPrice={saferPrice}
+                    onCheckAgain={() => void studio.act({ type: 'safety_recheck', target })}
+                  >
+                    {null}
+                  </SafetyVeil>
+                </div>
               </div>
-            </div>
-          ) : (
-            <SafetyVeil
-              asset={asset}
-              rating={rating}
-              onRedrawSafer={() => render(true)}
-              redrawPrice={saferPrice}
-              onCheckAgain={() => void studio.act({ type: 'safety_recheck', target })}
-              onChangeRating={() => studio.setTab('story')}
-            >
-              {art}
-            </SafetyVeil>
-          )}
-          {mismatch && (
-            <span className="pointer-events-none absolute left-1.5 top-1.5 z-[4] max-w-[calc(100%-0.75rem)]">
-              <FrameBadge tone="warn" title={`This art came back ${mismatch.got}; the book's pages are ${mismatch.want}.`}>
-                {mismatch.got} · book is {mismatch.want}
-              </FrameBadge>
-            </span>
-          )}
-        </div>
+            ) : (
+              <SafetyVeil
+                asset={asset}
+                rating={rating}
+                onRedrawSafer={() => render(true)}
+                redrawPrice={saferPrice}
+                onCheckAgain={() => void studio.act({ type: 'safety_recheck', target })}
+                onChangeRating={() => studio.setTab('story')}
+              >
+                {art}
+              </SafetyVeil>
+            )}
+            {mismatch && (
+              // Compact: the top-left corner holds the select box, so the shape note takes the other corner.
+              <span className={cx('pointer-events-none absolute', compact ? 'right-1.5' : 'left-1.5', 'top-1.5 z-[4]', compact ? 'max-w-[calc(100%-2.75rem)]' : 'max-w-[calc(100%-0.75rem)]')}>
+                <FrameBadge tone="warn" title={`This art came back ${mismatch.got}; the book's pages are ${mismatch.want}.`}>
+                  {mismatch.got} · book is {mismatch.want}
+                </FrameBadge>
+              </span>
+            )}
+          </div>
+        )
       )}
 
       {status === 'ready' && page.render.error && !compact && (
@@ -417,7 +455,8 @@ export const CoverCard: React.FC<{
   const aspect = a?.w && a?.h ? a.w / a.h : aspectNumber(doc.format.pageAspect);
   const price = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const spec = jobModel(doc, 'cover');
-  const design = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}) }));
+  const saferUsd = redrawPrice(doc, 'cover', byok, prices);
+  const design = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
   const drawn = hasImage(render);
   const title = doc.cover.title || doc.brief.title;
   const mismatch = drawn && a && canServeToOwner(a) ? aspectMismatch(doc, a) : null;
@@ -457,7 +496,7 @@ export const CoverCard: React.FC<{
         safety={{
           rating,
           onRedrawSafer: () => design(true),
-          redrawPrice: cost.quote(redrawPrice(doc, 'cover', byok, prices)),
+          redrawPrice: cost.quote(saferUsd),
           onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'cover' } }),
           onChangeRating: () => studio.setTab('story')
         }}
@@ -627,7 +666,7 @@ const PlanHeader: React.FC<{
             <DrawButton
               size="sm"
               busy={busyKey === 'all'}
-              onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}) }))}
+              onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
               title={what}
               aria-describedby="pages-draw-all-price"
             >
@@ -680,7 +719,7 @@ const PlanHeader: React.FC<{
                 aria-describedby="pages-selected-price"
                 onClick={() => {
                   const ids = chosen.pages.map((p) => p.id);
-                  fire('selected', () => studio.act({ type: 'render_pages', pageIds: ids, force: true }));
+                  fire('selected', () => studio.act({ type: 'render_pages', pageIds: ids, force: true, quotedUsd: chosen.estimate.usd }));
                   clearSelection();
                 }}
               >
@@ -787,7 +826,8 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
 type VersionsDialog = { target: RenderTarget; title: string; compare: boolean };
 
 export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
-  const byok = byokFromDoc(doc);
+  // The server's answer to who pays (caps.byok), never a guess from an older spend: every button binds its price.
+  const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const ff = useFormFactor();
@@ -842,7 +882,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const menuItems = (clip: ClipVM | null): ClipMenuItem[] => {
     if (!clip) return [];
     const idx = pageIndex(clip.key);
-    const redrawUsd = redrawPrice(doc, 'page', byok, prices);
+    // A page's Draw/Redraw row names the page card's price: the page plus the sheets it still needs.
+    const redrawUsd = clip.page ? pageDrawUsd(doc, clip.page.id, byok, prices) : redrawPrice(doc, 'page', byok, prices);
     const coverUsd = redrawPrice(doc, 'cover', byok, prices);
     const writeUsd = planUsd(1, byok, prices);
     // The person's prices (their PriceBook), printed for THIS user (governed users never see dollars).
@@ -869,7 +910,9 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         return setVersions({ target: clip.target, title: `${clip.label} · versions`, compare: action === 'compare' });
       case 'redraw':
         if (!page) return;
-        return void studio.act({ type: 'render_pages', pageIds: [page.id], ...(clip.drawn ? { force: true } : {}) });
+        // The price the menu row showed (menuItems' redrawUsd: the page and its missing sheets) is the quote: a stale
+        // one opens Approve.
+        return void studio.act({ type: 'render_pages', pageIds: [page.id], ...(clip.drawn ? { force: true } : {}), quotedUsd: pageDrawUsd(doc, page.id, byok, prices) });
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target, mode: 'auto' });
@@ -909,7 +952,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         edit.commit(deleteOps(page.id), `Page ${page.n} deleted`, { label: 'Delete page' });
         return;
       case 'cover_redesign':
-        return void studio.act({ type: 'render_cover' });
+        return void studio.act({ type: 'render_cover', quotedUsd: redrawPrice(doc, 'cover', byok, prices) });
       case 'cover_text':
         return setCoverText(true);
       default:

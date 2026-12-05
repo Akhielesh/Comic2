@@ -318,7 +318,8 @@ describe('StudioComposer — voice', () => {
     render(<StudioComposer studio={studio} />);
     expect(screen.getByRole('button', { name: 'Send when I tap Done' })).toHaveAttribute('aria-pressed', 'true');
     speak('make it rain');
-    expect(studio.send).toHaveBeenCalledWith('make it rain', []);
+    // Dictated words go out marked as spoken (the hint's input: 'voice'; simple-creation.md § The hint).
+    expect(studio.send).toHaveBeenCalledWith('make it rain', { attachments: [], input: 'voice' });
   });
 
   it('auto-send never sends the private voice model’s words, a language other than English, or a removal', () => {

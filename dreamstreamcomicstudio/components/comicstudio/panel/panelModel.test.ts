@@ -56,13 +56,24 @@ describe('panelComics: grouping', () => {
   });
 
   it('a comic whose key ran out needs the person and says what to do (top up or switch key), not "Answer the Director"', () => {
-    const rows = [row('ferry', { attention: 'credit' }), row('older', { attention: 'question', updatedAt: NOW - 2 * HOUR })];
+    const ownKey: StageFacts = { ...planning, next: 'top_up', payer: 'own_key' };
+    const rows = [row('ferry', { attention: 'credit', stage: ownKey }), row('older', { attention: 'question', updatedAt: NOW - 2 * HOUR })];
     const result = panelComics({ projects: [], rows, now: NOW });
     expect(groupsOf(result)).toEqual({ needs: ['ferry', 'older'] });
     const [ferry, older] = result.groups[0].comics;
     expect([ferry.status, ferry.task]).toEqual(['Top up or switch key', 'conversation']);
     // A summary saved before credit had its own reason still reads as it did.
     expect(older.status).toBe('Answer the Director');
+  });
+
+  it('on DreamStream’s allowance (or a summary that does not say who pays) the row never says top up or switch key', () => {
+    const allowance: StageFacts = { ...planning, next: 'top_up', payer: 'allowance' };
+    const rows = [row('kite', { attention: 'credit', stage: allowance }), row('older', { attention: 'credit', updatedAt: NOW - HOUR })];
+    const [kite, older] = panelComics({ projects: [], rows, now: NOW }).groups[0].comics;
+    expect([kite.status, older.status]).toEqual(['See how to keep drawing', 'See how to keep drawing']);
+    // The open comic read by a young creator (its live facts): their words, as the strip says them.
+    const live = panelComics({ projects: [], rows: [], now: NOW, current: { id: 'kite', title: 'Kite', facts: { ...allowance, young: true }, summary: { v: 1, attention: 'credit', working: false, finished: [] } } });
+    expect(live.groups[0].comics[0].status).toBe('Ask a grown-up for more');
   });
 
   it('lists a comic once when it is both in the project list and the activity, by App’s name (a rename on My comics shows at once)', () => {

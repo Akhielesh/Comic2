@@ -66,7 +66,8 @@ card's own fix, `shared/comic/layoutFit.ts`; a doc patch, nothing drawn) and "Op
 page's own Draw is an explicit draw, which the plan check never holds back.
 
 `quotedUsd` on a tapped step is that figure; the server re-quotes with its own book and re-gates only when the fresh
-quote is more than 15 % + $0.01 above it, which the shared book now makes rare.
+quote is more than 15 % + $0.01 above it, which the shared book now makes rare. Every client control that spends sends it
+(`tests/config/spendQuoteGuard.test.ts`; [cost-optimization.md § Honest prices on every button](cost-optimization.md#honest-prices-on-every-button)).
 
 ## 3. Text rates from what is really paid
 

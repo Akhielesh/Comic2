@@ -119,6 +119,14 @@ export const textRatesOf = (prices?: Pick<PriceBook, 'text'> | null): TextRates 
 
 const charged = (providerUsd: number, byok: boolean) => round4(providerUsd * (byok ? 1 : PLATFORM_MARKUP));
 
+/**
+ * Writer calls a whole plan can take at most: the pass, its one repair round and one targeted page-count repair (server
+ * writer.ts completeStructured mustFix). Every planning quote states this bound (the Director's offer, the work plan's
+ * row, the balance check, and the line beside "Draft it for me" / "Draft page plan"), so the bound they state is the
+ * real one. A rewrite of chosen pages keeps its pages by id, so it never needs the count repair (REVISION_WRITER_PASSES).
+ */
+export const PLAN_WRITER_PASSES = 3;
+
 /** Planning `pages` pages as quoted to this user (markup unless BYOK). */
 export const planUsd = (pages: number, byok: boolean, prices?: Pick<PriceBook, 'text'> | null): number =>
   charged(textRatesOf(prices).planPerPageUsd * Math.max(1, Math.floor(pages) || 1), byok);

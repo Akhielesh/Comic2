@@ -20,7 +20,7 @@ export const PANEL_ROW_INK = 'text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]';
 export const PANEL_ROW_CURRENT = 'bg-[var(--ds-hover)] font-semibold text-[var(--ds-ink)]';
 
 /**
- * New comic on All comics: the view's one fill (ink under the skin, never the public chrome's cobalt). On its own view
+ * New comic on My comics: the view's one fill (ink under the skin, never the public chrome's cobalt). On its own view
  * it is an outline (the idea form's Start is that view's fill); anywhere else a plain row.
  */
 export const PANEL_FILL = `${ACCENT_FILL} ${ON_ACCENT_TEXT} ${ACCENT_FILL_HOVER} font-semibold`;

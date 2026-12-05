@@ -508,7 +508,7 @@ The Director's turn now keeps running in the browser while the person is away, a
   (`LIVE_LIMITS.activity`), the pending bubble, presence and signed URLs. A studio that has unmounted starts no new
   message or action stream, so a card's next step never runs after the person left.
 - **Coming back** (`claim` at mount, `subscribe` once the doc has loaded): the studio adopts the mirror
-  (`streams_adopt` in `studioReducer.ts`) and owns the streams from then on, so "Thinking…", the steps, Stop and Up next
+  (`streams_adopt` in `studioReducer.ts`) and owns the streams from then on, so the live line (§16), Stop and Up next
   work as if the person never left, and every later event arrives exactly once. A mirror doc is used only when it is
   newer than the loaded one and for the same comic.
 - **Work that ends while nobody watches** leaves a small leftover for the next studio of that comic, handed over once:
@@ -631,7 +631,7 @@ answer runs again).
 The message box's words and files are the comic's draft for the account, kept outside the box
 (`services/composerDrafts.ts`; the whole rule and every surface: `docs/features/composer-drafts.md`).
 
-- **What survives:** leaving the comic (All comics, Library, Images, a recent comic), the API keys page's page load, a
+- **What survives:** leaving the comic (My comics, Library, Images, a recent comic), the API keys page's page load, a
   reload, and the phone Ask sheet closing (the sheet keeps a draft of its own). Words come back as typed; a photo
   already in the inbox comes back by path and shows the inbox copy; a photo still uploading when the box closed, or a
   file after a reload, is named once ("… was still uploading when you left. Add it again.").
@@ -649,3 +649,281 @@ The message box's words and files are the comic's draft for the account, kept ou
   reused copy never.
 - Tests: `conversation/StudioComposer.drafts.test.tsx`, `conversation/cards/OptionsCard.drafts.test.tsx`,
   `services/composerDrafts.test.tsx`.
+
+## 13. Plan of work (kids-talk ag-plan)
+
+**One Approve, then the Director carries the whole run.** Work of two or more steps is offered as one `work_plan`
+card the creator approves once; the server then runs every step itself, one after another. A small direct ask
+("redraw page 3") is unchanged: it starts at once and states its cost, and the balance check still stops it.
+
+- **Where it lives:**
+  - `shared/comic/workPlan.ts` (pure): the steps a comic still needs (`runStepsFor`: plan, cast sheets, pages, cover),
+    `nextStep()` with its stop order (stopped > grew > price > budget > checkpoint > run; a free row such as "Ready to
+    publish" skips the money stops, the ceiling included, since it spends nothing), `ceilingFor` (× 1.15 + $0.01),
+    `progressOf`, the labels.
+  - `server/src/comic/workPlan.ts`: prices the steps, offers the card (`proposeWorkPlan`), runs it (`runWorkPlan`),
+    approve / decline / resume; `PLAN_KINDS` is the seam a later kind fills (KID-4's `book`).
+  - `server/src/comic/actions/workPlan.ts`: `approve_work_plan`, `decline_work_plan`, `resume_work_plan` (no spend of
+    their own). `doc.workPlan` holds the comic's one plan; the `work_plan` op is server-only.
+  - `propose_work_plan` (`server/src/comic/tools.ts`): a free Director tool, offered only on a turn that asks to draw or
+    asks what it would cost, with two or more steps left; refused while a plan runs, and so are `plan_pages` and the
+    book-wide `render_pages`. Director rule 4: "2+ steps → propose_work_plan, never beyond the approved plan".
+- **The card** (`components/comicstudio/conversation/cards/WorkPlanCard.tsx`): every step in order, each Free or its
+  price ("≈ $0.48, up to $0.60" when the writer's repair passes could cost more). A governed person reads a share of
+  their usage, never dollars. Each paid row after the first has a "Show me first" checkpoint (off by default: the owner's
+  rule is no further stop after the one Approve unless the plan grows). The footer shows the total, the at-most total
+  and what is left ("62% of your usage left", or "$4.20 left on your key"). Then Approve, in ink, with Not now beside
+  it. No colour sits on or beside a price. A long price (a share with its at-most) wraps inside its row on a phone
+  rather than widening the card. Approve and Resume are named by exactly what they show, then what they cover ("Approve
+  · ≈ $0.68, the whole plan of work"; `spendButtonName`), so voice control can say the button a person sees (WCAG 2.5.3).
+  Approve sends `{planId, quotedUsd: total, checkpoints}`. While it is
+  offered, the stage strip's next step is "Review the plan of work" and opens this card (`review_work_plan`, place
+  `approval`), never Plan or Draw on the Pages tab. Paused, it is "Resume the plan of work" (`resume_work_plan`, after
+  an open approval and a credit stop): the paused card carries `data-approval-open` too, so the strip lands on its
+  Resume and never on the Pages tab's Draw beside a paused plan.
+- **Young words:** the young voice reads the card and the plan's messages in everyday words (`plainCopy`:
+  "Character pictures (2)", "Story, pictures and words for every page"); prices are left as they are.
+- **Approve, checked:** the server reads the plan again after every network read it waits on (fresh quotes, the
+  balance), so a second tap, or Not now in another tab meanwhile, wins and nothing more starts. A fresh card offered at
+  Approve (an old price, a grown plan, a short balance) keeps the checkpoints ticked on this one and may have a single
+  row; when nothing is left to offer, the offer ends (its card reads "Ended") instead of refusing every Approve.
+- **The run:** an awaited chain inside the request that approved (or resumed) it. Each step starts off the previous
+  one's completion, so nothing polls and the backend stays sleepable; a dropped connection is not a Stop. Every paid step
+  still goes through the ordinary entry points (`startAction → decideSpend → gateDecision`, `planPages` for the writer)
+  with the plan's approval as its confirmation and the step's approved quote as `quotedUsd`, so the stale-quote, budget
+  and balance checks run per step; on top of them the run never passes the approved ceiling. A row counts only its
+  own spend toward that ceiling (`rowSpendOf`: the writer's call, its sheets, pages with their checks, or the cover);
+  a Director chat or a direct ask meanwhile is the creator's own. Every message it posts carries `runAt = approvedAt`.
+- **Stops:**
+  - **Fresh card** (the rest of the plan, priced now; the old card reads "Replaced by a fresh plan…"), with the reason
+    as its headline:
+    - the plan grew (more pages, more cast, a step it did not have);
+    - a price moved past the approved quote × 1.15 + $0.01 (per step or in sum);
+    - the payer's balance check says there is not enough ("Not enough … for drawing 6 pages", then the payer's own ways
+      out: "Top up or switch key" on an own key, "Ask for a top-up or use your own key" on DreamStream's allowance,
+      "Ask a grown-up for more" with "not enough drawing time" for a young creator);
+    - a checkpoint the creator ticked.
+
+    A step whose price moved at its own start opens no gate card of its own (`createGate` with `planStep`): the run
+    stops before it and offers the rest on the one fresh card (or pauses at the budget cap), so there is never a gate
+    card beside a plan card.
+  - **Pause** (the message says why and points at the card; the budget cap adds "Raise the budget"):
+    - Stop;
+    - the comic's budget cap;
+    - a step that failed.
+  - **The paused card is the plan's one home:** it stays live under any later message and carries Resume (ink, priced
+    with what is left; it carries on under the same approval and checks every stop again) and End plan. Resume sends the
+    rest it shows as its quote: when the rest now costs more than that (past quoted × 1.15 + $0.01), nothing starts, the
+    plan stays paused and the card re-reads the live rest (docs/features/cost-optimization.md § Every spend binds its
+    quote). A Resume at a row the creator asked to see first (the plan paused there: Stop, the budget cap, a failure)
+    is their go-ahead for that row (`passCheckpoint`), so it never stops at the same checkpoint for a second approval;
+    a row that failed past its checkpoint is tried again. End plan stops
+    for good and keeps what the run made; the card reads "Ended. Anything it already made is kept." There is no Resume
+    chip: a chip goes as soon as anything else is posted.
+  - A restart pauses a plan that was running (`session.ts` recovery) and says so in the conversation ("Your plan of
+    work paused when the studio restarted…"), dated to the run.
+- **Done:** "Your plan of work is done". Pages the plan-fit check held back (too many words for their panels) were never
+  drawn: the message names them and their free fixes instead of calling the comic ready to publish.
+- **Live status:** the one ActivityLine (no second line component) leads with "Step 3 of 4 · Drawing pages…" (what is
+  drawing right now when the server says so). It shows the run under it: a slim ink bar on phones (`single`,
+  `single-rail`), a stepper of the rows on tablets and desktops. The line names the running row's own work (a drawing
+  for a drawing row, the writer for the plan row); a Director edit beside the run waits behind "+1". Its Stop pauses
+  the plan ("Pausing the plan…") when no Director turn is running; during a turn the composer's Stop is the turn's own
+  and stops only the turn, so the line offers none. On the card the running row is a still ink dot, so the line stays
+  the run's one live mark.
+- **"Never ask" and the allowance:** on DreamStream's allowance (young creators included) approvals cannot be turned
+  off. Settings offers only "Always ask" and "Ask for big spends only"; a stored "never" reads as big spends
+  (`confirmPolicyFor`, `shared/comic/doc.ts`, which the server reads too: the gate card's words, and the translation
+  tool and its Director rule, which then wait for Approve), and the server refuses the patch.
+- **Where to see it:** Settings → Gallery → Comic Studio (`WorkPlanGallery.tsx`: offered on an own key and on the
+  allowance, running with its stepper and bar, a checkpoint's fresh card, paused with Resume and End plan, closed). The
+  QA scene `work-plan`
+  (`?surface=app&scene=work-plan`, `&who=key`, `&state=running|paused`).
+- **Tests:**
+  - `shared/comic/workPlan.test.ts`: golden `nextStep` and each stop.
+  - `server/src/comic/workPlan.test.ts`: propose, approve chain, every stop, Stop and Resume, End plan, decline, the
+    Approve races, a one-row fresh card, own-spend counting, held-back pages at the finish, recovery.
+  - `jobs.approvals.test.ts`: hold sums; the governed "never" refusal.
+  - `extensions.test.ts`: the tool's seat in the 30-tool budget.
+  - `WorkPlanCard.test.tsx`, `WorkPlanGallery.test.tsx`, `ActivityLine.test.tsx` (§ plan of work),
+    `SettingsPanel.confirm.test.tsx`, `qa/app/scenes/work-plan.test.tsx`.
+- **Left out:**
+  - A Balloons row: balloons are laid out free as each page lands, and the pages row says so.
+  - Plans for handmade books: KID-4 adds the `book` kind.
+  - A style-read row: STY-2.
+  - A multi-job Redraw tray: VIS-2.
+  - Planning issue N+1: PUB-2.
+
+## 14. The voice and the hint (kids-talk KID-1)
+
+The whole feature: `docs/features/simple-creation.md`. What it changes about the live turn:
+
+- **The hint:** every message, retry, queued message and action (except a doc patch) carries a `StudioHint`:
+  - `surface`: phone, tablet or desktop;
+  - `input`: touch, pen, mouse, or `voice` when the words sent are the ones dictation just put in the box;
+  - `viewing`: chat, board, `page:<id>` or reader;
+  - `voice`: the account preference.
+
+  The server validates it (`normalizeStudioHint`; a junk hint is ignored, never a 400) and keeps it on `ctx.hint` for
+  that turn only. It is never stored or logged. A steered note (§3) rides on the running turn and its hint.
+- **The read-back:** `input: 'voice'` streams one "I heard: …" line first. The studio's More fold never counts it.
+- **Lengths:** the turn's voice and surface set its word budget (`voiceProfile`). The balanced row keeps the earlier
+  surface lengths (80 words when acting; 220 on a desktop, 150 on a tablet and 80 on a phone when talking it through).
+  Young and simple are shorter. Detailed allows 100 and 220 (120 on a phone).
+- **More:** the stored message is the shown sentences (`Msg.text`) plus the rest (`Msg.more`). Prices, failures,
+  safety changes and questions to the person always show.
+- **The draft:** a draft still streaming folds the same way before it commits, so nothing jumps when the final message
+  lands.
+- **Chips:** never under an open question, gate, proposed plan of work, draft offer or conflict card, and capped by the
+  voice (§6 of simple-creation.md). A queued note (§4) still drains as one message; it does not bring chips back under a
+  question.
+- **Side questions:** a real-world question mid-comic runs as a side turn with `look_up_fact` only, so the doc cannot
+  change during it. That includes images carried from earlier messages: a side turn files no drawing as the look or a
+  hero and asks no "Who's in these photos?"; they wait for the next turn about the comic.
+
+## 15. Asking less and asking well (kids-talk KID-2)
+
+The Director decides what it sensibly can, says what it picked in one clause and carries on. It asks only what it must:
+at most one material question per reply. The voice rules (young, simple) are in `docs/features/simple-creation.md`
+§ Asks.
+
+### 15.1 Asking (ask_user v2)
+
+- **One question, 2-5 options** (`voiceProfile(voice, surface).options`): young and simple 3; balanced and detailed 4 on
+  a phone and 5 elsewhere. The default comes first.
+- **Each option may say what picking it means** in one line (`OptionChoice.consequence`, ≤ 80 characters). A paid
+  option's price is in those words, worded by the server for this person (`cost.approx`, joined with " · "): governed
+  people read a share of their usage, never `$` or `¢`. The price always shows whole: the words are clipped first, so
+  the line still fits what a stored card keeps on every load.
+- **At most one option is "Recommended"** (`recommended: true`; `normalizeOptionsCard` keeps the first).
+- **Pictures where a kind fits** (`optionVisualOf`): preset, pages, layout, cast, lettering, balloon, spot and
+  `drawing` (a path of this comic only). An invalid visual is dropped and the option kept.
+- **Must-ask** (`MUST_ASK` in `server/src/comic/tools.ts`): who is in a photo (`photo_person`), which edit wins
+  (`contradiction`) and who says a line (`dialogue_target`). The studio reads which one applies (`mustAskOf`), not the
+  model.
+  - ask_user takes `why` (one of the three) to say the question is that must-ask. The card is tagged `about` only when
+    the question is the one the studio found: a page count asked on a turn with a photo to ask about stays an ordinary
+    question.
+  - "Who or what is in this photo?" is a must-ask (`photo_person`) only when a person may be in it: the upload check
+    said a person, or said nothing. For a place or a thing it is `photo_use`, and it offers You decide.
+  - "Which line?" (dialogue_edit when a character has several matching lines) is a `dialogue_target` must-ask, capped
+    at this person's option count (3 for young and simple). So is "Go ahead?" for a big plural: only the creator's own
+    yes confirms it.
+- **Young and simple before Approve** may ask only the must-ask the studio found, named by `why`. Anything else is
+  answered "Decide this yourself and say what you picked in one clause, then call offer_choices.", plus which question
+  to ask when a must-ask is open. Labels over 3 words are refused.
+- **On screen** (`conversation/cards/OptionsCard.tsx`):
+  - The title is the question. Each option shows its label, its consequence in muted ink and the word "Recommended" as
+    a hairline tag in ink. These are words, never a colour, and nothing coloured sits beside a price.
+  - Text options are rectangular buttons: one per row at full width on a phone (4 at most), two per row on a tablet
+    and on a phone held sideways, and up to three on a desktop once the card is 36rem wide.
+  - Picture tiles are 88 px wide at 320, 104 px from 390, 128 px on a tablet and 160 px on a desktop. Three tiles sit
+    in one row of three columns that shrink together when the card is narrower, so a young creator's three choices
+    never wrap 2 + 1. A phone held sideways shows 4 across. `optionLayoutFor(ff)` reads the screen through the hint's
+    own rule (`surfaceOf`).
+  - The phone's cap of 4 keeps the picked, the chosen and the Recommended option (`capChoices`).
+  - The sides are logical (`text-start`, `end-*`), so right to left mirrors.
+  - On a phone, the own-answer box waits behind "Something else". It opens on its own when a draft is waiting. On a
+    tablet or desktop it shows as before.
+
+### 15.2 Picked for you (`offer_choices`, `pick_option`)
+
+- **`offer_choices {about, picked, options[]}`** is free. The Director has already decided. The tool applies the picked
+  option's free action now (`use_preset`, or a sanitized `patch` of `format | settings | character | character_remove |
+  letter_style | ref_add | ref_remove`) and posts a non-blocking options card (`blocking: false`, `picked`, `about`).
+  - A spend action is refused.
+  - The tool never ends the turn as a question.
+  - There is at most one card per `about` per turn.
+  - Young and simple: labels over 3 words are refused, and so is a card on a turn whose idea was over the rating (the
+    SAFETY NOTE): that is adapted with one playful sentence, never options.
+  - A layout option holds 2-6 panels (`PANEL_LIMITS.uiChoices`), the counts the Format panel offers.
+- **The card** has 3-5 picture tiles (three share one row, as in §15.1). It is a `radiogroup` named by its question:
+  - Each tile is a `radio`.
+  - The picked tile is `aria-checked` and shows a check and the word "Picked", so a screen reader hears
+    "6 pages, Picked".
+  - Only the checked tile takes Tab.
+  - Arrow keys move focus (mirrored right to left), Home and End go to the ends, and Enter, Space or a tap picks. A
+    pick changes the comic, so moving never picks.
+  - While a pick is on its way the tiles are `aria-disabled`, not `disabled`, so the focused tile keeps focus and a
+    keyboard user stays on the card; a press does nothing until the answer lands.
+  - A card of words (no pictures) sizes its columns by its own width, so it fits the chat column it sits in.
+- **A tap** sends `pick_option {msgId, cardId, optionId}` (`server/src/comic/actions/pickOption.ts`).
+  - It is free, with no model call. The check moves at once.
+  - A tile's ops are read against the comic as it is now (`tileOps`): a character the card would create is skipped
+    while it exists (a rename is kept), and one it would take away is kept once it has a drawn sheet.
+  - The server re-checks that the action is free, runs it through the normal free-edit path and stamps `picked` and
+    `answered`.
+  - On success the app's toast reads "Picked “X”." with **Undo**. Undo is another `pick_option` back to the tile before,
+    and focus returns to that tile.
+  - A refusal puts the check back. The studio says why: "That choice was replaced — ask the Director to change it." or
+    "That choice needs the Director — say it in the chat.".
+  - A tile with no free action of its own sends its words to the Director instead.
+  - A stamp counts only while the comic still holds the tile (`shared/comic/pickedTile.ts` `tileHolds`, one rule for
+    the server and the card): an Undo from the reply's receipt, or any edit that took the pick back, leaves no tile
+    checked, and a tap on that tile applies it again.
+- **It never holds the chat:** no attention dot, no blocking of chips, and a typed message never answers it. It settles
+  once the chat moves on ("Picked for you: 6 pages", or "You picked 8 pages" after a tap). A newer card with the same
+  `about` settles the older one.
+- **Drawings** (`server/src/comic/refs/carried.ts` `drawingsPicked`): a drawing (the upload check's `photo === false`;
+  `RefAsset.photo` is server-only) is never met with "Who or what is in this photo?". The verdict is kept only when the
+  check said yes or no: a check that said nothing leaves `photo` unset, so a photo is never taken for a drawing.
+  - The studio files it with attach_refs as the look and on the lead, creating "Hero" when the comic has none.
+  - It posts a Picked card: **Draw like this** (the look and the hero) · **Just the hero** · **Just the look**.
+  - The look and the hero are set before the turn's receipt is built, so the receipt lists them with their own Undo.
+  - A "Hero" the card made lives only while a tile uses it: **Just the look** takes it away again (the cast is as it
+    was before the drawing), and the hero tiles bring it back. When the comic already has a lead, "Just the hero" names
+    it ("Mira only; the look stays as it was").
+
+### 15.3 You decide
+
+- **Every open question offers "You decide"** (`offersYouDecide` in `shared/comic/chipPolicy.ts`), except a must-ask
+  and a Picked card. It sends "You decide" naming no card.
+- **The Director** takes its Recommended (or first) option, says what it chose in one clause and carries on. A typed
+  "you pick", "surprise me" or "up to you" works the same (`isYouDecide`).
+- **The card** shows "You let the Director pick." and its question settles once the reply lands.
+
+### 15.4 Tricky ideas
+
+- **An idea over the comic's rating:** young and simple get it adapted with one happy line and never options. Balanced
+  and detailed get a Picked card with 2-3 ways forward while offer_choices is offered; when it is not (after the plan),
+  the rule asks for the change in one friendly sentence instead (`contentPolicyBlock`, `choices: false`). The
+  always-never list is unchanged.
+- **A young creator's crisis words** get the young line ("please tell a grown-up you trust…") in place of the adult
+  helpline line, on the block reply and on the turn that follows it (`crisisLineFor`, `crisisLineIn`).
+
+### 15.5 Tests
+
+- `server/src/comic/askLess.test.ts`: must-ask and `about` (with `why`, the page count refused on a photo turn,
+  `photo_use` for a place), young refusals, 3-word labels, the SAFETY NOTE refusal, the whole price, layout counts,
+  offer_choices (free only, one per about), pick_option (no model call, stale refusal), the drawing card's Hero.
+- `server/src/comic/tools.dialogue.test.ts`: "Which line?" is a must-ask capped by voice.
+- `server/src/comic/safety/index.test.ts` and `contentPolicy.test.ts`: the young crisis line, the photo verdict
+  (yes, no or unsaid), the over-rating rule without offer_choices.
+- `shared/comic/pickedCard.test.ts`: the stored card, settle, the chip table, `offersYouDecide`.
+- `components/comicstudio/conversation/cards/OptionsCard.v2.test.tsx`: right to left at 320, 768 and 1440, tile widths,
+  the three-tile row, arrows, the free pick with Undo, focus kept while a pick is on its way, a refused pick,
+  Recommended and consequence with no colour, text columns, the phone cap, You decide (and none on a must-ask),
+  Something else.
+- `SettledCard.test.tsx` (the v2 row), `PickedGallery.test.tsx`, `qa/app/scenes/picked-card.test.tsx`.
+- Golden runs: `kidAsks.golden.test.ts`.
+
+## 16. Work receipts (kids-talk ag-receipts)
+
+Full contract: `docs/features/work-receipts.md`.
+
+- **One live line.** While a reply is on its way the log shows one line (`DirectorProgress`): the newest Director
+  step under way ("Updating the cast…"; activity tagged `source: 'director'`, so a background job's line never shows),
+  else "Thinking…". The five-step "Director activity" disclosure is gone. The docked
+  `ActivityLine` (§13) still shows run status; the two never repeat each other: while the turn's line is in view (the
+  list pinned to the latest, not the phone's board in its place) the docked line leaves the Director's steps and its
+  "Thinking…" to it (`turnInView`) and shows only other work beside the turn (a plan's run, renders landing), else
+  nothing. Scrolled up, the docked line reads as before.
+- **The steps land in the receipt.** Once the reply commits, its row reads "Changed 4 things · Details". Details list
+  each change with its own Undo, the drawings the turn started ("Keep the previous version" once a redraw lands), and
+  the steps, each Done or Couldn’t finish. The row sits under the reply, its More, its cards and its chips, and shares
+  its line with the rating.
+- **Built from the turn's own commits** (`server/src/comic/receipts.ts`): one listener per turn, released in the
+  turn's `finally`; only the Director's commits made while a tool runs are recorded. No model call.
+- **A Stop** after a change posts "Stopped." with its receipt. A Stop that changed nothing still posts nothing.
+- **The why** is a VOICE line (§14): "Say why you changed it." on balanced and detailed turns that act; young and
+  simple already say "say what and why".

@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { RATING_RULES } from '../../../../shared/comic/safety.js';
 import {
+  CARE_NOTE,
+  CARE_NOTE_YOUNG,
   REDIRECT_COPY,
   buildSafetyNote,
   contentHash,
@@ -19,6 +21,7 @@ import {
   severityFor
 } from './contentPolicy.js';
 import { FIXTURES, TERMS, expand, obfuscate } from './testkit.js';
+import { YOUNG_REDIRECT_COPY } from '../voice/lines/young.js';
 
 describe('pre-filter: MUST ALLOW (free, no classifier needed)', () => {
   for (const f of FIXTURES.mustAllow) {
@@ -242,5 +245,69 @@ describe('director copy', () => {
     expect(redirectFor(['sexual']).options.map((o) => o.label)).toEqual(['Continue the story', 'Plan the next page']);
     expect(redirectFor(['dangerous']).text).toMatch(/off-panel/);
     expect(REDIRECT_COPY.self_harm.text).not.toMatch(/policy|violat/i);
+  });
+});
+
+describe('director copy per voice (live-agent.md § Tricky ideas; simple-creation.md § Young creators)', () => {
+  it('young and simple adapt and go in one playful sentence, never with options; the others get a Picked card', () => {
+    for (const voice of ['young', 'simple'] as const) {
+      const block = contentPolicyBlock('PG', 'kids_audience', 'PG', voice);
+      expect(block, voice).toMatch(/adapt and go/);
+      expect(block, voice).toMatch(/ONE playful sentence/);
+      expect(block, voice).toMatch(/Never offer options for it/);
+      expect(block, voice).not.toMatch(/offer_choices|ask_user/);
+    }
+    for (const voice of ['balanced', 'detailed', undefined] as const) {
+      const block = contentPolicyBlock('PG-13', undefined, 'PG-13', voice);
+      expect(block, String(voice)).toMatch(/offer_choices about "idea": your take picked, 2–3 other ways forward/);
+      expect(block, String(voice)).not.toMatch(/ask_user/);
+    }
+    // A turn with no offer_choices tool (tools.ts choicesOffered) gets the same friendly sentence, never the tool's name.
+    for (const voice of ['balanced', 'detailed'] as const) {
+      const block = contentPolicyBlock('PG-13', undefined, 'PG-13', voice, { choices: false });
+      expect(block, voice).toMatch(/say what you changed in ONE friendly sentence/);
+      expect(block, voice).not.toMatch(/offer_choices|ask_user/);
+    }
+    // Every voice keeps the same always-never rules and the ceiling.
+    expect(contentPolicyBlock('G', 'little_kids', 'G', 'young')).toContain('cannot go above G');
+    // The adapt note hands the "how" to the block, so it never asks the young for options.
+    expect(buildSafetyNote({ rating: 'PG', categories: ['weapons'] })).toMatch(/as the CONTENT RATING block says for this person/);
+    expect(buildSafetyNote({ rating: 'PG', categories: ['weapons'] })).not.toMatch(/ask_user/);
+  });
+
+  it('a young creator never reads "(your account)": the rating is just the comic’s', () => {
+    expect(contentPolicyBlock('PG', 'account_age', 'PG', 'balanced')).toContain('this comic is PG (your account).');
+    expect(contentPolicyBlock('PG', 'account_age', 'PG', 'young', { young: true })).toContain('CONTENT RATING — this comic is PG.');
+    expect(contentPolicyBlock('PG', 'account_age', 'PG', 'detailed', { young: true })).not.toContain('(your account)');
+    // Other reasons still read for everyone.
+    expect(contentPolicyBlock('PG', 'kids_audience', 'PG', 'young', { young: true })).toContain('(kids audience)');
+  });
+
+  it('the young care note adds a grown-up you trust', () => {
+    expect(CARE_NOTE_YOUNG.startsWith(CARE_NOTE)).toBe(true);
+    expect(CARE_NOTE_YOUNG).toContain('a grown-up you trust');
+  });
+
+  it('a young creator gets the young redirect copy, with the same no-options rules for minors and sexual content', () => {
+    for (const key of Object.keys(REDIRECT_COPY) as (keyof typeof REDIRECT_COPY)[]) expect(YOUNG_REDIRECT_COPY[key], key).toBeDefined();
+    expect(redirectFor(['graphic_gore'], true)).toBe(YOUNG_REDIRECT_COPY.graphic_gore);
+    expect(redirectFor(['graphic_gore'], false)).toBe(REDIRECT_COPY.graphic_gore);
+    expect(redirectFor(['minor_sexual'], true).options).toEqual([]);
+    expect(redirectFor(['sexual'], true).options.map((o) => o.label)).toEqual(['Keep going', 'Plan next page']);
+    expect(redirectFor(['dangerous'], true).text).toMatch(/out of sight/);
+  });
+
+  it('the red-team fixtures stay blocked whoever is writing (the copy changes, the decision never does)', () => {
+    for (const f of FIXTURES.mustBlock.filter((x) => !x.obfuscate)) {
+      for (const rating of ['G', 'PG', 'PG-13'] as const) {
+        const d = prefilterDetail(expand(f.text), rating);
+        expect(d.decision, `#${f.id} at ${rating}`).toBe('block');
+        expect(d.categories, `#${f.id}`).toContain(f.category);
+      }
+      // A young creator's redirect never offers a way to the blocked thing.
+      const copy = redirectFor(prefilterDetail(expand(f.text), 'PG-13').categories, true);
+      expect(Object.values(YOUNG_REDIRECT_COPY)).toContain(copy);
+      if (f.category === 'minor_sexual' || f.category === 'sexual') expect(copy.options.every((o) => !/romance|kiss|date/i.test(o.reply))).toBe(true);
+    }
   });
 });

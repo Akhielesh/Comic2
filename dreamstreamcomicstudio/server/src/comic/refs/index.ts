@@ -13,6 +13,6 @@ export { addRefs, cleanFileName, cleanNote, imagesWord, limitMessage, numberRang
 export type { AddOpts, PlannedAdds } from './addRefs.js';
 export { expiredInboxPaths, inboxRemoveOp, pruneInboxOps, takeInbox } from './inbox.js';
 export { applyAttachmentTargets } from './attachmentTargets.js';
-export { CARRY_WINDOW, carriedImages, imageSpan, unassignedImages, whoIsInTheseCard } from './carried.js';
+export { CARRY_WINDOW, carriedImages, drawingsLine, drawingsPicked, heroWordOf, imageSpan, isDrawing, unassignedImages, whoIsInTheseCard } from './carried.js';
 export { analyzeAttachmentText, attachmentHint, refIntentHint } from './refIntent.js';
 export type { AttachmentAnalysis } from './refIntent.js';

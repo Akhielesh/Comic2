@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './conversation/testing/fixtures';
 
@@ -48,8 +48,10 @@ import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
+import { DEFAULT_CAPS } from '../../shared/comic/capabilities';
 import type { Project } from '../../types';
-import { resetPanelPreferenceForTests } from './panel/panelPreference';
+import type { PublicationOwnerView } from '../../shared/comic/publication';
+import { resetPanelPreferenceForTests, studioPanelDocksOpen } from './panel/panelPreference';
 import { DIRECTOR_NOTES_HEADING, addDirectorNote, directorNotesFor, resetDirectorNotesForTests } from '../../services/assistantStory';
 
 const mount = (studio: FakeStudio, onBack = vi.fn()) => {
@@ -135,7 +137,79 @@ describe('ComicStudio shell', () => {
     expect(within(rail).getByRole('tab', { name: 'Pages' })).toHaveAttribute('title', 'Pages');
     expect(within(rail).getByRole('button', { name: 'Ask the Director' })).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Back to My comics' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand project navigation' })).toHaveAttribute('aria-controls', rail.id);
+  });
+
+  describe('the open panel never crushes the split (it lays over the studio where it would leave the split under 900 px)', () => {
+    const aside = () => document.querySelector('[data-persistent-stage-navigation]') as HTMLElement;
+    const at = (ff: FormFactor) =>
+      render(<FormFactorProvider value={ff}><ComicStudioShell studio={makeFakeStudio()} onBack={vi.fn()} panel={panelLinks()} /></FormFactorProvider>);
+
+    /** The rail stays docked and the header opens the full panel as a sheet over it, without touching the remembered choice. */
+    const expectSheetOverRail = async (stored: string | null) => {
+      const rail = screen.getByRole('navigation', { name: 'Project navigation' });
+      expect(rail).toHaveAttribute('data-comic-panel', 'rail');
+      expect(aside().className.split(' ')).toContain('w-14');
+      const toggle = screen.getByRole('button', { name: 'Open project navigation' });
+      expect(toggle).toHaveAttribute('aria-haspopup', 'dialog');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).not.toHaveAttribute('aria-controls');
+      fireEvent.click(toggle);
+      const sheet = screen.getByRole('dialog', { name: 'Project navigation' });
+      const open = within(sheet).getByRole('navigation', { name: 'Project navigation' });
+      expect(open).toHaveAttribute('data-comic-panel', 'open');
+      expect(within(sheet).getByRole('link', { name: /^Recent comic/ })).toBeInTheDocument();
+      // One id per element: the toggle controls the sheet's panel, the rail has its own.
+      expect(toggle).toHaveAttribute('aria-controls', open.id);
+      expect(rail.id).not.toBe(open.id);
+      expect(aside().className.split(' ')).toContain('w-14');
+      expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe(stored);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Project navigation' })).not.toBeInTheDocument());
+      expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe(stored);
+    };
+
+    it('at 1024 px, fine pointer or touch, the panel opens as a sheet over the docked rail', async () => {
+      at(formFactorFor({ w: 1024, h: 768 }));
+      await expectSheetOverRail(null);
+      cleanup();
+      at(formFactorFor({ w: 1024, h: 768, coarse: true }));
+      await expectSheetOverRail(null);
+    });
+
+    it('at 1100 px (a 224 px panel would leave the split 876 px) it is a sheet too', async () => {
+      at(LAPTOP);
+      await expectSheetOverRail(null);
+    });
+
+    it('an iPad at 1180 px gets the rail and the sheet, even when the same account left the panel open on a desktop', async () => {
+      window.localStorage.setItem('dreamstream.comic-panel', 'open');
+      at(formFactorFor({ w: 1180, h: 820, coarse: true }));
+      await expectSheetOverRail('open');
+    });
+
+    it('with a fine pointer at 1180 px the split keeps 956 px, so the panel docks and the choice is remembered', () => {
+      window.localStorage.setItem('dreamstream.comic-panel', 'open');
+      at(formFactorFor({ w: 1180, h: 820 }));
+      expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'open');
+      expect(aside().className.split(' ')).toContain('w-56');
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse project navigation' }));
+      expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'rail');
+      expect(screen.getByRole('button', { name: 'Expand project navigation' })).toHaveAttribute('aria-controls', screen.getByRole('navigation', { name: 'Project navigation' }).id);
+      expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe('closed');
+    });
+
+    it('touch from 1280 px docks the open panel as a desktop does', () => {
+      at(formFactorFor({ w: 1366, h: 1024, coarse: true }));
+      expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'open');
+      expect(screen.getByRole('button', { name: 'Collapse project navigation' })).toBeInTheDocument();
+    });
+
+    it('studioPanelDocksOpen: the split keeps 900 px beside the panel, and touch docks it from 1280', () => {
+      expect(studioPanelDocksOpen({ width: 1123, coarse: false })).toBe(false);
+      expect(studioPanelDocksOpen({ width: 1124, coarse: false })).toBe(true);
+      expect(studioPanelDocksOpen({ width: 1279, coarse: true })).toBe(false);
+      expect(studioPanelDocksOpen({ width: 1280, coarse: true })).toBe(true);
+    });
   });
 
   it('phone navigation includes project links and closes after choosing a stage', async () => {
@@ -229,15 +303,19 @@ describe('ComicStudio shell', () => {
   it('renaming the title patches the brief on blur; Escape reverts', () => {
     const studio = makeFakeStudio();
     mount(studio);
-    const title = screen.getByLabelText('Comic title');
-    fireEvent.focus(title);
+    // Real focus, so the field's own blur() really fires onBlur (fireEvent.focus leaves the field unfocused and hid a
+    // save on Escape).
+    const title = screen.getByLabelText('Comic title') as HTMLInputElement;
+    act(() => title.focus());
     fireEvent.change(title, { target: { value: 'Night Heist' } });
-    fireEvent.blur(title);
+    act(() => title.blur());
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'brief', patch: { title: 'Night Heist' } }]);
 
-    fireEvent.focus(title);
+    act(() => title.focus());
+    expect(document.activeElement).toBe(title);
     fireEvent.change(title, { target: { value: 'Oops' } });
     fireEvent.keyDown(title, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(title);
     expect(title).toHaveValue('Rooftop Heist');
     expect(studio.patch).toHaveBeenCalledTimes(1);
   });
@@ -597,6 +675,102 @@ describe('ComicStudio on phones (single)', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Send' }));
     expect(studio.send).toHaveBeenCalledWith('Make page 2 moodier', []);
     expect(screen.queryByRole('dialog', { name: 'Ask the Director' })).toBeNull();
+  });
+
+  describe('the phone header keeps the comic’s name readable (headerFit.ts: 96 px for the name)', () => {
+    const header = () => screen.getByRole('banner');
+    const toBoard = () => fireEvent.click(within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Board/ }));
+    const openMenu = () => {
+      fireEvent.click(within(header()).getByRole('button', { name: 'More' }));
+      return screen.getByRole('menu', { name: 'More' });
+    };
+
+    it('320 px, governed, on the board: Ask is its icon, the wallet and Share move into ⋯ above How I talk', async () => {
+      showUsagePrices(1);
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ caps: { ...DEFAULT_CAPS, simple: true } }));
+      toBoard();
+      const ask = within(header()).getByRole('button', { name: 'Ask the Director' });
+      expect(ask).toHaveAttribute('data-ask', 'icon');
+      expect(ask).toHaveAttribute('title', 'Ask the Director about this board');
+      expect(ask.textContent).toBe('');
+      expect(within(header()).queryByRole('button', { name: /^Share \(/ })).toBeNull();
+      expect(within(header()).queryByRole('button', { name: /^Spent / })).toBeNull();
+      const menu = openMenu();
+      const labels = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).map((r) => r.textContent ?? '');
+      const at = (re: RegExp) => labels.findIndex((l) => re.test(l));
+      expect(at(/^Share/)).toBeGreaterThanOrEqual(0);
+      expect(at(/^Share/)).toBeLessThan(at(/^Spending/));
+      expect(within(menu).getByRole('menuitem', { name: /^Share/ })).toHaveTextContent('Private');
+      // KID-1's voice rows stay one group, after every row that moved in.
+      const group = within(menu).getByRole('group', { name: 'How I talk' });
+      expect(within(group).getAllByRole('menuitemradio')).toHaveLength(3);
+      expect(at(/^Talk simpler/)).toBeGreaterThan(at(/^Spending/));
+      // The Share row opens the one Share sheet (the header's Share slot still hosts it).
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Share/ }));
+      expect(await screen.findByRole('dialog', { name: /^Share/ })).toBeInTheDocument();
+    });
+
+    it('Share in ⋯ keeps its status whole: the state on the right, "Changes not published" on its own line, a dot on ⋯', () => {
+      showUsagePrices(1);
+      const publication = { visibility: 'public' as const, status: 'live' as const, slug: 'lantern-sea', publishedRev: 3, publishedAt: 1, languages: ['en'] };
+      const ownerView = { visibility: 'public', status: 'live', slug: 'lantern-sea', publishedRev: 3, docRev: 5, behind: true } as unknown as PublicationOwnerView;
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication }, publication: ownerView }));
+      toBoard();
+      const more = within(header()).getByRole('button', { name: 'More' });
+      // The Share button's attention dot moved with it: ⋯ carries it, and says why to a screen reader.
+      expect(more.querySelector('[data-share-attention]')).not.toBeNull();
+      expect(more).toHaveAccessibleDescription('Share: changes not published');
+      const row = within(openMenu()).getByRole('menuitem', { name: /^Share/ });
+      // The short state is the right-hand detail; the note is the full-width second line, never cut to "Library + link, c…".
+      expect(within(row).getByText('Library + link')).toBeInTheDocument();
+      expect(within(row).getByText('Changes not published')).toBeInTheDocument();
+      expect(within(row).queryByText(/Library \+ link, changes/)).toBeNull();
+      cleanup();
+
+      // Paused by review: the state says so and the second line says what readers get.
+      const paused = { ...publication, status: 'suspended' as const };
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication: paused } }));
+      toBoard();
+      expect(within(header()).getByRole('button', { name: 'More' })).toHaveAccessibleDescription('Share: the link isn’t active');
+      const pausedRow = within(openMenu()).getByRole('menuitem', { name: /^Share/ });
+      expect(within(pausedRow).getByText('Paused')).toBeInTheDocument();
+      expect(within(pausedRow).getByText('The link isn’t active')).toBeInTheDocument();
+      cleanup();
+
+      // Nothing to act on (private, or live and up to date): no dot and no second line.
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication } }));
+      toBoard();
+      const quiet = within(header()).getByRole('button', { name: 'More' });
+      expect(quiet.querySelector('[data-share-attention]')).toBeNull();
+      expect(quiet).not.toHaveAttribute('aria-describedby');
+      expect(within(openMenu()).getByRole('menuitem', { name: /^Share/ })).toHaveTextContent(/^ShareLibrary \+ link$/);
+    });
+
+    it('430 px in dollars: Share and the wallet stay in the header and Ask keeps its word', () => {
+      mountAt(formFactorFor({ w: 430, h: 932, coarse: true }), makeFakeStudio());
+      toBoard();
+      const ask = within(header()).getByRole('button', { name: /Ask the Director/ });
+      expect(ask).toHaveAttribute('data-ask', 'word');
+      expect(ask).toHaveTextContent(/^Ask/);
+      expect(labelInName(ask).ok).toBe(true);
+      expect(within(header()).getByRole('button', { name: /^Share \(/ })).toBeInTheDocument();
+      expect(within(header()).getByRole('button', { name: /^Spent / })).toBeInTheDocument();
+      expect(within(openMenu()).queryByRole('menuitem', { name: /^Share/ })).toBeNull();
+    });
+
+    it('the comic’s stage sits under its name (the strip scrolls away with the board on a phone)', () => {
+      mountAt(PHONE, makeFakeStudio());
+      const title = within(header()).getByRole('textbox', { name: 'Comic title' });
+      const stage = header().querySelector('[data-title-stage]') as HTMLElement;
+      expect(stage).not.toBeNull();
+      expect(stage.textContent).toMatch(/^(Story|Style|Planning|Drawing|Ready to publish|Published|Publishing paused)$/);
+      expect(title).toHaveAttribute('aria-describedby', stage.id);
+      expect(title).toHaveAccessibleDescription(stage.textContent!);
+      cleanup();
+      // Tablets and desktops keep the stage strip under the header: no second line under the name.
+      mountAt(DESK, makeFakeStudio());
+      expect(screen.getByRole('banner').querySelector('[data-title-stage]')).toBeNull();
+    });
   });
 
   it('settings open as a bottom sheet on phones', () => {

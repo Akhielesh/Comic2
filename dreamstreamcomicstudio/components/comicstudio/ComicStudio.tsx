@@ -29,7 +29,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import { DraftOwnerContext } from '../../services/composerDrafts';
 import { identityKey } from '../../services/sessionIdentity';
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
@@ -45,17 +45,19 @@ import {
   MoreHorizontal,
   RefreshCw,
   Settings2,
+  Share2,
   Sparkles,
   Wallet
 } from 'lucide-react';
-import type { ComicDoc, ConfirmPolicy, SpendKind } from '../../shared/comic/doc';
+import { confirmPolicyFor, type ComicDoc, type ConfirmPolicy, type SpendKind } from '../../shared/comic/doc';
 import type { DocOp } from '../../shared/comic/ops';
 import { PLATFORM_MARKUP, TIER_PRESETS, getImageModel, resolveImageJob } from '../../shared/comic/models';
 import { deriveLock } from '../../shared/comic/modelLock';
-import { historyEnabled, type StudioCaps } from '../../shared/comic/capabilities';
+import { historyEnabled, youngCreatorOf, type StudioCaps } from '../../shared/comic/capabilities';
+import { youngPersonIn } from '../../shared/comic/voiceDoc';
 import { CountUp } from '../studio/kit/streamMotion';
 import { Skeleton } from '../studio/kit/Shimmer';
-import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
+import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, STATUS_DOT, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
 import { initTheme } from '../../services/theme';
 import { COMIC_STUDIO_SKIN, isComicsHost } from '../../services/productHost';
 import { useComicThemeScope } from './useComicTheme';
@@ -90,9 +92,13 @@ import { AdaptiveSheet } from './mobile/sheets/AdaptiveSheet';
 import { SideSheet } from './mobile/sheets/SideSheet';
 import { StudioLayout, SPLIT_STORAGE_KEY } from './mobile/shell/StudioLayout';
 import { phoneChromeVars } from './mobile/shell/phoneChrome';
+import { HeaderFitContext, phoneHeaderFit, walletWidth } from './mobile/shell/headerFit';
+import { keyBalanceInHeader } from './usage/KeyBalanceSlot';
+import { getLastAllowanceStatus, showsUsageMeter, subscribeAllowanceStatus } from '../../services/usageAllowance';
+import { openShareSheet, shareStatus } from './share/ShareButton';
 import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './panel/ComicSidePanel';
 import { ComicSection } from './panel/ComicSection';
-import { usePanelOpen } from './panel/panelPreference';
+import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
 import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
 import { partLabelOf, partTab, type BoardPart } from './panel/partsModel';
 import { boardTabsFor } from './board/boardNavigation';
@@ -102,6 +108,7 @@ import type { StudioNavItem } from './mobile/shell/MobileTabBar';
 import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobile/shell/PaneSwitcher';
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
 import { useOpenSettingsRequests } from './openSettings';
+import { useNewComicRequests } from './newComic';
 import { HISTORY_HEADER_ICON_MIN_WIDTH, requestOpenHistory } from './history/index';
 import { HANDMADE_HEADER_ICON_MIN_WIDTH, openHandmadeBench } from './handmade/openBench';
 import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
@@ -110,16 +117,17 @@ import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip } from './stage/StageStrip';
 import { RemovePhotos } from './handmade/RemovePhotos';
-import { stageFacts, type StagePlace } from '../../shared/comic/stage';
+import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
+import { buildStudioHint, lastPointerType, viewingOf, type StudioHintSource } from './voice/studioHint';
+import { voiceChoiceOp, voiceMenuRows } from './voice/voiceMenu';
+import { loadComicVoicePrefs, voicePreferenceOf } from '../../services/comicVoicePrefs';
 
 export { SPLIT_STORAGE_KEY };
 
 // The full-screen reader is a heavy engine (page flip, guided view): loaded the first time it opens.
 const ImmersiveReader = React.lazy(() => import('./immersive/ImmersiveReader').then((m) => ({ default: m.ImmersiveReader })));
 
-/** Below this width the phone header moves the spend chip into the ⋯ menu (the title keeps ≥ 100 px). */
-export const SPEND_CHIP_MIN_WIDTH = 360;
 // The header's quality chip shows only below HEADER_QUALITY_CHIP_BELOW (qualityHome.ts; PROGRAM3 D22, declutter F2).
 export { HEADER_QUALITY_CHIP_BELOW } from './qualityHome';
 /** The full-screen reader re-signs image URLs after an image error at most this often. */
@@ -258,10 +266,14 @@ const HeaderSlots: React.FC<{ slots: readonly HeaderSlotRegistration[]; from: nu
   </>
 );
 
+const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 const QUALITY_DOT: Record<string, string> = { draft: 'bg-[var(--ds-chart-3)]', standard: 'bg-[var(--ds-chart-2)]', pro: 'bg-[var(--ds-accent)]' };
 
 // Fine pointers keep the calm 32 px pill; touch gets a real 44 px target (mobile.md §2.4).
 const headerBtn = `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[12.5px] font-medium text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:px-3.5 press`;
+/** headerBtn's bordered family as a circle: the phone board's Ask where it is its icon alone (below 400 px). */
+const headerRoundBtn = `grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11 press`;
 const headerIconBtn = `grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING} coarse:h-11 coarse:w-11 press`;
 /**
  * headerIconBtn's family (borderless, no fill) for a phone control that also shows a short figure: the wallet's
@@ -296,6 +308,8 @@ export interface StudioHeaderProps {
   navigation?: { expanded: boolean; overlay: boolean; onToggle: () => void; buttonRef: React.RefObject<HTMLButtonElement | null> };
   /** The breadcrumb past the comic's name: the board's area and the part you are on (StudioBreadcrumb). */
   trail?: StudioTrailSource;
+  /** Phones: the comic's stage in a word ("Drawing"), under its name (the strip itself sits at the top of the board). */
+  stage?: string;
 }
 
 /**
@@ -305,7 +319,7 @@ export interface StudioHeaderProps {
  *  - regular  1024+: compact desktop header with pane switcher, quality in the composer and ⋯
  * Read (icon-only below regular) shows only while the board is out of sight and a page is drawn.
  */
-export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onBack, onRead, readHint, boardVisible = false, onOpenSettings, paneMode, onPaneMode, ask, navigation, trail }) => {
+export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onBack, onRead, readHint, boardVisible = false, onOpenSettings, paneMode, onPaneMode, ask, navigation, trail, stage }) => {
   const [open, setOpen] = useState<HeaderSheet>(null);
   const variant: HeaderVariant = headerVariantFor(ff);
   const compact = variant !== 'regular';
@@ -331,7 +345,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   // Governed users never see dollars (P1-LIMITS): the pill, the menu row and the sheet speak in usage.
   const cost = useCostFormat(studio);
   const pillShare = shortSpend(cost, doc.spend.totalUsd);
-  const showSpendChip = !phone || ff.width >= SPEND_CHIP_MIN_WIDTH;
   // One home per action (C2): the quality chip below 1024 only (the composer chip from there, F2); Read only
   // while the board — whose Read tab is the reader — is out of sight, and only once there is a page (F1, F5).
   const showQualityChip = headerShowsQualityChip(phone, ff.width);
@@ -339,6 +352,28 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   // The phone wallet joins the flat icon family (F4); icon-only when it shows no figure.
   const walletIconOnly = cost.governed && !(pillShare && doc.spend.totalUsd > 0);
   const showBack = ff.layout !== 'single-rail'; // the rail carries Back in phone landscape
+  // The phone header's fit (mobile/shell/headerFit.ts): the comic's name keeps 96 px. Below 400 px Ask is its icon; then
+  // the wallet and Share move into ⋯ (Spending and Share rows) as the width needs, and Ask drops its word last.
+  const allowance = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, getLastAllowanceStatus);
+  const fit = phone
+    ? phoneHeaderFit({
+        width: ff.width,
+        share: rowSlots.some((s) => s.id === 'share'),
+        wallet: walletWidth(walletIconOnly ? null : cost.governed ? pillShare : `$${doc.spend.totalUsd.toFixed(2)}`, cost.governed),
+        usage: !studio.caps?.byok && showsUsageMeter(allowance),
+        history: historyEnabled(studio.caps) && ff.width >= HISTORY_HEADER_ICON_MIN_WIDTH,
+        handmade: !!doc.handmade && ff.width >= HANDMADE_HEADER_ICON_MIN_WIDTH,
+        keyBalance: !!studio.caps?.byok && keyBalanceInHeader(ff),
+        ask: ask ? (ask.busy ? 'Replying' : 'Ask') : false
+      })
+    : null;
+  const showSpendChip = !fit?.walletInMenu;
+  const askIconOnly = !!fit?.askIconOnly;
+  const headerFit = useMemo(() => ({ shareInMenu: !!fit?.shareInMenu }), [fit?.shareInMenu]);
+  // Share in ⋯: its state is the row's detail and its note ("changes not published") the row's second line; the note
+  // also puts a dot on ⋯, as the Share button's own dot did, so the cue survives the move.
+  const share = fit?.shareInMenu ? shareStatus(doc.publication, !!studio.publication?.behind) : null;
+  const shareNoteId = useId();
 
   // Book-posture foldables: no control may straddle the hinge (mobile.md §3.6). Back + title end just
   // before it, a spacer covers it, and the rest of the header lives on the second screen.
@@ -385,6 +420,22 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
       ),
       opensSheet: true,
       onSelect: () => setOpen('quality')
+    });
+  }
+  // Share, where the phone header has moved it here: the same sheet, which the Share slot still hosts.
+  if (share) {
+    rows.push({
+      id: 'share',
+      label: 'Share',
+      icon: <Share2 className="h-4 w-4" />,
+      detail: upperFirst(share.state),
+      hint: share.note ? upperFirst(share.note) : undefined,
+      opensSheet: true,
+      onSelect: () => {
+        // The sheet gives focus back to whatever had it when it opened: ⋯, not this row (gone with the menu).
+        menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+        openShareSheet();
+      }
     });
   }
   if (phone) {
@@ -440,6 +491,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   rows.push({ id: 'settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, opensSheet: true, onSelect: onOpenSettings });
   rows.push({ id: 'resync', label: 'Resync', icon: <RefreshCw className="h-4 w-4" />, hint: 'Reload the latest saved state', onSelect: () => void studio.refresh() });
   if (install.canInstall) rows.push({ id: 'install', label: 'Install the app', icon: <Download className="h-4 w-4" />, hint: 'Open the studio from your home screen', onSelect: install.install });
+  // "How I talk" (simple-creation.md): this comic's own voice, one group of menuitemradio rows (free; not an undo step).
+  rows.push(...voiceMenuRows({ caps: studio.caps, choice: doc.settings.voice, set: (voice) => void studio.patch([voiceChoiceOp(voice)], { undo: false }) }));
 
   const spendSheet = (
     <div className="mx-auto w-fit max-w-full">
@@ -474,6 +527,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         // A phone held upright has room for the name only; held sideways, the name and the trail.
         room={variant === 'regular' ? 'wide' : phone && ff.width < BREADCRUMB_TRAIL_MIN_WIDTH ? 'narrow' : 'medium'}
         trail={trail}
+        stage={phone ? stage : undefined}
       />
     </>
   );
@@ -481,6 +535,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   const splitAtHinge = !!hinge && firstSegmentW !== null;
 
   return (
+    <HeaderFitContext.Provider value={headerFit}>
     <header
       ref={headerRef}
       className="flex shrink-0 items-center gap-1.5 border-b border-[var(--ds-hairline-soft)] px-2 sm:px-3"
@@ -564,24 +619,45 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
             type="button"
             onClick={ask.busy ? ask.onViewChat : ask.onAsk}
             aria-haspopup={ask.busy ? undefined : 'dialog'}
+            // Icon-only (a narrow phone): the name is the whole phrase, and the tooltip says it too.
+            aria-label={askIconOnly ? (ask.busy ? 'Replying — view the chat' : 'Ask the Director') : undefined}
             title={ask.busy ? 'The director is replying — view the chat' : 'Ask the Director about this board'}
-            className={cx(headerBtn, 'px-3')}
-            data-ask
+            className={askIconOnly ? headerRoundBtn : cx(headerBtn, 'px-3')}
+            data-ask={askIconOnly ? 'icon' : 'word'}
           >
             {ask.busy ? (
               <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--ds-accent)] motion-reduce:animate-none" aria-hidden />
             ) : (
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
             )}
-            <span>{ask.busy ? 'Replying' : 'Ask'}</span>{' '}
-            <span className="sr-only">{ask.busy ? '— view the chat' : 'the Director'}</span>
+            {!askIconOnly && (
+              <>
+                <span>{ask.busy ? 'Replying' : 'Ask'}</span>{' '}
+                <span className="sr-only">{ask.busy ? '— view the chat' : 'the Director'}</span>
+              </>
+            )}
           </button>
         )}
 
         <div ref={menuRef} className="relative">
-          <button type="button" onClick={() => toggle('menu')} aria-haspopup="menu" aria-expanded={open === 'menu'} aria-label="More" className={headerIconBtn}>
+          <button
+            type="button"
+            onClick={() => toggle('menu')}
+            aria-haspopup="menu"
+            aria-expanded={open === 'menu'}
+            aria-label="More"
+            aria-describedby={share?.note ? shareNoteId : undefined}
+            className={headerIconBtn}
+          >
             <MoreHorizontal className="h-4 w-4" />
+            {/* Placed against the wrapper (relative), the button's own box: the ⋯ button keeps its icon family's class. */}
+            {share?.note && <span aria-hidden data-share-attention className={cx('absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', STATUS_DOT.attention)} />}
           </button>
+          {share?.note && (
+            <span id={shareNoteId} hidden>
+              {`Share: ${share.note}`}
+            </span>
+          )}
         </div>
         {slotRange(H.more, HEADER_BANNER_MIN_ORDER)}
       </div>
@@ -610,6 +686,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         top={compact ? <ModeToggle studio={studio} variant="menu" /> : undefined}
       />
     </header>
+    </HeaderFitContext.Provider>
   );
 };
 
@@ -786,13 +863,17 @@ export const SettingsPanel: React.FC<{
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
   const setSettings = (p: Record<string, unknown>) => void patch([{ op: 'settings', patch: p as unknown as ComicDoc['settings'] }]);
+  // On DreamStream's allowance approvals cannot be turned off (young creators included): "Never ask" is not offered, and a
+  // comic that still stores it reads as "Ask for big spends only", the way the server judges it (confirmPolicyFor).
+  const policy = confirmPolicyFor(settings, ctx.governed);
+  const confirmOptions = ctx.governed ? CONFIRM_OPTIONS.filter((o) => o.value !== 'never') : CONFIRM_OPTIONS;
   return (
     <div className="space-y-7">
       <section>
         <SectionLabel>Before spending</SectionLabel>
         <div role="radiogroup" aria-label="Confirm spending" className="space-y-1.5">
-          {CONFIRM_OPTIONS.map((o) => {
-            const on = settings.confirm === o.value;
+          {confirmOptions.map((o) => {
+            const on = policy === o.value;
             return (
               <div
                 key={o.value}
@@ -837,6 +918,11 @@ export const SettingsPanel: React.FC<{
             );
           })}
         </div>
+        {ctx.governed && (
+          <p className="mt-1.5 text-[11.5px] text-[var(--ds-muted)]" data-testid="never-ask-unavailable">
+            On DreamStream’s allowance Comic Studio always asks before big steps. A plan of work asks once, then runs every step.
+          </p>
+        )}
       </section>
 
       <section>
@@ -982,21 +1068,34 @@ interface WorkspaceProps {
   onInitialIdeaConsumed?: (id: string) => void;
 }
 
-export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioController }> = ({ studio, onBack, panel, initialIdea, onInitialIdeaConsumed }) => {
+export const ComicStudioShell: React.FC<
+  WorkspaceProps & {
+    studio: ComicStudioController;
+    /** Filled with the per-message hint source (voice/studioHint.ts) for useStudio; absent (fixtures, QA): no hint. */
+    hintSource?: React.MutableRefObject<StudioHintSource | null>;
+  }
+> = ({ studio, onBack, panel, initialIdea, onInitialIdeaConsumed, hintSource }) => {
   const ff = useFormFactor();
   useComicThemeScope(!isComicsHost());
   useThemeColor();
   const { user } = useAuth();
   const phone = isPhoneLayout(ff.layout);
-  const navigationOverlay = phone || ff.width < 1024 || ff.layout === 'dual-screen';
-  // The side panel, docked from 1024 px: open by default on a wide desktop, the viewer's choice remembered (panelPreference.ts).
-  const [navigationExpanded, setNavigationExpanded] = usePanelOpen(user?.id, ff.width);
+  // The slim rail docks from 1024 px. Below, the panel is only ever a sheet over the studio.
+  const railDocked = !(phone || ff.width < 1024 || ff.layout === 'dual-screen');
+  // The open panel docks only where the split keeps 900 px beside it, and on touch from a wide desktop (panelPreference.ts
+  // studioPanelDocksOpen); elsewhere opening it lays the same panel over the studio, over the rail where there is one.
+  const navigationOverlay = !railDocked || !studioPanelDocksOpen(ff);
+  // Docked open: open by default on a wide desktop, the viewer's choice remembered. Where it cannot dock, that choice is
+  // neither restored nor written (an iPad keeps the rail however the same account left a desktop).
+  const [panelChoice, setNavigationExpanded] = usePanelOpen(user?.id, ff.width);
+  const navigationExpanded = !navigationOverlay && panelChoice;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationButton = useRef<HTMLButtonElement | null>(null);
   const toggleNavigation = () => {
     if (navigationOverlay) setNavigationOpen((open) => !open);
     else setNavigationExpanded(!navigationExpanded);
   };
+  // Turning an iPad or resizing the window moves between the sheet and the docked panel: a sheet left open would cover it.
   useEffect(() => { setNavigationOpen(false); }, [navigationOverlay]);
   useEffect(() => {
     const closeNavigation = () => setNavigationOpen(false);
@@ -1008,6 +1107,8 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   const [settingsOpen, setSettingsOpen] = useState(false);
   // A "Raise the budget" chip (ClientAction open_settings) opens Comic settings at the budget cap.
   useOpenSettingsRequests(() => setSettingsOpen(true));
+  // "Make another" (ClientAction new_comic) starts a new comic the way the side panel's New comic link does.
+  useNewComicRequests(panel?.onNewComic);
   const [readerOpen, setReaderOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const composerApi = useRef<StudioComposerHandle | null>(null);
@@ -1019,7 +1120,9 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   const partStore = useBoardPartTracker();
   const behind = studio.publication?.behind;
   // Where the comic stands, for the panel's own section and its row in Your comics (the strip reads the same facts).
-  const facts = useMemo(() => (doc ? stageFacts(doc, { behind }) : null), [doc, behind]);
+  // A young creator reads the credit step in their words ("Ask a grown-up for more"), in the strip and the panel alike.
+  const youngReader = useMemo(() => youngPersonIn(youngCreatorOf(studio.caps), doc), [studio.caps, doc]);
+  const facts = useMemo(() => (doc ? stageFacts(doc, { behind, young: youngReader }) : null), [doc, behind, youngReader]);
   // Whether this comic needs the person or is working, from the live doc (what the server saves), for its row in Your
   // comics: the saved rows lag a whole drawing run. Only while the list shows (the panel open, or its drawer).
   const listShown = !!panel && (navigationOverlay ? navigationOpen : navigationExpanded);
@@ -1028,6 +1131,37 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   // The pane switcher remembers its choice per window class (an iPad portrait and landscape can differ).
   useEffect(() => setPaneModeState(readPaneMode(ff.widthClass)), [ff.widthClass]);
   const paneMode: PaneMode = showsPaneSwitcher(ff) ? paneModeState : 'both';
+
+  // The per-message hint (simple-creation.md § The hint): what is on screen when a message or an action goes, read at
+  // that moment from the latest layout (no re-render, nothing sent on its own).
+  const hintView = useRef({ ff, readerOpen, boardShown: false, editorPage: null as string | null, userId: user?.id ?? null });
+  hintView.current = {
+    ff,
+    readerOpen,
+    boardShown: phone ? view === 'board' : paneMode !== 'chat',
+    editorPage: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
+    userId: user?.id ?? null
+  };
+  useEffect(() => {
+    if (!hintSource) return;
+    lastPointerType();
+    const source: StudioHintSource = (input) => {
+      const v = hintView.current;
+      const part = partStore.get();
+      const pageId = v.editorPage ?? (part?.kind === 'page' ? part.id : null);
+      return buildStudioHint({
+        ff: v.ff,
+        viewing: viewingOf({ readerOpen: v.readerOpen, boardShown: v.boardShown, pageId }),
+        voice: voicePreferenceOf(loadComicVoicePrefs(v.userId)),
+        said: input === 'voice',
+        lastPointer: lastPointerType()
+      });
+    };
+    hintSource.current = source;
+    return () => {
+      if (hintSource.current === source) hintSource.current = null;
+    };
+  }, [hintSource, partStore]);
   const setPaneMode = useCallback(
     (mode: PaneMode) => {
       setPaneModeState(mode);
@@ -1192,7 +1326,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
   };
   // From 768 px a row under the header; on a phone, the top of the board's panel (it scrolls away with the work and
   // adds no fixed chrome: the conversation keeps its room, and its activity line already reports drawing).
-  const stageStrip = <StageStrip doc={doc} behind={behind} onGo={goToStage} />;
+  const stageStrip = <StageStrip doc={doc} behind={behind} young={youngReader} onGo={goToStage} />;
 
   // A part of the comic (the parts tree, the breadcrumb): a page opens in the page editor; a character's card or the
   // cover's comes into view in its tab, with focus on it. Only navigates.
@@ -1215,7 +1349,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
 
   // The one side panel (SH-C1): where you are, this comic's own section, your comics, and App's destinations. In the
   // drawer every choice closes it first; docked, it stays.
-  const sidePanel = (compact: boolean, drawer: boolean) => {
+  const sidePanel = (compact: boolean, drawer: boolean, id = PANEL_ID) => {
     const closing = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => {
       if (drawer) setNavigationOpen(false);
       action(...args);
@@ -1233,6 +1367,7 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
     };
     return (
       <ComicSidePanel
+        id={id}
         place="comic"
         compact={compact}
         // The header's breadcrumb is the document's one current page.
@@ -1393,14 +1528,16 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
         onPaneMode={setPaneMode}
         navigation={{ expanded: navigationOverlay ? navigationOpen : navigationExpanded, overlay: navigationOverlay, onToggle: toggleNavigation, buttonRef: navigationButton }}
         trail={trail}
+        stage={phone && facts ? stageView(facts).word : undefined}
         ask={phone && view === 'board' && !readerOpen ? { busy: studio.messageBusy, onAsk: openAsk, onViewChat: () => setView('chat') } : undefined}
       />
       <HeaderBanners studio={studio} compact={headerVariantFor(ff) !== 'regular'} />
       {!phone && stageStrip}
 
       <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip">
-        {!navigationOverlay && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
-          {sidePanel(!navigationExpanded, false)}
+        {railDocked && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
+          {/* Where the open panel is a sheet, the sheet's panel is the one the header's toggle opens (PANEL_ID). */}
+          {sidePanel(!navigationExpanded, false, navigationOverlay ? `${PANEL_ID}-rail` : PANEL_ID)}
         </aside>}
         <div className="flex min-h-0 min-w-0 flex-1 overflow-clip">
           <StudioLayout ff={ff} chat={chat} board={board} view={view} paneMode={paneMode} navItems={navItems} onBack={onBack} />
@@ -1459,7 +1596,9 @@ export const ComicStudioShell: React.FC<WorkspaceProps & { studio: ComicStudioCo
 };
 
 export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ projectId, onBack, panel, initialIdea, onInitialIdeaConsumed }) => {
-  const studio = useStudio(projectId);
+  // The shell fills this with the per-message hint source; useStudio reads it when a message or an action starts.
+  const hintSource = useRef<StudioHintSource | null>(null);
+  const studio = useStudio(projectId, { hint: (input) => hintSource.current?.(input) });
   // The message box opens with a new comic's first idea (App's), else the notes the assistant saved for this comic's
   // Director (services/assistantStory.ts). Both only prefill; the notes are forgotten once a message from the box goes.
   const { user } = useAuth();
@@ -1474,7 +1613,7 @@ export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ 
   // this account (services/composerDrafts.ts): empty for a new comic, the words left behind for one opened before.
   return (
     <DraftOwnerContext.Provider value={identityKey(user?.id)}>
-      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} />
+      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} hintSource={hintSource} />
     </DraftOwnerContext.Provider>
   );
 };

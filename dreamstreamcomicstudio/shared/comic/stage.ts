@@ -21,6 +21,7 @@
 
 import { isPageStale, type ComicDoc, type Page, type RenderState } from './doc.js';
 import { needsYouOf } from './attention.js';
+import type { CreditPayer } from './credit.js';
 import { progressState } from './renderOutcome.js';
 import { canServeToOwner } from './safety.js';
 import { benchStepOf } from './handmade/step.js';
@@ -74,7 +75,11 @@ export const STAGE_NEXT_KEYS = [
   'see_cast',
   'make_storyboard',
   'review_storyboard',
-  'draw_book'
+  'draw_book',
+  // Added with the plan of work: a plan offered in the conversation, waiting for its one Approve (attention.ts 'approval').
+  'review_work_plan',
+  // A plan of work paused (Stop, a restart, the budget, a step that did not finish): its card carries Resume and End plan.
+  'resume_work_plan'
 ] as const;
 export type StageNextKey = (typeof STAGE_NEXT_KEYS)[number];
 
@@ -117,6 +122,16 @@ export interface StageFacts {
   /** The publication is paused by moderation: sharing is off until it is reviewed. */
   paused: boolean;
   next: StageNextKey;
+  /**
+   * top_up only: who pays for the run the live credit card stopped (credit.ts CreditPayer), so the step names what that
+   * card offers: a top-up or a key switch is an own key's alone. Absent in summaries written before it.
+   */
+  payer?: CreditPayer;
+  /**
+   * top_up only, and only in the studio's own facts (StageOptions.young): a young creator is reading, so the step reads
+   * their words. Never stored (the server's summary never sets it, readStageFacts drops it): nothing is kept as an age.
+   */
+  young?: true;
 }
 
 export interface StageStep {
@@ -212,6 +227,11 @@ export interface StageOptions {
    * languages and rating too): true also asks to publish the changes. Lists have no such view and read the render rule.
    */
   behind?: boolean;
+  /**
+   * The studio's reader is a young creator (an under-13 account, or a young age said in this comic: voiceDoc.ts
+   * youngPersonIn), so the credit step reads "Ask a grown-up for more" (owner decision #3). Lists have no such reader.
+   */
+  young?: boolean;
 }
 
 /** The stage facts of a doc. Never throws: an older or partial doc reads as far as its fields go. */
@@ -244,7 +264,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
   const attempted = drawn + drawing + withheld + failed > 0;
   const planStatus = doc?.planStatus;
   const paused = doc?.publication?.status === 'suspended';
-  const waiting = needsYouOf(doc)?.why ?? null;
+  const needs = needsYouOf(doc);
+  const waiting = needs?.why ?? null;
 
   const isDone: Record<ComicStage, boolean> = {
     story: text(doc?.brief?.premise) || text(doc?.brief?.logline) || text(doc?.source?.script) || pages.length > 0,
@@ -263,15 +284,22 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     // Waits come first, whatever the stage: an open approval, and the Director planning a draft (picking a look or
     // editing the brief then would void the plan it is writing, directorDraft.ts assertPlanUnchanged).
     if (doc?.gate?.status === 'open') return 'review_estimate';
+    // A plan of work waiting for its one Approve: its card in the conversation is the approval (never the Pages tab,
+    // whose buttons would spend outside the plan).
+    if (doc?.workPlan?.status === 'proposed') return 'review_work_plan';
     if (doc?.directorDraft?.status === 'planning') return 'follow_planning';
     // An interrupted draft is resumed from its own control only while it has no pages yet; with pages the person
     // carries on from the plan, so the stage's own step leads. A handmade book's draft is its storyboard, made on the
     // bench (Drafting mode only opens the bench for it): the bench's own step leads instead (below).
     if (doc?.directorDraft?.status === 'interrupted' && !pages.length && !doc.handmade) return 'resume_draft';
-    // The rest of what waits on the person, in needsYouOf's order (the approval is the gate above).
+    // The rest of what waits on the person, in needsYouOf's order (the approval is the gate or the plan of work above).
     if (waiting === 'question') return 'answer_director';
     // A drawing run stopped because a key ran out: the credit card in the conversation says what to do.
     if (waiting === 'credit') return 'top_up';
+    // A paused plan of work: nothing more of it runs until Resume (or End plan) on its card, which stays live while it is
+    // paused. Not "needs you" in lists (attention.ts: the person paused it, or a restart did, and nothing is asked of
+    // them), but the studio's next step goes to that card rather than to a tab whose buttons would spend outside it.
+    if (doc?.workPlan?.status === 'paused') return 'resume_work_plan';
     // A handmade book's storyboard is reviewed on the bench (its Storyboard step), never approved on the Pages tab.
     if (waiting === 'plan') return doc?.handmade ? benchNext(doc.handmade, pages) : 'review_plan';
     if (waiting === 'style') return looks > 0 ? 'pick_look' : 'choose_look';
@@ -299,8 +327,44 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
         return publicationBehind(doc) || options.behind === true ? 'update_published' : 'read';
     }
   })();
-  return { v: 1, stage, done, pages: pages.length, planned, drawn, current, outOfDate, drawing, withheld, failed, redrawing, redrawFailed, looks, paused, next };
+  const payer = next === 'top_up' ? creditPayerOf(doc, needs?.key) : undefined;
+  const young = next === 'top_up' && options.young === true;
+  return {
+    v: 1,
+    stage,
+    done,
+    pages: pages.length,
+    planned,
+    drawn,
+    current,
+    outOfDate,
+    drawing,
+    withheld,
+    failed,
+    redrawing,
+    redrawFailed,
+    looks,
+    paused,
+    next,
+    ...(payer ? { payer } : {}),
+    ...(young ? { young: true as const } : {})
+  };
 }
+
+/** Who pays on the live credit card needsYouOf names (`card:<message id>:<card id>`), when it says. */
+const creditPayerOf = (doc: ComicDoc, key: string | undefined): CreditPayer | undefined => {
+  if (!key?.startsWith('card:')) return undefined;
+  const rest = key.slice(5);
+  const cut = rest.lastIndexOf(':');
+  if (cut <= 0) return undefined;
+  const msgId = rest.slice(0, cut);
+  const cardId = rest.slice(cut + 1);
+  const msg = list(doc?.conversation).find((m) => m?.id === msgId);
+  const card = list(msg?.cards).find((c) => c?.type === 'credit' && (c as { id?: string }).id === cardId);
+  return card && card.type === 'credit' ? payerOf(card.payer) : undefined;
+};
+
+const payerOf = (v: unknown): CreditPayer | undefined => (v === 'own_key' || v === 'allowance' ? v : undefined);
 
 /** A handmade book's next step: the bench step it is at (benchStepOf), named for what that step asks of the family. */
 const benchNext = (book: NonNullable<ComicDoc['handmade']>, pages: Page[]): StageNextKey => {
@@ -407,7 +471,9 @@ export function readStageFacts(value: unknown): StageFacts | null {
   if ((next === 'publish' && paused) || (next === 'see_paused' && !paused)) return null;
   if ((next === 'review_withheld' && !withheld) || (next === 'review_failed' && !failed && !redrawFailed) || (next === 'pick_look' && !looks)) return null;
   if (next === 'resume_draft' && pages > 0) return null;
-  return { v: 1, stage, done, pages, planned, drawn, current, outOfDate, drawing, withheld, failed, redrawing, redrawFailed, looks, paused, next };
+  // Who pays only ever rides the credit step; anything else there is dropped, never a reason to distrust the counts.
+  const payer = next === 'top_up' ? payerOf(raw.payer) : undefined;
+  return { v: 1, stage, done, pages, planned, drawn, current, outOfDate, drawing, withheld, failed, redrawing, redrawFailed, looks, paused, next, ...(payer ? { payer } : {}) };
 }
 
 // ── Words ────────────────────────────────────────────────────────────────────
@@ -416,6 +482,10 @@ const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ?
 
 const NEXT_PLACE: Readonly<Record<StageNextKey, StagePlace>> = {
   review_estimate: 'approval',
+  // The plan of work's card carries data-approval-open while it is offered or paused (WorkPlanCard), so reveal('approval')
+  // finds it.
+  review_work_plan: 'approval',
+  resume_work_plan: 'approval',
   // The question is the newest message in the conversation, just above the message box.
   answer_director: 'composer',
   // The credit card (top up, switch key, draw what fits) is the newest card in the conversation.
@@ -447,14 +517,30 @@ const NEXT_PLACE: Readonly<Record<StageNextKey, StagePlace>> = {
   draw_book: 'bench'
 };
 
+/**
+ * The credit step's words, by who pays and who reads (one rule for the strip, the side panel and My comics): a top-up
+ * or a key switch is an own key's alone; a young creator on the allowance asks a grown-up (owner decision #3); anyone
+ * else on DreamStream's allowance, or a summary that does not say, is taken to the card, which names their ways on.
+ * Never a price.
+ */
+export const creditStepLabel = (payer: CreditPayer | undefined, young = false): string => {
+  if (payer === 'own_key') return 'Top up or switch key';
+  if (young) return 'Ask a grown-up for more';
+  return 'See how to keep drawing';
+};
+
 const nextLabel = (facts: StageFacts): string => {
   switch (facts.next) {
     case 'review_estimate':
       return 'Review the estimate';
+    case 'review_work_plan':
+      return 'Review the plan of work';
+    case 'resume_work_plan':
+      return 'Resume the plan of work';
     case 'answer_director':
       return 'Answer the Director';
     case 'top_up':
-      return 'Top up or switch key';
+      return creditStepLabel(facts.payer, facts.young === true);
     case 'resume_draft':
       return 'Resume the draft';
     case 'tell_story':

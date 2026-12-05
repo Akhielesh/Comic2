@@ -14,7 +14,7 @@ import { ImagePlus, Loader2, Sparkles } from 'lucide-react';
 import type { RefOwner } from '../../../shared/comic/doc';
 import { capFor, refOwnerKey, refsOf } from '../../../shared/comic/refs';
 import { effectiveRating } from '../../../shared/comic/safety';
-import { byokFromDoc } from '../board/boardModel';
+import { studioByok } from '../board/boardModel';
 import { FOCUS_RING, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from '../conversation/ui';
 import { SafetyVeil } from '../safety/SafetyVeil';
@@ -61,7 +61,7 @@ export const RefStrip: React.FC<RefStripProps> = ({ studio, owner, max = 5, onOp
   const cap = capFor(owner);
   const name = ownerLabel(doc, owner);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
-  const hint = hideSheetHint ? null : sheetHint(doc, owner, byokFromDoc(doc), cost.approx, prices);
+  const hint = hideSheetHint ? null : sheetHint(doc, owner, studioByok(studio, doc), cost.approx, prices);
   const shown = refs.slice(0, max);
   const more = refs.length - shown.length;
   const openDrawer = () => (onOpen ? onOpen() : setOpen(true));

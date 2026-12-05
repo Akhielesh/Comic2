@@ -145,6 +145,28 @@ describe('a studio comic with a saved stage', () => {
     expect(card(studio('s'), { ...gate, attention: 'question' }).next).toMatchObject({ label: 'Next: review the estimate' });
   });
 
+  it('a plan of work waiting for Approve: Needs you, and the next step opens its card (never Draw on the Pages tab)', () => {
+    // Synthetic: a planned comic with nothing drawn and a two-row plan offered.
+    const offered = saved(drawing(6, 0, (doc) => {
+      doc.workPlan = {
+        id: 'wp_s',
+        kind: 'run',
+        status: 'proposed',
+        createdAt: AT,
+        steps: [
+          { id: 'w1', kind: 'pages', label: 'Draw 6 pages', count: 6, usd: 0.48, status: 'todo' },
+          { id: 'w2', kind: 'cover', label: 'Draw the cover', usd: 0.08, status: 'todo' }
+        ]
+      };
+    }));
+    expect(offered).toMatchObject({ attention: 'approval', stage: { next: 'review_work_plan' } });
+    const model = card(studio('s'), offered);
+    expect(model.needsYou).toBe(true);
+    expect(model.next).toMatchObject({ label: 'Next: review the plan of work', destination: 'conversation' });
+    // A question meanwhile never replaces the approval the stage already names.
+    expect(card(studio('s'), { ...offered, attention: 'question' }).next).toMatchObject({ label: 'Next: review the plan of work' });
+  });
+
   it('a redraw that failed over a standing picture leads with the problem; failed pages the stage already names keep its words', () => {
     // The page keeps its earlier picture, so the stage counts it drawn (Draw done), and names the failed redraw itself.
     const redrawFailed = saved(drawing(2, 2, (doc) => {

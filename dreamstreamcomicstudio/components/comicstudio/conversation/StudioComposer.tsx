@@ -347,20 +347,29 @@ export const sendArgs = (
   outgoing: { text: string; attachments: PendingAttachment[] },
   inboxPaths: string[],
   focusSelection: boolean,
-  attachmentTargets?: AttachmentTarget[]
+  attachmentTargets?: AttachmentTarget[],
+  input?: 'voice'
 ): [string, SendOptions | PendingAttachment[]] => {
   const targets = attachmentTargets && attachmentTargets.some(Boolean) ? attachmentTargets : undefined;
-  if (!inboxPaths.length && !focusSelection && !targets) return [outgoing.text, outgoing.attachments];
+  if (!inboxPaths.length && !focusSelection && !targets && !input) return [outgoing.text, outgoing.attachments];
   return [
     outgoing.text,
     {
       attachments: outgoing.attachments,
       ...(inboxPaths.length ? { inboxPaths } : {}),
       ...(targets ? { attachmentTargets: targets } : {}),
-      ...(focusSelection ? { focus: 'selection' as const } : {})
+      ...(focusSelection ? { focus: 'selection' as const } : {}),
+      ...(input ? { input } : {})
     }
   ];
 };
+
+/**
+ * Whether a message's words came from dictation: the box still holds exactly what the last take left there (an edit
+ * after it makes them typed words). The Director then reads them back first (simple-creation.md § The hint).
+ */
+export const saidAloud = (rawText: string, lastSpoken: string | null): boolean =>
+  lastSpoken !== null && !!rawText.trim() && rawText.trim() === lastSpoken.trim();
 
 /** A blob as a data: URL (inline fallback and previews where object URLs don't exist). */
 const blobToDataUrl = (blob: Blob): Promise<string> =>
@@ -534,6 +543,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   boxDraftRef.current = boxDraft;
   /** The last prefill and the box's text right after it: a new prefill takes its place while nobody has typed. */
   const lastPrefill = useRef<PlacedPrefill | null>(null);
+  // The box as the last dictation take left it (saidAloud): a message sent unchanged from it came in by voice.
+  const lastSpoken = useRef<string | null>(null);
   const consumedIdeas = useRef(new Set<string>());
   const optionsHeadingId = useId();
   /** A keepUntilSent seed now in the box: consumed once a message from this box is sent or queued. */
@@ -1252,7 +1263,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       if (!outgoing.text && !outgoing.attachments.length && !inboxPaths.length) return false;
       // Aligned with the IMAGE attachments as sent: inline photos first, then inbox photos.
       const targets: AttachmentTarget[] = [...inline.filter((a) => a.kind === 'image'), ...uploaded].map((a) => a.target ?? null);
-      const [sendText, opts] = sendArgs(outgoing, inboxPaths, focusActive, targets);
+      const [sendText, opts] = sendArgs(outgoing, inboxPaths, focusActive, targets, saidAloud(rawText, lastSpoken.current) ? 'voice' : undefined);
+      lastSpoken.current = null;
       // Never lose a draft (plan §3 A1, G20). A free turn: the message goes now, so the box clears at once (and the
       // phone sheet closes); were it refused after all, every word and photo comes back. A locked turn: the note goes
       // to Up next, and the box clears only once send() says it was queued — 'refused' leaves it all where it was
@@ -1370,6 +1382,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     const sel = ta && typeof ta.selectionStart === 'number' ? { start: ta.selectionStart, end: ta.selectionEnd ?? ta.selectionStart } : null;
     const { text: next, caret } = insertSpoken(draft, said, sel);
     setText(next);
+    lastSpoken.current = next;
     const verdict = voiceAutoSend({ chosen: autoSend, info, text: next, lang: voiceLang });
     if (verdict === 'send' && ready && (!locked || queueMode) && sendNow(next, attachmentsRef.current)) return;
     if (verdict === 'hold-removal') showNotice('This asks to remove something, so it waits for you. Check it, then tap Send.');

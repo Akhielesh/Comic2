@@ -97,6 +97,10 @@ Before this, every card in every old Director message stayed live: option chips,
 - **Other lines:**
   - **options:** "You picked Noir ink and Crayon"; a typed answer reads "You answered “…”", clipped to 60
     characters at a word.
+  - **Picked for you** (`blocking: false`; KID-2): "Picked for you: 6 pages", or "You picked 8 pages" after a tap.
+    It stays live, with every tile one free tap away, until the chat moves on or a newer card with the same `about`
+    replaces it. A typed message never answers it. A tap reads the tile against the comic as it is now, so a later
+    edit (a rename, a drawn sheet) is never undone by an older tile.
   - **conflict:** "Kept yours (2) · used the director’s (1)", or "Left as yours".
   - **book:** "Page plan · 12 pages · 38 panels" from the stamped counts. Legacy: "An earlier page plan". Replaced:
     "Closed — a newer plan replaced it".
@@ -299,6 +303,10 @@ applied it after B-TOOL merged (`server/src/comic/director.settle.test.ts`). It 
   - a fresh user message gets `ds-rise-in`; a fresh reply's column gets `ds-stagger`, so its words and first 12
     cards arrive one after another. `styles/ds-motion.css` turns both off under reduced motion;
   - the old `studio-reveal` on every row and card (which replayed on every mount) is gone.
+- **The work receipt (kids-talk ag-receipts; `docs/features/work-receipts.md`):** a Director reply that changed the
+  comic ends with one row, "Changed 4 things · Details", after its cards and chips. It shares its line with the reply's
+  rating and never sits inside the reply's More. Settled cards above it are unchanged. A reply still streaming has no
+  row.
 - **Memoised rows (PF-7a; perf F9):** the pane renders `UserMessageRow`, `AssistantMessageRow` (React.memo) and
   `PendingMessageRow`. `useRowStudio` keeps the controller's identity while only `drafts` changes, so a token delta
   re-renders only the row it streams into. Any other change (a doc revision, busy, caps, …) is a new controller and
@@ -461,3 +469,17 @@ The full inventory of cards and chip rows, with where each settled before and af
   it); `conversation/settleRules.guard.test.ts` fails when a feature registers a card type without a rule.
 - **QA scene:** `?surface=app&scene=chat-moved-on`.
 
+## 10. Picked and v2 questions (kids-talk KID-2)
+
+- **What it covers:** a settled options card that is a Picked card, or a question whose options carry a consequence or
+  the word "Recommended" (`settledV2DetailOf` in `SettledCard.tsx`).
+- **What the row shows:**
+  - The title: the question, in muted ink above the line.
+  - The line itself.
+  - The picked option's consequence and "Recommended", in muted ink after the line ("· Page 1 opens in the woods ·
+    Recommended").
+- **Its ✓ is ink, not the success colour.** A paid option's consequence carries its price, and nothing coloured sits
+  beside a price.
+- **A v1 question keeps its row as it was.**
+- **Still no control:** no button, no toggle, no "Show details".
+- **Tests:** `SettledCard.test.tsx` ("ask_user v2 rows").

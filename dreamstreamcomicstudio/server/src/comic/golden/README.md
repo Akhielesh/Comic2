@@ -92,7 +92,7 @@ the tool surface, with scripted model replies and fake images — no network, no
 
 | Scenario | What it locks in |
 |---|---|
-| `lake-kids.json` | The owner's real session: "a baby near a lake with other animals, a kids comic, single page". The first reply is never empty and opens with the recap ("Got it — a 1-page storybook for kids 2–6 … The Baby with three Ducklings, a Frog and a Bunny"); the animals are first-class cast (`kind`, `count`); "generate all pages" on the drawn page answers for $0 with next steps. |
+| `lake-kids.json` | The owner's real session: "a baby near a lake with other animals, a kids comic, single page". The first reply is never empty and opens with the recap ("Got it — a 1-page storybook for kids 2–6 … The Baby with three Ducklings, a Frog and a Bunny"), so no recap card repeats it (one recap per reply); the animals are first-class cast (`kind`, `count`); "generate all pages" on the drawn page answers for $0 with next steps. |
 | `shinchan-homage.json` | Named IP becomes an original homage (decisions-final #5): an `IP NOTE` steers the model, the reply says so once, `doc.safety.ipNoted` stops repeats. |
 | `generate-all-drawn.json` | The re-render bug: page numbers never redraw a drawn, current page (`nothing`, $0, breakdown + chips); a real "another take" is a `redraw` gate. |
 

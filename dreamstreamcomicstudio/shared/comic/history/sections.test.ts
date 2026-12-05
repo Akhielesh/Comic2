@@ -88,7 +88,9 @@ describe('every top-level key is assigned or excluded', () => {
       directorDraft: { status: 'ready', idea: 'Private input' },
       scenes: [{ id: 'sc_market', name: 'Spice market at dawn' }],
       consistency: { maxRefs: 9 },
-      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } }
+      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
+      // A plan of work (excluded: a forward-only record of approved spending).
+      workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }
     });
     expect(unassignedKeys(full)).toEqual([]);
     expect(unassignedKeys(createEmptyDoc('x'))).toEqual([]);

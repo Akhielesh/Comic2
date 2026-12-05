@@ -25,6 +25,8 @@ import {
 } from './tools.js';
 import { toolGroups } from './tools/index.js';
 import { recordOptionAnswer } from './director.js';
+import { offersYouDecide } from '../../../shared/comic/chipPolicy.js';
+import { voiceProfile } from '../../../shared/comic/voice.js';
 
 // The engine's follow-up chips, replaced per test (the chip filter's proof needs a chip the engine never makes today).
 const engine = vi.hoisted(() => ({ followUps: undefined as NextStep[] | undefined }));
@@ -94,6 +96,32 @@ describe('dialogue_edit', () => {
     expect(choices.every((c) => /^P\d · panel \d · MAYA: /.test(c.label) && !!c.reply)).toBe(true);
     // One question per turn, like ask_user.
     expect(await tool.execute({ action: 'set_kind', target: { speaker: 'Maya' }, kind: 'shout' })).toMatch(/^Error: You already asked/);
+  });
+
+  it('"Which line?" is a must-ask: the card says so (no "You decide"), and young and simple see 3 lines at most', async () => {
+    setup();
+    await tool.execute({ action: 'set_kind', target: { speaker: 'Maya' }, kind: 'whisper' });
+    const card = turn.cards.find((c) => c.type === 'options');
+    expect(card).toMatchObject({ about: 'dialogue_target' });
+    expect(offersYouDecide(card)).toBe(false);
+    // Five lines of Maya's: a young or simple voice is shown 3 of them ("Something else" takes any other).
+    const doc = plannedDoc();
+    for (const n of [4, 5, 6]) {
+      const copy: Page = JSON.parse(JSON.stringify(doc.pages[0]).replace(/_1(?=["_])/g, `_${n}`));
+      copy.n = n;
+      doc.pages.push(copy);
+    }
+    for (const voice of ['young', 'simple', 'balanced'] as const) {
+      ctx = testContext(newSession(doc));
+      turn = createDirectorTurn({ userText: 'make what Maya says a whisper', startRev: ctx.session.doc.rev, voice: { voice, profile: voiceProfile(voice, 'desktop'), young: voice === 'young' } });
+      tool = dialogueEditTool(ctx, turn);
+      await tool.execute({ action: 'set_kind', target: { speaker: 'Maya' }, kind: 'whisper' });
+      const asked = turn.cards.find((c) => c.type === 'options');
+      expect(asked, voice).toMatchObject({ about: 'dialogue_target' });
+      const count = asked && asked.type === 'options' ? asked.choices.length : 0;
+      if (voice === 'balanced') expect(count, voice).toBe(5);
+      else expect(count, voice).toBe(3);
+    }
   });
 
   it('the selection wins: "make it a whisper" with a balloon selected changes that line only', async () => {

@@ -9,6 +9,7 @@ import {
   STAGE_PLACE,
   STAGE_UNKNOWN,
   comicStage,
+  creditStepLabel,
   pageStanding,
   pictureStanding,
   publicationBehind,
@@ -525,6 +526,27 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     expect(comicStage(doc).next.key).toBe('plan_pages');
   });
 
+  it('a run stopped on DreamStream’s allowance never says top up or switch key; a young creator asks a grown-up', () => {
+    const short: Card = { type: 'credit', id: 'cr', reason: 'short', payer: 'allowance', needPct: 4, leftPct: 1 };
+    const doc = withLook((d) => (d.conversation = [msg('u1', 'user'), msg('a1', 'assistant', [short])]));
+    const facts = stageFacts(doc);
+    expect(facts).toMatchObject({ next: 'top_up', payer: 'allowance' });
+    expect(facts.young).toBeUndefined();
+    expect(comicStage(doc).next).toMatchObject({ key: 'top_up', label: 'See how to keep drawing', place: 'composer' });
+    // The stored summary keeps who pays, so My comics and the side panel name the same step.
+    expect(roundTrip(facts)).toEqual(facts);
+    // A young creator in the studio (an under-13 account, or a young age said in the comic) asks a grown-up.
+    const young = stageFacts(doc, { young: true });
+    expect(stageView(young).next.label).toBe('Ask a grown-up for more');
+    // ...and that reader is never stored: a summary read back has no young flag, and an unknown payer is dropped.
+    expect(readStageFacts(JSON.parse(JSON.stringify(young)))?.young).toBeUndefined();
+    expect(readStageFacts({ ...facts, payer: 'bank' })).toEqual({ ...facts, payer: undefined });
+    for (const words of [comicStage(doc).line, stageView(young).line]) expect(words).not.toMatch(/top up|switch key|\$/i);
+    // An own key's step is the same for every reader: its card offers Top up and Switch key.
+    expect(creditStepLabel('own_key', true)).toBe('Top up or switch key');
+    expect(creditStepLabel(undefined)).toBe('See how to keep drawing');
+  });
+
   it('the page plan waiting for its OK leads in any stage', () => {
     const doc = withLook((d) => {
       d.style = { status: 'empty', refs: [], options: [] }; // planned before a look: the stage is Style
@@ -543,6 +565,33 @@ describe('what waits on the person is the next step, whatever the stage', () => 
       d.gate = { id: 'g1', action: { type: 'render_style_options', count: 2 }, title: 'Draw 2 looks', summary: '', estimateUsd: 0.1, imageCount: 2, model: 'm', createdAt: NOW, status: 'open', reason: 'first_render' } as ComicDoc['gate'];
     });
     expect(stageFacts(doc).next).toBe('review_estimate');
+  });
+
+  it('a plan of work offered is the approval: the strip opens its card, never Plan or Draw on the Pages tab', () => {
+    const plan = { id: 'wp_1', kind: 'run' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
+    const offered = planned(2, (d) => (d.workPlan = plan));
+    expect(stageFacts(offered).next).toBe('review_work_plan');
+    expect(comicStage(offered).next).toMatchObject({ key: 'review_work_plan', place: 'approval', label: 'Review the plan of work' });
+    expect(roundTrip(stageFacts(offered))).toEqual(stageFacts(offered));
+    // Running, it is the run's own: the stage reads the drawing as before.
+    const running = planned(2, (d) => (d.workPlan = { ...plan, status: 'running' }));
+    expect(stageFacts(running).next).not.toBe('review_work_plan');
+  });
+
+  it('a paused plan of work is the step: the strip says Resume and opens its card, never the Pages tab’s Draw', () => {
+    const plan = { id: 'wp_1', kind: 'run' as const, status: 'paused' as const, createdAt: NOW, stop: { reason: 'budget' as const, stepId: 's1', at: NOW }, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
+    const paused = planned(2, (d) => (d.workPlan = plan));
+    expect(stageFacts(paused).next).toBe('resume_work_plan');
+    expect(comicStage(paused).next).toMatchObject({ key: 'resume_work_plan', place: 'approval', label: 'Resume the plan of work' });
+    expect(roundTrip(stageFacts(paused))).toEqual(stageFacts(paused));
+    // An open approval still comes first, and a plan done or declined is no step at all.
+    const gated = planned(2, (d) => {
+      d.workPlan = plan;
+      d.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw 2 pages', summary: '', estimateUsd: 0.16, imageCount: 2, model: 'm', createdAt: NOW, status: 'open', reason: 'first_render' } as ComicDoc['gate'];
+    });
+    expect(stageFacts(gated).next).toBe('review_estimate');
+    const declined = planned(2, (d) => (d.workPlan = { ...plan, status: 'declined' }));
+    expect(stageFacts(declined).next).not.toBe('resume_work_plan');
   });
 });
 

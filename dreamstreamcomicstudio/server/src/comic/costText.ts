@@ -94,7 +94,7 @@ export function governDollars(text: string, view: CostView): string {
 
 /**
  * The same safety net for the words ON a card: a notice's text and an options card's question,
- * labels, descriptions and replies (the director writes those itself and is asked to put prices in
+ * labels, descriptions, consequences and replies (the director writes those itself and is asked to put prices in
  * them). Other cards carry no free text. A dollar view (or a card without dollars) is returned as is.
  */
 export function governCard(card: Card, view: CostView): Card {
@@ -109,6 +109,7 @@ export function governCard(card: Card, view: CostView): Card {
         ...c,
         label: governDollars(c.label, view),
         ...(c.description !== undefined ? { description: g(c.description) } : {}),
+        ...(c.consequence !== undefined ? { consequence: g(c.consequence) } : {}),
         ...(c.reply !== undefined ? { reply: g(c.reply) } : {})
       }))
     };

@@ -518,20 +518,24 @@ describe('prices the director reads are worded for the user', () => {
     expect(await none.read_translation.execute({ language: 'hi' })).toMatch(/^There is no Hindi translation yet\. translate_comic would cost ≈ \$\d/);
   });
 
-  it("the run's own words reach the director in the same currency: waiting, started and cached runs never carry dollars", async () => {
+  it("the run's own words reach the director in the same currency: waiting and cached runs never carry dollars", async () => {
     // Default policy: the quote waits for Approve, worded as a share of the usage.
     const waiting = await setup(sixPageKidsDoc(), 'translate it into తెలుగు', {}, governed).tools.translate_comic.execute({ languages: ['తెలుగు'] });
     expect(waiting).toMatch(new RegExp(`^Waiting for the user to approve ${usage.source} `));
     expect(waiting).toContain('That is Telugu');
     expect(waiting).not.toMatch(/\$/);
-    // "Never ask": the run starts, in the same currency.
+    // A governed comic stored on "never ask" reads as "big spends only" (confirmPolicyFor): it waits for Approve too, in
+    // the same currency, and the director's rule promises the Approve card (a started run's own words are worded in
+    // i18n/translate.test.ts; an own key's "never ask" still starts at once above).
     const never = sixPageKidsDoc();
     never.settings = { ...never.settings, confirm: 'never' };
     const { tools, ctx } = setup(never, 'translate it into తెలుగు', { translator: times(4, fakeTranslator().step), linguist: times(2, fakeLinguist()) }, governed);
     const out = await tools.translate_comic.execute({ languages: ['తెలుగు'] });
-    expect(out).toMatch(/Telugu/);
+    expect(out).toMatch(new RegExp(`^Waiting for the user to approve ${usage.source} `));
     expect(out).not.toMatch(/\$/);
-    expect(out).toMatch(new RegExp(`^Translating 12 lines into Telugu \\(${usage.source}\\)`));
+    expect(i18nPromptRules(never, true)).toContain("waits for the user's Approve");
+    expect(i18nPromptRules(never, false)).toContain('set to never ask before a spend');
+    expect(i18nToolGroup.promptRules?.(never, ctx)).toContain("waits for the user's Approve");
     await ctx.settled();
     const cachedDoc = translated();
     cachedDoc.settings = { ...cachedDoc.settings, confirm: 'always' };

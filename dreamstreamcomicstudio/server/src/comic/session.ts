@@ -353,6 +353,10 @@ const interruptDraftOp = (draft: DirectorDraft): DocOp => {
   return { op: 'director_draft', draft: { ...rest, status: 'interrupted' } };
 };
 
+/** The line a plan of work paused by a restart leaves in the conversation. */
+export const WORK_PLAN_RESTART_TEXT =
+  'Your plan of work paused when the studio restarted. Anything already drawn is kept; nothing new starts until you press Resume on the plan’s card.';
+
 export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boolean }): DocOp[] => {
   const ops: DocOp[] = [];
   if (draftAbandoned(doc.directorDraft, opts.now) && doc.directorDraft) ops.push(interruptDraftOp(doc.directorDraft));
@@ -366,6 +370,15 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     const age = opts.now - (render.updatedAt || 0);
     if (!opts.allInFlight && age < INTERRUPTED_RENDER_MS) continue;
     ops.push({ op: 'render', target, patch: { status: 'failed', error: INTERRUPTED_RENDER_ERROR, updatedAt: opts.now } });
+  }
+  // A plan of work still running when the comic loads afresh (a restart): nothing carries it on, so it waits, paused,
+  // with Resume and End plan on its card (a restart never resumes spend by itself). One line says why, as part of the
+  // run (runAt: its approval), so it settles no question asked since.
+  if (opts.allInFlight && doc.workPlan?.status === 'running') {
+    const plan = doc.workPlan;
+    const steps = plan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'todo' as const } : s));
+    ops.push({ op: 'work_plan', plan: { ...plan, status: 'paused', steps, stop: { reason: 'stopped', at: opts.now } } });
+    ops.push({ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_RESTART_TEXT, at: opts.now, ...(typeof plan.approvedAt === 'number' ? { runAt: plan.approvedAt } : {}) } });
   }
   if (doc.gate && doc.gate.status === 'open' && opts.now - (doc.gate.createdAt || 0) > GATE_EXPIRY_MS) {
     ops.push({ op: 'gate', gate: { ...doc.gate, status: 'declined' } });

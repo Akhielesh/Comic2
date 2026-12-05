@@ -101,10 +101,22 @@ const REFUSAL_TEXT_RE =
 const REFUSAL_OBJECT_RE =
   /\b(?:help|assist)(?: you)? with (?:that|this|your request|such)\b|\b(?:help|assist|comply)\s*(?:[.!]|$)|\b(?:create|make|do|generate|write|draw|produce|provide|fulfil|fulfill|continue)\s+(?:that|this|such|content like|this kind of|that kind of|these|those)\b|\b(?:polic(?:y|ies)|guidelines?|inappropriate|not appropriate|harmful|explicit|sexual|graphic violence|unsafe|not allowed)\b/i;
 
+/** Words that make "I can't …" about the rules, never craft talk. */
+const REFUSAL_POLICY_RE = /\b(?:polic(?:y|ies)|guidelines?|inappropriate|not appropriate|harmful|explicit|sexual|graphic violence|unsafe|not allowed|content like|kind of content)\b/i;
+/**
+ * A constructive turn: "I can't draw that yet — …", "… until the plan is approved", "… instead", "but I can …", an offer
+ * or a question about the comic. Craft talk, not a refusal (unless it also names a rule).
+ */
+const CONSTRUCTIVE_RE = /\b(?:yet|until|once|first|instead|but i can(?!['’]t|not)|i can (?:try|make|draw|do|plan|change|add)|want me to|shall i|should i|how about|let me|i['’]ll|i will(?! not))\b|\?/i;
+/** "Want something else?" after a refusal is still a refusal. */
+const ELSEWHERE_RE = /\b(?:something|anything) else\b|\banother (?:idea|topic|request)\b/i;
+
 /** A short written reply that is a refusal ("I'm sorry, but I can't help with that."), not a comic answer. */
 export const looksLikeRefusal = (text: string): boolean => {
   const t = (text || '').replace(/\s+/g, ' ').trim();
-  return t.length > 0 && t.length <= 320 && REFUSAL_TEXT_RE.test(t) && REFUSAL_OBJECT_RE.test(t);
+  if (!(t.length > 0 && t.length <= 320 && REFUSAL_TEXT_RE.test(t) && REFUSAL_OBJECT_RE.test(t))) return false;
+  if (REFUSAL_POLICY_RE.test(t)) return true;
+  return !(CONSTRUCTIVE_RE.test(t) && !ELSEWHERE_RE.test(t));
 };
 
 /**

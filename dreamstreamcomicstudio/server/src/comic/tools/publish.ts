@@ -19,6 +19,8 @@ import { drawnPages } from '../publication/snapshot.js';
 import { safetyDeps } from '../safety/deps.js';
 import type { DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
+import { youngCreatorOf } from '../../../../shared/comic/capabilities.js';
+import { youngPersonIn } from '../../../../shared/comic/voiceDoc.js';
 
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const langName = (l: string) => languageSpec(l)?.english || l;
@@ -59,13 +61,20 @@ export function publicationSummary(doc: ComicDoc): string[] {
   return [`Published: ${m.visibility} · /c/${(m.slug || '').slice(0, 3)}… · ${langs}. Later edits stay private until the user taps "Update" (publish_comic offers it).`];
 }
 
-const PROMPT_RULES = [
-  'PUBLISHING (tools publish_comic, get_share_link, unpublish_comic, update_publication — all free):',
-  '- These tools only SHOW a card; the user taps it to publish. Never say a comic is published, shared, re-linked or unpublished until a `publication` change or a notice confirms it.',
-  '- Suggest publishing when every planned page is drawn and fresh. Default to UNLISTED (anyone with the link); mention that Library + link (public) also lists it in the Library.',
-  '- When the user asks for "a link", call get_share_link. If the comic is not published yet, propose publish_comic with unlisted.',
-  '- Share links are read-only: readers can read and (unless turned off) download, never edit.'
-].join('\n');
+/**
+ * The publishing rules the director reads. For a young creator (an under-13 account, or a young age said in this comic)
+ * the Library is never suggested (owner decision #4): the link stays unlisted unless they ask for the Library themselves.
+ */
+export const publishPromptRules = (young = false): string =>
+  [
+    'PUBLISHING (tools publish_comic, get_share_link, unpublish_comic, update_publication — all free):',
+    '- These tools only SHOW a card; the user taps it to publish. Never say a comic is published, shared, re-linked or unpublished until a `publication` change or a notice confirms it.',
+    young
+      ? '- Suggest publishing when every planned page is drawn and fresh, always UNLISTED (anyone with the link). Never suggest or mention the Library; use public only if the user asks for the Library themselves.'
+      : '- Suggest publishing when every planned page is drawn and fresh. Default to UNLISTED (anyone with the link); mention that Library + link (public) also lists it in the Library.',
+    '- When the user asks for "a link", call get_share_link. If the comic is not published yet, propose publish_comic with unlisted.',
+    '- Share links are read-only: readers can read and (unless turned off) download, never edit.'
+  ].join('\n');
 
 const str = (v: unknown, max = 40): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
@@ -347,7 +356,7 @@ export const publishToolGroup: ToolGroup = {
     return !!doc.publication || drawnPages(doc).length > 0;
   },
   tools,
-  promptRules: () => PROMPT_RULES,
+  promptRules: (doc, ctx) => publishPromptRules(youngPersonIn(youngCreatorOf(ctx?.caps), doc)),
   summaryLines: (doc) => publicationSummary(doc),
   activity: {
     publish_comic: 'Preparing the publish card…',

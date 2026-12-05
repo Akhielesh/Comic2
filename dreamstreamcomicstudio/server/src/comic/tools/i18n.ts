@@ -14,7 +14,7 @@
 // small it is (gate reason 'policy'); an offer nobody asked for waits too ('no_intent'); only a comic set to
 // "never ask" starts at once. Free paths (everything already translated) run straight away.
 
-import type { ComicDoc, Line, Page } from '../../../../shared/comic/doc.js';
+import { confirmPolicyFor, type ComicDoc, type Line, type Page } from '../../../../shared/comic/doc.js';
 import { editionProgress, editionReadiness, i18nOf, lineSourceHash, normalizeSource, translationStatus } from '../../../../shared/comic/i18n.js';
 import { LANGUAGES, languageSpec, sameLanguage } from '../../../../shared/comic/languages.js';
 import type { DocOp, SpendAction } from '../../../../shared/comic/ops.js';
@@ -29,7 +29,7 @@ import { languageLabel, overlayFix, quoteTranslation, resolveLanguage, resolveLa
 import { scriptShare } from '../i18n/translate.js';
 import { swapSourceOps } from '../actions/i18n.js';
 import { prefilterText } from '../safety/index.js';
-import { priceBookWithin, startAction, type RunActionOptions } from '../jobs.js';
+import { governedFor, priceBookWithin, startAction, type RunActionOptions } from '../jobs.js';
 import { costFormatterFor, governDollars } from '../costText.js';
 import { pushNextSteps, type DirectorTurn } from '../tools.js';
 import { LANG_WORDS } from './languageAsk.js';
@@ -155,9 +155,11 @@ async function quoteAndStartTranslate(ctx: StudioContext, turn: DirectorTurn, ac
     if (turn.gated) return REFUSED_SECOND_SPEND;
     // The user asked for languages in this turn → the studio shows the price and waits for one Approve, however
     // small ('policy' stops under every setting; under "big spends only" a cheap translate used to start with no
-    // card). A comic set to "never ask" starts at once, as before. An offer nobody asked for always asks.
+    // card). A comic set to "never ask" starts at once, as before (a governed person's stored 'never' reads as "big
+    // spends only": doc.ts confirmPolicyFor). An offer nobody asked for always asks.
     const userAsked = LANG_WORDS.test(turn.userText || '');
-    const forceGate = !userAsked ? ('no_intent' as const) : doc.settings.confirm === 'never' ? undefined : ('policy' as const);
+    const never = confirmPolicyFor(doc.settings, governedFor(ctx)) === 'never';
+    const forceGate = !userAsked ? ('no_intent' as const) : never ? undefined : ('policy' as const);
     const started = await startAction(ctx, action, { ...opts, confirmed: false, priorUsd: turn.spentUsd, ...(forceGate ? { forceGate } : {}) });
     const outcome = started.outcome;
     turn.outcome = outcome.status;
@@ -493,13 +495,14 @@ export function languagesSummary(doc: ComicDoc): string | undefined {
 
 /**
  * What the director is told about languages. A comic set to "never ask" starts a translation at once, so its rule
- * says so instead of promising an Approve card; the languages on offer are the registry's, never the comic's own.
+ * says so instead of promising an Approve card (never for a governed person: their stored 'never' reads as "big spends
+ * only", doc.ts confirmPolicyFor); the languages on offer are the registry's, never the comic's own.
  */
-export function i18nPromptRules(doc?: ComicDoc): string {
+export function i18nPromptRules(doc?: ComicDoc, governed = false): string {
   const source = doc?.format.language || 'en';
   const offered = LANGUAGES.filter((l) => !sameLanguage(l.code, source)).map((l) => l.english).join(', ');
   const money =
-    doc?.settings.confirm === 'never'
+    doc && confirmPolicyFor(doc.settings, governed) === 'never'
       ? "This comic is set to never ask before a spend, so translate_comic starts at once unless it would go over the comic's budget, when the studio asks first: call it only when the user asked for those languages, and say what the tool reports."
       : "It is PAID, but calling it spends nothing: the studio shows the price and waits for the user's Approve (it runs at once only when everything is already translated, for free). Say the languages and the price in one line and stop.";
   return `LANGUAGES. The comic is written in its source language (DOC SUMMARY). To make it readable in other languages call translate_comic: software reuses everything already translated for free, a writer-class translator does the rest and a linguist reviews every line. ${money} When the user asks for the comic in other languages (a translation, "a Hindi version", "in Telugu too"), call translate_comic with the languages they named, all of them in one call. Never use ask_user to choose languages they already named, and never offer to "switch" or "set active" a language: adding a language never changes the comic's own. Call set_comic_language only when they ask to change the comic's own language. If they named no language, call ask_user once with multi: true and two to five languages that fit the story's setting (and the language the user writes in, when it is not the comic's): each option's label is the language's name and its reply is "Translate into <language>". You can translate into: ${offered}. Never "translate" by rewriting lines with edit_panel_text. To change one translated line use edit_translation; to check how a translation reads use read_translation (quote its gloss, never guess). To write the comic natively in another language, call set_comic_language with mode relabel BEFORE plan_pages. Reply in the user's language, but never change the comic's language unless they ask. Translated editions need overlay lettering: if the pages have lettering painted into the art, explain that converting means redrawing those pages without text (quote it) and ask before doing it. Readers choose among published languages when the comic is published; a language is publishable once it is translated and reviewed.`;
@@ -516,7 +519,7 @@ export const i18nToolGroup: ToolGroup = {
     return hasEditions(doc) || LANG_WORDS.test(turn.userText || '') || !sameLanguage(doc.format.language || 'en', 'en');
   },
   tools: (ctx, turn) => [translateComicTool(ctx, turn), setComicLanguageTool(ctx, turn), editTranslationTool(ctx), readTranslationTool(ctx), setGlossaryTool(ctx)],
-  promptRules: (doc) => i18nPromptRules(doc),
+  promptRules: (doc, ctx) => i18nPromptRules(doc, ctx ? governedFor(ctx) : false),
   summaryLines(doc) {
     const line = languagesSummary(doc);
     return line ? [line] : [];

@@ -102,26 +102,42 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
     }
     return true;
   }
+  // The route is asked again when something it depends on changed (keys, settings, free-only), never merely because the
+  // window took focus: a refocus re-asked the server and blanked the line under Generate each time.
   useEffect(() => {
     const refresh = () => setRouteVersion(v => v + 1);
-    for (const event of [API_KEYS_CHANGED, 'dreamstream:settings-changed', 'dreamstream:freeOnly:changed', 'focus']) window.addEventListener(event, refresh);
-    return () => { for (const event of [API_KEYS_CHANGED, 'dreamstream:settings-changed', 'dreamstream:freeOnly:changed', 'focus']) window.removeEventListener(event, refresh); };
+    const events = [API_KEYS_CHANGED, 'dreamstream:settings-changed', 'dreamstream:freeOnly:changed'];
+    for (const event of events) window.addEventListener(event, refresh);
+    return () => { for (const event of events) window.removeEventListener(event, refresh); };
   }, []);
+  const routeAsked = useRef('');
   useEffect(() => {
     if (pending.current) return;
     const controller = new AbortController();
     preflight.current = controller;
-    setRoute(null);
-    setRouteError('');
-    setSetupHint('');
-    setPaidRequired(false);
+    // Asking the same question again (a refresh) keeps the route and hint shown until the new answer replaces them;
+    // another account or quality is another question, so the old answer goes at once.
+    const asked = userId + '\n' + quality;
+    if (routeAsked.current !== asked) {
+      routeAsked.current = asked;
+      setRoute(null);
+      setRouteError('');
+      setSetupHint('');
+      setPaidRequired(false);
+    }
     void loadStandaloneRoute(userId, quality, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setRoute(value);
+      setRouteError('');
       setSetupHint('');
+      setPaidRequired(false);
     }).catch((error: ApiError) => {
       if (controller.signal.aborted) return;
-      if (!showRouteIssue(error)) setRouteError(userFacingErrorMessage(error, 'The provider will be checked again when you generate.'));
+      if (showRouteIssue(error)) return;
+      setRoute(null);
+      setSetupHint('');
+      setPaidRequired(false);
+      setRouteError(userFacingErrorMessage(error, 'The provider will be checked again when you generate.'));
     });
     return () => controller.abort();
   }, [userId, quality, routeVersion]);

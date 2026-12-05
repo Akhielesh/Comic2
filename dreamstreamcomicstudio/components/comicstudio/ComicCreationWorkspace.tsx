@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowRight, Camera, Image as ImageIcon, Loader2, Menu, Plus, X } from 'lucide-react';
 import { useFormFactor } from './mobile/useFormFactor';
 import { useFocusTrap } from './board/ui';
@@ -10,6 +10,12 @@ import { ComicStudioBrand } from '../comicshost/ComicStudioBrand';
 import { ComicSidePanel, PANEL_LABEL, type ComicPanelLinks, type PanelPlace } from './panel/ComicSidePanel';
 import { usePanelOpen } from './panel/panelPreference';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
+import { useAuth } from '../../contexts/AuthContext';
+import { hasAccountKey } from '../../services/apiKeys';
+import { usePriceBook } from '../../services/priceSheet';
+import { getLastAllowanceStatus, subscribeAllowanceStatus } from '../../services/usageAllowance';
+import { useCostFormat } from './conversation/cost';
+import { planningCostText, planningOnOwnKey, planningQuote } from './conversation/planningQuote';
 import { HOME_START_HELP } from './home/homeModel';
 import '../comicshost/comicsShell.css';
 import './comicCreationWorkspace.css';
@@ -23,7 +29,7 @@ export const WORKSPACE_NAV_DRAWER_BELOW = 900;
 const placeOf = (view: ComicPanelLinks['activeView']): PanelPlace => (view === 'new' ? 'new' : view === 'images' ? 'images' : 'all');
 
 /**
- * The frame around My comics (All comics), New comic and Images: the studio's header, and the one side panel
+ * The frame around My comics, New comic and Images: the studio's header, and the one side panel
  * (components/comicstudio/panel) docked open or as a slim rail from 900 px, a drawer below. Open or rail is the viewer's
  * one choice for the whole studio (panelPreference.ts); the frame starts open wherever it docks.
  */
@@ -103,10 +109,29 @@ function HandmadeStart({ className, disabled, onClick }: { className: string; di
   </button>;
 }
 
+/**
+ * What "Draft it for me" will spend on planning, in the person's words (docs/features/cost-optimization.md § Planning
+ * states its cost): the pages this idea plans, at their price book, and the bound its repairs can reach. Planning is a
+ * writer call, so it is paid from the person's own key only when their OpenRouter key is on the account and the
+ * allowance does not cover it (planningOnOwnKey: the server's own text route); otherwise it is the allowance, so a
+ * governed person reads a share of it and never a dollar figure. Read when the idea has words.
+ */
+function usePlanningCost(idea: string): string | null {
+  const { user } = useAuth();
+  const hasIdea = Boolean(idea.trim());
+  const prices = usePriceBook(user?.id, { enabled: hasIdea });
+  const status = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, () => null);
+  const byok = planningOnOwnKey(status, hasIdea && hasAccountKey('openrouter'));
+  const cost = useCostFormat({ byok });
+  return hasIdea ? planningCostText(planningQuote(idea, { byok, prices }), cost) : null;
+}
+
 export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages, onHandmade }: ComicIdeaFormProps) {
   const id = useId();
   const script = useRef<HTMLTextAreaElement>(null);
   const hasScript = Boolean(idea.trim());
+  const planningCost = usePlanningCost(idea);
+  const described = planningCost ? `${id}-help ${id}-cost` : `${id}-help`;
   const canStart = !pending && hasScript;
   const starterPrefix = hasScript ? `${idea}\n\n` : '';
   return <section className="comic-idea-entry" aria-labelledby={`${id}-heading`}>
@@ -122,7 +147,7 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
           <label className="sr-only" htmlFor={`${id}-idea`}>Your comic idea or script</label>
           <textarea
             ref={script} id={`${id}-idea`} value={idea} onChange={event => onIdea(event.target.value)}
-            disabled={pending} maxLength={SCRIPT_LIMIT} aria-describedby={`${id}-help`}
+            disabled={pending} maxLength={SCRIPT_LIMIT} aria-describedby={described}
             placeholder="A lighthouse keeper receives a letter from a ship that vanished years ago…"
             onKeyDown={event => {
               if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
@@ -131,8 +156,9 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
             }}
           />
           <p id={`${id}-help`} className="comic-idea-help">{HOME_START_HELP}</p>
+          {planningCost && <p id={`${id}-cost`} className="comic-idea-help comic-idea-cost">{planningCost}</p>}
           <div className="comic-idea-compose-actions">
-            <button type="submit" className="comic-idea-start" disabled={!canStart}>{pending ? <><Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />Preparing…</> : <>Draft it for me <ArrowRight aria-hidden /></>}</button>
+            <button type="submit" className="comic-idea-start" disabled={!canStart} aria-describedby={planningCost ? `${id}-cost` : undefined}>{pending ? <><Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />Preparing…</> : <>Draft it for me <ArrowRight aria-hidden /></>}</button>
             <button type="button" className="comic-idea-hands-on" disabled={!canStart} onClick={onStart}>Work step by step</button>
           </div>
         </div>

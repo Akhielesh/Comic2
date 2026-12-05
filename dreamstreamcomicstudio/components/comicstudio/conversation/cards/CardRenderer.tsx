@@ -15,7 +15,7 @@
 // (older hosts, tests, SETTLED_CARDS off) every card renders live, exactly as before.
 
 import React, { useRef } from 'react';
-import type { Card, ComicDoc, Msg } from '../../../../shared/comic/doc';
+import type { Card, Msg } from '../../../../shared/comic/doc';
 import type { CardSettle } from '../../../../shared/comic/settle';
 import type { ComicStudioController } from '../../useStudio';
 import { registeredCard } from '../../features';
@@ -25,16 +25,18 @@ import { DraftOfferCard } from './DraftOfferCard';
 import { GateCard } from './GateCard';
 import { NoticeCard } from './NoticeCard';
 import { OptionsCard } from './OptionsCard';
+import { messageOf } from './messageOf';
 import { PlanCard } from './PlanCard';
 import { RecapCard } from './RecapCard';
 import { ResearchCard } from './ResearchCard';
 import { RendersCard } from './RendersCard';
 import { SettledCardView } from './SettledCard';
 import { StyleChoiceCard } from './StyleChoiceCard';
+import { WorkPlanCard } from './WorkPlanCard';
 
-/** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict` and the Director's
- *  `draft_offer`); the rest come from the registry. */
-export const CARD_TYPES: ReadonlyArray<Card['type']> = ['options', 'style_choice', 'cast', 'plan', 'gate', 'renders', 'notice', 'recap', 'conflict', 'research', 'draft_offer'];
+/** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict`, the Director's
+ *  `draft_offer` and its `work_plan`); the rest come from the registry. */
+export const CARD_TYPES: ReadonlyArray<Card['type']> = ['options', 'style_choice', 'cast', 'plan', 'gate', 'renders', 'notice', 'recap', 'conflict', 'research', 'draft_offer', 'work_plan'];
 
 class CardBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -59,13 +61,6 @@ class CardBoundary extends React.Component<{ children: React.ReactNode }, { fail
   }
 }
 
-/** The message that carries a card (registry cards receive it; callers may pass it directly). */
-const messageOf = (doc: ComicDoc | null, cardId: string): Msg | undefined => {
-  const list = doc?.conversation;
-  if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i -= 1) if (list[i].cards?.some((c) => c.id === cardId)) return list[i];
-  return undefined;
-};
 
 export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController; message?: Msg; settle?: CardSettle | null }> = ({ card, studio, message, settle }) => {
   const settled = settle?.state === 'settled';
@@ -88,7 +83,7 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
   } else {
     switch (card.type) {
       case 'options':
-        body = <OptionsCard card={card} studio={studio} />;
+        body = <OptionsCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
         break;
       case 'style_choice':
         body = <StyleChoiceCard card={card} studio={studio} />;
@@ -122,6 +117,10 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
       case 'draft_offer':
         // A "you decide" in chat: the offer to draft the whole comic (Draft it for me). Only a tap starts the writer.
         body = <DraftOfferCard card={card} studio={studio} />;
+        break;
+      case 'work_plan':
+        // Work of 2+ steps as one ordered stepper: one Approve, then the server runs every step (live-agent.md § Plan of work).
+        body = <WorkPlanCard card={card} studio={studio} />;
         break;
       default: {
         const reg = registeredCard((card as { type: string }).type);

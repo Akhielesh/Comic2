@@ -42,9 +42,11 @@ own key, a percentage and plain words for DreamStream's included usage (governed
   carries **one** `credit` card and no other paid chip.
 - The card is a **needs-you** of its own (`shared/comic/attention.ts` why `credit`, never a question): the "needs you"
   alert fires instead of "Pages are ready" ("Waiting for a top-up or another key": alerts carry no money word), the
-  side panel's Your comics lists the comic under Needs you as "Top up or switch key", and the comic's stage names the
-  same step (`top_up` in `shared/comic/stage.ts`, at the conversation), so the stage strip, the My comics card and the
-  panel agree until the chat moves past the card. A summary saved before this reason existed still reads "Answer the
+  side panel's Your comics lists the comic under Needs you, and the comic's stage names the same step (`top_up` in
+  `shared/comic/stage.ts`, at the conversation), so the stage strip, the My comics card and the panel agree until the
+  chat moves past the card. The step is in the card's payer's words (`creditStepLabel`, the payer stored on the stage
+  facts): "Top up or switch key" only on an own key; "See how to keep drawing" on DreamStream's allowance, whose card
+  has no top-up of its own; "Ask a grown-up for more" for a young creator in the studio. A summary saved before this reason existed still reads "Answer the
   Director".
 - **A model switch that redraws everything** draws the sheets first, then the pages and cover
   (`actions/models.ts` `chainAfterSheets`). When that sheets run stops on credit, its one card is the whole story: the
@@ -125,6 +127,12 @@ feature module).
 | stopped · allowance | "Drawing paused" | Use my own key · Draw the rest (in usage words) |
 | short · own key | "Not enough credit": needs ≈ $X, key has $Y left, when it was read | Top up · Switch key · Draw what fits |
 | short · allowance | "Not enough credit": about N% of your usage needed, M% left; ask for a top-up, or use your own key | Ask for a top-up (a mail to support, subject prefilled, nothing about the account) · Use my own key · Draw what fits |
+| short · allowance, young creator | "Not enough drawing time" (none left: "Drawing time is used up"): "Ask a grown-up for more" | Draw what fits only (owner decision #3; simple-creation.md § Running out) |
+| stopped · allowance, young creator | "Drawing paused", "Try again later." | Draw the rest only |
+
+A young creator (an under-13 account, or a young age said in this comic) never sees a top-up, an own key or the word
+credit on this card; the server's words for the same stop say "drawing time" too. The settled line for an allowance card
+reads "Not enough usage left · nothing started".
 
 What is left and what the step needs are stored in the payer's terms: `needUsd` / `leftUsd` on an own-key card,
 `needPct` / `leftPct` on an allowance card (the normalizer drops the other payer's fields). The one dollar figure an
@@ -178,7 +186,7 @@ images on the wire counted once, the other key, planning and a page rewrite on a
 cover and against a brute force), `server/src/comic/directorDraft.test.ts` (the draft's planning on an empty key),
 `server/src/comic/actions/models.test.ts` (a switch the key can't redraw switches nothing; a sheets run that stopped
 posts nothing more, and Draw the rest then offers the pages and cover), `shared/comic/workspaceActivity.test.ts`,
-`components/comicstudio/panel/panelModel.test.ts` and `shared/comic/stage.test.ts` (the panel's and the stage's "Top up or switch key"), `services/alerts/copy.test.ts`,
+`components/comicstudio/panel/panelModel.test.ts` and `shared/comic/stage.test.ts` (the panel's and the stage's step in each payer's words), `services/alerts/copy.test.ts`,
 `server/src/services/accountProviderUsage.latest.test.ts` (fresh, stale, the stricter re-read, the shared read and its
 cooldown), `shared/comic/credit.test.ts`, `shared/comic/attention.test.ts`, `components/comicstudio/alerts/studioTransitions.test.ts`,
 `services/keyBalance.test.ts`, `components/comicstudio/usage/{CreditCard,KeyBalanceSlot}.test.tsx` (the header by width,

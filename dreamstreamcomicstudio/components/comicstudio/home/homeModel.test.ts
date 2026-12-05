@@ -132,10 +132,12 @@ describe('coverCandidates', () => {
 });
 
 describe('HOME_START_HELP', () => {
-  it('explains the writing allowance and the drawing approval without a fixed price', () => {
-    expect(HOME_START_HELP).toMatch(/writing allowance/i);
+  it('explains the planning and the drawing approval without a fixed price (the planning price is its own line)', () => {
+    expect(HOME_START_HELP).toMatch(/Director plans the story/i);
     expect(HOME_START_HELP).toMatch(/approve one drawing estimate/i);
     expect(HOME_START_HELP).toMatch(/private comic/i);
     expect(HOME_START_HELP).not.toMatch(/\$|¢/);
+    // No unpriced money jargon: what planning uses is said with its number, beside the button (planningQuote.ts).
+    expect(HOME_START_HELP).not.toMatch(/allowance/i);
   });
 });

@@ -1,0 +1,58 @@
+// How a message and an action carry the per-message hint (docs/features/simple-creation.md § The hint): dictated words
+// marked as spoken (StudioComposer saidAloud / sendArgs), and every action but a patch carrying the sender's screen
+// (useStudio withActionHint). A hint source that throws sends nothing rather than breaking the send.
+import { describe, expect, it } from 'vitest';
+import type { StreamRequest, StudioHint } from '../../../shared/comic/events';
+import { saidAloud, sendArgs } from '../conversation/StudioComposer';
+import { withActionHint } from '../useStudio';
+
+const HINT: StudioHint = { surface: 'phone', input: 'touch', viewing: 'chat' };
+
+describe('dictated words (StudioComposer)', () => {
+  it('a message sent exactly as the last take left the box came in by voice; an edit after it makes it typed', () => {
+    expect(saidAloud('make it rain', 'make it rain')).toBe(true);
+    expect(saidAloud('  make it rain ', 'make it rain')).toBe(true);
+    expect(saidAloud('make it rain harder', 'make it rain')).toBe(false);
+    expect(saidAloud('make it rain', null)).toBe(false);
+    expect(saidAloud('', '')).toBe(false);
+  });
+
+  it('sendArgs marks spoken words, and keeps the legacy array form for plain typed words', () => {
+    expect(sendArgs({ text: 'hi', attachments: [] }, [], false)).toEqual(['hi', []]);
+    expect(sendArgs({ text: 'hi', attachments: [] }, [], false, undefined, 'voice')).toEqual(['hi', { attachments: [], input: 'voice' }]);
+    expect(sendArgs({ text: 'hi', attachments: [] }, ['p'], true, undefined, 'voice')).toEqual([
+      'hi',
+      { attachments: [], inboxPaths: ['p'], focus: 'selection', input: 'voice' }
+    ]);
+  });
+});
+
+describe('actions carry the hint (useStudio withActionHint)', () => {
+  const action = (type: string): StreamRequest => ({ kind: 'action', action: { type } as never });
+
+  it('an action gets the sender’s hint', () => {
+    expect(withActionHint(action('render_cover'), { hint: () => HINT })).toEqual({ ...action('render_cover'), hint: HINT });
+  });
+
+  it('a patch, a request that already has one, a message, or no source: unchanged', () => {
+    const patch = action('patch');
+    expect(withActionHint(patch, { hint: () => HINT })).toBe(patch);
+    const own: StreamRequest = { kind: 'action', action: { type: 'render_cover' } as never, hint: { ...HINT, surface: 'desktop' } };
+    expect(withActionHint(own, { hint: () => HINT })).toBe(own);
+    const message: StreamRequest = { kind: 'message', text: 'hi' };
+    expect(withActionHint(message, { hint: () => HINT })).toBe(message);
+    const plain = action('render_cover');
+    expect(withActionHint(plain, {})).toBe(plain);
+  });
+
+  it('a hint source that throws sends no hint (a hint only shapes words; the action still goes)', () => {
+    const plain = action('render_cover');
+    expect(
+      withActionHint(plain, {
+        hint: () => {
+          throw new Error('layout not ready');
+        }
+      })
+    ).toBe(plain);
+  });
+});

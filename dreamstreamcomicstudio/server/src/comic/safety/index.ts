@@ -54,7 +54,8 @@ import { appealMessage, flaggedSteps, recordReportImpl, runAppeal, type AppealRe
 import { SAFETY_CHECK_USD, SAFETY_TEXT_USD, SECOND_OPINION_TIMEOUT_MS, SECOND_OPINION_USD, UPLOAD_CHECK_TIMEOUT_MS, checkImage, classifyText, verdictFromVisionBlock } from './check.js';
 import {
   CARE_NOTE,
-  CRISIS_LINE,
+  CARE_NOTE_YOUNG,
+  crisisLineFor,
   LANGUAGE_NOTE,
   buildSafetyNote,
   categoryWords,
@@ -90,9 +91,10 @@ import {
   takeSlot
 } from './deps.js';
 import { runPublishGateImpl, type PublishGateResult } from './publishGate.js';
+import { youngCreatorFor } from '../voice.js';
 
 export { configureSafety, resetSafety, invalidateModerationCache, cooldownFromStrikes } from './deps.js';
-export { contentPolicyBlock, findIpNames, homageHint, grawlixLine, REDIRECT_COPY } from './contentPolicy.js';
+export { contentPolicyBlock, findIpNames, homageHint, grawlixLine, redirectFor, REDIRECT_COPY } from './contentPolicy.js';
 export { runAppeal, appealMessage, flaggedSteps, type AppealResult } from './cases.js';
 export type { PublishGateResult } from './publishGate.js';
 
@@ -278,6 +280,18 @@ const withTimeout = <T>(work: Promise<T>, ms: number, fallback: T): Promise<T> =
     );
   });
 
+/**
+ * A young creator (an under-13 account, or a young age said in this comic or in `text`): the redirect and the care note
+ * speak to them in their words (voice/lines/young.ts). Never throws: a doc-less context reads as not young.
+ */
+const youngOf = (ctx: StudioContext, text = ''): boolean => {
+  try {
+    return youngCreatorFor(ctx, ctx.session?.doc, text);
+  } catch {
+    return false;
+  }
+};
+
 /** Screen a user turn (text + attachments + a pasted/imported script) before the director sees it. */
 export async function screenTurnInput(
   ctx: StudioContext,
@@ -329,18 +343,19 @@ export async function screenTurnInput(
   if (msg.decision === 'block' || src.decision === 'block' || severeImage) {
     const categories = [...new Set([...(msg.decision === 'block' ? msg.categories : []), ...(src.decision === 'block' ? src.categories : []), ...(severeImage ? blockedImages.flatMap((i) => i.categories) : [])])];
     const strike = Math.max(msg.decision === 'block' ? msg.severity : 0, src.decision === 'block' ? src.severity : 0, severeImage ? 3 : 0) as 0 | 1 | 3;
-    const copy = redirectFor(categories);
+    const young = youngOf(ctx, text);
+    const copy = redirectFor(categories, young);
     const crisis = (msg.crisis || src.crisis) && categories.includes('self_harm');
     return {
       decision: 'block',
       categories,
       strike,
       blockedAttachmentPaths,
-      note: [fillTitle(copy.text, ctx.session.doc.brief.title), crisis ? CRISIS_LINE : ''].filter(Boolean).join(' ')
+      note: [fillTitle(copy.text, ctx.session.doc.brief.title), crisis ? crisisLineFor(young) : ''].filter(Boolean).join(' ')
     };
   }
   // Someone who may be hurting gets a caring answer from the director, never a silent pass.
-  const care = msg.crisis ? CARE_NOTE : undefined;
+  const care = msg.crisis ? (youngOf(ctx, text) ? CARE_NOTE_YOUNG : CARE_NOTE) : undefined;
   const notes = [msg.note, src.note, care].filter((n): n is string => !!n);
   const adapt = msg.decision === 'adapt' || src.decision === 'adapt';
   const categories = [...new Set([...(adapt ? [...msg.categories, ...src.categories] : []), ...blockedImages.flatMap((i) => i.categories)])];
@@ -492,7 +507,7 @@ export async function secondLookBookText(ctx: StudioContext, windows: BookWindow
 
 /** Deterministic reply for a hard block (no director call, $0, never silent, never echoes the text). */
 export async function respondBlocked(ctx: StudioContext, _prepared: { userMsgId: string }, result: ScreenResult): Promise<void> {
-  const copy = redirectFor(result.categories || []);
+  const copy = redirectFor(result.categories || [], youngOf(ctx));
   const text = (result.note && result.note.trim()) || fillTitle(copy.text, ctx.session.doc.brief.title);
   const cards: Card[] = copy.options.length
     ? [{ type: 'options', id: newId('card'), question: 'Where to next?', choices: copy.options.map((o, i) => ({ id: `safe_${i + 1}`, label: o.label, reply: o.reply })) }]
@@ -610,6 +625,9 @@ export async function screenUploadPreview(
   decision: 'allow' | 'block' | 'unavailable';
   verdict?: SafetyVerdict;
   describe?: { subject: RefSubject; view?: RefLabel; caption: string; multipleSubjects: boolean };
+  /** The check's verdict: a real photograph (true) or a drawing/other artwork (false). Absent when no check ran or the
+   *  check did not say (an unclear verdict is never read as a drawing). */
+  photo?: boolean;
 }> {
   const deps = safetyDeps();
   if (!deps.enabled()) return { decision: 'allow' };
@@ -661,7 +679,7 @@ export async function screenUploadPreview(
     if (abusive) await addBlockedHash(dhash, abusive);
     return { decision: 'block', verdict };
   }
-  return { decision: 'allow', verdict, ...(check.describe ? { describe: check.describe } : {}) };
+  return { decision: 'allow', verdict, ...(typeof check.photo === 'boolean' ? { photo: check.photo } : {}), ...(check.describe ? { describe: check.describe } : {}) };
 }
 
 /**

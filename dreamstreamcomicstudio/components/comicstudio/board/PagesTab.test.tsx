@@ -43,6 +43,12 @@ const cardPrices = () => Array.from(document.querySelectorAll('[data-pages-grid]
 const WAITING = 'Waiting for your OK above';
 /** A primary (accent-filled) button: while an approval is open its Approve is the screen's only one. */
 const isPrimary = (el: Element) => el.className.split(/\s+/).includes(ACCENT_FILL);
+const Q = expect.any(Number);
+/** The price the last spend click bound (docs/features/cost-optimization.md § Every spend binds its quote). */
+const boundQuote = (studio: { act: unknown }) => {
+  const calls = vi.mocked(studio.act as (a: unknown) => unknown).mock.calls;
+  return (calls[calls.length - 1][0] as { quotedUsd?: number }).quotedUsd;
+};
 
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
@@ -132,7 +138,8 @@ describe('PagesTab', () => {
     const price = estimateDraw(studio.doc!, pagesForIds(studio.doc!, ['pg_5']), true).estimate.usd;
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(`≈ ${formatUsd(price)}`);
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_5'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_5'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(price, 6);
   });
 
   it('failed pages are calm: when and why, the exact words under Details, and Retry (2026-10-22 incident)', () => {
@@ -145,7 +152,8 @@ describe('PagesTab', () => {
     fireEvent.click(within(status).getByRole('button', { name: 'Details' }));
     expect(status).toHaveTextContent('The image model timed out.');
     fireEvent.click(within(failed).getByRole('button', { name: /Retry/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_6'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_6'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeGreaterThan(0);
   });
 
   it('a failure with provider facts shows them under Details', () => {
@@ -170,7 +178,8 @@ describe('PagesTab', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     fireEvent.click(within(card(2)).getByRole('button', { name: /^Render/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeGreaterThan(0);
   });
 
   it('asks for review while the plan is a draft and prices "render all" honestly', () => {
@@ -182,7 +191,8 @@ describe('PagesTab', () => {
     const button = screen.getByRole('button', { name: 'Approve & render all' });
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(`≈ ${formatUsd(expected)}`);
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages' });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(expected, 6);
     fireEvent.click(screen.getByRole('button', { name: 'Approve plan only' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'approve_plan' });
   });
@@ -215,7 +225,8 @@ describe('PagesTab', () => {
       expect(within(header()).queryByRole('button', { name: /remaining/ })).toBeNull();
       // The run is the server's Render all (it holds the same page back and offers the free fixes).
       fireEvent.click(button);
-      expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages' });
+      expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: Q });
+      expect(boundQuote(studio)).toBeCloseTo(quote.usd, 6);
     });
 
     it('in a draft the approval counts the pages too', () => {
@@ -293,7 +304,8 @@ describe('PagesTab', () => {
     expect(note).toHaveTextContent(`≈ ${formatUsd(quote.usd)}`);
     expect(note).toHaveTextContent('the cover');
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', includeCover: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', includeCover: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(quote.usd, 6);
   });
 
   it('while a page-render approval is open, the banner above holds its one price: no Draw-all, no second price, one muted line', () => {
@@ -454,7 +466,8 @@ describe('PagesTab', () => {
     const price = estimateDraw(doc, pagesForIds(doc, ['pg_1', 'pg_5']), byokFromDoc(doc)).estimate.usd;
     expect(region).toHaveTextContent(formatUsd(price));
     fireEvent.click(within(region).getByRole('button', { name: /Render selected/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1', 'pg_5'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1', 'pg_5'], force: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(price, 6);
     expect(screen.queryByRole('region', { name: 'Selected pages' })).toBeNull();
   });
 
@@ -476,7 +489,8 @@ describe('PagesTab', () => {
     const price = estimateOne(doc, 'cover', byokFromDoc(doc)).usd;
     expect(cover).toHaveTextContent(`≈ ${formatUsd(price)}`);
     fireEvent.click(within(cover).getByRole('button', { name: /Design cover/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover' });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover', quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(price, 6);
   });
 
   it('a textless cover shows its typed title on the art, and the empty card says how the title is made', () => {
@@ -535,7 +549,8 @@ describe('PagesTab', () => {
     expect(within(card(1)).getByRole('img', { name: 'Image withheld' })).toBeInTheDocument();
     expect(studio.urlFor).not.toHaveBeenCalledWith(expect.objectContaining({ path: 'u/proj/pages/p1.png' }), expect.anything());
     fireEvent.click(within(card(1)).getByRole('button', { name: /^Redraw safer/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true, quotedUsd: Q });
+    expect(boundQuote(studio)).toBeGreaterThan(0);
     fireEvent.click(within(card(1)).getByRole('button', { name: 'Check again' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'safety_recheck', target: { kind: 'page', id: 'pg_1' } });
   });
@@ -632,7 +647,38 @@ describe('PagesTab', () => {
     expect(redraw).toHaveTextContent(/% of your usage/);
     expect(redraw).not.toHaveTextContent('$');
     fireEvent.click(redraw);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, quotedUsd: Q });
+    // Governed people read a share, but the click still binds the dollar quote the server re-checks.
+    expect(boundQuote(studio)).toBeGreaterThan(0);
+  });
+
+  it('a page that still needs a sheet: its menu row and the quote it binds are the card’s one price, the server’s quote', () => {
+    const studio = dollarStudio();
+    const doc = studio.doc!;
+    // Page 2 is undrawn and Arjun (support cast on it) has no sheet yet: the server draws and bills that sheet first.
+    const server = quoteRenderPages(doc, { pageIds: ['pg_2'], byok: true, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
+    expect(server.sheetIds).toEqual(['ch_arjun']);
+    render(<PagesTab studio={studio} doc={doc} />);
+    expect(document.getElementById('price-pg_2')).toHaveTextContent(`≈ ${formatUsd(server.usd)}`);
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Page 2 actions' }));
+    const draw = within(screen.getByRole('menu', { name: 'Page 2 actions' })).getByRole('menuitem', { name: /Draw this page/ });
+    expect(draw).toHaveTextContent(`≈ ${formatUsd(server.usd)}`);
+    fireEvent.click(draw);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], quotedUsd: Q });
+    expect(boundQuote(studio)).toBeCloseTo(server.usd, 6);
+  });
+
+  it('who pays is the server’s answer: an older own-key spend never prices a draw the allowance pays for', () => {
+    // The latest image spend was on the person's own key, but the server (caps.byok, studio.byok) says the allowance
+    // pays now: the bound quote is the server's estimate with the platform markup, so the tap starts at once.
+    const doc = makeSampleDoc();
+    expect(byokFromDoc(doc)).toBe(true);
+    const studio = Object.assign(makeStudio(doc), { byok: false });
+    render(<PagesTab studio={studio} doc={doc} />);
+    fireEvent.click(within(card(2)).getByRole('button', { name: /^Render/ }));
+    const quote = (byok: boolean) => quoteRenderPages(doc, { pageIds: ['pg_2'], force: true, byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride }).usd;
+    expect(boundQuote(studio)).toBeCloseTo(quote(false), 6);
+    expect(quote(false)).toBeGreaterThan(quote(true));
   });
 
   it('density: compact cards fit two columns on a phone and the choice is remembered', () => {
@@ -646,6 +692,45 @@ describe('PagesTab', () => {
     expect(localStorage.getItem(DENSITY_KEY)).toBe('2');
     // Compact cards drop the long script view (the art / sketch stays).
     expect(within(card(2)).queryByText('“You owe me an explanation, Maya.”')).toBeNull();
+  });
+
+  it('compact cards: an overline title read as "Page n", the select box over the art corner, a lone ⋯ with a 44 px ::after', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].render.asset = asset('u/proj/pages/p1.png', { w: 1024, h: 1024 });
+    });
+    const studio = makeStudio(doc);
+    render(<PagesTab studio={studio} doc={doc} />);
+    // Large cards first: the select box sits in the header and the ⋯ is a real 44 px box on touch.
+    const largeMenu = within(card(1)).getByRole('button', { name: 'Page 1 actions' });
+    expect(card(1).querySelector('header')!.contains(within(card(1)).getByRole('checkbox', { name: 'Select page 1' }))).toBe(true);
+    expect(largeMenu.className).toContain('coarse:h-11');
+    fireEvent.click(screen.getByRole('radio', { name: 'Compact' }));
+    const c1 = card(1);
+    // The title is the overline recipe; it reads "Page 1" and shows "P1" where the card has no room for more.
+    const title = within(c1).getByRole('heading', { name: 'Page 1' });
+    expect(title.className).toContain('uppercase');
+    expect(within(c1).getByTestId('page-short-title')).toHaveTextContent(/^P1$/);
+    expect(within(c1).getByTestId('page-short-title')).toHaveAttribute('aria-hidden', 'true');
+    // The select box left the header for the art's top corner, beside the art (never inside its open-the-editor tap).
+    const box = within(c1).getByRole('checkbox', { name: 'Select page 1' });
+    expect(c1.querySelector('header')!.contains(box)).toBe(false);
+    const art = within(c1).getByTestId('page-art');
+    expect(art.contains(box)).toBe(false);
+    expect(art.parentElement!.contains(box)).toBe(true);
+    expect(within(c1).getByTestId('page-select').className).toMatch(/\babsolute\b.*\btop-1\b|\btop-1\b.*\babsolute\b/);
+    expect(within(c1).getByTestId('page-select').className).toContain('coarse:after:h-[var(--ds-density-touch)]');
+    fireEvent.click(box);
+    expect(studio.openPage).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Selected pages' })).toHaveTextContent('1 page selected');
+    // The wrong-shape note moves to the other corner, clear of the box.
+    expect(within(c1).getByText(/book is/).closest('span.pointer-events-none')!.className).toContain('right-1.5');
+    // The ⋯ is the header's only button: a small box whose ::after takes a 44 px tap, not a 44 px box.
+    const menu = within(c1).getByRole('button', { name: 'Page 1 actions' });
+    expect(within(c1.querySelector('header')!).getAllByRole('button')).toEqual([menu]);
+    expect(menu.className).not.toContain('coarse:h-11');
+    expect(menu.className).toContain('coarse:after:w-[var(--ds-density-touch)]');
+    fireEvent.click(menu);
+    expect(screen.getByRole('menu', { name: 'Page 1 actions' })).toBeInTheDocument();
   });
 
   it('the Book section toggles free software pages with an undo', () => {

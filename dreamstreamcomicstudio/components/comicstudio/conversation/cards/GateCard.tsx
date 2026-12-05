@@ -18,7 +18,7 @@
 
 import React from 'react';
 import { CheckCircle2, CircleSlash, Coins, TriangleAlert } from 'lucide-react';
-import type { Card, ComicDoc, Gate, Msg } from '../../../../shared/comic/doc';
+import { confirmPolicyFor, type Card, type ComicDoc, type Gate, type Msg } from '../../../../shared/comic/doc';
 import type { StudioAction } from '../../../../shared/comic/ops';
 import { getImageModel } from '../../../../shared/comic/models';
 import { gateClosedOf, type GateClosed } from '../../../../shared/comic/settle';
@@ -83,7 +83,8 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
       // re-quote (the price moved since a button showed it, or a chip carried no price), a turn
       // whose spends add up, or a style test the user asked for (every Director style test waits for
       // Approve, stylepick SC-0) — say what is true instead of blaming a setting.
-      if (s.confirm !== 'never' && Number.isFinite(s.bigSpendUsd) && gate.estimateUsd > s.bigSpendUsd)
+      // A governed comic stored on 'never' asks like 'big' (confirmPolicyFor), so it reads the threshold words too.
+      if (confirmPolicyFor(s, cost.governed) !== 'never' && Number.isFinite(s.bigSpendUsd) && gate.estimateUsd > s.bigSpendUsd)
         return cost.governed ? 'You asked me to check before bigger spends.' : `You asked me to check before spends over ${cost.exact(s.bigSpendUsd)}.`;
       if (gate.action.type === 'render_style_options') return 'Looks are drawn only after you approve — nothing is spent until then.';
       return 'Here’s the up-to-date price first — nothing is spent until you approve.';

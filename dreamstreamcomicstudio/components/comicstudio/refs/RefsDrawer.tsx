@@ -13,7 +13,7 @@ import type { RefAsset, RefLabel, RefOwner } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { capFor, refOwnerKey, refsOf } from '../../../shared/comic/refs';
 import { effectiveRating } from '../../../shared/comic/safety';
-import { byokFromDoc } from '../board/boardModel';
+import { studioByok } from '../board/boardModel';
 import { SlideOver } from '../conversation/PopSheet';
 import { FOCUS_RING, OVERLINE, STATUS_SURFACE } from '../../chat/studioDesign';
 import { cx } from '../conversation/ui';
@@ -115,7 +115,7 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
   const rating = doc ? effectiveRating(doc, studio.caps?.ratingCeiling).rating : 'PG-13';
   const usage = useMemo(() => refUsage(doc, owner), [doc, owner]);
   const targets = useMemo(() => moveTargets(doc, owner), [doc, owner]);
-  const byok = doc ? byokFromDoc(doc) : false;
+  const byok = doc ? studioByok(studio, doc) : false;
   // The person's PriceBook: "Make the sheet" / "Redraw sheet" name what the sheet's run charges.
   const prices = useStudioPrices(studio);
   const hint = sheetHint(doc, owner, byok, cost.approx, prices);
@@ -358,7 +358,7 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
             type="button"
             className={PRIMARY}
             disabled={studio.isRendering({ kind: 'sheet', id: character.id })}
-            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}) })}
+            onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}), quotedUsd: hint.usd })}
           >
             <Sparkles className="h-4 w-4" aria-hidden />
             {hint.changed ? 'Redraw sheet' : 'Make the sheet'}

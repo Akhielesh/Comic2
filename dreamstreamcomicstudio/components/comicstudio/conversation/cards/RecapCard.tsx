@@ -16,6 +16,7 @@ import { FormatPanel } from '../panels/FormatPanel';
 import { StylePanel } from '../panels/StylePanel';
 import { CastAvatar, castAriaLabel, castRoleLabel, groupCount } from './castVisual';
 import { hasRecap, recapRows, type RecapKey } from './recap';
+import { useVoice } from '../../voice/useVoice';
 
 type RecapCardData = Extract<Card, { type: 'recap' }>;
 
@@ -42,7 +43,10 @@ const ROW_VALUE = 'block min-w-0 max-w-full flex-[1_1_12rem]';
 export const RecapCard: React.FC<{ card: RecapCardData; studio: ComicStudioController }> = ({ studio }) => {
   const doc = studio.doc;
   const [panel, setPanel] = useState<'format' | 'style' | null>(null);
-  if (!doc) return null;
+  // The young and simple voices never show the recap (simple-creation.md): the Director says what it did in one line,
+  // and an older card from before the switch steps aside too.
+  const { profile } = useVoice(studio);
+  if (!doc || !profile.recap) return null;
 
   if (!hasRecap(doc)) {
     return (

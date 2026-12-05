@@ -14,7 +14,7 @@
 import type { Project } from '../../../types';
 import type { ComicActivityRow, ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import type { ComicWorkSummary, FinishedKind, FinishedWork, WorkAttention } from '../../../shared/comic/workspaceActivity';
-import { STAGE_UNKNOWN, stageView, type StageFacts, type StageView } from '../../../shared/comic/stage';
+import { STAGE_UNKNOWN, creditStepLabel, stageView, type StageFacts, type StageView } from '../../../shared/comic/stage';
 import { isStudioV4Project, resolveProjectView } from '../../../services/studioDeepLink';
 import { taskDestination, type TaskDestination } from '../home/workspaceTaskTarget';
 
@@ -33,7 +33,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const FINISHED_FRESH_MS = 7 * DAY;
 /** An "in progress" comic silent for this long reads "Check stalled progress". */
 export const STALLED_MS = 15 * 60_000;
-/** Recent comics shown (the open comic is always listed besides); "All comics" has the rest. */
+/** Recent comics shown (the open comic is always listed besides); "My comics" has the rest. */
 export const RECENT_LIMIT = 5;
 /** Finished comics shown before "Show all". */
 export const FINISHED_SHOWN = 3;
@@ -41,7 +41,8 @@ export const FINISHED_SHOWN = 3;
 export const ATTENTION_LABEL: Readonly<Record<WorkAttention, string>> = {
   approval: 'Review drawing estimate',
   question: 'Answer the Director',
-  credit: 'Top up or switch key',
+  // Read with who pays when the stage says (attentionLabel): a top-up and a key switch are an own key's alone.
+  credit: creditStepLabel(undefined),
   plan: 'Review page plan',
   style: 'Choose a look',
   interrupted: 'Resume interrupted draft',
@@ -144,7 +145,7 @@ export interface PanelComicsInput {
 export interface PanelComics {
   /** The non-empty groups, in PANEL_GROUPS order. */
   groups: PanelComicsGroup[];
-  /** Comics left out of Recent (reachable from All comics). */
+  /** Comics left out of Recent (reachable from My comics). */
   hiddenRecent: number;
   /** No comic at all. */
   empty: boolean;
@@ -204,7 +205,9 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
       : (row?.finished ?? []).filter((work) => !NOT_NEWS.has(work.kind) && isFreshWork(id, work, now, isCleared)).sort((a, b) => b.at - a.at);
     const base = { id, title, stage, studio, fresh };
     if (news?.attention) {
-      return { ...base, group: 'needs', status: ATTENTION_LABEL[news.attention] ?? STAGE_UNKNOWN, task: taskDestination(news.attention), at: updatedAt };
+      // The credit step by who pays (and, for the open comic, who reads: its live facts), as the strip names it.
+      const status = news.attention === 'credit' ? creditStepLabel(facts?.payer, facts?.young === true) : ATTENTION_LABEL[news.attention];
+      return { ...base, group: 'needs', status: status ?? STAGE_UNKNOWN, task: taskDestination(news.attention), at: updatedAt };
     }
     if (news?.working) {
       // Silence means stalled only for a saved row; the open comic's doc is live.

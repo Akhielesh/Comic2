@@ -17,6 +17,7 @@ import { logger } from '../../lib/logger.js';
 import { notAvailableAction, type ActionHandler } from '../extensions.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import type { StudioContext } from '../types.js';
+import { sayLine } from '../voice.js';
 
 type UsePresetAction = Extract<StudioAction, { type: 'use_preset' }>;
 
@@ -143,13 +144,29 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
   const message = `Style set to “${preset.name}”. ${FREE_NOTE}${stale}${boardNote}`;
-  say(message, stale ? 'info' : 'success');
+  // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
+  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
   return { outcome: { status: 'done', message }, done: Promise.resolve() };
 }
 
+/**
+ * A Library action that is not here yet. The person reads, in their voice, what the Director can do instead (the
+ * library_unavailable line: the characters and the style stay in this comic and can be reused on any page; a young
+ * creator's line never names the Library, owner decision #4). The refusal comes before anything runs, as every inert
+ * stub's does (jobs.ts runFeatureAction reads `unavailable`); `fallback` is the plain line when no voice is known.
+ */
+const libraryNotYet = <A extends StudioAction>(type: A['type'], fallback: string): ActionHandler<A> => {
+  const line = (ctx: StudioContext): string => sayLine(ctx, ctx.session?.doc, 'library_unavailable', {}, type) || fallback;
+  return {
+    ...notAvailableAction<A>(type, false, fallback),
+    unavailable: (ctx) => line(ctx),
+    run: (ctx, action, opts) => notAvailableAction<A>(type, false, line(ctx)).run(ctx, action, opts)
+  };
+};
+
 export const LIBRARY_ACTIONS: ActionHandler[] = [
   { type: 'use_preset', spend: false, run: (ctx, action, opts) => runUsePreset(ctx, action as UsePresetAction, opts) } as ActionHandler,
-  notAvailableAction<Extract<StudioAction, { type: 'library_save' }>>('library_save', false, "Saving to your library isn't available yet."),
-  notAvailableAction<Extract<StudioAction, { type: 'library_use' }>>('library_use', false, "Your library isn't available yet."),
-  notAvailableAction<Extract<StudioAction, { type: 'import_classic_cast' }>>('import_classic_cast', false, "Importing a classic comic's cast isn't available yet.")
+  libraryNotYet<Extract<StudioAction, { type: 'library_save' }>>('library_save', "Saving to your library isn't available yet."),
+  libraryNotYet<Extract<StudioAction, { type: 'library_use' }>>('library_use', "Your library isn't available yet."),
+  libraryNotYet<Extract<StudioAction, { type: 'import_classic_cast' }>>('import_classic_cast', "Importing a classic comic's cast isn't available yet.")
 ];

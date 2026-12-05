@@ -456,6 +456,9 @@ export const useQaController = (init: QaSceneInit): ComicStudioController => {
         case 'open_model_picker':
           requestOpenModelPicker({ suggest: action.suggest });
           break;
+        case 'new_comic':
+          // "Make another": the harness has no comic list; the op above records the request.
+          break;
       }
     },
     [undo]

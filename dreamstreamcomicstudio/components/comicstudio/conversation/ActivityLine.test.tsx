@@ -1,9 +1,11 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { labelInName } from '../mobile/testing/labelInName';
-import { ActivityLine, activityCost, presencePlace, savedSince } from './ActivityLine';
+import { ActivityLine, PlanRunProgress, activityCost, planActivityOf, planRunLabel, presencePlace, runningPlanOf, savedSince } from './ActivityLine';
+import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
+import type { WorkPlan, WorkStep } from '../../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from './testing/fixtures';
 import type { ActivityItem, StudioPresence } from '../types';
 
@@ -89,6 +91,24 @@ describe('ActivityLine', () => {
 describe('ActivityLine: where the director is working', () => {
   const presence = (over: Partial<StudioPresence> = {}): StudioPresence => ({ pageId: 'pg_2', lineIds: ['pg_2_l1'], label: 'Moving a balloon', at: 1, ...over });
 
+  it('beside the turn’s own line in view, the Director’s steps and its "Thinking…" are said there, never twice; other work still shows', () => {
+    const turn = [{ ...item('t', 'Updating the cast', 'free'), source: 'director' as const }];
+    const { container, rerender } = render(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: turn })} turnInView />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: [] })} turnInView />);
+    expect(container).toBeEmptyDOMElement();
+    // A job's step beside the turn is its own: it shows, and the turn's step is not behind "+1".
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: [...turn, item('j', 'Drawing page 3', 'image')] })} turnInView />);
+    expect(screen.getByRole('status')).toHaveTextContent('Drawing page 3…');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Updating the cast');
+    expect(screen.queryByRole('button', { name: /\+1/ })).toBeNull();
+    // A Stop winding down still says so; out of view (scrolled up, or the board in the list's place) the line reads as before.
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, cancelling: true, activity: turn })} turnInView />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopping');
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: turn })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Updating the cast…');
+  });
+
   it('names the place beside the label ("page 2 · 1 balloon")', () => {
     render(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: [item('a', 'Moving a balloon', 'free')], presence: presence() })} />);
     const status = screen.getByRole('status');
@@ -138,5 +158,102 @@ describe('ActivityLine: where the director is working', () => {
     expect(presencePlace(doc, { pageId: 'pg_new', lineIds: [] })).toBeNull();
     expect(presencePlace(null, { pageId: 'pg_2', lineIds: ['a'] })).toBe('1 balloon');
     expect(presencePlace(doc, null)).toBeNull();
+  });
+});
+
+// ag-plan (kids-talk): while an approved plan of work runs, the one status line leads with where the run is and
+// shows the run under it (a slim bar on phones, a stepper on wider screens); its Stop pauses the plan.
+describe('ActivityLine · plan of work', () => {
+  const steps: WorkStep[] = [
+    { id: 'w_plan', kind: 'plan', label: 'Plan 6 pages', usd: 0.03, maxUsd: 0.09, status: 'done' },
+    { id: 'w_sheets', kind: 'sheets', label: 'Cast sheets (2)', usd: 0.08, status: 'done' },
+    { id: 'w_pages', kind: 'pages', label: 'Draw 6 pages', usd: 0.48, status: 'running' },
+    { id: 'w_cover', kind: 'cover', label: 'Cover', usd: 0.08, status: 'todo' }
+  ];
+  const running: WorkPlan = { id: 'wp', kind: 'run', status: 'running', steps, createdAt: 1, approvedUsd: 0.64 };
+  const withPlan = (plan: WorkPlan | undefined, extra: Parameters<typeof makeFakeStudio>[0] = {}) =>
+    makeFakeStudio({ doc: { ...makeSampleDoc(), workPlan: plan }, ...extra });
+  const at = (w: number, h: number, ui: React.ReactElement) => render(<FormFactorProvider value={formFactorFor({ w, h, coarse: w < 600 })}>{ui}</FormFactorProvider>);
+
+  it('planRunLabel: "Step 3 of 4 · …", what is drawing now when the server said so, else the row’s own words', () => {
+    expect(planRunLabel(running)).toBe('Step 3 of 4 · Drawing pages…');
+    expect(planRunLabel(running, 'Drawing page 4')).toBe('Step 3 of 4 · Drawing page 4…');
+    expect(runningPlanOf({ workPlan: running })).toBe(running);
+    expect(runningPlanOf({ workPlan: { ...running, status: 'paused' } })).toBeNull();
+    expect(runningPlanOf({ workPlan: { ...running, steps: [] } })).toBeNull();
+    expect(runningPlanOf(null)).toBeNull();
+  });
+
+  it('a running plan shows the line even with no stream of this tab’s own, and Stop pauses it', () => {
+    const studio = withPlan(running);
+    at(1280, 800, <ActivityLine studio={studio} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Step 3 of 4 · Drawing pages…');
+    const stop = screen.getByRole('button', { name: /Stop/ });
+    expect(stop.getAttribute('title')).toMatch(/Pause the plan of work/);
+    fireEvent.click(stop);
+    expect(studio.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stepper of the rows on tablets and desktops, the current one marked', () => {
+    const { container } = at(1280, 800, <ActivityLine studio={withPlan(running)} />);
+    expect(container.querySelector('[data-plan-run="bar"]')).toBeNull();
+    const stepper = screen.getByRole('list', { name: 'Plan of work' });
+    const items = within(stepper).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Plan 6 pages (done)', 'Cast sheets (2) (done)', 'Draw 6 pages', 'Cover']);
+    expect(items[2]).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('a slim bar on phones: done rows fill it, the running row counts as half', () => {
+    const { container } = at(390, 844, <ActivityLine studio={withPlan(running)} />);
+    expect(screen.queryByRole('list', { name: 'Plan of work' })).toBeNull();
+    const bar = container.querySelector('[data-plan-run="bar"]');
+    expect(bar).not.toBeNull();
+    expect((bar!.firstElementChild as HTMLElement).style.width).toBe('63%');
+    // Ink, never a hue: the run is progress, not colour.
+    expect(bar!.firstElementChild!.className).toContain('bg-[var(--ds-ink)]');
+  });
+
+  it('while Stop is pausing it, the line says so and the run under it steps aside', () => {
+    const { container } = at(1280, 800, <ActivityLine studio={withPlan(running, { cancelling: true })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Pausing the plan');
+    expect(container.querySelector('[data-plan-run]')).toBeNull();
+  });
+
+  it('during a Director turn the line has no Stop of its own (the composer’s Stop is the turn’s, and stops only the turn)', () => {
+    const studio = withPlan(running, { busy: true, messageBusy: true, activity: [item('t', 'Editing dialogue', 'free')] });
+    at(1280, 800, <ActivityLine studio={studio} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Step 3 of 4 · Drawing pages…');
+    expect(screen.queryByRole('button', { name: /Stop|Pause/ })).toBeNull();
+  });
+
+  it('a Stop pressed during a turn reads as stopping the turn, never as pausing the plan', () => {
+    at(1280, 800, <ActivityLine studio={withPlan(running, { busy: true, messageBusy: true, cancelling: true })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopping');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Pausing the plan');
+  });
+
+  it('the line names the running row’s own work: a Director edit beside the run stays behind "+1", with its own badge', () => {
+    const activity = [item('d', 'Drawing page 4', 'image'), item('e', 'Editing dialogue', 'free')];
+    expect(planActivityOf(running, activity)?.id).toBe('d');
+    // A writer's row borrows only the writer's line; the free last row borrows nothing.
+    const planning: WorkPlan = { ...running, steps: running.steps.map((s, i) => ({ ...s, status: i === 0 ? 'running' : 'todo' })) };
+    expect(planActivityOf(planning, [item('w', 'Writing the page plan', 'text'), item('x', 'Drawing page 1', 'image')])?.id).toBe('w');
+    expect(planActivityOf(planning, [item('e', 'Editing dialogue', 'free')])).toBeUndefined();
+    at(1280, 800, <ActivityLine studio={withPlan(running, { busy: true, activity })} />);
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Step 3 of 4 · Drawing page 4…');
+    expect(status).not.toHaveTextContent('Editing dialogue');
+    fireEvent.click(screen.getByRole('button', { name: /\+1/ }));
+    expect(screen.getByText(/Editing dialogue/)).toBeInTheDocument();
+  });
+
+  it('a paused or proposed plan adds nothing: the line stays hidden when nothing runs', () => {
+    const { container } = render(<ActivityLine studio={withPlan({ ...running, status: 'paused' })} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('PlanRunProgress on its own reads the plan alone (the gallery and the scene draw it this way)', () => {
+    render(<PlanRunProgress plan={running} slim={false} />);
+    expect(screen.getByRole('list', { name: 'Plan of work' })).toBeInTheDocument();
   });
 });

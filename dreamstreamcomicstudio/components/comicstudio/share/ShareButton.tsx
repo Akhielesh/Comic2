@@ -10,6 +10,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Share2 } from 'lucide-react';
+import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioController } from '../types';
 import { cx } from '../conversation/ui';
 import type { ReaderShareProps } from './ReaderShare';
@@ -29,9 +30,29 @@ export interface ShareButtonProps {
   studio?: StudioController;
   target?: ShareTarget;
   compact?: boolean;
+  /** The studio header has moved Share into ⋯: render the sheet only (it still answers openShareSheet()). */
+  inMenu?: boolean;
 }
 
 export const OPEN_SHARE_EVENT = 'ds:open-share';
+
+/**
+ * Where a comic is shared, in the words the header's Share button and the phone ⋯ menu's Share row both use: the state
+ * ("private", "paused", "Library + link" or "Link only") and, when the owner should act, a note ("changes not
+ * published" while the link is behind, "the link isn’t active" while review has paused it). The ⋯ row shows the state
+ * on its right and the note on its own line, so a narrow menu never cuts the note off.
+ */
+export const shareStatus = (publication: ComicDoc['publication'] | undefined, behind: boolean): { state: string; note?: string } => {
+  if (!publication) return { state: 'private' };
+  if (publication.status === 'suspended') return { state: 'paused', note: 'the link isn’t active' };
+  return { state: publication.visibility === 'public' ? 'Library + link' : 'Link only', note: behind ? 'changes not published' : undefined };
+};
+
+/** The Share button's status in one phrase: "private", "Library + link", "Link only, changes not published"… */
+export const shareStatusWords = (publication: ComicDoc['publication'] | undefined, behind: boolean): string => {
+  const { state, note } = shareStatus(publication, behind);
+  return note ? `${state}, ${note}` : state;
+};
 
 /** Open the studio Share sheet from anywhere (a card, a chip, the reader tab). */
 export const openShareSheet = (): void => {
@@ -100,7 +121,7 @@ const ReaderShareTarget: React.FC<{ target: ShareTarget; compact?: boolean }> = 
   );
 };
 
-export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compact }) => {
+export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compact, inMenu }) => {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   // Only a button that renders its sheet (the comic has loaded) answers an open request.
@@ -123,14 +144,18 @@ export const ShareButton: React.FC<ShareButtonProps> = ({ studio, target, compac
   const m = studio.doc.publication;
   const behind = !!studio.publication?.behind;
   const dot = !m ? null : m.status === 'suspended' || behind ? STATUS_DOT.attention : m.visibility === 'public' ? STATUS_DOT.healthy : TONE_FILL.info;
-  const label = !m ? 'Share (private)' : m.status === 'suspended' ? 'Share (paused)' : `Share (${m.visibility === 'public' ? 'Library + link' : 'Link only'}${behind ? ', changes not published' : ''})`;
+  const label = `Share (${shareStatusWords(m, behind)})`;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={label} title={label} className={buttonCls(compact)}>
-        <Share2 className="h-[18px] w-[18px]" aria-hidden />
-        {!compact && <span className="hidden md:inline">Share</span>}
-        {dot && <span aria-hidden className={cx('absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', dot)} />}
-      </button>
+      {/* On a narrow phone header Share sits in ⋯ (mobile/shell/headerFit.ts): the slot keeps only the sheet, which the ⋯
+          row opens. The sheet stays the same element either way, so a turn of the phone never closes it. */}
+      {!inMenu && (
+        <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={label} title={label} className={buttonCls(compact)}>
+          <Share2 className="h-[18px] w-[18px]" aria-hidden />
+          {!compact && <span className="hidden md:inline">Share</span>}
+          {dot && <span aria-hidden className={cx('absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', dot)} />}
+        </button>
+      )}
       <ShareSheet studio={studio} open={open} onClose={close} />
     </>
   );

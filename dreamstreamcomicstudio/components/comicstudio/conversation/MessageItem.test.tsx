@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { ClientAction, Msg, NextStep } from '../../../shared/comic/doc';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { AssistantMessage } from './MessageItem';
 import { chipLabel, chipUsd, chipsFor, fallbackNextSteps, freeTitle, priceBadge, stepToRun } from './cards/NextStepChips';
 import { labelInName } from '../mobile/testing/labelInName';
@@ -71,7 +72,7 @@ describe('AssistantMessage — next-step chips', () => {
   const steps: NextStep[] = [
     { label: 'Make the cover', action: { type: 'render_cover', quotedUsd: 0.07 }, usd: 0.07 },
     { label: 'Read it', client: { type: 'open_tab', tab: 'read' }, usd: 0 },
-    { label: 'Make it funnier', say: 'Make the dialogue funnier' }
+    { label: 'Make the hero braver', say: 'Give the hero a braver line' }
   ];
 
   it('an action chip runs the action (no director call), priced; a client chip navigates, "Free"', async () => {
@@ -101,8 +102,8 @@ describe('AssistantMessage — next-step chips', () => {
   it('a say chip sends its text to the director', async () => {
     const studio = dispatchingStudio();
     render(<AssistantMessage msg={msg('Done.', { nextSteps: steps })} showSuggestions studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Make it funnier' }));
-    await waitFor(() => expect(studio.send).toHaveBeenCalledWith('Make the dialogue funnier'));
+    fireEvent.click(screen.getByRole('button', { name: 'Make the hero braver' }));
+    await waitFor(() => expect(studio.send).toHaveBeenCalledWith('Give the hero a braver line'));
   });
 
   it('legacy string suggestions still send; v4 object chips upgrade (tab → client, action → act)', async () => {
@@ -121,8 +122,40 @@ describe('AssistantMessage — next-step chips', () => {
   it('text chips wait while a director turn streams; action and client chips stay usable', () => {
     const studio = dispatchingStudio({ messageBusy: true });
     render(<AssistantMessage msg={msg('Ok.', { nextSteps: steps })} showSuggestions studio={studio} />);
-    expect(screen.getByRole('button', { name: 'Make it funnier' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Make the hero braver' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Read it, Free' })).toBeEnabled();
+  });
+
+  it('no voice gets the filler chips (they spend a turn without moving the comic on)', () => {
+    const fillers: NextStep[] = [
+      { label: 'Make it funnier', say: 'Make it funnier' },
+      { label: 'Add a twist on the last page', say: 'Add a twist on the last page' },
+      steps[0]
+    ];
+    render(<AssistantMessage msg={msg('Page 1 is ready.', { nextSteps: fillers })} showSuggestions studio={dispatchingStudio()} />);
+    const chips = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Make the cover')]);
+  });
+
+  it('a young creator with every page and the cover drawn sees Read it · Make another', () => {
+    const base = makeSampleDoc();
+    const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
+    const doc = { ...base, cover: { ...base.cover, render: drawn }, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
+    const studio = dispatchingStudio({ doc, caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
+    const doneSteps: NextStep[] = [steps[1], { label: 'Share it', client: { type: 'open_share' } }];
+    render(<AssistantMessage msg={msg('All done!', { nextSteps: doneSteps })} showSuggestions studio={studio} />);
+    const chips = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Read it'), expect.stringContaining('Make another')]);
+  });
+
+  it('a young creator whose cover is still to draw keeps the cover chip (work left), never Make another', () => {
+    const base = makeSampleDoc();
+    const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
+    const doc = { ...base, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
+    const studio = dispatchingStudio({ doc, caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
+    render(<AssistantMessage msg={msg('All done!', { nextSteps: steps })} showSuggestions studio={studio} />);
+    const chips = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Make the cover'), expect.stringContaining('Read it')]);
   });
 
   it('chips only show on the latest reply', () => {

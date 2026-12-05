@@ -22,24 +22,23 @@ export function useProviderActivity(ownerId: string | undefined, accountKeySet: 
   const report = !current ? null : current.keySet === accountKeySet ? current.report : { ...current.report, balanceReports: [] };
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [generation, setGeneration] = useState(0);
+  // One read when the panel opens and one per tap (Refresh, Check again). Never on a timer: the backend sleeps when
+  // nobody is using it, so a report whose saved balances are still refreshing says so and offers Check again.
   useEffect(() => {
     if (!ownerId) return;
     const controller = new AbortController();
     setStatus('loading');
-    let followup: ReturnType<typeof setTimeout> | undefined;
-    const load = async (firstRead: boolean) => {
+    void (async () => {
       try {
         const next = await fetchAccountProviderUsage(ownerId, controller.signal);
         if (controller.signal.aborted) return;
         setSnapshot({ ownerId, keySet: accountKeySet, report: next });
         setStatus('ready');
-        if (firstRead && next.balancesRefreshing) followup = setTimeout(() => { void load(false); }, 12_000);
       } catch {
         if (!controller.signal.aborted) setStatus('unavailable');
       }
-    };
-    void load(true);
-    return () => { controller.abort(); clearTimeout(followup); };
+    })();
+    return () => controller.abort();
   }, [ownerId, accountKeySet, generation]);
   return { report, status, refresh: () => setGeneration(value => value + 1) };
 }
@@ -68,6 +67,12 @@ export function ProviderActivityPanel({ report, status, refresh }: ActivityState
         <p className={`mt-2 text-xs ${MUTED}`}>{[!models && 'Model activity', !connectors && 'Connector activity'].filter(Boolean).join(' and ')} unavailable for this report.</p>
       )}
       {report?.sources.balances === 'unavailable' && <p className={`mt-2 text-xs ${MUTED}`}>Saved provider readings are temporarily unavailable.</p>}
+      {report?.balancesRefreshing && report.sources.balances !== 'unavailable' && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-2">
+          <p role="status" className={`text-xs ${MUTED}`}>Your saved provider readings are being refreshed.</p>
+          <Button type="button" size="sm" variant="ghost" loading={status === 'loading'} onClick={refresh}>Check again</Button>
+        </div>
+      )}
       {report && rows.length === 0 && models && connectors && <p className={`mt-2 text-xs ${MUTED}`}>No activity recorded this month.</p>}
       {rows.length > 0 && (
         <ul className="mt-2 divide-y divide-[var(--ds-hairline)]">

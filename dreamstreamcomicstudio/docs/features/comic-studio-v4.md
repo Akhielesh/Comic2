@@ -85,7 +85,9 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
    → `plan` card + the Pages board show them. User edits by talking ("make page 2 a
    splash", "Maya should be angrier") or by editing lines directly. **No image spend.**
 6. **Render**: "Render pages" → estimate → gate (per confirm policy) → pages develop
-   live on the board. Page 1 establishes the look. The remaining pages draw in parallel pairs where
+   live on the board. Asked for the whole comic ("make it all", "draw everything", "what would it all cost"), the
+   Director offers instead one **plan of work**: every step left, priced row by row, approved once, then run step by
+   step (see "Plan of work" below). Page 1 establishes the look. The remaining pages draw in parallel pairs where
    the story continues in the same scene. The second page of each pair can use the first page's finished
    art. Every continuing page gets the previous page's final scripted beat, even when its art is still
    drawing. Each page gets a vision QC pass and balloon layout.
@@ -167,6 +169,32 @@ over that). An image call already paid for still drains. The 15-minute lease (`D
 the backstop for a draft claimed before owners existed. **Deadline**: 14 minutes in, the draft's turn is aborted, and the writer's signal is
 `AbortSignal.any([turn, session])` (`planPages` takes `draft.signal`), so queued writer calls leave the text queue at
 once instead of holding the turn lock.
+
+### Plan of work (one Approve, then the Director carries the run)
+
+The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
+
+- **The card:** work of two or more steps (the page plan, cast sheets, pages, cover) comes as one `work_plan` card.
+  - Every step in order, each Free or its price. On DreamStream's allowance it reads a share of the usage, never
+    dollars.
+  - A "Show me first" checkpoint under each paid row after the first.
+  - The total and what is left.
+  - Approve, in ink, with Not now beside it.
+- **The run:** after the one Approve the server runs the steps one after another, each off the previous one's
+  completion (no polling). Every paid step still passes the ordinary spend checks, with the plan as its approval, and
+  never beyond the approved ceiling.
+- **Fresh card:** the run stops and offers the rest, priced now, when:
+  - the plan grew;
+  - a price moved by more than 15 % + $0.01;
+  - the balance check fails;
+  - a ticked checkpoint is reached.
+- **Pause:** Stop, the budget cap, or a failed step pause it. The paused card stays live and carries Resume (what is
+  left) and End plan (stops for good, keeps what it made); a restart pauses a running plan and says so.
+- **Live status:** the ActivityLine reads "Step 3 of 4 · Drawing pages…", with a slim bar on phones and a stepper on
+  tablets and desktops. While the plan is offered, the stage strip's next step opens its card.
+- **A small direct ask** ("redraw page 3") still starts at once and states its cost.
+- **"Never ask":** on the allowance, Settings does not offer it (young creators included), and a stored one reads as
+  "Ask for big spends only".
 
 ### Option panels (Gemini-style, pop above the composer)
 - **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect, page count
@@ -634,7 +662,8 @@ Persona: a warm, decisive comics editor + art director. Rules:
 3. **Default forward motion**: idea → style → cast sheets → plan → render. Suggest the
    next step in `suggestions`.
 4. **Plan before pixels**: never render pages without an approved plan unless the user
-   explicitly asks to skip.
+   explicitly asks to skip. Work of two or more steps goes through `propose_work_plan` (one card, one Approve), and
+   the Director never spends beyond the approved plan.
 5. **Money**: spend tools return gate results; when gated, tell the user the estimate in
    one line. Never claim something rendered that didn't.
 6. Brief replies (≤ 80 words) unless the user asks for depth. No markdown headings.

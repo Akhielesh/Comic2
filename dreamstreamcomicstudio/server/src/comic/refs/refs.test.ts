@@ -199,7 +199,8 @@ describe('carried images', () => {
     const doc = plannedDoc();
     doc.cast[0].refs = [ref(2)];
     const card = whoIsInTheseCard(doc, [ref(1), ref(2), ref(3)]);
-    expect(card).toMatchObject({ type: 'options', question: "Who's in these photos?" });
+    // A must-ask: the card says so, and offers no "You decide" (never guess who a real person is).
+    expect(card).toMatchObject({ type: 'options', question: "Who's in these photos?", about: 'photo_person' });
     const choices = (card as Extract<typeof card, { type: 'options' }>).choices;
     expect(choices.map((c) => c.label)).toEqual(['MAYA', 'ARJUN', 'Someone new', 'A style to follow', 'A place']);
     expect(choices[0].reply).toBe('Images 1, 3 are MAYA');

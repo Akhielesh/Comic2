@@ -34,13 +34,15 @@ export interface StageStripProps {
   doc: ComicDoc;
   /** The server's own "changes not published" (the owner's publication view), when the studio has it. */
   behind?: boolean;
+  /** A young creator is reading (stage.ts StageOptions.young): the credit step reads their words. */
+  young?: boolean;
   /** Open where a stage, or the next step, is worked. */
   onGo: (place: StagePlace) => void;
 }
 
-export function StageStrip({ doc, behind, onGo }: StageStripProps) {
+export function StageStrip({ doc, behind, young, onGo }: StageStripProps) {
   const ff = useFormFactor();
-  const facts = useMemo(() => stageFacts(doc, { behind }), [doc, behind]);
+  const facts = useMemo(() => stageFacts(doc, { behind, young }), [doc, behind, young]);
   const view = useMemo(() => stageView(facts), [facts]);
   const hintId = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);

@@ -144,6 +144,29 @@ describe('LanguagesTab', () => {
     expect(call.quotedUsd).toBeGreaterThan(0);
   });
 
+  it('a lettering switch that fails to save starts no paid redraw and says so; the next try that saves redraws', async () => {
+    const doc = withTelugu(makeSampleDoc());
+    doc.format = { ...doc.format, lettering: 'in_art' };
+    const studio = makeFakeStudio({ doc });
+    studio.patch.mockImplementationOnce(async (_ops, opts) => { opts?.onFailed?.(true); });
+    render(<LanguagesTab studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Convert to overlay lettering…' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Redraw .* · ≈ \$/ }));
+    });
+    expect(studio.patch).toHaveBeenCalledWith([{ op: 'format', patch: { lettering: 'overlay' } }], expect.objectContaining({ onFailed: expect.any(Function) }));
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Lettering wasn’t saved, so nothing was redrawn.');
+    // Trying again clears the notice; a save that lands starts the quoted redraw.
+    fireEvent.click(screen.getByRole('button', { name: 'Convert to overlay lettering…' }));
+    expect(screen.queryByText(/wasn’t saved/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Redraw .* · ≈ \$/ }));
+    });
+    expect(studio.act).toHaveBeenCalledTimes(1);
+    expect(studio.act.mock.calls[0][0]).toMatchObject({ type: 'render_pages', quotedUsd: expect.any(Number) });
+  });
+
   it('the overlay conversion is quoted on the comic’s locked model, as the server re-quotes it (A7 note 1)', async () => {
     const doc = withTelugu(makeSampleDoc());
     doc.format = { ...doc.format, lettering: 'in_art' };

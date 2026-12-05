@@ -1,7 +1,8 @@
 # My comics
 
-**Status:** shipped (SH-B, on the comic stages of SH-A). The signed-in member's own comics: the Comic Studio host's
-"All comics" (`comicWorkspace`) and the main dashboard both render `components/ProjectDashboard.tsx`.
+**Status:** shipped (SH-B, on the comic stages of SH-A; ag-shell's fixes in §3, §4 and §5). The signed-in member's own
+comics: the Comic Studio host's My comics (`comicWorkspace`, the frame's title and the page's h1 say the same) and the
+main dashboard both render `components/ProjectDashboard.tsx`.
 
 **What it is for.** Every comic as a calm card that says where it stands and what to do next, with that next step one tap
 away, and the comics that wait on the person first. It never loads a full comic to say any of this, and nothing on it
@@ -83,20 +84,23 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   marks read "Stage 4 of 5: Drawing"; each next step describes where it opens ("Opens the comic's Pages tab").
 - **The ⋯ menu** (ds `Menu`) keeps every older action: Rename (the title becomes a field; Enter saves, Escape cancels,
   leaving it saves; focus returns to the title after the keyboard ends it), Mark / Unmark as featured (a featured comic
-  shows a star by its title), Details (the info modal), Duplicate (classic; for a studio comic a disabled row that says it
-  isn't available yet), Delete… → the ds `AlertDialog` ("Delete “Title”?", focus on Cancel; `window.confirm` is gone, it
+  shows a star by its title), Details (the info modal), Duplicate (classic comics only: a studio comic's content lives in its
+  document, which a copy of the listing row would not carry, so its menu offers no Duplicate rather than a row that can
+  never be chosen), Delete… → the ds `AlertDialog` ("Delete “Title”?", focus on Cancel; `window.confirm` is gone, it
   threw in embedded webviews and deleted without asking). A delete is announced.
 - **The cover**: a box of fixed proportions before anything loads (3:4 beside the words on a phone, 4:3 across the top
   from 640 px), the picture laid over it lazily (`RevealImage`; the first three cards load at once), framed from the top,
   decorative (the heading names the comic). If it fails, the next candidate is tried (cover → first drawn panel → first
   Page Studio page → first look), then a line drawing.
+- **Edit times** ("edited 2 hours ago") are `homeModel.ts` `editedAgo` in the page's language (`pageLocale`, the
+  document's `lang`), on every card and on the Continue card alike.
 - **No colour on a card**: ink, muted ink and the cover only. No hue, wash, spark or price on or beside the next step or
   Read, and no fill (the frame's New comic stays the view's one).
 
 ## 3. Layout
 
 - Grid (`ProjectDashboard` `MY_COMICS_GRID`): one column of row cards below 640 px (the cover in a 6 rem column, the
-  words beside it, the buttons across both); from 640 px as many 17 rem cards as fit (`auto-fill`, so the frame's
+  words beside it, the buttons across both); from 640 px as many 16 rem cards as fit (`auto-fill`, so the frame's
   sidebar, open or collapsed, never squeezes a card). At 360 px a card is 328 px inside 16 px gutters; titles clamp to two
   lines, the button row wraps, and the next step's words wrap inside their button rather than end in an ellipsis (they
   say what happens next; the layout smoke's truncated-label check holds that at 0). **The status is never cut**
@@ -105,13 +109,24 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   "6 of 12 pages drawn ·" sits over "edited 2 hours ago". A part wider than the column wraps inside itself. No tooltip
   stands in for it (touch has none); the Continue card uses the same line. Every control is a 44 px target on a coarse
   pointer. Nothing is hover-only (the old Read / Open / Info row that showed on hover is gone).
+- **The search bar is laid out by its own width**, not the window's (a container query: the frame's side panel takes a
+  share of the window, so a 1024 px window with the panel open has about 700 px for the page). The search keeps 16 rem
+  and grows (`basis-64`); the filters sit beside it while they fit and otherwise wrap under it, where the search then
+  takes the whole row. Under 30 rem of bar the filters are a two-column grid (More filters across both), so a phone's
+  row reads aligned; the open More filters panel is three columns from 40 rem of bar.
+- **Safe areas** (a phone held sideways): in the comics workspace the frame keeps them (`comicCreationWorkspace.css`: the
+  header's and the content's left and right padding, the content's bottom padding, the docked column or rail beside the
+  notch, the drawer's rows past it); the main dashboard pads its own gutters by `--sa-left`, `--sa-right` and
+  `--sa-bottom-eff`.
 - 24 cards at first, then "Show more comics" (its name says how many more). Cards are memoised and their words cached per
   comic, so a star or a rename re-renders one card; 150 comics are tested.
 
 ## 4. Order, filters, search
 
 - The default sort, "Needs you, then recent": comics that wait on the person first, then the most recently edited.
-  Created, A–Z and Z–A sort exactly so. Search, Featured, Recent changes, dates, status, cover and comments are kept.
+  Recently created, A–Z and Z–A sort exactly so. Search ("Search comics"), Featured, Recently updated (edited in the
+  last 7 days), dates, status, cover and comments are kept. Every label is in sentence case (All dates, Last 7 days,
+  More filters, All statuses, All steps, Has cover, Has comments, Reset filters, and the new comic form's Comic title).
 - The Step filter gains the studio's stages (Story, Style, Plan, Draw, Publish, Published) from the saved summary; a
   comic without a saved stage matches none of them. The classic editor's steps stay.
 - Nothing matching: an inline empty state, "No comics match", with Reset filters (no wash: it is a working view).
@@ -126,6 +141,13 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   warm moment, the empty-state wash (`WASH_EMPTY`, listed in `tests/config/colourUseGuard.test.ts` WASH_FILES), a line
   drawing, one sentence and Create a new comic, which opens the form and spends nothing.
 
+- **Starting from a Library look** ("Start a comic like this", `library/originalLooks.ts`): the look's brief goes into
+  the idea form after the person's own words, after a blank line. Each labelled line it writes ("Format: …", "Art
+  direction: …", and any label a look adds later: Look, Layout, Design, Page shape) replaces the idea's line with the
+  same label wherever it sits (`withLookBrief`, case-insensitive), so a second look swaps the first one's lines instead
+  of stacking another pair. The person's other lines stay (a "Chapter 1:" or "Mira says:" line is not a label the brief
+  names), picking the same look again changes nothing, and nothing is created or sent until they start.
+
 ## 6. Key files and tests
 
 - `components/ProjectDashboard.tsx`; `components/comicstudio/home/{MyComicCard,MyComicsEmpty,ContinueCard}.tsx`,
@@ -139,7 +161,10 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   cover, no colour, Needs you after the heading, the phone row and its whole status), `home/ContinueCard.test.tsx`,
   `ProjectDashboard.cards.test.tsx` (one read of the listing column and its fallback, Needs you first, 150 comics, never
   on a timer, a settled run, the hidden tab, coming back after 30 s, back from a comic, the 12 s limit, empty states),
-  `ProjectDashboard{,.home,.touch}.test.tsx`, `ComicStudio.taskTarget.test.tsx`, `board/tabs.test.tsx` and
+  `ProjectDashboard{,.home,.touch}.test.tsx` (the search bar's container layout, sentence case, edit times in the page's
+  language, no Duplicate on a studio comic, the main dashboard's safe areas; a second look replacing the first's lines),
+  `library/originalLooks.test.ts` (`withLookBrief`: any label, the person's lines kept, the same look twice),
+  `tests/config/creationWorkspaceTokens.test.ts` (the frame's safe areas), `ComicStudio.taskTarget.test.tsx`, `board/tabs.test.tsx` and
   `useStudio.undo.test.tsx` (the Share sheet request), `ComicStudio.share.test.tsx` (one Share sheet on arrival),
   `services/comicWorkspaceActivity.test.ts`, `server/src/comic/store.test.ts` (the summary filled on first open),
   `server/sql/tests/comic_docs_listing.test.sql` (backfill, trigger, nothing private copied, locked-down function).

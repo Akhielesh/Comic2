@@ -36,9 +36,9 @@ vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 
 const ROOT = resolve(__dirname, '../..');
 /** Every surface that shows an image (or text-step) price, and the quote helpers it calls. */
 const SURFACES: Record<string, string[]> = {
-  'comicstudio/board/PagesTab.tsx': ['quoteRenderPages', 'estimateDraw', 'estimateOne', 'redrawPrice', 'planUsd'],
+  'comicstudio/board/PagesTab.tsx': ['quoteRenderPages', 'estimateDraw', 'estimateOne', 'redrawPrice', 'pageDrawUsd', 'planUsd'],
   'comicstudio/board/CastTab.tsx': ['estimateOne', 'estimateDraw', 'sheetHint'],
-  'comicstudio/board/StyleTab.tsx': ['estimateOne'],
+  'comicstudio/board/StyleTab.tsx': ['quoteStyleOptions'],
   'comicstudio/board/PageEditor.tsx': ['estimateOne', 'estimateDraw', 'recheckQuoteUsd'],
   'comicstudio/breakdown/BreakdownCard.tsx': ['quoteRenderPages', 'summarizeBook', 'unitPrice'],
   'comicstudio/conversation/cards/RendersCard.tsx': ['quoteRenderPages', 'estimateDocJobs', 'retryAllFailed'],
@@ -54,10 +54,13 @@ const SURFACES: Record<string, string[]> = {
   'comicstudio/conversation/cards/NoticeCard.tsx': ['quoteRenderPages', 'liveNoticeChip', 'liveRenderQuote'],
   'comicstudio/conversation/panels/StylePanel.tsx': ['estimateDocJobs', 'quoteStyleOptions', 'styleDirectionsQuoteUsd'],
   'comicstudio/conversation/panels/QualityPanel.tsx': ['jobUnitUsd', 'jobQcUsd'],
-  'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'planUsd'],
+  'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'pageDrawUsd', 'planUsd'],
   'comicstudio/timeline/VersionStack.tsx': ['redrawPrice'],
   'comicstudio/history/HistoryPanel.tsx': ['redrawPrice'],
-  'images/ImagePrice.tsx': ['standaloneQuoteUsd']
+  'images/ImagePrice.tsx': ['standaloneQuoteUsd'],
+  // Planning states its cost: "Draft page plan" in the studio and "Draft it for me" on Home.
+  'comicstudio/conversation/DirectorDraftControl.tsx': ['planningQuote'],
+  'comicstudio/ComicCreationWorkspace.tsx': ['planningQuote']
 };
 /** Pricing straight from the registry list or the constants, which the book replaces on every surface. */
 const REGISTRY_ONLY = /\bimagePriceUsd\(|\bPLAN_USD_PER_PAGE\b|\bRELAYOUT_VISION_USD\b|\bQC_USD_PER_PAGE\b|\bstyleDirectionsUsd\(|\btierPagePrice\(/;

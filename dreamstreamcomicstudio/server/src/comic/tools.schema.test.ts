@@ -2,7 +2,8 @@
 // The director's tool schemas, as every function-calling provider receives them (B-TOOL review). Some validators refuse
 // an OBJECT schema with no properties ("properties: should be non-empty for OBJECT type"), and where one is accepted a
 // model fills declared keys most reliably, so a free-form object can arrive as {}. Every object in a core tool (and in
-// offer_next, which takes a free seat every turn it can) declares its keys.
+// offer_next, which takes a free seat every turn it can) declares its keys. The empty doc's turn names an idea, so its
+// core carries offer_choices (Picked for you) too.
 
 import { describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc } from '../../../shared/comic/doc.js';
@@ -26,8 +27,9 @@ describe('director tool schemas', () => {
   it('every object in a core tool (and offer_next) declares its keys: no type:object with missing or empty properties', () => {
     for (const doc of [plannedDoc(), createEmptyDoc('proj-1')]) {
       const ctx = testContext(newSession(doc));
-      const turn = createDirectorTurn({ userText: 'x' });
+      const turn = createDirectorTurn({ userText: 'a fox in space' });
       const tools = [...buildDirectorTools(ctx, turn), offerNextTool(ctx, turn)];
+      expect(tools.some((t) => t.spec.function.name === 'offer_choices')).toBe(!doc.pages.length);
       expect(tools.length).toBeGreaterThan(20);
       const bad = tools.flatMap((t) => propertyLessObjects(t.spec.function.parameters, t.spec.function.name));
       expect(bad).toEqual([]);
@@ -47,7 +49,14 @@ describe('director tool schemas', () => {
     for (const tool of ['set_line', 'edit_panel_text']) expect(Object.keys(params.get(tool)!.properties.target.properties!).sort()).toEqual(['line_ids', 'selected', 'speaker', 'text_contains']);
     expect(Object.keys(params.get('dialogue_edit')!.properties.place.properties!)).toHaveLength(8);
     expect(Object.keys(params.get('dialogue_edit')!.properties.style.properties!)).toContain('font');
-    expect(Object.keys(params.get('ask_user')!.properties.options.items!.properties!.visual.properties!).sort()).toEqual(['cell', 'kind', 'lineId', 'page', 'panel']);
+    // With pages: a balloon, a spot or a cast member. Before a plan: the setup pictures (a style, a page count, …).
+    const visualOf = (p: typeof params) => p.get('ask_user')!.properties.options.items!.properties!.visual as { properties: Record<string, { enum?: string[] }> };
+    expect(Object.keys(visualOf(params).properties).sort()).toEqual(['cell', 'id', 'kind', 'lineId', 'page', 'panel']);
+    expect(visualOf(params).properties.kind.enum).toEqual(['balloon', 'spot', 'cast']);
+    const fresh = testContext(newSession(createEmptyDoc('proj-1')));
+    const setup = new Map(buildDirectorTools(fresh, createDirectorTurn({ userText: 'x' })).map((t) => [t.spec.function.name, t.spec.function.parameters as never]));
+    expect(Object.keys(visualOf(setup).properties).sort()).toEqual(['count', 'id', 'kind']);
+    expect(visualOf(setup).properties.kind.enum).toEqual(['preset', 'lettering', 'cast', 'pages', 'layout', 'drawing']);
   });
 });
 
@@ -91,7 +100,7 @@ describe('B-TOOL schemas inside the Gemini function-declaration subset (D13, sta
   it('every core tool, offer_next and the lettering group: nothing outside the subset, valid names', () => {
     for (const doc of [plannedDoc(), createEmptyDoc('proj-1')]) {
       const ctx = testContext(newSession(doc));
-      const turn = createDirectorTurn({ userText: 'x' });
+      const turn = createDirectorTurn({ userText: 'a fox in space' });
       const tools = [...buildDirectorTools(ctx, turn), offerNextTool(ctx, turn), ...letteringToolGroup.tools(ctx, turn)];
       const names = tools.map((t) => t.spec.function.name);
       expect(names).toEqual(expect.arrayContaining(['dialogue_edit', 'ask_user', 'upsert_character', 'offer_next', 'set_lettering_style']));

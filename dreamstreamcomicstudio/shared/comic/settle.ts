@@ -27,7 +27,7 @@
 // stamped shapes are typed here and read through guards; normalizeCards keeps gate, plan and breakdown cards exactly as
 // stored, so the extra fields survive a load.
 
-import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget } from './doc.js';
+import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
 import { getRender } from './doc.js';
 import type { DocOp } from './ops.js';
 import { editionProgress } from './i18n.js';
@@ -165,8 +165,14 @@ export const runStartOf = (m: Msg | null | undefined): number | null =>
  */
 export const carriesAsk = (m: Msg | null | undefined): boolean =>
   cardsOf(m ?? undefined).some(
-    (c) => isCard(c) && ((c.type === 'options' && Array.isArray(c.choices) && c.choices.length > 0) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets' || c.type === 'draft_offer')
+    (c) => isCard(c) && ((isAskingOptions(c)) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets' || c.type === 'draft_offer' || c.type === 'work_plan')
   );
+
+/** A Picked-for-you card (blocking: false): it reports a choice already made and never holds the chat. */
+export const isPickedCard = (card: unknown): card is OptionsCard & { blocking: false } => isCard(card) && card.type === 'options' && (card as OptionsCard).blocking === false;
+
+/** An options card that asks: it has choices and is not a Picked-for-you card. */
+const isAskingOptions = (card: unknown): card is OptionsCard => isCard(card) && card.type === 'options' && Array.isArray(card.choices) && card.choices.length > 0 && !isPickedCard(card);
 
 /**
  * Whether a message moves the conversation on past the cards before it (Q-SETTLE): any user message, and any assistant
@@ -249,6 +255,9 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
       return `translation:${(Array.isArray(card.languages) ? card.languages.filter((l) => typeof l === 'string') : []).slice().sort().join(',')}`;
     case 'history':
       return `history:${str((card as { view?: unknown }).view)}`;
+    case 'options':
+      // Picked for you: a newer card about the same thing replaces the older one (one live card per `about`).
+      return isPickedCard(card) && str(card.about) ? `picked:${str(card.about)}` : null;
     default:
       return null;
   }
@@ -282,6 +291,11 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
     staysLive: 'while doc.gate is this open gate: the one live approval, and no typed reply approves a spend'
   },
   publish: { kind: 'approval', settles: 'published, declined or failed, or moved past while pending', staysLive: 'while the publish runs' },
+  work_plan: {
+    kind: 'approval',
+    settles: 'replaced by a fresh card, declined, ended or done (stamped), or no longer the comic’s plan',
+    staysLive: 'while doc.workPlan is its plan and offered, running or paused: the one Approve, then the run’s stepper'
+  },
   breakdown: { kind: 'view', settles: 'a newer plan view, or moved past; a gate’s own breakdown folds into the gate', staysLive: 'a gate’s own breakdown, while its gate is open' },
   plan: { kind: 'view', settles: 'a newer plan view, or moved past (approving posts the drawing’s message)' },
   style_choice: { kind: 'view', settles: 'a newer style card, or moved past (a pick posts “Locked …”)' },
@@ -384,6 +398,8 @@ const pendingAnswerOf = (conv: Msg[], lastUser: number, pending: SettlePending |
       if (m?.role !== 'assistant') continue;
       const card = cardsOf(m).find((c): c is OptionsCard => isCard(c) && c.type === 'options' && c.id === ref.id);
       if (!card) continue;
+      // A Picked card is answered by pick_option, never by a message.
+      if (isPickedCard(card)) return null;
       // A passed or answered card is kept as it is (answerByRef 'kept'): nothing is recorded, no other card is guessed.
       if (i <= lastUser || answeredOf(card).length) return null;
       const ids = [...new Set(Array.isArray(ref.choiceIds) ? ref.choiceIds.filter((id): id is string => typeof id === 'string') : [])];
@@ -401,7 +417,7 @@ const pendingAnswerOf = (conv: Msg[], lastUser: number, pending: SettlePending |
     const m = conv[i];
     if (m?.role !== 'assistant') continue;
     for (const card of cardsOf(m)) {
-      if (!isCard(card) || card.type !== 'options' || answeredOf(card).length) continue;
+      if (!isCard(card) || card.type !== 'options' || isPickedCard(card) || answeredOf(card).length) continue;
       const ids = matchChoices(card, pending.text);
       if (ids.length) return { msgIndex: i, cardId: card.id, ids, custom: false };
     }
@@ -460,6 +476,12 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
   const view = (): CardSettle => (!latest ? settled('newer') : passed ? settled('passed') : LIVE);
   switch (card.type) {
     case 'options': {
+      if (isPickedCard(card)) {
+        // Live (tappable) until the chat moves on or a newer card about the same thing replaces it; then one line.
+        const picked = typeof card.picked === 'string' && card.picked ? [card.picked] : [];
+        if (!latest || passed) return picked.length ? settled('picked', { picked, ...(!latest || movedOn ? {} : { pending: true }) }) : settled('skipped');
+        return LIVE;
+      }
       const answered = answeredOf(card);
       if (answered.length) {
         const ids = new Set((card.choices || []).filter(isObject).map((c) => c.id));
@@ -487,6 +509,16 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'gate':
       // An open gate never settles on passed: it is the one live approval (the redesign's Approval bar mirrors it).
       return gateOpen(doc, card.gateId) ? OPEN : settled('closed');
+    case 'work_plan': {
+      // Like a gate: the comic's current plan never settles on passed. Offered: its Approve is open; running or paused:
+      // its stepper is live. Anything else (replaced, declined, done, or another plan now) is one settled line.
+      const plan = doc.workPlan;
+      if (!card.closed && plan && plan.id === card.planId) {
+        if (plan.status === 'proposed') return OPEN;
+        if (plan.status === 'running' || plan.status === 'paused') return LIVE;
+      }
+      return settled('closed');
+    }
     case 'breakdown':
       if (card.gateId) return gateOpen(doc, card.gateId) ? LIVE : settled('folded');
       return view();
@@ -581,8 +613,7 @@ export function buildSettleIndex(doc: ComicDoc, opts: SettleOptions = {}): Settl
 export const settleOf = (index: SettleIndex, msg: Pick<Msg, 'id'>, card: Pick<Card, 'id'>): CardSettle | undefined => index.get(settleKey(msg.id, card.id));
 
 /** A question a reply asks: an options card with choices, or a conflict card. */
-const isQuestionCard = (card: unknown): card is Card =>
-  isCard(card) && ((card.type === 'options' && Array.isArray(card.choices) && card.choices.length > 0) || card.type === 'conflict');
+const isQuestionCard = (card: unknown): card is Card => isCard(card) && (isAskingOptions(card) || card.type === 'conflict');
 
 /**
  * The newest ask is a question the creator has not answered and has not moved past: an open options card (with
@@ -927,6 +958,30 @@ export const handmadePlanSummary = (card: { pages?: unknown; words?: unknown }):
   return `Storyboard${pages ? ` · ${plural(pages, 'page')}` : ''}${words ? ` · every one of ${words.toLocaleString('en-US')} words` : ''}`;
 };
 
+/** How a plan of work ended, from its card's stamp, else the comic's plan when it is this one. */
+export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>): WorkPlanCardClosed => {
+  if (card.closed) return card.closed;
+  const plan = doc.workPlan;
+  if (plan && plan.id === card.planId && (plan.status === 'declined' || plan.status === 'done')) return plan.status;
+  return 'replaced';
+};
+
+/** "Plan of work · done · 5 steps" / "Plan of work · not now" / "Plan of work · ended" / "Plan of work · replaced by a fresh one". */
+const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
+  const steps = Array.isArray(card.steps) ? card.steps.length : 0;
+  switch (workPlanEnd(card, doc)) {
+    case 'done':
+      return { text: `Plan of work · done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
+    case 'declined':
+      return { text: 'Plan of work · not now', tone: 'quiet' };
+    case 'ended':
+      return { text: 'Plan of work · ended', tone: 'quiet' };
+    case 'replaced':
+    default:
+      return { text: 'Plan of work · replaced by a fresh one', tone: 'quiet' };
+  }
+};
+
 /**
  * The settled card's one line (§5.2, D3): words only, prices through the viewer's `cost` (none without it), and for
  * renders and media cards one plain link to where the pictures live. null while the card is open or live.
@@ -938,6 +993,11 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'options': {
       // Nothing was chosen: the question disappears entirely (Q-SETTLE), no line at all.
       if (settle.outcome === 'skipped') return HIDDEN;
+      if (isPickedCard(card)) {
+        const id = (settle.picked ?? [])[0] ?? card.picked ?? '';
+        const label = choiceLabel(card, id);
+        return { text: answeredOf(card).includes(id) ? `You picked ${label}` : `Picked for you: ${label}`, tone: 'done' };
+      }
       const picked = settle.picked ?? answeredOf(card);
       if (settle.outcome === 'answered') return { text: `You answered “${clip(picked.join(' '), 60)}”`, tone: 'done' };
       return { text: `You picked ${listWords(picked.map((id) => choiceLabel(card, id)))}`, tone: 'done' };
@@ -957,6 +1017,8 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'gate':
       return gateSummary(card, doc, cost);
+    case 'work_plan':
+      return workPlanSummary(card, doc);
     case 'breakdown':
       if (card.gateId) return { text: '', tone: 'plain', folded: true };
     // falls through: a book view
@@ -1040,7 +1102,8 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       // Words only, never an amount: the line is the same for every viewer.
       const names = (card.keys?.length ? card.keys.map((k) => k.provider) : [card.provider]).map((p) => (p === 'gemini' ? 'Gemini' : 'OpenRouter'));
       const key = `${names.join(' and ')} key${names.length > 1 ? 's' : ''}`;
-      if (card.reason === 'short') return { text: `Not enough credit · nothing started`, tone: 'quiet' };
+      // The allowance is never "credit" (a young creator reads this line too).
+      if (card.reason === 'short') return { text: card.payer === 'own_key' ? 'Not enough credit · nothing started' : 'Not enough usage left · nothing started', tone: 'quiet' };
       const n = typeof card.notStarted === 'number' && card.notStarted > 0 ? card.notStarted : 0;
       const head =
         card.payer !== 'own_key'
@@ -1099,10 +1162,24 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
   if (!settle || settle.state !== 'settled' || !isCard(card)) return '';
   switch (card.type) {
     case 'options':
+      if (isPickedCard(card)) {
+        const id = (settle.picked ?? [])[0] ?? card.picked ?? '';
+        return id ? `${answeredOf(card).includes(id) ? 'the creator picked' : 'picked for the creator'}: ${choiceLabel(card, id)}` : '';
+      }
       if (settle.outcome === 'skipped') return 'no option picked';
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
       return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
+    case 'work_plan': {
+      const end = workPlanEnd(card, doc);
+      return end === 'done'
+        ? 'plan of work finished'
+        : end === 'declined'
+          ? 'plan of work: not now'
+          : end === 'ended'
+            ? 'plan of work ended before its last step; nothing more runs'
+            : 'plan of work replaced by a fresh card';
+    }
     case 'gate': {
       const out = gateOutcome(card, doc);
       if (out === 'legacy') return 'closed earlier';

@@ -39,7 +39,6 @@ import {
   type RenderTarget
 } from '../../../../shared/comic/doc';
 import type { ImageJobKind } from '../../../../shared/comic/models';
-import type { SpendAction } from '../../../../shared/comic/ops';
 import { canServeToOwner } from '../../../../shared/comic/safety';
 import { ImageDevelop } from '../../../studio/kit/streamMotion';
 import { LiveDot } from '../../../ds/LiveDot';
@@ -59,8 +58,6 @@ export interface TargetMeta {
   label: string;
   /** CSS aspect ratio "w / h". */
   aspect: string;
-  /** Spend action that redraws this target. */
-  retry?: SpendAction;
   stale: boolean;
   /** Friendly name of the model a (re)draw of this target runs on (the comic's locked model, else tier + override). */
   model?: string;
@@ -84,22 +81,21 @@ export const describeTarget = (doc: ComicDoc, target: RenderTarget): TargetMeta 
       return {
         label: `Page ${page.n}`,
         aspect: cssAspect(doc.format.pageAspect),
-        retry: { type: 'render_pages', pageIds: [page.id], force: true },
         stale: page.render.status === 'stale' || isPageStale(doc, page),
         ...tileModel(doc, 'page')
       };
     }
     case 'cover':
-      return { label: 'Cover', aspect: cssAspect(doc.format.pageAspect), retry: { type: 'render_cover' }, stale: false, ...tileModel(doc, 'cover') };
+      return { label: 'Cover', aspect: cssAspect(doc.format.pageAspect), stale: false, ...tileModel(doc, 'cover') };
     case 'sheet': {
       const c = findCharacter(doc, target.id);
       if (!c) return null;
-      return { label: c.name, aspect: '3 / 2', retry: { type: 'render_sheets', characterIds: [c.id], force: true }, stale: false, ...tileModel(doc, 'sheet') };
+      return { label: c.name, aspect: '3 / 2', stale: false, ...tileModel(doc, 'sheet') };
     }
     case 'place': {
       const p = findPlace(doc, target.id);
       if (!p) return null;
-      return { label: p.name, aspect: '3 / 2', retry: { type: 'render_sheets', characterIds: [p.id], force: true }, stale: false, ...tileModel(doc, 'place') };
+      return { label: p.name, aspect: '3 / 2', stale: false, ...tileModel(doc, 'place') };
     }
     case 'style_option': {
       const o = doc.style.options.find((x) => x.id === target.id);
@@ -107,7 +103,6 @@ export const describeTarget = (doc: ComicDoc, target: RenderTarget): TargetMeta 
       return {
         label: o.name,
         aspect: '4 / 5',
-        retry: { type: 'render_style_options', directions: [{ name: o.name, spec: o.spec }] },
         stale: false,
         ...tileModel(doc, 'style_option')
       };

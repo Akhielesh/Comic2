@@ -50,6 +50,17 @@
         "ctx": "^<main id=\"qa-main\""
       },
       "reason": "The kit scenes' own scrolling <main> (qa/KitScenes.tsx, a harness wrapper, not product UI) has nothing focusable in the art scene; making it focusable would turn the whole page into a tap target."
+    },
+    {
+      "id": "shell-fp-title-stage-in-field",
+      "check": "collision",
+      "owner": "P1-SHELL",
+      "match": {
+        "sig": "^span\\.min-w-0\\.truncate\\.px-2\\.pb-1\\.text-\\[11px\\]\\.leading-\\[13px\\] <> input\\.absolute\\.inset-0\\.",
+        "label": " <> Comic title$",
+        "ctx": "^Breadcrumb"
+      },
+      "reason": "On a phone the comic's stage word sits under its name inside the title field's 44 px target (StudioBreadcrumb TitleField): the field's words are on its top line, the stage fills its bottom padding and steps aside while the name is edited, so the field's box covers the stage by design and no words overlap."
     }
   ],
   "knownFailures": [

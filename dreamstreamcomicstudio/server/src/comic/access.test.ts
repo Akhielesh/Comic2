@@ -114,6 +114,24 @@ describe('studioCapsFor', () => {
     warn.mockRestore();
   });
 
+  it('marks an under-13 account a young creator only when the age lookup answered PG (simple-creation.md)', async () => {
+    expect((await studioCapsFor(req('k1'), { byok: false }, deps({ accountCeilingFor: async () => 'PG' }))).youngCreator).toBe(true);
+    expect((await studioCapsFor(req('k2'), { byok: false }, deps({ accountCeilingFor: async () => 'PG-13' }))).youngCreator).toBeUndefined();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // A failed lookup is PG for safety, but it says nothing about the person's age.
+    const failed = await studioCapsFor(req('k3'), { byok: false }, deps({ accountCeilingFor: async () => { throw new Error('db down'); } }));
+    expect(failed.ratingCeiling).toBe('PG');
+    expect(failed.youngCreator).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('turns the voices on from COMIC_SIMPLE (unset: everyone; off: no one; admins: admins only)', async () => {
+    expect((await studioCapsFor(req('s1'), { byok: false }, deps({ env: {} }))).simple).toBe(true);
+    expect((await studioCapsFor(req('s2'), { byok: false }, deps({ env: { COMIC_SIMPLE: 'off' } }))).simple).toBe(false);
+    expect((await studioCapsFor(req('s3'), { byok: false }, deps({ env: { COMIC_SIMPLE: 'admins' } }))).simple).toBe(false);
+    expect((await studioCapsFor(req('s4'), { byok: false }, deps({ env: { COMIC_SIMPLE: 'admins' }, isAdminFor: async () => true }))).simple).toBe(true);
+  });
+
   it('billing off: governed users keep Easy AND Pro editors but render Draft/Standard; Pro for admin/own key/exempt/allow_pro', async () => {
     const off = (over: Partial<Parameters<typeof studioCapsFor>[2]> = {}) =>
       deps({ billingEnabled: false, meteringEnabled: true, budgetFlagsFor: async () => ({ governed: true, allowPro: false }), ...over });

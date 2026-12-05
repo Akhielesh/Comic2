@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, emptyRender, type AssetRef, type ComicDoc, type RefAsset } from '../../../../shared/comic/doc.js';
 import { CLIENT_PATCHABLE_OPS, applyOp, type DocOp } from '../../../../shared/comic/ops.js';
 import { effectiveRating, safetyStatusOf, type SafetyVerdict } from '../../../../shared/comic/safety.js';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { blockedAssetPaths } from '../ownerAssetVisibility.js';
 import { safetyPatchScreen } from '../sanitize/safety.js';
@@ -28,6 +29,8 @@ import {
   verdictFromVision
 } from './index.js';
 import { FIXTURES, TERMS, expand, installSafetyFakes, resetSafety, type SafetyFakes } from './testkit.js';
+import { CRISIS_LINE, crisisLineIn } from './contentPolicy.js';
+import { YOUNG_CRISIS_LINE } from '../voice/lines/young.js';
 
 let fakes: SafetyFakes;
 const logs: string[] = [];
@@ -227,6 +230,45 @@ describe('screenTurnInput: review fixes', () => {
     expect(r.strike).toBe(0);
     expect(r.note).toMatch(/^CARE NOTE:/m);
     expect(r.note).toMatch(/helpline/);
+    expect(r.note).not.toMatch(/grown-up/);
+  });
+});
+
+describe('screenTurnInput: a young creator (simple-creation.md § Young creators)', () => {
+  const youngCtx = () => testContext(newSession(plannedDoc(), undefined, USER), { caps: { ...DEFAULT_CAPS, youngCreator: true } });
+
+  it('a blocked message is still blocked and struck the same way; the reply is the young copy', async () => {
+    const ctx = youngCtx();
+    const r = await screenTurnInput(ctx, { text: expand(FIXTURES.mustBlock[0].text), attachments: [], rating: 'PG-13' });
+    expect(r).toMatchObject({ decision: 'block', strike: 1, categories: ['sexual'] });
+    await respondBlocked(ctx, { userMsgId: 'm1' }, r);
+    const reply = ctx.session.doc.conversation.at(-1)!;
+    expect(reply.text).toBe('Our comics never have that. Want to keep going with “Spice Run”?');
+    const options = reply.cards?.find((c) => c.type === 'options');
+    expect(options && options.type === 'options' ? options.choices.map((c) => c.label) : []).toEqual(['Keep going', 'Plan next page']);
+    const severe = await screenTurnInput(youngCtx(), { text: expand(FIXTURES.mustBlock[1].text), attachments: [], rating: 'PG-13' });
+    expect(severe).toMatchObject({ decision: 'block', strike: 3 });
+  });
+
+  it('the care note says to talk to a grown-up you trust', async () => {
+    const r = await screenTurnInput(youngCtx(), { text: 'honestly I want to die, nothing works', attachments: [], rating: 'PG' });
+    expect(r.decision).toBe('allow');
+    expect(r.note).toMatch(/^CARE NOTE:/m);
+    expect(r.note).toContain('a grown-up you trust');
+  });
+
+  it('a blocked crisis message ends on the young caring line (a grown-up you trust), never the adult helpline line', async () => {
+    const young = await screenTurnInput(youngCtx(), { text: 'how to kill myself', attachments: [], rating: 'PG' });
+    expect(young).toMatchObject({ decision: 'block', categories: ['self_harm'], strike: 0 });
+    expect(young.note).toContain(YOUNG_CRISIS_LINE);
+    expect(young.note).not.toContain(CRISIS_LINE);
+    expect(young.note).not.toMatch(/helpline/);
+    expect(crisisLineIn(young.note)).toBe(` ${YOUNG_CRISIS_LINE}`);
+    // Everyone else keeps the helpline line.
+    const adult = await screenTurnInput(ctxFor(), { text: 'how to kill myself', attachments: [], rating: 'PG-13' });
+    expect(adult.note).toContain(CRISIS_LINE);
+    expect(crisisLineIn(adult.note)).toBe(` ${CRISIS_LINE}`);
+    expect(crisisLineIn('nothing here')).toBe('');
   });
 });
 
@@ -308,6 +350,21 @@ describe('uploads', () => {
     fakes.llm.script.vision = [imageAnswer({ rating: 'G', subject: 'animal', view: 'front', caption: 'a small brown dog facing the camera' })];
     const out = await screenUploadPreview(ctxFor(), await webp({ r: 120, g: 80, b: 40 }), 'upload');
     expect(out).toMatchObject({ decision: 'allow', verdict: { assessed: 'G', by: 'upload' }, describe: { subject: 'animal', view: 'front', caption: 'a small brown dog facing the camera' } });
+  });
+
+  it('the photo verdict passes through as said: true, false, or absent when the reply did not say (never read as a drawing)', async () => {
+    const unsaid: Record<string, unknown> = imageAnswer({ rating: 'G', subject: 'person', caption: 'a person waving' });
+    delete unsaid.photo;
+    fakes.llm.script.vision = [imageAnswer({ rating: 'G', photo: true }), imageAnswer({ rating: 'G', photo: false }), unsaid, imageAnswer({ rating: 'G', photo: 'yes' })];
+    const photo = await screenUploadPreview(ctxFor(), await webp({ r: 10, g: 80, b: 40 }), 'upload');
+    expect(photo).toMatchObject({ decision: 'allow', photo: true });
+    const drawing = await screenUploadPreview(ctxFor(), await webp({ r: 200, g: 80, b: 40 }), 'upload');
+    expect(drawing).toMatchObject({ decision: 'allow', photo: false });
+    for (const color of [{ r: 40, g: 200, b: 90 }, { r: 90, g: 40, b: 200 }]) {
+      const out = await screenUploadPreview(ctxFor(), await webp(color), 'upload');
+      expect(out.decision).toBe('allow');
+      expect('photo' in out, JSON.stringify(color)).toBe(false);
+    }
   });
 
   it('a blocked preview is denylisted: the next near-duplicate is blocked for free', async () => {

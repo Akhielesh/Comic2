@@ -16,7 +16,7 @@
 import type { Request } from 'express';
 import type { QualityTier } from '../../../shared/comic/doc.js';
 import { ANCHORS_ENV, anchorKindsFromFlag } from '../../../shared/comic/anchors.js';
-import { PAID_PLAN_IDS, liveCapsFromEnv, proCapsFromEnv, resolveStudioCaps, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { PAID_PLAN_IDS, liveCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { isContentRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { BILLING_ENABLED } from '../config.js';
 import { TtlCache } from '../lib/cache.js';
@@ -159,11 +159,21 @@ const defaultIsAdminFor = async (req: Request): Promise<boolean> => {
  *
  * And the Pro Edit flags (master plan §2.10): COMIC_PRO_MOTION and COMIC_PRO_STICKERS are stages like the above;
  * COMIC_READER_MOTION is off | all. Unset = PRO_FLAG_DEFAULTS, every one off, so nothing a user sees changes.
+ *
+ * And the Director's voice (simple-creation.md): COMIC_SIMPLE is a stage like the above (unset = all, the kill switch);
+ * `youngCreator` is set only when the account-age lookup succeeded and said PG (an under-13 account). A failed lookup
+ * (PG by default) never sets it, nor does a missing birth date (PG-13).
  */
 export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps: StudioCapsDeps = {}): Promise<StudioCaps> {
   const caps = await accessCapsFor(req, opts, deps);
   const env = deps.env ?? process.env;
-  return { ...caps, anchorKinds: anchorKindsFromFlag(env[ANCHORS_ENV]), ...liveCapsFromEnv(env, caps.admin), ...proCapsFromEnv(env, caps.admin) };
+  return {
+    ...caps,
+    anchorKinds: anchorKindsFromFlag(env[ANCHORS_ENV]),
+    ...liveCapsFromEnv(env, caps.admin),
+    ...proCapsFromEnv(env, caps.admin),
+    ...simpleCapsFromEnv(env, caps.admin)
+  };
 }
 
 /** Plan, key, admin and ceiling (studioCapsFor without the server flags). */
@@ -187,17 +197,22 @@ async function accessCapsFor(req: Request, opts: { byok: boolean }, deps: Studio
         logger.warn('comic_caps_admin_lookup_failed', { userId, message: (err as Error)?.message });
         return false;
       });
-  const ceilingP: Promise<ContentRating> = !userId
-    ? Promise.resolve(CEILING_ON_LOOKUP_FAILURE)
+  // `looked`: the lookup itself answered (a failure's PG is a safe default, not a young account).
+  const ceilingP: Promise<{ rating: ContentRating; looked: boolean }> = !userId
+    ? Promise.resolve({ rating: CEILING_ON_LOOKUP_FAILURE, looked: false })
     : (deps.accountCeilingFor || accountCeilingFor)(userId)
-        .then((r) => (isContentRating(r) ? r : CEILING_ON_LOOKUP_FAILURE))
+        .then((r) => (isContentRating(r) ? { rating: r, looked: true } : { rating: CEILING_ON_LOOKUP_FAILURE, looked: false }))
         .catch((err) => {
           logger.warn('comic_caps_ceiling_lookup_failed', { userId, message: (err as Error)?.message });
-          return CEILING_ON_LOOKUP_FAILURE;
+          return { rating: CEILING_ON_LOOKUP_FAILURE, looked: false };
         });
 
-  const [plan, isAdmin, ratingCeiling] = await Promise.all([planP, adminP, ceilingP]);
-  const caps = resolveStudioCaps({ planId: plan.planId, byok: !!opts.byok, isAdmin, ratingCeiling });
+  const [plan, isAdmin, ceiling] = await Promise.all([planP, adminP, ceilingP]);
+  const ratingCeiling = ceiling.rating;
+  const resolved = resolveStudioCaps({ planId: plan.planId, byok: !!opts.byok, isAdmin, ratingCeiling });
+  // An under-13 account (simple-creation.md): only a lookup that answered PG. The flag rides on the caps the client
+  // reads; it is never written to the doc, a log line or a snapshot.
+  const caps: StudioCaps = ceiling.looked && ratingCeiling === 'PG' ? { ...resolved, youngCreator: true } : resolved;
   const full: StudioCaps = { ...caps, qualityTiers: ['draft', 'standard', 'pro'], modelOverride: true };
   // Billing on but the plan lookup failed: fail open for the tier, like checkQualityAccess.
   if (billingOn) return plan.failed ? full : caps;

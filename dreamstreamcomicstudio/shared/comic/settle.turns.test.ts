@@ -55,6 +55,9 @@ const look: Extract<Card, { type: 'options' }> = {
     { id: 'c2', label: 'Crayon' }
   ]
 };
+const workSteps = [{ id: 'pages', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.1, status: 'todo' as const }, { id: 'ready', kind: 'ready' as const, label: 'Ready to publish', usd: 0, status: 'todo' as const }];
+const workPlanCard: Card = { type: 'work_plan', id: 'k_wp', planId: 'wp1', kind: 'run', steps: workSteps };
+const workPlan = (status: 'proposed' | 'running' | 'paused' | 'done' | 'declined') => ({ id: 'wp1', kind: 'run' as const, status, steps: workSteps, createdAt: 1 });
 const openGate = { id: 'g1', action: { type: 'render_pages' as const }, title: 'Draw 2 pages', summary: '2 pages', estimateUsd: 0.12, imageCount: 2, model: 'Nano Banana', createdAt: 1, status: 'open' as const, reason: 'first_render' as const };
 
 interface KindCase {
@@ -120,6 +123,13 @@ const KINDS: KindCase[] = [
     card: { type: 'credit', id: 'k_credit', reason: 'stopped', payer: 'own_key', provider: 'openrouter', drawn: 1, notStarted: 2 },
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  {
+    type: 'work_plan',
+    card: workPlanCard,
+    doc: { workPlan: workPlan('done') },
+    fresh: 'settled',
+    tap: { card: { ...workPlanCard, closed: 'declined' } as Card, expect: { state: 'settled', outcome: 'closed' } }
   },
   {
     type: 'draft_offer',
@@ -372,7 +382,8 @@ describe('guard: every card type has a settle rule', () => {
       doc: { pages: base.pages.map((p, i) => (i === 0 ? { ...p, render: { ...p.render, status: 'rendering' as const } } : p)) }
     },
     translation: { card: { type: 'translation', id: 'k_tr', languages: ['te'] }, opts: { working: true } },
-    model_outage: { card: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never }, opts: { retrying: ['k_out'] } }
+    model_outage: { card: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never }, opts: { retrying: ['k_out'] } },
+    work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } }
   };
 
   it('every rule that says it stays live does, and only those', () => {
@@ -422,5 +433,34 @@ describe('draft_offer', () => {
     const passed = settled(offer(), [user('u1', 'cat')]);
     expect(passed.settle).toMatchObject({ state: 'settled', outcome: 'skipped' });
     expect(passed.hidden).toBe(true);
+  });
+});
+
+// ag-plan: a plan of work's card is an approval while offered, the live stepper while it runs or is paused, and one
+// settled line once replaced, declined or done.
+describe('work_plan', () => {
+  const at = (doc: Partial<ComicDoc>, card: Card = workPlanCard, after: Msg[] = []) => {
+    const full = { ...base, ...doc, conversation: [user('u0', 'Make the whole comic'), reply('a1', [card]), ...after] };
+    const settle = settleIn(full, 'k_wp');
+    return { settle, summary: summaryOf(card, full, settle, DOLLARS) };
+  };
+  it('offered: its Approve is open, and the message counts as an ask', () => {
+    expect(at({ workPlan: workPlan('proposed') }).settle.state).toBe('open');
+    expect(at({ workPlan: workPlan('proposed') }, workPlanCard, [laterTurn()]).settle.state).toBe('open');
+    expect(carriesAsk(reply('a1', [workPlanCard]))).toBe(true);
+  });
+  it('running or paused: live under a later turn', () => {
+    expect(at({ workPlan: workPlan('paused') }, workPlanCard, [laterTurn()]).settle.state).toBe('live');
+  });
+  it('replaced by a fresh plan, declined or done: one settled line', () => {
+    expect(at({ workPlan: { ...workPlan('proposed'), id: 'wp2' } }).summary?.text).toBe('Plan of work · replaced by a fresh one');
+    expect(at({ workPlan: workPlan('declined') }).summary?.text).toBe('Plan of work · not now');
+    expect(at({ workPlan: workPlan('done') }).summary?.text).toBe('Plan of work · done · 2 steps');
+    expect(at({ workPlan: workPlan('proposed') }, { ...workPlanCard, closed: 'replaced' } as Card).summary?.text).toBe('Plan of work · replaced by a fresh one');
+  });
+  it('a paused plan ended with End plan: "ended", never "not now" (what it made is kept)', () => {
+    const ended = { ...workPlanCard, closed: 'ended' } as Card;
+    expect(at({ workPlan: workPlan('declined') }, ended).summary).toEqual({ text: 'Plan of work · ended', tone: 'quiet' });
+    expect(at({ workPlan: workPlan('declined') }, ended).settle.state).toBe('settled');
   });
 });

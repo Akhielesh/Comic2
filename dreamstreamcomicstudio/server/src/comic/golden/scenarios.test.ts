@@ -9,8 +9,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { castKindOf, type ComicDoc } from '../../../../shared/comic/doc.js';
+import { castKindOf, type Card, type ComicDoc, type Msg } from '../../../../shared/comic/doc.js';
 import type { StudioAction } from '../../../../shared/comic/ops.js';
+import { isPickedCard } from '../../../../shared/comic/settle.js';
 import { DIRECTOR_SYSTEM_PROMPT, runDirectorTurn, summarizeDocForDirector } from '../director.js';
 import { JOB_TIMINGS, startAction } from '../jobs.js';
 import { routeIntent } from '../intents.js';
@@ -22,6 +23,8 @@ import { GOLDEN_DOCS } from './fixtures.js';
 interface ScenarioTurn {
   say?: string;
   action?: StudioAction;
+  /** A tap on the tile with this label on the latest Picked card (pick_option: free, no model call). */
+  pick?: string;
   about?: string;
   routeIntent?: 'show_pages' | 'nothing_to_draw';
   expectTools?: string[];
@@ -42,6 +45,14 @@ interface ScenarioTurn {
     nextSteps?: string[];
     gateReason?: string;
     ipNoted?: string[];
+    /** The reply carries a Picked card about this, with this tile checked and these tiles in order. */
+    picked?: { about: string; label: string; tiles?: string[] };
+    /** The comic's style preset after the turn. */
+    stylePreset?: string;
+    /** Model calls this turn (a tap makes none). */
+    modelCalls?: number;
+    /** The reply keeps its chips (a Picked card is not a question). */
+    chips?: boolean;
   };
 }
 interface Scenario { name: string; about: string; doc: string; turns: ScenarioTurn[] }
@@ -67,6 +78,15 @@ const steps = (turn: ScenarioTurn): ScriptStep[] =>
 const imageSpend = (doc: ComicDoc) => (['style', 'sheet', 'page', 'edit', 'cover'] as const).reduce((n, k) => n + (doc.spend.byKind[k] || 0), 0);
 
 const lastAssistant = (doc: ComicDoc) => [...doc.conversation].reverse().find((m) => m.role === 'assistant');
+type OptionsCard = Extract<Card, { type: 'options' }>;
+/** The newest Picked card in the chat and its message. */
+const latestPicked = (doc: ComicDoc): { msg: Msg; card: OptionsCard } | undefined => {
+  for (const msg of [...doc.conversation].reverse()) {
+    const card = (msg.cards || []).find((c): c is OptionsCard => isPickedCard(c));
+    if (card) return { msg, card };
+  }
+  return undefined;
+};
 
 beforeEach(() => {
   JOB_TIMINGS.retryBackoffMs = 0;
@@ -90,6 +110,26 @@ describe('director golden scenarios', () => {
           ctx = testContext(session, { images: ctx?.imagesFake });
           await (await startAction(ctx, turn.action, { confirmed: true, origin: 'user' })).done;
           await ctx.settled();
+          continue;
+        }
+        if (turn.pick) {
+          const llm = scriptedLlm();
+          ctx = testContext(session, { llm, images: ctx?.imagesFake });
+          const found = latestPicked(session.doc);
+          const choice = found?.card.choices.find((c) => c.label === turn.pick);
+          expect(choice, `${label}: a "${turn.pick}" tile`).toBeTruthy();
+          const imagesBefore = ctx.imagesFake.calls.length;
+          const spendBefore = imageSpend(session.doc);
+          const started = await startAction(ctx, { type: 'pick_option', msgId: found!.msg.id, cardId: found!.card.id, optionId: choice!.id }, { confirmed: false, origin: 'user' });
+          await started.done;
+          expect(started.outcome.status, label).toBe('done');
+          const e = turn.expect || {};
+          if (e.stylePreset) expect(session.doc.style.presetId, label).toBe(e.stylePreset);
+          if (e.modelCalls !== undefined) expect(llm.calls.length, label).toBe(e.modelCalls);
+          if (e.newImageCalls !== undefined) expect(ctx.imagesFake.calls.length - imagesBefore, label).toBe(e.newImageCalls);
+          if (e.newSpendUsd !== undefined) expect(imageSpend(session.doc) - spendBefore, label).toBeCloseTo(e.newSpendUsd, 6);
+          expect(ctx.billingFake.reserves, `${label}: nothing reserved`).toEqual([]);
+          expect(latestPicked(session.doc)?.card.picked, label).toBe(choice!.id);
           continue;
         }
         const say = turn.say || '';
@@ -124,6 +164,18 @@ describe('director golden scenarios', () => {
         if (e.gateReason) expect(session.doc.gate, label).toMatchObject({ status: 'open', reason: e.gateReason });
         if (e.ipNoted) expect(session.doc.safety?.ipNoted, label).toEqual(e.ipNoted);
         if (e.outcome === 'nothing') expect(session.doc.gate?.status === 'open', `${label}: no gate for $0`).toBe(false);
+        if (e.picked) {
+          const card = (reply.cards || []).find((c): c is OptionsCard => isPickedCard(c));
+          expect(card, `${label}: a Picked card`).toMatchObject({ about: e.picked.about, blocking: false });
+          expect(card!.choices.find((c) => c.id === card!.picked)?.label, label).toBe(e.picked.label);
+          if (e.picked.tiles) expect(card!.choices.map((c) => c.label), label).toEqual(e.picked.tiles);
+          expect(card!.choices.every((c) => !!c.visual && !!c.action), `${label}: every tile has a picture and a free action`).toBe(true);
+          // Never a question: the turn did not ask, and the reply never ends on one.
+          expect(reply.text.trim().endsWith('?'), `${label}: "${reply.text}"`).toBe(false);
+        }
+        if (e.stylePreset) expect(session.doc.style.presetId, label).toBe(e.stylePreset);
+        if (e.modelCalls !== undefined) expect(director.length, label).toBe(e.modelCalls);
+        if (e.chips) expect(reply.suggestions?.length ?? 0, `${label}: chips stay under a Picked card`).toBeGreaterThan(0);
       }
       // Never silent across the whole scenario.
       const silent = session.doc.conversation.filter((m) => m.role === 'assistant' && !m.text.trim() && !m.cards?.some((c) => c.type === 'renders'));

@@ -40,8 +40,15 @@ import { tileSources, type IsUnsignable, type TileSources } from './cards/render
 import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
 import { ReplyRating } from './ReplyRating';
-import { FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
+import { ReceiptRow } from './ReceiptRow';
+import { receiptShows } from '../../../shared/comic/receipt';
+import { DENSITY, FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from './ui';
+import { Button } from '../../ds/Button';
+import { Collapse } from '../../ds/Collapse';
+import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voice';
+import { chipPolicy, voiceChips } from '../../../shared/comic/chipPolicy';
+import { useVoice } from '../voice/useVoice';
 
 const CLAMP_CHARS = 700;
 const CLAMP_LINES = 12;
@@ -451,10 +458,11 @@ const knownCards = (msg: Msg): Card[] =>
   (Array.isArray(msg.cards) ? msg.cards : []).filter((c) => !!c && typeof c.type === 'string' && (CARD_TYPES.includes(c.type) || !!registeredCard(c.type)));
 
 /**
- * A reply that renders nothing at all (Q-SETTLE): no words, not streaming, no chips, and every card it has is a settled
- * card that shows nothing (a question the chat moved past with nothing chosen, looks nobody picked, a gate's own
- * breakdown). Pure, so the pane can leave the row out entirely (no empty offscreen wrapper holding room) and the row
- * agrees with it.
+ * A reply that renders nothing at all (Q-SETTLE): no words, not streaming, no chips, no work receipt, and every card it
+ * has is a settled card that shows nothing (a question the chat moved past with nothing chosen, looks nobody picked, a
+ * gate's own breakdown). A reply that changed the comic before it asked keeps its row for the receipt, so the changes
+ * and their Undo never vanish with the question (work-receipts.md). Pure, so the pane can leave the row out entirely
+ * (no empty offscreen wrapper holding room) and the row agrees with it.
  */
 export const assistantRowEmpty = (
   msg: Msg,
@@ -462,27 +470,121 @@ export const assistantRowEmpty = (
 ): boolean => {
   if (msg.role !== 'assistant' || opts.streaming || !opts.settles) return false;
   if (stripMarkdownImages(opts.draft ?? msg.text ?? '')) return false;
+  if (receiptShows(msg.receipt)) return false;
   const known = knownCards(msg);
   if (!known.length || !known.every((c) => typeof c.id === 'string' && isHiddenSettle(c, settleOf(opts.settles!, msg, c)))) return false;
   return !(opts.showSuggestions && chipsFor(msg, opts.doc ?? null, { fallback: true }).length > 0);
 };
 
+/**
+ * What a reply shows and what waits behind More (simple-creation.md § More). A committed reply carries its own split
+ * (Msg.more); a reply still streaming folds the same way the server will (shapeReply after the voice's shown count),
+ * so the words never jump when it lands. The read-back that opens a reply to dictated words (any of its leads,
+ * readBackOf) and a side answer's closing "Source:" line sit outside the fold on both sides, so neither counts.
+ */
+export const foldReply = (text: string, more: string | undefined, opts: { streaming?: boolean; shown: number }): { text: string; more: string } => {
+  const committedMore = typeof more === 'string' ? more.trim() : '';
+  if (committedMore || !opts.streaming) return { text, more: committedMore };
+  const heard = readBackOf(text);
+  const tail = sourceTailOf(text.slice(heard.length));
+  const shaped = shapeReply(tail.body, opts.shown);
+  if (!shaped.more) return { text, more: '' };
+  return { text: `${heard}${shaped.text}${tail.source ? `\n\nSource: ${tail.source}` : ''}`, more: shaped.more };
+};
+
+/**
+ * More (simple-creation.md): the rest of a long reply. On a phone a 44 px row that swaps for the words; on a tablet or a
+ * desktop a quiet link that opens them inline (Collapse: rises in, at once under reduced motion). Ink only: a price is
+ * never folded, but the shown words may hold one, so nothing here takes a colour.
+ */
+export const ReplyMore: React.FC<{ id: string; text: string; phone: boolean }> = ({ id, text, phone }) => {
+  const [open, setOpen] = useState(false);
+  // On a phone the More row is swapped for the words: focus moves to them (a keyboard or screen reader would otherwise
+  // be left on a button that no longer exists, back at the top of the page).
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const movedFocus = useRef(false);
+  useEffect(() => {
+    if (!phone || !open || movedFocus.current) return;
+    movedFocus.current = true;
+    wordsRef.current?.focus({ preventScroll: true });
+  }, [phone, open]);
+  const body = (
+    <div
+      ref={wordsRef}
+      id={phone ? id : undefined}
+      tabIndex={phone ? -1 : undefined}
+      className={cx('min-w-0 text-[14px] leading-relaxed text-[var(--ds-ink)] [overflow-wrap:anywhere] outline-none', phone && RISE_IN)}
+      data-reply-more=""
+    >
+      <ChatMarkdown text={text} className="comicstudio-md" />
+    </div>
+  );
+  if (phone) {
+    return open ? (
+      body
+    ) : (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-expanded={false}
+        className={cx(
+          'flex w-full items-center justify-start rounded-[var(--ds-radius-control)] px-1 text-[13.5px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]',
+          DENSITY.touch,
+          FOCUS_RING
+        )}
+      >
+        More
+      </button>
+    );
+  }
+  return (
+    <div className="min-w-0">
+      <Collapse open={open} id={id}>
+        <div className={RISE_IN}>{body}</div>
+      </Collapse>
+      <Button
+        size="sm"
+        variant="ghost"
+        className={cx('-ms-2 text-[var(--ds-muted)]', DENSITY.coarse)}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? 'Less' : 'More'}
+      </Button>
+    </div>
+  );
+};
+
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
-  const text = stripMarkdownImages(draft ?? msg.text ?? '');
+  const sv = useVoice(studio);
+  const full = stripMarkdownImages(draft ?? msg.text ?? '');
+  const folded = foldReply(full, msg.more ? stripMarkdownImages(msg.more) : undefined, { streaming: streaming || draft !== undefined, shown: sv.profile.shown });
+  const text = folded.text;
   const cards = Array.isArray(msg.cards) ? msg.cards : [];
-  // The latest reply always offers a next move: its own nextSteps, else old suggestions, else
-  // a free client-side step ("See the pages" / "Read it") so the conversation never dead-ends.
-  const chips = showSuggestions ? chipsFor(msg, studio.doc, { fallback: true }) : [];
   const settleFor = (card: Card): CardSettle | undefined => (settles && card && typeof card.id === 'string' ? settleOf(settles, msg, card) : undefined);
   // Q-SETTLE: a settled card that shows nothing takes no room at all — a gate's own breakdown (folded into the gate's
   // line), a question the chat moved past with nothing chosen, looks nobody picked.
   const hidden = (card: Card): boolean => isHiddenSettle(card, settleFor(card));
   const shown = knownCards(msg).filter((c) => !hidden(c));
+  // The latest reply always offers a next move: its own nextSteps, else old suggestions, else a free client-side step
+  // ("See the pages" / "Read it") so the conversation never dead-ends — except under a card still waiting for an answer
+  // (its own buttons are the next step), and never more than the voice's cap (shared/comic/chipPolicy.ts).
+  const liveCards = shown.filter((c) => settleFor(c)?.state !== 'settled');
+  // The voice's chip table first (no fillers; young and simple get "Pick a look", no sheets before a plan, and
+  // Read it · Make another once every page is drawn), then the cap and the no-chips-under-a-question rule.
+  const chips = showSuggestions
+    ? chipPolicy(
+        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })),
+        { voice: sv.voice, cards: liveCards, doc: studio.doc }
+      )
+    : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
   if (assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc: studio.doc })) return null;
   // Never silent: a committed reply with no words and nothing this client can show (no cards, or
   // only card types it doesn't know yet) still says something.
   const silent = !text && !streaming && shown.length === 0;
+  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} /> : null;
   return (
     <div className="group/reply flex min-w-0 gap-3 pr-2" data-role="assistant">
       <DirectorMark className="mt-0.5" />
@@ -494,6 +596,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
             {streaming && <StreamingCaret />}
           </div>
         )}
+        {folded.more && <ReplyMore id={`reply-more-${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
         {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done — the board shows the latest.</p>}
         {cards.map((card) => {
           if (!card) return null;
@@ -507,7 +610,12 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
           );
         })}
         {chips.length > 0 && <NextStepChips chips={chips} studio={studio} />}
-        {rating && !streaming && !!text && <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} />}
+        {/* The work receipt (work-receipts.md) sits under the reply, its More and its cards, sharing a row with the rating. */}
+        {!streaming && receiptShows(msg.receipt) ? (
+          <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={ratingRow} />
+        ) : (
+          ratingRow
+        )}
       </div>
     </div>
   );

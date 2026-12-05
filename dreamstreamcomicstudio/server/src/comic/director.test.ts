@@ -49,7 +49,8 @@ describe('runDirectorTurn', () => {
     expect(reply.text).toBe('Love it — Maya is in.');
     // Early turn that learned something: a live recap card leads, then the question.
     expect(reply.cards).toEqual([expect.objectContaining({ type: 'recap' }), expect.objectContaining({ type: 'options', question: 'What tone?' })]);
-    expect(reply.suggestions!.length).toBeGreaterThanOrEqual(2);
+    // The open question is the one thing to answer: no chips stack under it (shared/comic/chipPolicy.ts).
+    expect(reply.suggestions).toEqual([]);
     // ask_user ended the turn: one model call only.
     expect(llm.calls).toHaveLength(1);
     expect(llm.calls[0].tools!.map((t) => t.function.name)).toContain('upsert_character');
@@ -587,7 +588,8 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     expect(llm.calls).toHaveLength(1);
     expect(reply.text.startsWith('Got it — a 1-page storybook for kids 2–6, set at a sunny lake shore — The Baby with three Ducklings, a Frog and a Bunny.')).toBe(true);
     expect(reply.text.endsWith('Which art style?')).toBe(true);
-    expect(reply.cards!.map((c) => c.type)).toEqual(['recap', 'options']);
+    // One recap per reply: the words already open with it, so no recap card repeats it.
+    expect(reply.cards!.map((c) => c.type)).toEqual(['options']);
     expect(session.doc.cast.map((c) => [c.name, c.kind ?? 'person', c.count ?? 1])).toEqual([
       ['The Baby', 'person', 1],
       ['Ducklings', 'animal', 3],
@@ -627,11 +629,19 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     expect(reply.cards!.map((c) => c.type)).toContain('gate');
   });
 
-  it('#5 recap card on turn 1 when the brief gained 2+ fields; not on turn 5 when only a note changed', async () => {
+  it('#5 one recap on turn 1 when the brief gained 2+ fields (the words, else the card); none on turn 5 when only a note changed', async () => {
     const session = newSession(createEmptyDoc('proj-1'));
     const llm = scriptedLlm({ director: [{ text: 'Lovely.', toolCalls: [toolCall('a', 'update_brief', { title: 'Splash Day', audience: 'kids 2–6' })] }, { text: 'Saved.' }] });
     await runDirectorTurn(testContext(session, { llm }), { text: 'Splash Day, for little kids', attachments: [] });
-    expect(session.doc.conversation[1].cards?.[0]).toMatchObject({ type: 'recap' });
+    // The early recap line opens the words, so no card says it again.
+    expect(session.doc.conversation[1].text).toMatch(/^Got it — /);
+    expect(session.doc.conversation[1].cards?.some((c) => c.type === 'recap')).toBeFalsy();
+    // A reply that opens its own way (no recap in its words) gets the recap card instead.
+    const own = newSession(createEmptyDoc('proj-1b'));
+    const ownLlm = scriptedLlm({ director: [{ text: 'Love it!', toolCalls: [toolCall('a', 'update_brief', { title: 'Splash Day', audience: 'kids 2–6' })] }, { text: 'Love it!' }] });
+    await runDirectorTurn(testContext(own, { llm: ownLlm }), { text: 'Splash Day, for little kids', attachments: [] });
+    expect(own.doc.conversation[1].text).not.toMatch(/Got it/);
+    expect(own.doc.conversation[1].cards?.[0]).toMatchObject({ type: 'recap' });
     const later = plannedDoc();
     later.conversation = Array.from({ length: 8 }, (_, i): Msg => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', text: `m${i}`, at: i }));
     const s2 = newSession(later);

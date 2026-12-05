@@ -1131,7 +1131,11 @@ describe('v5 §16.5 sets', () => {
       // Handmade Books NB-4: offering the drawing is free (its card's Approve spends); redrawing one page is a spend
       handmade_draw: true, handmade_redraw: true,
       // Handmade Books NB-5: the cover with the artist's name hidden, and removing the photos of the book, are free
-      handmade_mask: true, handmade_forget_photos: true
+      handmade_mask: true, handmade_forget_photos: true,
+      // Plan of work: approving, declining and resuming are free themselves (every paid step inside goes through the gate)
+      approve_work_plan: true, decline_work_plan: true, resume_work_plan: true,
+      // Picked for you: another tile on a Picked card runs its free action (no model call)
+      pick_option: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);
@@ -2006,7 +2010,9 @@ describe('Ship 2 contract (K2a)', () => {
       directorDraft: { status: 'ready', idea: 'Private idea' },
       scenes: [{ id: 'sc_1', name: 'Market' }],
       consistency: { maxRefs: 7 },
-      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } }
+      handmade: { v: 1, status: 'collecting', photos: [], order: [], share: { hideByline: true } },
+      // A plan of work (excluded: a forward-only record of approved spending).
+      workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 }
     });
     expect(unassignedKeys(doc)).toEqual([]);
     expect(Object.keys(doc).sort()).toEqual(Object.keys(TOP_LEVEL_SECTIONS).sort());

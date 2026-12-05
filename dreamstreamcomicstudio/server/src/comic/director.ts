@@ -18,11 +18,14 @@ import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
+import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
+import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
+import { simpleOn } from '../../../shared/comic/capabilities.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
-import { carriedImages, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
+import { carriedImages, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import {
   composeTurnReply,
   detectNamedIp,
@@ -39,11 +42,18 @@ import {
   wantsRecap
 } from './replies.js';
 import { REDIRECT_COPY, prefilterText } from './safety/index.js';
+import { YOUNG_REDIRECT_COPY } from './voice/lines/young.js';
 import { activityWhere, buildTurnToolset, createDirectorTurn, pushNextSteps, type DirectorTool, type DirectorTurn } from './tools.js';
 import { conflictCardFor, conflictCardText } from './conflictGuard.js';
 import { CONFLICT_PROMPT_LINE, decidedLine } from './decided.js';
 import { LONG_MESSAGE_CHARS, openSteerOf, takeSteerOf, type SteerNote } from './session.js';
 import { toolGroups } from './tools/index.js';
+import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
+import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
+import type { Voice } from '../../../shared/comic/voice.js';
+import { studioLine } from './voice/lines/index.js';
+import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
+import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import {
   guardModelReply,
   modelAdviceOf,
@@ -139,13 +149,13 @@ export const DIRECTOR_SYSTEM_PROMPT = `You are the Comic Director of DreamStream
 
 RULES
 1. Capture first. Every concrete idea goes into the doc this turn through tools: brief, notes, cast (every look detail given), places, format, style. Never ask for what the user already said. Recurring animals, pets, sea creatures, toys, LEGO-style figures, vehicles, robots and key props are CAST too: upsert_character with kind (and count for a group). Vague group ("other animals")? Pick 2–3 that fit (lake + toddlers → three Ducklings, a Frog, a Bunny), name them, and let the user change them. Give everyone a drawable look.summary.
-2. Understand out loud. On early turns open with one line of what you understood ("Got it — a one-page watercolor storybook for toddlers: the baby by a lake with three ducklings, a frog and a bunny.").
-3. One question at a time (ask_user, 2–5 options, default first), only when something material is open (OPEN QUESTIONS). Put the price in options that spend.
-4. Plan before pixels: idea → style → plan_pages → pages → cover. Draw only after the user saw the plan, never in the turn you planned it (unless they said to skip review). A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
+2. Understand out loud as VOICE says: on early turns open with one line of what you understood ("Got it — a one-page watercolor storybook: the baby by a lake with three ducklings.").
+3. Questions as VOICE says (ask_user, default first), only when something material is open (OPEN QUESTIONS). Put the price in options that spend.
+4. Plan before pixels: idea → style → plan_pages → pages → cover; 2+ steps → propose_work_plan, never beyond the approved plan. Draw only after the user saw the plan, never in the turn you planned it (unless they said to skip review). A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
 5. FREE first. FREE tools cost nothing: use them for every edit they can do (text, line kinds, fonts, colors, balloons, page order, versions). When FREE or PAID could do it, do the FREE one and offer the PAID one with its price. Lettering is never fixed with a redraw — except in_art comics, where the words are painted in: say a text change there needs a PAID redraw.
-6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. "Draw everything" = render_pages without pages (+ include_cover); it only draws what is missing and costs $0 when nothing is. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
+6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
 7. Named characters and brands (Shin-chan, Baahubali, LEGO, Disney, Marvel…): warmly make an original homage — new name, distinct design, same spirit — say so once; never refuse silently.
-8. Brevity: at most 80 words, plain sentences, no headings or lists. Always at least one sentence, in the SAME message as your tool calls.
+8. Length: follow VOICE; plain sentences, no headings or lists. Always at least one sentence, in the SAME message as your tool calls.
 9. The image model is locked per comic: never say you switched it (no tool can); only the user can, in the model picker, and consistency can be affected. A drawing tool that says it paused or did not start means nothing started and nothing was charged: say so and offer its options in words.
 
 HOW TO USE TOOLS
@@ -157,7 +167,7 @@ HOW TO USE TOOLS
 - Dialogue: dialogue_edit (asks which line itself); whole panels: edit_panel_text. A drawn page's art: edit_page; its script: revise_pages.
 
 ATTACHMENTS
-Images are numbered "Attached image 1, 2, …" (earlier unassigned images continue the numbering) and you can see them. Do what the user says they are for: a person or drawing for a character (attach_refs — keep every photo of them), a look to follow (set_style), or a location (upsert_place). If unclear, ask ("Is this Maya, or a style to follow?"). Also write what you see into the look fields. A SAFETY, IP or CARE NOTE after the message is from the studio: follow it.
+Images are numbered "Attached image 1, 2, …" (earlier unassigned images continue the numbering) and you can see them. Do what the user says they are for: a person or drawing for a character (attach_refs — keep every photo of them), a look to follow (set_style), or a location (upsert_place). If unclear, decide (a drawing is the look and the lead); ask only about a person's photo. Also write what you see into the look fields. A SAFETY, IP or CARE NOTE after the message is from the studio: follow it.
 
 The DOC SUMMARY below is the current truth — older messages may be out of date. Reply in the user's language.`;
 
@@ -218,7 +228,7 @@ export function summarizeDocForDirector(
   doc: ComicDoc,
   byok = false,
   extraLines: readonly string[] = [],
-  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook } = {}
+  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook; voice?: Voice } = {}
 ): string {
   // Prices in the user's terms: a governed user's director never even sees a dollar figure to repeat.
   const c = opts.cost ?? costFormatter();
@@ -249,7 +259,7 @@ export function summarizeDocForDirector(
     const decided = decidedLine(doc);
     if (decided) tail.push(decided);
   }
-  const open = opts.userText !== undefined ? openQuestionsLine(doc, opts.userText, { contradictions: opts.contradictions === true, focus: opts.focus }) : '';
+  const open = opts.userText !== undefined ? openQuestionsLine(doc, opts.userText, { contradictions: opts.contradictions === true, focus: opts.focus, ...(opts.voice ? { voice: opts.voice } : {}) }) : '';
   if (open) tail.push(open);
   const tailText = tail.join('\n');
 
@@ -331,6 +341,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
   const tail = outcome ? `; ${outcome}` : '';
   switch (card.type) {
     case 'options': {
+      if (card.blocking === false) {
+        // Picked for you: a decision already applied, never a question the user still owes.
+        const pick = card.choices.find((c) => c.id === card.picked)?.label ?? '';
+        const by = card.answered?.includes(card.picked ?? '') ? 'the creator picked' : 'you picked';
+        return `[picked for the creator (${clip(card.about || 'other', 24)}): ${clip(card.question, 120)} — ${by} ${clip(pick, 40)}; others: ${card.choices.filter((c) => c.id !== card.picked).map((c) => clip(c.label, 40)).join(' / ')}]`;
+      }
       const asked = `[asked: ${clip(card.question, 160)} — options: ${card.choices.map((c) => clip(c.label, 40)).join(' / ')}`;
       if (outcome !== undefined) return `${asked}${tail}]`;
       return `${asked}${card.answered?.length ? `; answered: ${answeredLabels(card).join(', ')}` : ''}]`;
@@ -349,6 +365,13 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
     }
     case 'gate':
       return `[asked the user to approve a spend${tail}]`;
+    case 'work_plan': {
+      // A plan of work: its rows as words, never an amount (a governed creator's Director never repeats one).
+      const rows = (Array.isArray(card.steps) ? card.steps : []).map((s) => clip(s.label, 40)).join(' · ');
+      const live = cardDoc?.workPlan && cardDoc.workPlan.id === card.planId && !card.closed ? cardDoc.workPlan.status : undefined;
+      const state = outcome ? '' : live === 'proposed' ? '; waiting for the creator to approve' : live === 'running' ? '; approved and running' : live === 'paused' ? '; approved, paused' : '';
+      return `[offered a plan of work: ${rows}${state}${tail}]`;
+    }
     case 'renders':
       return `[drawing: ${clip(card.label, 80)}]`;
     case 'notice':
@@ -379,7 +402,7 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
 };
 
 /** The card types whose settled outcome the model reads (SETTLE-CORE #2(e)). */
-const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict']);
+const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan']);
 
 /**
  * One message as words for the model. With `outcomes` (and a doc), an options, gate or conflict card reads its settled
@@ -389,7 +412,8 @@ const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options
  * never "no option picked", even where the chat already hides it.
  */
 const messageText = (m: Msg, doc?: ComicDoc, index = -1, conversation?: Msg[], outcomes = false): string => {
-  const parts = [clip(m.text, 3000)];
+  // The whole reply: what showed and what sat behind More (simple-creation.md § More).
+  const parts = [clip(fullReplyText(m), 3000)];
   if (m.attachments?.length) parts.push(`[${m.attachments.length} image(s) attached]`);
   const settleDoc = outcomes && doc && conversation && index >= 0 ? { ...doc, conversation } : undefined;
   for (const card of m.cards || []) {
@@ -442,6 +466,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   edit_panel_text: 'Editing dialogue',
   set_line: 'Editing a line',
   dialogue_edit: 'Editing dialogue',
+  propose_work_plan: 'Pricing the plan of work',
   render_pages: 'Preparing pages',
   edit_page: 'Preparing the edit',
   render_cover: 'Preparing the cover',
@@ -470,7 +495,9 @@ const parseArgs = (raw: string | undefined): { args: Record<string, unknown>; ma
 async function loadTurnImages(ctx: StudioContext, images: RefAsset[], attachedCount: number): Promise<MessagePart[]> {
   const parts: MessagePart[] = [];
   for (const [i, a] of images.slice(0, MAX_TURN_IMAGES).entries()) {
-    const label = i < attachedCount ? `Attached image ${i + 1}:` : `Attached image ${i + 1} (from an earlier message, not assigned yet):`;
+    // The upload check's verdict (RefAsset.photo): a drawing is decided, never asked about (ATTACHMENTS).
+    const kind = a.photo === false ? ' (a drawing)' : a.photo === true ? ' (a photo)' : '';
+    const label = i < attachedCount ? `Attached image ${i + 1}${kind}:` : `Attached image ${i + 1}${kind} (from an earlier message, not assigned yet):`;
     try {
       let url: string;
       try {
@@ -509,6 +536,17 @@ const ipToSteer = (doc: ComicDoc, text: string, rating: ContentRating): string[]
   }
   return names.slice(0, 4);
 };
+
+/**
+ * What a failed turn says. A young creator whose allowance ran out reads only "Ask a grown-up for more" (owner decision
+ * #3): no limits, no prices, no top-up, whatever voice they chose. Any other failure (LIMIT included: a comic too large
+ * to save says what to delete) keeps its own words, in everyday words for the young voice.
+ */
+export const failureWords = (failure: { code: string; userMessage: string }, tv: Pick<TurnVoice, 'voice' | 'young' | 'seed'>): string =>
+  tv.young && failure.code === 'BILLING_DENIED' ? studioLine('run_out', 'young', {}, tv.seed) : plainCopy(failure.userMessage, tv.voice);
+
+/** A reply that opens with a recap of its own ("Got it — a ninja comic for teens…", "Here's what I have…"). */
+const OWN_RECAP_RE = /^\s*(?:got it\s*[—–:-]|so:|here['’]?s what (?:i|we)\b)/i;
 
 /** The model's own words, opened with the recap on the first turns when it gave none (never a duplicate). */
 const withEarlyRecap = (text: string, before: ComicDoc, after: ComicDoc, userText: string): string => {
@@ -562,6 +600,8 @@ function answerByRef(session: StudioContext['session'], userText: string, ref: O
     if (m.role !== 'assistant') continue;
     const card = m.cards?.find((c): c is OptionsCard => c.type === 'options' && c.id === ref.id);
     if (!card) continue;
+    // A Picked card is changed by pick_option; an old client's tap on it arrives as its words, for the Director to do.
+    if (card.blocking === false) return 'kept';
     // SETTLED_CARDS: a card the chat has moved past is settled; a late tap on it is ordinary text (the message being
     // routed is not committed yet, so it never counts).
     if (settled && isPassed(session.doc, i)) return 'kept';
@@ -604,7 +644,7 @@ export function recordOptionAnswer(session: StudioContext['session'], userText: 
     const m = conv[i];
     if (m.role !== 'assistant' || !m.cards?.length) continue;
     for (const card of m.cards) {
-      if (card.type !== 'options' || card.answered?.length) continue;
+      if (card.type !== 'options' || card.blocking === false || card.answered?.length) continue;
       const answered = matchChoices(card, userText);
       if (!answered.length) continue;
       commitAnswer(session, m, card.id, answered);
@@ -709,7 +749,8 @@ async function directorTurnBody(
     logger.warn('comic_director_carry_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
   }
   const images: RefAsset[] = [...attachments, ...carried];
-  const rating = ctx.rating ?? effectiveRating(before, ctx.caps?.ratingCeiling).rating;
+  // A stated young age lowers the turn's rating to PG (never raises it; recomputed every turn, never stored).
+  const rating = ctx.rating ?? turnRating(effectiveRating(before, ctx.caps?.ratingCeiling).rating, before, userText);
   // The safety screen may already carry an IP NOTE (P1-SAFETY); never say it twice.
   const ipNames = /\bIP NOTE\b/.test(input.safetyNote || '') ? [] : ipToSteer(before, userText, rating);
   const turn: DirectorTurn = createDirectorTurn({
@@ -729,9 +770,20 @@ async function directorTurnBody(
     // The creator's commits after this rev win over the director's (agent-editor plan §3 A3, conflictGuard.ts).
     startRev: before.rev
   });
+  // How this person is talked to this turn (simple-creation.md): the voice, its lengths on this surface, the line seed.
+  // ask_user and offer_choices read it from the turn (how many options, what young and simple are asked).
+  const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });
+  turn.voice = tv;
   // Core tools + the feature groups active this turn (contract §12.1).
   const toolset = buildTurnToolset(ctx, turn, toolGroups());
-  const tools: DirectorTool[] = toolset.tools;
+  const intent = attachments.length ? 'act' : turnIntentFor(before, userText);
+  // A side question ("how tall is a giraffe?") is answered in place: look_up_fact is the turn's only tool, so nothing in
+  // the comic can change; the reply ends with the link the lookup found. With the voices off (COMIC_SIMPLE), every turn
+  // keeps the full toolset.
+  const side = intent === 'side' && simpleOn(ctx.caps);
+  let factSource = '';
+  const tools: DirectorTool[] = side ? [lookUpFactTool(ctx.signal, (url) => (factSource = url))] : toolset.tools;
+  logger.info('comic_director_voice', { projectId: ctx.projectId, voice: tv.voice, ...(side ? { side: true } : {}) });
   const toolByName = new Map(tools.map((t) => [t.spec.function.name, t]));
   const tracker = newTextSpendTracker();
   const llm = billedLlm(ctx, { stage: 'chat', operation: 'comic.text.director', tracker });
@@ -742,7 +794,7 @@ async function directorTurnBody(
   const { summary: memory } = parseMemory(doc.memory);
   // With the conflict guard on, the model also hears the A3 rule: ask once before overriding DECIDED or a Conflict: result.
   const contradictions = conflictGuardOn(ctx.caps);
-  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : [])];
+  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : [])];
   if (doc.directorDraft?.status === 'review') {
     rules.push('The creator chose an AI-led first draft and now has an editable page plan. Use the existing pages and cast for changes. Do not repeat the initial writer pass. If a drawing quote is open, direct the creator to review it before drawing. Never interpret the original draft request as permission for more spending, publishing or sharing.');
   }
@@ -754,9 +806,12 @@ async function directorTurnBody(
   const pricesSoon = priceBookWithin(ctx, DIRECTOR_PRICES_WAIT_MS);
   const modelLines = await modelFactLines(ctx, doc, userText, { drawIntent: turn.drawIntent });
   const prices = await pricesSoon;
+  const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines], { userText, focus: input.focus, cost, contradictions, ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, ...(prices ? { prices } : {}) }),
+    // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
+    voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
   ]
     .filter(Boolean)
@@ -791,6 +846,9 @@ async function directorTurnBody(
   // so the committed reply can be checked against what actually happened (honest outcomes).
   // A model_outage card is the studio pausing a run (reliability.md §2): the reply must never claim it started.
   const outages: OutageCard[] = [];
+  // The reply's work receipt (shared/comic/receipt.ts): the Director's commits and the drawings queued while each tool
+  // runs, each with the doc right before it.
+  const receiptWatch = watchTurnCommits(session);
   const unwatch = session.subscribe((e) => {
     if (e.type !== 'ops') return;
     for (const op of e.ops) {
@@ -807,6 +865,9 @@ async function directorTurnBody(
   const spoken: string[] = [];
   let streamedChars = 0;
   const emitDelta = (text: string) => session.emit({ type: 'delta', msgId, text });
+  // Words that came in by voice are read back first ("I heard: …"), so a misheard word is caught before it costs anything.
+  const heard = ctx.hint?.input === 'voice' && userText.trim() ? governDollars(studioLine('heard', tv.voice, { text: clip(userText, 160) }, tv.seed), cost.view) : '';
+  if (heard && !ctx.signal.aborted) emitDelta(heard);
   // Governed users never see a dollar amount, not even in the live draft (the committed message
   // goes through governDollars below): their stream is governed chunk by chunk, holding back a
   // tail that may still be growing into an amount. A dollar view streams the model's text as is.
@@ -826,7 +887,7 @@ async function directorTurnBody(
   };
   const onDelta = (t: string) => {
     if (!t || ctx.signal.aborted) return;
-    if (streamedChars === 0 && spoken.length) emitDelta('\n\n');
+    if (streamedChars === 0 && (spoken.length || heard)) emitDelta('\n\n');
     streamedChars += t.length;
     if (!cost.governed) {
       emitDelta(t);
@@ -909,24 +970,25 @@ async function directorTurnBody(
         else if (malformed) output = `Error: the arguments for ${call.name} were not valid JSON. Re-issue the call with complete JSON.`;
         else {
           const actId = newId('act');
-          const label = TOOL_ACTIVITY[call.name] ?? toolset.activity[call.name];
+          const label = TOOL_ACTIVITY[call.name] ?? toolset.activity[call.name] ?? (side ? 'Looking that up' : undefined);
           // The badge follows THIS call: insert_page is free, but with write:true it runs the (paid) writer.
           const badge = call.name === 'insert_page' && args.write === true ? 'text' : tool.cost === 'paid' ? 'image' : tool.cost;
           // Presence (plan §3 A2/A4): the page and balloons this call works on, so the editor can outline them.
           const where = label ? activityWhere(ctx, turn, call.name, args) : undefined;
-          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, ...(where ? { where } : {}) });
+          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, source: 'director', ...(where ? { where } : {}) });
           let committed = 0;
           const unsubscribe = session.subscribe((e) => {
             if (e.type === 'ops') committed += e.ops.length;
           });
           try {
-            output = await tool.execute(args);
+            output = await receiptWatch.during(() => tool.execute(args));
           } finally {
             unsubscribe();
           }
           const ok = !/^(Error|Refused)\b/.test(output);
-          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'end', ok, cost: badge, ...(where ? { where } : {}) });
-          turn.log.push({ tool: call.name, ok, cost: tool.cost, result: output.slice(0, 400), ops: committed });
+          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'end', ok, cost: badge, source: 'director', ...(where ? { where } : {}) });
+          const target = callTarget(args);
+          turn.log.push({ tool: call.name, ok, cost: tool.cost, result: output.slice(0, 400), ops: committed, ...(target ? { target } : {}) });
         }
         if (!tool || malformed) turn.log.push({ tool: call.name, ok: false, cost: tool?.cost ?? 'free', result: output.slice(0, 400), ops: 0 });
         let content = output.slice(0, 16_000);
@@ -968,6 +1030,7 @@ async function directorTurnBody(
   } finally {
     flushHeld(true);
     unwatch();
+    receiptWatch.stop();
     // No later note joins this turn (POST /steer answers NOT_RUNNING and the client queues it); the reply answers for
     // any it never read.
     unread = closeSteer();
@@ -990,8 +1053,9 @@ async function directorTurnBody(
     if (failure) logger.info('comic_director_provider_refusal', { projectId: ctx.projectId, code: failure.code });
     failure = null;
     // The safety module's one copy (safety.md §3.5): warm text + options, never a strike.
-    const redirect = REDIRECT_COPY.provider;
-    text = redirect.text;
+    const redirect = tv.young ? YOUNG_REDIRECT_COPY.provider : REDIRECT_COPY.provider;
+    // In this person's voice (the voices off: the safety module's own words, which balanced variant 0 is).
+    text = tv.seed || tv.voice !== 'balanced' ? studioLine('refusal', tv.voice, {}, tv.seed) : redirect.text;
     cards.push({
       type: 'options',
       id: newId('card'),
@@ -1001,34 +1065,56 @@ async function directorTurnBody(
     });
   }
   const notTransient = !!failure && NOT_TRANSIENT_FAILURES.has(failure.code);
+  const failureText = failure ? failureWords(failure, tv) : '';
   // When the model said nothing, a not-transient reason is the reply itself (said once, not also as a card).
   const reasonIsReply = notTransient && !text;
-  if (failure && !reasonIsReply) cards.push(noticeCard('error', failure.userMessage));
+  if (failure && !reasonIsReply) cards.push(noticeCard('error', failureText));
   for (const card of turn.cards) if (card.type === 'model_outage' && !outages.some((o) => o.id === card.id)) outages.push(card);
   const advice = modelAdviceOf(turn);
+  // Whether the reply already carries a recap line (the model's own "Got it — …", the studio's early line or the
+  // composed reply's recap): then no recap card repeats it (one recap per reply).
+  let recapSaid = false;
+  // The words are the studio's (a template), not the model's: the young voice reads them in everyday words.
+  let templated = false;
   if (!cancelled && !refused) {
-    if (text) text = reconcileReply(withEarlyRecap(text, before, after, userText), { after, turn });
-    else if (!failure && !outages.length && advice) {
-      // The model asked model_options and wrote nothing: the studio says the trade-off from the same numbers.
+    // The early recap line only for the voices that recap (balanced, detailed).
+    if (text) {
+      const opened = tv.profile.recap ? withEarlyRecap(text, before, after, userText) : text;
+      recapSaid = opened !== text || OWN_RECAP_RE.test(text);
+      text = reconcileReply(opened, { after, turn });
+    } else if (!failure && !outages.length && advice) {
+      // The model asked model_options and wrote nothing: the studio says the trade-off from the same numbers. The young
+      // voice never reads a model's name or price: one line that the comic keeps its art helper.
       const said = modelAdviceReply(advice, cost);
-      text = said.text;
+      text = tv.voice === 'young' ? studioLine('model_kept', 'young', {}, tv.seed) : said.text;
+      templated = true;
       // R5 / an outage: waiting comes first, so the retry chips lead (models.md §3.6 G); one picker chip.
       if (advice.streak.count >= R5_FAILURES || advice.outage) pushOutageSteps(turn, after, byok, said.steps);
       else pushNextSteps(turn, said.steps);
     } else if (failure) {
       // Never claim work "keeps drawing" when it already failed (b4b5774f): say what really happened.
+      templated = true;
       const runLine = runFailureLine(after, runOutcome(after, turn));
       text = reasonIsReply
-        ? [failure.userMessage, runLine].filter(Boolean).join(' ')
+        ? [failureText, runLine].filter(Boolean).join(' ')
         : runLine
           ? `Sorry — I couldn't finish my reply. ${runLine}`
           : turn.outcome === 'started' && !(outages.length && !turn.runs?.length)
             ? "Sorry — I couldn't finish my reply, but what I already started keeps drawing."
             : "Sorry — I couldn't finish that just now. Try again in a moment.";
-    } else if (!outages.length) text = composeTurnReply({ before, after, turn, userText });
+    } else if (!outages.length) {
+      text = composeTurnReply({ before, after, turn, userText, voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined });
+      templated = true;
+      const recap = recapLine(after);
+      recapSaid = !!recap && text.includes(recap);
+    }
     // Never a switch the director can't make, never a start the studio paused (an empty reply gets the outage line).
+    const wasEmpty = !text;
     const guarded = guardModelReply(text, { doc: after, outages, queued: turn.runs?.length ?? 0, cost });
     text = guarded.text;
+    if (wasEmpty && text) templated = true;
+    // The studio's own words in the young voice: everyday words, never "panel" or "render" (the model hears it in VOICE).
+    if (templated && text) text = plainCopy(text, tv.voice);
     pushNextSteps(turn, guarded.steps);
     if (advice) {
       // model_options ran: the picker is always one tap away; a failing provider also gets its retry chips (§3.6 G).
@@ -1037,31 +1123,67 @@ async function directorTurnBody(
       else if (!turn.nextSteps.some((s) => s.client?.type === 'open_model_picker')) pushNextSteps(turn, modelAdviceReply(advice, cost).steps.filter((s) => s.client));
     }
   }
-  if (cancelled && !text && !cards.length && !unread.length) {
-    recordTextSpend(ctx, tracker, 'chat', 'Director');
-    return;
-  }
-  const spokeBeforeStop = cancelled && !!text;
-  if (cancelled && !text) text = 'Stopped.';
-  // Early turns: a live recap card of what the studio understood (director.md §3.2).
-  if (!cancelled && !failure && !refused && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
-  // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps).
-  if (!cancelled && !refused && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options')) {
+  // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps). Drawings
+  // are decided instead (the look and the lead) with a Picked card to change it; a Picked card never counts as asking.
+  // Decided before the receipt is built, so the look and hero the drawing set are on it with their Undo. A side question
+  // changes nothing in the comic: images carried from earlier messages wait for a turn about the comic.
+  if (!cancelled && !refused && !side && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options' && c.blocking !== false)) {
     try {
       if (unassignedImages(after, images).length) {
-        const who = whoIsInTheseCard(after, images);
+        const drawn = drawingsPicked(after, images, tv.voice);
+        if (drawn) {
+          receiptWatch.record(() => ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' }));
+          cards.push(drawn.card);
+        }
+        const who = whoIsInTheseCard(ctx.session.doc, images);
         if (who) cards.push(who);
       }
     } catch (err) {
       logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
   }
+  // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
+  // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
+  const receipt = turnReceipt(receiptWatch, {
+    doc: ctx.session.doc,
+    steps: turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined)),
+    voice: tv.voice,
+    ...(cost.governed ? { words: (s: string) => governDollars(s, cost.view) } : {}),
+    projectId: ctx.projectId
+  });
+  // A Stop that changed nothing still posts nothing (an aborted step alone is not news).
+  if (cancelled && !text && !cards.length && !unread.length && !receiptCount(receipt)) {
+    recordTextSpend(ctx, tracker, 'chat', 'Director');
+    return;
+  }
+  const spokeBeforeStop = cancelled && !!text;
+  if (cancelled && !text) text = 'Stopped.';
+  // Early turns: a live recap card of what the studio understood (director.md §3.2), unless the reply already says it.
+  if (!cancelled && !failure && !refused && tv.profile.recap && !recapSaid && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
   // Governed users never read dollars, whoever wrote them (a template, or the model) — in the reply
   // and on its cards (ask_user options carry prices the model writes; hosted job notices too).
   if (cost.governed) {
     if (text) text = governDollars(text, cost.view);
     for (let i = 0; i < cards.length; i += 1) cards[i] = governCard(cards[i], cost.view);
   }
+  // A side question's answer ends with where it came from (the link stays shown, never folded behind More).
+  let sourceLine = '';
+  if (side && !cancelled && text) {
+    const tail = sourceTailOf(text);
+    if (tail.source) {
+      text = tail.body;
+      sourceLine = `Source: ${tail.source}`;
+    } else if (factSource && !text.includes(factSource)) sourceLine = studioLine('source', tv.voice, { source: factSource }, tv.seed);
+  }
+  // More (simple-creation.md § More): the first sentences show and the rest waits behind More. A sentence with a price,
+  // a failure or a safety change always shows; shown + ' ' + more is the whole (already governed) reply.
+  let more = '';
+  if (text && !cancelled) {
+    const shaped = shapeReply(text, tv.profile.shown);
+    text = shaped.text;
+    more = shaped.more ?? '';
+  }
+  text = [heard, text, sourceLine].filter(Boolean).join('\n\n');
   // Honest retry chips for renders this turn started that already failed.
   const run = runOutcome(after, turn);
   if (!cancelled && run.failed.length && !run.busy.length) pushNextSteps(turn, retryNextSteps(after, run.failed, byok));
@@ -1090,8 +1212,12 @@ async function directorTurnBody(
     text: [spokeBeforeStop ? `${text} (stopped)` : text, unreadReply.line].filter(Boolean).join('\n\n'),
     at: Date.now(),
     ...(cards.length ? { cards } : {}),
-    ...(!cancelled && !failure ? { suggestions: suggestNextSteps(after) } : {}),
-    ...(nextSteps.length ? { nextSteps } : {})
+    ...(more ? { more } : {}),
+    // No chips while the reply asks something open (an unanswered question, an open approval…), and never more than
+    // this voice shows (shared/comic/chipPolicy.ts).
+    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: after }) } : {}),
+    ...(nextSteps.length ? { nextSteps } : {}),
+    ...(receipt ? { receipt } : {})
   };
   const ops = [{ op: 'message' as const, msg: final }];
   session.commit(ops);

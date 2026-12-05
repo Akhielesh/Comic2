@@ -47,6 +47,7 @@ import {
   encodeStudioEvent,
   isStreamAttachRequest,
   normalizeTimeZone,
+  normalizeStudioHint,
   type AttachmentTarget,
   type SteerRequest,
   type SteerResponse,
@@ -78,7 +79,7 @@ import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/act
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, governedFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -91,8 +92,11 @@ import {
   screenTurnInput,
   type ScreenResult
 } from '../comic/safety/index.js';
-import { CRISIS_LINE, HIDDEN_MESSAGE_TEXT } from '../comic/safety/contentPolicy.js';
+import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
+import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
+import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
+import { simpleOn } from '../../../shared/comic/capabilities.js';
 import {
   LONG_MESSAGE_CHARS,
   getStudioSession,
@@ -641,13 +645,16 @@ export function parseStreamRequest(body: unknown): StreamRequest {
     if (!text && !attachments.length) throw bad('Type a message or attach something.');
     // The sender's time zone (history's "this morning"): a hint — kept when Intl knows it, else dropped, never a 400.
     const tz = normalizeTimeZone(body.tz);
+    // How the person sees the studio (simple-creation.md § Hint): kept when well formed, else dropped, never a 400.
+    const hint = normalizeStudioHint(body.hint);
     return {
       kind: 'message',
       text,
       ...(attachments.length ? { attachments } : {}),
       ...(attachmentTargets ? { attachmentTargets } : {}),
       ...(focus ? { focus } : {}),
-      ...(tz ? { tz } : {})
+      ...(tz ? { tz } : {}),
+      ...(hint ? { hint } : {})
     };
   }
   if (body.kind === 'action') {
@@ -666,7 +673,8 @@ export function parseStreamRequest(body: unknown): StreamRequest {
     const tz = normalizeTimeZone(body.tz);
     // A re-sent action's confirm moment: a hint, kept when valid, else dropped (never a 400).
     const confirmedAgoMs = confirmedAgoOf(body.confirmedAgoMs);
-    return { kind: 'action', action: action as unknown as StudioAction, ...(tz ? { tz } : {}), ...(confirmedAgoMs ? { confirmedAgoMs } : {}) };
+    const hint = normalizeStudioHint(body.hint);
+    return { kind: 'action', action: action as unknown as StudioAction, ...(tz ? { tz } : {}), ...(confirmedAgoMs ? { confirmedAgoMs } : {}), ...(hint ? { hint } : {}) };
   }
   throw bad('Send a message or an action.');
 }
@@ -810,6 +818,8 @@ export const isCostlyRequest = (request: StreamRequest): boolean => {
   const action = request.action;
   if (isSpendAction(action)) return true;
   if (action.type === 'approve_gate' || action.type === 'plan_pages' || action.type === 'start_director_draft') return true;
+  // A plan of work's Approve and Resume start its paid steps (live-agent.md § Plan of work).
+  if (action.type === 'approve_work_plan' || action.type === 'resume_work_plan') return true;
   return action.type === 'relayout_balloons' && !!action.useVision;
 };
 
@@ -818,6 +828,7 @@ export const restrictedRefusal = (request: StreamRequest): string | null => {
   if (request.kind === 'message') return hasLegacyImageUpload(request) ? RESTRICTED_UPLOAD_MESSAGE : null;
   const action = request.action;
   if (isSpendAction(action) || action.type === 'approve_gate' || action.type === 'start_director_draft') return RESTRICTED_SPEND_MESSAGE;
+  if (action.type === 'approve_work_plan' || action.type === 'resume_work_plan') return RESTRICTED_SPEND_MESSAGE;
   // The legacy paid re-check alias (it becomes a recheck_page spend) is a spend too.
   if (action.type === 'relayout_balloons' && action.useVision) return RESTRICTED_SPEND_MESSAGE;
   // regenerate_link re-publishes under a new slug (POST /publication/regenerate is refused too).
@@ -1400,7 +1411,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           return null;
         });
         if (cooldown && cooldown.until > Date.now()) throw new StudioError('COOLDOWN', cooldownMessage(cooldown.until), { status: 429 });
-        const rating = effectiveRating(session.doc, caps.ratingCeiling).rating;
+        const rating = turnRating(effectiveRating(session.doc, caps.ratingCeiling).rating, session.doc);
         const ctx = createStudioContext({
           req,
           session,
@@ -1421,7 +1432,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         seat();
       }
       if (screened.decision === 'block') {
-        const crisis = typeof screened.note === 'string' && screened.note.includes(CRISIS_LINE) ? ` ${CRISIS_LINE}` : '';
+        const crisis = crisisLineIn(screened.note);
         throw new StudioError('CONTENT_POLICY', `${STEER_BLOCKED_MESSAGE}${crisis}`, { status: 422 });
       }
       // The turn may have ended (or the inbox filled) while the screen ran. The push decides: a note is committed only
@@ -1554,7 +1565,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           capsFor(req, byok),
           (deps.qualityAccess || checkQualityAccess)(req, 'pro', byok).catch(() => ({ ok: true as const }))
         ]);
-        const rating: ContentRating = effectiveRating(session.doc, caps.ratingCeiling).rating;
+        // A stated young age in this comic ("I'm 8") lowers the turn's rating to PG (owner decision #2): recomputed every
+        // turn from the conversation and this message, never stored, and it never raises a rating.
+        const rating: ContentRating = turnRating(effectiveRating(session.doc, caps.ratingCeiling).rating, session.doc, request.kind === 'message' ? request.text : '');
         ctx = createStudioContext({
           req,
           session,
@@ -1567,6 +1580,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         });
         // History's director tools resolve "this morning" in the sender's zone (turnTimeZone of the history hooks).
         rememberTurnTimeZone(ctx, request.tz);
+        // How the person sees the studio, for this turn only (simple-creation.md § Hint): never stored, never logged.
+        if (request.hint) ctx.hint = request.hint;
         // Attachments are validated (and legacy images stored) before the stream opens, so a
         // bad file or a stale inbox path is a plain 400 with nothing persisted.
         if (request.kind === 'message') {
@@ -1663,7 +1678,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             }
             if (screened.decision === 'block') {
               logRefusal(req, 'stream', { code: 'CONTENT_POLICY', status: 422, ...shape, categories: screened.categories, strike: screened.strike });
-              const crisis = typeof screened.note === 'string' && screened.note.includes(CRISIS_LINE) ? ` ${CRISIS_LINE}` : '';
+              const crisis = crisisLineIn(screened.note);
               throw new StudioError('CONTENT_POLICY', `${ACTION_BLOCKED_MESSAGE}${crisis}`, { status: 422 });
             }
             screenNote = screened.note;
@@ -1764,7 +1779,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // (handmade_plan, a small direct ask). It waits for Approve exactly when that button does (confirm 'always', or past
     // the big-spend line): the tap opens the storyboard's own approval card (runFeatureAction decides it, as for the
     // bench) and claims no draft. The offer stays open; its card reads "Answer the open approval first" meanwhile.
-    if (quote.handmade && directAskWaits(session.doc, quote.estimate)) {
+    if (quote.handmade && directAskWaits(session.doc, quote.estimate, undefined, governedFor(turnCtx))) {
       logger.info('comic_draft_storyboard_gated', { projectId: turnCtx.projectId, pages: quote.pages, offer: !!offer });
       await runAction(turnCtx, { type: 'handmade_plan', quotedUsd: quote.estimate.usd }, { confirmed: true, origin: 'user', ...(turnCtx.caps ? { caps: turnCtx.caps } : {}) });
       return;
@@ -1907,7 +1922,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const idea = delegatedIdea(session.doc, text);
       if (session.doc.gate?.status === 'open') {
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
-        session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: 'Your drawing estimate is ready. Approve it when you’re ready to use your allowance.', at: Date.now(), cards: [{ type: 'gate', id: newId('card'), gateId: session.doc.gate.id }] } }]);
+        session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: sayLine(ctx, session.doc, 'estimate_ready', {}, session.doc.gate.id), at: Date.now(), cards: [{ type: 'gate', id: newId('card'), gateId: session.doc.gate.id }] } }]);
       } else if (!session.doc.pages.length) {
         await offerDirectorDraft(ctx, session, text, idea);
       } else {
@@ -1938,7 +1953,19 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       const cost = costFormatterFor(ctx);
       let routed: ReturnType<typeof routeIntent> = null;
       try {
-        routed = intentFor(session.doc, text, { byok: spendIsByok(ctx.keys), cost });
+        // "talk simpler" and friends (voiceIntent) only with the voices on; a young creator stays young.
+        const voiceNow = turnVoiceOf(ctx, session.doc, { text });
+        routed = intentFor(session.doc, text, {
+          byok: spendIsByok(ctx.keys),
+          cost,
+          voice: {
+            on: simpleOn(ctx.caps),
+            young: voiceNow.voice === 'young' || ctx.caps?.youngCreator === true,
+            seed: newId('line'),
+            // A tapped option or chip ("Keep it simple", "More detail") answers its question: never a voice change.
+            answering: !!prepared.answer || answersLastOffer(session.doc, text)
+          }
+        });
       } catch (err) {
         logger.warn('comic_intent_failed', { requestId: req.requestId, projectId: ctx.projectId, message: (err as Error)?.message });
       }
@@ -1956,6 +1983,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         };
         session.commit([
           { op: 'message', msg: user },
+          ...(routed.ops || []),
           { op: 'message', msg: reply }
         ]);
         logger.info('comic_intent_routed', { requestId: req.requestId, projectId: ctx.projectId, kind: routed.kind });
@@ -2000,7 +2028,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const before = session.doc;
     const parsed = parseIntent(text, before);
     if (!canFastPath(parsed, { enabled: true, attachments: 0, gateOpen: before.gate?.status === 'open' })) return false;
-    const rating = ctx.rating ?? effectiveRating(before, ctx.caps?.ratingCeiling).rating;
+    const rating = ctx.rating ?? turnRating(effectiveRating(before, ctx.caps?.ratingCeiling).rating, before, text);
     const turn = createDirectorTurn({ userText: text, rating, startedAt: Date.now(), runs: [], bgErrors: [] });
     const tool = buildTurnToolset(ctx, turn, toolGroups()).tools.find((t) => t.spec.function.name === parsed.tool);
     if (!tool || tool.cost !== 'free') return false;
@@ -2023,7 +2051,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const after = session.doc;
     const at = Date.now();
     const view = costFormatterFor(ctx).view;
-    const replyText = governDollars(composeTurnReply({ before, after, turn, userText: text }), view);
+    const tv = turnVoiceOf(ctx, after, { text, seed: newId('line') });
+    const replyText = governDollars(
+      composeTurnReply({ before, after, turn, userText: text, voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined }),
+      view
+    );
     const steps = [...(committed ? [{ label: 'Undo', client: { type: 'undo' as const } }] : []), ...turn.nextSteps].slice(0, DOC_LIMITS.nextSteps);
     session.commit([
       { op: 'message', msg: { id: newId('msg'), role: 'user', text, at } },

@@ -4,7 +4,7 @@
 
 import type { Project } from '../../../types';
 import { formatStudioProgress, isStudioV4Project, studioPageProgress } from '../../../services/studioDeepLink';
-import { COMIC_STAGES, STAGE_UNKNOWN, lowerFirst, stageView, type ComicStage, type StageFacts, type StagePlace, type StageView } from '../../../shared/comic/stage';
+import { COMIC_STAGES, STAGE_UNKNOWN, creditStepLabel, lowerFirst, stageView, type ComicStage, type StageFacts, type StagePlace, type StageView } from '../../../shared/comic/stage';
 import type { WorkAttention } from '../../../shared/comic/workspaceActivity';
 import { taskDestination, type TaskDestination } from './workspaceTaskTarget';
 
@@ -16,9 +16,10 @@ export const CONTINUE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * The help line under Start. The idea form (ComicCreationWorkspace) and Home's composer both read it from here, so a
- * change to what Start does is one edit.
+ * change to what Start does is one edit. What planning costs is its own line under it, priced for the typed idea
+ * (conversation/planningQuote.ts): a fixed sentence here could only say "allowance" without a number.
  */
-export const HOME_START_HELP = 'The Director uses your writing allowance to plan the story and choose a look. Approve one drawing estimate, then read your private comic.';
+export const HOME_START_HELP = 'The Director plans the story and chooses a look. Approve one drawing estimate, then read your private comic.';
 
 /** A comic's studio status as the organize data layer records it (only `phase` is read here). */
 export type ContinuePhase = 'idle' | 'drawing' | 'waiting' | 'attention' | 'published';
@@ -72,6 +73,13 @@ const relativeFormat = (locale: string | undefined): Intl.RelativeTimeFormat => 
     return new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
   }
 };
+
+/**
+ * The page's own language (`<html lang>`), the one language every card and the Continue card write their edit times in.
+ * Undefined outside a document (tests on node, the server), which the formatter reads as English.
+ */
+export const pageLocale = (): string | undefined =>
+  typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
 
 /** "edited 2 hours ago", "edited yesterday", "edited just now" (never a future time), in the given locale. */
 export function editedAgo(updatedAt: number, now: number, locale?: string): string {
@@ -213,7 +221,8 @@ const DESTINATION_HINT: Readonly<Record<TaskDestination, string>> = {
 const ATTENTION_NEXT: Readonly<Record<WorkAttention, string>> = {
   approval: 'Review the estimate',
   question: 'Answer the Director',
-  credit: 'Top up or switch key',
+  // No stage to say who pays: the card names the ways on (a top-up and a key switch are an own key's alone).
+  credit: creditStepLabel(undefined),
   plan: 'Review the plan',
   style: 'Choose a look',
   interrupted: 'Resume the draft',
@@ -224,7 +233,7 @@ const ATTENTION_NEXT: Readonly<Record<WorkAttention, string>> = {
  * The stage's own waits: what waits on the person never replaces them (they are what the conversation shows first). The
  * stage names every wait needsYouOf finds (stage.ts), so the card, the strip and the panel's row give one step.
  */
-const WAIT_STEPS: ReadonlySet<string> = new Set(['review_estimate', 'answer_director', 'top_up', 'follow_planning', 'resume_draft']);
+const WAIT_STEPS: ReadonlySet<string> = new Set(['review_estimate', 'review_work_plan', 'resume_work_plan', 'answer_director', 'top_up', 'follow_planning', 'resume_draft']);
 
 /**
  * A page whose drawing failed, by the stage's own counts. The summary's "render_failed" means ANY render failed: a page,

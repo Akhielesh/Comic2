@@ -22,7 +22,7 @@ const conversation: Msg[] = [
     text: 'Here is the plan.',
     at: 2,
     nextSteps: [
-      { label: 'Make it funnier', say: 'Make it funnier' },
+      { label: 'Make the hero braver', say: 'Make the hero braver' },
       { label: 'Make the cover', action: { type: 'render_cover', quotedUsd: 0.07 }, usd: 0.07 },
       { label: 'Read it', client: { type: 'open_reader' }, usd: 0 }
     ]
@@ -43,7 +43,7 @@ describe('NextStepChips — the live queue', () => {
   it('while a run holds the turn and nothing was sent, the newest reply’s chips stay: a text chip queues, an action chip waits, a client chip stays live', () => {
     const studio = makeFakeStudio({ doc: makeSampleDoc({ conversation: conversation.slice(0, 2) }), busy: true, turnLocked: true, queue: [] });
     render(<ConversationPane studio={studio} />);
-    const text = chips().getByRole('button', { name: 'Make it funnier' });
+    const text = chips().getByRole('button', { name: 'Make the hero braver' });
     expect(text).toBeEnabled();
     expect(text).toHaveAttribute('title', 'Adds to Up next. The director reads it when it finishes this step');
     expect(chips().getByRole('button', { name: /Make the cover/ })).toBeDisabled();
@@ -51,8 +51,8 @@ describe('NextStepChips — the live queue', () => {
     // The tap runs the step (runNextStep → send(), which queues it while the turn is locked); the row then reads what
     // was chosen (Q-SETTLE).
     fireEvent.click(text);
-    expect(studio.runNextStep).toHaveBeenCalledWith({ label: 'Make it funnier', say: 'Make it funnier' });
-    expect(screen.getByRole('group', { name: 'Next steps' }).textContent).toBe('You chose: Make it funnier');
+    expect(studio.runNextStep).toHaveBeenCalledWith({ label: 'Make the hero braver', say: 'Make the hero braver' });
+    expect(screen.getByRole('group', { name: 'Next steps' }).textContent).toBe('You chose: Make the hero braver');
   });
 
   it('without the queue the chips stay hidden while the director works (today’s behaviour)', () => {
@@ -70,7 +70,7 @@ describe('NextStepChips — the live queue', () => {
   });
 
   it('chipDisabled: text chips wait without the queue and queue with it; actions wait for the lock', () => {
-    const text: ChipModel = { step: { label: 'Make it funnier' } };
+    const text: ChipModel = { step: { label: 'Make the hero braver' } };
     const action: ChipModel = { step: { label: 'Make the cover', action: { type: 'render_cover' } } };
     const client: ChipModel = { step: { label: 'Read it', client: { type: 'open_reader' } } };
     const base = { pending: false, textPending: false, messageBusy: true, turnLocked: true };

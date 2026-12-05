@@ -9,6 +9,8 @@ import { getStylePreset, rankPresets } from '../../../../shared/comic/stylePrese
 import { newSession, opsOf, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { createDirectorTurn } from '../tools.js';
 import { ACTION_HANDLERS } from '../actions/index.js';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
+import { runFeatureAction } from '../jobs.js';
 import { FREE_NOTE, __setPresetBoardLookup, mergedAvoid, pickCardOps, runUsePreset } from '../actions/library.js';
 import { libraryToolGroup, parsePresetIds } from './library.js';
 
@@ -194,5 +196,34 @@ describe('use_preset action', () => {
     doc.style = { ...doc.style, presetId: 'noir-ink', avoid: ['full color', 'my rule'] };
     expect(mergedAvoid(doc, { ...getStylePreset('retro-pop')!, avoid: ['neon'] })).toEqual(['neon', 'my rule']);
     expect(pickCardOps(kidsDoc(), 'noir-ink')).toEqual([]);
+  });
+});
+
+describe('Library actions that are not here yet', () => {
+  const ON = { ...DEFAULT_CAPS, simple: true };
+  const refuse = async (type: 'library_save' | 'library_use' | 'import_classic_cast', caps = ON) => {
+    const session = newSession(kidsDoc());
+    const ctx = testContext(session, { caps });
+    const out = await runFeatureAction(ctx, ACTION_HANDLERS[type]!, { type } as never, { confirmed: true });
+    const said = session.doc.conversation.at(-1)!;
+    return { out, said: said.text };
+  };
+
+  it('say what the Director can do instead, before anything runs, and charge nothing', async () => {
+    for (const type of ['library_save', 'library_use', 'import_classic_cast'] as const) {
+      expect(ACTION_HANDLERS[type]?.spend).toBe(false);
+      const { out, said } = await refuse(type);
+      expect(out.outcome).toMatchObject({ status: 'blocked', code: 'NOT_AVAILABLE' });
+      expect(said, type).toMatch(/characters/);
+      expect(said, type).toMatch(/any page|again/);
+    }
+  });
+
+  it('never name the Library to a young creator (owner decision #4)', async () => {
+    for (const type of ['library_save', 'library_use', 'import_classic_cast'] as const) {
+      const { out, said } = await refuse(type, { ...ON, youngCreator: true });
+      expect(said, type).not.toMatch(/librar/i);
+      expect(out.outcome.message, type).not.toMatch(/librar/i);
+    }
   });
 });

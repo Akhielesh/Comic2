@@ -19,6 +19,7 @@ import { runDirectorDraft } from '../comic/directorDraft.js';
 import { recoveryOps, DIRECTOR_DRAFT_LEASE_MS, StudioSession } from '../comic/session.js';
 import { sanitizePublicDoc } from '../comic/store.js';
 import { runDirectorTurn } from '../comic/director.js';
+import { lineVariants, variantIndex } from '../comic/voice/lines/index.js';
 import { respondBlocked, screenTurnInput as realScreenTurnInput, type ScreenResult } from '../comic/safety/index.js';
 import { expand, installSafetyFakes, resetSafety, type SafetyFakes } from '../comic/safety/testkit.js';
 import type { RoutedIntent } from '../comic/intents.js';
@@ -35,7 +36,7 @@ import {
   type FakeImages,
   type ScriptedLlm
 } from '../comic/orchestrator.fakes.js';
-import { JOB_TIMINGS, MAX_STYLE_DIRECTIONS, noticeCard, planPagesUsd, spendIsByok } from '../comic/jobs.js';
+import { JOB_TIMINGS, MAX_STYLE_DIRECTIONS, estimateSpendAction, noticeCard, planPagesUsd, spendIsByok } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { textRatesOf } from '../../../shared/comic/priceBook.js';
 import { actionHandlerFor } from '../comic/actions/index.js';
@@ -822,6 +823,35 @@ describe('POST /projects/:id/stream', () => {
     expect(store.docs.get('proj-1')!.doc.cover.render.status).toBe('ready');
   });
 
+  it('a click whose bound price went stale opens Approve at the fresh price and starts nothing; the right price starts', async () => {
+    // docs/features/cost-optimization.md § Every spend binds its quote: the button sends the price it showed.
+    const doc = seed();
+    doc.settings.confirm = 'never';
+    const fresh = estimateSpendAction(doc, { type: 'render_cover' }, false, registryPriceBook()).usd;
+    const stale = 0.001;
+    expect(fresh).toBeGreaterThan(stale * 1.15 + 0.01);
+    const { events } = await stream('proj-1', { kind: 'action', action: { type: 'render_cover', quotedUsd: stale } });
+    expect(images.calls).toHaveLength(0);
+    const gated = store.docs.get('proj-1')!.doc;
+    expect(gated.gate).toMatchObject({ status: 'open', reason: 'policy', action: { type: 'render_cover' } });
+    expect(gated.gate!.estimateUsd).toBeCloseTo(fresh, 4);
+    expect(gated.cover.render.status).not.toBe('ready');
+    // The card says the price changed, in the wording this gate's own id picks from the voice's lines (simple-creation.md
+    // § Studio lines: a line rotates by a seed, so two gates in a row don't read the same).
+    const staleLines = lineVariants('gate_stale', 'balanced');
+    const said = staleLines[variantIndex('gate_stale', staleLines.length, gated.gate!.id)];
+    const saidShape = new RegExp(said.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+'));
+    expect(gated.conversation.some((m) => saidShape.test(m.text))).toBe(true);
+    expect((events[events.length - 1] as Extract<StudioEvent, { type: 'done' }>).spentUsd ?? 0).toBe(0);
+
+    // The same click carrying the price that holds runs at once.
+    store.docs.set('proj-1', { userId: 'user-1', doc: { ...plannedDoc(), settings: { ...plannedDoc().settings, confirm: 'never' } } });
+    await stream('proj-1', { kind: 'action', action: { type: 'render_cover', quotedUsd: fresh } });
+    expect(images.calls).toHaveLength(1);
+    expect(store.docs.get('proj-1')!.doc.gate?.status).not.toBe('open');
+    expect(store.docs.get('proj-1')!.doc.cover.render.status).toBe('ready');
+  });
+
   it('a re-sent "wait and retry" posts as confirmed when the person armed it: a question asked since stays open', async () => {
     const doc = seed();
     doc.settings.confirm = 'always';
@@ -985,6 +1015,9 @@ describe('POST /projects/:id/stream', () => {
         balloons: []
       });
       doc.format = { ...doc.format, pageCount: 4 };
+      // The person turned off the first-drawing review: under "never ask" the director's draw starts at once (the
+      // first drawing otherwise still asks, ag-plan never-ask fix).
+      doc.settings = { ...doc.settings, reviewFirstRender: false };
       // Sheets already drawn: the run goes straight to the pages.
       const drawn = (path: string) => ({ ...emptyRender(), status: 'ready' as const, asset: { path, source: 'generated' as const, at: 1 } });
       doc.cast = doc.cast.map((c) => ({ ...c, sheet: drawn(`u/user-1/p/proj-1/img/${c.id}.webp`) }));
@@ -1719,6 +1752,13 @@ describe('refusals before anything is persisted', () => {
     expect(restrictedRefusal({ kind: 'action', action: { type: 'relayout_balloons', pageId: 'p', useVision: true } })).toBe(RESTRICTED_SPEND_MESSAGE);
     expect(restrictedRefusal({ kind: 'action', action: { type: 'relayout_balloons', pageId: 'p' } })).toBeNull();
     expect(isCostlyRequest({ kind: 'action', action: { type: 'recheck_page', pageId: 'p' } })).toBe(true);
+    // A plan of work's Approve and Resume start paid steps; "Not now" is free.
+    expect(isCostlyRequest({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.5 } })).toBe(true);
+    expect(isCostlyRequest({ kind: 'action', action: { type: 'resume_work_plan', planId: 'wp_1' } })).toBe(true);
+    expect(isCostlyRequest({ kind: 'action', action: { type: 'decline_work_plan', planId: 'wp_1' } })).toBe(false);
+    expect(restrictedRefusal({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.5 } })).toBe(RESTRICTED_SPEND_MESSAGE);
+    expect(restrictedRefusal({ kind: 'action', action: { type: 'resume_work_plan', planId: 'wp_1' } })).toBe(RESTRICTED_SPEND_MESSAGE);
+    expect(restrictedRefusal({ kind: 'action', action: { type: 'decline_work_plan', planId: 'wp_1' } })).toBeNull();
   });
 });
 

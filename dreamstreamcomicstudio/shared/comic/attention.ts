@@ -5,7 +5,7 @@
 // pictures wait.
 //
 // Order of checks:
-//  1. approval: an open spend gate (doc.gate.status === 'open');
+//  1. approval: an open spend gate (doc.gate.status === 'open'), or a plan of work waiting for its one Approve;
 //  2. question: in any assistant message since the person's last message, newest first, while the card is still live
 //     by the settle rule (a later agent turn settles it; a message from work already running does not), an open options card with
 //     choices, an unresolved conflict card, an unanswered draft offer (while no draft is under way, and for a handmade book
@@ -26,7 +26,7 @@ export type NeedsWhy = 'approval' | 'question' | 'credit' | 'plan' | 'style';
 
 export interface NeedsYou {
   why: NeedsWhy;
-  /** 'gate:<gateId>' | 'card:<msgId>:<cardId>' | 'plan:<msgId>:<cardId>' | 'style:<msgId>:<cardId>'. */
+  /** 'gate:<gateId>' | 'work_plan:<planId>' | 'card:<msgId>:<cardId>' | 'plan:<msgId>:<cardId>' | 'style:<msgId>:<cardId>'. */
   key: string;
   /** approval: pictures waiting to be drawn. */
   imageCount?: number;
@@ -118,6 +118,9 @@ export function needsYouOf(doc: ComicDoc | null | undefined): NeedsYou | null {
       const n = Number.isFinite(gate.imageCount) && gate.imageCount > 0 ? Math.floor(gate.imageCount) : undefined;
       return { why: 'approval', key: `gate:${gate.id}`, ...(n ? { imageCount: n } : {}) };
     }
+    // A plan of work waiting for its one Approve is an approval like a gate (its card carries the Approve).
+    const plan = doc.workPlan;
+    if (plan && plan.status === 'proposed' && typeof plan.id === 'string') return { why: 'approval', key: `work_plan:${plan.id}` };
     const conv = list(doc.conversation);
     if (!conv.length) return null;
     const index = buildSettleIndex(doc);
