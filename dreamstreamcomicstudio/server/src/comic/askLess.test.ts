@@ -5,7 +5,7 @@
 // synthetic docs only: no network, $0.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
-import { MUST_ASK_ABOUTS, PICK_A_LOOK, offersYouDecide } from '../../../shared/comic/chipPolicy.js';
+import { MUST_ASK_ABOUTS, PICK_A_LOOK, chipPolicy, offersYouDecide } from '../../../shared/comic/chipPolicy.js';
 import { createEmptyDoc, newId, normalizeOptionsCard, type Card, type ComicDoc, type Msg, type RefAsset } from '../../../shared/comic/doc.js';
 import { tileHolds } from '../../../shared/comic/pickedTile.js';
 import { voiceProfile, type Voice } from '../../../shared/comic/voice.js';
@@ -528,5 +528,18 @@ describe('chips per voice (nextStepsFor)', () => {
       expect(steps.some((s) => s.label === PICK_A_LOOK.label && (s.usd ?? 0) === 0), voice).toBe(true);
       expect(steps.some((s) => /sheet/i.test(s.label)), voice).toBe(false);
     }
+  });
+
+  it('a finished comic: young hears Read to me first, simple reads first; Make another is quiet (outside the cap of 2)', () => {
+    const drawn = { status: 'ready' as const, history: [], asset: { path: 'u/x/p/y/img/a.png', source: 'generated' as const, at: 1 } };
+    const base = plannedDoc('p1');
+    const done: ComicDoc = { ...base, planStatus: 'approved', cover: { ...base.cover, render: drawn }, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
+    const labels = (voice: Voice) => nextStepsFor(done, { voice }).map((s) => s.label);
+    expect(labels('young')).toEqual(['Read to me', 'Read it', 'Make another']);
+    expect(labels('simple')).toEqual(['Read it', 'Read to me', 'Make another']);
+    expect(labels('balanced')).not.toContain('Read to me');
+    const toMe = nextStepsFor(done, { voice: 'young' })[0];
+    expect(toMe.client).toEqual({ type: 'open_reader', immersive: true, readAloud: true });
+    for (const voice of ['young', 'simple'] as const) expect(chipPolicy(nextStepsFor(done, { voice }), { voice }), voice).toHaveLength(3);
   });
 });

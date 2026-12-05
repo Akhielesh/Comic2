@@ -48,7 +48,8 @@ import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
 import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voice';
-import { chipPolicy, voiceChips } from '../../../shared/comic/chipPolicy';
+import { chipPolicy, isReadToMeStep, voiceChips } from '../../../shared/comic/chipPolicy';
+import { useHasVoice } from '../../../services/speech';
 import { useVoice } from '../voice/useVoice';
 
 const CLAMP_CHARS = 700;
@@ -585,10 +586,12 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   const liveCards = shown.filter((c) => settleFor(c)?.state !== 'settled');
   // The voice's chip table first (no fillers; young and simple get "Pick a look", no sheets before a plan, and
   // Read it · Make another once every page is drawn), then the cap and the no-chips-under-a-question rule.
+  // "Read to me" (fn-readaloud) only where this device has a voice for the comic's language.
+  const canReadAloud = useHasVoice(studio.doc ? studio.doc.format?.language || 'en' : null);
   const chips = showSuggestions
     ? chipPolicy(
-        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })),
-        { voice: sv.voice, cards: liveCards, doc: studio.doc }
+        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
+        { voice: sv.voice, cards: liveCards, doc: studio.doc, stepOf: (c) => c.step }
       )
     : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
