@@ -1485,7 +1485,7 @@ function ViewerInner({ id, nav, push, guest, onLeave, onPromoted }: { id: string
       : 'A quick preview through our server while the encrypted direct connection starts — passed along in memory, never stored, not end-to-end encrypted.'
     : `${relayFull
         ? 'The camera phone already sends its picture directly to four people over the internet, so you’re watching through our server instead'
-        : 'Your network blocks a direct connection, so the picture and sound come through our server instead'} — ${relayHow ?? 'passed along in memory, never stored, but not end-to-end encrypted like a direct connection.'}${relayNoSound ? ' This browser gets still pictures without live sound; alerts still arrive.' : ''} Direct video is retried in the background.`;
+        : 'Your network blocks a direct connection, so the picture and sound come through our server instead'} — ${relayHow ?? 'passed along in memory, never stored, but not end-to-end encrypted.'}${relayNoSound ? ' This browser gets still pictures without live sound; alerts still arrive.' : ''} Direct video is retried in the background.`;
   const stage = (
     <div className={cx('mv-stage', night && 'night', glow && `glow-${glow}`)} ref={stageRef} data-tour="mv-stage">
       <video ref={videoRef} autoPlay playsInline muted={muted} className={cx(!hasVideo && !relaySrc?.video && 'hidden')} />

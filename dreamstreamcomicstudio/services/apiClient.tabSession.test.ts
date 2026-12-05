@@ -28,7 +28,7 @@ vi.mock('./supabase', () => ({
   isStoredSession: h.isStored
 }));
 
-import { clearCachedAuthToken, get, post } from './apiClient';
+import { clearCachedAuthToken, del, get, patch, post, postStream, put } from './apiClient';
 import { addKey, ALL_PROVIDERS, listKeys } from './apiKeys';
 import { setProviderEnabled } from './sourceGovernance';
 
@@ -47,31 +47,94 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('apiClient provider governance', () => {
   const headers = () => ((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].headers as Record<string, string>);
+  const keyHeaders = () => Object.keys(headers()).filter((name) => /-key$/i.test(name));
 
   it('all sources off sends an empty allow-list and no keys, including an explicit legacy Gemini override', async () => {
     addKey({ provider: 'openrouter', key: 'local-test-key' });
     for (const provider of ALL_PROVIDERS) setProviderEnabled(provider, false);
-    await post('/api/test', {}, { apiKey: 'explicit-test-key' });
+    await post('/api/image/gemini', {}, { apiKey: 'explicit-test-key' });
     expect(headers()['X-Allowed-Sources']).toBe('');
-    expect(Object.keys(headers()).filter((name) => /-key$/i.test(name))).toEqual([]);
+    expect(keyHeaders()).toEqual([]);
   });
 
   it('a late legacy NVIDIA input is attached consistently with key presence', async () => {
     listKeys();
     localStorage.setItem('dreamstream_nvidia_key', 'legacy-test-key');
-    await get('/api/test');
+    await get('/api/models/catalog');
     expect(headers()['X-Nvidia-Key']).toBe('legacy-test-key');
   });
 
   it('Sarvam stays opt-in and disabled sources cannot send it', async () => {
     addKey({ provider: 'sarvam', key: 'sarvam-test-key' });
-    await post('/api/test', {});
+    const line = '/api/comic/projects/p1/sarvam-line';
+    await post(line, {});
     expect(headers()['X-Sarvam-Key']).toBeUndefined();
-    await post('/api/test', {}, { useSarvamKey: true });
+    await post(line, {}, { useSarvamKey: true });
     expect(headers()['X-Sarvam-Key']).toBe('sarvam-test-key');
     setProviderEnabled('sarvam', false);
-    await post('/api/test', {}, { useSarvamKey: true });
+    await post(line, {}, { useSarvamKey: true });
     expect(headers()['X-Sarvam-Key']).toBeUndefined();
+  });
+});
+
+describe('apiClient provider keys go to AI routes only', () => {
+  const headers = () => ((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].headers as Record<string, string>);
+  const keyHeaders = () => Object.keys(headers()).filter((name) => /-key$/i.test(name)).sort();
+
+  beforeEach(() => {
+    addKey({ provider: 'openrouter', key: 'or-test-key' });
+    addKey({ provider: 'nvidia', key: 'nv-test-key' });
+    addKey({ provider: 'pixazo', key: 'px-test-key' });
+    addKey({ provider: 'ideogram', key: 'ig-test-key' });
+  });
+
+  it('every method sends the keys to an AI route', async () => {
+    await post('/api/text/story-draft', {});
+    expect(keyHeaders()).toEqual(['X-Ideogram-Key', 'X-Nvidia-Key', 'X-OpenRouter-Key', 'X-Pixazo-Key']);
+    expect(headers()['X-OpenRouter-Key']).toBe('or-test-key');
+    await postStream('/api/chat/stream', {});
+    expect(headers()['X-OpenRouter-Key']).toBe('or-test-key');
+    await get('/api/models/verify?provider=openrouter');
+    expect(headers()['X-Nvidia-Key']).toBe('nv-test-key');
+    await put('/api/comic/projects/p1', {});
+    expect(headers()['X-Pixazo-Key']).toBe('px-test-key');
+    await patch('/api/comic/projects/p1/cast', {});
+    expect(headers()['X-Ideogram-Key']).toBe('ig-test-key');
+    await del('/api/comic/projects/p1/refs/r1');
+    expect(headers()['X-OpenRouter-Key']).toBe('or-test-key');
+  });
+
+  it('telemetry, analytics, feedback and other non-AI calls carry no key at all', async () => {
+    const calls: Array<() => Promise<unknown>> = [
+      () => post('/api/telemetry/events', {}),
+      () => post('/api/telemetry/feedback', {}),
+      () => post('/api/telemetry/reports', {}, { apiKey: 'explicit-test-key', useSarvamKey: true }),
+      () => get('/api/admin/analytics'),
+      () => put('/api/account/settings', {}),
+      () => get('/api/account/byok'),
+      () => get('/api/billing/summary'),
+      () => post('/api/shares', {}),
+      () => get('/api/connectors/connections'),
+      () => patch('/api/account/name', {}),
+      () => del('/api/chat/memory/m1'),
+      () => get('/api/chat/unfurl?url=https%3A%2F%2Fexample.com'),
+      () => get('/api/comic/public/library'),
+      () => postStream('/api/contact', {})
+    ];
+    for (const call of calls) {
+      await call();
+      expect(keyHeaders()).toEqual([]);
+      // The rest of the request is unchanged: the bearer token and governance still go.
+      expect(headers().Authorization).toBe('Bearer tab-own-token');
+      expect(headers()['X-Allowed-Sources']).toBeTypeOf('string');
+    }
+  });
+
+  it('a path that only looks like an AI route is judged by where it really goes', async () => {
+    await post('/api/chat/../telemetry/events', {});
+    expect(keyHeaders()).toEqual([]);
+    await post('/api/chat/%2e%2e/telemetry/feedback', {});
+    expect(keyHeaders()).toEqual([]);
   });
 });
 

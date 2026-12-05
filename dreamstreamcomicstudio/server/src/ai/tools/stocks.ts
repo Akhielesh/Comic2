@@ -23,7 +23,7 @@ import { fetchNews } from './news.js';
 import { alpacaEnabled, isAlpacaSymbol, getAlpacaQuote } from './alpaca.js';
 import { TtlCache } from '../../lib/cache.js';
 import { assertProviderBudget, noteProviderCall } from '../../lib/providerUsage.js';
-import { egressHeaders, egressUrlFor } from '../../lib/egressProxy.js';
+import { EGRESS_COOKIE_HEADER, egressRequestHeaders, egressUrlFor } from '../../lib/egressProxy.js';
 
 const QUOTE_URL = 'https://stooq.com/q/l/';
 const HISTORY_URL = 'https://stooq.com/q/d/l/';
@@ -177,7 +177,7 @@ const fetchWithEgressRetry = async (
     if (!relay) throw err;
     const t = withTimeout(signal, 14_000);
     try {
-      const res = await fetch(relay, { headers: { ...headers, ...egressHeaders() }, signal: t.signal });
+      const res = await fetch(relay, { headers: egressRequestHeaders(headers), signal: t.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status} (via egress)`);
       return res;
     } finally {
@@ -255,6 +255,9 @@ const sliceTail = (pts: StockPoint[], n: number): StockPoint[] => (pts.length > 
 const yfFundamentals = async (symbol: string, signal?: AbortSignal): Promise<StockStats | undefined> => {
   try {
     const cookieFrom = (res: Response): string => {
+      // Through the relay the cookie pairs arrive ready to send; direct, they come as Set-Cookie.
+      const relayed = res.headers.get(EGRESS_COOKIE_HEADER);
+      if (relayed) return relayed;
       const sc = (res.headers as { getSetCookie?: () => string[] }).getSetCookie?.();
       return (sc && sc.length ? sc : [res.headers.get('set-cookie') || ''])
         .map((c) => c.split(';')[0])
@@ -282,7 +285,7 @@ const yfFundamentals = async (symbol: string, signal?: AbortSignal): Promise<Sto
       const relay = egressUrlFor('https://fc.yahoo.com/');
       if (relay) {
         try {
-          cookie = await cookieAttempt(relay, egressHeaders());
+          cookie = await cookieAttempt(relay, egressRequestHeaders());
         } catch {
           /* fundamentals stay best-effort */
         }

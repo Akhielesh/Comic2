@@ -84,9 +84,9 @@ describe.skipIf(!HAS_GITHUB)('GitHub workflows (repo root .github/)', () => {
     }
   });
 
-  it('has Dependabot (npm + actions) with a cooldown of at least 7 days', () => {
+  it('has Dependabot (npm, actions and the backend image) with a cooldown of at least 7 days', () => {
     const cfg = read(path.join(GITHUB, 'dependabot.yml'));
-    for (const eco of ['npm', 'github-actions']) {
+    for (const eco of ['npm', 'github-actions', 'docker']) {
       const section = cfg.split(/\n\s*- package-ecosystem:/).find((s) => s.trimStart().startsWith(eco) || s.includes(`package-ecosystem: ${eco}`));
       expect(section, eco).toBeTruthy();
       const days = Number(/cooldown:\s*\n\s*default-days:\s*(\d+)/.exec(section!)?.[1]);

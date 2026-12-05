@@ -2,22 +2,48 @@
 // redeem them; redemptions are recorded (an "active tester" = has a redemption).
 // All access goes through the service role (tables are write-only-by-service-role).
 
+import { randomInt } from 'node:crypto';
 import { getSupabaseAdmin } from './supabase.js';
 import { logger } from '../lib/logger.js';
 import { normalizeEmail } from './emailStore.js';
 import { APP_PUBLIC_URL, sendBetaInvite } from './mailer.js';
 import { isStudioInviteId, type StudioInviteId } from '../../../shared/email/index.js';
 
-// Human-friendly, unambiguous alphabet (no 0/O/1/I) for codes like DS-7K9F-Q3MX.
+// Human-friendly, unambiguous alphabet (no 0/O/1/I) for codes like DS-7K9F-Q3MX-H2WE-5RTA.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const randomBlock = (n: number) => {
+const BLOCK_LENGTH = 4;
+/** Four blocks of four: 16 symbols drawn with the platform CSPRNG (80 bits). */
+const CODE_BLOCKS = 4;
+const randomBlock = () => {
   let out = '';
-  for (let i = 0; i < n; i++) out += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  for (let i = 0; i < BLOCK_LENGTH; i++) out += ALPHABET[randomInt(ALPHABET.length)];
   return out;
 };
-const generateCode = () => `DS-${randomBlock(4)}-${randomBlock(4)}`;
+export const generateCode = () => `DS-${Array.from({ length: CODE_BLOCKS }, randomBlock).join('-')}`;
 
-const normalizeCode = (raw: unknown) => String(raw || '').trim().toUpperCase();
+/**
+ * The two shapes ever issued: DS-XXXX-XXXX (the first codes, still valid wherever they were handed
+ * out, referral links included) and DS-XXXX-XXXX-XXXX-XXXX. Nothing else is looked up.
+ */
+const SYMBOL = `[${ALPHABET}]`;
+const BLOCK = `${SYMBOL}{${BLOCK_LENGTH}}`;
+const CODE_FORMAT = new RegExp(`^DS-${BLOCK}-${BLOCK}(?:-${BLOCK}-${BLOCK})?$`);
+/** Longer than any code (22 characters) plus room for the spaces people paste around one. */
+const MAX_RAW_CODE_LENGTH = 64;
+
+/**
+ * A code as typed or pasted: trimmed, upper-case, without spaces, and with typographic dashes
+ * (from a document or an email client) read as the plain hyphen.
+ */
+export const normalizeInviteCode = (raw: unknown): string => {
+  if (typeof raw !== 'string' || raw.length > MAX_RAW_CODE_LENGTH) return '';
+  return raw.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '').toUpperCase();
+};
+
+export const isInviteCodeFormat = (code: string): boolean => CODE_FORMAT.test(code);
+
+/** The one answer for a code that cannot be used: unknown, wrong shape, revoked, expired or used up. */
+export const INVITE_CODE_UNUSABLE = "That invite code can't be used. Check it, or ask for a new one.";
 
 export interface GenerateInput {
   count?: number;
@@ -367,22 +393,25 @@ export interface RedeemResult {
 }
 
 export const redeemInvite = async (input: { code: unknown; userId: string; email?: string | null }): Promise<RedeemResult> => {
-  const code = normalizeCode(input.code);
-  if (!code) return { ok: false, message: 'Enter an invite code.' };
+  if (input.code == null || (typeof input.code === 'string' && !input.code.trim())) {
+    return { ok: false, message: 'Enter an invite code.' };
+  }
+  const code = normalizeInviteCode(input.code);
+  // Every code that cannot be used gets the same answer, whatever the reason.
+  if (!isInviteCodeFormat(code)) return { ok: false, message: INVITE_CODE_UNUSABLE };
 
   try {
     const admin = getSupabaseAdmin();
-    // Codes are generated uppercase; match case-insensitively to be forgiving.
+    // Codes are stored exactly as generated (upper-case); the normalised code matches one exactly.
     const { data: invite, error } = await admin
       .from('access_invites')
       .select('id, code, status, max_uses, use_count, expires_at, metadata, created_by')
-      .ilike('code', code)
+      .eq('code', code)
       .maybeSingle();
     if (error) throw error;
-    if (!invite) return { ok: false, message: 'That invite code is not valid.' };
-    if (invite.status === 'revoked') return { ok: false, message: 'That invite code has been revoked.' };
+    if (!invite || invite.status === 'revoked') return { ok: false, message: INVITE_CODE_UNUSABLE };
     if (invite.expires_at && Date.parse(String(invite.expires_at)) < Date.now()) {
-      return { ok: false, message: 'That invite code has expired.' };
+      return { ok: false, message: INVITE_CODE_UNUSABLE };
     }
 
     // Already redeemed by this user → idempotent success.
@@ -395,7 +424,7 @@ export const redeemInvite = async (input: { code: unknown; userId: string; email
     if (existing) return { ok: true, alreadyRedeemed: true, message: "You're already in — invite already redeemed." };
 
     if (Number(invite.use_count) >= Number(invite.max_uses)) {
-      return { ok: false, message: 'That invite code has already been fully used.' };
+      return { ok: false, message: INVITE_CODE_UNUSABLE };
     }
 
     const { error: redeemError } = await admin.from('access_invite_redemptions').insert({

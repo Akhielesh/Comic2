@@ -8,8 +8,9 @@
  *      Free means Home Wi-Fi, Direct, Google Drive or this device. Something that goes through
  *      our servers but costs the user nothing (a broadcast) is "free for you", and says it goes
  *      through our servers in the same breath.
- *   2. "end-to-end" is never claimed for the server relay: it isn't end-to-end encrypted yet
- *      (it may only say "not end-to-end encrypted").
+ *   2. "end-to-end" is never claimed: not for the server relay, which isn't end-to-end encrypted
+ *      yet (it may only say "not end-to-end encrypted"), and not for Direct or Home Wi-Fi either,
+ *      which are "a direct, encrypted connection between your devices".
  *   3. Dollars appear only inside "What this costs DreamStream (est.)", always marked as an
  *      estimate at list price and never as a charge. Users are not charged (D1).
  *   4. Every action that uses our servers says so before it starts.
@@ -95,7 +96,7 @@ export const PATH_PILL: Readonly<Record<StreamPath, string>> = {
 /** The pill's tooltip: what the path means for cost and privacy. */
 export const PATH_TIP: Readonly<Record<StreamPath, string>> = {
   lan: 'Straight between your devices. Nothing leaves your home, and it keeps working if the internet drops.',
-  direct: 'Device to device, end-to-end encrypted. No server in between.',
+  direct: 'A direct, encrypted connection between your devices. No server in between.',
   turn: 'Your network blocks direct links, so an encrypted relay forwards it. It can’t see your video. It uses relay data — Direct and Home Wi-Fi don’t.',
   // The wording privacyCopy.unit.test.ts requires for the server relay.
   server: 'Passed along by our server in memory only, never stored, not end-to-end encrypted.',
@@ -274,7 +275,7 @@ export const USAGE = {
   offline: 'Couldn’t load this month’s usage right now — it loads again when you come back here.',
   signedOut: 'Sign in to see your calls and 7-day copies here. What this device saved and watched is below.',
   homeWifi: 'nothing left your home',
-  direct: 'device to device, end-to-end encrypted',
+  direct: 'encrypted, straight between your devices',
   drive: 'yours to keep',
   device: 'on this device',
   relayNoCount: 'Direct and Home Wi-Fi don’t count',

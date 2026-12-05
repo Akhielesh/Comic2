@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Plane } from 'lucide-react';
 import type { BoardingPassArtifact, BoardingPassStatus } from '../../../apiTypes';
+import { encodeQr, qrPath } from '../../../live/monitor/qr';
 import { Surface, SurfaceTitle, SurfaceSubtitle, Badge, withAlpha, useCompact } from './kit';
 
 // Apple-Wallet boarding pass in the calm-studio glass language.
 //  • detailed — a 3D flip card: the FRONT is the pass (airline + flight + status
 //    badge, big IATA route with a plane on a hairline, gate/seat/group/boards
-//    stats and a QR of the confirmation); tapping flips (rotateY) to the BACK
+//    stats and a QR of the confirmation, drawn on this device); tapping flips (rotateY) to the BACK
 //    with passenger, fare, baggage, aircraft, duration and agent tips. A soft
 //    status-colored edge glow tints the card. Reduced motion swaps instantly.
 //  • compact — a one-row glance: "UA 82 · IAD → BLR · 10:45" + status badge,
@@ -59,6 +60,46 @@ const Endpoint: React.FC<{ point: BoardingPassArtifact['from']; align: 'left' | 
     )}
   </div>
 );
+
+/** The QR tile's side in CSS pixels (h-16 / w-16). */
+const QR_TILE_PX = 64;
+
+/**
+ * The confirmation (or flight number) as a QR code, encoded and drawn on this device with the same
+ * dependency-free encoder as the baby monitor's share link (live/monitor/qr.ts): the code never leaves the
+ * page for an online QR service. Black on a white tile with the standard 4-module quiet zone in both themes,
+ * and a whole number of pixels per module when the code fits (even, sharp squares scan best from a screen).
+ * Text longer than the encoder holds draws no QR: the confirmation is on the back of the pass anyway.
+ */
+export const PassQr: React.FC<{ text: string }> = ({ text }) => {
+  const qr = useMemo(() => {
+    try {
+      return encodeQr(text);
+    } catch {
+      return null;
+    }
+  }, [text]);
+  if (!qr) return null;
+  const n = qr.size + 8;
+  const perModule = Math.floor(QR_TILE_PX / n);
+  const px = perModule >= 2 ? perModule * n : QR_TILE_PX;
+  return (
+    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded bg-white ring-1 ring-[var(--ds-hairline)]">
+      <svg
+        viewBox={`0 0 ${n} ${n}`}
+        width={px}
+        height={px}
+        role="img"
+        aria-label={`QR code for ${text}`}
+        shapeRendering="crispEdges"
+        data-version={qr.version}
+      >
+        <rect width={n} height={n} fill="#fff" />
+        <path d={qrPath(qr, 4)} fill="#000" />
+      </svg>
+    </div>
+  );
+};
 
 /** "Passenger / Confirmation / …" row on the back of the pass. */
 const BackRow: React.FC<{ label: string; value?: string }> = ({ label, value }) =>
@@ -164,14 +205,7 @@ export const BoardingPass: React.FC<{ data: BoardingPassArtifact }> = ({ data })
                   <Stat label="Group" value={data.boardingGroup} />
                   <Stat label="Boards" value={data.boardingTime} />
                 </div>
-                {qrPayload && (
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(qrPayload)}`}
-                    alt={`QR code for ${qrPayload}`}
-                    loading="lazy"
-                    className="h-16 w-16 shrink-0 rounded bg-white p-1 ring-1 ring-[var(--ds-hairline)]"
-                  />
-                )}
+                {qrPayload && <PassQr text={qrPayload} />}
               </div>
               <p className="mt-1 text-[9px] text-[var(--ds-muted)]">tap for details ↻</p>
             </div>

@@ -84,6 +84,10 @@ import { drainStudioSessions, studioSessionsReadyForRelease } from './comic/sess
 import { comicImageCapacity, comicTextCapacity } from './comic/generationCapacity.js';
 import { connectorsWebhookRouter } from './connectors/sync/webhooks.js';
 import { seedConnectorCatalog } from './connectors/index.js';
+import { installProcessGuards, runtimeVersionsLine } from './lib/processGuards.js';
+
+// A rejected promise nobody handles is logged (name and message only) and the server keeps running.
+installProcessGuards();
 
 validateRuntimeConfig();
 
@@ -345,6 +349,7 @@ app.use(errorHandler);
 
 const httpServer = app.listen(PORT, () => {
   console.log(`DreamStream API listening on :${PORT}`);
+  console.log(runtimeVersionsLine());
   // The mailer is dormant-by-design when unconfigured and skips sends WITHOUT logging to
   // email_log, so say so loudly here — otherwise "no emails and no errors" is undebuggable.
   if (EMAIL_WORKER_URL && EMAIL_HMAC_SECRET && !EMAIL_WORKER_URL.includes('<')) {

@@ -18,3 +18,4 @@ export {
   parseStudioIds
 } from './templates.js';
 export type { EmailTemplateName, EmailKind, EmailParams, RenderedEmail, SenderRole, StudioInviteId } from './templates.js';
+export { linkOrigins, parseOrigins, pinLinkParams } from './links.js';

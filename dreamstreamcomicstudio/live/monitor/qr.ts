@@ -1,5 +1,6 @@
 /**
- * QR codes for the nursery share link, drawn on this device.
+ * QR codes for the nursery share link (and the chat's boarding pass,
+ * components/chat/artifacts/BoardingPass.tsx), drawn on this device.
  *
  * The share link carries the link's secret code, so it must never be sent to
  * an online QR service (api.qrserver.com and friends would see — and could

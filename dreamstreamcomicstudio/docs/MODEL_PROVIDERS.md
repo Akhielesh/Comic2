@@ -42,6 +42,17 @@ request header (this device's key)  >  account key (user_api_keys, encrypted)  >
 - **Client** (`services/apiKeys.ts`, `services/apiClient.ts`): keys live in localStorage
   (multi-key, one active per provider, optional monthly limit) and attach as
   `X-<Provider>-Key` headers, gated by source governance (`services/sourceGovernance.ts`).
+  They ride **only on the AI routes that call a provider with the caller's key**
+  (`services/providerKeyRoutes.ts`): `/api/assistant`, `/api/chat`, `/api/text`, `/api/image`,
+  `/api/vision`, `/api/comic`, `/api/keys`, `/api/models/catalog`, `/api/models/verify`,
+  `/api/recipes/run`, `/api/recipes/distill` and `/api/ventures/intake`, less the studio paths
+  that never call a model (chat link previews, URL reads, widget refresh, the memory list,
+  preferences and deletes; the public reader, comic admin and oEmbed). The path is judged
+  where it really goes (`..` and `%2e%2e` resolved). Telemetry, analytics, feedback, account,
+  billing, sharing, connectors and every other call go without any key; the bearer token and
+  `X-Allowed-Sources` still go everywhere. A new endpoint inside an AI studio keeps the user's
+  key; a new AI route elsewhere is added to `PROVIDER_KEY_ROUTES`
+  (`services/providerKeyRoutes.test.ts`, `services/apiClient.tabSession.test.ts`).
 - **Server** (`middleware/keys.ts`): `attachKeys` resolves every provider header → env
   into `req.apiKeys.providerKeys` (generic map) plus named fields for the original
   providers. `middleware/accountKeys.ts` fills in the account-stored key when no header is

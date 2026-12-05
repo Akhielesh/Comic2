@@ -45,7 +45,7 @@
  * relay just as on the direct picture.
  *
  * Frames and sound pass through the room's memory: NOT end-to-end encrypted
- * like the direct picture (with or without TURN), and never stored.
+ * (the direct picture, with or without TURN, is DTLS-SRTP), and never stored.
  */
 
 import { RelayPacer, RELAY_MAX_BUFFERED } from './videoBudget';

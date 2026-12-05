@@ -26,6 +26,9 @@ const labelCls = cn(OVERLINE, 'mb-1 block');
 
 type Tab = 'compose' | 'invite' | 'log';
 
+// The console's own names for the link params a preview can leave out.
+const LINK_LABELS: Record<string, string> = { ctaUrl: 'the button URL' };
+
 // One status vocabulary for the delivery log (always beside the word).
 const statusTone = (s: string): StatusState =>
   s === 'sent' ? 'healthy' : s === 'failed' || s === 'rate_limited' ? 'error' : s === 'suppressed' || s === 'skipped' ? 'attention' : 'waiting';
@@ -272,7 +275,7 @@ export const EmailConsole: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className={labelCls}>Subject (optional override)</label>
+              <label className={labelCls}>Subject (announcement and product update)</label>
               <input className={inputCls} value={fields.subject} onChange={(e) => setFields({ ...fields, subject: e.target.value })} />
             </div>
             <div>
@@ -290,9 +293,10 @@ export const EmailConsole: React.FC = () => {
               </div>
               <div>
                 <label className={labelCls}>Button URL</label>
-                <input className={inputCls} value={fields.ctaUrl} onChange={(e) => setFields({ ...fields, ctaUrl: e.target.value })} placeholder="https://…" />
+                <input className={inputCls} value={fields.ctaUrl} onChange={(e) => setFields({ ...fields, ctaUrl: e.target.value })} placeholder="https://dreamstreamstudio.ai/…" />
               </div>
             </div>
+            <p className={cn('text-xs', MUTED)}>Links open only our own sites (dreamstreamstudio.ai, its comics and stream hosts). Any other link is left out of the email.</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={doPreview} disabled={busy === 'preview'}>
                 {busy === 'preview' ? <Loader2 size={14} className="motion-safe:animate-spin" /> : <Eye size={14} />} Preview
@@ -319,6 +323,12 @@ export const EmailConsole: React.FC = () => {
           {/* Live preview */}
           <div>
             <label className={labelCls}>Preview {preview ? `— ${preview.subject}` : ''}</label>
+            {preview?.droppedLinks?.length ? (
+              <p role="status" className={cn('mb-2 rounded-[var(--ds-radius-control)] border px-3 py-2 text-sm text-[var(--ds-ink)]', STATUS_SURFACE.attention)}>
+                Left out: {preview.droppedLinks.map((key) => LINK_LABELS[key] || key).join(', ')}.{' '}
+                {preview.droppedLinks.length === 1 ? 'It isn’t on one of our sites, so the email goes out without it.' : 'They aren’t on our sites, so the email goes out without them.'}
+              </p>
+            ) : null}
             <div className="overflow-hidden rounded-[var(--ds-radius-panel)] border border-[var(--ds-hairline)] bg-[var(--ds-surface)]" style={{ height: 520 }}>
               {preview ? (
                 <iframe title="email preview" sandbox="" srcDoc={preview.html} className="w-full h-full" />

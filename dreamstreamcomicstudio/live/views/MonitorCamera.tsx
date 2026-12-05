@@ -3,7 +3,7 @@
 // A FaceTime-grade camera: real lenses (back, ultra-wide, front) with live
 // preview, zoom, flip, two-way audio (parents' voices play on this speaker)
 // and parents' video calls shown full-screen. Live only, never recorded:
-// video/audio go peer-to-peer (end-to-end encrypted) to the family's devices —
+// video/audio go peer-to-peer (DTLS-SRTP, encrypted) to the family's devices —
 // and, for viewers the direct picture can't reach (a network that blocks it,
 // a full camera, or for a moment while it connects), as one small relay
 // stream through the room (never stored; monitor/relay.ts). With a room that
@@ -1217,7 +1217,7 @@ function CameraInner({ id, nav, push }: { id: string; nav: Nav; push: PushToast 
             {phase === 'starting' ? 'Opening the camera…' : err ? 'Try again' : 'Allow camera & microphone'}
           </Btn>
           <p className="faint" style={{ margin: 0, fontSize: 12.5 }}>
-            <Icon name="shield" size={12} /> Live only — nothing is recorded or stored. The picture and sound go device-to-device, end-to-end encrypted, wherever the network allows.{' '}
+            <Icon name="shield" size={12} /> Live only — nothing is recorded or stored. The picture and sound go over a direct, encrypted connection between your devices wherever the network allows.{' '}
             {/* Holding the family's key, this phone only ever sends the server path sealed (relayCrypto.ts) — say so; otherwise, the plain truth. */}
             {keysRef.current?.holds()
               ? 'For a moment while a connection starts, when a network blocks direct video, or when the camera is full, they pass through our server instead: in memory only, never stored, and end-to-end encrypted with your family’s key — our server passes them along without being able to see or hear them.'

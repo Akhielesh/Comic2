@@ -29,3 +29,9 @@ alter table public.mcp_servers enable row level security;
 drop policy if exists mcp_servers_owner on public.mcp_servers;
 create policy mcp_servers_owner on public.mcp_servers
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Server only: the backend reads and writes this table with the service role
+-- (server/src/services/mcpRegistry.ts), and the browser keeps its own list in localStorage
+-- (services/mcpServers.ts), so the API roles get no access at all (as connection_credentials).
+-- The owner policy above stays as a second fence should a grant ever come back. Safe to run again.
+revoke all on public.mcp_servers from anon, authenticated;

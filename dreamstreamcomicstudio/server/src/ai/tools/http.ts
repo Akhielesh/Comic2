@@ -4,6 +4,10 @@
 // User-Agent and error shaping are uniform. Network failures throw a clear Error
 // which each tool catches and degrades into a plain message (never an unhandled
 // rejection that would break the agentic loop).
+//
+// HTTPS only: every address these helpers fetch — the first one, each redirect hop and the egress
+// relay — must be https://. Anything else is refused before a byte is sent (assertHttpsUrl). The
+// one exception is a loopback test server while the test runner is running.
 
 import { assertProviderBudget, noteProviderCall, pageProviderFor, providerForUrl } from '../../lib/providerUsage.js';
 import { egressHeaders, egressUrlFor } from '../../lib/egressProxy.js';
@@ -11,6 +15,75 @@ import { fetchPublicUrl } from './mcpClient.js';
 import { readTextCapped } from './cappedBody.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Redirect hops followed (each one re-checked) before a request gives up. */
+export const MAX_REDIRECTS = 5;
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const underTestRunner = (): boolean => process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
+
+/**
+ * Throw unless `url` is an https:// address. Plain http is allowed only to a loopback host
+ * (localhost, 127.0.0.1, [::1]) while the test runner is running, so tests can stand up a local
+ * server; in the running app it is always refused.
+ */
+export const assertHttpsUrl = (url: string): void => {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('The service address is not a valid URL');
+  }
+  if (parsed.protocol === 'https:') return;
+  if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname) && underTestRunner()) return;
+  throw new Error(`${hostOf(url)} was not called: tools only fetch https:// addresses`);
+};
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * The only request headers that follow a redirect to another origin. Everything else (Authorization,
+ * provider API keys, the egress relay key, provider-specific headers) belongs to the origin it was
+ * written for and is left behind, whatever its name.
+ */
+const CROSS_ORIGIN_HEADERS = new Set(['accept', 'accept-language', 'user-agent']);
+
+/** `headers` reduced to CROSS_ORIGIN_HEADERS (names arrive lower-cased from Headers). */
+export const headersForAnotherOrigin = (headers: HeadersInit | undefined): Headers => {
+  const kept = new Headers();
+  new Headers(headers).forEach((value, name) => {
+    if (CROSS_ORIGIN_HEADERS.has(name)) kept.set(name, value);
+  });
+  return kept;
+};
+
+const originOf = (url: string): string => new URL(url).origin;
+
+/**
+ * fetch that follows redirects itself so every hop is checked by assertHttpsUrl: a 3xx whose
+ * Location is not https is refused instead of followed. A hop to another origin carries only the
+ * CROSS_ORIGIN_HEADERS from then on. GET only (every helper here reads).
+ */
+const fetchHttpsOnly = async (url: string, init: RequestInit): Promise<Response> => {
+  let current = url;
+  let hopInit = init;
+  for (let hop = 0; ; hop++) {
+    assertHttpsUrl(current);
+    const res = await fetch(current, { ...hopInit, redirect: 'manual' });
+    const location = REDIRECT_STATUSES.has(res.status) ? res.headers.get('location') : null;
+    if (!location) return res;
+    await res.body?.cancel().catch(() => undefined);
+    if (hop >= MAX_REDIRECTS) throw new Error(`${hostOf(url)} redirected too many times`);
+    let next: string;
+    try {
+      next = new URL(location, current).href;
+    } catch {
+      throw new Error(`${hostOf(url)} redirected to an invalid address`);
+    }
+    if (originOf(next) !== originOf(current)) hopInit = { ...hopInit, headers: headersForAnotherOrigin(hopInit.headers) };
+    current = next;
+  }
+};
 
 // A descriptive UA — several free APIs (Wikipedia, Nominatim, USGS) ask callers to
 // identify themselves and may rate-limit or block anonymous default agents.
@@ -49,7 +122,7 @@ const withTimeout = async <T>(
     else opts.signal.addEventListener('abort', onAbort, { once: true });
   }
   try {
-    const res = await fetch(url, {
+    const res = await fetchHttpsOnly(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: accept, ...(opts.headers || {}) },
       signal: controller.signal
     });
@@ -114,6 +187,7 @@ const isAbortError = (err: unknown): boolean => (err as { name?: string } | null
  * caller's cancel) covers the headers AND the body.
  */
 export const fetchJson = async <T = unknown>(url: string, opts: FetchOptions = {}): Promise<T> => {
+  assertHttpsUrl(url); // before the budget: a refused address is neither sent nor metered
   assertProviderBudget(url);
   try {
     const out = await fetchDirectThenEgress(url, opts.accept || 'application/json', opts, async (res) => {
@@ -136,6 +210,7 @@ export const fetchJson = async <T = unknown>(url: string, opts: FetchOptions = {
 
 /** GET text/XML/CSV, throwing on a non-2xx status. Budget-metered; one deadline covers the body. */
 export const fetchText = async (url: string, opts: FetchOptions = {}): Promise<string> => {
+  assertHttpsUrl(url);
   assertProviderBudget(url);
   try {
     const out = await fetchDirectThenEgress(url, opts.accept || 'text/plain, */*', opts, (res) => res.text());
@@ -176,6 +251,7 @@ export interface CappedText {
  * per-host bucket: lib/providerUsage.ts pageProviderFor).
  */
 export const fetchTextCapped = async (url: string, opts: CappedFetchOptions): Promise<CappedText> => {
+  assertHttpsUrl(url);
   // A user/model page is metered in its own per-host bucket, never as a named provider.
   const meter = opts.publicOnly ? pageProviderFor(url) : providerForUrl(url);
   assertProviderBudget(url, Date.now(), meter);
@@ -198,7 +274,8 @@ export const fetchTextCapped = async (url: string, opts: CappedFetchOptions): Pr
   try {
     let res: Response;
     try {
-      res = opts.publicOnly ? await fetchPublicUrl(url, init) : await fetch(url, init);
+      // fetchPublicUrl checks every hop itself (https, public host, pinned IP).
+      res = opts.publicOnly ? await fetchPublicUrl(url, init) : await fetchHttpsOnly(url, init);
     } catch (err) {
       noteProviderCall(url, false, Date.now(), meter);
       throw err;

@@ -422,13 +422,6 @@ export const TOOL_CATALOG: ToolMeta[] = [
     dataShape: 'News card (split reader): stories with points/comments.', docsUrl: 'https://hn.algolia.com/api',
     keywords: ['hacker news', 'hn', 'tech news', 'startup', 'show hn', 'developer community', 'trending tech']
   },
-  {
-    name: 'number_fact', label: 'Number facts', category: 'knowledge', kind: 'api', provider: 'Numbers API',
-    description: 'Interesting fact about a number, math property, year or date.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Text: a single fact.', docsUrl: 'http://numbersapi.com',
-    keywords: ['number fact', 'fact about', 'math fact', 'this day', 'year', 'date fact', 'trivia number']
-  },
   // ----------------------------------------------------------------- words ------
   {
     name: 'define_word', label: 'Dictionary', category: 'words', kind: 'api', provider: 'Free Dictionary',
@@ -489,27 +482,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     dataShape: 'Data table: place, region, coordinates.', docsUrl: 'https://www.zippopotam.us',
     keywords: ['zip', 'zip code', 'postal code', 'postcode', 'area code', 'what city is']
   },
-  {
-    name: 'find_university', label: 'Universities', category: 'geo', kind: 'api', provider: 'Hipolabs',
-    description: 'Search universities/colleges by name and country with official sites.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Data table: linked universities + country.', docsUrl: 'http://universities.hipolabs.com',
-    keywords: ['university', 'universities', 'college', 'school', 'campus', 'higher education']
-  },
   // ----------------------------------------------------------------- space ------
   {
-    name: 'iss_location', label: 'ISS tracker', category: 'space', kind: 'api', provider: 'Where the ISS at? / Open Notify',
+    name: 'iss_location', label: 'ISS tracker', category: 'space', kind: 'api', provider: 'Where the ISS at?',
     description: "The International Space Station's live position, altitude and speed.",
-    auth: 'none', rateLimit: '~1 req/s (no key, dual-source)',
+    auth: 'none', rateLimit: '~1 req/s (no key)',
     dataShape: 'Live map: ISS ground point with altitude/speed.', docsUrl: 'https://wheretheiss.at/w/developer',
     keywords: ['iss', 'space station', 'international space station', 'where is the iss', 'satellite position']
-  },
-  {
-    name: 'people_in_space', label: 'People in space', category: 'space', kind: 'api', provider: 'Open Notify',
-    description: 'Astronauts currently in space and their spacecraft.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Data table: astronaut × spacecraft.', docsUrl: 'http://open-notify.org',
-    keywords: ['who is in space', 'people in space', 'astronauts', 'cosmonauts', 'how many in space']
   },
   {
     name: 'earthquakes', label: 'Earthquakes', category: 'space', kind: 'api', provider: 'USGS',

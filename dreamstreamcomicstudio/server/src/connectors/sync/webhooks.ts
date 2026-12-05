@@ -17,6 +17,7 @@ import { Router } from 'express';
 import { connectorRegistry } from '../index.js';
 import { findConnectionsByAccount } from '../store.js';
 import { triggerSync } from './trigger.js';
+import { tokenMatches } from '../../lib/tokenMatch.js';
 
 export const connectorsWebhookRouter = Router();
 
@@ -26,9 +27,9 @@ connectorsWebhookRouter.post('/:connectorId', async (req, res) => {
   const token = webhookToken();
   if (!token) return res.status(503).json({ error: { message: 'Webhooks not configured' } });
 
-  // Constant-ish shared-token check (header or query).
+  // Shared-token check (header or query), compared by digest in constant time (lib/tokenMatch.ts).
   const provided = String(req.headers['x-connector-webhook-token'] || req.query.token || '');
-  if (provided !== token) return res.status(401).json({ error: { message: 'Invalid webhook token' } });
+  if (!tokenMatches(provided, [token])) return res.status(401).json({ error: { message: 'Invalid webhook token' } });
 
   const connectorId = String(req.params.connectorId || '');
   const connector = connectorRegistry.get(connectorId);

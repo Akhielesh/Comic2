@@ -2,8 +2,8 @@
 
 A private, never-recording baby monitor inside Stream Studio (`/live#/monitor`).
 One device in the nursery is the **camera**; any device the family signs in on can
-**watch**. Video and sound go peer-to-peer (WebRTC, DTLS-SRTP, end-to-end
-encrypted); the server relays signaling, status numbers and events — and, only for
+**watch**. Video and sound go peer-to-peer (WebRTC, DTLS-SRTP: a direct, encrypted
+connection between the devices); the server relays signaling, status numbers and events — and, only for
 a viewer the direct picture can't reach (a network that blocks it, or a camera that's
 full) or for a moment while it connects, the relay picture and sound, passed through
 its memory and never stored, not end-to-end encrypted until ADR 0006's Phase 0 relay
@@ -266,7 +266,7 @@ a second to connect (the *instant picture*), and when the camera's direct slots 
   connects aren't listed as “on the relay”, but the camera's “N through the server”
   counts them (it's every relay subscriber, from `relay_want`).
 - *Privacy*: relay video and sound pass through the Durable Object's memory — **not
-  end-to-end encrypted** (only P2P, direct or through TURN, is) and never stored. The
+  end-to-end encrypted** (P2P, direct or through TURN, is DTLS-SRTP) and never stored. The
   pill (“Via our server · 12 fps”, “Quick preview”) and its tooltip say so.
 - *Cost*: 15 fps with sound is ~540k incoming WebSocket messages per 10 h night — 27k
   billed requests at the 20:1 ratio, ≈ $0.004 a night — plus ~2 acks/s per relay viewer;
@@ -768,8 +768,10 @@ changes are live. Operations, secrets and the account-takeover playbook:
 **True today.**
 - The monitor **never records**: no video, audio or pictures are stored on our servers (R2 holds
   only Stream Studio broadcast segments, never monitor media).
-- Direct and Home Wi-Fi media are end-to-end encrypted between the devices (WebRTC DTLS-SRTP).
-  TURN forwards encrypted packets it can't read. The **relay picture** (through our server) is the
+- Direct and Home Wi-Fi media are encrypted between the devices (WebRTC DTLS-SRTP). The app
+  calls this "a direct, encrypted connection between your devices" and never "end-to-end"
+  (`live/monitor/privacyCopy.unit.test.ts`, rule 2 in `live/costCopy.ts`). TURN forwards
+  encrypted packets it can't read. The **relay picture** (through our server) is the
   exception: it passes through the room's memory unencrypted until the Phase 0 relay encryption is
   live, and the pill says "via our server" while it is in use.
 - Every socket authenticates in its **first frame** (never a token in a URL); members are checked

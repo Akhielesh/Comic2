@@ -31,6 +31,29 @@ updates:
       prefix: deps
     labels: [dependencies]
 
+  # The backend's Node image (Dockerfile.cloudflare and the Railway Dockerfile), pinned to one
+  # exact release by tag and digest: Dependabot bumps both together within Node 22. A new major
+  # moves by hand with engines and the workflows. tests/edge/nodeRuntime.test.ts fails the pull
+  # request until .nvmrc and .node-version name the same release.
+  - package-ecosystem: docker
+    directory: /dreamstreamcomicstudio
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: '05:17'
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: node
+        versions: ['>=23']
+    groups:
+      node-image:
+        patterns: ['node']
+    commit-message:
+      prefix: deps
+    labels: [dependencies]
+
   # SHA-pinned actions: Dependabot bumps the SHA and the `# vX.Y.Z` comment together.
   - package-ecosystem: github-actions
     directory: /

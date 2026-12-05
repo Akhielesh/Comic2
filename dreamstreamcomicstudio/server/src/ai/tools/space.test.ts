@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { issToMarker, quakesToMarkers, astrosToTable, launchesToTable } from './space.js';
+import { issToMarker, quakesToMarkers, launchesToTable } from './space.js';
 
 describe('issToMarker', () => {
   it('builds a labeled marker with telemetry in the description', () => {
@@ -10,7 +10,7 @@ describe('issToMarker', () => {
     expect(m.description).toBe('altitude ~421 km · speed ~27,572 km/h · daylight side of Earth');
   });
 
-  it('omits the description when only the position is known (Open Notify fallback)', () => {
+  it('omits the description when only the position is known', () => {
     const m = issToMarker({ latitude: 10, longitude: 20 });
     expect(m.description).toBeUndefined();
   });
@@ -39,23 +39,6 @@ describe('quakesToMarkers', () => {
   it('skips features with missing coordinates or magnitude', () => {
     const bad = [{ properties: { mag: 5 } }, { geometry: { coordinates: [1, 2] }, properties: {} }];
     expect(quakesToMarkers(bad)).toHaveLength(0);
-  });
-});
-
-describe('astrosToTable', () => {
-  it('builds a name/craft table with a per-craft summary subtitle', () => {
-    const table = astrosToTable([
-      { name: 'Oleg Kononenko', craft: 'ISS' },
-      { name: 'Tracy Dyson', craft: 'ISS' },
-      { name: 'Li Guangsu', craft: 'Tiangong' }
-    ]);
-    expect(table.subtitle).toBe('3 aboard 2 spacecraft');
-    expect(table.columns[1]).toMatchObject({ label: 'Spacecraft', kind: 'badge' });
-    expect(table.rows).toEqual([
-      ['Oleg Kononenko', 'ISS'],
-      ['Tracy Dyson', 'ISS'],
-      ['Li Guangsu', 'Tiangong']
-    ]);
   });
 });
 
