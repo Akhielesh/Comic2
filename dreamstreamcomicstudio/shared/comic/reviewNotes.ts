@@ -66,3 +66,81 @@ export function savedReviewNotes(doc: ComicDoc, page: Page): ReviewNote[] {
   }
   return notes;
 }
+
+// ── Table read (fn-readaloud) ─────────────────────────────────────────────────────────────────────────────────────────
+// The owner listens to the comic read aloud in the studio and flags the lines that do not sound right. A flag is a free
+// note kept on their device (services/tableReadFlags.ts); the flags become one focused message for the Director that the
+// studio puts in the message box. Nothing here sends anything.
+
+/** A line the owner flagged during a Table read. */
+export interface TableReadFlag {
+  lineId: string;
+  pageId: string;
+  /** When it was flagged (ms). */
+  at: number;
+}
+
+/** At most this many lines go into one message (the rest wait for the next one). */
+export const TABLE_READ_MESSAGE_LINES = 20;
+const QUOTE_CHARS = 160;
+
+interface FlagPlace {
+  flag: TableReadFlag;
+  page: Page;
+  panel: number;
+  order: number;
+  text: string;
+  kind: string;
+  speakerId?: string;
+}
+
+/** The flags whose line is still in the comic, in reading order (page, panel, line), one per line. */
+export function liveTableReadFlags(doc: Pick<ComicDoc, 'pages'>, flags: readonly TableReadFlag[]): TableReadFlag[] {
+  return placesOf(doc, flags).map((p) => p.flag);
+}
+
+function placesOf(doc: Pick<ComicDoc, 'pages'>, flags: readonly TableReadFlag[]): FlagPlace[] {
+  const byLine = new Map<string, TableReadFlag>();
+  for (const f of flags) if (f && typeof f.lineId === 'string' && !byLine.has(f.lineId)) byLine.set(f.lineId, f);
+  const out: FlagPlace[] = [];
+  let order = 0;
+  for (const page of doc.pages) {
+    page.panels.forEach((panel, panelIndex) => {
+      for (const line of panel.lines) {
+        order += 1;
+        const flag = byLine.get(line.id);
+        if (!flag) continue;
+        out.push({ flag: { ...flag, pageId: page.id }, page, panel: panelIndex + 1, order, text: line.text, kind: line.kind, speakerId: line.speakerId });
+      }
+    });
+  }
+  return out;
+}
+
+const quote = (text: string): string => {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > QUOTE_CHARS ? `${t.slice(0, QUOTE_CHARS - 1).trimEnd()}…` : t;
+};
+
+/**
+ * One focused message for the Director from a Table read's flags: each flagged line with its page, panel and speaker,
+ * quoted. Empty when no flag's line is left. The studio puts it in the message box; the owner sends it (or not).
+ */
+export function tableReadMessage(doc: Pick<ComicDoc, 'pages' | 'cast'>, flags: readonly TableReadFlag[]): string {
+  const places = placesOf(doc, flags);
+  if (!places.length) return '';
+  const shown = places.slice(0, TABLE_READ_MESSAGE_LINES);
+  const who = (p: FlagPlace): string => {
+    if (p.kind === 'caption') return 'caption';
+    if (p.kind === 'sfx') return 'sound effect';
+    const name = p.speakerId ? doc.cast.find((c) => c.id === p.speakerId)?.name?.trim() : '';
+    return name || 'a line';
+  };
+  const lines = shown.map((p) => `- Page ${p.page.n}, panel ${p.panel}, ${who(p)}: “${quote(p.text)}”`);
+  const more = places.length - shown.length;
+  return [
+    `Table read notes: ${places.length === 1 ? 'this line did' : 'these lines did'} not sound right read aloud. Please look at ${places.length === 1 ? 'it' : 'them'} and suggest better wording:`,
+    ...lines,
+    ...(more > 0 ? [`(and ${more} more)`] : [])
+  ].join('\n');
+}

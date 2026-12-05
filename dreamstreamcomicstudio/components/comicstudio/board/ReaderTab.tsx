@@ -29,11 +29,15 @@
 // duplicate homes (docs/design/clean-and-smooth.md, C2).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Images, Languages, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
 import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
+import { tableReadMessage } from '../../../shared/comic/reviewNotes';
+import { unlockSpeech, useHasVoice } from '../../../services/speech';
+import { useTableReadFlags } from '../../../services/tableReadFlags';
+import { composeInStudio } from '../conversation/composerBus';
 import type { ReaderRequest, StudioController } from '../types';
 import { useIsAdmin } from '../../../hooks/useIsAdmin';
 import { platformDocsVisible } from '../../../services/platformFlags';
@@ -219,8 +223,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [lookOpen, setLookOpen] = useState(false);
-  // `readAloud`: open reading aloud (a Read to me chip).
-  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean } | null>(null);
+  // `readAloud`: open reading aloud (a Read to me chip, Table read). `tableRead`: the owner's Table read ("Flag this line").
+  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean; tableRead?: boolean } | null>(null);
   const sheetAnchor = useRef<HTMLSpanElement>(null);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -419,6 +423,21 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     setSheetOpen(false);
     setImmersive({ intro });
   };
+  // Table read (fn-readaloud): the owner hears the comic read aloud by this device (free) and flags lines that do not
+  // sound right. Offered only when the device has a voice for the edition on screen.
+  const canTableRead = useHasVoice(L.lang);
+  const tableFlags = useTableReadFlags(doc);
+  const openTableRead = () => {
+    unlockSpeech();
+    setSheetOpen(false);
+    setImmersive({ intro: false, readAloud: true, tableRead: true });
+  };
+  const sendFlags = () => {
+    const text = tableReadMessage(doc, tableFlags.flags);
+    if (!text) return;
+    composeInStudio({ text, focus: true });
+    tableFlags.clear();
+  };
   const preview = () => {
     setSheetOpen(false);
     if (shareUrl) {
@@ -447,6 +466,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       >
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
+      {canTableRead && (
+        <GhostButton size="sm" onClick={openTableRead} aria-label="Table read" title="Hear it read aloud on this device and flag lines to fix" data-action="table-read">
+          <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
+        </GhostButton>
+      )}
       <span ref={sheetAnchor} className="inline-flex shrink-0">
         <GhostButton
           size="sm"
@@ -527,11 +551,33 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
         ) : null}
       </div>
     ) : null;
+  // Table read flags (kept on this device): one message for the Director, put in the message box, never sent by itself.
+  const flagCount = tableFlags.flags.length;
+  const tableReadNotice =
+    flagCount > 0 ? (
+      <div
+        role="status"
+        data-testid="table-read-flags"
+        className={cx('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 py-1.5 text-[12.5px] text-[var(--ds-ink)]', !compactH && 'mx-3 mt-2')}
+      >
+        <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1">
+          {flagCount} {flagCount === 1 ? 'line' : 'lines'} flagged in your Table read
+        </span>
+        <GhostButton size="xs" onClick={sendFlags}>
+          Send to the Director
+        </GhostButton>
+        <GhostButton size="xs" onClick={tableFlags.clear}>
+          Clear
+        </GhostButton>
+      </div>
+    ) : null;
   const floated = (notice: React.ReactNode) => notice && <div className={cx('bg-[var(--ds-surface-strong)]', RADIUS_CONTROL, SHADOW_SOFT)}>{notice}</div>;
-  const overlay = compactH && (fallbackNotice || statusNotice) ? (
+  const overlay = compactH && (fallbackNotice || statusNotice || tableReadNotice) ? (
     <>
       {floated(fallbackNotice)}
       {floated(statusNotice)}
+      {floated(tableReadNotice)}
     </>
   ) : undefined;
 
@@ -545,6 +591,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       {!compactH && fallbackNotice}
       {lookOpen && <ReaderLookPanel studio={studio} doc={doc} />}
       {!compactH && statusNotice}
+      {!compactH && tableReadNotice}
       <div className="min-h-0 flex-1">
         <ComicReaderView
           doc={localized}
@@ -655,6 +702,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           language={L.slot}
           endCard={shareUrl ? { shareUrl } : undefined}
           readAloudOnOpen={!!immersive.readAloud}
+          // The owner's Table read only: shared and public readers never get "Flag this line" (they only read).
+          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: tableFlags.toggle } : undefined}
           onExit={() => setImmersive(null)}
         />
       )}

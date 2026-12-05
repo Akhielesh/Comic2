@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fakeUrlFor, makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { resetSpeechForTests } from '../../../services/speech';
@@ -154,3 +156,17 @@ describe('Read to me in the immersive reader', () => {
   });
 });
 
+describe('the read-only gate', () => {
+  const app = join(__dirname, '..', '..', '..');
+  const sources = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (name === 'node_modules' || name.startsWith('.')) return [];
+      if (statSync(path).isDirectory()) return sources(path);
+      return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+    });
+  it('only the owner’s studio Read view passes Table read to a reader; shared and public readers never do', () => {
+    const passing = [...sources(join(app, 'components')), join(app, 'App.tsx')].filter((f) => /\btableRead=\{/.test(readFileSync(f, 'utf8'))).map((f) => relative(app, f));
+    expect(passing).toEqual(['components/comicstudio/board/ReaderTab.tsx']);
+  });
+});
