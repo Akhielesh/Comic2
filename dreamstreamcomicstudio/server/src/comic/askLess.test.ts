@@ -16,6 +16,7 @@ import { materialGaps, openQuestionsLine, YOU_DECIDE_TEXT } from './replies.js';
 import { buildDirectorTools, createDirectorTurn, MUST_ASK, mustAskOf, offerChoicesTool, pickedChoiceOf, type DirectorTurn } from './tools.js';
 import { costFormatter } from './costText.js';
 import type { TurnVoice } from './voice.js';
+import { logger } from '../lib/logger.js';
 
 beforeEach(() => {
   JOB_TIMINGS.retryBackoffMs = 0;
@@ -378,6 +379,18 @@ describe('pick_option: a tap on another tile', () => {
     await (await startAction(ctx, { type: 'pick_option', msgId: msg.id, cardId: card.id, optionId: card.picked! }, { confirmed: false, origin: 'user' })).done;
     expect(session.doc.style.presetId).toBe('watercolor-storybook');
     expect(llm.calls).toHaveLength(0);
+  });
+
+  it('a changed pick is counted by what it was about, and nothing else (KID-5 counter)', async () => {
+    const { session, msg, card } = await pickedTurn();
+    const info = vi.spyOn(logger, 'info');
+    const ctx = testContext(session, { llm: scriptedLlm(), caps: ON });
+    const chalk = card.choices.find((c) => c.label === 'Soft chalk')!;
+    await (await startAction(ctx, { type: 'pick_option', msgId: msg.id, cardId: card.id, optionId: chalk.id }, { confirmed: false, origin: 'user' })).done;
+    // Already picked: no change, no count.
+    await (await startAction(ctx, { type: 'pick_option', msgId: msg.id, cardId: card.id, optionId: chalk.id }, { confirmed: false, origin: 'user' })).done;
+    expect(info.mock.calls.filter(([event]) => event === 'comic_picked_change')).toEqual([['comic_picked_change', { about: 'style' }]]);
+    info.mockRestore();
   });
 
   it('an Undo on the reply’s receipt takes the pick back: its tile is no longer "already picked", and a tap applies it again', async () => {

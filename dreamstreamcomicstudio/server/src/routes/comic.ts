@@ -67,6 +67,7 @@ import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
 import { refreshOfferedBook } from '../comic/workPlan.js';
+import { bookChangeAbout, logPickedChange } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
 import { checkQualityAccess, studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
@@ -1729,7 +1730,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             else await turnCtx.track(run());
             // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
             // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.
-            if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') await refreshOfferedBook(turnCtx);
+            if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') {
+              // A free change while a Book card is offered (KID-5 counter): Look, Length or Friends, by its ops' kinds.
+              const offered = session.doc.workPlan;
+              if (runnable.type === 'patch' && offered?.kind === 'book' && offered.status === 'proposed') logPickedChange(bookChangeAbout(runnable.ops));
+              await refreshOfferedBook(turnCtx);
+            }
           }
         }
       } catch (err) {
