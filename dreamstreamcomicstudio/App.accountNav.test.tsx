@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // navtheme NT-2a: one way to the DreamStream settings from Comic Studio, and Back returns to the place the person left.
-// The real App on the comics host, signed in, with the real New comic / All comics frame and the real account menu;
+// The real App on the comics host, signed in, with the real New comic / My comics frame and the real account menu;
 // Settings itself is a stand-in (its own tests cover it), and nothing reaches the network.
 import React from 'react';
 import { readFileSync } from 'node:fs';
@@ -173,7 +173,7 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');
     render(<App />);
-    // With a comic in the list the frame opens on All comics; New comic opens the idea form.
+    // With a comic in the list the frame opens on My comics; New comic opens the idea form.
     fireEvent.click(await screen.findByRole('button', { name: 'New comic' }, SLOW));
     fireEvent.change(await screen.findByLabelText(/Comic name/), { target: { value: 'The Lantern Ferry' } });
     fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A ferry that only sails at night.' } });
@@ -204,7 +204,7 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     expect(retry.slice(0, 5)).toEqual(first.slice(0, 5));
   });
 
-  it('All comics → Preferences → Back → All comics', async () => {
+  it('My comics → Preferences → Back → My comics', async () => {
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');
     render(<App />);
@@ -215,7 +215,7 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await findTrigger();
     expect(screen.queryByLabelText(/Comic name/)).toBeNull();
-    expect(screen.getAllByText('All comics').length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
   });
 
   it('a comic → API keys → Back → the same comic', async () => {
@@ -271,7 +271,7 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('dashboard'));
   });
 
-  it('a request made inside Settings keeps the Back it had: All comics → Preferences → Profile → Back → All comics', async () => {
+  it('a request made inside Settings keeps the Back it had: My comics → Preferences → Profile → Back → My comics', async () => {
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');
     render(<App />);
@@ -284,7 +284,7 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await findTrigger();
     expect(screen.queryByTestId('settings')).toBeNull();
-    expect(screen.getAllByText('All comics').length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
   });
 });
 

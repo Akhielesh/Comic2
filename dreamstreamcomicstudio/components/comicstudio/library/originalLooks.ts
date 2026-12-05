@@ -27,6 +27,28 @@ export function originalLook(slug: string) {
   };
 }
 
+/** A generated line's label: "Format", "Art direction", "Page shape"… (a short run of words, then a colon and a space). */
+const LINE_LABEL = /^\s*(\p{L}[\p{L} ]{0,31}?)\s*:\s/u;
+const labelOf = (line: string): string | undefined => LINE_LABEL.exec(line)?.[1].toLowerCase();
+
+/**
+ * The idea with a look's brief written into it. Each of the brief's labelled lines ("Format: …", "Art direction: …", and
+ * any label a later look adds) replaces the idea's line with the same label, wherever it sits, so picking a second
+ * "Start a comic like this" swaps the first look's lines instead of stacking another pair under them. The person's own
+ * lines stay as they are, and the brief goes at the end after a blank line. Applying the same brief again changes nothing.
+ */
+export function withLookBrief(idea: string, brief: string): string {
+  const next = brief.trim();
+  if (!next) return idea;
+  const labels = new Set(next.split('\n').map(labelOf).filter((label): label is string => !!label));
+  const lines = idea.split('\n');
+  const kept = labels.size ? lines.filter((line) => !labels.has(labelOf(line) ?? '')) : lines;
+  // A brief without labels is added once.
+  if (!labels.size && idea.includes(next)) return idea;
+  const base = (kept.length < lines.length ? kept.join('\n').replace(/\n{3,}/g, '\n\n') : idea).trimEnd();
+  return base ? `${base}\n\n${next}` : next;
+}
+
 const pendingKey = 'comicstudio.library-look.v1';
 /** Only the public edition identifier crosses the sign-in round trip in this tab. */
 export function rememberOriginalLook(slug?: string) {

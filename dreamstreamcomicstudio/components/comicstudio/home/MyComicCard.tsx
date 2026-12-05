@@ -32,8 +32,6 @@ import { StageMarks } from '../stage/stageMarks';
 import { coverCandidates, PROJECT_NAME_MAX, type MyComicCardModel, type MyComicNext } from './homeModel';
 import type { TaskDestination } from './workspaceTaskTarget';
 
-export const DUPLICATE_UNAVAILABLE_FOR_STUDIO = "Duplicate isn't available for studio comics yet";
-
 /** What a card asks of the page. Every handler takes the comic's id, so one stable set serves every card. */
 export interface MyComicCardActions {
   /** Open the comic, at `destination` when one is given (a board tab, the conversation, the Share sheet). */
@@ -329,17 +327,9 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
                 <Info aria-hidden="true" />
                 Details
               </MenuItem>
-              {studio ? (
-                // A studio comic's content lives server-side (comic_docs): copying the listing row would make a comic with
-                // no document, so not yet. The row stays, disabled, with the reason as its name.
-                <MenuItem disabled aria-label={DUPLICATE_UNAVAILABLE_FOR_STUDIO} className="items-start">
-                  <Copy aria-hidden="true" className="mt-0.5" />
-                  <span className="flex min-w-0 flex-col">
-                    <span>Duplicate</span>
-                    <span className={cn('text-[length:var(--ds-text-sm)] leading-4', MUTED)}>Not yet for studio comics</span>
-                  </span>
-                </MenuItem>
-              ) : (
+              {/* A studio comic's content lives server-side (comic_docs): copying the listing row would make a comic with no
+                  document, so its menu offers no Duplicate (a row that can never be chosen is only noise). */}
+              {!studio && (
                 <MenuItem onSelect={() => actions.duplicate(id)}>
                   <Copy aria-hidden="true" />
                   Duplicate

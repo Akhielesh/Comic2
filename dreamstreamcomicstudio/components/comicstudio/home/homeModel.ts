@@ -73,6 +73,13 @@ const relativeFormat = (locale: string | undefined): Intl.RelativeTimeFormat => 
   }
 };
 
+/**
+ * The page's own language (`<html lang>`), the one language every card and the Continue card write their edit times in.
+ * Undefined outside a document (tests on node, the server), which the formatter reads as English.
+ */
+export const pageLocale = (): string | undefined =>
+  typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
+
 /** "edited 2 hours ago", "edited yesterday", "edited just now" (never a future time), in the given locale. */
 export function editedAgo(updatedAt: number, now: number, locale?: string): string {
   const age = Math.max(0, now - updatedAt);

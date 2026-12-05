@@ -36,7 +36,7 @@ const WIDE = formFactorFor({ w: 1440, h: 900 });
 const PHONE = formFactorFor({ w: 360, h: 740, coarse: true });
 const framed = (ff: ReturnType<typeof formFactorFor>, navigation: ComicProjectNavigationProps) => (
   <FormFactorProvider value={ff}>
-    <ComicWorkspaceFrame title="All comics" navigation={navigation} onHome={vi.fn()}>
+    <ComicWorkspaceFrame title="My comics" navigation={navigation} onHome={vi.fn()}>
       <p>Content</p>
     </ComicWorkspaceFrame>
   </FormFactorProvider>
@@ -120,7 +120,7 @@ describe('the frame’s side panel: open, rail, remembered', () => {
     expect(panel()).toHaveAttribute('data-comic-panel', 'open');
   });
 
-  it('marks where you are once, and New comic is the one fill on All comics only', () => {
+  it('marks where you are once, and New comic is the one fill on My comics only', () => {
     const all = frame();
     const here = within(panel()).getByRole('list', { name: 'Where you are' });
     expect(within(here).getByRole('button', { name: 'My comics' })).toHaveAttribute('aria-current', 'page');

@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../../../types';
 import type { StageFacts } from '../../../shared/comic/stage';
 import { myComicCard, type CardStageRow } from './homeModel';
-import { DUPLICATE_UNAVAILABLE_FOR_STUDIO, MY_COMIC_CARD, MY_COMIC_COVER, MyComicCard, MyComicCardPlaceholder, studioHref, type MyComicCardActions } from './MyComicCard';
+import { MY_COMIC_CARD, MY_COMIC_COVER, MyComicCard, MyComicCardPlaceholder, studioHref, type MyComicCardActions } from './MyComicCard';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 20, 12);
@@ -202,15 +202,13 @@ describe('MyComicCard: stage, status and the next step', () => {
 });
 
 describe('MyComicCard: the ⋯ menu keeps every older action', () => {
-  it('studio: Rename, Mark as featured, Details, Duplicate (disabled, with the reason) and Delete…', async () => {
+  it('studio: Rename, Mark as featured, Details and Delete… (no Duplicate: a studio comic cannot be copied yet)', async () => {
     const { card, actions: a } = renderCard(studio(), { stage: draw(6), attention: null });
     const menu = await openMenu(card, 'Spice Market');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((i) => i.getAttribute('aria-label') ?? i.textContent)).toEqual(['Rename', 'Mark as featured', 'Details', DUPLICATE_UNAVAILABLE_FOR_STUDIO, 'Delete…']);
-    const duplicate = within(menu).getByRole('menuitem', { name: DUPLICATE_UNAVAILABLE_FOR_STUDIO });
-    expect(duplicate).toHaveAttribute('aria-disabled', 'true');
-    expect(duplicate).toHaveTextContent('Not yet for studio comics');
-    fireEvent.click(duplicate);
+    expect(items.map((i) => i.getAttribute('aria-label') ?? i.textContent)).toEqual(['Rename', 'Mark as featured', 'Details', 'Delete…']);
+    expect(within(menu).queryByRole('menuitem', { name: /Duplicate/ })).toBeNull();
+    expect(menu).not.toHaveTextContent(/Duplicate|Not yet for studio comics/);
     expect(a.duplicate).not.toHaveBeenCalled();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mark as featured' }));
     await flush();

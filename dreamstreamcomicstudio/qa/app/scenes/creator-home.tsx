@@ -8,7 +8,7 @@
 //   classic        classic comics only: no Continue card
 //   over-limit     one comic, and the member's own key is over its monthly limit (a fixture key: stored keys are never
 //                  read or written)
-// The brand, New comic and All comics stay inside the frame. Covers are bundled files; the stage rows are fixtures handed
+// The brand, New comic and My comics stay inside the frame. Covers are bundled files; the stage rows are fixtures handed
 // to the page's one stage read (ComicStagesSource); nothing reaches the network or spends.
 
 import React from 'react';

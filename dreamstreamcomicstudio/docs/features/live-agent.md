@@ -631,7 +631,7 @@ answer runs again).
 The message box's words and files are the comic's draft for the account, kept outside the box
 (`services/composerDrafts.ts`; the whole rule and every surface: `docs/features/composer-drafts.md`).
 
-- **What survives:** leaving the comic (All comics, Library, Images, a recent comic), the API keys page's page load, a
+- **What survives:** leaving the comic (My comics, Library, Images, a recent comic), the API keys page's page load, a
   reload, and the phone Ask sheet closing (the sheet keeps a draft of its own). Words come back as typed; a photo
   already in the inbox comes back by path and shows the inbox copy; a photo still uploading when the box closed, or a
   file after a reload, is named once ("… was still uploading when you left. Add it again.").

@@ -33,7 +33,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const FINISHED_FRESH_MS = 7 * DAY;
 /** An "in progress" comic silent for this long reads "Check stalled progress". */
 export const STALLED_MS = 15 * 60_000;
-/** Recent comics shown (the open comic is always listed besides); "All comics" has the rest. */
+/** Recent comics shown (the open comic is always listed besides); "My comics" has the rest. */
 export const RECENT_LIMIT = 5;
 /** Finished comics shown before "Show all". */
 export const FINISHED_SHOWN = 3;
@@ -144,7 +144,7 @@ export interface PanelComicsInput {
 export interface PanelComics {
   /** The non-empty groups, in PANEL_GROUPS order. */
   groups: PanelComicsGroup[];
-  /** Comics left out of Recent (reachable from All comics). */
+  /** Comics left out of Recent (reachable from My comics). */
   hiddenRecent: number;
   /** No comic at all. */
   empty: boolean;

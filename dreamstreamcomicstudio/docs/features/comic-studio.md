@@ -187,6 +187,90 @@ view. Tests: `App.history.test.tsx`, `services/appHistory.test.ts`, `services/pa
 `components/comicstudio/mobile/backStack.closed.test.ts`, `components/comicstudio/mobile/layerHandoff.test.ts`,
 `tests/e2e/studio.back.spec.ts` (the real app).
 
+## The studio's room: the split, the phone header and the title (ag-shell)
+
+Fixes after the stages and panel releases, so the conversation, the board and the comic's name keep the room they need.
+
+### Expanded navigation never crushes the split
+
+- **Docked open only where the split keeps 900 px** (`panel/panelPreference.ts` `studioPanelDocksOpen`): from 1024 px the
+  studio docks the slim rail (3.5rem), and the open panel (14rem, `STUDIO_PANEL_OPEN_PX` 224) docks only when the width
+  less 224 px leaves the conversation and the board 900 px (`STUDIO_SPLIT_BESIDE_PANEL_MIN`), so from 1124 px. On a
+  coarse pointer it docks open only from 1280 px: an iPad held sideways (1180 or 1024 px) keeps the rail.
+- **Where it cannot dock open** (from 1024 px up to those widths), the header's panel button reads "Open project
+  navigation" and opens the same `SideSheet` the phones use, over the studio, with the rail still docked. The
+  remembered "open" choice is neither restored nor written there: someone who opened it at 1440 px and picks up the same
+  account on a 1180 px iPad gets the rail, and their choice for the wide screen stays. The sheet closes when the layout
+  changes (a rotation). The rail's id is `<panel>-rail` while the sheet is the panel the button controls, so
+  `aria-controls` names one element.
+- **The default split keeps each side's minimum** (`mobile/shell/StudioLayout.tsx` `SplitView`): the split measures its
+  own width (a ResizeObserver) and clamps the stored or default share at render, so each pane keeps `minPanePx` (320 px
+  below 1024, 360 above) wherever two fit; where they do not, it stays half and half. The share is of what the panes
+  share, the width less the gutter (`splitGutterPx`: the 24 px touch strip, the 8 px fine line), so a 768 px touch tablet
+  in portrait gives the conversation its 320 px, not 42 % of 744 px (312 px). A drag and the arrow keys stop at the same
+  minimum, and a drag follows the pointer px for px. The stored split changes only when the person drags or uses the keys.
+
+### Phone header
+
+On a phone (the `single` and `single-rail` layouts) the header is the panel toggle, the comic's name, then Share, the
+wallet, the usage meter, History and the Handmade book where they show, Ask on the board, and ⋯. At 320 to 430 px they
+cannot all sit beside a readable name, so `mobile/shell/headerFit.ts` `phoneHeaderFit` (pure, from the controls' real
+widths on touch, so nothing moves after the first paint) keeps the name at least 96 px (`HEADER_TITLE_MIN_PX`) and lets
+the rest give way in one order:
+
+1. Below 400 px Ask is its icon alone (`data-ask="icon"`; its name stays "Ask the Director", or "Replying — view the
+   chat" while the Director answers). Below 360 px the wallet is in ⋯ (its Spending row is there on every phone).
+2. The wallet moves into ⋯.
+3. Share moves into ⋯: a "Share" row, first among the rows that moved, with the comic's sharing state as its detail
+   ("Private", "Library + link", "Link only" or "Paused") and, when there is something to do, a note on its own line under
+   the label, where a narrow menu never cuts it ("Changes not published" when the published copy is behind, "The link
+   isn’t active" while review has paused it; `share/ShareButton.tsx` `shareStatus`, the button's own words). While there
+   is a note, ⋯ carries the attention dot the Share button had, and its description says it ("Share: changes not
+   published"). The row opens the same Share sheet: the header's Share slot keeps its sheet mounted and drops only its
+   button (`HeaderFitContext`).
+4. From 400 px up, Ask drops its word last.
+
+The rows that move in go above KID-1's "How I talk" group (Talk simpler, More detail, Automatic), which stays together
+and last. A governed person's wallet keeps its words in ⋯ (a share of usage, never $).
+
+**The stage under the name.** On a phone the name shows the comic's stage under it in small muted words ("Story",
+"Drawing", "Ready to publish", "Published"…: `stageView(facts).word`, the word the strip and the panel use), inside the
+name's own 44 px target and named to screen readers as its description (`aria-describedby`). It hides while the name is
+being edited, and its band with it, so the typed name sits in the middle of the editing field. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b). The layout harness sees
+the field's box over the stage line as a collision; that is the design (the name's words are on the top line, the stage
+in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false positive
+(`shell-fp-title-stage-in-field`, matched to the stage line and the title field only).
+
+### The comic's title
+
+Escape in the title field puts the name back and leaves it: the field marks the cancel before it blurs, so the blur no
+longer saves what was typed (`breadcrumb/StudioBreadcrumb.tsx` `TitleField`, the board's `InlineField` rule). Enter and
+leaving the field still save.
+
+### A new comic opens at its heading
+
+The conversation's resize watcher keeps the log pinned to the bottom only once there are messages: an empty comic's
+welcome loading in no longer scrolls a short screen past its heading (`conversation/ConversationPane.tsx`).
+
+### Navigation reaches Chat
+
+The studio's side panel gets App's Chat link (`App.tsx` `comicPanelLinks.onChat`), as My comics, New comic and Images do:
+Chat is in the panel's Go to and in the rail from inside a comic.
+
+### My comics
+
+The list's own fixes (the search bar laid out by its own width, 16 rem cards, one name, sentence case, the page's
+language for edit times, no Duplicate on a studio comic, the safe areas, and "Start a comic like this" replacing its
+lines) are in [`my-comics.md`](my-comics.md) §3 and §4.
+
+Tests: `ComicStudio.test.tsx` (the open panel docks at 1180 px fine and 1280 px coarse, and opens over the studio at
+1024 and 1100 px and at 1180 px coarse, the remembered choice not restored there; the phone header at 320 and 430 px:
+Ask's icon, Share and the wallet in ⋯ above "How I talk", the Share row's state and note and the dot on ⋯, the stage
+line), `mobile/shell/headerFit.test.ts` (the name keeps 96 px at every width from 320 to 599 px, governed or in dollars,
+on the board or in the chat; the order of give), `mobile/shell/shell.test.tsx` (the default split's minimum, the gutter
+counted: 320 px at 720 and 768 px touch, 360 px on a desktop), `breadcrumb/StudioBreadcrumb.test.tsx` (Escape with real
+focus; the stage line), `conversation/ConversationPane.test.tsx` (an empty comic stays at its heading).
+
 ## Persistence & sharing
 
 One `projects` row holds the full `ComicState` (panels carry their own

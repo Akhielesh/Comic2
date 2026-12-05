@@ -5,7 +5,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { formFactorFor } from '../useFormFactor';
-import { StudioLayout, readSplit, SPLIT_STORAGE_KEY } from './StudioLayout';
+import { StudioLayout, clampSplit, readSplit, SPLIT_STORAGE_KEY } from './StudioLayout';
 import { DISABLED_HINT_MS, MobileTabBar, navItemName, type StudioNavItem } from './MobileTabBar';
 import { NavigationRail } from './NavigationRail';
 import { labelInName } from '../testing/labelInName';
@@ -161,6 +161,58 @@ describe('StudioLayout', () => {
     };
     render(<StudioLayout ff={formFactorFor({ w: 390, h: 844, coarse: true })} chat={<Probe id="chat" />} board={<Probe id="board" />} view="chat" navItems={nav()} onBack={vi.fn()} />);
     expect(seen).toEqual({ chat: true, board: true });
+  });
+
+  it('each pane keeps its minimum at the default or stored split, not only while dragging (minPanePx)', () => {
+    // The split measures itself; the panes share what the gutter leaves (24 px touch, 8 px fine).
+    let splitWidth = 720;
+    const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return (this.hasAttribute('data-layout-split') ? rect(0, 0, splitWidth, 1000) : rect(0, 0, 0, 0)) as DOMRect;
+    });
+    // The conversation pane's width as laid out: its flex-grow share of the split less the gutter.
+    const chatPx = (gutter: number) => {
+      const grow = (id: string) => Number(paneOf(id).style.flexGrow);
+      return ((splitWidth - gutter) * grow('chat')) / (grow('chat') + grow('board'));
+    };
+    try {
+      const { unmount } = layout(formFactorFor({ w: 744, h: 1133, coarse: true }));
+      const handle = screen.getByRole('separator', { name: 'Resize conversation and board' });
+      // 320 / (720 - 24) = 46 %: the conversation gets its 320 px, and the board the rest.
+      expect(handle).toHaveAttribute('aria-valuenow', '46');
+      expect(chatPx(24)).toBeCloseTo(320, 5);
+      // What is stored is the person's own split (here the default): only a drag or a key changes it.
+      expect(JSON.parse(window.localStorage.getItem(SPLIT_STORAGE_KEY) || 'null')).toEqual([42, 58]);
+      unmount();
+
+      // A touch tablet in portrait at 768: the default 42 % of the panes' 744 px would be 312 px, so it lifts to 320.
+      splitWidth = 768;
+      const tablet = layout(formFactorFor({ w: 768, h: 1024, coarse: true }));
+      expect(chatPx(24)).toBeGreaterThanOrEqual(320 - 1e-9);
+      expect(chatPx(24)).toBeCloseTo(320, 5);
+      tablet.unmount();
+
+      // A narrow split kept from a wide desktop gives the conversation its 360 px back on a smaller one.
+      window.localStorage.setItem(SPLIT_STORAGE_KEY, '[20,80]');
+      splitWidth = 1224;
+      layout(formFactorFor({ w: 1280, h: 800 }));
+      expect(screen.getByRole('separator', { name: 'Resize conversation and board' })).toHaveAttribute('aria-valuenow', String(Math.round((360 / (1224 - 8)) * 100)));
+      expect(chatPx(8)).toBeCloseTo(360, 5);
+    } finally {
+      measured.mockRestore();
+    }
+  });
+
+  it('clampSplit lifts a pane under its minimum and leaves an unmeasured split alone', () => {
+    expect(clampSplit([42, 58], 0, 24)).toEqual([42, 58]);
+    expect(clampSplit([40, 60], 1400, 8)).toEqual([40, 60]);
+    const [chat, board] = clampSplit([10, 90], 808, 8);
+    expect(chat).toBeCloseTo(40, 5); // 320 / (808 - 8)
+    expect(board).toBeCloseTo(60, 5);
+    // The gutter's px count against the panes: 42 % of 744 px is under 320, so it lifts.
+    expect(clampSplit([42, 58], 768, 24)[0]).toBeCloseTo((320 / 744) * 100, 5);
+    // Where two minimums do not fit, the split stays 50/50.
+    expect(clampSplit([90, 10], 500, 8)).toEqual([50, 50]);
+    expect(clampSplit([30, 70], 600, 24)).toEqual([50, 50]);
   });
 
   it('readSplit ignores garbage and falls back', () => {

@@ -197,7 +197,7 @@ function ComicList({ projects, projectsLoaded, stageRows, accountId, disabled, c
       {onAllComics && hiddenRecent > 0 && (
         <button type="button" disabled={disabled} onClick={onAllComics} className={cn(PANEL_ROW, PANEL_ROW_INK)}>
           <FileText className="h-4 w-4 shrink-0" aria-hidden />
-          <span className={cn('flex-1 text-left', CLIP_TEXT)}>All comics · {hiddenRecent} more</span>
+          <span className={cn('flex-1 text-left', CLIP_TEXT)}>My comics · {hiddenRecent} more</span>
           <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
         </button>
       )}

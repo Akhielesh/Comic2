@@ -3,7 +3,7 @@
 // pushing the header sideways. Synthetic labels only.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { breadcrumbCrumbs } from './breadcrumbModel';
 import { StudioBreadcrumb } from './StudioBreadcrumb';
 
@@ -67,16 +67,43 @@ describe('StudioBreadcrumb', () => {
 
   it('the comic’s crumb is its name field: rename on blur, Escape puts it back', () => {
     const h = mount();
-    const title = within(nav()).getByRole('textbox', { name: 'Comic title' });
-    fireEvent.focus(title);
+    const title = within(nav()).getByRole('textbox', { name: 'Comic title' }) as HTMLInputElement;
+    // Real focus: Escape's blur() then really fires onBlur, which must not save the words being thrown away.
+    act(() => title.focus());
     fireEvent.change(title, { target: { value: 'Salt Road, Part Two' } });
-    fireEvent.blur(title);
+    act(() => title.blur());
     expect(h.onRename).toHaveBeenCalledWith('Salt Road, Part Two');
-    fireEvent.focus(title);
+    act(() => title.focus());
     fireEvent.change(title, { target: { value: 'Oops' } });
     fireEvent.keyDown(title, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(title);
     expect(title).toHaveValue('Salt Road');
     expect(h.onRename).toHaveBeenCalledTimes(1);
+    // The next edit saves again (the cancel is used up by its own blur).
+    act(() => title.focus());
+    fireEvent.change(title, { target: { value: 'Salt Road Again' } });
+    act(() => title.blur());
+    expect(h.onRename).toHaveBeenLastCalledWith('Salt Road Again');
+  });
+
+  it('a phone’s stage line: under the name, inside its target, read after it, and out of the way while it is edited', () => {
+    mount({ room: 'narrow', stage: 'Drawing' });
+    const title = within(nav()).getByRole('textbox', { name: 'Comic title' }) as HTMLInputElement;
+    const stage = nav().querySelector('[data-title-stage]') as HTMLElement;
+    expect(stage).toHaveTextContent('Drawing');
+    expect(title).toHaveAccessibleDescription('Drawing');
+    // The field lies over both lines (one 44 px target); its words sit in the top one, over the stage's padding.
+    expect(stage.parentElement).toBe(title.parentElement);
+    expect(title.className).toContain('pb-[17px]');
+    expect(stage.parentElement!.className).toContain('coarse:min-h-[44px]');
+    expect(stage.className).toContain('group-focus-within/title:invisible');
+    // Editing, the stage's band goes with it: the typed name centres in the field instead of sitting over an empty band.
+    expect(title.className).toContain('focus:pb-0');
+    // Without a stage the name is one line, as on tablets and desktops.
+    cleanup();
+    mount({ room: 'narrow' });
+    expect(nav().querySelector('[data-title-stage]')).toBeNull();
+    expect(within(nav()).getByRole('textbox', { name: 'Comic title' })).not.toHaveAttribute('aria-describedby');
   });
 
   it('truncates gracefully: the name shrinks first to a readable floor, then each crumb ends in an ellipsis at 44 px', () => {
