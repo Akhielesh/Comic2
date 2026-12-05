@@ -1167,8 +1167,9 @@ export type StudioTab = 'story' | 'cast' | 'style' | 'pages' | 'media' | 'langua
 
 /** Client-only actions (never sent to the server). */
 export type ClientAction =
-  /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). */
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean }
+  /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). `readAloud`
+   *  ("Read to me", fn-readaloud): it opens reading aloud in this device's voices (free; no voice, it just opens). */
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */

@@ -113,6 +113,7 @@ export class WheelAccumulator {
 export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: '← →', action: 'Previous / next page (follows the reading direction)' },
   { keys: 'Space · Shift+Space', action: 'Next / previous page' },
+  { keys: 'Space (Read to me open)', action: 'Play / pause reading aloud' },
   { keys: 'Page Up · Page Down', action: 'Previous / next page' },
   { keys: 'Home · End', action: 'Cover · last page' },
   { keys: '↑ ↓', action: 'Scroll (vertical reading)' },

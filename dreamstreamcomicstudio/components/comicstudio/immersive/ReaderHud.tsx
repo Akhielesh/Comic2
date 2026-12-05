@@ -1,10 +1,11 @@
 // Reader HUD (reader.md §2.2): glass chips follow the room lighting. Top: close, title and position,
-// then language, layout, settings and fullscreen. Bottom: the page scrubber.
+// then language, layout, Read to me, settings and fullscreen. Bottom: the page scrubber (the Read to me bar takes its
+// place while narration is on).
 // Auto-hides; padding follows safe areas; every control is ≥ 44 px. Every label speaks the reading language (`t`,
 // readerStrings; English when the host passes none).
 
 import React from 'react';
-import { Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
+import { AudioLines, Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { dirOf } from '../../../shared/comic/languages';
 import { englishT, type ReaderT } from '../i18n/readerStrings';
@@ -56,6 +57,11 @@ export interface ReaderHudProps {
   scrubber: React.ReactNode;
   /** Handmade Books, the owner's reader only: flip the page on screen to the handwritten page it came from. */
   theirPage?: { on: boolean; onToggle(): void };
+  /**
+   * Read to me (fn-readaloud): shown only when this device has a voice for the edition's language and the book has
+   * words to read. It only reads, so every reader (studio, shared, public) has it.
+   */
+  readAloud?: { on: boolean; onToggle(): void };
   /** The HUD fades but stays in the accessibility tree; keyboard focus brings it back. */
   onFocusWithin(): void;
 }
@@ -135,6 +141,11 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
           {p.theirPage && (
             <HudButton label={p.theirPage.on ? t('backToComicPage') : t('theirPage')} active={p.theirPage.on} onClick={p.theirPage.onToggle} aria-controls={p.theirPage.on ? 'immersive-their-page' : undefined} data-testid="reader-hud-their-page">
               <NotebookPen className="h-5 w-5" aria-hidden />
+            </HudButton>
+          )}
+          {p.readAloud && (
+            <HudButton label={t('readToMe')} active={p.readAloud.on} onClick={p.readAloud.onToggle} data-testid="reader-hud-read-to-me">
+              <AudioLines className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
           <HudButton label={t('readerSettings')} active={p.settingsOpen} onClick={p.onSettings} aria-haspopup="dialog" aria-expanded={p.settingsOpen}>

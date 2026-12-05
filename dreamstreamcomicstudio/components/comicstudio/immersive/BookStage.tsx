@@ -12,7 +12,8 @@ import { isWithheld, swipeDelta, type ReaderItem } from '../reader/readerModel';
 import { FLIP_DECODE_MS, FLIP_SWIPE_PX } from '../reader/pageFlip';
 import { cubicBezier, decideRelease } from './flipPhysics';
 import { bookToLeaf, leafFrame, type Vec } from './flipGeometry';
-import { cameraDuration, IDENTITY_CAMERA, type Camera } from './guidedModel';
+import { cameraDuration, cameraFor, IDENTITY_CAMERA, spotlightRect, type Camera } from './guidedModel';
+import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { durationFor, recordBlankTurn, recordTurnPerf, TurnEngine, type EngineEls, type LeafPart } from './leafEngine';
 import { emptyLeafRefs, PageLeaf, type LeafExtraRefs } from './PageLeaf';
 import { playPageTurn } from './paperSound';
@@ -21,7 +22,7 @@ import { isDoubleTap, scrollsInside, tapCommand, WheelAccumulator, type ReaderCo
 import type { ReaderEvent, ReaderState } from './readerMachine';
 import { gutterFor, ReaderSlot, slotImageSource, slotStandIn, type SlotImage, type SlotRefs } from './ReaderSlot';
 import { contentKey, LAYER_Z, mountWindow, planTurn, roleOf, type TurnPlan, type TurnStyle } from './turnPlan';
-import { useCameraAnimator } from './GuidedCamera';
+import { Spotlight, useCameraAnimator } from './GuidedCamera';
 import { availableCachedPath, holdUntilDecoded, pageImageCache, useCachedImage, pickVariant } from './pageImageCache';
 import { READER_TOKEN_DEFAULTS, readReaderTokens, type ReaderMotionTokens } from './readerTokens';
 import type { WidthClass } from '../mobile/formFactor';
@@ -68,7 +69,17 @@ export interface BookStageProps {
   /** The cover's alt text and its loading name, in the reading language. */
   coverAlt?: string;
   loadingCoverLabel?: string;
+  /**
+   * Read to me (fn-readaloud): the panel being read. Guided View follows it: with the page laid out whole (fit contain),
+   * no zoom of the person's own and no turn under way, the camera eases to the panel and the spotlight dims around it.
+   * Reduced motion: the camera stays home and only the spotlight marks the panel. A turn eases the camera home first.
+   * Null: the whole page again.
+   */
+  focus?: { itemIndex: number; panelIndex: number } | null;
 }
+
+/** How close Guided View comes to a spoken panel: enough to read it, never so close the page is lost. */
+export const FOLLOW_MAX_ZOOM = 2.2;
 
 const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"], [data-no-turn]';
 const DRAG_SLOP = 6;
@@ -261,27 +272,49 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
     camera.setLayoutScale(layoutScale);
   }, [layoutScale, camera]);
 
-  // An explicit turn or Escape clears manual zoom. Settle back at fit before moving the leaf.
+  // Read to me: where the spoken panel sits at the fit layout (its box in page fractions, the page's drawn rect in stage
+  // px). Only a whole page (fit contain) is followed; a page laid out to the width scrolls instead.
+  const focus = props.focus ?? null;
+  const focusKey = focus ? `${focus.itemIndex}:${focus.panelIndex}` : '';
+  const focusFrame = useMemo(() => {
+    if (!focus || fit !== 'contain') return null;
+    const item = items[focus.itemIndex];
+    const slot = geom1.slots.find((sl) => sl.content.kind === 'item' && sl.content.index === focus.itemIndex);
+    if (!item?.page || !slot || isWithheld(item)) return null;
+    const box = panelBoxesFor(doc, item.page)[focus.panelIndex];
+    if (!box) return null;
+    const lb = letterbox(slot.w, slot.h, slot.contentAspect);
+    return { box, page: { x: geom1.book.x + slot.x + lb.x, y: geom1.book.y + slot.y + lb.y, w: lb.w, h: lb.h } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey, fit, items, geom1, doc]);
+
+  // An explicit turn or Escape clears manual zoom. Settle back at fit before moving the leaf. While Read to me speaks,
+  // the camera rests on the spoken panel instead (and goes home for a turn: the motion is no longer idle).
   useEffect(() => {
     if (state.zoom || pinch.current) return;
     down.current = null;
     const fitCamera = IDENTITY_CAMERA(size.w, size.h);
+    const frame = motion.kind === 'idle' ? focusFrame : null;
+    const target = frame && !reduced ? cameraFor({ box: frame.box }, frame.page, size.w, size.h, { maxZoom: FOLLOW_MAX_ZOOM }) : fitCamera;
+    const spotFor = (cam: Camera) => (frame ? spotlightRect(frame.box, frame.page, cam) : null);
     const from = camera.current.current;
-    if (Math.abs(from.s - 1) < 1e-3 && Math.abs(from.tx) < 0.5 && Math.abs(from.ty) < 0.5) {
-      camera.set(fitCamera);
-      if (layoutScale !== 1 || !cameraIdle) settleCrisp(fitCamera);
+    const settledScale = target.s > 1.05 ? Math.round(target.s * 1000) / 1000 : 1;
+    if (Math.abs(from.s - target.s) < 1e-3 && Math.abs(from.tx - target.tx) < 0.5 && Math.abs(from.ty - target.ty) < 0.5) {
+      camera.set(target, spotFor(target));
+      if (layoutScale !== settledScale || !cameraIdle) settleCrisp(target);
       return;
     }
     if (settleTimer.current) clearTimeout(settleTimer.current);
     setCameraIdle(false);
     camera.move({
-      to: fitCamera,
-      durationMs: reduced ? 0 : cameraDuration(from, fitCamera, size.w, size.h),
+      to: target,
+      durationMs: reduced ? 0 : cameraDuration(from, target, size.w, size.h),
       easing: cubicBezier(...tokens.current.easeCamera),
-      onDone: () => settleCrisp(fitCamera)
+      spotFor,
+      onDone: () => settleCrisp(target)
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.zoom, motion.kind, size.w, size.h, reduced]);
+  }, [state.zoom, motion.kind, size.w, size.h, reduced, focusFrame]);
 
   // ── Engine lifecycle ──────────────────────────────────────────────────────
   const ready = layoutScale === 1 && cameraIdle;
@@ -556,8 +589,9 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2 && layout !== 'scroll') {
-      // Two fingers: any leaf springs back, pinch zoom takes over.
+      // Two fingers: any leaf springs back, pinch zoom takes over (and Read to me's spotlight steps aside).
       if (drag.current) endDrag(true);
+      camera.set(camera.current.current, null);
       const [a, b] = [...pointers.current.values()];
       const rect = stageRef.current?.getBoundingClientRect();
       pinch.current = {
@@ -784,7 +818,7 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
         const wx = (mx - cam.tx) / cam.s;
         const wy = (my - cam.ty) / cam.s;
         const next = clampCamera({ s, tx: mx - wx * s, ty: my - wy * s, rect: { x: 0, y: 0, w: size.w / s, h: size.h / s } });
-        camera.set(next);
+        camera.set(next, null);
         if (s <= 1.02) {
           dispatch({ type: 'ZOOM', zoom: null });
           settleCrisp(IDENTITY_CAMERA(size.w, size.h));
@@ -1009,6 +1043,8 @@ export const BookStage: React.FC<BookStageProps> = (props) => {
         </div>
         {gate && <TurnGateArc dir={gate.dir} rtl={rtl} x={bookX} y={bookY} w={geomL.book.w} h={H} />}
       </div>
+      {/* Guided View's spotlight (Read to me): dims around the spoken panel, placed by the camera. Hidden otherwise. */}
+      {fit === 'contain' && <Spotlight ref={spotRef} reduced={reduced} />}
     </div>
   );
 };

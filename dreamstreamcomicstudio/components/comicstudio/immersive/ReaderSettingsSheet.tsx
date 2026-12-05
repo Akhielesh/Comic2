@@ -6,7 +6,8 @@ import React from 'react';
 import { Download, Keyboard, Share2, X } from 'lucide-react';
 import type { PageTurnStyle } from '../../../shared/comic/doc';
 import type { LayoutPref } from './readerLayout';
-import { PAGE_TURN_OPTIONS, pageTurnLabel, turnStyleFor, type ReaderPrefs, type RoomLight } from './readerPrefs';
+import { PAGE_TURN_OPTIONS, pageTurnLabel, readRateOf, turnStyleFor, type ReaderPrefs, type RoomLight } from './readerPrefs';
+import type { ReadRate } from './narration';
 import { HudButton } from './ReaderHud';
 import { lighterOnLowPower } from './turnPlan';
 
@@ -28,6 +29,8 @@ export interface ReaderSettingsSheetProps {
   onCopyPageLink?(n: number): void;
   onDownload?: () => void;
   downloadBusy?: boolean;
+  /** Read to me is offered (the device has a voice for the reading language): its speed and Skip sound effects show. */
+  readAloud?: boolean;
 }
 
 function Choice<T extends string | number>({ label, value, options, onChange, hint }: { label: string; value: T; options: { value: T; label: string; disabled?: boolean; title?: string }[]; onChange(v: T): void; hint?: string }) {
@@ -127,6 +130,22 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = (p) => {
             // Said on screen (and read with the group): which style is the comic's own, so a phone shows it too.
             hint={`${pageTurnLabel(p.creatorTurn)} is this comic’s own style.${reduced ? ' Reduced motion is on: pages change at once.' : ''}`}
           />
+        )}
+        {p.readAloud && (
+          <div className="space-y-1" data-testid="reader-settings-read-to-me">
+            <Choice<ReadRate>
+              label="Read to me speed"
+              value={readRateOf(prefs)}
+              onChange={(rate) => p.onPrefs({ readRate: rate === 1 ? undefined : rate })}
+              options={[
+                { value: 0.75, label: '0.75×' },
+                { value: 1, label: '1×' },
+                { value: 1.25, label: '1.25×' }
+              ]}
+              hint="Read aloud by this device’s own voice, free. Nothing leaves the device."
+            />
+            <Toggle label="Skip sound effects" checked={!!prefs.skipSfx} onChange={(on) => p.onPrefs({ skipSfx: on ? true : undefined })} hint="Read the words and leave out the BOOMs." />
+          </div>
         )}
         {p.onCopyPageLink && !!p.pageNumber && p.pageNumber > 0 && (
           <button type="button" onClick={() => p.onCopyPageLink?.(p.pageNumber!)} className="press min-h-11 w-full rounded-xl bg-[var(--ds-reader-hud-hover)] text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)]">

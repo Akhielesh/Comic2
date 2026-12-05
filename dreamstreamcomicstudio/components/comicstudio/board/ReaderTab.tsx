@@ -181,7 +181,7 @@ export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc
             reader's own device does the reading. Storybooks start on. Readers can always choose it from the controls. */}
         <SwitchRow
           label="Read to me"
-          description="Open with the read-aloud controls ready (on the reader’s device, free)"
+          description="Open with the read-aloud controls ready, in the voices of the reader’s device"
           checked={readAloudOf(doc)}
           onChange={(on) => set({ readAloud: on }, on ? 'Turn on Read to me' : 'Turn off Read to me')}
         />
@@ -219,7 +219,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [lookOpen, setLookOpen] = useState(false);
-  const [immersive, setImmersive] = useState<{ intro: boolean } | null>(null);
+  // `readAloud`: open reading aloud (a Read to me chip).
+  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean } | null>(null);
   const sheetAnchor = useRef<HTMLSpanElement>(null);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -275,7 +276,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     if (!request || answeredRequests.has(request)) return;
     answeredRequests.add(request);
     // A handmade book just drawn opens on its cover intro: the child's real cover, then page 1.
-    if (request.immersive || request.guided) setImmersive({ intro: !!request.intro });
+    // "Read to me" (a done chip): straight into the book, reading aloud (the chip's click unlocked speech).
+    if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
     else if (request.share) setShareOpen(true);
   }, [request]);
 
@@ -652,6 +654,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           intro={immersive.intro}
           language={L.slot}
           endCard={shareUrl ? { shareUrl } : undefined}
+          readAloudOnOpen={!!immersive.readAloud}
           onExit={() => setImmersive(null)}
         />
       )}

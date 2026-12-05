@@ -94,6 +94,8 @@ export interface ReaderRequest {
   intro?: boolean;
   /** Open the Share sheet (an `open_share` that no mounted Share button answered: the Read tab opens it). */
   share?: boolean;
+  /** Open the immersive reader reading aloud ("Read to me", fn-readaloud): no cover intro, the bar plays at once. */
+  readAloud?: boolean;
 }
 
 // --- live agent (agent-editor plan §3 A1/A2/A4; K3 contract) ---

@@ -169,6 +169,7 @@ import {
   type QueuedNote
 } from './messageQueue';
 import { composeInStudio } from './conversation/composerBus';
+import { unlockSpeech } from '../../services/speech';
 // --- live turns: the module-scope stream registry (liveturn LT-2) ---
 import {
   begin as liveBegin,
@@ -1692,8 +1693,16 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       switch (action.type) {
         case 'open_reader':
           setTab('read');
+          // "Read to me": unlock speech inside this tap (iOS Safari only lets a gesture start it), then read aloud.
+          if (action.readAloud) unlockSpeech();
           // The Read tab host opens the immersive reader (or Guided View) on a new request.
-          setReaderRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, immersive: !!action.immersive, guided: !!action.guided, ...(action.intro ? { intro: true } : {}) }));
+          setReaderRequest((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            immersive: !!action.immersive || !!action.readAloud,
+            guided: !!action.guided,
+            ...(action.intro ? { intro: true } : {}),
+            ...(action.readAloud ? { readAloud: true } : {})
+          }));
           return;
         case 'open_page':
           if (typeof action.pageId === 'string' && action.pageId) openPage(action.pageId);
