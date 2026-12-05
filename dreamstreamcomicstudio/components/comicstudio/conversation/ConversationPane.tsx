@@ -26,7 +26,7 @@ import { buildSettleIndex, settledCardsOn } from '../../../shared/comic/settle';
 import { retriesVersion, subscribeRetries, waitingRetries } from '../reliability/retryIntents';
 import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
-import { ActivityLine } from './ActivityLine';
+import { ActivityLine, ellipsize } from './ActivityLine';
 import { DirectorDraftControl } from './DirectorDraftControl';
 import { QueuedMessages } from './QueuedMessages';
 import { composeInStudio } from './composerBus';
@@ -42,30 +42,20 @@ import { cx } from './ui';
 import { prefersReducedMotion } from '../../ds/useReducedMotion';
 
 const NEAR_BOTTOM_PX = 96;
-const MAX_VISIBLE_STEPS = 5;
 
+/**
+ * The one live line while the reply is on its way (work-receipts.md): what the Director is doing right now ("Updating
+ * the cast…"), else "Thinking…". Only the turn's own steps count (`source: 'director'`): a plan's drawing in the
+ * background stays on the docked ActivityLine, never here. The steps themselves land in the reply's receipt (Details:
+ * Done / Couldn’t finish), so no step list waits here.
+ */
 function DirectorProgress({ activity }: { activity: ActivityItem[] }) {
-  const steps = activity.filter((step) => step.label.trim()).slice(-MAX_VISIBLE_STEPS);
+  const now = [...activity].reverse().find((step) => step.source === 'director' && step.phase === 'start' && step.label.trim());
   return (
-    <div className="flex min-w-0 items-start gap-3">
+    <div className="flex min-w-0 items-start gap-3" data-director-progress="">
       <DirectorMark />
-      <div className="min-w-0">
-        <AgentThinking label="Thinking…" />
-        {steps.length > 0 && (
-          <details className="text-[12px] text-[var(--ds-muted)]">
-            <summary className="w-fit cursor-pointer rounded-md py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-focus)] coarse:min-h-[44px] coarse:py-3">
-              Director activity
-            </summary>
-            <ul aria-label="Recent Director steps" className="mb-1 space-y-1 border-s border-[var(--ds-hairline)] ps-3">
-              {steps.map((step) => (
-                <li key={step.id} className="[overflow-wrap:anywhere]">
-                  <span className="text-[var(--ds-ink)]">{step.label}</span>{' '}
-                  <span>· {step.phase === 'start' ? 'In progress' : step.ok === false ? 'Couldn’t finish' : 'Done'}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <AgentThinking label={now ? ellipsize(now.label) : 'Thinking…'} />
       </div>
     </div>
   );

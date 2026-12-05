@@ -2,12 +2,12 @@
 // the comic. The real studio controller (useStudio) runs over a fake transport that streams a scripted turn:
 //
 //   1. The page opens on the comic, still, as the studio opens. "Send the sample message" sends one message: the
-//      Director reads the brief and starts planning ("Thinking…", with the steps under "Director activity").
+//      Director reads the brief and starts planning (one live line names the step under way, else "Thinking…").
 //   2. "Settings" unmounts the studio, as App does when you open Settings, My comics or another comic. While you are
 //      there the Director finishes planning and starts checking the cast: the stream keeps reading, held by
 //      components/comicstudio/live/studioStreams.ts.
-//   3. "Comic" mounts a new studio for the same comic: "Thinking…" and the steps are back, including the step that
-//      finished while you were away.
+//   3. "Comic" mounts a new studio for the same comic: the live line is back on the step under way (the steps that
+//      finished while you were away land in the reply's receipt).
 //   4. "Let the Director finish" streams the reply in. The last line names the moments an alert would hear.
 //
 // `?step=start` sends at once (step 1 done), `?step=away` opens on step 2 and `?step=back` on step 3 (each plays the

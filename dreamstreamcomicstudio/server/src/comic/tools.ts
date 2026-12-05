@@ -135,6 +135,8 @@ export interface TurnLogEntry {
   cost: ToolCost;
   result: string;
   ops?: number;
+  /** What the call worked on (receipts.ts callTarget): a retry is a later call on the same thing. */
+  target?: string;
 }
 
 /** Per-turn state shared between the director loop and its tools. */

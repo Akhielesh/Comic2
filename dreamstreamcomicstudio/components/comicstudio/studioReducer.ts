@@ -567,7 +567,10 @@ const upsertActivity = (activity: ActivityItem[], event: Extract<StudioEvent, { 
   const idx = activity.findIndex((a) => a.id === event.id);
   if (idx === -1) {
     if (event.phase === 'end') return activity; // an end for a line we never saw (joined late)
-    return [...activity, { id: event.id, label: event.label, phase: 'start' as const, at: now, ...(event.cost ? { cost: event.cost } : {}) }].slice(-MAX_ACTIVITY);
+    return [
+      ...activity,
+      { id: event.id, label: event.label, phase: 'start' as const, at: now, ...(event.cost ? { cost: event.cost } : {}), ...(event.source === 'director' ? { source: 'director' as const } : {}) }
+    ].slice(-MAX_ACTIVITY);
   }
   const next = activity.slice();
   next[idx] = {

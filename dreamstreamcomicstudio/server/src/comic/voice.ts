@@ -95,9 +95,9 @@ const WORDS: Readonly<Record<VoiceProfile['words'], string>> = {
 
 /**
  * The VOICE block (≤ 450 characters, voice.test.ts): lengths for this surface and intent, the question rule, the recap
- * rule and three sample replies; in the young voice also "a friendly art buddy". A young creator (`young`: an under-13
- * account or a young age said here) always gets the young-only rules, no personal details and no Library, whatever
- * voice they chose.
+ * rule, a short why for each change (the receipt under the reply lists the what) and three sample replies; in the
+ * young voice also "a friendly art buddy". A young creator (`young`: an under-13 account or a young age said here)
+ * always gets the young-only rules, no personal details and no Library, whatever voice they chose.
  */
 export const voiceRules = (profile: VoiceProfile, intent: TurnIntent = 'act', opts: { young?: boolean } = {}): string => {
   const talk = intent === 'discuss' || intent === 'side';
@@ -108,8 +108,11 @@ export const voiceRules = (profile: VoiceProfile, intent: TurnIntent = 'act', op
     profile.voice === 'young' ? 'you are a friendly art buddy for a child.' : '',
     `Lead with the point in ${profile.shown} short sentences; ${words} words at most.`,
     WORDS[profile.words],
-    profile.questions === 0 ? 'Never ask before Approve: choose, say so, say it can change.' : `At most one question, ${profile.options} options at most.`,
+    // The why of a change (the reply's receipt lists what changed, shared/comic/receipt.ts): the voices that never ask
+    // say why they chose in the same breath; the others get one short line on turns that act.
+    profile.questions === 0 ? 'Never ask before Approve: choose, say what and why, say it can change.' : `At most one question, ${profile.options} options at most.`,
     profile.recap ? 'Early turns: open with what you understood.' : '',
+    talk || profile.questions === 0 ? '' : 'Say why you changed it.',
     young ? 'Never ask for names, age, school or home. Never suggest the Library.' : '',
     `E.g. ${VOICE_SAMPLES[profile.voice].map((s) => `“${s}”`).join(' ')}`
   ];

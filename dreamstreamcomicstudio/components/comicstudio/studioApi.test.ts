@@ -85,6 +85,17 @@ describe('parseStudioEvent', () => {
     expect(parseStudioEvent('hello', '[]')).toBeNull();
   });
 
+  it('keeps a Director step’s source on an activity line and drops any other', () => {
+    expect(parseStudioEvent('activity', '{"id":"a","label":"Updating the cast","phase":"start","source":"director"}')).toEqual({
+      type: 'activity',
+      id: 'a',
+      label: 'Updating the cast',
+      phase: 'start',
+      source: 'director'
+    });
+    expect(parseStudioEvent('activity', '{"id":"b","label":"Drawing page 3","phase":"start","source":"job"}')).toEqual({ type: 'activity', id: 'b', label: 'Drawing page 3', phase: 'start' });
+  });
+
   it('drops malformed ops inside a batch and fills defaults', () => {
     expect(parseStudioEvent('ops', '{"rev":1,"ops":[{"op":"note_add","text":"a"},null,{"nope":1}]}')).toEqual({
       type: 'ops',

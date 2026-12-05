@@ -508,7 +508,7 @@ The Director's turn now keeps running in the browser while the person is away, a
   (`LIVE_LIMITS.activity`), the pending bubble, presence and signed URLs. A studio that has unmounted starts no new
   message or action stream, so a card's next step never runs after the person left.
 - **Coming back** (`claim` at mount, `subscribe` once the doc has loaded): the studio adopts the mirror
-  (`streams_adopt` in `studioReducer.ts`) and owns the streams from then on, so "Thinking…", the steps, Stop and Up next
+  (`streams_adopt` in `studioReducer.ts`) and owns the streams from then on, so the live line (§16), Stop and Up next
   work as if the person never left, and every later event arrives exactly once. A mirror doc is used only when it is
   newer than the loaded one and for the same comic.
 - **Work that ends while nobody watches** leaves a small leftover for the next studio of that comic, handed over once:
@@ -885,3 +885,21 @@ at most one material question per reply. The voice rules (young, simple) are in 
   Something else.
 - `SettledCard.test.tsx` (the v2 row), `PickedGallery.test.tsx`, `qa/app/scenes/picked-card.test.tsx`.
 - Golden runs: `kidAsks.golden.test.ts`.
+
+## 16. Work receipts (kids-talk ag-receipts)
+
+Full contract: `docs/features/work-receipts.md`.
+
+- **One live line.** While a reply is on its way the log shows one line (`DirectorProgress`): the newest Director
+  step under way ("Updating the cast…"; activity tagged `source: 'director'`, so a background job's line never shows),
+  else "Thinking…". The five-step "Director activity" disclosure is gone. The docked
+  `ActivityLine` (§13) still shows run status; the two never repeat each other.
+- **The steps land in the receipt.** Once the reply commits, its row reads "Changed 4 things · Details". Details list
+  each change with its own Undo, the drawings the turn started ("Keep the previous version" once a redraw lands), and
+  the steps, each Done or Couldn’t finish. The row sits under the reply, its More, its cards and its chips, and shares
+  its line with the rating.
+- **Built from the turn's own commits** (`server/src/comic/receipts.ts`): one listener per turn, released in the
+  turn's `finally`; only the Director's commits made while a tool runs are recorded. No model call.
+- **A Stop** after a change posts "Stopped." with its receipt. A Stop that changed nothing still posts nothing.
+- **The why** is a VOICE line (§14): "Say why you changed it." on balanced and detailed turns that act; young and
+  simple already say "say what and why".

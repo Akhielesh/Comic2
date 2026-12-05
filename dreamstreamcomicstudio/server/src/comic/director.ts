@@ -52,6 +52,8 @@ import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
 import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
+import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
+import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import {
   guardModelReply,
   modelAdviceOf,
@@ -844,6 +846,9 @@ async function directorTurnBody(
   // so the committed reply can be checked against what actually happened (honest outcomes).
   // A model_outage card is the studio pausing a run (reliability.md §2): the reply must never claim it started.
   const outages: OutageCard[] = [];
+  // The reply's work receipt (shared/comic/receipt.ts): the Director's commits and the drawings queued while each tool
+  // runs, each with the doc right before it.
+  const receiptWatch = watchTurnCommits(session);
   const unwatch = session.subscribe((e) => {
     if (e.type !== 'ops') return;
     for (const op of e.ops) {
@@ -970,19 +975,20 @@ async function directorTurnBody(
           const badge = call.name === 'insert_page' && args.write === true ? 'text' : tool.cost === 'paid' ? 'image' : tool.cost;
           // Presence (plan §3 A2/A4): the page and balloons this call works on, so the editor can outline them.
           const where = label ? activityWhere(ctx, turn, call.name, args) : undefined;
-          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, ...(where ? { where } : {}) });
+          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, source: 'director', ...(where ? { where } : {}) });
           let committed = 0;
           const unsubscribe = session.subscribe((e) => {
             if (e.type === 'ops') committed += e.ops.length;
           });
           try {
-            output = await tool.execute(args);
+            output = await receiptWatch.during(() => tool.execute(args));
           } finally {
             unsubscribe();
           }
           const ok = !/^(Error|Refused)\b/.test(output);
-          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'end', ok, cost: badge, ...(where ? { where } : {}) });
-          turn.log.push({ tool: call.name, ok, cost: tool.cost, result: output.slice(0, 400), ops: committed });
+          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'end', ok, cost: badge, source: 'director', ...(where ? { where } : {}) });
+          const target = callTarget(args);
+          turn.log.push({ tool: call.name, ok, cost: tool.cost, result: output.slice(0, 400), ops: committed, ...(target ? { target } : {}) });
         }
         if (!tool || malformed) turn.log.push({ tool: call.name, ok: false, cost: tool?.cost ?? 'free', result: output.slice(0, 400), ops: 0 });
         let content = output.slice(0, 16_000);
@@ -1024,6 +1030,7 @@ async function directorTurnBody(
   } finally {
     flushHeld(true);
     unwatch();
+    receiptWatch.stop();
     // No later note joins this turn (POST /steer answers NOT_RUNNING and the client queues it); the reply answers for
     // any it never read.
     unread = closeSteer();
@@ -1116,7 +1123,17 @@ async function directorTurnBody(
       else if (!turn.nextSteps.some((s) => s.client?.type === 'open_model_picker')) pushNextSteps(turn, modelAdviceReply(advice, cost).steps.filter((s) => s.client));
     }
   }
-  if (cancelled && !text && !cards.length && !unread.length) {
+  // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
+  // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
+  const receipt = turnReceipt(receiptWatch, {
+    doc: after,
+    steps: turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined)),
+    voice: tv.voice,
+    ...(cost.governed ? { words: (s: string) => governDollars(s, cost.view) } : {}),
+    projectId: ctx.projectId
+  });
+  // A Stop that changed nothing still posts nothing (an aborted step alone is not news).
+  if (cancelled && !text && !cards.length && !unread.length && !receiptCount(receipt)) {
     recordTextSpend(ctx, tracker, 'chat', 'Director');
     return;
   }
@@ -1197,7 +1214,8 @@ async function directorTurnBody(
     // No chips while the reply asks something open (an unanswered question, an open approval…), and never more than
     // this voice shows (shared/comic/chipPolicy.ts).
     ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: after }) } : {}),
-    ...(nextSteps.length ? { nextSteps } : {})
+    ...(nextSteps.length ? { nextSteps } : {}),
+    ...(receipt ? { receipt } : {})
   };
   const ops = [{ op: 'message' as const, msg: final }];
   session.commit(ops);

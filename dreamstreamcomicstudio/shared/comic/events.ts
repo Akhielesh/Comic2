@@ -117,8 +117,9 @@ export type StudioEvent =
   | { type: 'ops'; rev: number; ops: DocOp[]; origin?: OpsOrigin; label?: string }
   /** Streaming assistant text for message `msgId` (append). */
   | { type: 'delta'; msgId: string; text: string }
-  /** Agent / job activity for the live status line ("Drawing page 3…"). cost: tiny badge on the status line. */
-  | { type: 'activity'; id: string; label: string; phase: 'start' | 'end'; ok?: boolean; cost?: 'free' | 'text' | 'image'; where?: ActivityWhere }
+  /** Agent / job activity for the live status line ("Drawing page 3…"). cost: tiny badge on the status line. source:
+   *  'director' on a Director turn's own tool steps (the reply's one live line shows only those); absent on jobs. */
+  | { type: 'activity'; id: string; label: string; phase: 'start' | 'end'; ok?: boolean; cost?: 'free' | 'text' | 'image'; where?: ActivityWhere; source?: 'director' }
   /** Signed, short-lived URLs for storage paths referenced by the doc. */
   | { type: 'urls'; urls: Record<string, string> }
   /** `code` is one of STREAM_ERROR_CODES (additive strings; clients must tolerate unknown codes). */

@@ -33,7 +33,8 @@ import { RADIUS_CONTROL, TONE_CHIP, TRANSITION } from '../../chat/studioDesign';
 
 export type ActivityCost = 'free' | 'text' | 'image';
 
-const ellipsize = (label: string) => {
+/** A live label as a line under way: "Updating the cast" → "Updating the cast…" (one that ends a sentence keeps its mark). */
+export const ellipsize = (label: string) => {
   const clean = label.trim();
   if (!clean) return 'Working…';
   return /[.…!?]$/.test(clean) ? clean : `${clean}…`;
