@@ -123,6 +123,9 @@ import { analyzeSource } from './writer.js';
 import { remainingSteps, runStepsFor } from '../../../shared/comic/workPlan.js';
 import { proposeWorkPlan } from './workPlan.js';
 import { turnVoiceOf, type TurnVoice } from './voice.js';
+import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
+import { studioLine } from './voice/lines/index.js';
+import { youngAsk } from '../../../shared/comic/draftLength.js';
 import { SPEND_ACTION_TYPES, collectAssetPaths, isChoiceAction, OPTION_LIMITS, type ChoiceAction, type OptionVisual } from '../../../shared/comic/doc.js';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../shared/comic/lettering/style.js';
 import { HANDMADE_PRESET_ID } from '../../../shared/comic/stylePresets.js';
@@ -1043,6 +1046,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
             throw argError(`panelsPerPage is "auto" or one of ${PANEL_LIMITS.uiChoices.join(', ')} (bigger panels fit their words better).`);
           }
         }
+        // What the person asked for, before the format's own 1–40 bound (a young creator's "100 pages" is said back as 100).
+        const askedPages = typeof raw.pageCount === 'number' && Number.isFinite(raw.pageCount) ? Math.round(raw.pageCount) : undefined;
         let patch;
         try {
           patch = sanitizeFormatPatch(raw);
@@ -1050,6 +1055,14 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           throw argError(err instanceof StudioError ? err.userMessage : 'Invalid format.');
         }
         if (!Object.keys(patch).length) throw argError('Pass at least one format field.');
+        // A young creator who asks for a big book gets YOUNG_ASK_MAX pages (owner decision 5), said in one line.
+        const tv = state.voice ?? turnVoiceOf(ctx, doc(), { text: state.userText });
+        let clampedLine = '';
+        const asked = askedPages ?? patch.pageCount;
+        if (patch.pageCount !== undefined && asked !== undefined && tv.young && youngAsk(asked, true) !== asked) {
+          patch.pageCount = Math.min(patch.pageCount, youngAsk(asked, true));
+          clampedLine = ` Say it in one line: "${studioLine('book_clamped', tv.voice, { asked, pages: `${patch.pageCount} pages` }, tv.seed)}"`;
+        }
         const before = doc();
         // Tell BEFORE staling paid art (director.md §3.8.4): count drawn pages this change would make out of date.
         const preview: ComicDoc = { ...before, format: { ...before.format, ...patch } };
@@ -1069,7 +1082,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const lettering = patch.kind !== undefined || patch.lettering !== undefined ? followLetteringPreset() : '';
         // A storybook set above its new-plan maximum: say what new plans will do (PD-2; existing pages untouched).
         const clamp = patch.panelsPerPage !== undefined || patch.kind !== undefined ? panelCountNote(f) : undefined;
-        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${stale}${lettering}${clamp ? ` ${clamp}` : ''}`;
+        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${stale}${lettering}${clamp ? ` ${clamp}` : ''}${clampedLine}`;
       }
     ),
 
@@ -2202,7 +2215,7 @@ export const pickedChoiceOf = (about: ChoiceAbout, o: Record<string, unknown>): 
 
 const PICKED_TITLES: Readonly<Record<string, string>> = {
   style: 'The look',
-  pages: 'How long',
+  pages: LENGTH_CARD_TITLE,
   layout: 'Panels per page',
   lettering: 'Lettering',
   cast: 'The cast',

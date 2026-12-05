@@ -74,7 +74,7 @@ import { createSupabaseAssetStore, isOwnedAssetPath } from '../comic/assets.js';
 import { createStudioContext, signAssetPaths, type OrchestratorContext, type StudioContextDeps } from '../comic/context.js';
 import { notAvailableError } from '../comic/extensions.js';
 import { costFormatterFor, governCard, governDollars, standardPageProviderUsd } from '../comic/costText.js';
-import { ADAPT_SOURCE_IDEA, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from '../comic/directorDraft.js';
+import { ADAPT_SOURCE_IDEA, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, draftShapeOf, runDirectorDraft } from '../comic/directorDraft.js';
 import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
@@ -580,7 +580,8 @@ async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, 
     const cost = costFormatterFor(ctx);
     return { pages: quote.pages, overBudget, cost, price: `${cost.approx(quote.estimate.usd)} for ${quote.pages === 1 ? '1 page' : `${quote.pages} pages`}`, handmade: true as const, estimate: quote.estimate };
   }
-  const pages = draftPageCount(session.doc, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
+  // A kids book quotes its own length (KID-3): the same shape the draft will take.
+  const pages = draftPageCount(session.doc, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages, draftShapeOf(ctx, session.doc, idea));
   const byok = spendIsByok(ctx.keys);
   const prices = { text: await textRatesWithin(ctx) };
   const doc = { ...session.doc, format: { ...session.doc.format, pageCount: pages } };

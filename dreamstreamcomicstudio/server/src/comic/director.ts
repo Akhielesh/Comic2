@@ -52,6 +52,8 @@ import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
 import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
+import { setUpBook, turnBookShape } from './bookShapeTurn.js';
+import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import {
@@ -228,7 +230,7 @@ export function summarizeDocForDirector(
   doc: ComicDoc,
   byok = false,
   extraLines: readonly string[] = [],
-  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook; voice?: Voice } = {}
+  opts: { userText?: string; focus?: StudioFocus; cost?: CostFormatter; contradictions?: boolean; prices?: PriceBook; voice?: Voice; book?: BookShape | null } = {}
 ): string {
   // Prices in the user's terms: a governed user's director never even sees a dollar figure to repeat.
   const c = opts.cost ?? costFormatter();
@@ -264,14 +266,16 @@ export function summarizeDocForDirector(
   const tailText = tail.join('\n');
 
   const room = SUMMARY_CHAR_BUDGET - tailText.length - 1;
-  let body = summaryBody(doc, false);
-  if (body.length > room) body = summaryBody(doc, true);
+  // The book this comic is for (KID-3): beside the Format line, so the Director never asks a kids book about length.
+  const book = bookLine(doc, opts.book);
+  let body = summaryBody(doc, false, book);
+  if (body.length > room) body = summaryBody(doc, true, book);
   if (body.length > room) body = `${body.slice(0, Math.max(0, room - 1)).trimEnd()}…`;
   return `${body}\n${tailText}`;
 }
 
 /** The clippable part of the DOC SUMMARY; `compact` is the shorter form used when the book overflows the budget. */
-function summaryBody(doc: ComicDoc, compact: boolean): string {
+function summaryBody(doc: ComicDoc, compact: boolean, book = ''): string {
   const b = doc.brief;
   const f = doc.format;
   const lines: string[] = [`DOC SUMMARY (rev ${doc.rev})`];
@@ -288,6 +292,7 @@ function summaryBody(doc: ComicDoc, compact: boolean): string {
   lines.push(
     `Format: ${f.kind}, ${f.pageCount} page${f.pageCount === 1 ? '' : 's'}, ${f.pageAspect}, panels/page ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, language ${f.language}`
   );
+  if (book) lines.push(book);
 
   const s = doc.style;
   const options = s.options.length ? ` | options: ${s.options.map((o) => `“${clip(o.name, 40)}” ${renderWord(o.render.status)} [${o.id}]`).join(', ')}` : '';
@@ -809,7 +814,7 @@ async function directorTurnBody(
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
@@ -1142,6 +1147,21 @@ async function directorTurnBody(
       logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
   }
+  // A kids book is set up once, at the end of a turn about the comic (docs/features/simple-creation.md § The right
+  // book): free, on the receipt with its Undo, one clause at the end of the reply and the Picked length card under it.
+  // A turn that adapts a tricky idea (a SAFETY NOTE) says one playful sentence only: the book waits for the next turn.
+  let bookClause = '';
+  if (!cancelled && !refused && !side && !failure && !(input.safetyNote || '').trim()) {
+    try {
+      const book = setUpBook(ctx, tv, userText, cards, (commit) => receiptWatch.record(commit));
+      if (book) {
+        cards.push(book.card);
+        bookClause = book.clause;
+      }
+    } catch (err) {
+      logger.warn('comic_director_book_shape_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
   // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
   const receipt = turnReceipt(receiptWatch, {
@@ -1183,6 +1203,8 @@ async function directorTurnBody(
     text = shaped.text;
     more = shaped.more ?? '';
   }
+  // The book's clause always shows (never folded behind More): it names what changed and that the card changes it.
+  if (bookClause) text = [text, bookClause].filter(Boolean).join(' ');
   text = [heard, text, sourceLine].filter(Boolean).join('\n\n');
   // Honest retry chips for renders this turn started that already failed.
   const run = runOutcome(after, turn);

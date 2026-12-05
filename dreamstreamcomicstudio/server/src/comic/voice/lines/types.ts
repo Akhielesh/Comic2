@@ -43,6 +43,8 @@ export type LineKey =
   | 'run_short'
   | 'model_kept'
   | 'library_unavailable'
+  | 'book_set'
+  | 'book_clamped'
   | 'source';
 
 export type LinePool = Partial<Record<LineKey, readonly string[]>>;

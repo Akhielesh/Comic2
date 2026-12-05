@@ -165,12 +165,14 @@ describe('the BOOK line and the writer’s budget', () => {
     const shape = bookShapeFor(blank(), 'balanced', 'a bedtime story for my 5-year-old')!;
     expect(shapeOpen(blank())).toBe(true);
     expect(bookLine(blank(), shape)).toBe(
-      'BOOK: 4-page picture book for little kids (the studio sets it up when you finish, free; say it in one clause, never ask about length).'
+      "BOOK: 4-page picture book for little kids; the studio sets it up free as your turn ends and says so. Don't repeat it or ask about length."
     );
     const set = applyOps(blank(), applyShapeOps(blank(), shape), 2);
     expect(shapeOpen(set)).toBe(false);
-    expect(bookLine(set)).toBe('BOOK: 4-page picture book for little kids (about 25 words a page; never ask about length).');
+    expect(bookLine(set)).toBe('BOOK: 4-page picture book for little kids, about 25 words a page; never ask about length.');
     expect(bookLine(blank())).toBe('');
+    // Once pages are planned the writer carries the budget: the Director's summary drops the line.
+    expect(bookLine({ ...set, planStatus: 'planned' as ComicDoc['planStatus'] })).toBe('');
   });
 
   it('25 words a page for little kids, 45 for kids, none for grown-ups', () => {

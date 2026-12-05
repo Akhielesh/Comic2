@@ -1,0 +1,47 @@
+{
+  "name": "parent-bedtime-tablet",
+  "about": "A parent on a tablet asks for a bedtime story for their 5-year-old. The comic becomes a 4-page picture book on 3:4 pages with the kids lettering, Read to me on and a watercolour look, at the end of the first turn, free and once; nobody asks about length; the Director still talks to the parent as a grown-up and names the book in one clause with the Picked length card under it. A tap on 6 pages changes it with no model call, and a later turn never sets it up again.",
+  "doc": "empty",
+  "hint": { "surface": "tablet", "input": "text", "viewing": "chat" },
+  "turns": [
+    {
+      "say": "Can you make a bedtime story for my 5-year-old about a sleepy owl who can't find the moon?",
+      "director": [
+        { "text": "", "toolCalls": [{ "name": "update_brief", "args": { "premise": "A sleepy owl looks all over the forest for the moon and finds it in a puddle." } }] },
+        { "text": "What a cozy idea: a sleepy owl who goes looking for the moon and finds it waiting in a puddle." }
+      ],
+      "promptIncludes": ["VOICE (balanced):", "BOOK: 4-page picture book for little kids; the studio sets it up free"],
+      "promptExcludes": ["VOICE (young):", "no page count yet"],
+      "expect": {
+        "voice": "balanced",
+        "format": { "kind": "storybook", "pageAspect": "3:4", "pageCount": 4 },
+        "lettering": "kids",
+        "readAloud": true,
+        "audience": "Little kids",
+        "defaultLook": "watercolor-storybook",
+        "replyStartsWith": "What a cozy idea",
+        "replyIncludes": "4-page picture book",
+        "picked": { "about": "pages", "question": "How long", "label": "4 pages", "tiles": ["4 pages", "6 pages", "8 pages"] },
+        "receipt": true,
+        "newImageCalls": 0
+      }
+    },
+    {
+      "pick": "6 pages",
+      "expect": { "format": { "kind": "storybook", "pageAspect": "3:4", "pageCount": 6 }, "modelCalls": 0, "newImageCalls": 0 }
+    },
+    {
+      "say": "make the owl a little braver at the end",
+      "director": [{ "text": "Good thinking: on the last page the owl takes one brave hop to the puddle." }],
+      "promptIncludes": ["BOOK: 6-page picture book for little kids, about 25 words a page", "Style presets that fit this story: Storybook watercolor"],
+      "promptExcludes": ["no page count yet", "the studio sets it up"],
+      "expect": {
+        "voice": "balanced",
+        "format": { "kind": "storybook", "pageAspect": "3:4", "pageCount": 6 },
+        "replyIs": "Good thinking: on the last page the owl takes one brave hop to the puddle.",
+        "noPicked": true,
+        "newImageCalls": 0
+      }
+    }
+  ]
+}

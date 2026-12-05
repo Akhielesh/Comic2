@@ -46,7 +46,9 @@ const SAMPLE_VARS = {
   panels: '6 panels',
   first: '',
   err: 'the page was busy.',
-  source: 'https://en.wikipedia.org/wiki/Cat'
+  source: 'https://en.wikipedia.org/wiki/Cat',
+  book: '4-page picture book',
+  asked: 100
 };
 
 const placeholders = (template: string): string[] => [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

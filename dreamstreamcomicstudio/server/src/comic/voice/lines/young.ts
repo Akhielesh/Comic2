@@ -60,7 +60,9 @@ export const YOUNG_LINES: LinePool = {
   run_short: ['There is not enough drawing time left for {what}. Nothing was started.', 'Not enough drawing time is left for {what}, so I did not start.'],
   model_kept: ['I use one art helper for all your pages, so they match. A grown-up can change it.', 'Your comic sticks with one art helper, so the pages all match. Ask a grown-up to change it.'],
   source: ['I found this at: {source}'],
-  library_unavailable: ['I can’t do that one yet. Your characters stay in this comic, and I can use them on any page.', 'Not ready yet! I can bring your characters back on any page.']
+  library_unavailable: ['I can’t do that one yet. Your characters stay in this comic, and I can use them on any page.', 'Not ready yet! I can bring your characters back on any page.'],
+  book_set: ['I made it a {book}!', 'Your book is a {book}. Tap a size to change it.'],
+  book_clamped: ['Wow, {asked} pages is a lot! I made it {pages}, so it is ready soon.', 'That is a big book! I made it {pages} instead of {asked}.'],
 };
 
 const NEW_IDEA = { label: 'Something else', reply: "Let's try a new idea." };

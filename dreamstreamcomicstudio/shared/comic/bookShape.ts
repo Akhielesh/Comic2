@@ -7,8 +7,7 @@
 
 import { DEFAULT_FORMAT, type AspectRatio, type ComicDoc, type ComicKind, type Format, type OptionChoice } from './doc.js';
 import { GROWN_LENGTHS, UNASKED_MAX, YOUNG_ASK_MAX, formatUntouched, lengthWordOf, statedPageCount, youngAsk } from './draftLength.js';
-import { DEFAULT_LETTERING } from './lettering/style.js';
-import { nearestAspect, type ImageModelSpec } from './models.js';
+import { DEFAULT_LETTERING, type LetteringPresetId } from './lettering/style.js';
 import type { DocOp } from './ops.js';
 import { isKidsAudience, isLittleKidsAudience } from './safety.js';
 import type { Voice } from './voice.js';
@@ -22,7 +21,7 @@ interface ShapeRow {
   kind: 'storybook';
   /** Only when the person names one ("a comic for kids") does the kind follow their words. */
   kindFromWords: boolean;
-  /** The picture-book page (through nearestAspect for the comic's page model). A comic or manga keeps its own shape. */
+  /** The picture-book page. A comic or manga keeps its own shape. */
   aspect: AspectRatio;
   /** Short · Medium · Long. */
   lengths: readonly [number, number, number];
@@ -84,6 +83,8 @@ export interface BookShape {
   wordsPerPage: number;
   /** A young creator (their default and the 12-page clamp). */
   young: boolean;
+  /** Where the audience came from: the brief (or the picture-book kind), the person's words, or a young creator. */
+  source: 'brief' | 'words' | 'young';
   /** The audience the brief should carry when it has none: from the person's words, or a young creator's book. */
   audiencePatch?: string;
   /** A young creator asked for more than UNASKED_MAX pages: what they asked and what they get. */
@@ -172,6 +173,7 @@ export const bookShapeFor = (
     readAloud: kind === 'storybook',
     wordsPerPage: row.wordsPerPage,
     young,
+    source: fromBrief ? 'brief' : fromWords ? 'words' : 'young',
     ...(needsAudience ? { audiencePatch: row.audienceWords } : {}),
     ...(clamped ? { clamped } : {})
   };
@@ -209,24 +211,25 @@ export const lengthTiles = (shape: Pick<BookShape, 'lengths' | 'pages'>, current
 };
 
 /**
- * The ops that make this comic the shape's book, only what differs: the format (kind, the picture-book page through
- * nearestAspect for `pageModel`, the reading direction a manga needs, the pages), the kids lettering (never over a
- * lettering pick or drawn-in lettering), Read to me on for a picture book (never over the person's own off), and the
- * audience when the brief names none. Empty when it already is that book.
+ * The ops that make this comic the shape's book, only what differs: the format (kind, the picture-book page — each
+ * drawing maps it to the page model's nearest shape, prompts.ts pageAspectFor — the reading direction a manga needs,
+ * the pages), the kids lettering (never over a lettering pick or drawn-in lettering), Read to me on for a picture book
+ * (never over the person's own off), and the audience when the brief names none. Empty when it already is that book.
  */
-export const applyShapeOps = (doc: Pick<ComicDoc, 'brief' | 'format' | 'letterStyle' | 'reader'>, shape: BookShape, pageModel?: ImageModelSpec): DocOp[] => {
+export const applyShapeOps = (doc: Pick<ComicDoc, 'brief' | 'format' | 'letterStyle' | 'reader'>, shape: BookShape): DocOp[] => {
   const ops: DocOp[] = [];
   const f = doc.format;
   const format: Partial<Format> = {};
   if (f.kind !== shape.kind) format.kind = shape.kind;
-  const aspect = shape.kind === 'storybook' ? (pageModel ? nearestAspect(pageModel, shape.aspect) : shape.aspect) : undefined;
-  if (aspect && f.pageAspect !== aspect) format.pageAspect = aspect;
+  if (shape.kind === 'storybook' && f.pageAspect !== shape.aspect) format.pageAspect = shape.aspect;
   if (shape.kind === 'manga' && f.readingDirection !== 'rtl') format.readingDirection = 'rtl';
   if (f.pageCount !== shape.pages) format.pageCount = shape.pages;
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
   const ls = doc.letterStyle ?? DEFAULT_LETTERING;
-  if (ls.auto !== false && f.lettering !== 'in_art' && ls.presetId !== shape.lettering) {
-    ops.push({ op: 'letter_style', patch: { presetId: shape.lettering, auto: true, keepOverrides: true } });
+  // 'kids' is one of the Pro looks: stored like any look (a studio commit, as tools.ts does for a Pro lettering tile).
+  const kids = shape.lettering as unknown as LetteringPresetId;
+  if (ls.auto !== false && f.lettering !== 'in_art' && ls.presetId !== kids) {
+    ops.push({ op: 'letter_style', patch: { presetId: kids, auto: true, keepOverrides: true } });
   }
   if (shape.readAloud && doc.reader?.readAloud === undefined) ops.push({ op: 'reader', patch: { readAloud: true } });
   if (shape.audiencePatch && !(doc.brief?.audience || '').trim()) ops.push({ op: 'brief', patch: { audience: shape.audiencePatch } });
@@ -244,15 +247,16 @@ export const wordsPerPageFor = (doc: Pick<ComicDoc, 'brief' | 'format'>): number
 };
 
 /**
- * The Director's BOOK line ("BOOK: 4-page picture book for little kids."), '' for a grown-up book. With `shape` (the
- * book this turn will set up) it says so, so the Director names it in a clause and never asks about length.
+ * The Director's BOOK line before anything is planned ("BOOK: 4-page picture book for little kids, about 25 words a
+ * page; never ask about length."), '' for a grown-up book or once pages are planned (the writer carries the budget
+ * then). With `shape` (the book this turn will set up) it says so, so the Director never names it twice or asks.
  */
 export const bookLine = (doc: Pick<ComicDoc, 'brief' | 'format' | 'planStatus' | 'pages'>, shape?: BookShape | null): string => {
-  const a = briefAudienceOf(doc);
+  if (doc.planStatus !== 'none' || (doc.pages || []).length) return '';
   if (shape && shapeOpen(doc)) {
-    const forWhom = BOOK_SHAPES[shape.audience].forWhom;
-    return `BOOK: ${bookWords(shape.kind, shape.pages)} for ${forWhom} (the studio sets it up when you finish, free; say it in one clause, never ask about length).`;
+    return `BOOK: ${bookWords(shape.kind, shape.pages)} for ${BOOK_SHAPES[shape.audience].forWhom}; the studio sets it up free as your turn ends and says so. Don't repeat it or ask about length.`;
   }
+  const a = briefAudienceOf(doc);
   if (a !== 'littleKids' && a !== 'kids') return '';
-  return `BOOK: ${bookWords(doc.format.kind, doc.format.pageCount)} for ${BOOK_SHAPES[a].forWhom} (about ${BOOK_SHAPES[a].wordsPerPage} words a page; never ask about length).`;
+  return `BOOK: ${bookWords(doc.format.kind, doc.format.pageCount)} for ${BOOK_SHAPES[a].forWhom}, about ${BOOK_SHAPES[a].wordsPerPage} words a page; never ask about length.`;
 };
