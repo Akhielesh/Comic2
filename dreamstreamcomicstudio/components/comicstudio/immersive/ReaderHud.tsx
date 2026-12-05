@@ -117,9 +117,12 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
             </p>
             <p className="truncate text-[11px] tabular-nums text-[var(--ds-reader-hud-muted)]" data-testid="reader-hud-counter">
               {p.note ? (
-                <span lang="en" dir="ltr" className="font-medium text-[var(--ds-reader-hud-ink)]" data-testid="reader-hud-note">
-                  {p.note} ·{' '}
-                </span>
+                <>
+                  <span lang="en" dir="ltr" className="font-medium text-[var(--ds-reader-hud-ink)]" data-testid="reader-hud-note">
+                    {p.note}
+                  </span>
+                  {' · '}
+                </>
               ) : null}
               {p.counter}
               {p.chapter ? ` · ${p.chapter}` : ''}

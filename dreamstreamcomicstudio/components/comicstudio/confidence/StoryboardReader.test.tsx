@@ -94,10 +94,11 @@ describe('StoryboardReader', () => {
     render(<StoryboardReader studio={studioOf(planDoc())} doc={planDoc()} onExit={() => undefined} onReadDrawn={() => undefined} />);
     // Page 1 is drawn: the HUD says Storyboard only.
     expect(screen.getByTestId('reader-hud-counter').textContent).toMatch(/1/);
-    expect(note()).toMatch(/^Storyboard ·/);
+    expect(note()).toBe('Storyboard');
     key('ArrowRight');
     // Page 2 is a plan: the pencil wireframe on the reader's paper, its beats as captions, its lines lettered.
-    expect(note()).toMatch(/^Storyboard: not drawn yet ·/);
+    expect(note()).toBe('Storyboard: not drawn yet');
+    expect(screen.getByTestId('reader-hud-counter').textContent).toMatch(/^Storyboard: not drawn yet · /);
     const page2 = document.querySelector('[data-testid="storyboard-page"][data-page-id="pg_2"]') as HTMLElement;
     expect(page2).toBeTruthy();
     expect(page2.querySelector('[data-wireframe-tone="pencil"]')).toBeTruthy();

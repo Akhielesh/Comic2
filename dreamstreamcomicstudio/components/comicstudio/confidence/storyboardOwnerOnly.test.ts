@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { APP_ROOT, listScannedFiles, scriptKindOf } from '../../../tests/config/classLists';
+import { APP_ROOT, listScannedFiles, REAL_TREE_TIMEOUT, scriptKindOf } from '../../../tests/config/classLists';
 
 const C = 'components/comicstudio';
 
@@ -172,29 +172,29 @@ describe('Storyboard is the owner’s alone (static)', () => {
     expect(usesOf(`${C}/handmade/Fake.tsx`, `// storyboard={x}\nconst s = 'StoryboardReader';\nconst o = { storyboard: false };`)).toEqual({});
   });
 
-  it('the Storyboard host loads only in the owner’s Read tab, the Gallery and the QA scene', () => {
+  it('the Storyboard host loads only in the owner’s Read tab, the Gallery and the QA scene', { timeout: REAL_TREE_TIMEOUT }, () => {
     expect(sorted(scan().hostImports)).toEqual(sorted(HOST_IMPORTERS));
   });
 
-  it('the planned-page renderer loads only through the host (and the Gallery showcase)', () => {
+  it('the planned-page renderer loads only through the host (and the Gallery showcase)', { timeout: REAL_TREE_TIMEOUT }, () => {
     expect(sorted(scan().pageImports)).toEqual(sorted(PAGE_IMPORTERS));
   });
 
-  it('only the host turns the reader’s Storyboard mode on, and only the reader asks for its items', () => {
+  it('only the host turns the reader’s Storyboard mode on, and only the reader asks for its items', { timeout: REAL_TREE_TIMEOUT }, () => {
     const uses = scan();
     expect(sorted(uses.modeProps)).toEqual(sorted(MODE_PASSERS));
     expect(sorted(uses.providers)).toEqual(sorted(PROVIDERS));
     expect(sorted(uses.itemCalls)).toEqual(sorted(READER_ONLY));
   });
 
-  it('only the owner’s studio asks for it or offers "Read the plan"', () => {
+  it('only the owner’s studio asks for it or offers "Read the plan"', { timeout: REAL_TREE_TIMEOUT }, () => {
     const uses = scan();
     expect(sorted(uses.asks)).toEqual(sorted(ASKERS));
     expect(sorted(uses.offers)).toEqual(sorted(OFFERS));
     expect(sorted(uses.emptyActions)).toEqual(sorted(EMPTY_ACTIONS));
   });
 
-  it('the readers other people see hold no part of it', () => {
+  it('the readers other people see hold no part of it', { timeout: REAL_TREE_TIMEOUT }, () => {
     const uses = scan();
     const all = new Set([...uses.hostImports, ...uses.pageImports, ...uses.modeProps, ...uses.asks, ...uses.offers, ...uses.emptyActions]);
     for (const rel of OTHER_READERS) {

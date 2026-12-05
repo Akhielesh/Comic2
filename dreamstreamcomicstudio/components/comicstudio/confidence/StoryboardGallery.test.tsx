@@ -27,7 +27,11 @@ describe('Read the plan gallery demo', () => {
     showUsagePrices();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<StoryboardGallery />);
+    // Outside the reader, the demo carries the reader's token set (ink on paper, the sheet's glass) itself.
+    const root = screen.getByTestId('storyboard-gallery');
+    expect(root.hasAttribute('data-reader-root')).toBe(true);
     const page = screen.getByTestId('storyboard-page');
+    expect(page.closest('[data-reader-root]')).toBe(root);
     expect(page.querySelector('[data-wireframe-tone="pencil"]')).toBeTruthy();
     expect((page.textContent ?? '').replace(/\s+/g, '')).toContain('THEIRSISHUGE.');
     expect(page.innerHTML).not.toMatch(/--ds-(hue|accent|spark|art)/);

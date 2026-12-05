@@ -109,7 +109,9 @@ export const StoryboardGallery: React.FC = () => {
   const allowance = useMemo(() => studioFor(doc, 'allowance'), [doc]);
   const noop = () => undefined;
   return (
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="storyboard-gallery">
+    // The reader's own token set (readerDesigns.css: ink on paper, the sheet's glass and HUD inks) is scoped to
+    // [data-reader-root]; the demo carries it, in the reader's default night room, so its pieces read as in the reader.
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="storyboard-gallery" data-reader-root="" data-reader-room="night">
       <Figure caption="A planned page, not drawn yet">
         <div className="relative mx-auto max-w-full overflow-hidden bg-[var(--ds-reader-paper-back)]" style={{ width: PAGE_W, height }}>
           <StoryboardContext.Provider value={slot}>
@@ -118,7 +120,7 @@ export const StoryboardGallery: React.FC = () => {
         </div>
       </Figure>
       <Figure caption="Tap a panel">
-        <div className="relative h-[340px] min-w-0 overflow-hidden bg-[var(--ds-reader-paper-back)]">
+        <div className="relative h-[340px] min-w-0 overflow-hidden bg-[var(--ds-reader-room)]">
           {open ? (
             <StoryboardPanelSheet
               doc={doc}
@@ -131,7 +133,7 @@ export const StoryboardGallery: React.FC = () => {
               }}
             />
           ) : (
-            <p className="absolute inset-x-4 top-4 m-0 text-[13px] text-[var(--ds-reader-ink-soft)]" role="status">
+            <p className="absolute inset-x-4 top-4 m-0 text-[13px] text-[var(--ds-reader-hud-muted)]" role="status">
               {changed ? `In the studio, the message box now starts “${changed}”.` : 'Tap a panel’s caption on the page to open its sheet.'}
             </p>
           )}
