@@ -16,7 +16,7 @@ import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { bookOf, creatorTurnOf, DEFAULT_READER, type ComicDoc, type FinishingCard as FinishingCardData, type PageTurnStyle } from '../../../shared/comic/doc';
 import { castPlateMembers, dedicationFor, DEDICATION_CHARS, TITLE_IDEA_WORDS } from '../../../shared/comic/finish';
 import type { BookPatch, DocOp } from '../../../shared/comic/ops';
-import { youngPersonIn } from '../../../shared/comic/voiceDoc';
+import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { cn } from '../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../chat/studioDesign';
 import { InlineField, SwitchRow } from '../board/ui';
@@ -57,8 +57,7 @@ export const shownIdeas = (card: Pick<FinishingCardData, 'titles'>, kids: boolea
 };
 
 /** The kids card applies: an under-13 account, a young age said in this comic, or a young or simple voice. */
-export const kidsCardFor = (youngCreator: boolean, doc: Pick<ComicDoc, 'conversation'> | null, voice: string): boolean =>
-  youngPersonIn(youngCreator, doc) || voice === 'young' || voice === 'simple';
+export const kidsCardFor = kidsFinishFor;
 
 export const FinishingCard: React.FC<CardProps<FinishingCardData>> = ({ card, studio }) => {
   const doc = studio.doc;

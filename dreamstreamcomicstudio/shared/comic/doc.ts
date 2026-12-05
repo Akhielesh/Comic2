@@ -1180,7 +1180,9 @@ export type ClientAction =
   /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). `readAloud`
    *  ("Read to me", fn-readaloud): it opens reading aloud in this device's voices (free; no voice, it just opens). */
   // storyboard: "Read the plan" (dr-storyboard), the owner's Storyboard mode: planned pages read before they are drawn.
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean }
+  // premiere (fn-premiere): "Your comic is ready" → Read it: the cover intro once more, then the owner's next steps on
+  // the End card. Only the premiere layer sends it (never the server).
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
