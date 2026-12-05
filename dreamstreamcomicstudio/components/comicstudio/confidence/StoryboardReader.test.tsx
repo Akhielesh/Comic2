@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
-import type { ComicDoc, Gate } from '../../../shared/comic/doc';
+import type { Card, ComicDoc, Gate } from '../../../shared/comic/doc';
+import type { StudioAction } from '../../../shared/comic/ops';
 import { fakeUrlFor, makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus';
 import { estimatePlanRender } from '../conversation/cards/PlanCard';
@@ -14,8 +15,17 @@ import { resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversa
 import { resetSpeechForTests } from '../../../services/speech';
 import { narrationScript } from '../immersive/narration';
 import { pageImageCache } from '../immersive/pageImageCache';
+import { readPosition, writePosition } from '../immersive/readerPrefs';
 import { storyboardItems } from './storyboardModel';
-import { StoryboardReader, storyboardApproveLabel, storyboardEndState, type StoryboardStudio } from './StoryboardReader';
+import {
+  STORYBOARD_NOT_STARTED,
+  StoryboardReader,
+  storyboardApproveLabel,
+  storyboardEndState,
+  storyboardRefusal,
+  type StoryboardStudio,
+  type StoryboardTap
+} from './StoryboardReader';
 
 const NO_DOLLARS = /\$\s?\d/;
 
@@ -98,13 +108,20 @@ describe('StoryboardReader', () => {
     key('ArrowRight');
     // Page 2 is a plan: the pencil wireframe on the reader's paper, its beats as captions, its lines lettered.
     expect(note()).toBe('Storyboard: not drawn yet');
-    expect(screen.getByTestId('reader-hud-counter').textContent).toMatch(/^Storyboard: not drawn yet · /);
+    // The page counter leads (a phone's truncated line keeps it); the note follows it.
+    expect(screen.getByTestId('reader-hud-counter').textContent).toMatch(/^[^·]*\b2\b[^·]* · Storyboard: not drawn yet/);
     const page2 = document.querySelector('[data-testid="storyboard-page"][data-page-id="pg_2"]') as HTMLElement;
     expect(page2).toBeTruthy();
     expect(page2.querySelector('[data-wireframe-tone="pencil"]')).toBeTruthy();
     const caption = page2.querySelector('[data-storyboard-panel="2:2"]') as HTMLElement;
     expect(caption.tagName).toBe('BUTTON');
     expect(caption.textContent).toContain('Maya slips a saffron tin into her satchel.');
+    // The caption and the panel's number share one bottom strip, side by side, so a long beat wraps before the number
+    // and never runs over it; the pencil frames carry no number of their own.
+    const strip = caption.closest('[data-storyboard-strip]') as HTMLElement;
+    expect(strip).toBeTruthy();
+    expect(strip.querySelector('[data-storyboard-number]')?.textContent).toBe('2 · C');
+    expect(page2.querySelector('[data-wireframe-tone="pencil"] text')).toBeNull();
     // The real lettering engine letters the scripted lines on the plan (in its comic capitals, wrapped to the balloon).
     const lettered = (page2.textContent ?? '').replace(/\s+/g, '');
     expect(lettered).toContain('JUSTONEMORE…');
@@ -133,6 +150,54 @@ describe('StoryboardReader', () => {
     expect(screen.queryByTestId('storyboard-panel-sheet')).toBeNull();
     expect(onExit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(caption);
+  });
+
+  it('a sheet whose page is drawn meanwhile closes, and the focus stays in the reader', () => {
+    const doc = planDoc();
+    const onExit = vi.fn();
+    const { rerender } = render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={onExit} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    fireEvent.click(document.querySelector('[data-storyboard-panel="2:3"]') as HTMLElement);
+    expect(document.activeElement).toBe(screen.getByTestId('storyboard-panel-sheet'));
+    // Page 2 is drawn while its sheet is open: the sheet no longer names a plan (changing it would be a paid redraw).
+    const drawn: ComicDoc = {
+      ...doc,
+      pages: doc.pages.map((p) => (p.id === 'pg_2' ? { ...p, render: { status: 'ready', history: [], asset: { path: 'u/pg_2.png', source: 'generated', at: 1, w: 1000, h: 1500 } } } : p))
+    };
+    rerender(<StoryboardReader studio={studioOf(drawn)} doc={drawn} onExit={onExit} onReadDrawn={() => undefined} />);
+    expect(screen.queryByTestId('storyboard-panel-sheet')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(reader().contains(document.activeElement)).toBe(true);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it('the sheet speaks the story in the comic’s language: its beat and lines carry it, its own words stay English', () => {
+    const doc = planDoc((d) => {
+      d.format = { ...d.format, language: 'es' };
+    });
+    render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    fireEvent.click(document.querySelector('[data-storyboard-panel="2:3"]') as HTMLElement);
+    const sheet = screen.getByTestId('storyboard-panel-sheet');
+    const beat = within(sheet).getByText('Arjun grabs her wrist; the vendor gapes behind them.');
+    expect(beat.getAttribute('lang')).toBe('es');
+    expect(beat.getAttribute('dir')).toBe('auto');
+    const line = within(sheet).getByText('Thief!');
+    expect(line.getAttribute('lang')).toBe('es');
+    expect(line.getAttribute('dir')).toBe('auto');
+    // The sheet's own chrome ("Change this panel") is English and is not marked with the story's language.
+    expect(screen.getByTestId('storyboard-change-panel').closest('[lang]')?.getAttribute('lang')).toBe('en');
+    expect(sheet.getAttribute('lang')).toBe('en');
+  });
+
+  it('reading the plan never moves the book’s bookmark ("Continue from page N")', () => {
+    const doc = planDoc();
+    writePosition(doc.id, { key: 'seed', at: 1 });
+    render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(note()).toMatch(/not drawn yet/);
+    expect(readPosition(doc.id)).toEqual({ key: 'seed', at: 1 });
   });
 
   it('"Change this panel" closes the reader and puts "Page 2, panel 1: " in the message box', async () => {
@@ -196,6 +261,18 @@ describe('StoryboardReader', () => {
     expect(within(end).queryByRole('button', { name: /Approve|Draw/ })).toBeNull();
   });
 
+  it('an open approval that draws none of these pages (a translation) does not hold the Approve back', async () => {
+    const doc = planDoc((d) => {
+      d.gate = { ...openGate(), action: { type: 'translate', languages: ['es'] }, title: 'Translate into Spanish?' };
+    });
+    render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('End');
+    const end = await screen.findByTestId('storyboard-end');
+    expect(end.textContent).not.toContain('Waiting for your OK');
+    expect(within(end).getByRole('button', { name: 'Approve & render all' })).toBeTruthy();
+    expect(within(end).getByTestId('storyboard-estimate').textContent).toMatch(/\$\d/);
+  });
+
   it('a page drawn while reading turns from its plan into its art; with nothing left, "Read it" opens the finished book', async () => {
     const doc = planDoc();
     const onReadDrawn = vi.fn();
@@ -213,6 +290,78 @@ describe('StoryboardReader', () => {
     expect(end.textContent).toContain('Every planned page is drawn.');
     fireEvent.click(within(end).getByRole('button', { name: 'Read it' }));
     expect(onReadDrawn).toHaveBeenCalledTimes(1);
+  });
+
+  describe('an Approve that starts nothing says why on the page (the studio’s card is behind the reader)', () => {
+    /** The live studio in small: approving the plan approves it; the draw is refused with `card` posted. */
+    const RefusingHost: React.FC<{ start: ComicDoc; card: Card | null; caps?: StoryboardStudio['caps']; byok?: boolean; fail?: boolean }> = ({
+      start,
+      card,
+      caps = DEFAULT_CAPS,
+      byok = false,
+      fail = false
+    }) => {
+      const [doc, setDoc] = React.useState(start);
+      const act = React.useCallback(
+        async (a: StudioAction) => {
+          if (a.type === 'approve_plan') setDoc((d) => ({ ...d, planStatus: 'approved' }));
+          if (a.type !== 'render_pages') return;
+          if (fail) throw new Error('offline');
+          if (card) setDoc((d) => ({ ...d, conversation: [...d.conversation, { id: 'm_refused', role: 'assistant', text: 'Not drawn.', at: 2, cards: [card] }] }));
+        },
+        [card, fail]
+      );
+      return <StoryboardReader studio={{ ...studioOf(doc, { caps, byok }), act }} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />;
+    };
+    const short = (payer: 'allowance' | 'own_key'): Card => ({
+      type: 'credit',
+      id: 'cr_sb',
+      reason: 'short',
+      payer,
+      what: 'pages 2–3',
+      ...(payer === 'own_key' ? { provider: 'openrouter' as const, needUsd: 0.4, leftUsd: 0.05 } : { needPct: 4, leftPct: 1 })
+    });
+    const approveAndRead = async () => {
+      key('End');
+      const end = await screen.findByTestId('storyboard-end');
+      fireEvent.click(within(end).getByRole('button', { name: 'Approve & render all' }));
+      const refusal = await screen.findByTestId('storyboard-refusal');
+      await waitFor(() => expect(document.activeElement).toBe(refusal));
+      return { end: screen.getByTestId('storyboard-end'), refusal };
+    };
+
+    it('governed: the credit card’s words in shares of the usage, never dollars, in ink', async () => {
+      showUsagePrices(1);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      render(<RefusingHost start={planDoc()} card={short('allowance')} />);
+      const { end, refusal } = await approveAndRead();
+      expect(refusal.textContent).toMatch(/^Not enough credit\. It needs about 4% of your usage for pages 2–3, and 1% is left\. Nothing was started\./);
+      expect(end.textContent).not.toMatch(NO_DOLLARS);
+      expect(end.textContent).not.toMatch(/¢|cents?\b/);
+      expect(refusal.className).not.toMatch(/--ds-(hue|accent|spark|danger|warning)/);
+    });
+
+    it('a young creator reads "Ask a grown-up for more", never a top-up', async () => {
+      showUsagePrices(1);
+      render(<RefusingHost start={planDoc()} card={short('allowance')} caps={{ ...DEFAULT_CAPS, youngCreator: true }} />);
+      const { end, refusal } = await approveAndRead();
+      expect(refusal.textContent).toContain('Ask a grown-up for more.');
+      expect(end.textContent).not.toMatch(/top-up|top up|own key/i);
+      expect(end.textContent).not.toMatch(NO_DOLLARS);
+    });
+
+    it('own key: the key’s own dollars', async () => {
+      render(<RefusingHost start={planDoc()} card={short('own_key')} byok />);
+      const { refusal } = await approveAndRead();
+      expect(refusal.textContent).toMatch(/^Not enough credit\. It needs ≈ \$0\.40 for pages 2–3, and your OpenRouter key has \$0\.05 left\./);
+    });
+
+    it('a step that failed with nothing posted says nothing was drawn or spent', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      render(<RefusingHost start={planDoc()} card={null} fail />);
+      const { refusal } = await approveAndRead();
+      expect(refusal.textContent).toBe(STORYBOARD_NOT_STARTED);
+    });
   });
 });
 
@@ -235,6 +384,10 @@ describe('storyboardEndState', () => {
     expect(storyboardEndState(drawing, false)).toEqual({ kind: 'drawing', drawing: 2 });
 
     expect(storyboardEndState(planDoc((d) => (d.gate = openGate())), false)).toEqual({ kind: 'waiting' });
+    // Only an approval that draws pages waits: a translation's or a cover's draws none of these pages.
+    expect(storyboardEndState(planDoc((d) => (d.gate = { ...openGate(), action: { type: 'translate', languages: ['es'] } })), false).kind).toBe('draw');
+    expect(storyboardEndState(planDoc((d) => (d.gate = { ...openGate(), action: { type: 'render_cover' } })), false).kind).toBe('draw');
+    expect(storyboardEndState(planDoc((d) => (d.gate = { ...openGate(), status: 'approved' })), false).kind).toBe('draw');
 
     const done = planDoc((d) => {
       d.pages = d.pages.map((p) => ({ ...p, render: { status: 'ready', history: [], asset: { path: `u/${p.id}.png`, source: 'generated', at: 1 } } }));
@@ -265,6 +418,35 @@ describe('storyboardEndState', () => {
     fireEvent.click(screen.getByTestId('narration-ready'));
     expect(spoken.map((u) => u.text).filter((t) => t.trim())[0]).toBe(planned[0].text);
     resetSpeechForTests();
+  });
+
+  it('storyboardRefusal: says why only when the tap started nothing', () => {
+    const doc = planDoc();
+    const tap: StoryboardTap = { from: doc.conversation.length, error: null, drawing: 0, ok: true };
+    const now = { error: null, young: false, at: 1 };
+    const said = (cards: Card[]): ComicDoc => ({ ...doc, conversation: [...doc.conversation, { id: 'm_x', role: 'assistant', text: 'x', at: 2, cards }] });
+    // Ran to its end with nothing posted (drawing starts and its pages turn busy shortly): no words.
+    expect(storyboardRefusal(doc, tap, now)).toBeNull();
+    // Pages started drawing: no words, even beside a held-back warning.
+    const drawing: ComicDoc = {
+      ...said([{ type: 'notice', id: 'n1', tone: 'warn', text: 'Page 3 is held back.' }]),
+      pages: doc.pages.map((p) => (p.id === 'pg_2' ? { ...p, render: { status: 'queued', history: [] } } : p))
+    };
+    expect(storyboardRefusal(drawing, tap, now)).toBeNull();
+    // It opened an approval: the page waits on that instead.
+    expect(storyboardRefusal(said([{ type: 'gate', id: 'g1', gateId: 'gate_sb' }]), tap, now)).toBeNull();
+    // A refusal notice speaks for itself.
+    expect(storyboardRefusal(said([{ type: 'notice', id: 'n2', tone: 'error', text: ' Drawing is paused for maintenance. ' }]), tap, now)).toBe('Drawing is paused for maintenance.');
+    // An info notice is not a refusal.
+    expect(storyboardRefusal(said([{ type: 'notice', id: 'n3', tone: 'info', text: 'Noted.' }]), tap, now)).toBeNull();
+    // Only what came after the tap counts.
+    const before = said([{ type: 'notice', id: 'n4', tone: 'error', text: 'Old refusal.' }]);
+    expect(storyboardRefusal(before, { ...tap, from: before.conversation.length }, now)).toBeNull();
+    // A new studio error; the one already showing at the tap is not news.
+    expect(storyboardRefusal(doc, tap, { ...now, error: 'The studio is offline.' })).toBe('Not started. The studio is offline.');
+    expect(storyboardRefusal(doc, { ...tap, error: 'The studio is offline.' }, { ...now, error: 'The studio is offline.' })).toBeNull();
+    // Stopped with nothing said.
+    expect(storyboardRefusal(doc, { ...tap, ok: false }, now)).toBe(STORYBOARD_NOT_STARTED);
   });
 
   it('act is never called just by reading (free)', async () => {

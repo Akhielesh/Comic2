@@ -36,10 +36,14 @@ describe('Read the plan gallery demo', () => {
     expect((page.textContent ?? '').replace(/\s+/g, '')).toContain('THEIRSISHUGE.');
     expect(page.innerHTML).not.toMatch(/--ds-(hue|accent|spark|art)/);
 
-    // The sheet starts on panel 2; a tapped caption opens its own panel; Change this panel only says what it would do.
-    expect(screen.getByRole('dialog', { name: 'Page 1, panel 2' })).toBeInTheDocument();
+    // The sheet starts on panel 2 without taking the focus (nobody tapped it: the Gallery's own focus stays put); a tapped
+    // caption opens its own panel with the focus, as in the reader; Change this panel only says what it would do.
+    const first = screen.getByRole('dialog', { name: 'Page 1, panel 2' });
+    expect(first).toBeInTheDocument();
+    expect(first.contains(document.activeElement)).toBe(false);
     fireEvent.click(page.querySelector('[data-storyboard-panel="1:3"]') as HTMLElement);
     const sheet = screen.getByRole('dialog', { name: 'Page 1, panel 3' });
+    expect(sheet.contains(document.activeElement)).toBe(true);
     expect(sheet.textContent).toContain('Ada: Ours is braver.');
     fireEvent.click(within(sheet).getByTestId('storyboard-change-panel'));
     expect(screen.getByRole('status').textContent).toContain('“Page 1, panel 3:”');

@@ -783,7 +783,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     setAnnounce(isEnd && !current?.items.length ? t('theEnd') : `${counter}${stop}${chapterStart}`);
     const n = pageNOfView(views, items, view);
     props.onPageChange?.(n);
-    if (firstItem !== undefined && items[firstItem]) writePosition(doc.id, { key: items[firstItem].key, at: Date.now() });
+    // The book's bookmark ("Continue from page N") is the finished book's: reading the plan never moves it (a planned
+    // page is not in the normal reader, and once drawn its art would be offered unseen).
+    if (!props.storyboard && firstItem !== undefined && items[firstItem]) writePosition(doc.id, { key: items[firstItem].key, at: Date.now() });
     if (props.syncUrl) {
       const lang = props.syncLanguageInUrl !== false && language?.current && !sameLanguage(language.current, doc.format.language) ? language.current : undefined;
       urlSync.schedule({ p: n, lang });

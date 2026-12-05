@@ -106,6 +106,10 @@ describe('Read the plan: the Read tab', () => {
   it('with nothing drawn yet, the empty reader offers it', async () => {
     renderTab(noneDrawn(makeBoardDoc()));
     expect(readPlan()).toHaveLength(1);
+    // The one action on an empty reader shows its words at every width (never an unlabelled icon on a phone).
+    const label = readPlan()[0].querySelector('[data-read-plan-label]') as HTMLElement;
+    expect(label.textContent).toBe('Read the plan');
+    expect(label.className).not.toMatch(/\b(hidden|sr-only)\b/);
     fireEvent.click(screen.getByRole('button', { name: 'Read the plan' }));
     expect(await screen.findByTestId('immersive-reader')).toBeInTheDocument();
     expect(note()).toBe('Storyboard: not drawn yet');

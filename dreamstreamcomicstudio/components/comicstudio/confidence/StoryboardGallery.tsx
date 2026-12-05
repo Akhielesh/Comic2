@@ -93,14 +93,16 @@ export const StoryboardGallery: React.FC = () => {
   const page = useMemo(() => blueprintPage(doc, source), [doc, source]);
   const aspect = pageAspectOf(doc, page);
   const height = Math.round(PAGE_W / aspect);
-  const [open, setOpen] = useState<StoryboardPanelRef | null>(() => panelRefOf(source, 1));
+  // The demo shows panel 2's sheet open from the start, without taking the focus (nobody tapped it: opening the Gallery
+  // must leave the focus on its tabs); a tapped caption opens its sheet with the focus, as in the reader.
+  const [open, setOpen] = useState<{ ref: StoryboardPanelRef; tapped: boolean } | null>(() => ({ ref: panelRefOf(source, 1), tapped: false }));
   const [changed, setChanged] = useState<string | null>(null);
   const slot = useMemo<StoryboardSlot>(
     () => ({
       Page: StoryboardPage,
       onPanel: (ref) => {
         setChanged(null);
-        setOpen(ref);
+        setOpen({ ref, tapped: true });
       }
     }),
     []
@@ -124,7 +126,8 @@ export const StoryboardGallery: React.FC = () => {
           {open ? (
             <StoryboardPanelSheet
               doc={doc}
-              panelRef={open}
+              panelRef={open.ref}
+              focusOnOpen={open.tapped}
               compact
               onClose={() => setOpen(null)}
               onChange={(ref) => {

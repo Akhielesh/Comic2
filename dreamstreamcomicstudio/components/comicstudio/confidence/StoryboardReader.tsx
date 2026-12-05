@@ -15,10 +15,12 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookOpen, PenLine, RotateCcw, X } from 'lucide-react';
-import type { ComicDoc, Line, Page } from '../../../shared/comic/doc';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
+import type { ComicDoc, Line } from '../../../shared/comic/doc';
+import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND, Z } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
-import { heldBackPages } from '../board/boardModel';
+import { heldBackPages, isBusy, openPageRenderGate, plural } from '../board/boardModel';
 import { useCostFormat } from '../conversation/cost';
 import { composeInStudio } from '../conversation/composerBus';
 import { estimatePlanRender } from '../conversation/cards/PlanCard';
@@ -28,13 +30,15 @@ import { END_CARD_RECIPES } from '../immersive/EndCard';
 import { ImmersiveReader, type StoryboardMode } from '../immersive/ImmersiveReader';
 import { HudButton } from '../immersive/ReaderHud';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { hasReadablePage } from '../reader/readerModel';
 import type { StudioController } from '../types';
+import { creditWords } from '../usage/CreditCard';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { StoryboardPage } from './StoryboardPage';
 import { panelBeat, panelPrompt, storyboardCounts, type StoryboardPanelRef } from './storyboardModel';
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const isBusy = (p: Page) => p.render.status === 'queued' || p.render.status === 'rendering';
+/** Pages drawing now (queued or rendering). */
+const busyPages = (doc: Pick<ComicDoc, 'pages'>): number => doc.pages.filter((p) => isBusy(p.render)).length;
 
 /** The studio a storyboard needs: the doc and the actions (the live controller, or a gallery or QA fake). */
 export type StoryboardStudio = Pick<StudioController, 'doc' | 'error' | 'act' | 'urlFor' | 'caps'> & { byok?: boolean };
@@ -43,7 +47,7 @@ export type StoryboardStudio = Pick<StudioController, 'doc' | 'error' | 'act' | 
 
 /** What the last page offers (pure, so a test can read every case). */
 export type StoryboardEndState =
-  /** An approval is already open in the studio: its Approve is the one, so no second price here. */
+  /** An approval to draw pages is already open in the studio: its Approve is the one, so no second price here. */
   | { kind: 'waiting' }
   /** Pages to draw: the one estimate and the Approve (a draft plan) or the Draw (an approved one). */
   | { kind: 'draw'; draft: boolean; usd: number; pages: number; sheets: number; drawing: number; held: string }
@@ -55,10 +59,12 @@ export type StoryboardEndState =
   | { kind: 'done' };
 
 export const storyboardEndState = (doc: ComicDoc, byok: boolean, prices?: Parameters<typeof estimatePlanRender>[2]): StoryboardEndState => {
-  if (doc.gate?.status === 'open') return { kind: 'waiting' };
+  // Only an approval that draws pages holds this Approve back (the Pages tab's rule): one for a translation, a cover or
+  // an edit draws none of these pages, and the server starts this draw beside it.
+  if (openPageRenderGate(doc)) return { kind: 'waiting' };
   const { pages, sheets, heldBack, estimate } = estimatePlanRender(doc, byok, prices);
   const held = heldBackPages(doc, heldBack.map((p) => p.id)).sentence;
-  const drawing = doc.pages.filter(isBusy).length;
+  const drawing = busyPages(doc);
   if (pages.length) return { kind: 'draw', draft: doc.planStatus !== 'approved', usd: estimate.usd, pages: pages.length, sheets: sheets.length, drawing, held };
   if (drawing) return { kind: 'drawing', drawing };
   if (held) return { kind: 'held', held };
@@ -70,6 +76,49 @@ export const storyboardApproveLabel = (s: Extract<StoryboardEndState, { kind: 'd
   const what = `${plural(s.pages, 'page')}${s.sheets ? ` + ${plural(s.sheets, 'sheet')}` : ''}`;
   if (!s.draft) return `Draw ${what}`;
   return s.held ? `Approve & render ${what}` : 'Approve & render all';
+};
+
+/** What the studio held when the Approve was tapped, and whether the tap's sequence ran to its end. */
+export interface StoryboardTap {
+  /** doc.conversation.length at the tap: what the tap posted comes after it. */
+  from: number;
+  /** studio.error at the tap. */
+  error: string | null;
+  /** Pages drawing at the tap. */
+  drawing: number;
+  /** The sequence ran to its last step (useAction's `run`); false: it stopped or threw. */
+  ok: boolean;
+}
+
+/** When the tap started nothing and nothing else says why. */
+export const STORYBOARD_NOT_STARTED = 'Not started: nothing was drawn and nothing was spent. Try again in a moment.';
+
+/**
+ * Why an Approve on the storyboard's last page started nothing, in the words the studio shows behind the reader: the
+ * credit card's own words (the person's terms: a share of the usage for governed people, "Ask a grown-up for more" for
+ * a young creator), a refusal notice, or the studio's error. Null when the tap started drawing or opened an approval
+ * (the page then waits on it), or when nothing came back yet. Pure.
+ */
+export const storyboardRefusal = (
+  doc: Pick<ComicDoc, 'conversation' | 'pages'>,
+  tap: StoryboardTap,
+  now: { error: string | null; young: boolean; at?: number }
+): string | null => {
+  if (busyPages(doc) > tap.drawing) return null;
+  const since = doc.conversation.slice(tap.from);
+  if (since.some((m) => m.cards?.some((c) => c.type === 'gate'))) return null;
+  for (const m of [...since].reverse()) {
+    if (m.role !== 'assistant') continue;
+    for (const card of m.cards ?? []) {
+      if (card.type === 'credit') {
+        const w = creditWords(card, now.at ?? Date.now(), { young: now.young });
+        return `${w.title}. ${w.body}`;
+      }
+      if (card.type === 'notice' && (card.tone === 'error' || card.tone === 'warn') && card.text.trim()) return card.text.trim();
+    }
+  }
+  if (now.error && now.error !== tap.error) return `Not started. ${now.error.trim()}`;
+  return tap.ok ? null : STORYBOARD_NOT_STARTED;
 };
 
 interface StoryboardEndProps {
@@ -102,13 +151,39 @@ export const StoryboardEnd: React.FC<StoryboardEndProps> = ({ studio, doc, activ
   const starting = isPending('approve') || isPending('render');
   const { filled: FILLED, ghost: GHOST } = END_CARD_RECIPES;
 
+  // A tap that starts nothing (not enough usage left, a refusal, an error) says why HERE: the studio's card and error
+  // banner sit behind the full-screen reader. Read once the tap's sequence has finished and its messages are in.
+  const [tap, setTap] = useState<StoryboardTap | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusalRef = useRef<HTMLParagraphElement>(null);
+  // A young creator reads the credit card's "Ask a grown-up for more" (the card's own rule, CreditCardView).
+  const youngCreator = youngCreatorOf(studio.caps);
+  const young = useMemo(() => youngPersonIn(youngCreator, doc), [youngCreator, doc]);
+  const studioError = studio.error ?? null;
+  useEffect(() => {
+    if (!tap) return;
+    setTap(null);
+    setRefusal(storyboardRefusal(doc, tap, { error: studioError, young }));
+  }, [tap, doc, studioError, young]);
+  useEffect(() => {
+    if (refusal) refusalRef.current?.focus({ preventScroll: true });
+  }, [refusal]);
+  // Words for the last tap only while there is still something to approve here.
+  const shownRefusal = state.kind === 'draw' ? refusal : null;
+
   let body: React.ReactNode;
   if (state.kind === 'waiting') {
     body = <p className="max-w-[26rem] text-[14px]">Waiting for your OK in the studio. Its Approve shows what drawing costs.</p>;
   } else if (state.kind === 'draw') {
     // The normal Approve: the plan's approval, then the draw at the price shown (the plan card's own sequence).
-    const approve = (usd: number) =>
-      state.draft ? run('approve', { type: 'approve_plan' }, { type: 'render_pages', quotedUsd: usd }) : run('render', { type: 'render_pages', quotedUsd: usd });
+    const approve = async (usd: number) => {
+      const at = { from: doc.conversation.length, error: studioError, drawing: busyPages(doc) };
+      setRefusal(null);
+      const ok = await (state.draft
+        ? run('approve', { type: 'approve_plan' }, { type: 'render_pages', quotedUsd: usd })
+        : run('render', { type: 'render_pages', quotedUsd: usd }));
+      setTap({ ...at, ok });
+    };
     body = (
       <>
         <p id={priceId} className="max-w-[26rem] text-[14px] tabular-nums [overflow-wrap:anywhere]" data-testid="storyboard-estimate">
@@ -126,11 +201,23 @@ export const StoryboardEnd: React.FC<StoryboardEndProps> = ({ studio, doc, activ
         >
           {storyboardApproveLabel(state)}
         </button>
-        <p className="max-w-[26rem] text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
-          {[state.draft ? 'Nothing is drawn until you approve.' : '', state.drawing ? `${plural(state.drawing, 'page')} drawing now.` : '', state.held ? `${state.held}.` : '']
-            .filter(Boolean)
-            .join(' ')}
-        </p>
+        {shownRefusal ? (
+          // Ink, never a colour: what stopped it, in the studio card's own words, and the way back to that card.
+          <p
+            ref={refusalRef}
+            tabIndex={-1}
+            className="max-w-[26rem] text-[13px] font-medium leading-snug outline-none [overflow-wrap:anywhere]"
+            data-testid="storyboard-refusal"
+          >
+            {shownRefusal}
+          </p>
+        ) : (
+          <p className="max-w-[26rem] text-[12px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
+            {[state.draft ? 'Nothing is drawn until you approve.' : '', state.drawing ? `${plural(state.drawing, 'page')} drawing now.` : '', state.held ? `${state.held}.` : '']
+              .filter(Boolean)
+              .join(' ')}
+          </p>
+        )}
       </>
     );
   } else if (state.kind === 'drawing') {
@@ -190,18 +277,28 @@ interface PanelSheetProps {
   compact: boolean;
   onClose(): void;
   onChange(ref: StoryboardPanelRef): void;
+  /**
+   * Take the focus when it opens (default): a tapped caption opened it. The Gallery shows one open without a tap, so it
+   * passes false and the focus stays where the person is.
+   */
+  focusOnOpen?: boolean;
 }
 
-export const StoryboardPanelSheet: React.FC<PanelSheetProps> = ({ doc, panelRef, compact, onClose, onChange }) => {
+export const StoryboardPanelSheet: React.FC<PanelSheetProps> = ({ doc, panelRef, compact, onClose, onChange, focusOnOpen = true }) => {
   const box = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const page = doc.pages.find((p) => p.id === panelRef.pageId);
   const panel = page?.panels[panelRef.panelIndex];
   useEffect(() => {
-    box.current?.focus({ preventScroll: true });
-  }, [panelRef]);
+    if (focusOnOpen) box.current?.focus({ preventScroll: true });
+  }, [panelRef, focusOnOpen]);
   const title = `Page ${panelRef.pageN}, panel ${panelRef.panelN}`;
   const lines = (panel?.lines ?? []).filter((l) => l.text.trim());
+  // The sheet's own words are English; the story's words (the beat, the lines) are the comic's, and say so, so a
+  // screen reader reads them in the comic's voice. Their direction follows their own script (dir="auto"): a
+  // right-to-left comic's words lay out right to left, and a beat written in English beside them stays left to right.
+  const storyLang = doc.format.language || 'en';
+  const hasBeat = !!panel?.action?.trim();
   return (
     <>
       {/* A tap outside closes the sheet (and never turns the page). */}
@@ -242,12 +339,17 @@ export const StoryboardPanelSheet: React.FC<PanelSheetProps> = ({ doc, panelRef,
             <X className="h-5 w-5" aria-hidden />
           </HudButton>
         </div>
-        <p className="text-[14px] italic leading-snug [overflow-wrap:anywhere]">{panelBeat(panel)}</p>
+        <p className="text-[14px] italic leading-snug [overflow-wrap:anywhere]" {...(hasBeat ? { lang: storyLang, dir: 'auto' } : {})}>
+          {panelBeat(panel)}
+        </p>
         {lines.length > 0 ? (
           <ul className="mt-2 space-y-1 text-[13px] leading-snug">
             {lines.map((l) => (
               <li key={l.id} className="[overflow-wrap:anywhere]">
-                <span className="font-medium">{lineLabel(doc, l)}:</span> <span dir="auto">{l.text}</span>
+                <span className="font-medium">{lineLabel(doc, l)}:</span>{' '}
+                <span lang={storyLang} dir="auto">
+                  {l.text}
+                </span>
               </li>
             ))}
           </ul>
@@ -286,14 +388,17 @@ export interface StoryboardReaderProps {
 
 export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc, language, onExit, onReadDrawn }) => {
   const compact = useFormFactor().widthClass === 'compact';
-  const [sheet, setSheet] = useState<{ ref: StoryboardPanelRef; opener: HTMLElement } | null>(null);
+  // `root`: the reader (it takes focus), for when the caption that opened the sheet is gone.
+  const [sheet, setSheet] = useState<{ ref: StoryboardPanelRef; opener: HTMLElement; root: HTMLElement | null } | null>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
   const closeSheet = useCallback(() => {
-    const opener = sheetRef.current?.opener;
+    const open = sheetRef.current;
     setSheet(null);
-    // Focus goes back to the caption that opened the sheet (still on the page unless the page was drawn meanwhile).
-    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    // Focus goes back to the caption that opened the sheet; when that caption is gone (its page was drawn or removed
+    // meanwhile), to the reader, so it never drops out of the reader to the page behind it.
+    if (open?.opener.isConnected) open.opener.focus({ preventScroll: true });
+    else if (open?.root?.isConnected) open.root.focus({ preventScroll: true });
   }, []);
   // "Change this panel": the reader closes first (it gives focus back to what opened it), then the words go to the
   // message box, which takes the focus and shows itself.
@@ -305,17 +410,23 @@ export const StoryboardReader: React.FC<StoryboardReaderProps> = ({ studio, doc,
     },
     [onExit]
   );
-  // A page drawn or removed meanwhile closes its sheet (the panel it named is no longer a plan).
+  // A page drawn or removed meanwhile closes its sheet: the panel it named is no longer a plan, and changing it would no
+  // longer be free (a drawn page changes by a paid redraw). The sheet is already off screen in this render; if the focus
+  // was in it, it lands on the reader.
   const sheetPage = sheet ? doc.pages.find((p) => p.id === sheet.ref.pageId) : undefined;
-  const sheetGone = !!sheet && (!sheetPage || !sheetPage.panels[sheet.ref.panelIndex]);
+  const sheetGone = !!sheet && (!sheetPage || !sheetPage.panels[sheet.ref.panelIndex] || hasReadablePage(sheetPage));
   useEffect(() => {
-    if (sheetGone) setSheet(null);
+    if (!sheetGone) return;
+    const open = sheetRef.current;
+    setSheet(null);
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    if ((!active || active === document.body) && open?.root?.isConnected) open.root.focus({ preventScroll: true });
   }, [sheetGone]);
 
   const mode = useMemo<StoryboardMode>(
     () => ({
       Page: StoryboardPage,
-      onPanel: (ref, opener) => setSheet({ ref, opener }),
+      onPanel: (ref, opener) => setSheet({ ref, opener, root: opener.closest<HTMLElement>('[data-reader-root]') }),
       end: ({ active, dense, readAgain }) => (
         <StoryboardEnd studio={studio} doc={doc} active={active} dense={dense} onReadAgain={readAgain} onExit={onExit} onReadDrawn={onReadDrawn} />
       ),

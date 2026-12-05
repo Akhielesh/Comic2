@@ -446,7 +446,9 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     setSheetOpen(false);
     setStoryboard(true);
   };
-  const readPlanButton = (dense: boolean) => (
+  // `label`: 'dense' (a compact toolbar: the icon, named for screen readers), 'wide' (the toolbar: the words from sm up)
+  // or 'always' (the empty reader, where it is the one action on screen: the words at every width).
+  const readPlanButton = (label: 'dense' | 'wide' | 'always') => (
     <GhostButton
       size="sm"
       onClick={openStoryboard}
@@ -454,7 +456,10 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       title="Read every planned page in the reader before it is drawn. Free."
       data-action="read-plan"
     >
-      <LayoutTemplate className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read the plan</span>
+      <LayoutTemplate className="h-3.5 w-3.5" aria-hidden />{' '}
+      <span className={label === 'dense' ? 'sr-only' : label === 'wide' ? 'hidden sm:inline' : undefined} data-read-plan-label="">
+        Read the plan
+      </span>
     </GhostButton>
   );
   const openTableRead = () => {
@@ -499,7 +504,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       >
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
-      {planOffered && readPlanButton(dense)}
+      {planOffered && readPlanButton(dense ? 'dense' : 'wide')}
       {canTableRead && (
         <GhostButton size="sm" onClick={openTableRead} aria-label="Table read" title="Hear it read aloud on this device and flag lines to fix" data-action="table-read">
           <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
@@ -633,7 +638,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           autoFocus={false}
           toolbarExtra={drawn && compactH ? actions(true) : undefined}
           // Nothing drawn yet but the pages are planned: the empty reader offers the plan (the owner's Read tab only).
-          emptyAction={!drawn && planOffered ? readPlanButton(false) : undefined}
+          emptyAction={!drawn && planOffered ? readPlanButton('always') : undefined}
           // One full-screen entry (declutter F1): "Read full screen" above (or folded into this toolbar at a compact
           // height) opens the immersive reader; the inline reader's own browser full-screen icon stays off.
           fullscreenControl={false}

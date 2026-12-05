@@ -21,8 +21,10 @@
 // page shows them. Without `frames` the wireframe is what it always was.
 //
 // Pencil (dr-storyboard): the reader's Storyboard mode draws a planned page as `tone="pencil"`: pencil frames on the
-// reader's paper in its ink tokens (the same in both themes, like every page in the reader), panel numbers and shot
-// glyphs only. No colour, no fit marks and no line dots: the reader letters the lines themselves over it.
+// reader's paper in its ink tokens (the same in both themes, like every page in the reader), and nothing else. No
+// colour, no fit marks, no line dots and no panel marks: the reader letters the lines over it, and sets each panel's
+// number and shot glyph beside its beat caption in the panel's bottom strip (confidence/StoryboardPage), in screen
+// pixels, so the two never overlap and the number stays a small pencil mark on a page of any size.
 
 import React from 'react';
 import { artModeOf, type Box, type Page, type ShotType } from '../../../shared/comic/doc';
@@ -100,7 +102,8 @@ export interface PageWireframeProps {
   frames?: readonly WireframeFrame[];
   /**
    * 'board' (default): the board's tile, in theme tokens with fit and line dots. 'pencil': a planned page in the
-   * reader's Storyboard mode, pencil on the reader's paper, no colour, no dots (the reader letters the lines).
+   * reader's Storyboard mode, pencil frames on the reader's paper, no colour, no dots and no panel marks (the reader
+   * letters the lines and sets the panel numbers beside its captions).
    */
   tone?: 'board' | 'pencil';
 }
@@ -199,13 +202,6 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
                     }
               }
             />
-            {showText && pencil && (
-              // The pencil tone numbers the panel in its bottom corner (its beat is captioned at the top by the reader)
-              // and names the shot beside it.
-              <text x={x + w - pad} y={y + h - pad} textAnchor="end" style={{ fill: PENCIL.mark, fontSize: font * 0.8 }}>
-                {p.n} · {SHOT_GLYPH[p.shot] ?? ''}
-              </text>
-            )}
             {showText && !pencil && (
               <>
                 <text x={x + pad} y={y + pad + font * 0.8} style={{ fill: 'var(--ds-muted)', fontSize: font, fontWeight: 600 }}>

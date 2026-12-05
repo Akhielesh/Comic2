@@ -43,7 +43,7 @@ import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
 import { storyboardOffered } from '../confidence/storyboardModel';
-import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
+import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
@@ -140,8 +140,8 @@ const WaitingNote: React.FC<{ header?: boolean }> = ({ header }) => (
  * because the approval's banner already prices that spend: one price per spend.
  */
 const pageGateTargets = (doc: ComicDoc): { pageIds: ReadonlySet<string>; cover: boolean } | null => {
-  const gate = doc.gate;
-  if (gate?.status !== 'open' || gate.action.type !== 'render_pages') return null;
+  const gate = openPageRenderGate(doc);
+  if (gate?.action.type !== 'render_pages') return null;
   const a = gate.action;
   // Who pays changes no target, so no payer is read here.
   // Targets only (which pages and the cover), never a price: the approval's own banner prices this spend.

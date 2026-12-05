@@ -11,6 +11,7 @@ import {
   type Character,
   type ComicDoc,
   type ComicKind,
+  type Gate,
   type LineKind,
   type Page,
   type PanelSize,
@@ -39,6 +40,14 @@ import type { StudioController } from '../types';
 export type VisualStatus = 'planned' | 'queued' | 'rendering' | 'ready' | 'stale' | 'failed' | 'empty';
 
 export const isBusy = (render?: RenderState | null) => render?.status === 'queued' || render?.status === 'rendering';
+
+/**
+ * The open approval that would draw pages (a `render_pages` gate), or null. Only that approval prices drawing pages, so
+ * only it holds back a page's own draw button and price (the Pages tab) or the storyboard's Approve; an approval for a
+ * translation, a cover or an edit does not draw these pages.
+ */
+export const openPageRenderGate = (doc: Pick<ComicDoc, 'gate'>): Gate | null =>
+  doc.gate?.status === 'open' && doc.gate.action.type === 'render_pages' ? doc.gate : null;
 
 /** What a page card shows: its render state, with "drawn from an older script" surfaced as stale. */
 export const pageVisualStatus = (doc: ComicDoc, page: Page): VisualStatus => {
