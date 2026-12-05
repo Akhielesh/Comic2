@@ -76,7 +76,7 @@ describe('the run posts the card with its progress, and its completion keeps it'
 
     const skip = actionHandlerFor('skip_finishing')!;
     expect(skip.spend).toBe(false);
-    const out = await skip.run(ctx, { type: 'skip_finishing', cardId: card.id });
+    const out = await skip.run(ctx, { type: 'skip_finishing', cardId: card.id }, { confirmed: true });
     expect(out.outcome.status).toBe('done');
     expect(findFinishingCard(session, card.id)!.card.skipped).toBe(true);
 
@@ -85,9 +85,9 @@ describe('the run posts the card with its progress, and its completion keeps it'
     const after = session.doc.conversation.find((m) => m.id === progress.id)!;
     expect(finishingCardsOf(after)).toEqual([{ ...card, skipped: true }]);
     // Skip again: already done, nothing changes; an unknown card is blocked; a malformed id is refused.
-    expect((await skip.run(ctx, { type: 'skip_finishing', cardId: card.id })).outcome.message).toMatch(/already skipped/);
-    expect((await skip.run(ctx, { type: 'skip_finishing', cardId: 'card_gone' })).outcome.status).toBe('blocked');
-    await expect(skip.run(ctx, { type: 'skip_finishing', cardId: '' })).rejects.toThrow(/could not be read/);
+    expect((await skip.run(ctx, { type: 'skip_finishing', cardId: card.id }, { confirmed: true })).outcome.message).toMatch(/already skipped/);
+    expect((await skip.run(ctx, { type: 'skip_finishing', cardId: 'card_gone' }, { confirmed: true })).outcome.status).toBe('blocked');
+    await expect(skip.run(ctx, { type: 'skip_finishing', cardId: '' }, { confirmed: true })).rejects.toThrow(/could not be read/);
 
     // A redraw run later never offers again (and the conversation already holds one).
     const again = await startAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, { confirmed: true });
