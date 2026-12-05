@@ -23,6 +23,12 @@ export interface ReaderItem {
   page?: Page;
   /** The art is withheld by the safety check (public-snapshot `render.withheld`). */
   withheld?: true;
+  /**
+   * dr-storyboard (the owner's Storyboard mode only, confidence/storyboardModel): a planned page not drawn yet. `page`
+   * is its blueprint (pageGeometry blueprintPage) and the reader draws its wireframe and lettered lines. Never set by
+   * readerItems, so no other reader ever shows one.
+   */
+  storyboard?: true;
 }
 
 /** The placeholder a withheld item carries: no path (nothing to fetch, sign or preload) and a blocked verdict. */
@@ -138,9 +144,13 @@ export const chapterStarts = (items: ReaderItem[]): { index: number; title: stri
     return typeof title === 'string' && title.trim() && item.page ? [{ index, title: title.trim(), n: item.page.n }] : [];
   });
 
-/** A blocked or withheld image is never shown or fetched: the reader draws a neutral "withheld" tile instead. */
+/**
+ * A blocked or withheld image is never shown or fetched: the reader draws a neutral "withheld" tile instead. A
+ * storyboard item has no image at all: it is drawn from its plan, never withheld.
+ */
 export const isWithheld = (item: ReaderItem): boolean =>
-  !!item.withheld || (item.asset ? !item.asset.path || !canServeToOwner(item.asset) : artModeOf(item.page) !== 'panels');
+  !item.storyboard &&
+  (!!item.withheld || (item.asset ? !item.asset.path || !canServeToOwner(item.asset) : artModeOf(item.page) !== 'panels'));
 
 /**
  * The book's page count for "Page N of M" (fx-readerchrome): every page in the book, drawn or not, or the last page's
