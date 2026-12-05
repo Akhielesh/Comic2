@@ -491,6 +491,10 @@ describe('finishing', () => {
     expect(skipped.settle).toMatchObject({ state: 'settled', outcome: 'skipped' });
     expect(skipped.hidden).toBe(false);
     expect(skipped.summary).toMatchObject({ text: 'Finishing touches · skipped', tone: 'quiet', link: { client: { type: 'open_tab', tab: 'pages' } } });
+    // Done (the same stamp, once something was picked) lists what the book has.
+    const done = at({ book: { ...DEFAULT_BOOK, ...base.book, titlePage: true } }, { ...card, skipped: true } as Card);
+    expect(done.settle).toMatchObject({ state: 'settled', outcome: 'skipped' });
+    expect(done.summary).toMatchObject({ text: 'Finishing touches · title page', tone: 'done' });
   });
   it('the premiere settles it; its line lists what the book has, the title only when it is one of the ideas', () => {
     const book = { ...DEFAULT_BOOK, ...base.book, titlePage: true, endPage: true, backCover: 'auto' as const, castPage: true, premieredAt: 5 };

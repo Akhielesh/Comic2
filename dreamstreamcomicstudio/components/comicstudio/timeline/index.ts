@@ -7,11 +7,17 @@ import React from 'react';
 import { Images } from 'lucide-react';
 import type { FeatureModule } from '../extensions';
 import { hasMedia } from './bookModel';
+import { FinishingCard } from './FinishingCard';
 import { MediaTab } from './MediaTab';
 import { VersionsCard } from './VersionsCard';
 
 export const feature: FeatureModule = {
-  cards: [{ type: 'versions', Component: VersionsCard }],
+  // `finishing`: the free "While it draws" card (fn-premiere) a page run posts with its progress; its settled line comes
+  // from shared/comic/settle.ts summaryOf.
+  cards: [
+    { type: 'versions', Component: VersionsCard },
+    { type: 'finishing', Component: FinishingCard }
+  ],
   tabs: [
     {
       id: 'media',
@@ -31,6 +37,7 @@ export type { VersionStackProps } from './VersionStack';
 export { MediaBin } from './MediaBin';
 export { MediaTab } from './MediaTab';
 export { VersionsCard } from './VersionsCard';
+export { FinishingCard } from './FinishingCard';
 export { PlateView, PlateEditor } from './PlateView';
 export { plateLayout, PLATE_COLORS, PLATE_FONTS, PLATE_WIDTH, type PlateKind, type PlateLayout } from './plates';
 export { UndoToast, useTimelineEdit } from './UndoToast';

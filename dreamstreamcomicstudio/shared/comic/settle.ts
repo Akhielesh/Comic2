@@ -1152,10 +1152,11 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'share':
       return { text: 'Share link', tone: 'plain' };
     case 'finishing': {
-      // Words only (it is all free): what the book has now, or that it was skipped. One link to where the toggles live.
-      if (settle.outcome === 'skipped') return { text: 'Finishing touches · skipped', tone: 'quiet', link: BOARD_LINK };
+      // Words only (it is all free): what the book has now, or that it was skipped (the card's Skip, or its Done once
+      // something was picked: the same stamp, so the line lists what the book has). One link to where the toggles live.
       const picks = finishingPicks(card, doc);
-      return picks.length ? { text: `Finishing touches · ${picks.join(' · ')}`, tone: 'done', link: BOARD_LINK } : { text: 'Finishing touches · none yet', tone: 'quiet', link: BOARD_LINK };
+      if (picks.length) return { text: `Finishing touches · ${picks.join(' · ')}`, tone: 'done', link: BOARD_LINK };
+      return { text: settle.outcome === 'skipped' ? 'Finishing touches · skipped' : 'Finishing touches · none yet', tone: 'quiet', link: BOARD_LINK };
     }
     case 'model_outage': {
       const name = getImageModel(card.modelId)?.nickname ?? 'The image model';
