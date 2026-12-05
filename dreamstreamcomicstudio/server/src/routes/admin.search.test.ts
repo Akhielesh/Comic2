@@ -1,8 +1,8 @@
 // @vitest-environment node
 //
 // Admin lookups by name or email match the typed text literally: `%` and `_` are escaped, the
-// PostgREST `*` is dropped, and the user search's or() filter keeps only the two conditions it
-// was written with.
+// user search drops the PostgREST `*` and its or() filter keeps only the two conditions it was
+// written with, and a lookup by exact email answers "no account" for an address holding `*`.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'net';
@@ -87,19 +87,44 @@ describe('GET /api/admin/users?q=', () => {
 });
 
 describe('admin email lookups', () => {
-  it('product access matches the address exactly, wildcards included', async () => {
-    const res = await fetch(`${base}/api/admin/product-access?email=${encodeURIComponent('first_last*@example.com')}`);
+  const NO_ACCOUNT = 'No account with this email yet — they need to sign up first.';
+
+  it('product access matches the address exactly, wildcards escaped', async () => {
+    const res = await fetch(`${base}/api/admin/product-access?email=${encodeURIComponent('first_last@example.com')}`);
     expect(res.status).toBe(404);
     expect(profileCalls('ilike').map((c) => c.args)).toEqual([['email', 'first\\_last@example.com']]);
   });
 
   it('a usage budget set by email matches the address exactly', async () => {
-    const res = await fetch(`${base}/api/admin/usage/budgets/${encodeURIComponent('a%b_c*@example.com')}`, {
+    const res = await fetch(`${base}/api/admin/usage/budgets/${encodeURIComponent('a%b_c@example.com')}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ budgetUsd: 5 })
     });
     expect(res.status).toBe(404);
     expect(profileCalls('ilike').map((c) => c.args)).toEqual([['email', 'a\\%b\\_c@example.com']]);
+  });
+
+  it('answers no account, without a lookup, for an address holding a star', async () => {
+    const email = 'first_last*@example.com';
+    const answers = await Promise.all([
+      fetch(`${base}/api/admin/product-access?email=${encodeURIComponent(email)}`),
+      fetch(`${base}/api/admin/product-access`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, product: 'comic_studio' })
+      }),
+      fetch(`${base}/api/admin/product-access?email=${encodeURIComponent(email)}`, { method: 'DELETE' }),
+      fetch(`${base}/api/admin/usage/budgets/${encodeURIComponent(email)}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ budgetUsd: 5 })
+      })
+    ]);
+    for (const res of answers) {
+      expect(res.status).toBe(404);
+      expect((await res.json()).error.message).toBe(NO_ACCOUNT);
+    }
+    expect(calls.list.filter((c) => c.table === 'profiles')).toEqual([]);
   });
 });

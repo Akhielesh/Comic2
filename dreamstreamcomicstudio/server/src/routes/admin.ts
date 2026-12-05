@@ -12,7 +12,7 @@ import {
   listTelemetryEvents
 } from '../services/telemetryAnalytics.js';
 import { generateInvites, listInvites, revokeInvite } from '../services/invites.js';
-import { likeLiteral, orFilterLikeLiteral } from '../lib/likePattern.js';
+import { exactLikeLiteral, orFilterLikeLiteral } from '../lib/likePattern.js';
 import { getAdminUserUsage } from '../services/usageAnalytics.js';
 import {
   defaultBudgetUsd,
@@ -641,6 +641,12 @@ adminRouter.get('/usage/budgets', requireAdmin, async (req, res, next) => {
   }
 });
 
+/**
+ * The answer when an email names no account. An address holding `*` gets it without a lookup
+ * (exactLikeLiteral): PostgREST cannot match `*` literally, and a lookup by email is exact.
+ */
+const NO_ACCOUNT_FOR_EMAIL = { error: { message: 'No account with this email yet — they need to sign up first.' } } as const;
+
 const BUDGET_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // :userId is a user id, or an email (resolved through profiles) so an admin can add a tester
@@ -652,13 +658,15 @@ adminRouter.put('/usage/budgets/:userId', requireAdmin, async (req, res, next) =
     let userId = target;
     if (!BUDGET_UUID_RE.test(target)) {
       if (!target.includes('@')) return res.status(400).json({ error: { message: 'Give a user id or an email address.' } });
+      const emailMatch = exactLikeLiteral(target.toLowerCase());
+      if (emailMatch === null) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
       const { data: profile, error: profileError } = await getSupabaseAdmin()
         .from('profiles')
         .select('id')
-        .ilike('email', likeLiteral(target.toLowerCase()))
+        .ilike('email', emailMatch)
         .maybeSingle();
       if (profileError) throw profileError;
-      if (!profile?.id) return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
+      if (!profile?.id) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
       userId = String(profile.id);
     }
     const body = (req.body || {}) as Record<string, unknown>;
@@ -762,15 +770,17 @@ adminRouter.post('/product-access', requireAdmin, async (req, res, next) => {
       return res.status(400).json({ error: { message: `product must be one of: ${PRODUCTS.join(', ')}` } });
     }
 
+    const emailMatch = exactLikeLiteral(email);
+    if (emailMatch === null) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
     const admin = getSupabaseAdmin();
     const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('id, email, username')
-      .ilike('email', likeLiteral(email))
+      .ilike('email', emailMatch)
       .maybeSingle();
     if (profileError) throw profileError;
     if (!profile?.id) {
-      return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
+      return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
     }
 
     // Dedupe: granting a studio the user already actively has is a no-op — report it
@@ -834,14 +844,16 @@ adminRouter.get('/product-access', requireAdmin, async (req, res, next) => {
   try {
     const email = String(req.query.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ error: { message: 'email query param is required' } });
+    const emailMatch = exactLikeLiteral(email);
+    if (emailMatch === null) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
     const admin = getSupabaseAdmin();
     const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('id, email')
-      .ilike('email', likeLiteral(email))
+      .ilike('email', emailMatch)
       .maybeSingle();
     if (profileError) throw profileError;
-    if (!profile?.id) return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
+    if (!profile?.id) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
     const { data, error } = await admin
       .from('product_access')
       .select('product, active, note, created_at, updated_at')
@@ -861,14 +873,16 @@ adminRouter.delete('/product-access', requireAdmin, async (req, res, next) => {
     const actorId = req.user?.id;
     const email = String(req.query.email || req.body?.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ error: { message: 'email is required' } });
+    const emailMatch = exactLikeLiteral(email);
+    if (emailMatch === null) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
     const admin = getSupabaseAdmin();
     const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('id, email')
-      .ilike('email', likeLiteral(email))
+      .ilike('email', emailMatch)
       .maybeSingle();
     if (profileError) throw profileError;
-    if (!profile?.id) return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
+    if (!profile?.id) return res.status(404).json(NO_ACCOUNT_FOR_EMAIL);
     const { data: removed, error: deleteError } = await admin
       .from('product_access')
       .delete()

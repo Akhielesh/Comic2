@@ -40,9 +40,11 @@ pending invite?"* and *"which of my invites were accepted?"*.
   calm success. Tests: `server/src/services/invites.test.ts`.
 - **Admin lookups.** The admin user search and the email lookups (`server/src/routes/admin.ts`,
   and the telemetry message search) match the typed text literally through
-  `server/src/lib/likePattern.ts`: `%`, `_` and `\` are escaped, the PostgREST `*` is dropped,
-  and the user search's `or()` filter drops `,`, `(`, `)` and `"` so it keeps its two conditions
-  (`server/src/routes/admin.search.test.ts`).
+  `server/src/lib/likePattern.ts`: `%`, `_` and `\` are escaped; the searches drop the PostgREST
+  `*`, and the user search's `or()` filter drops `,`, `(`, `)` and `"` so it keeps its two
+  conditions. The exact email lookups (product access, a usage budget set by email) answer "No
+  account with this email yet" for an address holding `*` without looking it up, since PostgREST
+  cannot match `*` literally (`exactLikeLiteral`; `server/src/routes/admin.search.test.ts`).
 
 ## Invited person's journey (the fixed flow)
 
