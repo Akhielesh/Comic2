@@ -12,6 +12,7 @@ import {
   listTelemetryEvents
 } from '../services/telemetryAnalytics.js';
 import { generateInvites, listInvites, revokeInvite } from '../services/invites.js';
+import { likeLiteral, orFilterLikeLiteral } from '../lib/likePattern.js';
 import { getAdminUserUsage } from '../services/usageAnalytics.js';
 import {
   defaultBudgetUsd,
@@ -169,8 +170,9 @@ adminRouter.get('/users', requireModerator, async (req, res, next) => {
       .range(offset, offset + limit - 1);
 
     if (q) {
-      const escaped = q.replace(/[%_]/g, '');
-      profilesQuery = profilesQuery.or(`username.ilike.%${escaped}%,email.ilike.%${escaped}%`);
+      // The search text matches literally: no wildcards of its own, nothing that reshapes the filter.
+      const literal = orFilterLikeLiteral(q);
+      if (literal) profilesQuery = profilesQuery.or(`username.ilike.%${literal}%,email.ilike.%${literal}%`);
     }
 
     const { data: profiles, error: profilesError } = await profilesQuery;
@@ -653,7 +655,7 @@ adminRouter.put('/usage/budgets/:userId', requireAdmin, async (req, res, next) =
       const { data: profile, error: profileError } = await getSupabaseAdmin()
         .from('profiles')
         .select('id')
-        .ilike('email', target.toLowerCase().replace(/[%_\\]/g, (c) => `\\${c}`))
+        .ilike('email', likeLiteral(target.toLowerCase()))
         .maybeSingle();
       if (profileError) throw profileError;
       if (!profile?.id) return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
@@ -764,7 +766,7 @@ adminRouter.post('/product-access', requireAdmin, async (req, res, next) => {
     const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('id, email, username')
-      .ilike('email', email.replace(/[%_]/g, ''))
+      .ilike('email', likeLiteral(email))
       .maybeSingle();
     if (profileError) throw profileError;
     if (!profile?.id) {
@@ -836,7 +838,7 @@ adminRouter.get('/product-access', requireAdmin, async (req, res, next) => {
     const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('id, email')
-      .ilike('email', email.replace(/[%_]/g, ''))
+      .ilike('email', likeLiteral(email))
       .maybeSingle();
     if (profileError) throw profileError;
     if (!profile?.id) return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
@@ -863,7 +865,7 @@ adminRouter.delete('/product-access', requireAdmin, async (req, res, next) => {
     const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('id, email')
-      .ilike('email', email.replace(/[%_]/g, ''))
+      .ilike('email', likeLiteral(email))
       .maybeSingle();
     if (profileError) throw profileError;
     if (!profile?.id) return res.status(404).json({ error: { message: 'No account with this email yet — they need to sign up first.' } });
