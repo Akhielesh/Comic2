@@ -1,28 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Square, Volume2 } from 'lucide-react';
 import { DENSITY, FOCUS_RING, RADIUS_CONTROL } from './studioDesign';
-import {
-  languageName,
-  pickReadAloudVoice,
-  readAloudLang,
-  readAloudSupported,
-  speechChunks,
-  toSpokenText
-} from '../../services/readAloud';
+import { languageName, pickReadAloudVoice, readAloudLang, speechChunks, toSpokenText } from '../../services/readAloud';
+import { speak, speechSupported, stopSpeaking, type SpeechHandle } from '../../services/speech';
 
 // "Listen" on a finished reply: the device's own voice reads it, as plain spoken text (services/readAloud.ts), one
 // sentence-sized piece after another, in the reply's language.
 //
-// SpeechSynthesis has one queue per window: starting a reply stops the one before it. A reading stops only when the
-// person stops it, when its reply leaves the screen, or when a different version of the reply is shown — never because
-// the reply re-rendered (a streaming reply used to cut its own reading off at the next word; Listen now waits for the
-// turn to finish, ChatMessageView).
+// It speaks through the app's one speech channel (services/speech.ts): starting a reply stops the one before it, and a
+// reader's Read to me or a set of choices being read. A reading stops only when the person stops it, when its reply
+// leaves the screen, or when a different version of the reply is shown — never because the reply re-rendered (a
+// streaming reply used to cut its own reading off at the next word; Listen now waits for the turn to finish,
+// ChatMessageView).
 
-let stopActive: (() => void) | null = null;
-
-/** Stop whatever reply is being read (the composer calls it when a voice take starts: the mic must not hear it). */
+/** Stop whatever is being read aloud (the composer calls it when a voice take starts: the mic must not hear it). */
 export const stopReadingAloud = (): void => {
-  stopActive?.();
+  stopSpeaking();
 };
 
 /** The reply's action-row button: 24 px with a mouse, 44 × 44 on touch (DENSITY.coarseSquare). */
@@ -45,7 +38,7 @@ export function ReadReplyAloud({ text, resetKey, autoPlay = false, className }: 
   // The newest words, read when a reading starts (a re-render never restarts or stops one).
   const textRef = useRef(text);
   textRef.current = text;
-  const supported = readAloudSupported();
+  const supported = speechSupported();
 
   // Warm the voice list (Chrome fills it asynchronously); stop on leaving the reply.
   useEffect(() => {
@@ -98,43 +91,23 @@ export function ReadReplyAloud({ text, resetKey, autoPlay = false, className }: 
       setNotice(named ? `Install a ${named} voice on this device to listen to this reply.` : 'Install a voice on this device to listen to replies.');
       return;
     }
-    stopActive?.();
-    const chunks = speechChunks(spokenText, 220, lang);
-    let next = 0;
-    const finish = () => {
-      if (owns.current !== stop) return;
-      owns.current = null;
-      if (stopActive === stop) stopActive = null;
-      setPlaying(false);
-    };
-    const stop = () => {
-      finish();
-      synth.cancel();
-    };
-    // One piece at a time: the next starts when the last one ends, so Stop is immediate between sentences.
-    const speakNext = () => {
-      if (owns.current !== stop) return;
-      if (next >= chunks.length) {
-        finish();
-        return;
-      }
-      const piece = new SpeechSynthesisUtterance(chunks[next++]);
-      piece.voice = voice;
-      piece.lang = voice.lang || lang;
-      piece.onend = speakNext;
-      piece.onerror = finish;
-      try {
-        synth.speak(piece);
-      } catch {
-        finish();
-        setNotice('Your device could not play this reply.');
-      }
-    };
+    // One piece at a time (services/speech.ts): the next starts when the last one ends, so Stop is immediate between
+    // sentences.
+    let handle: SpeechHandle | null = null;
+    const stop = () => handle?.stop();
     owns.current = stop;
-    stopActive = stop;
     setNotice('');
     setPlaying(true);
-    speakNext();
+    handle = speak(
+      speechChunks(spokenText, 220, lang).map((text) => ({ text, voice, lang })),
+      {
+        onDone: (reason) => {
+          if (owns.current === stop) owns.current = null;
+          setPlaying(false);
+          if (reason === 'failed') setNotice('Your device could not play this reply.');
+        }
+      }
+    );
   };
 
   // A spoken-replies chat reads its newest answer once, as soon as it lands.
