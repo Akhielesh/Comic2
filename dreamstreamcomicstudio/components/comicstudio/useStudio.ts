@@ -237,6 +237,8 @@ interface OutgoingMessage {
   requeue?: { notes: QueuedNote[]; at: 'head' | 'tail' };
   /** The words came from dictation. */
   input?: 'voice';
+  /** New comic's Simple start (SendOptions.start). */
+  start?: 'simple';
 }
 
 /** Extra state the conversation pane uses on top of the shared StudioController contract. */
@@ -491,13 +493,20 @@ export const withTimeZone = (request: StreamRequest, caps: StudioCaps): StreamRe
 };
 
 
-/** The hint for a message or an action (UseStudioDeps.hint); a source that throws sends none (a hint only shapes words). */
-const hintFrom = (deps: UseStudioDeps, input?: 'voice'): StudioHint | undefined => {
+/**
+ * The hint for a message or an action (UseStudioDeps.hint); a source that throws sends none (a hint only shapes words).
+ * A Simple start's first message always carries one, so the server knows to set the book up (KID-4): with no source it
+ * is the plain chat hint.
+ */
+export const hintFrom = (deps: Pick<UseStudioDeps, 'hint'>, input?: 'voice', start?: 'simple'): StudioHint | undefined => {
+  let hint: StudioHint | undefined;
   try {
-    return deps.hint?.(input);
+    hint = deps.hint?.(input);
   } catch {
-    return undefined;
+    hint = undefined;
   }
+  if (start !== 'simple') return hint;
+  return { ...(hint ?? { surface: 'desktop', input: input === 'voice' ? 'voice' : 'mouse', viewing: 'chat' }), start };
 };
 
 /** An action's stream carries the hint too, so the studio's own lines for it speak the same way (patches excluded). */
@@ -1151,6 +1160,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(m.card ? { card: m.card } : {}),
         ...(m.requeue ? { requeue: m.requeue } : {}),
         ...(m.input ? { input: m.input } : {}),
+        ...(m.start ? { start: m.start } : {}),
         at: Date.now(),
         status: 'sending',
         streamId
@@ -1158,7 +1168,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       dispatch({ type: 'message_pending', message: pending });
       const attachments = [...m.files, ...m.inbox.map((inboxPath) => ({ inboxPath }))];
       const generation = generationRef.current;
-      const hint = hintFrom(depsRef.current, m.input);
+      const hint = hintFrom(depsRef.current, m.input, m.start);
       const request: StreamRequest & { card?: OptionCardAnswer } = {
         kind: 'message',
         text: m.text,
@@ -1243,7 +1253,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const focus = o.focus === 'selection' ? focusFromSelection(selectionRef.current) : o.focus;
       const card = o.card && typeof o.card.id === 'string' && o.card.id ? o.card : undefined;
       const input = o.input === 'voice' ? o.input : undefined;
-      const message: OutgoingMessage = { text: clean, files, inbox, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}), ...(card ? { card } : {}), ...(input ? { input } : {}) };
+      const start = o.start === 'simple' ? o.start : undefined;
+      const message: OutgoingMessage = {
+        text: clean,
+        files,
+        inbox,
+        ...(targets ? { targets } : {}),
+        ...(focus ? { focus } : {}),
+        ...(card ? { card } : {}),
+        ...(input ? { input } : {}),
+        ...(start ? { start } : {})
+      };
 
       if (!liveQueueOn(capsRef.current)) {
         // Queue off: one turn at a time, as before — but say so ('refused'), so the composer keeps the draft, and tell
@@ -1300,7 +1320,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(pending.attachmentTargets?.length ? { attachmentTargets: pending.attachmentTargets } : {}),
       ...(pending.focus ? { focus: pending.focus } : {}),
       ...(pending.card ? { card: pending.card } : {}),
-      ...(pending.input ? { input: pending.input } : {})
+      ...(pending.input ? { input: pending.input } : {}),
+      ...(pending.start ? { start: pending.start } : {})
     });
   }, [send]);
 

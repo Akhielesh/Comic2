@@ -162,6 +162,11 @@ export interface SendOptions {
   focus?: StudioFocus | 'selection';
   /** 'voice': the words came from dictation (the Director reads them back first; simple-creation.md § The hint). */
   input?: 'voice';
+  /**
+   * 'simple': the comic's first message from New comic's Simple start (KID-4, simple-creation.md § Make my comic). The
+   * hint carries it: the studio sets the book up for free and the Director offers it on the Book card.
+   */
+  start?: 'simple';
 }
 
 export interface RefUploadResult {
