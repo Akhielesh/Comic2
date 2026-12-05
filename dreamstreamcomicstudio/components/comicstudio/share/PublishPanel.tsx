@@ -34,6 +34,8 @@ export interface PublishPanelProps {
   tickReady?: boolean;
   onPublish(request: PublishRequest): void;
   onCancel?(): void;
+  /** A young creator (KID-4): the creator's name stays off; no "Show my username", and the publish sends it off. */
+  bylineOff?: boolean;
   /**
    * A handmade book's part of the panel (handmade/HandmadeShare.tsx: the artist's name, the dedication, the names
    * check), shown above the readiness. Absent for any other comic.
@@ -115,7 +117,7 @@ export function readinessRows(r: PublishReadiness | undefined, doc: ComicDoc): A
   return rows;
 }
 
-export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold }) => {
+export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibility, busy, error, check, onRetry, tickReady, onPublish, onCancel, handmade, hold, bylineOff }) => {
   const source = doc.format?.language || 'en';
   const editions = useMemo(() => Object.keys(doc.i18n?.editions || {}), [doc.i18n]);
   const readiness = view?.readiness;
@@ -167,7 +169,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
     ...(sent.length > 1 ? { defaultLang: startIn } : {}),
     allowDownload,
     allowEmbed,
-    showCreator,
+    showCreator: bylineOff ? false : showCreator,
     ...(exclude?.length ? { excludePageIds: pageIdsFor(doc, exclude) } : {})
   });
 
@@ -266,7 +268,7 @@ export const PublishPanel: React.FC<PublishPanelProps> = ({ doc, view, visibilit
       <div className="divide-y divide-[var(--ds-hairline-soft)]">
         <Toggle label="Readers can download" hint="PDF and page images of the published version" checked={allowDownload} onChange={setAllowDownload} />
         <Toggle label="Allow embedding" hint="Lets websites show it in a frame" checked={allowEmbed} onChange={setAllowEmbed} />
-        <Toggle label="Show my username" hint="Off keeps you anonymous to readers" checked={showCreator} onChange={setShowCreator} />
+        {!bylineOff && <Toggle label="Show my username" hint="Off keeps you anonymous to readers" checked={showCreator} onChange={setShowCreator} />}
       </div>
       {error && (
         <p role="alert" className={`rounded-xl border ${STATUS_SURFACE.error} px-3 py-2 text-[13px] text-[var(--ds-ink)]`}>

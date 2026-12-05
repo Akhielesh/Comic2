@@ -19,6 +19,10 @@
 // The handmade part is its own chunk, loaded only once the sheet sees a handmade book (useHandmadeKit), so every other
 // comic's sheet, and the public reader's Share button, never download the by-line card or its model; until it is here,
 // Publish stays held ("Getting the artist's name…").
+//
+// A young creator (caps.youngCreator; KID-4, simple-creation.md § Sharing): publishDefaultsFor gives the same family link,
+// preselected on a comic never published, the creator's name kept off (no "Show my username"), and one more step before
+// the Library, on a first publish too: "Everyone can read this. Check with a grown-up first."
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -26,6 +30,8 @@ import { ExternalLink, Languages, LayoutGrid, Link2Off, QrCode as QrIcon, Refres
 import { ratedDescription, type PublicationOwnerView, type PublishRequest } from '../../../shared/comic/publication';
 import { publishComic, regeneratePublicationLink, unpublishComic, updatePublication } from '../studioApi';
 import type { StudioController } from '../types';
+import type { ComicDoc } from '../../../shared/comic/doc';
+import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { ACCENT_BG, ACCENT_BG_HOVER, CONTROL_BTN, DANGER_FILL, DANGER_FILL_HOVER, DIALOG_TITLE, FOCUS_RING, FOCUS_RING_FLUSH, ON_ACCENT_TEXT, OVERLINE, RADIUS_CONTROL, SEGMENTED_ACTIVE, STATUS_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from '../conversation/ui';
 import { useBackLayer } from '../mobile/backStack';
@@ -69,7 +75,28 @@ const rightSegmentLeft = (): number | null => {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-type Confirm = null | 'unpublish' | 'regenerate' | 'public';
+type Confirm = null | 'unpublish' | 'regenerate' | 'public' | 'grownup';
+
+/** A young creator's step before the Library (owner decision: a grown-up checks first). */
+export const YOUNG_LIBRARY_CONFIRM = 'Everyone can read this. Check with a grown-up first.';
+
+export interface PublishDefaults {
+  /** The link choice reads "Family link" (a handmade book, or a young creator's comic). */
+  familyLink: boolean;
+  /** A comic never published opens on the family link. */
+  preselectLink: boolean;
+  /** "Library + link" asks for a grown-up first (YOUNG_LIBRARY_CONFIRM), before a first publish too. */
+  grownUpFirst: boolean;
+  /** The creator's name stays off: no "Show my username", and a publish sends showCreator false. */
+  bylineOff: boolean;
+}
+
+/** How the sheet starts for this comic and this person (pure; KID-4). Every other comic keeps the sheet as it was. */
+export const publishDefaultsFor = (doc: Pick<ComicDoc, 'handmade'> | null | undefined, caps: Pick<StudioCaps, 'youngCreator'> | null | undefined): PublishDefaults => {
+  const young = caps?.youngCreator === true;
+  const family = !!doc?.handmade || young;
+  return { familyLink: family, preselectLink: family, grownUpFirst: young, bylineOff: young };
+};
 
 // AH-2: the two buttons of "a finished language is ready" (add it, or update without it). Tokens and recipes only.
 const ADD_LANGUAGE_BTN = cx('min-h-[44px] px-3 font-semibold disabled:opacity-50 touch-manipulation', ACCENT_BG, ACCENT_BG_HOVER, ON_ACCENT_TEXT, RADIUS_CONTROL, FOCUS_RING);
@@ -308,19 +335,21 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
     [after, doc]
   );
 
-  // A handmade book never published opens on its family link, once the sheet knows it was never published and its
-  // handmade part is here (so the family link never opens without the artist's name and the names check under it).
+  // A handmade book (or a young creator's comic) never published opens on its family link, once the sheet knows it was
+  // never published and, for a handmade book, its handmade part is here (so the family link never opens without the
+  // artist's name and the names check under it).
   const handmade = !!doc?.handmade;
+  const defaults = publishDefaultsFor(doc, studio.caps);
   const { kit: handmadeKit, failed: handmadeKitFailed, retry: retryHandmadeKit } = useHandmadeKit(handmade);
   // The names check and the by-line, once per doc (never on each render: the sheet re-renders while it is dragged).
   const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
   const handmadeByline = useMemo(() => (doc?.handmade && handmadeKit ? handmadeKit.bylineViewOf(doc) : null), [doc, handmadeKit]);
   useEffect(() => {
-    if (!open || !handmade || !handmadeKit || preselected.current || check !== 'ok') return;
+    if (!open || !defaults.preselectLink || (handmade && !handmadeKit) || preselected.current || check !== 'ok') return;
     preselected.current = true;
     if (!studio.publication?.slug && !doc?.publication) setPublishAs((cur) => cur ?? 'unlisted');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, handmade, handmadeKit, check]);
+  }, [open, defaults.preselectLink, handmade, handmadeKit, check]);
 
   if (!open || !doc || typeof document === 'undefined') return null;
 
@@ -375,6 +404,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
       return setPublishAs(null);
     }
     if (v === 'private') return setConfirm('unpublish');
+    // A young creator: a grown-up checks before the Library, on a first publish too.
+    if (v === 'public' && defaults.grownUpFirst) return setConfirm('grownup');
     if (!published) return setPublishAs(v);
     // Listing a live comic in the public gallery is a privacy step (kids' comics): ask first.
     if (v === 'public') return setConfirm('public');
@@ -432,7 +463,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
       {(
         [
           ['private', 'Private'],
-          ['unlisted', handmade ? 'Family link' : 'Link only'],
+          ['unlisted', defaults.familyLink ? 'Family link' : 'Link only'],
           ['public', 'Library + link']
         ] as const
       ).map(([v, label]) => {
@@ -460,12 +491,36 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
   // What the chosen way means, under the choices. Each hint also describes its own radio (aria-describedby reads a hidden hint too).
   const visibilityHints = (['unlisted', 'public'] as const).map((v) => (
     <p key={v} id={`${hintId}-${v}`} hidden={(publishAs ?? current) !== v} className="m-0 !mt-1.5 text-[12px] text-[var(--ds-muted)]">
-      {handmade && v === 'public' ? 'Anyone can find it in the Library.' : VISIBILITY_HINT[v]}
+      {defaults.familyLink && v === 'public' ? 'Anyone can find it in the Library.' : VISIBILITY_HINT[v]}
     </p>
   ));
 
   const confirmBox =
-    confirm === 'public' ? (
+    confirm === 'grownup' ? (
+      <div role="alertdialog" aria-label="Check with a grown-up" aria-describedby={`${hintId}-grownup`} className={cx('border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] p-3', RADIUS_CONTROL)}>
+        <p id={`${hintId}-grownup`} className="m-0 text-[13px] text-[var(--ds-ink)]">
+          {YOUNG_LIBRARY_CONFIRM}
+        </p>
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setConfirm(null)} className={cx('min-h-[44px] px-4 text-[14px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING)}>
+            Keep the family link
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              if (published) return setConfirm('public');
+              setConfirm(null);
+              setPublishAs('public');
+            }}
+            className={cx('min-h-[44px] px-4 text-[14px] font-semibold disabled:opacity-50', ACCENT_BG, ACCENT_BG_HOVER, ON_ACCENT_TEXT, RADIUS_CONTROL, FOCUS_RING)}
+          >
+            A grown-up said yes
+          </button>
+        </div>
+      </div>
+    ) : confirm === 'public' ? (
       <div role="alertdialog" aria-label="List it in the Library?" className="rounded-xl border border-[color:color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[var(--ds-accent-soft)] p-3">
         <p className="m-0 text-[13px] text-[var(--ds-ink)]">
           List it in the Library? Anyone can find and read it there, not just people with the link. The link keeps working, and readers still can’t edit. A quick safety check runs first.
@@ -586,7 +641,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
       {suspended && view?.suspendedReason && (
         <p className={`m-0 rounded-xl border px-3 py-2 text-[13px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>{view.suspendedReason}</p>
       )}
-      {(confirm === 'unpublish' || confirm === 'public') && confirmBox}
+      {(confirm === 'unpublish' || confirm === 'public' || confirm === 'grownup') && confirmBox}
       {publishAs ? (
         <PublishPanel
           doc={doc}
@@ -601,6 +656,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
           onCancel={() => setPublishAs(null)}
           handmade={handmadePart(false)}
           hold={hold}
+          bylineOff={defaults.bylineOff}
         />
       ) : (
         <>
@@ -675,7 +731,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
               <div className="divide-y divide-[var(--ds-hairline-soft)]">
                 <Toggle label="Readers can download" hint="PDF and page images of the published version" checked={view.allowDownload} disabled={busy} onChange={(v) => void run(() => updatePublication(doc.id, { allowDownload: v }))} />
                 <Toggle label="Allow embedding" hint="Lets websites show it in a frame" checked={view.allowEmbed} disabled={busy} onChange={(v) => void run(() => updatePublication(doc.id, { allowEmbed: v }))} />
-                <Toggle label="Show my username" hint="Off keeps you anonymous to readers" checked={view.showCreator} disabled={busy} onChange={(v) => void run(() => updatePublication(doc.id, { showCreator: v }))} />
+                {/* A young creator's name stays off (the switch shows only to turn an older "on" off). */}
+                {(!defaults.bylineOff || view.showCreator) && (
+                  <Toggle label="Show my username" hint="Off keeps you anonymous to readers" checked={view.showCreator} disabled={busy || (defaults.bylineOff && !view.showCreator)} onChange={(v) => void run(() => updatePublication(doc.id, { showCreator: defaults.bylineOff ? false : v }))} />
+                )}
               </div>
               {handmade && <div className="mt-3 border-t border-[var(--ds-hairline-soft)] pt-3">{handmadePart(true)}</div>}
               {hold && (
@@ -696,7 +755,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
             </section>
           )}
           {!live && !suspended && !mirror && (
-            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose {handmade ? '“Family link”' : '“Link only”'} for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
+            <p className="m-0 text-[13px] text-[var(--ds-muted)]">Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}Choose {defaults.familyLink ? '“Family link”' : '“Link only”'} for a read-only link people can open on any device, or “Library + link” to also list it in the Library.</p>
           )}
           {checking && (
             <p role="status" tabIndex={-1} data-check-status className="m-0 text-[13px] text-[var(--ds-muted)] focus:outline-none">
