@@ -220,6 +220,9 @@ describe('rankPresets: the restored looks and the spot-colour brief', () => {
     // The epics name the look without the word "Indian" (the synonyms of the `indian` tag).
     expect(rankPresets(docWith({ genre: 'a Mahabharata retelling' }))[0]).toBe('indian-miniature');
     expect(rankPresets(docWith({ genre: 'Ramayana in space' }))[0]).toBe('indian-miniature');
+    // …but a look rooted in one tradition never leads a story that does not name it (old gods, sci-fi, a fable).
+    for (const genre of ['mythology', 'sci-fi', 'fable'])
+      expect(rankPresets(docWith({ genre, premise: 'Ohio, 1931: a river town remembers its old gods.' }))[0], genre).not.toBe('indian-miniature');
   });
 
   it('each restored look leads for the brief that names it', () => {

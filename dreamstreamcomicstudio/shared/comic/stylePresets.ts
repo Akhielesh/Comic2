@@ -494,6 +494,8 @@ const TAG_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
 /** Audience words → the tags that suit it (young readers get gentle looks). */
 const YOUNG_AUDIENCE_RE = /\b(kids?|child(?:ren)?|toddlers?|preschool(?:ers)?|bedtime|picture[- ]book|ages?\s*[1-8]\b|[1-8]\s*[-–]\s*[1-9]\b|family|young readers?)\b/i;
 const YOUNG_TAGS = ['kids', 'family', 'fable'];
+/** bestFor tags that name a culture's own tradition (the look leads only when the story names it). */
+const TRADITION_TAGS = new Set(['indian']);
 const YOUNG_BONUS = 2;
 /** A young book: the audience or genre names young readers, or it is a picture book (isKidsAudience reads it so too). */
 const youngReaders = (doc: Pick<ComicDoc, 'format'>, genre: string, audience: string): boolean =>
@@ -568,9 +570,13 @@ export const presetFitScore = (p: StylePreset, doc: Pick<ComicDoc, 'brief' | 'fo
   if (p.kind && p.kind === doc.format?.kind) s += 4;
   for (const tag of p.bestFor) {
     const words = TAG_SYNONYMS[tag] || [tag];
+    const named = words.some((w) => hasWord(genre, w) || hasWord(story, w) || hasWord(audienceText, w));
     if (words.some((w) => hasWord(genre, w))) s += 3;
     else if (words.some((w) => hasWord(story, w))) s += 1;
     if (words.some((w) => hasWord(audienceText, w))) s += 3;
+    // A look rooted in one tradition leads only a story that names it: on its broad tags alone (myth, sci-fi, fable)
+    // it sits a point down, so "a river town remembers its old gods" is never drawn as an Indian miniature.
+    if (TRADITION_TAGS.has(tag) && !named) s -= 1;
   }
   // The genre names the look itself ("noir thriller", "manga action", "watercolor fable").
   if (presetNameWords(p).some((w) => hasWord(genre, w) || hasWord(audienceText, w))) s += 3;

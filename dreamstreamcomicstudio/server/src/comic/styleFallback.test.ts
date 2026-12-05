@@ -34,8 +34,48 @@ describe('pickDefaultPreset (the no-style render fallback)', () => {
     expect(pickDefaultPreset(docWith({ genre: 'crime thriller' })).id).toBe('noir-ink');
   });
 
-  it('colour thriller → Modern heroic', () => {
-    expect(pickDefaultPreset(docWith({ genre: 'thriller' })).id).toBe('modern-heroic');
+  // The fallback and the director's style card now share one ranker (rankPresets, KID-3). A plain "thriller" scored a
+  // tie at the top here before (Modern heroic won it on catalogue order); the ranker's own fit gives Noir ink.
+  it('colour thriller → Noir ink, as the director’s style card ranks it', () => {
+    expect(pickDefaultPreset(docWith({ genre: 'thriller' })).id).toBe('noir-ink');
+  });
+
+  // Twenty synthetic grown-up briefs whose fallback look must not move with the one ranker (only tied picks could).
+  it('keeps the look of twenty pinned grown-up briefs', () => {
+    const pinned: Array<[Partial<ComicDoc['brief']>, ComicDoc['format']['colorMode'], Partial<ComicDoc['format']>, string]> = [
+      [{ genre: 'crime thriller' }, 'color', {}, 'noir-ink'],
+      [{ genre: 'mystery' }, 'color', {}, 'chalk-pastel'],
+      [{ genre: 'drama' }, 'color', {}, 'graphic-novel-painterly'],
+      [{ genre: 'literary drama' }, 'color', {}, 'graphic-novel-painterly'],
+      [{ genre: 'historical drama' }, 'color', {}, 'graphic-novel-painterly'],
+      [{ genre: 'war story', tone: 'historical' }, 'color', {}, 'graphic-novel-painterly'],
+      [{ genre: 'horror' }, 'color', {}, 'graphic-novel-painterly'],
+      [{ genre: 'superhero action' }, 'color', {}, 'modern-heroic'],
+      [{ genre: 'sci-fi action' }, 'color', {}, 'modern-heroic'],
+      [{ genre: 'romance' }, 'color', {}, 'webtoon-cel'],
+      [{ genre: 'romance' }, 'color', { kind: 'webtoon' }, 'webtoon-cel'],
+      [{ genre: 'slice of life' }, 'color', {}, 'webtoon-cel'],
+      [{ genre: 'drama' }, 'color', { kind: 'manga' }, 'manga-screentone'],
+      [{ genre: 'office humor' }, 'color', { kind: 'strip' }, 'cartoon-strip'],
+      [{ genre: 'mythology' }, 'color', {}, 'dark-fantasy'],
+      [{ genre: 'dystopia' }, 'color', {}, 'dieselpunk'],
+      [{ genre: 'surreal' }, 'color', {}, 'surreal-dream'],
+      [{ genre: 'parody' }, 'color', {}, 'retro-pop'],
+      [{ genre: 'personal stories' }, 'color', {}, 'indie-risograph'],
+      [{ genre: 'drama' }, 'bw', {}, 'manga-screentone']
+    ];
+    expect(pinned).toHaveLength(20);
+    for (const [brief, colorMode, format, id] of pinned) {
+      const doc = docWith(brief, colorMode);
+      doc.format = { ...doc.format, ...format };
+      expect(pickDefaultPreset(doc).id, JSON.stringify([brief, colorMode, format])).toBe(id);
+    }
+  });
+
+  it('a young creator’s book passes its audience: kid looks, the audience deciding a tie', () => {
+    const doc = docWith({ premise: 'A pirate parrot looking for gold' });
+    expect(pickDefaultPreset(doc, 'kids').id).toBe('ligne-claire');
+    expect(pickDefaultPreset(doc, 'littleKids').id).toBe('watercolor-storybook');
   });
 
   it('b/w crime noir with a splash of red → Ink + one colour', () => {
@@ -65,10 +105,12 @@ describe('rankStylePresets (the writer fill-ins)', () => {
   it('colour drama: no spot look in the top 3', () => {
     const top3 = rankStylePresets(docWith({ genre: 'drama' })).slice(0, 3).map((p) => p.id);
     for (const id of SPOT_IDS) expect(top3).not.toContain(id);
+    // One ranker (rankPresets): the third pick was a tie at 0 the writer broke on catalogue order; the ranker's own
+    // fit puts the drama-tagged Manga third.
     expect(top3).toEqual([
       'graphic-novel-painterly',
       'chalk-pastel',
-      'modern-heroic'
+      'manga-screentone'
     ]);
   });
 

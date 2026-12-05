@@ -13,7 +13,7 @@
 // generation runs only from the admin console after an explicit admin click.
 
 import { newId, type Card, type ComicDoc } from '../../../../shared/comic/doc.js';
-import { STYLE_PRESETS, getStylePreset, rankPresets } from '../../../../shared/comic/stylePresets.js';
+import { STYLE_PRESETS, getStylePreset, rankPresets, type RankOptions } from '../../../../shared/comic/stylePresets.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import type { DirectorTurn } from '../tools.js';
 import { drawnLooksRedirect, styleLooksAsk } from '../styleAsk.js';
@@ -26,9 +26,12 @@ const NOTE_MAX = 200;
 
 const presetList = () => STYLE_PRESETS.map((p) => p.id).join(', ');
 
-/** Validate preset ids from the model (dedupe, cap, known only); undefined ⇒ rankPresets picks. */
-export function parsePresetIds(doc: ComicDoc, raw: unknown): string[] {
-  if (raw === undefined || raw === null || (Array.isArray(raw) && !raw.length)) return rankPresets(doc).slice(0, DEFAULT_SUGGESTED_PRESETS);
+/**
+ * Validate preset ids from the model (dedupe, cap, known only); undefined ⇒ rankPresets picks. `opts.withSampleArt`
+ * (a young or simple voice, KID-3): the picks are looks the app ships sample art for, so the card shows pictures.
+ */
+export function parsePresetIds(doc: ComicDoc, raw: unknown, opts: RankOptions = {}): string[] {
+  if (raw === undefined || raw === null || (Array.isArray(raw) && !raw.length)) return rankPresets(doc, opts).slice(0, DEFAULT_SUGGESTED_PRESETS);
   const list = Array.isArray(raw) ? raw : [raw];
   const ids: string[] = [];
   const unknown: string[] = [];
@@ -79,7 +82,9 @@ function suggestPresetsTool(ctx: StudioContext, turn: DirectorTurn): DirectorToo
       const ask = styleLooksAsk(turn.userText);
       if (ask) throw toolArgError(drawnLooksRedirect(ask));
       const doc = ctx.session.doc;
-      const ids = parsePresetIds(doc, args.presetIds);
+      const v = turn.voice;
+      const pictures = !!v && (v.young || v.voice === 'young' || v.voice === 'simple');
+      const ids = parsePresetIds(doc, args.presetIds, { withSampleArt: pictures });
       const note = cleanNote(args.note);
       const card = stylePresetsCard(ids, note);
       const existing = turn.cards.findIndex((c) => c.type === 'style_presets');

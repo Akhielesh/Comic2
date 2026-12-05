@@ -156,7 +156,7 @@ import {
 import { FREE_PLAN_IMAGE_MODEL, deriveLock, lockOf, lockedSpecId, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { FLOOR_TEXT_RATES, planUsd, recheckQuoteUsd, styleDirectionsQuoteUsd, textRatesOf, type TextRates } from '../../../shared/comic/priceBook.js';
 import { textOpTag, textRateSource, type TextOpTag } from './models/textRates.js';
-import { STYLE_PRESETS, briefWantsSpotColour, getStylePreset, type StylePreset } from '../../../shared/comic/stylePresets.js';
+import { STYLE_PRESETS, getStylePreset, rankPresets, type RankAudience, type StylePreset } from '../../../shared/comic/stylePresets.js';
 import type { ChatMessage } from '../ai/providers/types.js';
 import { BILLING_ENABLED } from '../config.js';
 import { logger } from '../lib/logger.js';
@@ -2915,35 +2915,11 @@ type DrawOutcome = { kind: 'done' } | { kind: 'requeue'; afterMs: number } | { k
 const restoredStatus = (prev: ImageJob['prev']): RenderState['status'] =>
   prev.status === 'queued' || prev.status === 'rendering' ? (prev.hasAsset ? 'ready' : 'none') : prev.status;
 
-/** A bestFor tag as a whole word or phrase: 'Indiana' never scores the 'indian' tag. */
-const storyHasTag = (story: string, tag: string): boolean => {
-  const escaped = tag.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u').test(story);
-};
-
 /**
- * Best-matching preset for a doc that never chose a style (genre/tone/kind/color fit). The spot
- * looks (Ink + one colour, Mono wash) are b/w art: they lead only a b/w-plus-accent brief and
- * take the b/w nudge down on a full-colour comic, so the no-style fallback never draws a colour
- * comic in black and white.
+ * The look for a doc that never chose a style: the one preset ranker's best fit (shared/comic/stylePresets.ts
+ * rankPresets). `audience` is a kids book shape's own (bookShape.ts), for a young creator whose brief does not say it.
  */
-export const pickDefaultPreset = (doc: ComicDoc): StylePreset => {
-  const story = [doc.brief.genre, doc.brief.tone, doc.brief.audience, doc.brief.premise, doc.brief.logline, doc.brief.setting]
-    .map((s) => clean(s, 2000).toLowerCase())
-    .join(' ');
-  const spot = briefWantsSpotColour(doc);
-  const score = (p: StylePreset) => {
-    let s = 0;
-    if (p.kind && p.kind === doc.format.kind) s += 3;
-    for (const tag of p.bestFor) if (storyHasTag(story, tag)) s += 2;
-    if (p.tags.colour === 'spot' && spot) s += 10;
-    else if (doc.format.colorMode === 'bw') s += p.colorMode === 'bw' ? 3 : -4;
-    else if (p.colorMode === 'bw' || (p.tags.colour === 'spot' && doc.format.colorMode !== 'limited')) s -= 3;
-    if (doc.format.colorMode === 'limited' && p.colorMode === 'limited') s += 2;
-    return s;
-  };
-  return [...STYLE_PRESETS].sort((a, b) => score(b) - score(a))[0] || STYLE_PRESETS[0];
-};
+export const pickDefaultPreset = (doc: ComicDoc, audience?: RankAudience): StylePreset => getStylePreset(rankPresets(doc, { audience })[0]) || STYLE_PRESETS[0];
 
 export const presetStylePatch = (preset: StylePreset, status: StyleBible['status']): Partial<Omit<StyleBible, 'options'>> => ({
   status,
