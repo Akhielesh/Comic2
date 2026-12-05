@@ -3,7 +3,7 @@
 // sanitizePatchOps path (the same validator the UI's "Reader look" panel uses).
 import { describe, expect, it } from 'vitest';
 import { applyOps } from '../../../../shared/comic/ops.js';
-import { DEFAULT_READER, creatorTurnOf, pageSpecHash, readerOf } from '../../../../shared/comic/doc.js';
+import { DEFAULT_READER, creatorTurnOf, pageSpecHash, pickReader, readAloudOf, readerOf } from '../../../../shared/comic/doc.js';
 import { inverseOps } from '../../../../shared/comic/undo.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
@@ -103,6 +103,25 @@ describe('through sanitizePatchOps (the UI path)', () => {
     const cleared = applyOps(next, sanitizePatchOps(next, [{ op: 'reader', patch: { credits: null } }], sctx));
     expect(readerOf(cleared).credits).toBeUndefined();
     expect(readerOf(cleared).turn).toBe('fade');
+  });
+
+  it('Read to me: a creator’s on/off sticks, null hands it back to the book’s kind, undo restores it (fn-readaloud)', () => {
+    rejects(() => sanitizeReaderPatch({ readAloud: 'yes' }), /readAloud must be true or false/);
+    expect(sanitizeReaderPatch({ readAloud: false })).toEqual({ readAloud: false });
+    expect(sanitizeReaderPatch({ readAloud: null })).toEqual({ readAloud: null });
+    const doc = plannedDoc();
+    // An older comic with no choice: storybooks read aloud, everything else waits for the reader to choose it.
+    expect(doc.reader?.readAloud).toBeUndefined();
+    expect(readAloudOf(doc)).toBe(doc.format.kind === 'storybook');
+    expect(readAloudOf({ ...doc, format: { ...doc.format, kind: 'storybook' } })).toBe(true);
+    const on = applyOps(doc, sanitizePatchOps(doc, [{ op: 'reader', patch: { readAloud: true } }], sctx));
+    expect(readAloudOf(on)).toBe(true);
+    const back = applyOps(on, inverseOps(doc, [{ op: 'reader', patch: { readAloud: true } }], on));
+    expect(readerOf(back).readAloud).toBeUndefined();
+    const offStorybook = applyOps({ ...doc, format: { ...doc.format, kind: 'storybook' } }, [{ op: 'reader', patch: { readAloud: false } }]);
+    expect(readAloudOf(offStorybook)).toBe(false);
+    // Anything but a boolean is never stored.
+    expect(pickReader({ readAloud: 'on' }).readAloud).toBeUndefined();
   });
 
   it('one bad reader op rejects the whole batch', () => {

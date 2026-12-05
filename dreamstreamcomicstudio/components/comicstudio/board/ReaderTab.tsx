@@ -30,7 +30,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Images, Languages, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
-import { creatorTurnOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
+import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
 import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
@@ -177,6 +177,14 @@ export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc
       <div className="mt-1 grid gap-0.5 md:grid-cols-2">
         <SwitchRow label="Paper texture" description="A subtle paper grain under the art" checked={r.paperTexture} onChange={(on) => set({ paperTexture: on })} />
         <SwitchRow label="Ambient room" description="The room glows with each page’s colors" checked={r.ambient} onChange={(on) => set({ ambient: on })} />
+        {/* Read to me (fn-readaloud): the reader opens with the Read to me bar ready; Play waits for a tap, and the
+            reader's own device does the reading. Storybooks start on. Readers can always choose it from the controls. */}
+        <SwitchRow
+          label="Read to me"
+          description="Open with the read-aloud controls ready (on the reader’s device, free)"
+          checked={readAloudOf(doc)}
+          onChange={(on) => set({ readAloud: on }, on ? 'Turn on Read to me' : 'Turn off Read to me')}
+        />
       </div>
       <div className="mt-1 grid gap-x-2 md:grid-cols-2">
         <InlineField

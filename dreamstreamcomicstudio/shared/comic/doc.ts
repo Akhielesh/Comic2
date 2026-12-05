@@ -921,6 +921,12 @@ export interface ReaderSettings {
   /** Pro Edit (master plan §2.5; PE-0): whether readers play the creator's motion. Absent = the reader's default
    *  (COMIC_READER_MOTION); the viewer's own toggle, Calm motion and prefers-reduced-motion always win. */
   motion?: 'on' | 'off';
+  /**
+   * Read to me (fn-readaloud): the reader opens with the Read to me bar ready (Play waits for a tap; nothing speaks by
+   * itself). Absent = the book's kind decides (storybooks on, everything else off: readAloudOf). Every reader can always
+   * choose Read to me from its controls whatever this says.
+   */
+  readAloud?: boolean;
 }
 /**
  * A comic's reader settings before the creator changes any. `turn: 'paper'` without `turnChosen` is "no choice", which
@@ -3005,6 +3011,8 @@ export const pickReader = (raw: unknown): ReaderSettings => {
   if (dedication) out.dedication = dedication;
   // Pro Edit (PE-0): the creator's reader-motion choice, kept only when 'on' or 'off' (absent stays absent).
   if (r.motion === 'on' || r.motion === 'off') out.motion = r.motion;
+  // Read to me (fn-readaloud): kept only as a boolean (absent stays absent: the book's kind decides, readAloudOf).
+  if (typeof r.readAloud === 'boolean') out.readAloud = r.readAloud;
   return out;
 };
 
@@ -3125,6 +3133,12 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
 export const letterStyleOf = (doc: ComicDoc): LetteringStyle => doc.letterStyle ?? DEFAULT_LETTERING;
 export const bookOf = (doc: ComicDoc): BookSettings => doc.book ?? DEFAULT_BOOK;
 export const readerOf = (doc: ComicDoc): ReaderSettings => doc.reader ?? DEFAULT_READER;
+/**
+ * Whether the reader opens with Read to me ready (fn-readaloud): the creator's choice when they made one, else on for
+ * storybooks (read-aloud books) and off for everything else. Older comics with no choice follow their kind.
+ */
+export const readAloudOf = (doc: Pick<ComicDoc, 'reader' | 'format'>): boolean =>
+  typeof doc.reader?.readAloud === 'boolean' ? doc.reader.readAloud : doc.format?.kind === 'storybook';
 export const archiveOf = (doc: ComicDoc): ArchivedVersion[] => doc.archive ?? [];
 export const trashOf = (doc: ComicDoc): TrashedPage[] => doc.trash ?? [];
 export const refInboxOf = (doc: ComicDoc): RefAsset[] => doc.refInbox ?? [];
