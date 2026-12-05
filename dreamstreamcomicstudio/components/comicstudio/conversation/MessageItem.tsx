@@ -610,12 +610,22 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
       <ReadReplyAloud text={listenText} resetKey={msg.id} className={LISTEN_BUTTON} />
     </span>
   ) : null;
+  // On the work receipt's line, Listen and the rating are its own items (the line gives an open rating note a full line
+  // of its own); without a receipt they share a row of their own that does the same.
+  const onReceiptLine = !streaming && receiptShows(msg.receipt) && !!studio.doc;
   const actionRow =
     listen && ratingRow ? (
-      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
-        {listen}
-        {ratingRow}
-      </div>
+      onReceiptLine ? (
+        <>
+          {listen}
+          {ratingRow}
+        </>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&>[data-reply-rating=noting]]:basis-full">
+          {listen}
+          {ratingRow}
+        </div>
+      )
     ) : (
       listen || ratingRow
     );
@@ -645,7 +655,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
         })}
         {chips.length > 0 && <NextStepChips chips={chips} studio={studio} />}
         {/* The work receipt (work-receipts.md) sits under the reply, its More and its cards, sharing a row with the rating. */}
-        {!streaming && receiptShows(msg.receipt) ? (
+        {onReceiptLine && msg.receipt ? (
           <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={actionRow} />
         ) : (
           actionRow
