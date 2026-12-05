@@ -25,7 +25,7 @@ import {
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { appealMessage, runAppeal } from '../safety/cases.js';
 import { categoryWords, ceilingReasonText, contentPolicyBlock, type RatingReason } from '../safety/contentPolicy.js';
-import type { DirectorTurn } from '../tools.js';
+import { choicesOffered, type DirectorTurn } from '../tools.js';
 import type { TurnVoice } from '../voice.js';
 import type { StudioContext } from '../types.js';
 
@@ -44,6 +44,8 @@ export const ratingFacts = (doc: ComicDoc, accountCeiling: ContentRating = PLATF
 const ceilingByDoc = new WeakMap<ComicDoc, ContentRating>();
 /** This turn's voice for the CONTENT RATING block (what to do with an idea past the rating differs by voice). */
 const voiceByDoc = new WeakMap<ComicDoc, TurnVoice>();
+/** Whether this turn has offer_choices (tools.ts choicesOffered): the block names it only when it does. */
+const choicesByDoc = new WeakMap<ComicDoc, boolean>();
 
 const resolveTarget = (doc: ComicDoc, args: Record<string, unknown>): RenderTarget => {
   const kind = args.target;
@@ -140,12 +142,13 @@ export const safetyToolGroup: ToolGroup = {
     ceilingByDoc.set(ctx.session.doc, ctx.caps?.ratingCeiling ?? PLATFORM_CEILING);
     if (turn.voice) voiceByDoc.set(ctx.session.doc, turn.voice);
     else voiceByDoc.delete(ctx.session.doc);
+    choicesByDoc.set(ctx.session.doc, choicesOffered(ctx.session.doc, turn));
     return [setContentRating(ctx), requestSafetyReview(ctx, turn)];
   },
   promptRules: (doc) => {
     const facts = ratingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING);
     const tv = voiceByDoc.get(doc);
-    return contentPolicyBlock(facts.rating, facts.reason, facts.ceiling, tv?.voice, { young: tv?.young });
+    return contentPolicyBlock(facts.rating, facts.reason, facts.ceiling, tv?.voice, { young: tv?.young, choices: choicesByDoc.get(doc) });
   },
   summaryLines: (doc, turn) => {
     const facts = ratingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING);

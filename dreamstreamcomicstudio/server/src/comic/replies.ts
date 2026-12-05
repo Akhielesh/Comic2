@@ -713,7 +713,8 @@ export function materialGaps(doc: ComicDoc, userText: string, opts: GapOptions =
     // never guesses who a real person is); anything else is decided by young and simple, asked by the others.
     const open = attached.filter((a) => !used.has(a.path) && a.photo !== false);
     if (open.length && !PURPOSE_RE.test(text)) {
-      if (open.some((a) => a.photo === true && a.subject === 'person')) gaps.push('photo_person');
+      // A photo whose verdict did not say photo or drawing (photo absent) still counts: only an explicit drawing is decided.
+      if (open.some((a) => a.subject === 'person')) gaps.push('photo_person');
       else if (!plain) gaps.push('attachments_purpose');
     }
   }

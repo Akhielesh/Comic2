@@ -87,14 +87,16 @@ export function whoIsInTheseCard(doc: ComicDoc, images: RefAsset[]): Card | null
     { id: 'who_style', label: 'A style to follow', reply: `Use ${span.toLowerCase()} as a style reference` },
     { id: 'who_place', label: 'A place', reply: `${span} ${isAre} a place in the story` }
   );
+  // A must-ask when a person may be in it (the check said a person, or said nothing): the Director never guesses who a
+  // real person is, so that card offers no "You decide". A place or a thing is the Director's to decide when asked to.
+  const person = list.some((r) => open.has(r.path) && (r.subject === 'person' || !r.subject));
   return {
     type: 'options',
     id: newId('card'),
     question: numbers.length === 1 ? 'Who or what is in this photo?' : "Who's in these photos?",
     choices,
     allowCustom: true,
-    // A must-ask (never guess who a real person is): the card offers no "You decide".
-    about: 'photo_person'
+    about: person ? 'photo_person' : 'photo_use'
   };
 }
 
@@ -162,6 +164,10 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice):
   if (!ops.length) return null;
   const add = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_add', owner, ref: { path: r.path } as RefAsset }));
   const remove = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_remove', owner, path: r.path }));
+  // A hero this card made ("Hero") lives only as long as a tile uses it: "Just the look" takes it away again (the cast is
+  // as it was before the drawing), and the hero tiles bring it back (pick_option skips the create while it exists).
+  const made = createOps.length > 0;
+  const unmake: DocOp[] = made ? [{ op: 'character_remove', id: lead.id }] : [];
   const plain = voice === 'young' || voice === 'simple';
   const picture = { kind: 'drawing' as const, path: drawings[0].path };
   const both: OptionChoice = {
@@ -169,18 +175,24 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice):
     label: 'Draw like this',
     consequence: 'The look and the hero',
     visual: picture,
-    action: { type: 'patch', ops: [...add(style), ...add(hero)] }
+    action: { type: 'patch', ops: [...createOps, ...add(style), ...add(hero)] }
   };
   const choices: OptionChoice[] = [
     both,
     {
       id: newId('opt'),
       label: 'Just the hero',
-      consequence: plain ? 'The hero only' : `${upperName(lead.name)} only; the look stays as it was`,
+      consequence: plain ? 'The hero only' : made ? 'The hero only; the look stays as it was' : `${lead.name.trim() || 'The hero'} only; the look stays as it was`,
       visual: { kind: 'cast', characterId: lead.id },
-      action: { type: 'patch', ops: [...remove(style), ...add(hero)] }
+      action: { type: 'patch', ops: [...createOps, ...remove(style), ...add(hero)] }
     },
-    { id: newId('opt'), label: 'Just the look', consequence: 'Shows how to draw it', visual: picture, action: { type: 'patch', ops: [...remove(hero), ...add(style)] } }
+    {
+      id: newId('opt'),
+      label: 'Just the look',
+      consequence: 'Shows how to draw it',
+      visual: picture,
+      action: { type: 'patch', ops: [...remove(hero), ...unmake, ...add(style)] }
+    }
   ];
   const card: Card = {
     type: 'options',

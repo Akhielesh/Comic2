@@ -12,7 +12,7 @@ import { runDirectorTurn } from './director.js';
 import { JOB_TIMINGS, nextStepsFor, startAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
 import { materialGaps, openQuestionsLine, YOU_DECIDE_TEXT } from './replies.js';
-import { buildDirectorTools, createDirectorTurn, MUST_ASK, mustAskOf, offerChoicesTool, type DirectorTurn } from './tools.js';
+import { buildDirectorTools, createDirectorTurn, MUST_ASK, mustAskOf, offerChoicesTool, pickedChoiceOf, type DirectorTurn } from './tools.js';
 import { costFormatter } from './costText.js';
 import type { TurnVoice } from './voice.js';
 
@@ -91,7 +91,7 @@ describe('ask_user v2', () => {
     const ctx = testContext(newSession(doc), { caps: ON });
     const turn = createDirectorTurn({ userText: 'look', voice: tv('young') });
     expect(mustAskOf(doc, turn, false)).toBe('photo_person');
-    const out = await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Who is this?', options: [{ label: 'Our hero' }, { label: 'Someone new' }] });
+    const out = await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'Who is this?', why: 'photo_person', options: [{ label: 'Our hero' }, { label: 'Someone new' }] });
     expect(out).not.toMatch(/^Error/);
     expect(turn.askedUser).toBe(true);
     // The card says which must-ask it is, so it offers no "You decide" (only the creator can say who is in a photo).
@@ -101,9 +101,57 @@ describe('ask_user v2', () => {
     expect([...MUST_ASK_ABOUTS].sort()).toEqual([...MUST_ASK].sort());
     // Labels stay short for young and simple: 3 words or fewer.
     const again = createDirectorTurn({ userText: 'look', voice: tv('simple') });
-    expect(await toolsFor(ctx, again).get('ask_user')!.execute({ question: 'Who?', options: [{ label: 'The brave new hero' }, { label: 'A friend' }] })).toMatch(/3 words or fewer/);
+    expect(await toolsFor(ctx, again).get('ask_user')!.execute({ question: 'Who?', why: 'photo_person', options: [{ label: 'The brave new hero' }, { label: 'A friend' }] })).toMatch(/3 words or fewer/);
     // A contradiction is the conflict guard's (caps.liveAgent.conflicts): read with the guard on only.
     expect(mustAskOf(createEmptyDoc('p1'), createDirectorTurn({ userText: 'make it 8 pages' }), true)).toBeUndefined();
+  });
+
+  it('a must-ask turn asks that question only: another question is refused and names the one to ask, so the studio still asks it', async () => {
+    const doc = withUpload(createEmptyDoc('p1'), [PHOTO]);
+    const ctx = testContext(newSession(doc), { caps: ON });
+    for (const voice of ['young', 'simple'] as const) {
+      const turn = createDirectorTurn({ userText: 'look', voice: tv(voice) });
+      const tools = toolsFor(ctx, turn);
+      // A page count on a turn with a photo of a person to ask about: refused, with the question it may ask instead.
+      const pages = await tools.get('ask_user')!.execute({ question: 'How many pages?', options: [{ label: '4 pages' }, { label: '6 pages' }] });
+      expect(pages, voice).toMatch(/^Error: Decide this yourself.* The one question this turn may ask is who is in their photo: ask that, with why "photo_person"\.$/);
+      // Naming another must-ask the studio did not find is refused the same way.
+      expect(await tools.get('ask_user')!.execute({ question: 'Which line?', why: 'dialogue_target', options: [{ label: 'One' }, { label: 'Two' }] }), voice).toMatch(/^Error: Decide this yourself/);
+      expect(turn.askedUser, voice).toBe(false);
+      expect(turn.cards, voice).toEqual([]);
+    }
+    // The whole turn: the model asked the page count anyway, so the studio's own who-is card is the one question.
+    const session = newSession(createEmptyDoc('p1'));
+    const llm = scriptedLlm({
+      director: [{ text: '', toolCalls: [toolCall('c1', 'ask_user', { question: 'How many pages?', options: [{ label: '4 pages' }, { label: '6 pages' }] })] }, { text: 'What a nice photo!' }]
+    });
+    const live = testContext(session, { llm, caps: { ...ON, youngCreator: true } });
+    live.assetsFake.files.set(PHOTO.path, 'data:image/png;base64,UEhPVE8=');
+    await runDirectorTurn(live, { text: 'look at this', attachments: [PHOTO] });
+    const cards = (session.doc.conversation.at(-1)!.cards || []).filter((c): c is OptionsCard => c.type === 'options');
+    expect(cards.map((c) => [c.question, c.about])).toEqual([['Who or what is in this photo?', 'photo_person']]);
+    expect(offersYouDecide(cards[0])).toBe(false);
+  });
+
+  it('a who-is card is a must-ask only when a person may be in the photo: a place or a thing offers "You decide"', async () => {
+    const place = { ...PHOTO, path: 'u/user-1/p/proj-1/ref/up-lake.webp', subject: 'place', caption: 'a lake at dawn' } as RefAsset;
+    const unclear = { ...PHOTO, path: 'u/user-1/p/proj-1/ref/up-unclear.webp', photo: undefined } as RefAsset;
+    const run = async (ref: RefAsset, voice: Voice) => {
+      const { doc, caps } = voiced(voice);
+      const session = newSession(doc);
+      const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'Nice!' }] }), caps });
+      ctx.assetsFake.files.set(ref.path, 'data:image/png;base64,UEhPVE8=');
+      await runDirectorTurn(ctx, { text: 'look at this', attachments: [ref] });
+      return (session.doc.conversation.at(-1)!.cards || []).find((c): c is OptionsCard => c.type === 'options');
+    };
+    const lake = await run(place, 'balanced');
+    expect(lake).toMatchObject({ question: 'Who or what is in this photo?', about: 'photo_use' });
+    expect(offersYouDecide(lake)).toBe(true);
+    // A verdict that did not say photo or drawing is never read as a drawing: a person in it is still asked about.
+    expect(materialGaps(withUpload(createEmptyDoc('p1'), [unclear]), 'look', { voice: 'young' })[0]).toBe('photo_person');
+    const who = await run(unclear, 'young');
+    expect(who).toMatchObject({ about: 'photo_person' });
+    expect(who?.blocking).toBeUndefined();
   });
 
   it('after Approve young and simple may be asked; balanced and detailed may ask any time', async () => {
@@ -133,6 +181,22 @@ describe('ask_user v2', () => {
     expect(card.choices.filter((c) => c.recommended)).toHaveLength(1);
     expect(card.choices[0].recommended).toBe(true);
     expect(card.blocking).toBeUndefined();
+  });
+
+  it('a paid option keeps its whole price after a reload: the words give way, never the price', async () => {
+    const ctx = testContext(newSession(plannedDoc()), { caps: ON });
+    const turn = createDirectorTurn({ userText: 'what next?', voice: tv('balanced') });
+    const words = 'See the whole first page drawn in your look, with each balloon and caption set';
+    expect(words.length).toBe(78);
+    await toolsFor(ctx, turn).get('ask_user')!.execute({ question: 'What next?', options: [{ label: 'Draw page 1', description: words, usd: 0.04 }, { label: 'Fix the plan' }] });
+    const card = turn.cards[0] as OptionsCard;
+    const line = card.choices[0].consequence!;
+    // This person is on the allowance, so the price is in usage words, never $; it still arrives whole.
+    expect(line).toMatch(/^See the whole first page drawn in your look, with each · a little of your usage$/);
+    expect(line).not.toContain('$');
+    expect(line.length).toBeLessThanOrEqual(80);
+    // What a stored card keeps on every load (normalizeOptionsCard clips to 80): the same line, price and all.
+    expect(normalizeOptionsCard(card).choices[0].consequence).toBe(line);
   });
 
   it('"you decide" is never asked back: the Director picks, says it in one clause and carries on', async () => {
@@ -210,6 +274,35 @@ describe('offer_choices (Picked for you)', () => {
       expect(await offerChoicesTool(ctx, kid, costFormatter()).execute({ about: 'idea', options: [{ label: 'A' }, { label: 'B' }] }), voice).toMatch(/Adapt and go/);
       expect(kid.cards).toEqual([]);
     }
+  });
+
+  it('young and simple: labels are 3 words or fewer, and a turn past the rating gets no tiles at all (adapt and go)', async () => {
+    for (const voice of ['young', 'simple'] as const) {
+      const ctx = testContext(newSession(createEmptyDoc('p1')), { caps: ON });
+      const turn = createDirectorTurn({ userText: 'a fox who flies', voice: tv(voice) });
+      const long = await offerChoicesTool(ctx, turn, costFormatter()).execute(
+        styleArgs({ options: [{ label: 'Soft watercolor storybook with gentle light', id: 'watercolor-storybook' }, { label: 'Bright cartoon', id: 'cartoon-strip' }] })
+      );
+      expect(long, voice).toMatch(/3 words or fewer/);
+      expect(ctx.session.doc.style.presetId, voice).toBeFalsy();
+      const noted = createDirectorTurn({ userText: 'a monster eats the village', voice: tv(voice), safetyNote: 'SAFETY NOTE: adapt the gore.' });
+      for (const about of ['style', 'pages']) {
+        const args = about === 'style' ? styleArgs() : { about, options: [{ label: '4 pages', count: 4 }, { label: '6 pages', count: 6 }] };
+        expect(await offerChoicesTool(ctx, noted, costFormatter()).execute(args), `${voice} ${about}`).toMatch(/^Error: Adapt and go/);
+      }
+      expect(noted.cards, voice).toEqual([]);
+      expect(ctx.session.doc.style.presetId, voice).toBeFalsy();
+    }
+  });
+
+  it('layout tiles offer only the panel counts the Format panel has (2–6)', async () => {
+    expect(pickedChoiceOf('layout', { count: 4 })).toMatchObject({ action: { type: 'patch', ops: [{ op: 'format', patch: { panelsPerPage: 4 } }] } });
+    for (const count of [1, 7, 8, 9]) expect(pickedChoiceOf('layout', { count }), String(count)).toBeUndefined();
+    const ctx = testContext(newSession(createEmptyDoc('p1')), { caps: ON });
+    const turn = createDirectorTurn({ userText: 'a fox who flies', voice: tv('balanced') });
+    const out = await offerChoicesTool(ctx, turn, costFormatter()).execute({ about: 'layout', options: [{ label: '8 panels', count: 8 }, { label: '4 panels', count: 4 }] });
+    expect(out).toMatch(/needs a known count/);
+    expect(ctx.session.doc.format.panelsPerPage).toBe('auto');
   });
 
   it('is offered while the look and shape are open and there is an idea; not on a bare hello or a planned comic', () => {
@@ -337,6 +430,45 @@ describe('drawings: decided, never "Who is in this photo?"', () => {
       expect(hero.refs.map((r) => r.path)).toContain(DRAWING.path);
       expect(session.doc.style.refs.map((r) => r.path)).toContain(DRAWING.path);
     }
+  });
+
+  it('"Just the look" leaves the cast as it was before the drawing; the hero tiles bring the hero back', async () => {
+    const session = await drawingTurn('young');
+    const msg = session.doc.conversation.at(-1)!;
+    const card = msg.cards!.find((c): c is OptionsCard => c.type === 'options')!;
+    expect(session.doc.cast.map((c) => c.name)).toEqual(['Hero']);
+    const tap = async (label: string) => {
+      const ctx = testContext(session, { llm: scriptedLlm(), caps: { ...ON, youngCreator: true } });
+      const choice = card.choices.find((c) => c.label === label)!;
+      const started = await startAction(ctx, { type: 'pick_option', msgId: msg.id, cardId: card.id, optionId: choice.id }, { confirmed: false, origin: 'user' });
+      await started.done;
+      expect(started.outcome.status, label).toBe('done');
+    };
+    await tap('Just the look');
+    expect(session.doc.cast).toEqual([]);
+    expect(session.doc.style.refs.map((r) => r.path)).toContain(DRAWING.path);
+    await tap('Just the hero');
+    expect(session.doc.cast.map((c) => [c.name, c.tier])).toEqual([['Hero', 'lead']]);
+    expect(session.doc.cast[0].refs.map((r) => r.path)).toContain(DRAWING.path);
+    expect(session.doc.style.refs.map((r) => r.path)).not.toContain(DRAWING.path);
+    // A hero the creator renamed meanwhile is never re-patched by a tile.
+    session.commit([{ op: 'character', id: session.doc.cast[0].id, patch: { name: 'Kiki' } }], { origin: 'user' });
+    await tap('Draw like this');
+    expect(session.doc.cast.map((c) => c.name)).toEqual(['Kiki']);
+    expect(session.doc.style.refs.map((r) => r.path)).toContain(DRAWING.path);
+  });
+
+  it('"Just the hero" names an existing lead as written', async () => {
+    const { doc, caps } = voiced('balanced');
+    const session = newSession({ ...doc, cast: [] });
+    session.commit([{ op: 'character', id: 'c_mira', patch: { name: 'Mira', tier: 'lead' } }], { origin: 'user' });
+    const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'Lovely!' }] }), caps });
+    ctx.assetsFake.files.set(DRAWING.path, 'data:image/png;base64,RFJBVw==');
+    await runDirectorTurn(ctx, { text: 'my drawing', attachments: [DRAWING] });
+    const card = session.doc.conversation.at(-1)!.cards!.find((c): c is OptionsCard => c.type === 'options')!;
+    expect(card.choices.find((c) => c.label === 'Just the hero')!.consequence).toBe('Mira only; the look stays as it was');
+    // The lead was there before: no tile ever takes it away.
+    expect(JSON.stringify(card.choices.map((c) => c.action))).not.toContain('character_remove');
   });
 
   it('balanced reads what the Director did, with the same tiles; a photo still gets the one question', async () => {

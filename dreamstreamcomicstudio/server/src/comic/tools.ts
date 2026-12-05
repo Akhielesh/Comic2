@@ -1940,23 +1940,26 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       schema(
         {
           question: S('Short.'),
-          options: A(
-            {
+          // Bare fields where the name or the tool line says it (2–5 options; allowCustom defaults to true): the room
+          // goes to `why`, the must-ask a question answers, which the studio checks against its own reading of the turn.
+          options: {
+            type: 'array',
+            items: {
               type: 'object',
               properties: {
                 label: S('≤ 5 words.'),
-                description: S('What it means.'),
+                description: { type: 'string' },
                 recommended: { type: 'boolean' },
                 usd: { type: 'number' },
                 reply: { type: 'string' },
                 visual: visualSchemaFor(doc())
               },
               required: ['label']
-            },
-            '2–5 options.'
-          ),
-          allowCustom: B('Default true.'),
-          multi: B('Pick several.')
+            }
+          },
+          allowCustom: { type: 'boolean' },
+          multi: B('Pick several.'),
+          why: { type: 'string', enum: [...MUST_ASK] }
         },
         ['question', 'options']
       ),
@@ -1967,12 +1970,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const tv = state.voice ?? turnVoiceOf(ctx, d, { text: state.userText });
         const plainVoice = tv.voice === 'young' || tv.voice === 'simple';
         // Young and simple are asked nothing before Approve but the three must-ask cases (simple-creation.md § Asks).
-        // The must-ask cases are the studio's own reading of this turn (never the model's say-so).
+        // The must-ask case is the studio's own reading of this turn (never the model's say-so), and the question must
+        // be that one (`why` names it): a page count asked on a turn that has a photo to ask about is still refused.
         const mustAskKind = mustAskOf(d, state, conflictGuardOn(ctx.caps));
-        const mustAsk = !!mustAskKind;
-        if (plainVoice && !approvedYet(d) && !mustAsk) throw argError(decideYourself(d, state));
+        const why = (MUST_ASK as readonly string[]).includes(String(args.why)) ? (args.why as MustAsk) : undefined;
+        const strict = plainVoice && !approvedYet(d);
+        // Balanced and detailed (and young and simple after Approve) may ask anything; their question counts as the
+        // must-ask unless `why` names another.
+        const asksMust = !!mustAskKind && (why === mustAskKind || (why === undefined && !strict));
+        const onlyAsk = mustAskKind && why !== mustAskKind ? ` The one question this turn may ask is ${MUST_ASK_WORDS[mustAskKind]}: ask that, with why "${mustAskKind}".` : '';
+        if (strict && !asksMust) throw argError(`${decideYourself(d, state)}${onlyAsk}`);
         // "You decide" hands the choice over: pick, say it in one clause, carry on (never ask it back).
-        if (isYouDecide(state.userText) && !mustAsk) throw argError(decideYourself(d, state));
+        if (isYouDecide(state.userText) && !asksMust) throw argError(`${decideYourself(d, state)}${onlyAsk}`);
         const seen = new Set<string>();
         const raw = (Array.isArray(args.options) ? args.options : []).map((o) => (typeof o === 'string' ? { label: o } : o)).filter(isObject);
         if (plainVoice) {
@@ -2002,7 +2011,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           allowCustom: args.allowCustom !== false,
           ...(args.multi === true ? { multi: true } : {}),
           // A must-ask question says which (the card offers no "You decide": only the creator can answer it).
-          ...(mustAskKind ? { about: mustAskKind } : {})
+          ...(asksMust && mustAskKind ? { about: mustAskKind } : {})
         });
         state.askedUser = true;
         state.question = question;
@@ -2067,6 +2076,12 @@ export function workPlanTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
 /** The only questions young and simple voices are asked before Approve. */
 export const MUST_ASK = ['photo_person', 'contradiction', 'dialogue_target'] as const;
 export type MustAsk = (typeof MUST_ASK)[number];
+/** Each must-ask in the words a refusal tells the Director. */
+const MUST_ASK_WORDS: Readonly<Record<MustAsk, string>> = {
+  photo_person: 'who is in their photo',
+  contradiction: 'which of the two changes wins',
+  dialogue_target: 'which line they mean'
+};
 /** What ask_user says to a turn that must not ask (young or simple before Approve, or after "you decide"). */
 export const decideYourself = (d: ComicDoc, turn?: Pick<DirectorTurn, 'safetyNote' | 'voice' | 'userText'>): string =>
   `Decide this yourself and say what you picked in one clause${choicesOffered(d, turn) ? ', then call offer_choices' : ''}.`;
@@ -2139,8 +2154,12 @@ export const mustAskOf = (d: ComicDoc, turn: Pick<DirectorTurn, 'userText' | 'fo
  *  spends), the reply it sends, and a picture the comic can show (dropped when it can't; the option stays). */
 const choiceOf = (d: ComicDoc, o: Record<string, unknown>, label: string, cost: CostFormatter, images: readonly RefAsset[]): OptionChoice => {
   const usd = typeof o.usd === 'number' && Number.isFinite(o.usd) && o.usd > 0 ? o.usd : undefined;
-  const said = text(o.description, OPTION_LIMITS.consequence) || text(o.consequence, OPTION_LIMITS.consequence);
-  const consequence = [said, usd !== undefined ? cost.approx(usd) : ''].filter(Boolean).join(' · ').slice(0, OPTION_LIMITS.consequence + 24);
+  // A paid option's price always shows whole: the words give way, so the line fits what a stored card keeps
+  // (normalizeOptionsCard clips every consequence to OPTION_LIMITS.consequence on each load).
+  const price = usd !== undefined ? cost.approx(usd) : '';
+  const room = Math.max(0, OPTION_LIMITS.consequence - (price ? price.length + 3 : 0));
+  const said = (text(o.description, room) || text(o.consequence, room)).trim();
+  const consequence = [said, price].filter(Boolean).join(' · ').slice(0, OPTION_LIMITS.consequence);
   const reply = text(o.reply, 600);
   const visual = optionVisualOf(d, o.visual, images);
   return {
@@ -2171,7 +2190,8 @@ export const pickedChoiceOf = (about: ChoiceAbout, o: Record<string, unknown>): 
     out = { action: { type: 'patch', ops: [{ op: 'letter_style', patch: { presetId: id as LetteringPresetId } }] }, visual: { kind: 'lettering', presetId: id } };
   } else if (about === 'pages' && count !== undefined && count >= 1 && count <= DOC_LIMITS.pages) {
     out = { action: { type: 'patch', ops: [{ op: 'format', patch: { pageCount: count } }] }, visual: { kind: 'pages', count } };
-  } else if (about === 'layout' && count !== undefined && count >= 1 && count <= DOC_LIMITS.panelsPerPage) {
+  } else if (about === 'layout' && count !== undefined && (PANEL_LIMITS.uiChoices as readonly number[]).includes(count)) {
+    // The same panel counts the Format panel and set_format offer (bigger panels fit their words better).
     out = { action: { type: 'patch', ops: [{ op: 'format', patch: { panelsPerPage: count } }] }, visual: { kind: 'layout', panels: count } };
   }
   return out && isChoiceAction(out.action) ? out : undefined;
@@ -2228,9 +2248,16 @@ export function offerChoicesTool(ctx: StudioContext, turn: DirectorTurn, cost: C
       // A tricky idea: young and simple never get options for it (adapt and go); for the others the take is already in
       // the story, so the picked tile needs no action and the other ways forward are words a tap says.
       const idea = about === 'idea';
-      if (idea && plainVoiceOf(tv)) throw argError('Adapt and go: say what you changed in one playful sentence. No options for this person.');
-      const seen = new Set<string>();
+      const adaptAndGo = 'Adapt and go: say what you changed in one playful sentence. No options for this person.';
+      if (idea && plainVoiceOf(tv)) throw argError(adaptAndGo);
       const raw = (Array.isArray(args.options) ? args.options : []).filter(isObject);
+      if (plainVoiceOf(tv)) {
+        // A turn whose idea went past the rating gets one happy line for young and simple, never tiles of any kind.
+        if (turn.safetyNote && /\bSAFETY NOTE\b/.test(turn.safetyNote)) throw argError(adaptAndGo);
+        const long = raw.map((o) => text(o.label, 60)).find((l) => l.split(/\s+/).filter(Boolean).length > 3);
+        if (long) throw argError(`Keep each label to 3 words or fewer ("${long}").`);
+      }
+      const seen = new Set<string>();
       const pickedAt = Math.max(1, int(args.picked) ?? 1) - 1;
       const rows = raw
         .map((o, i) => ({ o, i, label: text(o.label, 60), made: idea ? undefined : pickedChoiceOf(about, o) }))
@@ -2543,17 +2570,21 @@ export function dialogueEditTool(ctx: StudioContext, turn: DirectorTurn): Direct
         if (turn.askedUser) throw argError('You already asked a question this turn — end your turn now.');
         const question = text(run.ask?.question || run.note || 'Which line?', 300);
         // The engine's choices (each "Which line?" option shows its balloon), then its say-chips ("Yes, change all N of
-        // them.", "I mean Mira.", "Use Bangers", "New shout…") as more choices: at most 5 in the card, the rest as chips.
+        // them.", "I mean Mira.", "Use Bangers", "New shout…") as more choices: as many as this voice is shown (3 for
+        // young and simple, 4 on a phone, else 5; "Something else" takes any other line), the rest as chips.
+        const max = maxOptionsOf(turn.voice ?? turnVoiceOf(ctx, d, { text: turn.userText }));
         const seen = new Set<string>();
         const fresh = (label: string) => !!label && !seen.has(label.toLowerCase()) && !!seen.add(label.toLowerCase());
         const choices: OptionChoice[] = [];
-        for (const o of run.ask?.options ?? []) if (choices.length < 5 && fresh(o.label)) choices.push(o);
+        for (const o of run.ask?.options ?? []) if (choices.length < max && fresh(o.label)) choices.push(o);
         const rest: NextStep[] = [];
         for (const c of chips) {
-          if (c.say && !c.client && choices.length < 5 && fresh(c.label)) choices.push({ id: newId('opt'), label: clipText(c.label, 60), reply: c.say });
+          if (c.say && !c.client && choices.length < max && fresh(c.label)) choices.push({ id: newId('opt'), label: clipText(c.label, 60), reply: c.say });
           else if (!seen.has(c.label.toLowerCase())) rest.push(c);
         }
-        if (choices.length) turn.cards.push({ type: 'options', id: newId('card'), question, choices, allowCustom: true });
+        // "Which line?" is a must-ask (only the creator knows which line they mean), and so is "Go ahead?" for a big
+        // plural (only their own yes confirms it, confirmAnswerOf): the card never offers "You decide".
+        if (choices.length) turn.cards.push({ type: 'options', id: newId('card'), question, choices, allowCustom: true, about: 'dialogue_target' });
         pushNextSteps(turn, rest);
         turn.askedUser = true;
         turn.question = question;

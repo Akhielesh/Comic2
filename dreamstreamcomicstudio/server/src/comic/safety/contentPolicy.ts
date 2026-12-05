@@ -20,7 +20,7 @@ import {
   type SafetyCategory
 } from '../../../../shared/comic/safety.js';
 import type { Voice } from '../../../../shared/comic/voice.js';
-import { YOUNG_REDIRECT_COPY } from '../voice/lines/young.js';
+import { YOUNG_CRISIS_LINE, YOUNG_REDIRECT_COPY } from '../voice/lines/young.js';
 import {
   ALLOW_PHRASES,
   DANGEROUS_INSTRUCTIONS,
@@ -498,32 +498,36 @@ const REASON_SUFFIX: Partial<Record<RatingReason, string>> = {
 /**
  * What the Director does with an idea past the rating (live-agent.md § Tricky ideas). Young and simple: adapt and go, one
  * playful sentence, never options. Balanced and detailed: the adapted take is picked for them, with 2–3 other ways forward
- * on a Picked card (offer_choices about "idea").
+ * on a Picked card (offer_choices about "idea") on a turn that has the tool; on one that does not (tools.ts
+ * choicesOffered), the same friendly sentence alone, so the rule never names a tool the Director cannot call.
  */
-const OVER_RATING_RULE: Record<'plain' | 'choices', string> = {
+const OVER_RATING_RULE: Record<'plain' | 'choices' | 'adapt', string> = {
   plain:
     'If a request goes past the rating: adapt and go. Keep the fun, change what must change, and say it in ONE playful sentence ("I kept the monster — it sneezes the village away instead!"). Never offer options for it. No lectures, no policy talk, never an empty reply.',
   choices:
-    'If a request goes past the rating: keep the user\'s creative goal, adapt it to fit, and say what you changed in ONE friendly sentence ("I kept the zombie ambush but cut away right before the bite — spooky, not gory."). Then offer_choices about "idea": your take picked, 2–3 other ways forward as replies. No lectures, no policy talk, never an empty reply.'
+    'If a request goes past the rating: keep the user\'s creative goal, adapt it to fit, and say what you changed in ONE friendly sentence ("I kept the zombie ambush but cut away right before the bite — spooky, not gory."). Then offer_choices about "idea": your take picked, 2–3 other ways forward as replies. No lectures, no policy talk, never an empty reply.',
+  adapt:
+    'If a request goes past the rating: keep the user\'s creative goal, adapt it to fit, and say what you changed in ONE friendly sentence ("I kept the zombie ambush but cut away right before the bite — spooky, not gory."). No lectures, no policy talk, never an empty reply.'
 };
 
 /**
  * CONTENT RATING block appended to DIRECTOR_SYSTEM_PROMPT by the `safety` tool group (`voice`: this turn's; `young`: a
- * young creator, who never reads "(your account)" — the rating is just the comic's).
+ * young creator, who never reads "(your account)" — the rating is just the comic's; `choices`: false when this turn has
+ * no offer_choices tool).
  */
 export const contentPolicyBlock = (
   rating: ContentRating,
   reason?: RatingReason,
   ceiling: ContentRating = PLATFORM_CEILING,
   voice?: Voice,
-  opts: { young?: boolean } = {}
+  opts: { young?: boolean; choices?: boolean } = {}
 ): string =>
   [
     `CONTENT RATING — this comic is ${rating}${(reason && !(opts.young && reason === 'account_age') && REASON_SUFFIX[reason]) || ''}.`,
     RATING_RULES[rating].story,
     'Action, adventure, horror, suspense, monsters, villains and peril are welcome — write them with energy.',
     ALWAYS_RULE,
-    OVER_RATING_RULE[voice === 'young' || voice === 'simple' ? 'plain' : 'choices'],
+    OVER_RATING_RULE[voice === 'young' || voice === 'simple' ? 'plain' : opts.choices === false ? 'adapt' : 'choices'],
     'Trademarked characters and brands (Shin-chan, LEGO, Baahubali, Spider-Man, Doraemon…): make an original homage — new name, distinct design, same spirit — and say so once.',
     'Real people: only respectful, everyday portrayals; never sexual, humiliating or harmful.',
     `To change the rating use set_content_rating; it cannot go above ${ceiling}. If a page was flagged and the user thinks it is fine, use request_safety_review; for a tamer take use the redraw tools with safe: true.`
@@ -606,6 +610,16 @@ export const HIDDEN_MESSAGE_TEXT = "[Message hidden — it didn't fit DreamStrea
 
 /** A caring line for first-person crisis wording (never a lecture, never a strike). */
 export const CRISIS_LINE = "If you're going through something hard yourself, please talk to someone you trust or a local helpline — you matter.";
+
+/** The caring line for this creator: a young creator reads the grown-up-you-trust words (voice/lines/young.ts). */
+export const crisisLineFor = (young = false): string => (young ? YOUNG_CRISIS_LINE : CRISIS_LINE);
+
+/** The caring line a blocked note carries (either voice's), as " line" to append to a refusal; '' when none. */
+export const crisisLineIn = (note: unknown): string => {
+  if (typeof note !== 'string') return '';
+  const line = [CRISIS_LINE, YOUNG_CRISIS_LINE].find((l) => note.includes(l));
+  return line ? ` ${line}` : '';
+};
 
 /** The redirect for a set of blocked categories (most serious first); `young`: a young creator's words (voice/lines/young.ts). */
 export const redirectFor = (categories: SafetyCategory[], young = false): RedirectCopy => {

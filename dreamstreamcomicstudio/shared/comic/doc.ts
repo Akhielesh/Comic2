@@ -1207,9 +1207,9 @@ export type OptionVisual =
   /** A crop of one of this comic's own images (a child's drawing); the server checks the path belongs to the comic. */
   | { kind: 'drawing'; path: string };
 
-/** The doc ops a Picked-for-you choice may carry (free edits only: the format, settings, a cast member, the lettering,
- *  and filing a drawing as the look or on a character). */
-export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'letter_style', 'ref_add', 'ref_remove']);
+/** The doc ops a Picked-for-you choice may carry (free edits only: the format, settings, a cast member the card made or
+ *  takes away again, the lettering, and filing a drawing as the look or on a character). */
+export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'character_remove', 'letter_style', 'ref_add', 'ref_remove']);
 
 /** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend. */
 export type ChoiceAction = { type: 'use_preset'; presetId: string } | { type: 'patch'; ops: import('./ops.js').DocOp[] };

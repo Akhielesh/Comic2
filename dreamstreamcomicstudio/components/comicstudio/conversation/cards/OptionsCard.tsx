@@ -250,6 +250,14 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
 
 /** The picture-tile widths, as literal classes (88 px at 320, 104 px from 390, 128 px on a tablet, 160 px on a desktop). */
 const TILE_W: Readonly<Record<number, string>> = { 88: 'w-[88px]', 104: 'w-[104px]', 128: 'w-[128px]', 160: 'w-[160px]' };
+/** Three tiles always share one row: three columns, each the screen's tile width at most, narrower when the card is
+ *  (a phone's chat column is ~208 px at 320 and ~280–320 px at 390–430, less than three fixed tiles and their gaps). */
+const TILE_ROW_3: Readonly<Record<number, string>> = {
+  88: 'grid grid-cols-[repeat(3,minmax(0,88px))] gap-2',
+  104: 'grid grid-cols-[repeat(3,minmax(0,104px))] gap-2',
+  128: 'grid grid-cols-[repeat(3,minmax(0,128px))] gap-2',
+  160: 'grid grid-cols-[repeat(3,minmax(0,160px))] gap-2'
+};
 /** Text options per row: one (full width) on a phone, two on a tablet or a phone held sideways, three on a desktop
  *  once the card itself is 36rem wide (a narrow chat column keeps two, so words never squeeze). */
 const TEXT_GRID: Readonly<Record<1 | 2 | 3, string>> = {
@@ -320,7 +328,7 @@ const lineOf = (c: OptionChoice): string | undefined => (c.consequence?.trim() |
 
 // ── Picture tiles ────────────────────────────────────────────────────────────
 
-const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed`;
+const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`;
 /** Chosen or picked: an ink edge on the pressed tint (no hue). */
 const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
 const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
@@ -336,9 +344,11 @@ interface TileProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 
   layout: OptionLayout;
   studio: Pick<ComicStudioController, 'doc' | 'urlFor'>;
   faded?: boolean;
+  /** Fill its grid column (the row sets the width) instead of the screen's fixed tile width. */
+  fit?: boolean;
 }
 
-const Tile = React.forwardRef<HTMLButtonElement, TileProps>(({ choice: c, on, pickedMark, layout, studio, faded, className, ...rest }, ref) => {
+const Tile = React.forwardRef<HTMLButtonElement, TileProps>(({ choice: c, on, pickedMark, layout, studio, faded, fit, className, ...rest }, ref) => {
   const v = isVisual(c.visual) ? c.visual : undefined;
   const line = lineOf(c);
   return (
@@ -347,7 +357,7 @@ const Tile = React.forwardRef<HTMLButtonElement, TileProps>(({ choice: c, on, pi
       type="button"
       data-option-tile={c.id}
       data-tile-px={layout.tilePx ?? undefined}
-      className={cn(TILE_BASE, on ? TILE_ON : TILE_OFF, layout.tilePx ? TILE_W[layout.tilePx] : 'w-full', faded && 'opacity-45', className)}
+      className={cn(TILE_BASE, on ? TILE_ON : TILE_OFF, layout.tilePx && !fit ? TILE_W[layout.tilePx] : 'w-full', faded && 'opacity-45', className)}
       {...rest}
     >
       <span className={cn('grid aspect-[4/3] w-full place-items-center overflow-hidden bg-[var(--ds-well)]', fillsTile(v) ? 'p-0' : 'p-1.5')} aria-hidden>
@@ -374,8 +384,13 @@ const Tile = React.forwardRef<HTMLButtonElement, TileProps>(({ choice: c, on, pi
 });
 Tile.displayName = 'OptionTile';
 
-/** The row of tiles: fixed widths that wrap, or 4 across on a phone held sideways. */
-const tileRowClass = (layout: OptionLayout): string => (layout.across ? 'grid grid-cols-4 gap-2' : 'flex flex-wrap gap-2');
+/** The row of tiles: 4 across on a phone held sideways; three tiles in one row of three columns (never 2 + 1); else
+ *  fixed widths that wrap. `fit`: the tiles fill their columns. */
+const tileRowOf = (layout: OptionLayout, count: number): { row: string; fit: boolean } => {
+  if (layout.across) return { row: 'grid grid-cols-4 gap-2', fit: true };
+  const three = count === 3 && layout.tilePx ? TILE_ROW_3[layout.tilePx] : undefined;
+  return three ? { row: three, fit: true } : { row: 'flex flex-wrap gap-2', fit: false };
+};
 
 // ── A text option ────────────────────────────────────────────────────────────
 
@@ -428,6 +443,8 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
   const groupRef = useRef<HTMLDivElement>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const turnBusy = studio.turnLocked ?? studio.messageBusy;
+  // Waiting (a pick applying, the Director busy) is aria-disabled, never `disabled`: the tile keeps keyboard focus, so a
+  // keyboard or screen-reader user stays on the tile they picked and hears it become "Picked". A tap meanwhile does nothing.
   const disabled = !studio.doc || busy || !!turnBusy;
   const msgId = (message ?? messageOf(studio.doc, card.id))?.id;
   // The toast's Undo runs after later renders: it reads what is checked now, not what was checked when it was made.
@@ -483,69 +500,74 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
   };
 
   const visual = choices.some((c) => isVisual(c.visual));
+  const tileRow = tileRowOf(layout, choices.length);
   return (
     <CardShell aria-label={card.question || 'Picked for you'} data-picked-card={card.about || ''} className="min-w-0 max-w-full">
       {card.question && <p className="mb-3 text-[14px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{card.question}</p>}
-      <div
-        ref={groupRef}
-        role="radiogroup"
-        aria-label={card.question || 'Picked for you'}
-        onKeyDown={onKeyDown}
-        className={visual ? tileRowClass(layout) : cn('grid gap-2', TEXT_GRID[layout.textCols])}
-      >
-        {choices.map((c) => {
-          const on = c.id === current;
-          const common = {
-            role: 'radio' as const,
-            'aria-checked': on,
-            tabIndex: c.id === tabStop ? 0 : -1,
-            disabled,
-            onFocus: () => setFocusId(c.id),
-            onClick: () => void pick(c)
-          };
-          return visual ? (
-            <Tile
-              key={c.id}
-              ref={(el) => {
-                if (el) tiles.current.set(c.id, el);
-                else tiles.current.delete(c.id);
-              }}
-              choice={c}
-              on={on}
-              pickedMark={on}
-              layout={layout}
-              studio={studio}
-              {...common}
-            />
-          ) : (
-            <button
-              key={c.id}
-              ref={(el) => {
-                if (el) tiles.current.set(c.id, el);
-                else tiles.current.delete(c.id);
-              }}
-              type="button"
-              data-option-text={c.id}
-              className={cn(
-                `flex min-h-11 w-full min-w-0 items-start gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2 text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed`,
-                on ? `${TILE_ON} disabled:opacity-100` : `${TILE_OFF} disabled:opacity-60`
-              )}
-              {...common}
-            >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{c.label}</span>
-                {on && (
-                  <span data-picked-mark className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-4 text-[var(--ds-ink)]">
-                    <Check className="size-3 shrink-0" strokeWidth={2.75} aria-hidden />
-                    Picked
-                  </span>
+      {/* The text grid's three-across step reads the card's own width (a container), as the question card's does. */}
+      <div className="[container-type:inline-size]">
+        <div
+          ref={groupRef}
+          role="radiogroup"
+          aria-label={card.question || 'Picked for you'}
+          onKeyDown={onKeyDown}
+          className={visual ? tileRow.row : cn('grid gap-2', TEXT_GRID[layout.textCols])}
+        >
+          {choices.map((c) => {
+            const on = c.id === current;
+            const common = {
+              role: 'radio' as const,
+              'aria-checked': on,
+              tabIndex: c.id === tabStop ? 0 : -1,
+              'aria-disabled': disabled || undefined,
+              onFocus: () => setFocusId(c.id),
+              onClick: () => void pick(c)
+            };
+            return visual ? (
+              <Tile
+                key={c.id}
+                ref={(el) => {
+                  if (el) tiles.current.set(c.id, el);
+                  else tiles.current.delete(c.id);
+                }}
+                choice={c}
+                on={on}
+                pickedMark={on}
+                layout={layout}
+                fit={tileRow.fit}
+                studio={studio}
+                {...common}
+              />
+            ) : (
+              <button
+                key={c.id}
+                ref={(el) => {
+                  if (el) tiles.current.set(c.id, el);
+                  else tiles.current.delete(c.id);
+                }}
+                type="button"
+                data-option-text={c.id}
+                className={cn(
+                  `flex min-h-11 w-full min-w-0 items-start gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2 text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} aria-disabled:cursor-not-allowed`,
+                  on ? TILE_ON : `${TILE_OFF} aria-disabled:opacity-60`
                 )}
-                {lineOf(c) && <ConsequenceLine text={lineOf(c)!} clamp={false} />}
-                {c.recommended && <RecommendedWord />}
-              </span>
-            </button>
-          );
-        })}
+                {...common}
+              >
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-[13px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{c.label}</span>
+                  {on && (
+                    <span data-picked-mark className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-4 text-[var(--ds-ink)]">
+                      <Check className="size-3 shrink-0" strokeWidth={2.75} aria-hidden />
+                      Picked
+                    </span>
+                  )}
+                  {lineOf(c) && <ConsequenceLine text={lineOf(c)!} clamp={false} />}
+                  {c.recommended && <RecommendedWord />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </CardShell>
   );
@@ -619,12 +641,13 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
   const phone = layout.surface === 'phone';
   const showCustom = !!card.allowCustom && !isAnswered && (!phone || customOpen || !!custom.trim());
   const decided = isAnswered && !choices.some(wasChosen) && answered[0] === YOU_DECIDE;
+  const tileRow = tileRowOf(layout, choices.length);
 
   return (
     <CardShell aria-label={card.question || 'Question'} className="min-w-0 max-w-full">
       {card.question && <p className="mb-3 text-[14px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{card.question}</p>}
       {visual ? (
-        <div className={tileRowClass(layout)} role="group" aria-label="Choices">
+        <div className={tileRow.row} role="group" aria-label="Choices">
           {choices.map((c) => {
             const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
             return (
@@ -633,6 +656,7 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
                 choice={c}
                 on={chosen}
                 layout={layout}
+                fit={tileRow.fit}
                 studio={studio}
                 aria-pressed={chosen}
                 disabled={disabled}

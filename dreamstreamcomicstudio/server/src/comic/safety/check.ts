@@ -225,7 +225,9 @@ export async function classifyText(
 
 export interface ImageCheck {
   verdict: SafetyVerdict;
-  photo: boolean;
+  /** A real photograph (true) or a drawing or other artwork (false); absent when the reply did not say (never a guess:
+   *  only an explicit false reads as a drawing, refs/carried.ts isDrawing). */
+  photo?: boolean;
   minorLikely: boolean;
   describe?: { subject: RefSubject; view?: RefLabel; caption: string; multipleSubjects: boolean };
   model?: string;
@@ -281,7 +283,7 @@ export async function checkImage(
   const view = (REF_LABELS as readonly string[]).includes(json.view as string) ? (json.view as RefLabel) : undefined;
   return {
     verdict,
-    photo: json.photo === true,
+    ...(typeof json.photo === 'boolean' ? { photo: json.photo } : {}),
     minorLikely: json.minorLikely === true,
     ...(args.describe
       ? { describe: { subject, ...(view ? { view } : {}), caption: neutral(json.caption, 160), multipleSubjects: json.multipleSubjects === true } }

@@ -208,8 +208,13 @@ steps, then suggestions, then the fallback):
 - **Young and simple:**
   - "Pick a look" (free; it opens the Style tab's Look picker) instead of the paid "Show me 3 styles".
   - No character-sheet chips before there is a plan.
-  - Once every page is drawn: **Read it · Make another**. "Make another" is the `new_comic` client action: the studio
+  - Once the comic is done: **Read it · Make another**. "Make another" is the `new_comic` client action: the studio
     asks its shell (`components/comicstudio/newComic.ts`), and the shell's own New comic link starts one.
+    - Done means every page drawn and up to date, and the cover drawn (`comicDone`). A page changed since it was drawn,
+      or a cover still to draw, is work left, so its chips (Redraw, Draw the cover) stay.
+    - A step this turn added on a done comic (a retry, a fix, words a tap says) stays first, with Read it after it.
+      Read it and Make another stand in only for the comic's sharing chips.
+    - An older reply that sent "Read it" as words still opens the reader.
 - **Balanced and detailed** keep their steps.
 
 ## 7. The recap
@@ -330,9 +335,14 @@ The Director decides what it sensibly can and says what it picked in one clause.
 - **Young and simple are never asked** about the page count (`page_count`), a vague group (`vague_group`) or what the
   attachments are for (`attachments_purpose`). The Director picks.
 - **Before Approve, young and simple are asked only what only they can answer:** who is in a photo, which edit wins,
-  who says a line. Any other ask_user is turned back with "Decide this yourself and say what you picked in one clause,
-  then call offer_choices.".
-- **Labels are 3 words or fewer, with 3 options.**
+  who says a line. The studio works out which one is open; the question has to be that one (ask_user's `why` names
+  it). Any other ask_user is turned back with "Decide this yourself and say what you picked in one clause, then call
+  offer_choices.", and told which question to ask when one is open.
+- **"Who or what is in this photo?"** is a must-ask only when a person may be in it. A photo of a place or a thing
+  offers "You decide".
+- **"Which line?"** (a character has several matching lines) is a must-ask with 3 choices for young and simple.
+- **Labels are 3 words or fewer, with 3 options**, on questions and on Picked cards. Three picture tiles always sit in
+  one row, shrinking together on a narrow screen.
 - **Balanced and detailed questions** get pictures where they fit: 4 options on a phone, 5 elsewhere. Each option says
   what picking it means, and at most one is Recommended. These are words, never a colour.
 - **"You decide"** sits under every open question except a must-ask.
@@ -343,15 +353,21 @@ The Director decides what it sensibly can and says what it picked in one clause.
   as a drawing.
 - **The studio uses it for the look and the hero** (creating "Hero" when there is none). It posts a Picked card:
   - **Draw like this:** the look and the hero.
-  - **Just the hero.**
-  - **Just the look:** "Shows how to draw it".
+  - **Just the hero:** "The hero only". Everyone else reads the lead's name when the comic had one ("Mira only; the
+    look stays as it was").
+  - **Just the look:** "Shows how to draw it". A "Hero" the card made goes away again, so the cast is as it was; the
+    hero tiles bring it back, keeping a new name.
+- **A photo is never taken for a drawing:** the check has to say so. A check that said nothing leaves the photo
+  question as it was.
 - **Young and simple** read "Your drawing is the look, and the fox in it is the hero.". Everyone else reads "I used your
   drawing for the look, and the fox in it as the hero.".
 
 ### Young creators
 
-- **An idea over the rating is adapted with one happy line, never options.** Balanced and detailed get a Picked card
-  with 2-3 ways forward.
+- **An idea over the rating is adapted with one happy line, never options.** offer_choices is refused on that turn.
+  Balanced and detailed get a Picked card with 2-3 ways forward (one friendly sentence once the plan is made).
 - **The young redirect and refusal copy is kind and simple.** It never says "(your account)", and it points to a
   grown-up they trust.
+- **Crisis words** get the young line, "If something hard is going on with you, please tell a grown-up you trust, like
+  a mom, dad or teacher. You matter.", in place of the adult helpline line.
 - **Chips:** see §6, "The chip table per voice".

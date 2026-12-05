@@ -92,7 +92,7 @@ import {
   screenTurnInput,
   type ScreenResult
 } from '../comic/safety/index.js';
-import { CRISIS_LINE, HIDDEN_MESSAGE_TEXT } from '../comic/safety/contentPolicy.js';
+import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
@@ -1432,7 +1432,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         seat();
       }
       if (screened.decision === 'block') {
-        const crisis = typeof screened.note === 'string' && screened.note.includes(CRISIS_LINE) ? ` ${CRISIS_LINE}` : '';
+        const crisis = crisisLineIn(screened.note);
         throw new StudioError('CONTENT_POLICY', `${STEER_BLOCKED_MESSAGE}${crisis}`, { status: 422 });
       }
       // The turn may have ended (or the inbox filled) while the screen ran. The push decides: a note is committed only
@@ -1678,7 +1678,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             }
             if (screened.decision === 'block') {
               logRefusal(req, 'stream', { code: 'CONTENT_POLICY', status: 422, ...shape, categories: screened.categories, strike: screened.strike });
-              const crisis = typeof screened.note === 'string' && screened.note.includes(CRISIS_LINE) ? ` ${CRISIS_LINE}` : '';
+              const crisis = crisisLineIn(screened.note);
               throw new StudioError('CONTENT_POLICY', `${ACTION_BLOCKED_MESSAGE}${crisis}`, { status: 422 });
             }
             screenNote = screened.note;

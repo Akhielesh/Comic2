@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, isChoiceAction, normalizeDoc, normalizeOptionsCard, NON_SPEND_ACTION_TYPES, type Card, type ComicDoc, type Msg, type NextStep } from './doc';
 import { buildSettleIndex, carriesAsk, cardSettle, isOpenQuestion, isPickedCard, outcomeForModel, summaryOf } from './settle';
-import { chipPolicy, isBlockingCard, isYouDecide, MAKE_ANOTHER, MUST_ASK_ABOUTS, offersYouDecide, PICK_A_LOOK, voiceSteps, YOU_DECIDE } from './chipPolicy';
+import { chipPolicy, comicDone, isBlockingCard, isYouDecide, MAKE_ANOTHER, MUST_ASK_ABOUTS, offersYouDecide, PICK_A_LOOK, READ_IT, voiceChips, voiceSteps, YOU_DECIDE } from './chipPolicy';
 
 type OptionsCard = Extract<Card, { type: 'options' }>;
 
@@ -136,7 +136,8 @@ describe('the chip table per voice', () => {
   const done: ComicDoc = {
     ...fresh,
     planStatus: 'approved',
-    pages: [{ id: 'p1', render: { status: 'ready', asset: { path: 'u/x/p/y/img/a.png' } } } as never]
+    cover: { ...fresh.cover, render: { status: 'ready', asset: { path: 'u/x/p/y/img/c.png' } } as never },
+    pages: [{ id: 'p1', n: 1, layout: '', panels: [], render: { status: 'ready', asset: { path: 'u/x/p/y/img/a.png' } } } as never]
   };
 
   it('no voice gets the fillers', () => {
@@ -165,6 +166,43 @@ describe('the chip table per voice', () => {
     expect(voiceSteps([read, share], 'young', done)).toEqual([read, MAKE_ANOTHER]);
     expect(voiceSteps([share], 'simple', done).map((s) => s.label)).toEqual(['Read it', 'Make another']);
     expect(voiceSteps([read, share], 'balanced', done)).toEqual([read, share]);
+  });
+
+  it('a page out of date or a cover still to draw is work left: its fix chips stay, never Make another', () => {
+    const redraw: NextStep = { label: 'Redraw the out-of-date pages', action: { type: 'render_pages', quotedUsd: 0.2 } as never, usd: 0.2 };
+    const cover: NextStep = { label: 'Make the cover', action: { type: 'render_cover', quotedUsd: 0.1 } as never, usd: 0.1 };
+    const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+    const share: NextStep = { label: 'Share it', client: { type: 'open_share' } };
+    // The hero's look changed after page 1 was drawn (its stored hash no longer matches), and the cover is undrawn.
+    const stale: ComicDoc = {
+      ...done,
+      cover: { ...fresh.cover },
+      pages: [{ ...(done.pages[0] as object), render: { status: 'ready', asset: { path: 'u/x/p/y/img/a.png' }, specHash: 'old-hash' } } as never]
+    };
+    expect(comicDone(stale)).toBe(false);
+    expect(comicDone({ ...done, cover: { ...fresh.cover } })).toBe(false);
+    expect(comicDone(done)).toBe(true);
+    for (const voice of ['young', 'simple'] as const) {
+      const out = voiceSteps([redraw, cover, read, share], voice, stale);
+      expect(out.slice(0, 2), voice).toEqual([redraw, cover]);
+      expect(out.map((s) => s.label), voice).not.toContain('Make another');
+    }
+  });
+
+  it('on a done comic a step the turn added stays first (a retry, words to say), with Read it after it', () => {
+    const retry: NextStep = { label: 'Try again', say: 'make her wave' };
+    const share: NextStep = { label: 'Share it', client: { type: 'open_share' } };
+    expect(voiceSteps([retry, share], 'young', done)).toEqual([retry, READ_IT]);
+  });
+
+  it('a legacy "Read it" said as words opens the reader (never a message to the Director), in every voice', () => {
+    type Chip = { step: NextStep; legacy?: boolean };
+    const words: Chip[] = [{ step: { label: 'Read it' }, legacy: true }, { step: { label: 'Make another' }, legacy: true }];
+    for (const voice of ['young', 'simple', 'balanced'] as const) {
+      const out = voiceChips(words, voice, done, (c) => c.step, (step) => ({ step }));
+      expect(out[0], voice).toEqual({ step: READ_IT });
+      expect(out.some((c) => c.legacy), voice).toBe(false);
+    }
   });
 });
 

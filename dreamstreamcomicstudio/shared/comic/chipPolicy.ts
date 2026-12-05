@@ -3,7 +3,7 @@
 // one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4). Pure; the server runs
 // a reply's suggestions through it and the client runs whatever it would show.
 
-import type { Card, ComicDoc, NextStep } from './doc.js';
+import { isPageStale, type Card, type ComicDoc, type NextStep } from './doc.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
 
 /** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
@@ -74,25 +74,45 @@ const FILLER_RE = /^(?:make it funnier|add a twist on the last page)$/i;
 export const PICK_A_LOOK: NextStep = { label: 'Pick a look', client: { type: 'open_tab', tab: 'style' }, usd: 0 };
 /** "Make another": a new comic (young and simple, once the comic is done). Free. */
 export const MAKE_ANOTHER: NextStep = { label: 'Make another', client: { type: 'new_comic' } };
-const READ_IT: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+/** "Read it": the reader (a free client step, never words sent to the Director). */
+export const READ_IT: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
 
-export type ChipDocFacts = Pick<ComicDoc, 'planStatus' | 'pages'> | null | undefined;
+/** The doc a chip table reads (the live comic; null while none is open). */
+export type ChipDocFacts = ComicDoc | null | undefined;
 
 const isStylesStep = (s: NextStep): boolean => s.action?.type === 'render_style_options' || /^show me 3 styles$/i.test(s.label.trim());
 const isSheetsStep = (s: NextStep): boolean => s.action?.type === 'render_sheets';
 const isReadStep = (s: NextStep): boolean => s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim());
+/** The finished comic's own doc-state chips that "Read it · Make another" stand in for (sharing, updating the copy). */
+const isDoneStateStep = (s: NextStep): boolean => isReadStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
 /** A free studio step that arrived as words only (a reply's legacy text suggestions): it runs as the step, not as a message. */
 const knownStep = (s: NextStep): NextStep | undefined =>
-  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
+  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER, READ_IT].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
 
-/** Every page is drawn (the comic is done for now). */
+const staleOf = (doc: ComicDoc, page: ComicDoc['pages'][number]): boolean => {
+  try {
+    return isPageStale(doc, page);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The comic is done for now: every page drawn and up to date, and the cover drawn. A page the creator changed since it
+ * was drawn (out of date), or a cover still to draw, is work left, so its chips stay.
+ */
 export const comicDone = (doc: ChipDocFacts): boolean =>
-  !!doc && Array.isArray(doc.pages) && doc.pages.length > 0 && doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset);
+  !!doc &&
+  Array.isArray(doc.pages) &&
+  doc.pages.length > 0 &&
+  doc.cover?.render?.status === 'ready' &&
+  doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset && !staleOf(doc, p));
 
 /**
  * The chips a voice offers, from the steps the studio worked out: fillers go for everyone; young and simple get
- * "Pick a look" (free) instead of "Show me 3 styles", no character sheets before a plan, and, once every page is
- * drawn, Read it · Make another. `stepOf`/`make` let the client run it over its chip models.
+ * "Pick a look" (free) instead of "Show me 3 styles", no character sheets before a plan, and, once the comic is done,
+ * Read it · Make another in place of its sharing chips. A step the turn added on a done comic (a retry, a fix, words a
+ * tap says) stays first, with Read it after it. `stepOf`/`make` let the client run it over its chip models.
  */
 export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFacts, stepOf: (t: T) => NextStep, make: (s: NextStep) => T): T[] {
   const kept = (items || [])
@@ -106,8 +126,9 @@ export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFac
     });
   if (voice !== 'young' && voice !== 'simple') return kept;
   if (comicDone(doc)) {
-    const read = kept.find((t) => isReadStep(stepOf(t)));
-    return [read ?? make(READ_IT), make(MAKE_ANOTHER)];
+    const read = kept.find((t) => isReadStep(stepOf(t))) ?? make(READ_IT);
+    const extras = kept.filter((t) => !isDoneStateStep(stepOf(t)));
+    return extras.length ? [...extras, read] : [read, make(MAKE_ANOTHER)];
   }
   const noPlan = (doc?.planStatus ?? 'none') === 'none';
   const out: T[] = [];

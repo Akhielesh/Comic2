@@ -8,7 +8,7 @@
 // another pick_option back to the tile that was picked before. An old client that does not know pick_option sends the
 // tile's words instead, and the Director handles it as a message.
 
-import type { Card, Msg } from '../../../../shared/comic/doc.js';
+import type { Card, ChoiceAction, ComicDoc, Msg } from '../../../../shared/comic/doc.js';
 import { isChoiceAction } from '../../../../shared/comic/doc.js';
 import { isSpendAction, type StudioAction } from '../../../../shared/comic/ops.js';
 import { buildSettleIndex, isPickedCard, settleOf } from '../../../../shared/comic/settle.js';
@@ -31,6 +31,22 @@ export const findPickedCard = (ctx: Pick<StudioContext, 'session'>, msgId: strin
   return msg && card ? { msg, card } : undefined;
 };
 
+/**
+ * A tile's action as it runs now. A drawings card's tiles carry the hero it made ("Hero"): the create runs only while that
+ * character is gone (never re-patching one that is there, which may have been renamed since), and taking it away again
+ * never drops a character whose sheet is drawn (paid work). Undefined when nothing is left to run.
+ */
+export const tileOps = (doc: ComicDoc, act: ChoiceAction): ChoiceAction | undefined => {
+  if (act.type !== 'patch') return act;
+  const cast = new Map(doc.cast.map((c) => [c.id, c]));
+  const ops = act.ops.filter((op) => {
+    if (op.op === 'character') return !cast.has(op.id);
+    if (op.op === 'character_remove') return !cast.get(op.id)?.sheet?.asset;
+    return true;
+  });
+  return ops.length ? { ...act, ops } : undefined;
+};
+
 export async function runPickOption(ctx: StudioContext, action: PickOptionAction): Promise<StartedAction> {
   const msgId = id(action.msgId);
   const cardId = id(action.cardId);
@@ -47,8 +63,11 @@ export async function runPickOption(ctx: StudioContext, action: PickOptionAction
   // Free only, checked again on the server whatever the stored card says.
   const act = choice.action;
   if (!act || !isChoiceAction(act) || isSpendAction(act as StudioAction)) return refused('That choice needs the Director — say it in the chat.', 'BAD_REQUEST');
-  const started = await startAction(ctx, act as StudioAction, { confirmed: true, origin: 'user', collectCard: () => undefined });
-  if (started.outcome.status !== 'done') return started;
+  const run = tileOps(ctx.session.doc, act);
+  if (run) {
+    const started = await startAction(ctx, run as StudioAction, { confirmed: true, origin: 'user', collectCard: () => undefined });
+    if (started.outcome.status !== 'done') return started;
+  }
   // The same card, re-read: the action committed first (a use_preset stamps only style_presets cards).
   const fresh = findPickedCard(ctx, msgId, cardId);
   if (fresh) {

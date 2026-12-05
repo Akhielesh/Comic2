@@ -262,6 +262,12 @@ describe('director copy per voice (live-agent.md § Tricky ideas; simple-creatio
       expect(block, String(voice)).toMatch(/offer_choices about "idea": your take picked, 2–3 other ways forward/);
       expect(block, String(voice)).not.toMatch(/ask_user/);
     }
+    // A turn with no offer_choices tool (tools.ts choicesOffered) gets the same friendly sentence, never the tool's name.
+    for (const voice of ['balanced', 'detailed'] as const) {
+      const block = contentPolicyBlock('PG-13', undefined, 'PG-13', voice, { choices: false });
+      expect(block, voice).toMatch(/say what you changed in ONE friendly sentence/);
+      expect(block, voice).not.toMatch(/offer_choices|ask_user/);
+    }
     // Every voice keeps the same always-never rules and the ceiling.
     expect(contentPolicyBlock('G', 'little_kids', 'G', 'young')).toContain('cannot go above G');
     // The adapt note hands the "how" to the block, so it never asks the young for options.

@@ -98,14 +98,18 @@ describe.each([
   ['768 (tablet)', SCREENS.tablet768, 128],
   ['1440 (desktop)', SCREENS.desktop1440, 160]
 ] as const)('a Picked card right to left at %s', (_name, ff, px) => {
-  it('is a radiogroup: the picked tile is checked and says "Picked"; tiles take the width for the screen', () => {
+  it('is a radiogroup: the picked tile is checked and says "Picked"; three tiles share one row, each at most the screen\'s width', () => {
     renderAt(ff, pickedCard(), { dir: 'rtl' });
     const group = screen.getByRole('radiogroup', { name: 'I made it 6 pages.' });
+    // Three columns of at most the tile width: never 2 + 1, however narrow the chat column is.
+    expect(group.className).toContain(`grid-cols-[repeat(3,minmax(0,${px}px))]`);
+    expect(group.className).not.toContain('flex-wrap');
     const tiles = within(group).getAllByRole('radio');
     expect(tiles).toHaveLength(3);
     for (const t of tiles) {
       expect(t).toHaveAttribute('data-tile-px', String(px));
-      expect(t.className).toContain(`w-[${px}px]`);
+      expect(t.className).toContain('w-full');
+      expect(t.className).not.toContain(`w-[${px}px]`);
       // Logical sides only, so the row mirrors right to left.
       expect(t.className).toContain('text-start');
       expect(t.className).not.toMatch(/\btext-left\b/);
@@ -115,6 +119,13 @@ describe.each([
     expect(within(checked).getByText('Picked')).toBeInTheDocument();
     // Only the checked tile takes Tab.
     expect(tiles.map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
+  });
+
+  it('four tiles keep the screen\'s fixed width and wrap', () => {
+    renderAt(ff, pickedCard({ choices: [pagesChoice(4), pagesChoice(6), pagesChoice(8), pagesChoice(10)] }), { dir: 'rtl' });
+    const group = screen.getByRole('radiogroup', { name: 'I made it 6 pages.' });
+    expect(group.className).toContain('flex-wrap');
+    for (const t of within(group).getAllByRole('radio')) expect(t.className).toContain(`w-[${px}px]`);
   });
 
   it('arrow keys mirror right to left and only move focus (a pick is Enter, Space or a tap)', () => {
@@ -184,9 +195,44 @@ describe('a Picked card: a free pick with Undo', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('waits while the Director is busy', () => {
-    renderAt(SCREENS.desktop1440, pickedCard(), { studio: makeFakeStudio({ act: okAct(), messageBusy: true }) });
-    for (const t of screen.getAllByRole('radio')) expect(t).toBeDisabled();
+  it('waits while the Director is busy: a tap does nothing, and the tiles stay focusable', () => {
+    const { studio } = renderAt(SCREENS.desktop1440, pickedCard(), { studio: makeFakeStudio({ act: okAct(), messageBusy: true }) });
+    for (const t of screen.getAllByRole('radio')) {
+      expect(t).toHaveAttribute('aria-disabled', 'true');
+      expect(t).not.toBeDisabled();
+    }
+    const four = screen.getByRole('radio', { name: /4 pages/ });
+    four.focus();
+    fireEvent.click(four);
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
+    expect(four).toHaveFocus();
+    expect(screen.getByRole('radio', { name: /6 pages/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('keyboard focus stays on the picked tile while the pick applies and after it lands', async () => {
+    let land: (v: { ok: boolean; gated: boolean; aborted: boolean; retryable: boolean }) => void = () => undefined;
+    const pickAct = vi.fn(() => new Promise<{ ok: boolean; gated: boolean; aborted: boolean; retryable: boolean }>((resolve) => (land = resolve)));
+    renderAt(SCREENS.phone390, pickedCard(), { studio: makeFakeStudio({ act: pickAct }) });
+    const eight = screen.getByRole('radio', { name: /8 pages/ });
+    eight.focus();
+    fireEvent.click(eight); // Space on a focused button is a click
+    // Applying: every tile waits (aria-disabled), none is disabled, so focus never drops to the page.
+    expect(eight).toHaveAttribute('aria-disabled', 'true');
+    expect(eight).toHaveFocus();
+    expect(eight).toHaveAttribute('aria-checked', 'true');
+    await act(async () => land({ ok: true, gated: false, aborted: false, retryable: false }));
+    await waitFor(() => expect(eight).not.toHaveAttribute('aria-disabled'));
+    expect(eight).toHaveFocus();
+    expect(eight).toHaveAccessibleName(/8 pages.*Picked/);
+  });
+
+  it('a text Picked card sits in a container, so three options go three across once the card is wide', () => {
+    const card = pickedCard({ choices: [0, 1, 2].map((i) => ({ ...pagesChoice(4 + i * 2), visual: undefined })) });
+    renderAt(SCREENS.desktop1440, card);
+    const group = screen.getByRole('radiogroup', { name: 'I made it 6 pages.' });
+    expect(group.className).toContain('[@container(min-width:36rem)]:grid-cols-3');
+    expect(group.parentElement!.className).toContain('[container-type:inline-size]');
   });
 
   it('a drawing tile shows the child\'s own drawing, edge to edge', () => {

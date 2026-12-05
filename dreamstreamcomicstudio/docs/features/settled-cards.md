@@ -99,7 +99,8 @@ Before this, every card in every old Director message stayed live: option chips,
     characters at a word.
   - **Picked for you** (`blocking: false`; KID-2): "Picked for you: 6 pages", or "You picked 8 pages" after a tap.
     It stays live, with every tile one free tap away, until the chat moves on or a newer card with the same `about`
-    replaces it. A typed message never answers it.
+    replaces it. A typed message never answers it. A tap reads the tile against the comic as it is now, so a later
+    edit (a rename, a drawn sheet) is never undone by an older tile.
   - **conflict:** "Kept yours (2) · used the director’s (1)", or "Left as yours".
   - **book:** "Page plan · 12 pages · 38 panels" from the stamped counts. Legacy: "An earlier page plan". Replaced:
     "Closed — a newer plan replaced it".

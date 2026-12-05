@@ -55,7 +55,7 @@ import { SAFETY_CHECK_USD, SAFETY_TEXT_USD, SECOND_OPINION_TIMEOUT_MS, SECOND_OP
 import {
   CARE_NOTE,
   CARE_NOTE_YOUNG,
-  CRISIS_LINE,
+  crisisLineFor,
   LANGUAGE_NOTE,
   buildSafetyNote,
   categoryWords,
@@ -343,14 +343,15 @@ export async function screenTurnInput(
   if (msg.decision === 'block' || src.decision === 'block' || severeImage) {
     const categories = [...new Set([...(msg.decision === 'block' ? msg.categories : []), ...(src.decision === 'block' ? src.categories : []), ...(severeImage ? blockedImages.flatMap((i) => i.categories) : [])])];
     const strike = Math.max(msg.decision === 'block' ? msg.severity : 0, src.decision === 'block' ? src.severity : 0, severeImage ? 3 : 0) as 0 | 1 | 3;
-    const copy = redirectFor(categories, youngOf(ctx, text));
+    const young = youngOf(ctx, text);
+    const copy = redirectFor(categories, young);
     const crisis = (msg.crisis || src.crisis) && categories.includes('self_harm');
     return {
       decision: 'block',
       categories,
       strike,
       blockedAttachmentPaths,
-      note: [fillTitle(copy.text, ctx.session.doc.brief.title), crisis ? CRISIS_LINE : ''].filter(Boolean).join(' ')
+      note: [fillTitle(copy.text, ctx.session.doc.brief.title), crisis ? crisisLineFor(young) : ''].filter(Boolean).join(' ')
     };
   }
   // Someone who may be hurting gets a caring answer from the director, never a silent pass.
@@ -624,7 +625,8 @@ export async function screenUploadPreview(
   decision: 'allow' | 'block' | 'unavailable';
   verdict?: SafetyVerdict;
   describe?: { subject: RefSubject; view?: RefLabel; caption: string; multipleSubjects: boolean };
-  /** The check's verdict: a real photograph (true) or a drawing/other artwork (false). Absent when no check ran. */
+  /** The check's verdict: a real photograph (true) or a drawing/other artwork (false). Absent when no check ran or the
+   *  check did not say (an unclear verdict is never read as a drawing). */
   photo?: boolean;
 }> {
   const deps = safetyDeps();
@@ -677,7 +679,7 @@ export async function screenUploadPreview(
     if (abusive) await addBlockedHash(dhash, abusive);
     return { decision: 'block', verdict };
   }
-  return { decision: 'allow', verdict, photo: check.photo === true, ...(check.describe ? { describe: check.describe } : {}) };
+  return { decision: 'allow', verdict, ...(typeof check.photo === 'boolean' ? { photo: check.photo } : {}), ...(check.describe ? { describe: check.describe } : {}) };
 }
 
 /**

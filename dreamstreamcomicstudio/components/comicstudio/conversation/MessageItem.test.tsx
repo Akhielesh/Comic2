@@ -137,14 +137,25 @@ describe('AssistantMessage — next-step chips', () => {
     expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Make the cover')]);
   });
 
-  it('a young creator with every page drawn sees Read it · Make another', () => {
+  it('a young creator with every page and the cover drawn sees Read it · Make another', () => {
+    const base = makeSampleDoc();
+    const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
+    const doc = { ...base, cover: { ...base.cover, render: drawn }, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
+    const studio = dispatchingStudio({ doc, caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
+    const doneSteps: NextStep[] = [steps[1], { label: 'Share it', client: { type: 'open_share' } }];
+    render(<AssistantMessage msg={msg('All done!', { nextSteps: doneSteps })} showSuggestions studio={studio} />);
+    const chips = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Read it'), expect.stringContaining('Make another')]);
+  });
+
+  it('a young creator whose cover is still to draw keeps the cover chip (work left), never Make another', () => {
     const base = makeSampleDoc();
     const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
     const doc = { ...base, pages: base.pages.map((p) => ({ ...p, render: drawn })) };
     const studio = dispatchingStudio({ doc, caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
     render(<AssistantMessage msg={msg('All done!', { nextSteps: steps })} showSuggestions studio={studio} />);
     const chips = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
-    expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Read it'), expect.stringContaining('Make another')]);
+    expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Make the cover'), expect.stringContaining('Read it')]);
   });
 
   it('chips only show on the latest reply', () => {

@@ -65,6 +65,9 @@ export const YOUNG_LINES: LinePool = {
 
 const NEW_IDEA = { label: 'Something else', reply: "Let's try a new idea." };
 
+/** contentPolicy.ts CRISIS_LINE in a young creator's words: the first someone to tell is a grown-up they trust. */
+export const YOUNG_CRISIS_LINE = 'If something hard is going on with you, please tell a grown-up you trust, like a mom, dad or teacher. You matter.';
+
 /**
  * The safety module's redirect copy (contentPolicy.ts REDIRECT_COPY) in a young creator's words: the same keys and the
  * same idea kept, never a word about rules, at most three words a button (voice.test.ts holds the guard).
