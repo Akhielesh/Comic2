@@ -1,19 +1,25 @@
 // Plan of work (shared/comic/workPlan.ts): derivation, the next move and every stop, as golden cases on synthetic docs.
 import { describe, expect, it } from 'vitest';
+import { normalizeStudioHint } from './events';
 import { createEmptyDoc, emptyRender, normalizeDoc, normalizeWorkPlan, normalizeWorkPlanCard, pageSpecHash, type ComicDoc, type Page, type WorkPlan, type WorkStep } from './doc';
 import { applyOps } from './ops';
 import {
+  BOOK_SHEET_ROOM,
+  bookHappens,
+  bookPlanFor,
   ceilingFor,
   checkpointLabel,
   checkpointable,
   nextStep,
   overCeiling,
+  planGrew,
   planMaxUsd,
   planSpentUsd,
   planTotalUsd,
   priceMoved,
   progressOf,
   runStepsFor,
+  scaledBookTotal,
   stepLabel,
   stepNoun,
   type StepFacts
@@ -268,7 +274,8 @@ describe('stored shapes', () => {
   it('a stored plan round-trips; junk is dropped, never guessed', () => {
     expect(normalizeWorkPlan(stored)).toEqual(stored);
     expect(normalizeDoc({ ...createEmptyDoc('d'), workPlan: stored }).workPlan).toEqual(stored);
-    expect(normalizeWorkPlan({ ...stored, kind: 'book' })).toBeUndefined();
+    // A kind this build does not know is dropped (an older build reading a later kind never guesses).
+    expect(normalizeWorkPlan({ ...stored, kind: 'premiere' })).toBeUndefined();
     expect(normalizeWorkPlan({ ...stored, steps: [] })).toBeUndefined();
     expect(normalizeWorkPlan({ ...stored, steps: [{ ...stored.steps[0], usd: -1 }] })).toBeUndefined();
     expect(normalizeWorkPlan({ ...stored, steps: [stored.steps[0], stored.steps[0]] })).toBeUndefined();
@@ -292,5 +299,90 @@ describe('stored shapes', () => {
     const set = applyOps(doc, [{ op: 'work_plan', plan: stored }]);
     expect(set.workPlan).toEqual(stored);
     expect('workPlan' in applyOps(set, [{ op: 'work_plan', plan: null }])).toBe(false);
+  });
+});
+
+describe('the book kind (KID-4: Make my comic)', () => {
+  /** A Simple start's comic before the story is written: two friends without pictures, 4 pages asked. */
+  const unwritten = (): ComicDoc => {
+    const doc = plannedDoc();
+    doc.pages = [];
+    doc.planStatus = 'none';
+    doc.format = { ...doc.format, pageCount: 4 };
+    return normalizeDoc(doc);
+  };
+
+  it('is the comic’s own steps without "Ready to publish", the character pictures row covering one more friend', () => {
+    expect(bookPlanFor(unwritten())).toEqual([
+      { kind: 'plan', count: 4 },
+      { kind: 'sheets', count: 2, room: BOOK_SHEET_ROOM },
+      { kind: 'pages', count: 4 },
+      { kind: 'cover' }
+    ]);
+    expect(runStepsFor(unwritten()).map((n) => n.kind)).toEqual(['plan', 'sheets', 'pages', 'cover', 'ready']);
+    // Nothing to do (or a handmade book): no book either.
+    const handmade = unwritten();
+    handmade.handmade = {} as never;
+    expect(bookPlanFor(handmade)).toEqual([]);
+  });
+
+  it('words its rows as a book', () => {
+    expect(stepLabel('plan', 4, 'book')).toBe('Write the story');
+    expect(stepLabel('sheets', 2, 'book')).toBe('Character pictures (2)');
+    expect(stepLabel('pages', 1, 'book')).toBe('Draw 1 page');
+    expect(stepLabel('cover', undefined, 'book')).toBe('Cover');
+    // The run kind keeps its words.
+    expect(stepLabel('sheets', 2)).toBe('Cast sheets (2)');
+  });
+
+  it('one more friend than approved fits the row’s room; two more is a grown plan', () => {
+    const plan = { steps: [step('sheets', 0.04, { count: 2, room: 1 }), step('pages', 0.2, { count: 4 })] };
+    expect(planGrew(plan, [{ kind: 'sheets', count: 3 }, { kind: 'pages', count: 4 }])).toBe(false);
+    expect(planGrew(plan, [{ kind: 'sheets', count: 4 }, { kind: 'pages', count: 4 }])).toBe(true);
+    // Pages have no room: one more page is a grown plan.
+    expect(planGrew(plan, [{ kind: 'sheets', count: 2 }, { kind: 'pages', count: 5 }])).toBe(true);
+    // A row without room is exactly the run kind's rule.
+    expect(planGrew({ steps: [step('sheets', 0.04, { count: 2 })] }, [{ kind: 'sheets', count: 3 }])).toBe(true);
+  });
+
+  it('says what happens in the card’s own words', () => {
+    const steps = [step('plan', 0.01), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 }), step('cover', 0.05)];
+    expect(bookHappens(steps, ['Bo'])).toBe('I write the story · I draw Bo · I draw 4 pages and a cover');
+    expect(bookHappens([step('sheets', 0.04, { count: 2 })], ['Bo', 'Tam'])).toBe('I draw Bo and Tam');
+    expect(bookHappens([step('sheets', 0.04, { count: 3 })], ['Bo', 'Tam', 'Kit'])).toBe('I draw Bo and 2 friends');
+    expect(bookHappens([step('sheets', 0.04, { count: 2 })], [])).toBe('I draw 2 characters');
+    expect(bookHappens([step('cover', 0.05)], [])).toBe('I draw the cover');
+    expect(bookHappens([], ['Bo'])).toBe('');
+  });
+
+  it('scales the per-page rows for a shorter book and keeps the pictures and the cover', () => {
+    const steps = [step('plan', 0.04), step('sheets', 0.06, { count: 2 }), step('pages', 0.8, { count: 8 }), step('cover', 0.1)];
+    expect(scaledBookTotal(steps, 8, 4)).toBeCloseTo(0.02 + 0.06 + 0.4 + 0.1, 4);
+    expect(scaledBookTotal(steps, 8, 8)).toBeCloseTo(planTotalUsd(steps), 4);
+    expect(scaledBookTotal(steps, 0, 4)).toBeCloseTo(planTotalUsd(steps), 4);
+  });
+
+  it('a stored book plan round-trips with its room and its short note; junk in either is dropped', () => {
+    const book: WorkPlan = {
+      id: 'wp_b',
+      kind: 'book',
+      status: 'proposed',
+      steps: [step('plan', 0.01, { count: 4 }), step('sheets', 0.04, { count: 2, room: 1, maxUsd: 0.06 }), step('pages', 0.2, { count: 4 })],
+      createdAt: 1,
+      short: { fits: 4 },
+      cardId: 'card_b'
+    };
+    expect(normalizeWorkPlan(book)).toEqual(book);
+    expect(normalizeWorkPlan({ ...book, short: {} })).toEqual({ ...book, short: {} });
+    expect(normalizeWorkPlan({ ...book, short: { fits: 0.5 } })?.short).toEqual({});
+    expect(normalizeWorkPlan({ ...book, short: 'x' })).not.toHaveProperty('short');
+    const roomy = normalizeWorkPlan({ ...book, steps: [{ ...book.steps[1], room: 9 }] });
+    expect(roomy?.steps[0]).not.toHaveProperty('room');
+    expect(normalizeWorkPlanCard({ type: 'work_plan', id: 'card_b', planId: 'wp_b', kind: 'book', steps: book.steps })).toMatchObject({ kind: 'book' });
+  });
+
+  it('the per-message hint carries a Simple start and nothing else under that name', () => {
+    expect(normalizeStudioHint({ surface: 'phone', input: 'touch', viewing: 'chat', start: 'simple' })).toMatchObject({ start: 'simple' });
+    expect(normalizeStudioHint({ surface: 'phone', input: 'touch', viewing: 'chat', start: 'full' })).not.toHaveProperty('start');
   });
 });

@@ -1302,9 +1302,10 @@ export interface DraftOfferCard {
 
 // ── Plan of work (docs/features/live-agent.md § Plan of work; shared/comic/workPlan.ts derives and runs it) ──
 
-/** What a plan covers. 'run' is the comic's own steps (plan, sheets, pages, cover); later kinds add their own steps. */
-export type WorkPlanKind = 'run';
-export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run'];
+/** What a plan covers. 'run' is the comic's own steps (plan, sheets, pages, cover, ready); 'book' is a Simple start's
+ *  picture book (KID-4: write the story, character pictures, pages, cover), offered on the Book card. */
+export type WorkPlanKind = 'run' | 'book';
+export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run', 'book'];
 export type WorkStepKind = 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
 export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['plan', 'sheets', 'pages', 'cover', 'ready'];
 export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
@@ -1326,6 +1327,9 @@ export interface WorkStep {
   checkpoint?: boolean;
   status: WorkStepStatus;
   spentUsd?: number;
+  /** How many more items than `count` its at-most covers (a book's character pictures: one more friend the story
+   *  brings in never stops the run). Absent: none. */
+  room?: number;
 }
 
 /**
@@ -1346,6 +1350,8 @@ export interface WorkPlan {
   approvedAt?: number;
   stop?: { reason: WorkPlanStopReason; stepId?: string; at: number };
   left?: { pct?: number; usd?: number };
+  /** A book offer the payer cannot cover (KID-4): `fits` is the shorter book length that would, when one does. */
+  short?: { fits?: number };
 }
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
@@ -2753,6 +2759,9 @@ const workId = (v: unknown): string | undefined => (typeof v === 'string' && v &
 const workUsd = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
 /** One stored step, or undefined when it is malformed. */
+/** The most extra items a row's at-most may cover. */
+export const WORK_STEP_ROOM_MAX = 2;
+
 const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
   if (!isObject(v)) return undefined;
   const id = workId(v.id);
@@ -2772,6 +2781,7 @@ const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
   if (v.checkpoint === true) step.checkpoint = true;
   const spent = workUsd(v.spentUsd);
   if (spent !== undefined) step.spentUsd = spent;
+  if (typeof v.room === 'number' && Number.isInteger(v.room) && v.room >= 1 && v.room <= WORK_STEP_ROOM_MAX) step.room = v.room;
   return step;
 };
 
@@ -2807,6 +2817,10 @@ export const normalizeWorkPlan = (v: unknown): WorkPlan | undefined => {
     const usd = workUsd(v.left.usd);
     if (pct !== undefined) plan.left = { pct };
     else if (usd !== undefined) plan.left = { usd };
+  }
+  if (isObject(v.short)) {
+    const fits = v.short.fits;
+    plan.short = typeof fits === 'number' && Number.isInteger(fits) && fits >= 1 && fits <= DOC_LIMITS.pages ? { fits } : {};
   }
   return plan;
 };
