@@ -3,8 +3,9 @@
 The immersive reader (`components/comicstudio/immersive/`) is the full-screen reader for a comic's pages: book,
 guided view and webtoon. This page is its performance and token contract since Program 3 RD-A (S2a, 2026-11),
 the page-turn contract every reader shares (fx-reader, 2026-11), Read to me, the on-device narration in every
-immersive reader (fn-readaloud, 2026-12), and the owner's Storyboard mode, "Read the plan" before it is drawn
-(dr-storyboard, 2026-12). The inline reader is
+immersive reader (fn-readaloud, 2026-12), the owner's Storyboard mode, "Read the plan" before it is drawn
+(dr-storyboard, 2026-12), and the finish line: the Meet the cast page and the premiere (fn-premiere, 2026-12). The
+inline reader is
 `components/comicstudio/reader/ComicReaderView.tsx`; older (Classic) comics open in `components/ComicReader.tsx`. The
 shared design-system view of the reader tokens is in `docs/design/design-system.md` ("Reader tokens").
 
@@ -421,6 +422,104 @@ counter before the note),
 `confidence/storyboardEntryPoints.test.tsx` (the plan card, the Pages tab, the Read tab's actions, empty reader and a
 plan card's request; none on a fully drawn book), `confidence/storyboardOwnerOnly.test.ts` and `.runtime.test.tsx`,
 `confidence/StoryboardGallery.test.tsx`, `qa/app/scenes/storyboard.test.tsx`.
+
+## The finish line: Meet the cast and the premiere (fn-premiere)
+
+The moment a book is finished, and the pages that make it feel like one. The pure rules live in one home,
+`shared/comic/finish.ts` (title ideas, who is on the cast page and which part of their sheet, when the premiere plays),
+so the studio, the exports, the server and the public snapshot agree. The "While it draws" card that offers these
+finishing touches while the pages draw is in `docs/features/settled-cards.md` § While it draws.
+
+### Meet the cast
+
+A free page made by software (`BookSettings.castPage?: true`; absent is off, so older comics are unchanged), switched on
+from the "While it draws" card or the Pages tab ("Meet the cast page", with a Preview), and only while at least one cast
+member has a sheet to show.
+
+- **Who.** `castPlateMembers(doc)`: up to six, leads first, then support, then extras (cast order within a tier), each
+  with a drawn sheet of known size that the owner may be shown (`canServeToOwner`: never a veiled image).
+- **Which part.** `castCropBox(asset)`: a landscape model sheet shows its front view (the left third), a squarish sheet
+  (a handmade drawing) its top 60%, a portrait sheet all of it, trimmed to the 3:4 frame and kept to the top so heads
+  stay in. A sheet already 3:4 (a published crop) is used whole.
+- **The words.** The heading, each name, and a role word under it from the cast tier and kind only (`castPlateRole`:
+  Lead, Support, Companion, Extra, Prop). Nothing the creator typed as private planning notes reaches the page.
+- **Where.** `shared/comic/book.ts` puts the `cast` slot after the title page and before page 1 (`plate: true`, free,
+  never billed). `timeline/plates.ts` lays it out (a grid of portrait frames: 1, 2, 3, 2×2, 3×2) and every surface
+  draws that one layout: `PlateView` (SVG: the timeline, the plate editor, both readers), `plateDraw` (canvas: PDF, ZIP)
+  and the print view. The motion comic goes from the title card straight to page 1.
+- **In the readers.** `readerModel` adds a `plate` item (`CAST_PLATE_ITEM`, labelled "Meet the cast", never numbered)
+  after the cover; `ReaderSlot` letterboxes it on the paper and draws it with `PlateView`, its figures through the
+  host's own url resolver (a public reader's resolves only published crops). It is never withheld (software drew it).
+  The transcript reads its heading and each name with its role word; Read to me reads one caption, "Meet the cast: Pip,
+  Juno, Moth." Storyboard mode keeps it (it is real, drawn by software).
+- **Published.** A public snapshot shows the page only from crops cut at publish time
+  (`publication/snapshot.ts planCastCrops`): only when the page is on, only for a sheet the studio DREW (a generated
+  image in the comic's own lane, never an uploaded or adopted photo, never a handmade book's own drawing) that passes the
+  rating the PG-13 gate verified. `publication.ts cutCastCrops` cuts each into `pub/<key>/cast-<sha12>.webp` beside the
+  copied pages; a crop that fails drops that member, never the publish. Everyone else keeps no sheet in the snapshot,
+  so a sheet that is not published this way never becomes public. A shared (unlisted) link reads the owner's comic
+  read-only as before, so it shows the page from the owner's sheets.
+
+### The premiere: "Your comic is ready"
+
+The first time every planned page of a studio comic is drawn, the board shows "Your comic is ready" once.
+
+- **When** (`premiereDue`): every planned page is drawn (`bookComplete`, progressState's own "drawn": a withheld or
+  failed page is not), the comic has not premiered on any device (`BookSettings.premieredAt` unset), it is not a
+  handmade book (its bench has its own finale), and its last page was drawn after the premiere shipped
+  (`PREMIERE_SINCE`, 2026-12-01): a comic finished last year does not suddenly premiere.
+- **Once per comic, on any device.** `premiere/PremiereHost.tsx` (mounted once by `BoardPane`) shows the layer and
+  writes ONE `book` patch `{premieredAt}` off the undo stack the moment it shows, not when Read it is tapped. The
+  server keeps the first value and never clears it (`sanitize/timeline.ts`), and the publication fingerprint ignores
+  it. The host waits while a spend approval is open or a page editor is open, so it never covers a decision, and it
+  makes no request of its own beyond that one patch (no timer).
+- **The layer** (`premiere/PremiereLayer.tsx`, lazy: its code loads when a comic premieres or is replayed, never with
+  the board): full-bleed on the canvas (`Z.reader`, portalled to `document.body` so a phone shows it even when the board
+  pane is hidden), the still (the drawn cover, else the first drawn page; only art the owner may be shown), "Your comic
+  is ready", the title, one ink **Read it** (the ds default Button: no spark, no colour, no price) and a quiet
+  **Not now**. A dialog: focus starts on Read it and stays inside; Escape and the system Back close it; focus goes back
+  where it was.
+- **Motion.** The ds recipes only: the layer fades in (`FADE_IN`) and its content rises (`RISE_IN`). Under reduced
+  motion both are still, so the layer is a still frame that comes in with a short opacity fade
+  (`--ds-motion-fast`, one local animation frame).
+- **Read it** sends `open_reader {immersive, intro, premiere}`. Only the owner's Read tab answers it: the immersive
+  reader plays the cover intro once more (even in a session that already saw it) in the comic's own page turn, and
+  ends on the owner's next steps.
+
+### The owner's next steps at The End
+
+`EndCard`'s `ownerSteps` (passed only by the owner's Read tab through `ImmersiveReader`'s `premiere` prop; a shared,
+public or embedded reader never shows them) replace the filled and outlined row, Up next and the ghost row's Read again
+and Share. Another language and Download stay. `immersive/PremiereNextSteps.tsx` draws them in the End card's own
+recipes (ink on the paper; nothing coloured beside the price); `premiere/OwnerPremiereSteps.tsx` wires them:
+
+- **Grown-ups:** "What next?" · **Share a private link** (leaves the reader for the normal Share sheet: a read-only
+  link, readers may download) · **Publish to the Library** (the same sheet and its publish, with the PG-13 check and
+  every rule the sheet already has; the sheet is not changed here, and its defaults for young creators belong to
+  KID-4) · **Read again** · **Make a cover · {price}** only while
+  the cover has no art and is not drawing: the price in this person's terms (`useCostFormat`: a share of the usage on
+  DreamStream's allowance, never dollars), sent as the board's own cover draw (`render_cover` with `quotedUsd`), so the
+  server's approval rules and balance check apply exactly as on the Pages tab. The reader closes first, so the draw's
+  progress or its approval is in view. "Start issue 2" is not offered.
+- **Young creators and the simple voice** (`kidsFinishFor`: an under-13 account, a young age said in this comic, or a
+  young or simple voice): **Read it again** · **Read to me** (only when this device has a voice; it starts the book over,
+  read aloud) · **Make another**. No Library and no price: their steps never read the price sheet.
+
+**Replay** lives in the Read tab: once a comic has premiered, **Replay premiere** (`data-action="replay-premiere"`, its
+label folds to the icon below `lg`) shows the layer again; Read it opens the same premiere read. A replay writes
+nothing.
+
+Tests: `shared/comic/finish.test.ts` (members, crop box, role words, `bookComplete`, `premiereDue` with old, handmade
+and premiered comics), `timeline/plates.test.tsx`, `shared/comic/book.test.ts`, `reader/readerModel.test.ts`,
+`publication/publication.test.ts` (crops only for public-safe studio-drawn sheets, a failed crop drops the member),
+`premiere/premiere.test.tsx` (one write with `{undo:false}`, never again on a rerender or the doc's echo, never for a
+premiered, unfinished or handmade comic, waits for an approval or the page editor, Read it, Escape, the focus trap, no
+money and no spark on the layer, reduced motion, the still's fallback and a blocked image, both kinds of steps),
+`immersive/EndCard.test.tsx` and `immersive/ImmersiveReader.test.tsx` (the owner's steps; the intro plays once more),
+`board/ReaderTab.premiere.test.tsx` (the cover price and its draw, Share leaves the reader, the kids' steps, none on an
+ordinary read, Replay writes nothing), `premiere/PremiereGallery.test.tsx` (Settings → Gallery → Comic Studio, "The
+finish line") and `qa/app/scenes/premiere.test.tsx` (`?surface=app&scene=premiere`, with `&who=key`, `&who=young`,
+`&cover=drawn`, `&played=1`).
 
 ## Reserved names
 
