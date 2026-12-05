@@ -13,6 +13,11 @@
  * .nvmrc / .node-version (Cloudflare Pages and local tooling), package.json engines and every
  * GitHub workflow run one Node major; that Node satisfies the `engines` of every package in the
  * lockfile; and CI boots the bundled server on the image's Node (job `server-boot`).
+ *
+ * Within that major, every image pins one exact release by tag and by its multi-arch index digest,
+ * the release .nvmrc names; engines start at 22.20.0, the first 22.x that bundles OpenSSL 3.5 (TLS
+ * offers the hybrid X25519MLKEM768 group by default); and the runtime stage fails its build on a
+ * Node whose OpenSSL lacks that group.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -136,6 +141,69 @@ describe('the backend runs one Node major everywhere', () => {
       if (!satisfiesRange(NVMRC, range)) refused.push(`${key.replace(/^.*node_modules\//, '')} wants node ${range}`);
     }
     expect(refused, `Node ${NVMRC} (the image's major, per .nvmrc) is refused by`).toEqual([]);
+  });
+});
+
+/** The first 22.x release that bundles OpenSSL 3.5. */
+const MIN_NODE_WITH_OPENSSL_35: Version = [22, 20, 0];
+/** `node:<exact version>-slim@sha256:<index digest>`. */
+const PINNED_FROM = /^node:(\d+\.\d+\.\d+)-slim@sha256:[0-9a-f]{64}$/;
+const BUILD_CHECK = `RUN node -e "require('tls').createSecureContext({ecdhCurve:'X25519MLKEM768'})"`;
+const fromLines = (text: string) =>
+  text.split('\n').filter((l) => /^\s*FROM\s/i.test(l)).map((l) => /^\s*FROM\s+(\S+)/i.exec(l)![1]);
+
+describe('the backend image pins one exact Node release', () => {
+  const images = { 'Dockerfile.cloudflare': fromLines(app('Dockerfile.cloudflare')), Dockerfile: fromLines(app('Dockerfile')) };
+
+  it('every FROM, in both Dockerfiles, is node:<exact version>-slim pinned by its index digest, and they are one image', () => {
+    const all = Object.entries(images).flatMap(([file, froms]) => froms.map((f) => ({ file, f })));
+    expect(images['Dockerfile.cloudflare'].length).toBeGreaterThanOrEqual(2);
+    expect(images.Dockerfile.length).toBeGreaterThanOrEqual(1);
+    for (const { file, f } of all) expect(f, `${file}: FROM ${f}`).toMatch(PINNED_FROM);
+    expect(new Set(all.map(({ f }) => f)).size, 'one image (tag and digest) everywhere').toBe(1);
+  });
+
+  it('.nvmrc and .node-version name the release the images pin', () => {
+    const tag = PINNED_FROM.exec(images['Dockerfile.cloudflare'][0])?.[1];
+    expect(tag).toBe(NVMRC);
+    expect(app('.node-version').trim()).toBe(tag);
+  });
+
+  it('engines start at 22.20.0 or later (OpenSSL 3.5), and the pinned release is at least that', () => {
+    const pkg = JSON.parse(app('package.json')) as { engines: { node: string } };
+    const floor = parseVersion(pkg.engines.node.replace(/^>=/, '').split('.').concat(['0', '0']).slice(0, 3).join('.'));
+    expect(cmp(floor, MIN_NODE_WITH_OPENSSL_35)).toBeGreaterThanOrEqual(0);
+    expect(satisfiesRange(NVMRC, pkg.engines.node)).toBe(true);
+    expect(cmp(parseVersion(NVMRC), MIN_NODE_WITH_OPENSSL_35)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('the runtime stage of Dockerfile.cloudflare fails its build on a Node without the hybrid TLS group', () => {
+    const text = app('Dockerfile.cloudflare');
+    const lines = text.split('\n');
+    const froms = lines.map((l, i) => (/^\s*FROM\s/i.test(l) ? i : -1)).filter((i) => i >= 0);
+    const runtime = lines.slice(froms[froms.length - 1]);
+    expect(runtime.map((l) => l.trim())).toContain(BUILD_CHECK);
+    // Before anything is installed or copied, so a wrong base stops the build at once.
+    const check = runtime.findIndex((l) => l.trim() === BUILD_CHECK);
+    const firstInstall = runtime.findIndex((l) => /^\s*(?:COPY|RUN npm)\b/.test(l));
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(firstInstall);
+  });
+
+  it('Dependabot proposes newer releases of the image within its major, after a cooldown', () => {
+    const dependabot = path.join(REPO, '.github', 'dependabot.yml');
+    expect(existsSync(dependabot)).toBe(true);
+    const docker = readFileSync(dependabot, 'utf8')
+      .split(/\n(?=\s*- package-ecosystem:)/)
+      .find((section) => /^\s*- package-ecosystem:\s*docker\s*$/m.test(section));
+    expect(docker, 'a docker entry in .github/dependabot.yml').toBeTruthy();
+    // The folder that holds both Dockerfiles.
+    expect(docker).toMatch(/^\s*directory:\s*\/dreamstreamcomicstudio\s*$/m);
+    expect(Number(/cooldown:\s*\n\s*default-days:\s*(\d+)/.exec(docker!)?.[1])).toBeGreaterThanOrEqual(7);
+    // Updates stay on the image's major: the next major and later are ignored for node.
+    const major = Number(PINNED_FROM.exec(images['Dockerfile.cloudflare'][0])?.[1].split('.')[0]);
+    expect(major).toBeGreaterThanOrEqual(22);
+    expect(docker).toMatch(new RegExp(`- dependency-name:\\s*node\\s*\\n\\s*versions:\\s*\\[\\s*'>=${major + 1}'\\s*\\]`));
   });
 });
 

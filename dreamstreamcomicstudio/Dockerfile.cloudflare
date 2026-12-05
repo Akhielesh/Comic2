@@ -20,8 +20,15 @@
 # deploy-api-proxy.yml) reads the Node major and the esbuild command from THIS file,
 # bundles the server the same way and boots it on that Node; keep the FROM lines and
 # --target in step (the job fails if they disagree).
+#
+# Both stages pin one exact Node release by tag AND by its multi-arch image index digest, so a
+# rebuild gets the same Node and the same bundled OpenSSL every time. 22.20.0 is the first 22.x that
+# bundles OpenSSL 3.5, whose TLS offers the hybrid X25519MLKEM768 key exchange by default; the
+# runtime stage refuses to build on a Node without it. To move Node: change both FROM lines (tag and
+# digest), the Railway Dockerfile, .nvmrc, .node-version and package.json engines together
+# (tests/edge/nodeRuntime.test.ts holds them in step).
 
-FROM node:22-slim AS build
+FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 # --ignore-scripts: skip postinstall downloads of frontend-only native deps.
@@ -35,8 +42,11 @@ RUN node_modules/.bin/esbuild server/src/index.ts \
       "--banner:js=import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __fu } from 'node:url'; import { dirname as __dn } from 'node:path'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);" \
  && node -e "const l=require('./package-lock.json');const v=(p)=>l.packages['node_modules/'+p].version;const r=require('./package.json');require('fs').writeFileSync('/out/package.json',JSON.stringify({name:'dreamstream-backend',version:r.version||'0.0.0',private:true,type:'module',dependencies:{sharp:v('sharp'),pyodide:v('pyodide'),'sql.js':v('sql.js')}},null,2))"
 
-FROM node:22-slim
+FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 WORKDIR /app
+# The image's Node must bundle OpenSSL 3.5+ (hybrid post-quantum key exchange in TLS by default):
+# creating a TLS context with that group throws on older OpenSSL, which fails the build here.
+RUN node -e "require('tls').createSecureContext({ecdhCurve:'X25519MLKEM768'})"
 ENV NODE_ENV=production \
     PORT=8080 \
     NODE_OPTIONS=--max-old-space-size=512

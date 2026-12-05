@@ -53,6 +53,14 @@ describe('reading Dockerfile.cloudflare', () => {
     expect(readDockerfile(image({ run: 'debian:bookworm-slim' })).problems.join()).toMatch(/not node:<major>/);
   });
 
+  it('reads the major from an exact tag pinned by digest', () => {
+    const pinned = `node:22.23.5-slim@sha256:${'a'.repeat(64)}`;
+    const d = readDockerfile(image({ build: pinned, run: pinned }));
+    expect(d.problems).toEqual([]);
+    expect(d.nodeMajor).toBe(22);
+    expect(d.stages.map((s) => s.image)).toEqual([pinned, pinned]);
+  });
+
   it('refuses a bundle that leaves a package external which the runtime stage never installs', () => {
     expect(readDockerfile(image({ externals: ['sharp', 'canvas'] })).problems.join()).toMatch(/leaves canvas external/);
   });
