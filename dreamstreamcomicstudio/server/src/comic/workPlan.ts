@@ -21,7 +21,7 @@
 // cover it (and which shorter book would fit), and while it is offered it is re-derived after every free change
 // (refreshOfferedBook), so the Book card's total and Make it!'s quote follow a Look, Length or Friends pick.
 
-import type { StudioCaps } from '../../../shared/comic/capabilities.js';
+import { simpleOn, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import {
   newId,
   renderTargetKey,
@@ -60,6 +60,8 @@ import {
   type StepNeed
 } from '../../../shared/comic/workPlan.js';
 import { logger } from '../lib/logger.js';
+import { isFirstStartApprove, logSimpleStart, questionCardsIn } from './counters.js';
+import { drawnPages } from './publication/snapshot.js';
 import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
 import { costFormatterFor } from './costText.js';
 import { voiceFor, youngCreatorFor } from './voice.js';
@@ -532,6 +534,11 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
     approvedAt: runAt
   };
   delete running.stop;
+  // Simple creation's counters (KID-5): the questions and taps it took to reach the first Approve on a comic with
+  // nothing drawn yet. Enums and counts only (counters.ts); read before the commit, which changes neither.
+  if (simpleOn(ctx.caps) && isFirstStartApprove(ctx.session.doc, drawnPages(ctx.session.doc).length)) {
+    logSimpleStart(voiceFor(ctx, ctx.session.doc), questionCardsIn(ctx.session.doc.conversation), action.taps);
+  }
   ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Approve plan of work' });
   logger.info('comic_work_plan_approved', { projectId: ctx.projectId, steps: running.steps.length, checkpoints: ticked.size });
   return {

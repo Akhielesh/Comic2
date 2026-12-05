@@ -234,6 +234,24 @@ describe('useStudio — actions', () => {
     expect(result.current.messageBusy).toBe(true);
   });
 
+  it('the Approve carries this visit\'s tap count (KID-5 counter); no other action carries it, and another comic starts again', async () => {
+    const { result, rerender } = await setup();
+    act(() => void result.current.send('A dragon who is scared of the dark'));
+    await finish(lastStream(), 6);
+    act(() => void result.current.patch([{ op: 'format', patch: { pageCount: 4 } }], { label: 'Four pages' }));
+    // Typing in a field (a coalesced edit) is not a tap.
+    act(() => void result.current.patch([{ op: 'brief', patch: { title: 'Dra' } }], { label: 'title', coalesce: 'title' }));
+    act(() => void result.current.act({ type: 'render_cover' }));
+    expect(lastStream().req).toEqual({ kind: 'action', action: { type: 'render_cover' } });
+    act(() => void result.current.act({ type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.4 }));
+    expect(lastStream().req).toEqual({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.4, taps: 4 } });
+    // Another comic: the tally starts again.
+    rerender({ id: 'proj_2' });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => void result.current.act({ type: 'approve_work_plan', planId: 'wp_2', quotedUsd: 0.4 }));
+    expect(lastStream().req).toEqual({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_2', quotedUsd: 0.4, taps: 1 } });
+  });
+
   it('every stream applies each op batch once', async () => {
     const { result } = await setup();
     act(() => void result.current.act({ type: 'render_cover' }));

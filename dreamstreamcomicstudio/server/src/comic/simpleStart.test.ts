@@ -13,7 +13,8 @@ import { JOB_TIMINGS, NEVER_ASK_YOUNG_TEXT, sanitizePatchOps, startAction } from
 import { newSession, plannedDoc, scriptedLlm, testContext, type ScriptStep, type TestContext } from './orchestrator.fakes.js';
 import { SIMPLE_SET_UP_LABEL, SIMPLE_START_RULE, simpleDefaultsFor, simpleDelegationOf, simpleStartOf } from './simpleStart.js';
 import { buildDirectorTools, createDirectorTurn, workPlanOffered } from './tools.js';
-import { turnVoiceOf } from './voice.js';
+import { turnVoiceOf, voiceFor } from './voice.js';
+import { logger } from '../lib/logger.js';
 import { findWorkPlanCard, proposeWorkPlan, refreshOfferedBook, shortBookOf } from './workPlan.js';
 
 const T0 = 1_700_000_000_000;
@@ -250,6 +251,32 @@ describe('the Book card’s offer', () => {
     expect(started.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed', stop: { reason: 'price' } });
+  });
+
+  it('the first Make it! on a comic with nothing drawn logs the questions and taps it took (KID-5 counters), enums and counts only', async () => {
+    const info = vi.spyOn(logger, 'info');
+    const session = newSession(captured(4));
+    const ctx = testContext(session, { caps: SIMPLE });
+    const plan = await offerBook(ctx);
+    const started = await startAction(ctx, { type: 'approve_work_plan', planId: plan.id, quotedUsd: planTotalUsd(plan.steps), taps: 2 }, { confirmed: true, origin: 'user' });
+    expect(started.outcome).toMatchObject({ status: 'done' });
+    const counters = info.mock.calls.filter(([event]) => /^comic_simple_/.test(String(event)));
+    const voice = voiceFor(ctx, session.doc);
+    expect(counters).toEqual([
+      ['comic_simple_questions', { voice, n: 0 }],
+      ['comic_simple_taps', { voice, n: 2 }]
+    ]);
+    await started.done;
+    await ctx.settled();
+    // The voices off (COMIC_SIMPLE off): no counter at all.
+    info.mockClear();
+    const off = testContext(newSession(captured(4)), { caps: OFF });
+    const offPlan = await offerBook(off);
+    const offStarted = await startAction(off, { type: 'approve_work_plan', planId: offPlan.id, quotedUsd: planTotalUsd(offPlan.steps), taps: 2 }, { confirmed: true, origin: 'user' });
+    expect(info.mock.calls.filter(([event]) => /^comic_simple_/.test(String(event)))).toEqual([]);
+    await offStarted.done;
+    await off.settled();
+    info.mockRestore();
   });
 
   it('never re-quotes a plan that is not an offered book', async () => {

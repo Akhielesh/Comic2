@@ -355,6 +355,8 @@ const IMG_ERROR_WINDOW_MS = 120_000;
 /** Coalesce rapid edits (steppers, toggles) into one save. */
 const PATCH_DEBOUNCE_MS = 150;
 const MAX_PATCH_OPS = 200;
+/** The most taps an Approve reports (KID-5 counter; the server caps it the same way). */
+const TAPS_MAX = 99;
 /** A rev gap may be filled by another open stream; wait this long before refetching. */
 const GAP_GRACE_MS = 1500;
 /** Attach streams that broke in a row before the studio stops re-attaching (until the person comes back). */
@@ -538,6 +540,12 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   /** The message stream whose director reply is still awaited (null: the composer may send). */
   const messageInFlightRef = useRef<string | null>(null);
   const actionsInFlightRef = useRef(new Set<string>());
+  /**
+   * The taps the person made in this comic on this visit: messages sent, card and button actions, named edits (KID-5,
+   * simple-creation.md § KID-5 counters). A count only, sent once with approve_work_plan as `taps` for the
+   * comic_simple_taps counter; a reload or another comic starts it again.
+   */
+  const tapsRef = useRef(0);
   const patchQueueRef = useRef<QueuedPatch[]>([]);
   const patchInFlightRef = useRef(false);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -684,6 +692,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     messageInFlightRef.current = null;
     queueReadyRef.current = null;
     actionsInFlightRef.current.clear();
+    tapsRef.current = 0;
     patchQueueRef.current.splice(0).forEach((p) => p.resolve());
     patchInFlightRef.current = false;
     refreshPromiseRef.current = null;
@@ -1016,11 +1025,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   /** User content edit (contract §13.1): undoable unless `undo: false`; drags/scrubs coalesce by key. */
   const patch = useCallback(
-    (ops: DocOp[], opts: PatchOptions = {}): Promise<void> =>
-      enqueuePatch(ops, {
+    (ops: DocOp[], opts: PatchOptions = {}): Promise<void> => {
+      // A named edit (a Look, Length or Friends pick, a rename) is one tap; typing in a field (coalesced) is not.
+      if (opts?.label && !opts.coalesce) tapsRef.current += 1;
+      return enqueuePatch(ops, {
         record: opts?.undo === false ? null : { label: opts?.label, coalesce: opts?.coalesce },
         onFailed: opts?.onFailed
-      }),
+      });
+    },
     [enqueuePatch]
   );
 
@@ -1243,6 +1255,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const files = (o.attachments || []).filter((a) => a && typeof a.dataUrl === 'string' && a.dataUrl);
       const inbox = [...new Set((o.inboxPaths || []).filter((p) => typeof p === 'string' && p))].slice(0, MAX_INBOX_ATTACHMENTS);
       if (!clean && !files.length && !inbox.length) return 'refused';
+      tapsRef.current += 1;
       // A typed "undo" is the editor's job: instant, free, never sent to the director (contract §13.1).
       if (!files.length && !inbox.length && TYPED_UNDO_RE.test(clean)) {
         typedUndo();
@@ -1371,10 +1384,12 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     async (action: StudioAction, actOpts?: ActOptions): Promise<StudioActOutcome> => {
       if (!action || typeof action !== 'object') return skippedOutcome();
       if (action.type === 'patch') {
+        tapsRef.current += 1;
         await patch(action.ops);
         return localOutcome;
       }
       if (action.type === 'cancel') {
+        tapsRef.current += 1;
         await cancel();
         return localOutcome;
       }
@@ -1390,6 +1405,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const key = JSON.stringify(action);
       if (actionsInFlightRef.current.has(key)) return skippedOutcome();
       actionsInFlightRef.current.add(key);
+      tapsRef.current += 1;
+      // The Approve carries the visit's tap count (this tap included) for the comic_simple_taps counter (a count only).
+      const sent: StudioAction = action.type === 'approve_work_plan' ? { ...action, taps: Math.min(TAPS_MAX, tapsRef.current) } : action;
       const generation = generationRef.current;
       let gated = false;
       let beforeVersionId: string | undefined;
@@ -1398,7 +1416,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         const confirmedAgoMs = typeof actOpts?.confirmedAt === 'number' ? confirmedAgoOf(Date.now() - actOpts.confirmedAt) : undefined;
         const outcome = await runStream(
           'action',
-          { kind: 'action', action, ...(confirmedAgoMs ? { confirmedAgoMs } : {}) },
+          { kind: 'action', action: sent, ...(confirmedAgoMs ? { confirmedAgoMs } : {}) },
           {
             actionType: action.type,
             onEvent: (event) => {
