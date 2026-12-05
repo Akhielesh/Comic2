@@ -47,7 +47,7 @@ This is the composer's G20 rule ("Never lose a draft") as built. It covers the C
 
 - `StudioComposer` reads its text and attachments from the draft (a drop-in for its two `useState`s). Comic Studio
   provides the owner (`DraftOwnerContext` in `ComicStudio`).
-- **Leaving the comic** (All comics, Library, Images, a recent comic, the API keys page): the words and every photo
+- **Leaving the comic** (My comics, Library, Images, a recent comic, the API keys page): the words and every photo
   already in the inbox stay. A photo still preparing or uploading cannot finish without its box, so it leaves the draft
   and is named next time ("“cat.jpg” was still uploading when you left. Add it again."). Kept photos drop their
   revoked `blob:` preview and show the inbox copy (`urlFor(inboxPath)`), or their own data. A photo this box uploaded

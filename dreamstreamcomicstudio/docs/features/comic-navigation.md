@@ -1,7 +1,7 @@
 # The side panel (Comic Studio navigation)
 
-**Status:** shipped (SH-C1; inside a comic, SH-C2). One panel, the same everywhere in Comic Studio: My comics (All
-comics), New comic, Images (on the comics host) and inside a comic. It replaced two navigations that showed stacked in
+**Status:** shipped (SH-C1; inside a comic, SH-C2). One panel, the same everywhere in Comic Studio: My comics, New
+comic, Images (on the comics host) and inside a comic. It replaced two navigations that showed stacked in
 the studio: the creator list (`ComicProjectNavigation`, with its AI activity feed) and the studio's own rail
 (`WorkspaceNavigation`). Inside a comic its own section holds the comic's parts as a tree, and the studio header carries
 a breadcrumb (§6).
@@ -61,7 +61,7 @@ row on Images and inside a comic.
   (`summarizeComicWork(doc)` in `ComicStudioShell`, the summary the server saves, worked out only while the list
   shows): approve an estimate and its row moves from Needs you to In progress as the drawing starts, without a
   refetch. It is never "Finished": you are looking at it.
-- Five Recent comics show; "All comics · N more" opens the full list when some are left out.
+- Five Recent comics show; "My comics · N more" opens the full list when some are left out.
 - Rows are links (`/?view=studio&id=…&task=…`), so a modified click opens a new tab; a plain click sets the task target
   (`home/workspaceTaskTarget.ts`) and opens the comic. A classic comic opens through App's classic routing.
 - A row's accessible name is its title, status, and stage when the status is something else: "Salt Road · Review
@@ -98,7 +98,7 @@ response for a previous account is dropped. Without an account (previews, QA sce
 
 | Where | Width | Panel |
 | --- | --- | --- |
-| Inside a comic (`ComicStudioShell`) | from 1024 px, not a foldable split | docked: open (14rem) or the slim rail (3.5rem); the header's panel button toggles |
+| Inside a comic (`ComicStudioShell`) | from 1024 px, not a foldable split | the slim rail (3.5rem) docked; open (14rem) docks only where the conversation and the board keep 900 px beside it (from 1124 px; on touch from 1280 px), and the header's panel button toggles it there; elsewhere the button opens the `SideSheet` over the studio, the rail staying ([comic-studio.md](comic-studio.md#expanded-navigation-never-crushes-the-split)) |
 | Inside a comic | below 1024 px, phones, dual-screen | the left `SideSheet` (modal), opened from the header; any choice closes it |
 | My comics, New comic, Images (`ComicWorkspaceFrame`) | from 900 px | docked: open (14rem, the brand on top) or the slim rail under the header; the header's menu button toggles |
 | My comics, New comic, Images | below 900 px | the frame's modal drawer; any choice closes it |
@@ -108,7 +108,9 @@ response for a previous account is dropped. Without an account (previews, QA sce
   kept for the session in memory, so the frame and the studio still agree. With no choice yet the studio opens it on a
   wide desktop (from 1280 px) and shows the rail below that, so the conversation and the board keep their room; the frame
   opens it wherever it docks, as before. The default follows the current width (only a choice is stored), so an iPad
-  turned to landscape, or a window widened past 1280 px, opens it.
+  turned to landscape, or a window widened past 1280 px, opens it. Where the studio cannot dock it open (above), the
+  choice is neither read nor written: the panel opens over the studio as a sheet, and the choice made on a wide screen
+  waits for one.
 - **The rail**: My comics, then (inside a comic) Ask the Director and the board tabs, then New comic, Images, Chat and
   Library, each a 44 px icon with its name as label and tooltip.
 - **Go to** stays at the foot on a window 720 px tall or more (the rest scrolls); on a shorter one the whole panel
@@ -123,7 +125,9 @@ response for a previous account is dropped. Without an account (previews, QA sce
   outline starts at its own h1); groups are labelled lists.
 - **Phones**: 44 px targets, titles clip with an ellipsis (their full words are the tooltip and the name), no sideways
   scroll at 360 px. The frame's drawer pads its foot by the safe area (`--sa-bottom-eff`), so Go to's last row stays
-  above the home indicator, as in the studio's `SideSheet`.
+  above the home indicator, as in the studio's `SideSheet`. Held sideways, the frame's header and content pad by the
+  left and right safe areas, the docked column and the rail sit beside the notch, and the drawer's rows start past it
+  (`my-comics.md` §3).
 
 ## 5. App wiring
 
@@ -210,9 +214,11 @@ the shell's way to build the trail from the card you are on, which `LiveStudioBr
   the crumb brings back into view with focus on it. A page's card stays a card: its crumb never opens the page editor.
 - The last crumb is `aria-current="page"`, the document's only one (§1); the separators are decoration.
 - **Folding**: from 1024 px every crumb; below, My comics is left to the panel's drawer (whose first row it is). A phone
-  held upright (below 600 px, `BREADCRUMB_TRAIL_MIN_WIDTH`) has 40 to 110 px beside the panel toggle, Share, the wallet,
-  Ask and ⋯: the name alone, taking all of it, and the trail folds into the drawer, whose tree marks where you are. A
-  phone held sideways has the room for the name, the area and the part.
+  held upright (below 600 px, `BREADCRUMB_TRAIL_MIN_WIDTH`) shows the name alone, and the trail folds into the drawer,
+  whose tree marks where you are. The name keeps at least 96 px there: Ask drops its word and the wallet and Share move
+  into ⋯ before it shrinks further ([comic-studio.md § Phone header](comic-studio.md#phone-header)). On every phone
+  layout the comic's stage shows under the name, inside its 44 px target, as its description. A phone held sideways
+  has the room for the name, the area and the part.
 - **Truncation**: the name shrinks first, to a readable 5rem; then the area and the part, each ending in an ellipsis
   and never below a 44 px target (the tooltip has every word). The breadcrumb never pushes the header's controls and
   clips sideways only as a last resort, so nothing scrolls sideways at 320 px. 44 px targets on touch.
