@@ -16,7 +16,9 @@ const CLASSIC = '22222222-2222-4222-8222-222222222222';
 
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
-  writes: [] as { table: string; op: string; payload: unknown }[]
+  writes: [] as { table: string; op: string; payload: unknown }[],
+  /** The table of every read, in order. */
+  reads: [] as string[]
 }));
 
 vi.mock('../services/supabase.js', () => {
@@ -63,6 +65,7 @@ vi.mock('../services/supabase.js', () => {
         db.writes.push({ table: this.table, op: 'insert', payload: this.payload });
         return Promise.resolve(resolve({ data: row, error: null }));
       }
+      if (this.op === 'select') db.reads.push(this.table);
       const hits = rows.filter((r) => this.filters.every((f) => f(r)));
       if (this.op === 'update') {
         hits.forEach((r) => Object.assign(r, this.payload));
@@ -98,6 +101,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 beforeEach(() => {
   caller = OWNER;
   db.writes = [];
+  db.reads = [];
   db.tables = {
     projects: [
       { id: V4, user_id: OWNER, is_public: false, state: { studioVersion: 4 } },
@@ -263,6 +267,19 @@ describe('GET /api/shares/token/:token: the share owner must own the project', (
     expect(await answer('tok-foreign-expired')).toEqual(await answer('tok-never-issued'));
     caller = null;
     expect(await answer('tok-foreign-public')).toEqual(await answer('tok-never-issued'));
+  });
+
+  it('takes the same two lookups for an unknown token as for a link whose owner does not own the project', async () => {
+    caller = STRANGER;
+    const readsFor = async (token: string) => {
+      db.reads = [];
+      expect((await openShare(token)).status).toBe(404);
+      return db.reads;
+    };
+    const unknown = await readsFor('tok-never-issued');
+    expect(unknown).toEqual(['comic_shares', 'projects']);
+    expect(await readsFor('tok-foreign-public')).toEqual(unknown);
+    expect(await readsFor('tok-gone')).toEqual(unknown);
   });
 
   it('returns not found when the project is gone', async () => {

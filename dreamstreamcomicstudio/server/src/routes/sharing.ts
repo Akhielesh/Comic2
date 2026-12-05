@@ -24,33 +24,40 @@ const SHARE_NOT_FOUND = { error: { message: 'Share not found or revoked' } } as 
 type ShareRow = Record<string, any>;
 type ProjectRow = Record<string, any>;
 
+/** An id no row has: the project lookup runs with it when there is no live share to look up. */
+const NO_ROW_ID = '00000000-0000-0000-0000-000000000000';
+
 /**
  * Resolve a live share token to its share and project, or null. A share only ever serves a
  * comic that belongs to the person who made the share: when the project's owner is not the
  * share's owner (or the project is gone), the token resolves exactly like an unknown one, so
  * every such case leaves through the same `null` and the same 404 before any other check runs.
+ * Every token takes the same two lookups: with no live share, the project lookup still runs (on
+ * an id no row has), so an unknown token and a mismatched one take the same path.
  */
 export const resolveShareToken = async (
     admin: ReturnType<typeof getSupabaseAdmin>,
     token: string
 ): Promise<{ share: ShareRow; project: ProjectRow } | null> => {
-    const { data: share, error } = await admin
+    const { data: found, error } = await admin
         .from('comic_shares')
         .select('*')
         .eq('share_token', token)
         .is('revoked_at', null)
         .maybeSingle();
     if (error) throw error;
-    if (!share || typeof share.owner_id !== 'string' || !share.owner_id) return null;
+    const usable = (row: ShareRow | null): row is ShareRow =>
+        !!row && typeof row.owner_id === 'string' && !!row.owner_id && typeof row.project_id === 'string' && !!row.project_id;
+    const share: ShareRow | null = usable(found) ? found : null;
 
     const { data: project, error: projErr } = await admin
         .from('projects')
         .select('*')
-        .eq('id', share.project_id)
-        .eq('user_id', share.owner_id)
+        .eq('id', share ? share.project_id : NO_ROW_ID)
+        .eq('user_id', share ? share.owner_id : NO_ROW_ID)
         .maybeSingle();
     if (projErr) throw projErr;
-    if (!project || project.user_id !== share.owner_id) return null;
+    if (!share || !project || project.user_id !== share.owner_id) return null;
     return { share, project };
 };
 
