@@ -42,6 +42,12 @@ export const stepPriceText = (step: Pick<WorkStep, 'usd' | 'maxUsd'>, cost: Cost
   return max ? `${cost.approx(step.usd)}, up to ${cost.exact(max)}` : cost.approx(step.usd);
 };
 
+/**
+ * A spend button's accessible name: exactly what it shows first, so a voice-control user can say what they see
+ * (WCAG 2.5.3 label in name), then what the press covers.
+ */
+export const spendButtonName = (shown: string, covers: string): string => `${shown}, ${covers}`;
+
 /** The footer's "left": a share for a governed person, an own key's dollars, nothing when nothing reports it. */
 export const leftText = (left: WorkPlan['left'] | undefined, cost: CostFormat): string | null => {
   if (!left) return null;
@@ -117,6 +123,8 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
   // that grew since this card read it keeps the plan paused until the card shows the true one.
   const restUsd = planTotalUsd(remainingSteps({ steps }));
   const stopLine = plan.stop && (offered || plan.status === 'paused') ? stopHeadline(plan.stop.reason) : null;
+  const approveShown = `Approve · ${cost.approx(total)}`;
+  const resumeShown = restUsd > 0 ? `Resume · ${cost.approx(restUsd)}` : 'Resume';
   const approve = () =>
     void run('approve', {
       type: 'approve_work_plan',
@@ -158,7 +166,9 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
                       {step.label}
                       <span className="sr-only">{`, ${STATUS_WORDS[step.status] ?? 'to do'}`}</span>
                     </span>
-                    <span className={cn('shrink-0 text-[12.5px] tabular-nums leading-5', isPaidStep(step) ? INK : MUTED)} data-testid="work-step-price">
+                    {/* Never narrower than its words beside the label, never wider than the row: a share of the usage with
+                        its at-most ("≈0.4% of your usage, up to ≈1.3% of your usage") wraps on its own line on a phone. */}
+                    <span className={cn('max-w-full shrink-0 text-[12.5px] tabular-nums leading-5', isPaidStep(step) ? INK : MUTED)} data-testid="work-step-price">
                       {stepPriceText(step, cost)}
                     </span>
                   </div>
@@ -200,10 +210,10 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
             className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
             busy={isPending('approve')}
             disabled={deciding}
-            aria-label={`Approve the plan of work, ${cost.spoken(total)}`}
+            aria-label={spendButtonName(approveShown, 'the whole plan of work')}
             onClick={approve}
           >
-            {`Approve · ${cost.approx(total)}`}
+            {approveShown}
           </PrimaryButton>
           <GhostButton className="tap-target" busy={isPending('decline')} disabled={deciding} onClick={() => void run('decline', { type: 'decline_work_plan', planId: plan.id })}>
             Not now
@@ -219,10 +229,10 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
               className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
               busy={isPending('resume')}
               disabled={deciding}
-              aria-label={restUsd > 0 ? `Resume the plan of work, ${cost.spoken(restUsd)} left to run` : 'Resume the plan of work'}
+              aria-label={spendButtonName(resumeShown, restUsd > 0 ? 'what is left of the plan of work' : 'the plan of work')}
               onClick={() => void run('resume', { type: 'resume_work_plan', planId: plan.id, quotedUsd: restUsd })}
             >
-              {restUsd > 0 ? `Resume · ${cost.approx(restUsd)}` : 'Resume'}
+              {resumeShown}
             </PrimaryButton>
             <GhostButton className="tap-target" busy={isPending('end')} disabled={deciding} onClick={() => void run('end', { type: 'decline_work_plan', planId: plan.id })}>
               End plan

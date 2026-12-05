@@ -67,7 +67,7 @@ describe('WorkPlanCard', () => {
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes).toHaveLength(3);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show me the cast before drawing' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Approve the plan of work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
     await waitFor(() =>
       expect(studio.act).toHaveBeenCalledWith({ type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.68, checkpoints: ['s_pages'] })
     );
@@ -78,7 +78,7 @@ describe('WorkPlanCard', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc: docWith(planOf()), byok: true });
     const { unmount } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Approve the plan of work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.68 }));
     unmount();
 
@@ -86,7 +86,7 @@ describe('WorkPlanCard', () => {
     const again = makeFakeStudio({ doc: docWith(planOf({ steps: kept })), byok: true });
     render(<WorkPlanCard card={cardOf({ steps: kept })} studio={again} />);
     expect(screen.getByRole('checkbox', { name: 'Show me the pages first' })).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: /^Approve the plan of work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
     await waitFor(() => expect(again.act).toHaveBeenCalledWith(expect.objectContaining({ checkpoints: ['s_cover'] })));
   });
 
@@ -105,16 +105,46 @@ describe('WorkPlanCard', () => {
     const { container } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
     expect(container.textContent).not.toMatch(NO_DOLLARS);
     expect(screen.getByTestId('work-plan-left').textContent).toBe('63% of your usage left');
-    const approve = screen.getByRole('button', { name: /^Approve the plan of work/ });
+    const approve = screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ });
     expect(approve.textContent).not.toMatch(NO_DOLLARS);
     expect(approve.getAttribute('aria-label')).not.toMatch(NO_DOLLARS);
+  });
+
+  it('Approve and Resume are named by exactly what they show first, then what they cover (WCAG 2.5.3 label in name)', () => {
+    // axe label-content-name-mismatch on the work-plan QA scene: a name that led with other words ("Approve the plan of
+    // work, about …") left a voice-control user unable to say the button they see.
+    for (const [usage, paused] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true]
+    ] as const) {
+      if (usage) showUsagePrices(2);
+      else showDollarPrices();
+      const half = STEPS.map((s, i) => ({ ...s, status: (i < 2 ? 'done' : 'todo') as WorkStep['status'] }));
+      const plan = paused ? planOf({ status: 'paused', steps: half, approvedUsd: 0.68, stop: { reason: 'stopped', at: 2 } }) : planOf();
+      const studio = makeFakeStudio({ doc: docWith(plan), byok: !usage });
+      const { unmount } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
+      const button = screen.getByRole('button', { name: paused ? /^Resume/ : /^Approve/ });
+      const shown = button.textContent ?? '';
+      expect(shown).toMatch(paused ? /^Resume · / : /^Approve · /);
+      expect(button.getAttribute('aria-label')!.startsWith(`${shown}, `)).toBe(true);
+      unmount();
+      resetUsageStatus();
+    }
+  });
+
+  it('a long price wraps inside its row instead of widening the card (a share of the usage with its at-most, on a phone)', () => {
+    showUsagePrices(2);
+    render(<WorkPlanCard card={cardOf()} studio={makeFakeStudio({ doc: docWith(planOf()) })} />);
+    for (const price of screen.getAllByTestId('work-step-price')) expect(price.className.split(/\s+/)).toContain('max-w-full');
   });
 
   it('Approve is ink: no colour on it or on a price (the Colour layer rule)', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc: docWith(planOf()), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    const approve = screen.getByRole('button', { name: /^Approve the plan of work/ });
+    const approve = screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ });
     // The primary fill is the ink under the Atlas skin (--ds-accent is ink there); never a hue, the spark or a status.
     expect(approve.className).not.toMatch(/hue|spark|success|warning|danger|STUDIO_|wash/i);
     for (const price of screen.getAllByTestId('work-step-price')) expect(price.className).not.toMatch(/accent|spark|hue|success|warning|danger/);
@@ -147,7 +177,7 @@ describe('WorkPlanCard', () => {
     const half = STEPS.map((s, i) => ({ ...s, status: (i < 2 ? 'done' : 'todo') as WorkStep['status'] }));
     const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', steps: half, approvedUsd: 0.68, stop: { reason: 'stopped', at: 2 } })), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    const resume = screen.getByRole('button', { name: /^Resume the plan of work/ });
+    const resume = screen.getByRole('button', { name: /^Resume\b.*, what is left of the plan of work$/ });
     // What Resume carries on with: the pages and the cover, at their approved quotes.
     expect(resume.textContent).toMatch(/^Resume · ≈ ?\$0\.56$/);
     fireEvent.click(resume);
@@ -163,7 +193,7 @@ describe('WorkPlanCard', () => {
     showUsagePrices(2);
     const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', stop: { reason: 'budget', at: 2 } })) });
     const { container } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    const resume = screen.getByRole('button', { name: /^Resume the plan of work/ });
+    const resume = screen.getByRole('button', { name: /^Resume\b.*, what is left of the plan of work$/ });
     expect(container.textContent).not.toMatch(NO_DOLLARS);
     expect(resume.getAttribute('aria-label')).not.toMatch(NO_DOLLARS);
     // Ink like Approve: no colour on a control that spends.
@@ -183,7 +213,7 @@ describe('WorkPlanCard', () => {
     const studio = makeFakeStudio({ doc: docWith(planOf({ stop: { reason: 'checkpoint', at: 2 } })), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
     expect(screen.getByText('Your checkpoint')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Approve the plan of work/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ })).toBeInTheDocument();
   });
 
   it('closed or no longer the comic’s plan: one line, no buttons', () => {

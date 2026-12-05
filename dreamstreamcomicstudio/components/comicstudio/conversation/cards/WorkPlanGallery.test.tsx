@@ -20,7 +20,7 @@ describe('WorkPlanGallery', () => {
     const allowance = figures.find((f) => /DreamStream’s allowance/.test(f.textContent ?? ''))!;
     expect(allowance.textContent).not.toMatch(/\$\s?\d/);
     expect(within(allowance).getByTestId('work-plan-left').textContent).toBe('63% of your usage left');
-    expect(screen.getAllByRole('button', { name: /^Approve the plan of work/ })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^Approve · .*, the whole plan of work$/ })).toHaveLength(3);
     expect(container.querySelector('[data-plan-run="bar"]')).not.toBeNull();
     expect(container.querySelector('[data-plan-run="stepper"]')).not.toBeNull();
     expect(screen.getByText('Your checkpoint')).toBeInTheDocument();
@@ -29,7 +29,7 @@ describe('WorkPlanGallery', () => {
     expect(screen.getByText('Ended. Anything it already made is kept.')).toBeInTheDocument();
     // The paused plan's card is its one home: Resume (what is left) and End plan.
     const paused = figures.find((f) => /Paused with Stop/.test(f.textContent ?? ''))!;
-    expect(within(paused).getByRole('button', { name: /^Resume the plan of work/ })).toBeInTheDocument();
+    expect(within(paused).getByRole('button', { name: /^Resume\b.*, what is left of the plan of work$/ })).toBeInTheDocument();
     expect(within(paused).getByRole('button', { name: 'End plan' })).toBeInTheDocument();
     // The writer's plan is a paid row: it reads its price (and its at-most), never Free.
     const key = figures.find((f) => /offered on an own key/.test(f.textContent ?? ''))!;

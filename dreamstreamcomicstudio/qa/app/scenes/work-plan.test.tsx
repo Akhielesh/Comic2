@@ -27,7 +27,7 @@ describe('work-plan QA scene', () => {
     const card = screen.getByRole('region', { name: 'Plan of work' });
     expect(card.textContent).not.toMatch(NO_DOLLARS);
     expect(screen.getByTestId('work-plan-left').textContent).toBe('62% of your usage left');
-    fireEvent.click(screen.getByRole('button', { name: /^Approve the plan of work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
     await waitFor(() => expect(qaOps().some((op) => op.kind === 'act' && (op.payload as { type?: string }).type === 'approve_work_plan')).toBe(true));
   });
 
@@ -42,14 +42,14 @@ describe('work-plan QA scene', () => {
     render(<scene.Scene />);
     expect(screen.getByRole('status')).toHaveTextContent('Step 3 of 4 · Drawing pages…');
     expect(document.querySelector('[data-plan-run]')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: /^Approve the plan of work/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Approve · .*, the whole plan of work$/ })).toBeNull();
   });
 
   it('paused: the card carries Resume and End plan, recorded with the plan id', async () => {
     at('&state=paused&who=key');
     render(<scene.Scene />);
     expect(screen.getByRole('button', { name: 'End plan' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Resume the plan of work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Resume\b.*, what is left of the plan of work$/ }));
     await waitFor(() =>
       expect(qaOps().some((op) => op.kind === 'act' && (op.payload as { type?: string; planId?: string }).type === 'resume_work_plan' && (op.payload as { planId?: string }).planId === 'wp_qa_plan')).toBe(true)
     );

@@ -673,7 +673,10 @@ card the creator approves once; the server then runs every step itself, one afte
   their usage, never dollars. Each paid row after the first has a "Show me first" checkpoint (off by default: the owner's
   rule is no further stop after the one Approve unless the plan grows). The footer shows the total, the at-most total
   and what is left ("62% of your usage left", or "$4.20 left on your key"). Then Approve, in ink, with Not now beside
-  it. No colour sits on or beside a price. Approve sends `{planId, quotedUsd: total, checkpoints}`. While it is
+  it. No colour sits on or beside a price. A long price (a share with its at-most) wraps inside its row on a phone
+  rather than widening the card. Approve and Resume are named by exactly what they show, then what they cover ("Approve
+  · ≈ $0.68, the whole plan of work"; `spendButtonName`), so voice control can say the button a person sees (WCAG 2.5.3).
+  Approve sends `{planId, quotedUsd: total, checkpoints}`. While it is
   offered, the stage strip's next step is "Review the plan of work" and opens this card (`review_work_plan`, place
   `approval`), never Plan or Draw on the Pages tab.
 - **Approve, checked:** the server reads the plan again after every network read it waits on (fresh quotes, the
