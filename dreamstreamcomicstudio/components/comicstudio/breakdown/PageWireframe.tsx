@@ -19,6 +19,10 @@
 // Frames when present (Ship 2 B1): a page shown in its panel frames — or planned on frames not drawn yet — passes
 // `frames` (wireframeFramesOf), and the wireframe draws those boxes, insets above their hosts by z, exactly where the
 // page shows them. Without `frames` the wireframe is what it always was.
+//
+// Pencil (dr-storyboard): the reader's Storyboard mode draws a planned page as `tone="pencil"`: pencil frames on the
+// reader's paper in its ink tokens (the same in both themes, like every page in the reader), panel numbers and shot
+// glyphs only. No colour, no fit marks and no line dots: the reader letters the lines themselves over it.
 
 import React from 'react';
 import { artModeOf, type Box, type Page, type ShotType } from '../../../shared/comic/doc';
@@ -94,7 +98,20 @@ export interface PageWireframeProps {
   label?: string;
   /** The page's frames (wireframeFramesOf), one per panel: drawn instead of the summary boxes, by z. */
   frames?: readonly WireframeFrame[];
+  /**
+   * 'board' (default): the board's tile, in theme tokens with fit and line dots. 'pencil': a planned page in the
+   * reader's Storyboard mode, pencil on the reader's paper, no colour, no dots (the reader letters the lines).
+   */
+  tone?: 'board' | 'pencil';
 }
+
+/** The pencil tone's paper and marks: the reader's ink-on-paper tokens (readerDesigns.css), never a colour. */
+const PENCIL = {
+  paper: 'var(--ds-reader-paper-back)',
+  frame: 'var(--ds-reader-ink-faint)',
+  active: 'var(--ds-reader-ink)',
+  mark: 'var(--ds-reader-ink-faint)'
+} as const;
 
 const MAX_DOTS = 4;
 
@@ -121,7 +138,8 @@ const FitMark: React.FC<{ dot: FitDot; cx: number; cy: number; r: number; n: num
   );
 };
 
-export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, detail = true, activePanel, fit = true, className, label, frames }) => {
+export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, detail = true, activePanel, fit = true, className, label, frames, tone = 'board' }) => {
+  const pencil = tone === 'pencil';
   const ratio = aspectNumber(aspect);
   const H = 1 / ratio;
   const font = Math.min(0.085, 0.06 * Math.max(1, H));
@@ -139,10 +157,10 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
       focusable="false"
       {...a11y}
     >
-      <rect x={0} y={0} width={1} height={H} style={{ fill: 'var(--ds-raised)' }} />
+      <rect x={0} y={0} width={1} height={H} data-wireframe-tone={tone} style={{ fill: pencil ? PENCIL.paper : 'var(--ds-raised)' }} />
       {panels.length === 0 && (
-        <text x={0.5} y={H / 2} textAnchor="middle" dominantBaseline="middle" style={{ fill: 'var(--ds-muted)', fontSize: 0.07 }}>
-          No panels
+        <text x={0.5} y={H / 2} textAnchor="middle" dominantBaseline="middle" style={{ fill: pencil ? PENCIL.mark : 'var(--ds-muted)', fontSize: 0.07 }}>
+          {pencil ? 'No panels yet' : 'No panels'}
         </text>
       )}
       {order.map(({ p, i }) => {
@@ -156,7 +174,7 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
         const caps = Math.min(MAX_DOTS, p.captions);
         const dotR = Math.min(0.018, h * 0.08);
         const showText = detail && w > 0.14 && h > 0.1;
-        const fitDot = fit ? fitDotOf(p.fitState) : undefined;
+        const fitDot = fit && !pencil ? fitDotOf(p.fitState) : undefined;
         const over = fitDot === 'overfull';
         // The fit dot sits in the top-right corner; it stays legible on a 96 px tile (≥ ~3 px radius) and never
         // grows past a small fraction of its own panel.
@@ -171,13 +189,24 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
               height={h}
               rx={0.008}
               vectorEffect="non-scaling-stroke"
-              style={{
-                fill: on ? 'var(--ds-accent-soft)' : 'var(--ds-surface-soft)',
-                stroke: on ? 'var(--ds-accent)' : over ? FIT_DOT_COLOR.overfull : 'var(--ds-hairline)',
-                strokeWidth: on || over ? 1.5 : 1
-              }}
+              style={
+                pencil
+                  ? { fill: 'none', stroke: on ? PENCIL.active : PENCIL.frame, strokeWidth: on ? 2 : 1.25 }
+                  : {
+                      fill: on ? 'var(--ds-accent-soft)' : 'var(--ds-surface-soft)',
+                      stroke: on ? 'var(--ds-accent)' : over ? FIT_DOT_COLOR.overfull : 'var(--ds-hairline)',
+                      strokeWidth: on || over ? 1.5 : 1
+                    }
+              }
             />
-            {showText && (
+            {showText && pencil && (
+              // The pencil tone numbers the panel in its bottom corner (its beat is captioned at the top by the reader)
+              // and names the shot beside it.
+              <text x={x + w - pad} y={y + h - pad} textAnchor="end" style={{ fill: PENCIL.mark, fontSize: font * 0.8 }}>
+                {p.n} · {SHOT_GLYPH[p.shot] ?? ''}
+              </text>
+            )}
+            {showText && !pencil && (
               <>
                 <text x={x + pad} y={y + pad + font * 0.8} style={{ fill: 'var(--ds-muted)', fontSize: font, fontWeight: 600 }}>
                   {p.n}

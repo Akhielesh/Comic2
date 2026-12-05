@@ -96,6 +96,8 @@ export interface ReaderRequest {
   share?: boolean;
   /** Open the immersive reader reading aloud ("Read to me", fn-readaloud): no cover intro, the bar plays at once. */
   readAloud?: boolean;
+  /** Open "Read the plan" (dr-storyboard): the owner's Storyboard mode, planned pages read before they are drawn. */
+  storyboard?: boolean;
 }
 
 // --- live agent (agent-editor plan §3 A1/A2/A4; K3 contract) ---

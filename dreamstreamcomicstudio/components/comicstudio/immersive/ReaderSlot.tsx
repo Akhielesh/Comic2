@@ -16,6 +16,7 @@ import { isProtectedStudioPath } from '../signedAssets';
 import { availableCachedPath, pageImageCache, pickVariant, standInVariant, useCachedImage, type CachePriority } from './pageImageCache';
 import type { Palette } from './ambient';
 import { sanitizeImagePath } from '../../../shared/comic/imagePaths';
+import { StoryboardPage } from '../confidence/StoryboardPage';
 
 export const CURL_GRADIENT =
   'linear-gradient(to right, rgba(0,0,0,0.20) 0%, rgba(0,0,0,0.10) 3%, rgba(255,255,255,0.16) 7%, rgba(0,0,0,0.06) 14%, rgba(0,0,0,0) 32%)';
@@ -277,12 +278,27 @@ const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, i
   );
 };
 
+/**
+ * Storyboard mode (dr-storyboard, the owner's reader only): a planned page not drawn yet, letterboxed on the paper like a
+ * drawn page: its pencil wireframe, lettered lines and beats (confidence/StoryboardPage). No image, nothing to fetch.
+ */
+const StoryboardContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, letteringAriaHidden, visibleLineIds }) => {
+  const box = letterbox(width, height, contentAspect);
+  if (!item.page) return null;
+  return (
+    <div className="absolute overflow-hidden bg-[var(--ds-reader-paper-back)]" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-storyboard="">
+      <StoryboardPage doc={doc} page={item.page} width={box.w} height={box.h} aspect={box.h > 0 ? box.w / box.h : contentAspect} letteringAriaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />
+    </div>
+  );
+};
+
 /** What a slot shows (memoized: it only re-renders when its own inputs change). */
 export const SlotContentView = memo<SlotContentProps>((props) => {
   const { content, items, dedication, endCard } = props;
   if (content.kind === 'item') {
     const item = items[content.index];
-    return item ? <PageContent {...props} item={item} /> : null;
+    if (!item) return null;
+    return item.storyboard ? <StoryboardContent {...props} item={item} /> : <PageContent {...props} item={item} />;
   }
   if (content.kind === 'endpaper') {
     return (
