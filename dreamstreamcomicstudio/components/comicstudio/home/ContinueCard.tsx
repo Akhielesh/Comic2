@@ -12,7 +12,7 @@ import { CARD } from '../../ds/Card';
 import { CLIP_TEXT, HEADING, LIFT, MUTED, OVERLINE, RADIUS_CONTROL, SHADOW_SOFT } from '../../chat/studioDesign';
 import { LoadingState } from '../../ds/LoadingState';
 import { SmartImage } from '../../common/SmartImage';
-import { coverCandidates, myComicCard, type CardStageRow, type CardStageStatus } from './homeModel';
+import { coverCandidates, myComicCard, pageLocale, type CardStageRow, type CardStageStatus } from './homeModel';
 import { CardStageLine, CardStatus, NextStep } from './MyComicCard';
 import type { TaskDestination } from './workspaceTaskTarget';
 
@@ -30,9 +30,6 @@ export interface ContinueCardProps {
   /** The relative time's language; the page's own language by default. */
   locale?: string;
 }
-
-const pageLocale = (): string | undefined =>
-  typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
 
 /**
  * The card: a grid of the cover (a 5 rem column, 7 rem from 640 px) and the words; the buttons run under both on a phone

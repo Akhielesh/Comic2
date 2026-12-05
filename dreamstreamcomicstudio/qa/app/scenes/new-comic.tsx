@@ -3,7 +3,7 @@
 // (`?surface=studio&skin=atlas&fixture=heist-12p`): the header, the left column, the fields, the focus ring and the one
 // fill per view. Three frames, one page, one <main> (the frame's own):
 //   (default)     New comic: the idea form; Start is the view's one fill, New comic an outline;
-//   &view=all     All comics: the frame around a stand-in listing; New comic is the view's one fill;
+//   &view=all     My comics: the frame around a stand-in listing; New comic is the view's one fill;
 //   &drawer=1     below 900 px, the side panel's drawer opened on load (the scrim and sheet rungs, the overlay shadow);
 //   &state=error  the idea form with its create error;
 //   &material=paper  Paper's materials on the frame (the drawer is portalled, so it keeps the page's).
@@ -54,7 +54,7 @@ const ACCOUNT: AccountContextValue = { person: { id: 'qa-person', name: 'Rowan V
 
 const param = (key: string): string | null => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(key));
 
-/** All comics as the dashboard titles it (HEADING + TEXT_3XL); the cards are plain stand-ins with no actions. */
+/** My comics as the dashboard titles it (HEADING + TEXT_3XL); the cards are plain stand-ins with no actions. */
 const AllComicsStandIn: React.FC = () => (
   <div className="mx-auto max-w-7xl p-4 medium:p-8">
     <div className="mb-8 min-w-0">
@@ -102,7 +102,7 @@ function NewComicScene() {
   return (
     <AccountProvider value={ACCOUNT}>
     <div data-comic-theme={material} data-qa-new-comic={view} className="min-h-[100dvh] bg-[var(--ds-canvas)] text-[var(--ds-ink)]">
-      <ComicWorkspaceFrame title={view === 'new' ? 'New comic' : 'All comics'} navigation={navigation} onHome={noop}>
+      <ComicWorkspaceFrame title={view === 'new' ? 'New comic' : 'My comics'} navigation={navigation} onHome={noop}>
         {view === 'new'
           ? <ComicIdeaForm name={name} idea={idea} pending={false} error={error} onName={setName} onIdea={setIdea} onStart={noop} onDraft={noop} onStartBlank={noop} onClassic={noop} onLibrary={noop} />
           : <AllComicsStandIn />}
@@ -112,5 +112,5 @@ function NewComicScene() {
   );
 }
 
-const scene: QaAppScene = { id: 'new-comic', title: 'Start creating: New comic, All comics and the phone drawer in the studio’s look', Scene: NewComicScene };
+const scene: QaAppScene = { id: 'new-comic', title: 'Start creating: New comic, My comics and the phone drawer in the studio’s look', Scene: NewComicScene };
 export default scene;

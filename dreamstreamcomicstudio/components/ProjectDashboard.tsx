@@ -40,6 +40,7 @@ import {
   matchesStageFilter,
   myComicCard,
   orderMyComics,
+  pageLocale,
   pickContinue,
   PROJECT_NAME_MAX,
   STAGE_FILTERS,
@@ -51,8 +52,6 @@ import {
 } from './comicstudio/home/homeModel';
 import { STAGE_LABEL } from '../shared/comic/stage';
 import { withLookBrief } from './comicstudio/library/originalLooks';
-
-export { DUPLICATE_UNAVAILABLE_FOR_STUDIO } from './comicstudio/home/MyComicCard';
 
 /** How a new comic starts: the conversational Comic Studio (default) or a classic pipeline. */
 export type NewComicMode = 'studio' | 'classic' | 'pagestudio';
@@ -68,7 +67,7 @@ const PRIORITY_COVERS = 3;
  */
 const STAGE_WAIT_MS = 1200;
 
-/** A filter toggle in the search bar (Featured, Recent Changes, Has Cover, Has Comments): an outline chip, ink while on. */
+/** A filter toggle in the search bar (Featured, Recently updated, Has cover, Has comments): an outline chip, ink while on. */
 const filterToggle = (on: boolean): string =>
   cn(FILTER_CHIP, on ? FILTER_CHIP_ON : 'border-[var(--ds-hairline)] bg-[var(--ds-canvas)] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', FOCUS_RING);
 
@@ -76,31 +75,48 @@ const filterToggle = (on: boolean): string =>
 type StepFilter = 'all' | 'script' | 'style' | 'world' | 'cover' | 'layout' | 'build' | 'done' | `stage:${StageFilter}`;
 const stageFilterOf = (step: StepFilter): StageFilter | null => (step.startsWith('stage:') ? (step.slice(6) as StageFilter) : null);
 
-/** The grid: one column of row cards on a phone, then as many 17 rem cards as fit (the frame's sidebar may be open). */
-const MY_COMICS_GRID = 'm-0 mb-8 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] sm:gap-4';
+/** The grid: one column of row cards on a phone, then as many 16 rem cards as fit (the frame's sidebar may be open). */
+const MY_COMICS_GRID = 'm-0 mb-8 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] sm:gap-4';
+
+/**
+ * The search bar is laid out by its own width, not the window's (the frame's sidebar takes a share of the window): the
+ * search keeps 16 rem and grows; the filters sit beside it while they fit and wrap under it otherwise. Under 30 rem of
+ * bar they are a two-column grid, so a phone's row reads aligned, not ragged.
+ */
+const TOOLBAR = '[container-type:inline-size]';
+const TOOLBAR_ROW = 'flex flex-wrap items-center gap-3';
+const TOOLBAR_SEARCH = 'min-w-0 grow basis-64';
+const TOOLBAR_FILTERS = 'grid min-w-0 basis-full grid-cols-2 gap-2 [@container(min-width:30rem)]:flex [@container(min-width:30rem)]:basis-auto [@container(min-width:30rem)]:flex-wrap [@container(min-width:30rem)]:items-center';
+const TOOLBAR_SELECT = 'w-full [@container(min-width:30rem)]:w-auto';
+
+type CardModelEntry = { project: Project; row: CardStageRow | undefined; status: CardStageStatus; now: number; locale: string | undefined; model: MyComicCardModel };
 
 /**
  * Each card's words, kept per comic while its inputs are the same objects, so a star or a rename re-renders one card
  * (MyComicCard is memoised) and 150 cards stay smooth.
  */
 function useCardModels(projects: readonly Project[], rows: ReadonlyMap<string, CardStageRow>, status: CardStageStatus, now: number) {
-  const cache = useRef(new Map<string, { project: Project; row: CardStageRow | undefined; status: CardStageStatus; now: number; model: MyComicCardModel }>());
+  // The edit times in the page's language, as on the Continue card (one formatter, homeModel's editedAgo).
+  const locale = pageLocale();
+  const cache = useRef(new Map<string, CardModelEntry>());
   return useMemo(() => {
     const next = new Map<string, MyComicCardModel>();
-    const kept = new Map<string, { project: Project; row: CardStageRow | undefined; status: CardStageStatus; now: number; model: MyComicCardModel }>();
+    const kept = new Map<string, CardModelEntry>();
     for (const project of projects) {
       const row = rows.get(project.id);
       // The read's status only matters to a comic it has no row for yet (its placeholder): a read starting or ending
       // leaves every other card as it was.
       const own: CardStageStatus = row ? 'settled' : status;
       const hit = cache.current.get(project.id);
-      const entry = hit && hit.project === project && hit.row === row && hit.status === own && hit.now === now ? hit : { project, row, status: own, now, model: myComicCard(project, row, own, now) };
+      const entry = hit && hit.project === project && hit.row === row && hit.status === own && hit.now === now && hit.locale === locale
+        ? hit
+        : { project, row, status: own, now, locale, model: myComicCard(project, row, own, now, locale) };
       kept.set(project.id, entry);
       next.set(project.id, entry.model);
     }
     cache.current = kept;
     return next;
-  }, [projects, rows, status, now]);
+  }, [projects, rows, status, now, locale]);
 }
 
 /** Creation failures from the studio API carry user-safe messages; anything else gets ours. */
@@ -139,7 +155,7 @@ interface ProjectDashboardProps {
   openNewComic?: boolean;
   initialLookBrief?: string;
   onNewComicOpened?: () => void;
-  /** Whether the comics workspace shows its New comic form instead of All comics (App names the tab for it). */
+  /** Whether the comics workspace shows its New comic form instead of My comics (App names the tab for it). */
   onNewComicFormChange?: (open: boolean) => void;
   /** The comics host's focused entry. Main-suite and classic dashboards retain their existing UI. */
   comicWorkspace?: boolean;
@@ -203,7 +219,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const beginNewComic = () => { initialEntryChosen.current = true; setClassicForm(false); setIsCreating(true); };
   const formMode = comicWorkspace && classicForm ? 'classic' : 'studio';
   // The frame's brand opens the member's own comics, never the visitor landing ('home' keeps meaning the landing):
-  // All comics when there are comics, the idea form when there are none. While the list is still loading it shows the
+  // My comics when there are comics, the idea form when there are none. While the list is still loading it shows the
   // loading state and lets the first-entry rule above choose once the list arrives. Ignored while a create runs (the
   // frame's other links are disabled then too).
   const showMyComics = () => {
@@ -560,17 +576,16 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       {/* No comics yet: the empty state, until its Create opens the form above (the form is then the one action). */}
       {projects.length === 0 ? (!projectsLoaded ? <LoadingState title="Loading your comics…" /> : isCreating ? null : <MyComicsEmpty onCreate={beginNewComic} />) : (
         <>
-          <div className={cn('mb-6 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', RADIUS_PANEL, SHADOW_SOFT)}>
-            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <div data-comics-toolbar="" className={cn('mb-6 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', TOOLBAR, RADIUS_PANEL, SHADOW_SOFT)}>
+            <div className={TOOLBAR_ROW}>
               <Input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search projects..."
-                aria-label="Search projects"
-                className="lg:flex-1"
+                placeholder="Search comics…"
+                aria-label="Search comics"
+                className={TOOLBAR_SEARCH}
               />
-              {/* Below sm the controls sit on a two-column grid so the row reads aligned, not ragged */}
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <div data-comics-filters="" className={TOOLBAR_FILTERS}>
                 <button
                   type="button"
                   aria-pressed={filterFeatured}
@@ -585,29 +600,29 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                   onClick={() => setFilterRecent((prev) => !prev)}
                   className={cn(filterToggle(filterRecent), 'justify-center')}
                 >
-                  <Clock className="w-4 h-4" aria-hidden /> Recent Changes
+                  <Clock className="w-4 h-4" aria-hidden /> Recently updated
                 </button>
                 <Select
                   size="sm"
                   aria-label="Date range"
-                  wrapperClassName="w-full sm:w-auto"
+                  wrapperClassName={TOOLBAR_SELECT}
                   value={dateRange}
                   onChange={(e) => setDateRange(e.target.value as any)}
                 >
-                  <option value="all">All Dates</option>
-                  <option value="7">Last 7 Days</option>
-                  <option value="30">Last 30 Days</option>
-                  <option value="90">Last 90 Days</option>
+                  <option value="all">All dates</option>
+                  <option value="7">Last 7 days</option>
+                  <option value="30">Last 30 days</option>
+                  <option value="90">Last 90 days</option>
                 </Select>
                 <Select
                   size="sm"
                   aria-label="Sort by"
-                  wrapperClassName="w-full sm:w-auto"
+                  wrapperClassName={TOOLBAR_SELECT}
                   value={sortOption}
                   onChange={(e) => setSortOption(e.target.value as MyComicsSort)}
                 >
                   <option value="updated">Needs you, then recent</option>
-                  <option value="created">Recent Created</option>
+                  <option value="created">Recently created</option>
                   <option value="az">A–Z</option>
                   <option value="za">Z–A</option>
                 </Select>
@@ -618,19 +633,19 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                   onClick={() => setAdvancedOpen((prev) => !prev)}
                   className="col-span-2"
                 >
-                  <Filter aria-hidden /> More Filters
+                  <Filter aria-hidden /> More filters
                 </Button>
               </div>
             </div>
             {advancedOpen && (
-              <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="mt-4 grid grid-cols-1 gap-3 [@container(min-width:40rem)]:grid-cols-3">
                 <Select
                   size="sm"
                   aria-label="Status"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as any)}
                 >
-                  <option value="all">All Statuses</option>
+                  <option value="all">All statuses</option>
                   <option value="generating">Generating</option>
                   <option value="completed">Completed</option>
                   <option value="draft">Draft</option>
@@ -641,7 +656,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                   value={stepFilter}
                   onChange={(e) => setStepFilter(e.target.value as StepFilter)}
                 >
-                  <option value="all">All Steps</option>
+                  <option value="all">All steps</option>
                   {/* The studio's stages read each comic's saved stage; a comic without one matches none of them. */}
                   <optgroup label="Studio stage">
                     {STAGE_FILTERS.map((stage) => (
@@ -665,7 +680,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                     onClick={() => setHasCoverFilter((prev) => !prev)}
                     className={cn(filterToggle(hasCoverFilter), 'flex-1 justify-center')}
                   >
-                    Has Cover
+                    Has cover
                   </button>
                   <button
                     type="button"
@@ -673,11 +688,11 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                     onClick={() => setHasCommentsFilter((prev) => !prev)}
                     className={cn(filterToggle(hasCommentsFilter), 'flex-1 justify-center')}
                   >
-                    Has Comments
+                    Has comments
                   </button>
                 </div>
                 <Button size="sm" variant="ghost" onClick={resetFilters}>
-                  Reset Filters
+                  Reset filters
                 </Button>
               </div>
             )}
@@ -765,7 +780,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   );
   // The apex dashboard paints its own canvas and ink across the full width, so the page reads in both themes.
   if (!comicWorkspace) return <div className={cn('min-h-full text-[var(--ds-ink)]', CANVAS_BG)}>{dashboard}</div>;
-  return <ComicWorkspaceFrame title={isCreating ? (classicForm ? 'Classic editor' : 'New comic') : 'All comics'}
+  return <ComicWorkspaceFrame title={isCreating ? (classicForm ? 'Classic editor' : 'New comic') : 'My comics'}
     onHome={showMyComics}
     navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: !!createPending,
       stageRows: stages.rows,

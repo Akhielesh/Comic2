@@ -177,7 +177,7 @@ describe('My comics: one stage read, Needs you first', () => {
     ]);
     renderDashboard([studio('a', 'Alpha', 1), studio('b', 'Bravo', 2), studio('c', 'Charlie', 3)], {}, loader);
     await screen.findByRole('list', { name: 'Your comics' });
-    fireEvent.click(screen.getByRole('button', { name: /More Filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
     const step = screen.getByRole('combobox', { name: 'Step' });
     fireEvent.change(step, { target: { value: 'stage:draw' } });
     expect(gridTitles()).toEqual(['Alpha']);
@@ -185,7 +185,8 @@ describe('My comics: one stage read, Needs you first', () => {
     expect(gridTitles()).toEqual(['Bravo']);
     fireEvent.change(step, { target: { value: 'stage:story' } });
     expect(screen.getByRole('status')).toHaveTextContent('No comics match');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    // The empty state's own Reset filters (the open filter panel has one by the same name, doing the same).
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Reset filters' }));
     expect(gridTitles()).toEqual(['Alpha', 'Bravo', 'Charlie']);
   });
 });
@@ -393,7 +394,7 @@ describe('My comics: empty', () => {
 
   it('nothing matching is a working view: no wash, and Reset filters brings every comic back', async () => {
     const { container } = renderDashboard([studio('a', 'Alpha', 1)], { accountId: undefined });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search projects' }), { target: { value: 'zzz' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'zzz' } });
     expect(screen.getByRole('status')).toHaveTextContent('No comics match');
     expect(container.querySelectorAll('[class*="--ds-wash-"]')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));

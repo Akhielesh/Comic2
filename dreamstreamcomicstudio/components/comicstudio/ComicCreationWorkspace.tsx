@@ -23,7 +23,7 @@ export const WORKSPACE_NAV_DRAWER_BELOW = 900;
 const placeOf = (view: ComicPanelLinks['activeView']): PanelPlace => (view === 'new' ? 'new' : view === 'images' ? 'images' : 'all');
 
 /**
- * The frame around My comics (All comics), New comic and Images: the studio's header, and the one side panel
+ * The frame around My comics, New comic and Images: the studio's header, and the one side panel
  * (components/comicstudio/panel) docked open or as a slim rail from 900 px, a drawer below. Open or rail is the viewer's
  * one choice for the whole studio (panelPreference.ts); the frame starts open wherever it docks.
  */

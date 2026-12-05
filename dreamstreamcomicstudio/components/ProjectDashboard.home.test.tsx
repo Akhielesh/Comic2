@@ -113,7 +113,7 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     expect(first.props.onCreateProject).not.toHaveBeenCalled();
   });
 
-  it('from the idea form, the brand shows All comics when comics exist and never leaves for the landing', () => {
+  it('from the idea form, the brand shows My comics when comics exist and never leaves for the landing', () => {
     const { props } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true, openNewComic: true });
     expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
     fireEvent.click(brand());
@@ -140,7 +140,7 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     expect(props.onCreateProject).not.toHaveBeenCalled();
   });
 
-  it('from All comics, the brand stays on All comics', () => {
+  it('from My comics, the brand stays on My comics', () => {
     const { props } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
     expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
     fireEvent.click(brand());
@@ -220,10 +220,10 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('settings', 'settings');
   });
 
-  it('keeps the frame’s New comic as the only fill on All comics', () => {
+  it('keeps the frame’s New comic as the only fill on My comics', () => {
     const { container } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
-    // The frame's own fills: the side panel marks its New comic fill (only on All comics, panelStyles.ts PANEL_FILL), and
+    // The frame's own fills: the side panel marks its New comic fill (only on My comics, panelStyles.ts PANEL_FILL), and
     // Start is always filled (comicCreationWorkspace.css). The rest of the app marks a fill with the class or the variant.
     const FILLS = '.comics-primary-action, [data-variant="create"], [data-panel-fill], .comic-idea-start';
     const fills = container.querySelectorAll(FILLS);
@@ -241,7 +241,7 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(screen.getAllByRole('heading')[0]).toBe(h1);
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
     const line = screen.getByText('Your OpenRouter key reached its monthly limit.');
-    const search = screen.getByRole('textbox', { name: 'Search projects' });
+    const search = screen.getByRole('textbox', { name: 'Search comics' });
     expect(h1.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -13,7 +13,7 @@ vi.mock('./common/SmartImage', () => ({
 vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client, isStoredSession: () => true }));
 
-import { DUPLICATE_UNAVAILABLE_FOR_STUDIO, ProjectDashboard, syncStudioTitle } from './ProjectDashboard';
+import { ProjectDashboard, syncStudioTitle } from './ProjectDashboard';
 import { fakeSupabase } from '../services/projectRows.testkit';
 import { loadProjects } from '../services/db';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
@@ -272,6 +272,54 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     expect(heading.className).not.toMatch(/(^|\s)(font-display|text-black)(\s|$)/);
   });
 
+  it('the search bar is laid out by its own width: the search keeps 16 rem and the filters wrap under it', () => {
+    renderDashboard([studioProject(), classicProject()]);
+    const search = screen.getByRole('textbox', { name: 'Search comics' });
+    expect(search).toHaveAttribute('placeholder', 'Search comics…');
+    // A container query, not the window: the frame's sidebar takes a share of a 1024 px window.
+    const toolbar = search.closest('[data-comics-toolbar]') as HTMLElement;
+    expect(toolbar.className).toContain('[container-type:inline-size]');
+    expect(search.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-64', 'grow', 'min-w-0']));
+    expect(search.className).not.toMatch(/(^|\s)lg:/);
+    const filters = toolbar.querySelector('[data-comics-filters]') as HTMLElement;
+    expect(filters.parentElement).toBe(search.parentElement);
+    expect(filters.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-wrap']));
+    expect(filters.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['grid', 'grid-cols-2', 'basis-full', 'min-w-0', '[@container(min-width:30rem)]:flex', '[@container(min-width:30rem)]:flex-wrap', '[@container(min-width:30rem)]:basis-auto'])
+    );
+    expect(filters.className).not.toMatch(/(^|\s)sm:/);
+    // Cards: as many 16 rem columns as fit.
+    expect(screen.getByRole('list', { name: 'Your comics' }).className).toContain('sm:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]');
+  });
+
+  it('every filter reads in sentence case, and the recent filter says "Recently updated"', () => {
+    renderDashboard([studioProject()]);
+    for (const name of ['Featured', 'Recently updated', 'More filters']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Recent Changes/ })).toBeNull();
+    const options = (label: string) => within(screen.getByRole('combobox', { name: label })).getAllByRole('option').map((o) => o.textContent);
+    expect(options('Date range')).toEqual(['All dates', 'Last 7 days', 'Last 30 days', 'Last 90 days']);
+    expect(options('Sort by')).toEqual(['Needs you, then recent', 'Recently created', 'A–Z', 'Z–A']);
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    expect(options('Status')[0]).toBe('All statuses');
+    expect(options('Step')[0]).toBe('All steps');
+    for (const name of ['Has cover', 'Has comments', 'Reset filters']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  });
+
+  it('every card writes its edit time in the page’s language, as the Continue card does', () => {
+    document.documentElement.lang = 'fr';
+    try {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW + 2 * 3_600_000);
+      try {
+        renderDashboard([studioProject()]);
+        expect(statusOf(cardFor('Spice Market'))).toBe('2 of 6 pages drawn · edited il y a 2 heures');
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      document.documentElement.lang = '';
+    }
+  });
+
   it('shows each comic’s stage line, status and cover; a classic card names its editor and opens it with Edit', () => {
     renderDashboard([studioProject(), classicProject()]);
 
@@ -307,13 +355,12 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     expect(blank.querySelector('[data-slot="my-comic-cover"] [data-slot="cover-empty"]')).not.toBeNull();
   });
 
-  it('disables Duplicate for studio comics with an explanation, keeps it for classic ones', async () => {
+  it('hides Duplicate for studio comics (it cannot copy one yet), keeps it for classic ones', async () => {
     const { props } = renderDashboard([studioProject(), classicProject()]);
 
-    const studioDuplicate = within(await openCardMenu('Spice Market')).getByRole('menuitem', { name: DUPLICATE_UNAVAILABLE_FOR_STUDIO });
-    expect(studioDuplicate).toHaveAttribute('aria-disabled', 'true');
-    expect(studioDuplicate).toHaveTextContent('Not yet for studio comics');
-    fireEvent.click(studioDuplicate);
+    const studioMenu = await openCardMenu('Spice Market');
+    expect(within(studioMenu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Rename', 'Mark as featured', 'Details', 'Delete…']);
+    expect(studioMenu).not.toHaveTextContent(/Duplicate/);
     expect(props.onDuplicateProject).not.toHaveBeenCalled();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await flush();
