@@ -257,37 +257,55 @@ read aloud; the owner's inline Read view opens the full-screen reader for it (be
   get the narrator (the device's default voice for the language); each speaker gets a steady voice, pitch and rate,
   seeded by the character's id (`hashString`), so Maya always sounds like Maya. Whispers are softer and slower,
   thoughts a little quieter, shouts quicker. An untranslated line keeps its own language and voice. Withheld and
-  wordless pages add nothing.
+  wordless pages add nothing. Voices come from the same pool Listen uses (`services/readAloud.localVoicesFor`: the
+  exact locale, then the same language), with the device's novelty voices (Bubbles, Zarvox, Bad News, Whisper …) left
+  out unless they are all it has; each pool is sorted by name, so a character's voice never depends on the order the
+  device lists its voices in.
 - **Following the voice** (`immersive/useNarration.ts`). After the last line on the pages in view the page turns by
   itself after a short breath; a wordless page holds for 2 s, then turns; after the last line the book turns to the
   End card and stops. A turn the person makes (swipe, key, scrubber) takes over: reading carries on from the first line
-  of the page they turned to. In the scrolling column the column scrolls to each panel instead of turning. The only
-  timer is that hold, a local UI timeout cleared on every change, pause, stop and unmount.
+  of the page they turned to (while paused, that line only marks where Play picks up). In the scrolling column the
+  column scrolls to each panel instead of turning, and its own scroll never cuts off the line being read (a hand
+  scroll to the page being read neither). The only timer is that hold, a local UI timeout cleared on every change,
+  pause, stop and unmount.
 - **Guided follow.** While a line is read at the whole-page fit, the camera eases to its panel and the spotlight dims
   around it (`BookStage focus`, `guidedModel.cameraFor`, capped zoom). A turn eases the camera home first. With reduced
   motion (the OS setting or the reader's own) the camera never moves; only the spotlight marks the panel. A page laid
-  out to the width is not followed.
+  out to the width is not followed. Paused on a line the voice or a step reached, the camera stays on it; paused after
+  the person turned the page by hand, it stays home (`Narration.focused`) until Play.
 - **The spoken balloon** gets an ink ring (`BalloonLayer`, `SpokenLineContext`): a 2 px ink line just outside its outline
   with a paper halo so it reads on dark art, turning with the balloon. No colour. Lettering painted into the art
   (`in_art`) has no balloon to ring.
 - **The controls** (`immersive/NarrationBar.tsx`): one glass bar in the bottom thumb zone, in place of the scrubber
-  while it is open, with one large Play/Pause in the middle, the previous and next line on either side (pointing the
-  way the book reads), the speed (0.75×, 1×, 1.25×) and Stop. It stays while the HUD fades. **Space** plays and pauses
-  while the bar is open (instead of turning). Pause cancels the voice and keeps the line; Play says that line again
-  (pause and resume are unreliable across browsers). **Media Session**: headphone and lock-screen play, pause, previous
-  and next line, with the comic's title and author.
-- **Settings** (`ReaderSettingsSheet`, shown only with a voice): Read to me speed and **Skip sound effects**. Both stay
-  on this device (`readerPrefs`: `readRate` 0.75 or 1.25, `skipSfx`; absent is 1× and read them, so prefs stored
+  while it reads or waits paused, with one large Play/Pause in the middle, the previous and next line on either side,
+  the speed (0.75×, 1×, 1.25×) and Stop. The row runs the way the book reads (`dir`: a right-to-left manga has its
+  previous line on the right, in an English edition too). Every control is a fixed 44 px circle (Play 56 px), so the
+  Table read row is 290 px and fits a 320 px phone. It stays while the HUD fades. **Space** plays and pauses while
+  the bar is open (instead of turning). Pause cancels the voice and keeps the line; Play says that line again (pause
+  and resume are unreliable across browsers). Previous on the first line reads it again; Next on the last line goes on
+  to the End card. A line stepped to while paused is said to a screen reader (a polite live region: who says it, then
+  the words); while the voice reads, it says the line itself. Before the first Play, and after the last line, Read to
+  me is **ready**: a small **Read to me** pill beside the page scrubber (`NarrationReady`, fading with the HUD), so a
+  reader who never plays keeps the scrubber. Keyboard focus follows the swap: the pill hands it to the bar's Play, and
+  Stop hands it to the pill or the HUD's Read to me, so focus is never dropped on the page. **Media Session** (best effort): while it reads, the page offers play,
+  pause, previous and next line and the comic's title and author to the media keys, cleared when it stops. Most
+  browsers hand media keys and the lock screen only to a page playing audio, which the device's speech is not, so
+  these are a convenience, never the only way; nothing keeps the voice going on a locked screen (it pauses with the
+  tab).
+- **Settings** (`ReaderSettingsSheet`, shown only with a voice): Read to me speed and **Skip sound effects**, in English
+  like the rest of the sheet (`lang="en"`). Both stay on this device (`readerPrefs`: `readRate` 0.75 or 1.25, `skipSfx`; absent is 1× and read them, so prefs stored
   before read back unchanged).
 - **Stops by itself.** It pauses on its line when the tab goes to the background (`visibilitychange`) and when anything
   else starts speaking (Listen, the composer's mic, a speaker on choices: one owner per window); it stops when the
   reader closes.
 - **Every name speaks the reading language** (`readerStrings`: `readToMe`, `playReading`, `pauseReading`,
-  `previousLine`, `nextLine`, `readingSpeed`, `stopReading`, `flagLine`, `lineFlagged`, `skipSoundEffects`).
+  `previousLine`, `nextLine`, `readingSpeed`, `stopReading`, `flagLine`, `lineFlagged`); the settings sheet stays
+  English.
 - **The creator's choice** (`ReaderSettings.readAloud`, `readAloudOf`): storybooks open with the bar ready, everything
   else does not, unless the creator says otherwise: the **Read to me** switch in the Read view's Reader look sheet, or the
-  Director (`set_reader_options readAloud`, free; null clears it, as the undo of a first choice does). Ready means the bar shows; Play still waits for a tap, since nothing speaks by itself. Older comics with
-  no choice follow their kind.
+  Director (`set_reader_options readAloud`, free; null clears it, as the undo of a first choice does). Ready means the
+  Read to me pill shows beside the scrubber; Play still waits for a tap, since nothing speaks by itself. Older comics
+  with no choice follow their kind.
 - **Opening it reading.** `open_reader {immersive: true, readAloud: true}` (a `ReaderRequest` with `readAloud`) opens the
   owner's full-screen reader past the cover intro and starts reading as soon as the device's voices are known; the tap
   that asked for it unlocks speech (`unlockSpeech`, one silent utterance, as iOS needs a gesture). Young and simple
@@ -296,20 +314,27 @@ read aloud; the owner's inline Read view opens the full-screen reader for it (be
 ### Table read (the owner's studio Read view)
 
 The owner's Read tab shows a ghost **Table read** button (`data-action="table-read"`) only when the device has a voice
-for the edition. It opens the full-screen reader reading aloud with **Flag this line** in the bar (and headphone
-"next" flags the line instead of skipping it). Flags live on this device, one key per comic
+for the edition. It opens the full-screen reader reading aloud with **Flag this line** in the bar (and, where the
+browser hands the media keys to the page, headphone "next" flags the line instead of skipping it). A flag keeps the
+edition it was heard in when that is not the comic's own language. Flags live on this device, one key per comic
 (`services/tableReadFlags.ts`, `comicstudio.tableRead.v1.<comicId>`, the newest 200 kept; with storage blocked they last the visit), and a
 flag whose line left the comic drops out. Under the reader a strip says "N lines flagged in your Table read" with
 **Send to the Director** and **Clear**. Send puts one message in the composer (`composerBus.composeInStudio`, focused)
 and never sends it: the owner reads it and taps Send. The message (`shared/comic/reviewNotes.tableReadMessage`) lists
-each flagged line in reading order with its page, panel and who says it, the words quoted, capped at 20 lines ("(and N more)"). Only the
+each flagged line in reading order with its page, panel and who says it, quoted in the words the owner heard: a
+translated edition's, named ("… read aloud in the Spanish edition", or per line when the flags mix editions). One
+message carries at most 20 lines; only those flags are let go, and the rest stay flagged for the next one. Only the
 studio's Read tab passes `tableRead` to `ImmersiveReader`; the shared and public readers never do.
 
-Proof: `immersive/narration.test.ts` (order, right to left, Skip sound effects, voice seeding, whispers and shouts,
-Arabic lines), `immersive/useNarration.test.ts` (turns, takeover, pause, the hidden tab, Media Session, the Table read
-flag on next), `immersive/ImmersiveReader.readAloud.test.tsx` (no voice no button, Space, the hidden tab, the creator's
-choice, the speed kept, the read-only gate: only the studio's Read view passes Table read), `services/speech.test.ts`,
-`services/tableReadFlags.test.ts`, `shared/comic/reviewNotes.tableRead.test.ts`, `board/ReaderTab.tableRead.test.tsx`,
+Proof: `immersive/narration.test.ts` (order, right to left, Skip sound effects, voice seeding, no novelty voices,
+whispers and shouts, Arabic lines), `immersive/useNarration.test.ts` (turns, takeover, pause, the hidden tab, the
+scrolling column never cutting a line off, Previous on the first line and Next on the last, Guided View home after a
+hand turn while paused, a device that refuses the words, Media Session and its title cleared, the Table read flag on
+next), `immersive/ImmersiveReader.readAloud.test.tsx` (no voice no button, Space, the hidden tab, the creator's choice
+as a pill beside the scrubber, the step said to a screen reader, a right-to-left bar, the speed kept, the read-only
+gate: only the studio's Read view passes Table read), `services/speech.test.ts` (one voice list per page),
+`services/readAloud.test.ts`, `services/tableReadFlags.test.ts`, `shared/comic/reviewNotes.tableRead.test.ts` (20 at a
+time, the edition's words), `board/ReaderTab.tableRead.test.tsx` (the rest stay flagged, a translated edition),
 `immersive/readerPrefs.test.ts`, `i18n/readerStrings.test.ts`, `server/src/comic/sanitize/reader.test.ts`,
 `server/src/comic/tools/reader.test.ts`.
 

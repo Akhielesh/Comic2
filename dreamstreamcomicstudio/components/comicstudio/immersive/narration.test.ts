@@ -127,6 +127,17 @@ describe('voice seeding', () => {
     expect(maya.rate).toBeLessThanOrEqual(1.06);
   });
 
+  it('never gives a character a novelty voice (Bubbles, Zarvox …); a device with nothing else still reads', () => {
+    const NOVELTY = ['Bubbles', 'Zarvox', 'Bad News', 'Whisper', 'Good News (Enhanced)'].map((n) => V(n, 'en-US'));
+    const withJoke = [...VOICES, ...NOVELTY];
+    expect(voicesForLang(withJoke, 'en-US').map((v) => v.name)).toEqual(['Ava', 'Cleo', 'Ben', 'Dan']);
+    for (const id of ['c_maya', 'c_frog', 'c_owl', 'c_dad', 'c_mum', 'c_cat', 'c_fox', 'c_bee']) {
+      expect(['Cleo', 'Ben', 'Dan']).toContain(lineVoice(line({ speakerId: id }), withJoke, 'en').voice?.name);
+    }
+    // Only novelty voices for the language: better a silly voice than silence.
+    expect(narratorVoice(NOVELTY, 'en')?.name).toBe('Bad News');
+  });
+
   it('different characters sound different', () => {
     const ids = ['c_maya', 'c_frog', 'c_owl', 'c_dad', 'c_mum'];
     const sounds = new Set(ids.map((id) => JSON.stringify(lineVoice(line({ speakerId: id }), VOICES, 'en'))));

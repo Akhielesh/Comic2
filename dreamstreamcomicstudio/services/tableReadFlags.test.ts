@@ -74,4 +74,18 @@ describe('Table read flags on this device', () => {
     expect(result.current.flags).toEqual([]);
     expect(readTableReadFlags('cm_1')).toEqual([]);
   });
+
+  it('a flag keeps the edition it was heard in; sending lets go of only the lines the message carried', () => {
+    const { result } = renderHook(() => useTableReadFlags(docOf(['l1', 'l2', 'l3'])));
+    act(() => result.current.toggle({ lineId: 'l1', pageId: 'pg_1' }, 'es'));
+    act(() => result.current.toggle({ lineId: 'l2', pageId: 'pg_1' }));
+    act(() => result.current.toggle({ lineId: 'l3', pageId: 'pg_1' }));
+    expect(readTableReadFlags('cm_1').map((f) => f.lang)).toEqual(['es', undefined, undefined]);
+    act(() => result.current.remove(['l1', 'l2']));
+    expect(result.current.flags.map((f) => f.lineId)).toEqual(['l3']);
+    expect(readTableReadFlags('cm_1').map((f) => f.lineId)).toEqual(['l3']);
+    // A stored language that is not a string is junk.
+    window.localStorage.setItem('comicstudio.tableRead.v1.cm_9', JSON.stringify([{ lineId: 'l1', pageId: 'pg_1', at: 1, lang: 7 }]));
+    expect(readTableReadFlags('cm_9')).toEqual([]);
+  });
 });

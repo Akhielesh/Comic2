@@ -117,4 +117,16 @@ describe('language', () => {
     expect(pickReadAloudVoice(voices, 'es', true)).toBeNull();
     expect(pickReadAloudVoice(voices, 'es', false)?.name).toBe('US');
   });
+
+  it('Listen never picks a novelty voice when the device has a real one', () => {
+    const voices = [
+      { lang: 'en-US', localService: true, name: 'Albert' },
+      { lang: 'en-US', localService: true, name: 'Zarvox' },
+      { lang: 'en-GB', localService: true, name: 'Daniel' }
+    ];
+    expect(pickReadAloudVoice(voices, 'en-US', true)?.name).toBe('Daniel');
+    expect(pickReadAloudVoice(voices, 'fr', false)?.name).toBe('Daniel');
+    // Nothing else for the language: the novelty voice still reads.
+    expect(pickReadAloudVoice(voices.slice(0, 2), 'en-US', true)?.name).toBe('Albert');
+  });
 });

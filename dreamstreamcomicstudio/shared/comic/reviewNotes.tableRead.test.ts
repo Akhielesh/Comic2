@@ -1,5 +1,6 @@
 // Table read (fn-readaloud): the owner's flags become one focused message for the Director, in reading order, each line
-// with its page, panel and speaker, quoted; flags whose line is gone drop out; long sittings are capped.
+// with its page, panel and speaker, quoted in the words they heard (a translated edition's, named); flags whose line is
+// gone drop out; a long sitting goes in messages of at most 20 lines, and the message says which flags it carries.
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc, type Page } from './doc';
 import { liveTableReadFlags, TABLE_READ_MESSAGE_LINES, tableReadMessage, type TableReadFlag } from './reviewNotes';
@@ -39,7 +40,8 @@ describe('Table read flags', () => {
   });
 
   it('makes one message: page, panel and who, the words quoted', () => {
-    const text = tableReadMessage(docOf(), [flag('l3'), flag('l1'), flag('l2'), flag('l4')]);
+    const { text, sent } = tableReadMessage(docOf(), [flag('l3'), flag('l1'), flag('l2'), flag('l4')]);
+    expect(sent.map((f) => f.lineId)).toEqual(['l1', 'l2', 'l3', 'l4']);
     expect(text.split('\n')).toEqual([
       'Table read notes: these lines did not sound right read aloud. Please look at them and suggest better wording:',
       '- Page 1, panel 1, Maya: “Wait for me!”',
@@ -51,19 +53,52 @@ describe('Table read flags', () => {
   });
 
   it('one line reads as one; nothing left means no message', () => {
-    expect(tableReadMessage(docOf(), [flag('l1')])).toMatch(/^Table read notes: this line did not sound right read aloud\. Please look at it/);
-    expect(tableReadMessage(docOf(), [])).toBe('');
-    expect(tableReadMessage(docOf(), [flag('gone')])).toBe('');
+    expect(tableReadMessage(docOf(), [flag('l1')]).text).toMatch(/^Table read notes: this line did not sound right read aloud\. Please look at it/);
+    expect(tableReadMessage(docOf(), [])).toEqual({ text: '', sent: [] });
+    expect(tableReadMessage(docOf(), [flag('gone')])).toEqual({ text: '', sent: [] });
   });
 
-  it('caps a long sitting and long lines', () => {
+  it('a long sitting goes 20 lines at a time: the message carries the first 20 in reading order, the rest wait', () => {
     const d = docOf();
     const many = Array.from({ length: TABLE_READ_MESSAGE_LINES + 3 }, (_, i) => ({ id: `m${i}`, kind: 'speech' as const, speakerId: 'c_maya', text: 'x'.repeat(i === 0 ? 400 : 3) }));
     d.pages = [page('pg_1', 1, [many])];
-    const lines = tableReadMessage(d, many.map((l) => flag(l.id))).split('\n');
-    expect(lines).toHaveLength(1 + TABLE_READ_MESSAGE_LINES + 1);
-    expect(lines[lines.length - 1]).toBe('(and 3 more)');
+    const { text, sent } = tableReadMessage(d, [...many].reverse().map((l) => flag(l.id)));
+    const lines = text.split('\n');
+    expect(lines).toHaveLength(1 + TABLE_READ_MESSAGE_LINES);
+    expect(text).not.toMatch(/more\)/);
+    expect(sent.map((f) => f.lineId)).toEqual(many.slice(0, TABLE_READ_MESSAGE_LINES).map((l) => l.id));
     expect(lines[1].length).toBeLessThan(220);
     expect(lines[1]).toMatch(/…”$/);
+    // The next message carries the rest.
+    const rest = tableReadMessage(d, many.slice(TABLE_READ_MESSAGE_LINES).map((l) => flag(l.id)));
+    expect(rest.sent).toHaveLength(3);
+  });
+
+  it('quotes the words heard in a translated edition, and names it', () => {
+    const d = docOf();
+    d.i18n = {
+      editions: {
+        es: {
+          lang: 'es',
+          lines: { l1: { text: '¡Espérame!', status: 'reviewed', sourceHash: 'h', at: 0 } },
+          balloons: {},
+          register: 'everyday'
+        }
+      },
+      glossary: []
+    };
+    const es = (id: string): TableReadFlag => ({ ...flag(id), lang: 'es' });
+    expect(tableReadMessage(d, [es('l1')]).text.split('\n')).toEqual([
+      'Table read notes: this line did not sound right read aloud in the Spanish edition. Please look at it and suggest better wording:',
+      '- Page 1, panel 1, Maya: “¡Espérame!”'
+    ]);
+    // A mix: each line names where it was heard.
+    expect(tableReadMessage(d, [es('l1'), flag('l2')]).text.split('\n').slice(1)).toEqual([
+      '- Page 1, panel 1, Maya (Spanish edition): “¡Espérame!”',
+      '- Page 1, panel 2, caption (original): “Meanwhile”'
+    ]);
+    // An edition that is gone since: the comic's own words, nothing named.
+    expect(tableReadMessage(d, [{ ...flag('l1'), lang: 'fr' }]).text).toContain('Maya: “Wait for me!”');
+    expect(tableReadMessage(d, [{ ...flag('l1'), lang: 'fr' }]).text).not.toContain('edition');
   });
 });

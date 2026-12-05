@@ -66,8 +66,8 @@ import { IOS_FULLSCREEN_NOTE, markIosFullscreenNoteSeen, shouldShowIosFullscreen
 import { useLowPower } from './useLowPower';
 import { theirPagesHere } from '../handmade/theirHere';
 import { WebtoonStage, type WebtoonStageHandle } from './WebtoonStage';
-import { narrationScript, type NarrationLine } from './narration';
-import { NarrationBar } from './NarrationBar';
+import { lineAnnouncement, narrationScript, type NarrationLine } from './narration';
+import { NarrationBar, NarrationReady } from './NarrationBar';
 import { useNarration } from './useNarration';
 
 export type ImmersiveReaderEndCard = EndCardActions;
@@ -515,8 +515,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const hasVoice = useMemo(() => voiceFor(voices, readLang) !== null, [voices, readLang]);
   const script = useMemo(() => narrationScript(localized, items, { skipSfx: !!prefs.skipSfx, source: doc }), [localized, items, prefs.skipSfx, doc]);
   const canReadAloud = hasVoice && script.length > 0;
-  // The creator's "Read to me" (storybooks by default) and a Read to me opening show the bar; Play waits for a tap unless
-  // the opening asked to read.
+  // The creator's "Read to me" (storybooks by default) and a Read to me opening turn it on; Play waits for a tap (the
+  // small Read to me pill beside the page scrubber) unless the opening asked to read.
   const [narrOpen, setNarrOpen] = useState(() => !!props.readAloudOnOpen || readAloudOf(doc));
   const readSpeed = readRateOf(prefs);
   const followLine = useCallback(
@@ -543,8 +543,11 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     onMediaNext: tableRead ? (line) => tableRead.onFlag(line) : undefined,
     media: { title: localized.cover.title || localized.brief.title || 'Untitled comic', artist: endCard?.authorName }
   });
-  const narrShown = narrOpen && canReadAloud && state.phase !== 'intro';
-  const { play: narrPlay, stop: narrStop } = narration;
+  // On and reading or paused: the bar takes the scrubber's place. On and not started (or read to the end): the pill.
+  const narrOn = narrOpen && canReadAloud && state.phase !== 'intro';
+  const narrActive = narrOn && narration.status !== 'idle';
+  const narrReady = narrOn && narration.status === 'idle';
+  const { play: narrPlay, stop: narrStop, next: narrNext, prev: narrPrev } = narration;
   const openReadAloud = useCallback(() => {
     unlockSpeech();
     setNarrOpen(true);
@@ -562,11 +565,46 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     narrPlay();
   }, [canReadAloud, narrPlay]);
   const spokenLine = narration.line;
+  // Guided View follows the line being read (or paused on), never one that only marks where Play picks up after the
+  // person turned the page by hand (narration.focused).
+  const narrFocused = narrActive && narration.focused;
   const stageFocus = useMemo(
-    () => (narrShown && spokenLine && spokenLine.panelIndex !== undefined ? { itemIndex: spokenLine.itemIndex, panelIndex: spokenLine.panelIndex } : null),
-    [narrShown, spokenLine]
+    () => (narrFocused && spokenLine && spokenLine.panelIndex !== undefined ? { itemIndex: spokenLine.itemIndex, panelIndex: spokenLine.panelIndex } : null),
+    [narrFocused, spokenLine]
   );
-  const spokenLineId = narrShown ? spokenLine?.lineId ?? null : null;
+  const spokenLineId = narrActive ? spokenLine?.lineId ?? null : null;
+  // Previous and next line while paused are silent: a screen reader hears the line stepped to (who says it, then the
+  // words). While the voice reads, it says the line itself. The same line twice still speaks (a no-break space differs).
+  const [stepNote, setStepNote] = useState<{ text: string; lang?: string }>({ text: '' });
+  const castNames = localized.cast;
+  const narrStep = useCallback(
+    (delta: 1 | -1) => {
+      const reading = narration.status === 'playing';
+      const to = delta === 1 ? narrNext() : narrPrev();
+      setStepNote((was) => {
+        if (reading || !to) return { text: '' };
+        const text = lineAnnouncement(to, castNames);
+        return { text: was.text === text ? `${text}\u00a0` : text, lang: to.lang };
+      });
+    },
+    [narration.status, narrNext, narrPrev, castNames]
+  );
+  useEffect(() => {
+    if (narration.status === 'playing') setStepNote((was) => (was.text ? { text: '' } : was));
+  }, [narration.status]);
+  // The pill gives way to the bar on Play, and the bar to the pill after the last line (or to nothing on Stop): keyboard
+  // focus that was on the control that left lands on the one that took its place (Play, the pill, the HUD's Read to me).
+  const narrWasActive = useRef(narrActive);
+  useEffect(() => {
+    if (narrWasActive.current === narrActive) return;
+    narrWasActive.current = narrActive;
+    if (typeof document === 'undefined' || (document.activeElement && document.activeElement !== document.body)) return;
+    const root = rootRef.current;
+    const next =
+      root?.querySelector<HTMLElement>(narrActive ? '[data-testid="narration-play"]' : '[data-testid="narration-ready"]') ??
+      root?.querySelector<HTMLElement>('[data-testid="reader-hud-read-to-me"]');
+    next?.focus({ preventScroll: true });
+  }, [narrActive]);
 
   // ── Commands (keys, taps, wheel, HUD) ─────────────────────────────────────
   const onCommand = useCallback(
@@ -619,7 +657,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     // Buttons keep Space/Enter for themselves.
     if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     // Read to me: Space plays and pauses while its bar is open (instead of turning the page).
-    if (narrShown && (e.key === ' ' || e.key === 'Spacebar') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (narrActive && (e.key === ' ' || e.key === 'Spacebar') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       narration.toggle();
       return;
@@ -1117,25 +1155,35 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           downloadBusy={downloading}
           onFocusWithin={() => pokeHud(true)}
           {...(theirHere.length ? { theirPage: { on: theirOpen, onToggle: () => (theirOpen ? closeTheirPage() : setTheirOpen(true)) } } : {})}
-          {...(canReadAloud ? { readAloud: { on: narrShown, onToggle: () => (narrShown ? closeReadAloud() : openReadAloud()) } } : {})}
+          {...(canReadAloud ? { readAloud: { on: narrActive, onToggle: () => (narrActive ? closeReadAloud() : openReadAloud()) } } : {})}
           scrubber={
-            // The Read to me bar takes the scrubber's place while it is open.
-            state.layout === 'scroll' || narrShown ? null : (
+            // The Read to me bar takes the scrubber's place while it reads or waits paused; ready, it is a pill beside it.
+            narrActive ? null : narrReady ? (
+              <div className="flex w-[min(700px,100%)] items-center justify-center gap-2">
+                <NarrationReady t={t} compact={ff.widthClass === 'compact'} onPlay={openReadAloud} />
+                {state.layout !== 'scroll' && (
+                  <div className="flex min-w-0 flex-1 justify-center">
+                    <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} sliderLabel={t('page')} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
+                  </div>
+                )}
+              </div>
+            ) : state.layout === 'scroll' ? null : (
               <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} sliderLabel={t('page')} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
             )
           }
         />
       )}
 
-      {narrShown && (
+      {narrActive && (
         <NarrationBar
           t={t}
           status={narration.status}
           rtl={rtl}
           speed={readSpeed}
           onToggle={narration.toggle}
-          onPrev={narration.prev}
-          onNext={narration.next}
+          onPrev={() => narrStep(-1)}
+          onNext={() => narrStep(1)}
+          announce={stepNote}
           onSpeed={(next) => onPrefs({ readRate: next === 1 ? undefined : next })}
           onClose={closeReadAloud}
           flag={

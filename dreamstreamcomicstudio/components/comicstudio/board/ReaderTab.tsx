@@ -432,11 +432,14 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     setSheetOpen(false);
     setImmersive({ intro: false, readAloud: true, tableRead: true });
   };
+  // A flag remembers the edition it was heard in (not the comic's own language), so the message quotes those words.
+  const flagHeard = (line: { lineId?: string; pageId?: string }) => tableFlags.toggle(line, sameLanguage(L.lang, source) ? undefined : L.lang);
+  // One message carries at most TABLE_READ_MESSAGE_LINES lines; only those are let go, the rest stay for the next one.
   const sendFlags = () => {
-    const text = tableReadMessage(doc, tableFlags.flags);
+    const { text, sent } = tableReadMessage(doc, tableFlags.flags);
     if (!text) return;
     composeInStudio({ text, focus: true });
-    tableFlags.clear();
+    tableFlags.remove(sent.map((f) => f.lineId));
   };
   const preview = () => {
     setSheetOpen(false);
@@ -703,7 +706,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           endCard={shareUrl ? { shareUrl } : undefined}
           readAloudOnOpen={!!immersive.readAloud}
           // The owner's Table read only: shared and public readers never get "Flag this line" (they only read).
-          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: tableFlags.toggle } : undefined}
+          tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard } : undefined}
           onExit={() => setImmersive(null)}
         />
       )}

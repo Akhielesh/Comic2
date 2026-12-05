@@ -13,6 +13,7 @@
 
 import { hashString } from '../../../shared/comic/hash';
 import type { ComicDoc, Line } from '../../../shared/comic/doc';
+import { langBase, langKey, localVoicesFor } from '../../../services/readAloud';
 import { fieldLanguage, type ReaderItem } from '../reader/readerModel';
 import { panelOrder } from './pageTranscript';
 
@@ -84,6 +85,16 @@ const withLang = (line: NarrationLine, lang: string | undefined): NarrationLine 
 /** Index of the first line on any of these items (a view's items), or -1 when they have none. */
 export const firstLineOf = (script: readonly NarrationLine[], itemIndices: readonly number[]): number => script.findIndex((l) => itemIndices.includes(l.itemIndex));
 
+/**
+ * What a screen reader hears when the person steps to a line by hand (NarrationBar's polite live region): who says it,
+ * when someone does and the cast names them, then the words. Never the voice's own lines while it reads.
+ */
+export const lineAnnouncement = (line: NarrationLine | null, cast: readonly { id: string; name?: string }[]): string => {
+  if (!line) return '';
+  const who = line.speakerId ? cast.find((c) => c.id === line.speakerId)?.name?.trim() : '';
+  return who ? `${who}: ${line.text}` : line.text;
+};
+
 /** Index of the last line on any of these items, or -1. */
 export const lastLineOf = (script: readonly NarrationLine[], itemIndices: readonly number[]): number => {
   for (let i = script.length - 1; i >= 0; i--) if (itemIndices.includes(script[i].itemIndex)) return i;
@@ -113,15 +124,18 @@ export interface LineVoice<V extends NarrationVoice = NarrationVoice> {
 export const READ_RATES = [0.75, 1, 1.25] as const;
 export type ReadRate = (typeof READ_RATES)[number];
 
-const base = (l: string) => l.toLowerCase().replace('_', '-').split('-')[0];
-const norm = (l: string) => l.toLowerCase().replace('_', '-');
 const byName = (a: NarrationVoice, b: NarrationVoice) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-/** The local voices that speak a language, best first: the exact locale, then the same language; each sorted by name. */
+/**
+ * The local voices that speak a language: the exact locale, then the same language (services/readAloud
+ * localVoicesFor, the same voices Listen picks from, novelty voices such as Bubbles or Zarvox left out). Each group is
+ * sorted by name, so a character's voice never depends on the order the device lists its voices in.
+ */
 export const voicesForLang = <V extends NarrationVoice>(voices: readonly V[], lang: string): V[] => {
-  const local = voices.filter((v) => v.localService && v.lang);
-  const exact = local.filter((v) => norm(v.lang) === norm(lang)).sort(byName);
-  const same = local.filter((v) => norm(v.lang) !== norm(lang) && base(v.lang) === base(lang)).sort(byName);
+  const list = localVoicesFor(voices, lang);
+  const key = langKey(lang);
+  const exact = list.filter((v) => langKey(v.lang) === key).sort(byName);
+  const same = list.filter((v) => langKey(v.lang) !== key).sort(byName);
   return [...exact, ...same];
 };
 
@@ -159,7 +173,7 @@ export function lineVoice<V extends NarrationVoice>(line: NarrationLine, voices:
   let pitch = 1;
   let rate = 1;
   if (line.speakerId) {
-    const seed = `${line.speakerId}|${base(lang)}`;
+    const seed = `${line.speakerId}|${langBase(lang)}`;
     const pool = voicesForLang(voices, lang);
     const others = pool.filter((v) => v !== narrator);
     const from = others.length ? others : pool;

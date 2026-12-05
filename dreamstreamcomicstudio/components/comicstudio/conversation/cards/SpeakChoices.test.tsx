@@ -63,6 +63,17 @@ describe('SpeakChoices', () => {
     expect(spoken).toHaveLength(1);
   });
 
+  it('a device that refuses the words leaves the speaker ready again (no error, not stuck on Stop)', () => {
+    synth.speak.mockImplementationOnce(() => {
+      throw new Error('not allowed');
+    });
+    render(<SpeakChoices labels={['4 pages', '6 pages']} />);
+    expect(() => fireEvent.click(screen.getByRole('button', { name: 'Read the choices aloud' }))).not.toThrow();
+    expect(screen.getByRole('button', { name: 'Read the choices aloud' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Read the choices aloud' }));
+    expect(spoken.map((u) => u.text)).toEqual(['4 pages']);
+  });
+
   it('is not there without a local voice for the words, or where the browser cannot speak', () => {
     voices = [{ name: 'Cloud', lang: 'en-US', localService: false }];
     const { unmount } = render(<SpeakChoices question="Which look?" labels={['Crayon']} />);

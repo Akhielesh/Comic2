@@ -174,7 +174,7 @@ describe('useNarration', () => {
     expect(spoken[0].rate).toBeGreaterThan(1);
   });
 
-  it('headphone and lock-screen buttons work while reading; a Table read flags the line on next', () => {
+  it('headphone buttons work while reading (where the browser hands them over); a Table read flags the line on next', () => {
     const onMediaNext = vi.fn();
     const { result, unmount } = setup({ onMediaNext });
     expect(handlers.size).toBe(0);
@@ -188,6 +188,90 @@ describe('useNarration', () => {
     unmount();
     expect(handlers.size).toBe(0);
     expect(synth.cancel).toHaveBeenCalled();
+  });
+
+  it('the scrolling column following the voice never cuts the line off (nor a hand scroll to the page being read)', () => {
+    const follow = vi.fn();
+    const { result, rerender } = setup({ layout: 'scroll', follow });
+    act(() => result.current.play());
+    expect(spoken.map((u) => u.text)).toEqual(['Wait for me!']);
+    expect(follow).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'a' }));
+    // The column scrolled to the panel: the view it reports moves while the line is read.
+    rerender({ layout: 'scroll', follow, view: 0 });
+    // Later the person scrolls back to the page being read: still the line in hand.
+    act(() => vi.advanceTimersByTime(2000));
+    rerender({ layout: 'scroll', follow, view: 1 });
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(spoken.map((u) => u.text)).toEqual(['Wait for me!']);
+    endLine();
+    expect(spoken[1].text).toBe('Too slow');
+  });
+
+  it('Previous on the first line reads it again; Next on the last line goes on to the End card', () => {
+    const first = setup({ view: 0 });
+    act(() => first.result.current.play());
+    expect(spoken.map((u) => u.text)).toEqual(['Pond Days']);
+    act(() => {
+      first.result.current.prev();
+    });
+    expect(spoken.map((u) => u.text)).toEqual(['Pond Days', 'Pond Days']);
+    expect(first.result.current.status).toBe('playing');
+    first.unmount();
+
+    spoken.length = 0;
+    const last = setup({ view: 3 });
+    act(() => last.result.current.play());
+    expect(spoken.map((u) => u.text)).toEqual(['The end of the pond']);
+    let to: NarrationLine | null | undefined;
+    act(() => {
+      to = last.result.current.next();
+    });
+    expect(to).toBeNull();
+    expect(last.dispatch).toHaveBeenLastCalledWith({ type: 'STEP', delta: 1 });
+    expect(last.result.current.status).toBe('idle');
+  });
+
+  it('a page turned by hand while paused only marks where Play picks up: Guided View stays home until Play', () => {
+    const { result, rerender } = setup();
+    act(() => result.current.play());
+    act(() => result.current.pause());
+    // Paused on the line being read: still the panel in focus.
+    expect(result.current.focused).toBe(true);
+    rerender({ view: 3 });
+    expect(result.current.status).toBe('paused');
+    expect(result.current.line?.lineId).toBe('c');
+    expect(result.current.focused).toBe(false);
+    // Stepping to a line puts it in focus again (the person chose it).
+    act(() => {
+      result.current.prev();
+    });
+    expect(result.current.focused).toBe(true);
+    act(() => result.current.play());
+    expect(result.current.focused).toBe(true);
+  });
+
+  it('a device that refuses the words pauses on the line instead of throwing', () => {
+    synth.speak.mockImplementationOnce(() => {
+      throw new Error('not allowed');
+    });
+    const { result } = setup();
+    expect(() => act(() => result.current.play())).not.toThrow();
+    expect(result.current.status).toBe('paused');
+    expect(result.current.line?.lineId).toBe('a');
+  });
+
+  it('the comic’s title is on the media controls only while Read to me is on', () => {
+    const { result, unmount } = setup();
+    mediaSession.metadata = null;
+    act(() => result.current.play());
+    expect(mediaSession.metadata).toMatchObject({ init: { title: 'Pond Days' } });
+    act(() => result.current.pause());
+    expect(mediaSession.metadata).not.toBeNull();
+    act(() => result.current.stop());
+    expect(mediaSession.metadata).toBeNull();
+    act(() => result.current.play());
+    unmount();
+    expect(mediaSession.metadata).toBeNull();
   });
 
   it('Play on the End card starts again from the beginning, once the book is back at the cover', () => {

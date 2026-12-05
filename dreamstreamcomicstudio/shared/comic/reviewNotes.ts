@@ -1,5 +1,7 @@
 import type { ComicDoc, Page, QcReport } from './doc.js';
 import { hashString } from './hash.js';
+import { localizeDoc } from './i18n.js';
+import { languageSpec, sameLanguage } from './languages.js';
 import { safetyStatusOf, PLATFORM_CEILING } from './safety.js';
 
 // Older checks can contain raw provider text. A review note is plain prose, never a URL, key, storage path or markup.
@@ -78,9 +80,11 @@ export interface TableReadFlag {
   pageId: string;
   /** When it was flagged (ms). */
   at: number;
+  /** The edition it was heard in, when not the comic's own language (the message quotes that edition's words). */
+  lang?: string;
 }
 
-/** At most this many lines go into one message (the rest wait for the next one). */
+/** At most this many lines go into one message (the rest stay flagged for the next one). */
 export const TABLE_READ_MESSAGE_LINES = 20;
 const QUOTE_CHARS = 160;
 
@@ -122,25 +126,56 @@ const quote = (text: string): string => {
   return t.length > QUOTE_CHARS ? `${t.slice(0, QUOTE_CHARS - 1).trimEnd()}…` : t;
 };
 
+/** The message for the Director and the flags it carries (only those are done with once it is in the message box). */
+export interface TableReadMessage {
+  text: string;
+  sent: TableReadFlag[];
+}
+
 /**
  * One focused message for the Director from a Table read's flags: each flagged line with its page, panel and speaker,
- * quoted. Empty when no flag's line is left. The studio puts it in the message box; the owner sends it (or not).
+ * quoted in the words the owner heard (a translated edition's, named, when they listened to one). Empty when no flag's
+ * line is left. At most TABLE_READ_MESSAGE_LINES lines, in reading order; `sent` names them, and the rest stay flagged.
+ * The studio puts it in the message box; the owner sends it (or not).
  */
-export function tableReadMessage(doc: Pick<ComicDoc, 'pages' | 'cast'>, flags: readonly TableReadFlag[]): string {
-  const places = placesOf(doc, flags);
-  if (!places.length) return '';
-  const shown = places.slice(0, TABLE_READ_MESSAGE_LINES);
+export function tableReadMessage(doc: ComicDoc, flags: readonly TableReadFlag[]): TableReadMessage {
+  const places = placesOf(doc, flags).slice(0, TABLE_READ_MESSAGE_LINES);
+  if (!places.length) return { text: '', sent: [] };
+  const source = doc.format.language || 'en';
+  // The edition each flag was heard in (null: the comic's own words, or an edition that is gone since).
+  const editions = new Map<string, ComicDoc | null>();
+  const editionOf = (lang: string | undefined): string | null => {
+    if (!lang || sameLanguage(lang, source)) return null;
+    if (!editions.has(lang)) {
+      const localized = localizeDoc(doc, lang);
+      editions.set(lang, localized === doc ? null : localized);
+    }
+    return editions.get(lang) ? lang : null;
+  };
+  const heard = (p: FlagPlace, lang: string | null): string => {
+    if (!lang) return p.text;
+    const page = editions.get(lang)?.pages.find((pg) => pg.id === p.page.id);
+    const line = page?.panels[p.panel - 1]?.lines.find((l) => l.id === p.flag.lineId);
+    return line?.text ?? p.text;
+  };
+  const nameOf = (lang: string) => languageSpec(lang)?.english || lang;
   const who = (p: FlagPlace): string => {
     if (p.kind === 'caption') return 'caption';
     if (p.kind === 'sfx') return 'sound effect';
     const name = p.speakerId ? doc.cast.find((c) => c.id === p.speakerId)?.name?.trim() : '';
     return name || 'a line';
   };
-  const lines = shown.map((p) => `- Page ${p.page.n}, panel ${p.panel}, ${who(p)}: “${quote(p.text)}”`);
-  const more = places.length - shown.length;
-  return [
-    `Table read notes: ${places.length === 1 ? 'this line did' : 'these lines did'} not sound right read aloud. Please look at ${places.length === 1 ? 'it' : 'them'} and suggest better wording:`,
-    ...lines,
-    ...(more > 0 ? [`(and ${more} more)`] : [])
-  ].join('\n');
+  const langs = places.map((p) => editionOf(p.flag.lang));
+  const distinct = new Set(langs);
+  // One edition for every line: said once, up front. A mix: each line names its edition (or "original").
+  const only = distinct.size === 1 ? langs[0] : null;
+  const mixed = distinct.size > 1;
+  const lines = places.map((p, i) => {
+    const lang = langs[i];
+    const where = mixed ? ` (${lang ? `${nameOf(lang)} edition` : 'original'})` : '';
+    return `- Page ${p.page.n}, panel ${p.panel}, ${who(p)}${where}: “${quote(heard(p, lang))}”`;
+  });
+  const one = places.length === 1;
+  const header = `Table read notes: ${one ? 'this line did' : 'these lines did'} not sound right read aloud${only ? ` in the ${nameOf(only)} edition` : ''}. Please look at ${one ? 'it' : 'them'} and suggest better wording:`;
+  return { text: [header, ...lines].join('\n'), sent: places.map((p) => p.flag) };
 }

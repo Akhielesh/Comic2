@@ -1,11 +1,12 @@
 // Reader HUD (reader.md §2.2): glass chips follow the room lighting. Top: close, title and position,
 // then language, layout, Read to me, settings and fullscreen. Bottom: the page scrubber (the Read to me bar takes its
-// place while narration is on).
+// place while it reads or waits paused; ready, a small Read to me pill sits beside it).
 // Auto-hides; padding follows safe areas; every control is ≥ 44 px. Every label speaks the reading language (`t`,
 // readerStrings; English when the host passes none).
 
 import React from 'react';
 import { AudioLines, Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { dirOf } from '../../../shared/comic/languages';
 import { englishT, type ReaderT } from '../i18n/readerStrings';
@@ -21,12 +22,13 @@ export const HudButton: React.FC<
     aria-label={label}
     title={label}
     aria-pressed={active === undefined ? undefined : active}
-    className={[
+    // cn: a caller's size or padding wins over the defaults (the Read to me bar's fixed 44 px circles).
+    className={cn(
       'press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium outline-none transition-colors',
       'focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)] disabled:opacity-40',
       active ? 'bg-[var(--ds-reader-hud-active)]' : 'hover:bg-[var(--ds-reader-hud-hover)]',
-      className || ''
-    ].join(' ')}
+      className
+    )}
     {...rest}
   >
     {children}

@@ -243,8 +243,11 @@ export const guessReplyLang = (text: string): string | null => {
   return null;
 };
 
-const base = (lang: string) => lang.toLowerCase().replace('_', '-').split('-')[0];
-const norm = (lang: string) => lang.replace('_', '-').toLowerCase();
+/** A language tag to compare: case-blind, '_' read as '-' ('en_GB' → 'en-gb'). */
+export const langKey = (lang: string): string => lang.replace('_', '-').toLowerCase();
+/** Its language without the region or script ('en-GB' → 'en'). */
+export const langBase = (lang: string): string => langKey(lang).split('-')[0];
+const base = langBase;
 
 /**
  * The language to read a reply in: its own (from its words, in the reader's regional form when the browser lists
@@ -273,21 +276,63 @@ export interface ReadAloudVoice {
   name?: string;
 }
 
+// Apple's novelty voices (macOS and iOS list them as local en-US voices): they sing, bubble, buzz or croak. Fine as a
+// joke, wrong for a story or a reply, so they are never picked while the device has any other voice for the language.
+// Matched by name without its bracketed language ("Cellos (English (United States))" is Cellos).
+const NOVELTY_VOICES = new Set([
+  'albert',
+  'bad news',
+  'bahh',
+  'bells',
+  'boing',
+  'bubbles',
+  'cellos',
+  'deranged',
+  'good news',
+  'hysterical',
+  'jester',
+  'organ',
+  'pipe organ',
+  'superstar',
+  'trinoids',
+  'whisper',
+  'wobble',
+  'zarvox'
+]);
+
+/** One of Apple's novelty voices (Bubbles, Cellos, Zarvox…), by name. */
+export const isNoveltyVoice = (v: { name?: string }): boolean => NOVELTY_VOICES.has((v.name || '').replace(/\s*\(.*$/, '').trim().toLowerCase());
+
 /**
- * A local voice for `lang`: the exact locale, then the same language (the device's default among them first). When
- * the language came from the reply itself and no local voice speaks it, none (the caller explains); otherwise the
- * device's default local voice.
+ * The local voices that speak `lang`, best first: the exact locale, then the same language; in each, the device's
+ * default first, then the device's own order. Novelty voices drop out while any other voice speaks the language.
+ * Empty when no local voice speaks it (never a cloud voice: the words stay on the device).
+ */
+export const localVoicesFor = <V extends ReadAloudVoice>(voices: readonly V[], lang: string): V[] => {
+  const want = langKey(lang);
+  const local = voices.filter((v) => v.localService && v.lang);
+  const defaultFirst = (list: V[]) => [...list.filter((v) => v.default), ...list.filter((v) => !v.default)];
+  const exact = defaultFirst(local.filter((v) => langKey(v.lang) === want));
+  const same = defaultFirst(local.filter((v) => langKey(v.lang) !== want && langBase(v.lang) === langBase(want)));
+  const all = [...exact, ...same];
+  const plain = all.filter((v) => !isNoveltyVoice(v));
+  return plain.length ? plain : all;
+};
+
+/**
+ * A local voice for `lang`: the exact locale, then the same language (the device's default among them first; never a
+ * novelty voice while another speaks it). When the language came from the reply itself and no local voice speaks it,
+ * none (the caller explains); otherwise the device's default local voice.
  */
 export const pickReadAloudVoice = <V extends ReadAloudVoice>(voices: readonly V[], lang: string, confident: boolean): V | null => {
   const local = voices.filter((v) => v.localService);
   if (!local.length) return null;
-  const want = norm(lang);
-  const exact = local.filter((v) => norm(v.lang || '') === want);
-  if (exact.length) return exact.find((v) => v.default) || exact[0];
-  const same = local.filter((v) => v.lang && base(v.lang) === base(want));
-  if (same.length) return same.find((v) => v.default) || same[0];
+  const speaking = localVoicesFor(voices, lang);
+  if (speaking.length) return speaking[0];
   if (confident) return null;
-  return local.find((v) => v.default) || local[0];
+  const plain = local.filter((v) => !isNoveltyVoice(v));
+  const pool = plain.length ? plain : local;
+  return pool.find((v) => v.default) || pool[0];
 };
 
 /** "Spanish" for 'es' (in English, the app's language), or null when the browser cannot name it. */

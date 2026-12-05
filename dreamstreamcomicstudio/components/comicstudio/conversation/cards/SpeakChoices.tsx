@@ -44,11 +44,13 @@ export const SpeakChoices: React.FC<SpeakChoicesProps> = ({ question, labels, si
       return;
     }
     setPlaying(true);
-    const h = speak(
+    // speak() can end before it returns (the device refused the words): `h` is still null then.
+    let h: SpeechHandle | null = null;
+    h = speak(
       pieces.map((text) => ({ text, voice, lang })),
       {
         onDone: () => {
-          if (handle.current === h) handle.current = null;
+          if (h === null || handle.current === h) handle.current = null;
           setPlaying(false);
         }
       }

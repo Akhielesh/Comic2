@@ -53,7 +53,7 @@ describe('reader chrome strings (fx-readerchrome)', () => {
   });
 
   it('Read to me has its own words in every reader language (fn-readaloud)', () => {
-    const READ: ReaderStringKey[] = ['readToMe', 'previousLine', 'nextLine', 'readingSpeed', 'stopReading', 'flagLine', 'lineFlagged', 'skipSoundEffects'];
+    const READ: ReaderStringKey[] = ['readToMe', 'previousLine', 'nextLine', 'readingSpeed', 'stopReading', 'flagLine', 'lineFlagged'];
     for (const l of LANGUAGES.filter((x) => x.code !== 'en')) {
       for (const k of READ) expect(readerString(l.code, k), `${l.code}.${k}`).not.toBe(readerString('en', k));
     }

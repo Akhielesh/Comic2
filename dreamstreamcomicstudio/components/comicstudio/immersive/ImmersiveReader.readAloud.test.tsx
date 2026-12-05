@@ -124,12 +124,57 @@ describe('Read to me in the immersive reader', () => {
     expect(bar()).toHaveAttribute('data-status', 'paused');
   });
 
-  it('a creator who turned Read to me on: the bar is ready and Play waits for a tap', () => {
+  it('a creator who turned Read to me on: a Read to me pill beside the page scrubber, and Play waits for a tap', () => {
     render(<ImmersiveReader doc={drawnDoc((d) => (d.reader = { ...d.reader, readAloud: true }))} urlFor={fakeUrlFor} intro={false} initialPage={1} onExit={() => undefined} />);
-    expect(bar()).toHaveAttribute('data-status', 'idle');
+    // Ready, not reading: the page scrubber stays (a reader who never plays keeps it) with the pill beside it.
+    expect(bar()).toBeNull();
+    expect(screen.getByRole('slider')).toBeInTheDocument();
+    expect(screen.getByTestId('narration-ready')).toHaveAccessibleName('Read to me');
     expect(words()).toEqual([]);
-    fireEvent.click(screen.getByTestId('narration-play'));
+    act(() => screen.getByTestId('narration-ready').focus());
+    fireEvent.click(screen.getByTestId('narration-ready'));
+    expect(bar()).toHaveAttribute('data-status', 'playing');
     expect(words()).toEqual(['Old Delhi. Before the heat.']);
+    expect(screen.queryByRole('slider')).toBeNull();
+    // Keyboard focus that was on the pill lands on Play.
+    expect(document.activeElement).toBe(screen.getByTestId('narration-play'));
+    // Stop turns it off: neither the bar nor the pill; focus goes to the HUD's Read to me.
+    act(() => screen.getByTestId('narration-stop').focus());
+    fireEvent.click(screen.getByTestId('narration-stop'));
+    expect(screen.queryByTestId('narration-ready')).toBeNull();
+    expect(screen.getByRole('slider')).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('reader-hud-read-to-me'));
+  });
+
+  it('a line stepped to while paused is said to a screen reader (the voice says it while reading)', () => {
+    render(<ImmersiveReader doc={drawnDoc()} urlFor={fakeUrlFor} intro={false} initialPage={1} readAloudOnOpen onExit={() => undefined} />);
+    const live = () => screen.getByTestId('narration-live');
+    expect(live()).toHaveAttribute('aria-live', 'polite');
+    // Reading: Next is heard in the voice, nothing in the live region.
+    fireEvent.click(screen.getByTestId('narration-next'));
+    expect(words()[words().length - 1]).toBe('Just one more…');
+    expect(live().textContent).toBe('');
+    fireEvent.click(screen.getByTestId('narration-play'));
+    expect(bar()).toHaveAttribute('data-status', 'paused');
+    const spokenSoFar = words().length;
+    fireEvent.click(screen.getByTestId('narration-prev'));
+    expect(words()).toHaveLength(spokenSoFar);
+    expect(live().textContent).toBe('Old Delhi. Before the heat.');
+    // Back to the first line of the book, and Previous once more: the same line again still changes the region (a
+    // screen reader says it again).
+    for (let i = 0; i < 5; i += 1) fireEvent.click(screen.getByTestId('narration-prev'));
+    const first = live().textContent ?? '';
+    fireEvent.click(screen.getByTestId('narration-prev'));
+    const again = live().textContent ?? '';
+    expect(again).not.toBe(first);
+    expect(again.trim()).toBe(first.trim());
+    expect(words()).toHaveLength(spokenSoFar);
+  });
+
+  it('a right-to-left book lays the bar out right to left, its previous line on the right, in an English edition too', () => {
+    render(<ImmersiveReader doc={drawnDoc((d) => (d.format.readingDirection = 'rtl'))} urlFor={fakeUrlFor} intro={false} initialPage={1} readAloudOnOpen onExit={() => undefined} />);
+    expect(bar()).toHaveAttribute('dir', 'rtl');
+    expect(bar()?.firstElementChild).toBe(screen.getByTestId('narration-prev'));
   });
 
   it('the speed choice reaches the voice and is kept on this device', () => {
@@ -149,6 +194,12 @@ describe('Read to me in the immersive reader', () => {
     );
     fireEvent.click(screen.getByTestId('narration-flag'));
     expect(onFlag).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'pg_1_l1', pageId: 'pg_1', text: 'Old Delhi. Before the heat.' }));
+    // Every control is a fixed 44 px circle (the HUD's padding does not win), so the six fit a 320 px phone.
+    for (const id of ['narration-prev', 'narration-next', 'narration-speed', 'narration-flag', 'narration-stop']) {
+      const cls = screen.getByTestId(id).className.split(/\s+/);
+      expect(cls, id).toEqual(expect.arrayContaining(['w-11', 'px-0']));
+      expect(cls, id).not.toContain('px-2.5');
+    }
     unmount();
     render(<ImmersiveReader doc={drawnDoc()} urlFor={fakeUrlFor} intro={false} initialPage={1} readAloudOnOpen onExit={() => undefined} />);
     expect(bar()).not.toBeNull();

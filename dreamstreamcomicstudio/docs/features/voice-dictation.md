@@ -321,8 +321,12 @@ for the whole app (what to say, plain words, sentence-sized pieces, the language
   Chat's (`stopReadingAloud`) stops whatever is being read, so the microphone never hears a reply, a page or a set of
   choices. A reader's Read to me pauses on its line and Play says it again.
 - **Local voices only** (`voiceFor`, `useSpeechVoices`, `useHasVoice`): the exact language or the same language, never a
-  cloud voice. The list fills a moment after load in Chrome; the hooks follow it. Where there is no voice for the
-  words, the reader's Read to me, Table read, the "Read to me" chip and the speaker on choices are not there at all.
+  cloud voice, and never one of the device's novelty voices (Bubbles, Zarvox, Bad News, Whisper …) while a real one
+  speaks the language (`readAloud.localVoicesFor`, shared by Listen and Read to me). The list fills a moment after load
+  in Chrome; the page keeps one list (one `voiceschanged` listener, the same array for every control), and
+  `useHasVoice` re-renders a control only when its answer changes, not on every list change. Where there is no voice
+  for the words, the reader's Read to me, Table read, the "Read to me" chip and the speaker on choices are not there at
+  all.
 - **A tap unlocks it.** `unlockSpeech()` speaks one silent utterance once per page inside a tap (iOS speaks only from a
   gesture), so a reader opened by the "Read to me" chip can start reading after it mounts.
 - **Who speaks through it:**
@@ -332,10 +336,11 @@ for the whole app (what to say, plain words, sentence-sized pieces, the language
     streams, and is absent where the browser cannot speak. Cards and option sets get no Listen.
   - **Read to me** in every immersive reader and the owner's **Table read** (`comic-reader.md` § Read to me).
   - **The speaker on choices** (`conversation/cards/SpeakChoices.tsx`): one press reads the question, then each choice's
-    words; a second press stops. Every Picked-for-you card has it; a question card has it only for a young or simple
+    words; a second press stops; a device that refuses the words leaves it ready again. Every Picked-for-you card has it; a question card has it only for a young or simple
     creator (a 48 px target) until it is answered. It is not there without a voice for the words' language.
 
-Proof: `services/speech.test.ts` (order, one owner, a handle stops only itself, errors, unlock, local voices),
+Proof: `services/speech.test.ts` (order, one owner, a handle stops only itself, errors, unlock, local voices, one list
+per page), `services/readAloud.test.ts` (no novelty voice for Listen),
 `components/comicstudio/conversation/MessageItem.listen.test.tsx` (an Arabic reply in an Arabic voice, More included,
 not while streaming, beside the thumbs, nothing without speech; Read to me chips per voice and without a voice),
 `conversation/cards/SpeakChoices.test.tsx`, `immersive/useNarration.test.ts` ("anything else speaking pauses it").

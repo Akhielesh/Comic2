@@ -8,8 +8,11 @@
 //   page they turned to.
 // - Pause cancels the voice and keeps the line (pause/resume is unreliable across browsers, so Play says the line
 //   again). The tab going to the background pauses it too, and so does anything else starting to speak.
-// - In the scrolling column (webtoon), the column scrolls to each panel as it is read instead of turning.
-// - Media Session: headphone and lock-screen play/pause, previous and next line (in a Table read, next flags the line).
+// - In the scrolling column (webtoon), the column scrolls to each panel as it is read instead of turning; the column's
+//   own scroll never restarts the line being read.
+// - Media Session, where the browser hands the media keys to the page: play/pause, previous and next line (in a Table
+//   read, next flags the line), with the comic's title while Read to me is on. Most browsers hand them only to a page
+//   playing audio, which the device's speech is not, so these are a convenience, never the only way.
 //
 // The only timer is the wordless-page hold: a local UI timeout, cleared on every change, pause, stop and unmount.
 
@@ -55,11 +58,17 @@ export interface Narration {
   status: NarrationStatus;
   /** The line being read (or waiting while paused), null when idle. */
   line: NarrationLine | null;
+  /**
+   * Guided View may follow `line`: it is being read, or narration paused on it (the voice or a step reached it). Not a
+   * page the person turned to while paused: that line only marks where Play picks up, and the camera stays home.
+   */
+  focused: boolean;
   play(): void;
   pause(): void;
   toggle(): void;
-  next(): void;
-  prev(): void;
+  /** Step to the next or previous line; returns the line stepped to (null: on to the End card). */
+  next(): NarrationLine | null;
+  prev(): NarrationLine | null;
   stop(): void;
 }
 
@@ -82,6 +91,10 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
   const { script, views, view, layout, phase, settled, dispatch } = args;
   const [status, setStatus] = useState<NarrationStatus>('idle');
   const [index, setIndex] = useState(-1);
+  /** Bumped to read the line at `index` again from its start (Previous on the first line). */
+  const [take, setTake] = useState(0);
+  /** Paused on a page the person turned to: the line marks where Play picks up; Guided View stays home. */
+  const [parked, setParked] = useState(false);
   const live = useRef(args);
   live.current = args;
   const handle = useRef<SpeechHandle | null>(null);
@@ -113,8 +126,12 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
     expectView.current = null;
     if (awaitView.current !== view) awaitView.current = null;
     if (ours || status === 'idle') return;
+    const to = lineForView(script, views, view);
+    // Already the line in hand (the column scrolled by hand to the page being read): read on, uncut.
+    if (to === index) return;
     silence();
-    setIndex(lineForView(script, views, view));
+    setIndex(to);
+    if (status === 'paused') setParked(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
@@ -133,8 +150,12 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
 
   // The engine: speak the line when its page is in view and the book has settled; otherwise turn toward it.
   const voiceKey = args.voices.length;
+  // The scrolling column never decides by the view: its view moves as it follows the voice (onVisibleItem), and that
+  // must not cut off and restart the line being read. Only the cover intro matters of the phase.
+  const viewKey = layout === 'scroll' ? -1 : view;
+  const intro = phase === 'intro';
   useEffect(() => {
-    if (status !== 'playing' || phase === 'intro') return;
+    if (status !== 'playing' || intro) return;
     if (awaitView.current !== null) {
       if (awaitView.current !== view) return;
       awaitView.current = null;
@@ -188,24 +209,27 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       pitch: sound.pitch,
       volume: sound.volume
     }));
-    const h = speak(pieces, {
+    // speak() can end before it returns (the device refused the words): `h` is still null then, and that end counts.
+    let h: SpeechHandle | null = null;
+    h = speak(pieces, {
       onDone: (reason) => {
-        if (handle.current !== h) return;
+        if (h !== null && handle.current !== h) return;
         handle.current = null;
         if (reason === 'end') setIndex((i) => i + 1);
         // A voice error, or someone else took the voice (Listen, the mic, a speaker on choices): pause on this line.
         else setStatus((s) => (s === 'playing' ? 'paused' : s));
       }
     });
-    handle.current = h;
+    const mine = h;
+    if (mine.active) handle.current = mine;
     return () => {
-      if (handle.current === h) {
+      if (handle.current === mine) {
         handle.current = null;
-        h.stop();
+        mine.stop();
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, index, script, view, views, layout, settled, phase, args.speed, voiceKey]);
+  }, [status, index, take, script, viewKey, views, layout, settled, intro, args.speed, voiceKey]);
 
   // The tab went to the background: pause (the voice must not read on to nobody).
   useEffect(() => {
@@ -253,6 +277,7 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       }
     }
     setIndex(to);
+    setParked(false);
     setStatus('playing');
   }, []);
   const pause = useCallback(() => {
@@ -265,18 +290,25 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
     awaitView.current = null;
     setStatus('idle');
     setIndex(-1);
+    setParked(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const toggle = useCallback(() => (statusRef.current === 'playing' ? pause() : play()), [pause, play]);
-  // Previous and next line: a line on another page turns to it (as narration's own turn).
-  const jump = useCallback((delta: 1 | -1) => {
+  // Previous and next line: a line on another page turns to it (as narration's own turn). Previous on the first line
+  // reads it again from its start; next on the last line while reading goes on to the End card, as the voice would.
+  const jump = useCallback((delta: 1 | -1): NarrationLine | null => {
     const a = live.current;
     silence();
     const i = indexRef.current;
+    awaitView.current = null;
+    setParked(false);
+    if (delta === 1 && i >= 0 && i === a.script.length - 1 && statusRef.current === 'playing') {
+      setIndex(a.script.length);
+      return null;
+    }
     const from = i >= 0 && i < a.script.length ? i : lineForView(a.script, a.views, a.view);
     const to = Math.min(a.script.length - 1, Math.max(0, (from < 0 ? 0 : from) + (i >= 0 ? delta : 0)));
     const target = a.script[to];
-    awaitView.current = null;
     if (target && a.layout !== 'scroll' && !itemsOf(a.views, a.view).includes(target.itemIndex)) {
       const v = a.views.findIndex((bv) => bv.items.includes(target.itemIndex));
       if (v >= 0) {
@@ -286,16 +318,39 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       }
     }
     setIndex(to);
+    // The same line again (the first or the last): the engine reads it anew rather than leaving the voice silent.
+    setTake((n) => n + 1);
     if (statusRef.current === 'idle') setStatus('paused');
+    return target ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const next = useCallback(() => jump(1), [jump]);
   const prev = useCallback(() => jump(-1), [jump]);
 
-  // Media Session: the headphones' and the lock screen's buttons.
+  // Media Session: the media keys, where the browser hands them to the page (see the top of the file).
   const line = status === 'idle' ? null : script[index] ?? null;
   const lineRef = useRef(line);
   lineRef.current = line;
+  const active = status !== 'idle';
+  // The comic's title and creator while Read to me is on; cleared when it stops or the reader closes (set once per
+  // session, so pausing never flickers it).
+  useEffect(() => {
+    const ms = typeof navigator !== 'undefined' ? (navigator as Navigator & { mediaSession?: MediaSession }).mediaSession : undefined;
+    if (!ms || !active) return;
+    try {
+      const m = live.current.media;
+      if (m && typeof MediaMetadata === 'function') ms.metadata = new MediaMetadata({ title: m.title, artist: m.artist ?? '' });
+    } catch {
+      // Metadata is optional.
+    }
+    return () => {
+      try {
+        ms.metadata = null;
+      } catch {
+        // Nothing to clear.
+      }
+    };
+  }, [active]);
   useEffect(() => {
     const ms = typeof navigator !== 'undefined' ? (navigator as Navigator & { mediaSession?: MediaSession }).mediaSession : undefined;
     if (!ms || status === 'idle') return;
@@ -307,11 +362,9 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
       }
     };
     try {
-      const m = live.current.media;
-      if (m && typeof MediaMetadata === 'function') ms.metadata = new MediaMetadata({ title: m.title, artist: m.artist ?? '' });
       ms.playbackState = status === 'playing' ? 'playing' : 'paused';
     } catch {
-      // Metadata is optional.
+      // The state is optional.
     }
     set('play', () => play());
     set('pause', () => pause());
@@ -332,5 +385,6 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
     };
   }, [status, play, pause, stop, prev, next]);
 
-  return { status, line, play, pause, toggle, next, prev, stop };
+  const focused = status === 'playing' || (status === 'paused' && !parked);
+  return { status, line, focused, play, pause, toggle, next, prev, stop };
 }

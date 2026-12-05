@@ -2,7 +2,7 @@
 // the iOS unlock once per page, and local voices only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { isSpeaking, resetSpeechForTests, speak, stopSpeaking, unlockSpeech, useHasVoice, voiceFor } from './speech';
+import { isSpeaking, resetSpeechForTests, speak, stopSpeaking, unlockSpeech, useHasVoice, useSpeechVoices, voiceFor } from './speech';
 
 type Utterance = { text: string; voice?: unknown; lang?: string; rate?: number; pitch?: number; volume?: number; onend?: () => void; onerror?: () => void };
 const spoken: Utterance[] = [];
@@ -124,5 +124,26 @@ describe('voices', () => {
     synth.getVoices.mockReturnValue([EN, AR]);
     act(() => listeners.forEach((fn) => fn()));
     expect(result.current).toBe(true);
+  });
+
+  it('one list for the page: one listener and the same array for every control, let go when the last one leaves', () => {
+    synth.getVoices.mockReturnValue([EN, AR]);
+    const a = renderHook(() => useSpeechVoices());
+    const b = renderHook(() => useSpeechVoices());
+    expect(synth.addEventListener).toHaveBeenCalledTimes(1);
+    expect(a.result.current).toEqual([EN, AR]);
+    expect(b.result.current).toBe(a.result.current);
+    // The device says the list changed, but it holds the same voices: the same array, so nothing re-renders.
+    const before = a.result.current;
+    synth.getVoices.mockReturnValue([EN, AR]);
+    act(() => listeners.forEach((fn) => fn()));
+    expect(a.result.current).toBe(before);
+    synth.getVoices.mockReturnValue([EN]);
+    act(() => listeners.forEach((fn) => fn()));
+    expect(a.result.current).toEqual([EN]);
+    a.unmount();
+    expect(listeners.size).toBe(1);
+    b.unmount();
+    expect(listeners.size).toBe(0);
   });
 });

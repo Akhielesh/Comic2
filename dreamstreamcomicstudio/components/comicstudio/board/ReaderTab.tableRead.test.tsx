@@ -83,6 +83,51 @@ describe('ReaderTab: Table read', () => {
     expect(screen.queryByTestId('table-read-flags')).toBeNull();
   });
 
+  it('a long sitting goes 20 lines at a time: Send puts the first 20 in the message box, the rest stay flagged', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].panels[0].lines.push(...['x1', 'x2', 'x3'].map((id) => ({ id, kind: 'caption' as const, text: `More ${id}` })));
+    });
+    const ids = doc.pages.flatMap((p) => p.panels.flatMap((pn) => pn.lines.map((l) => ({ lineId: l.id, pageId: p.id, at: 1 })))).slice(0, 21);
+    expect(ids).toHaveLength(21);
+    window.localStorage.setItem(`comicstudio.tableRead.v1.${doc.id}`, JSON.stringify(ids));
+    renderTab(doc);
+    expect(screen.getByTestId('table-read-flags')).toHaveTextContent('21 lines flagged in your Table read');
+    const composed: ComposeRequest[] = [];
+    const listen = (e: Event) => composed.push((e as CustomEvent<ComposeRequest>).detail);
+    window.addEventListener(COMPOSE_EVENT, listen);
+    fireEvent.click(within(screen.getByTestId('table-read-flags')).getByRole('button', { name: 'Send to the Director' }));
+    expect(composed[0].text.split('\n')).toHaveLength(21);
+    expect(screen.getByTestId('table-read-flags')).toHaveTextContent('1 line flagged in your Table read');
+    fireEvent.click(within(screen.getByTestId('table-read-flags')).getByRole('button', { name: 'Send to the Director' }));
+    window.removeEventListener(COMPOSE_EVENT, listen);
+    expect(composed).toHaveLength(2);
+    expect(composed[1].text.split('\n')).toHaveLength(2);
+    expect(screen.queryByTestId('table-read-flags')).toBeNull();
+  });
+
+  it('a Table read of a translated edition quotes the words the owner heard, and names the edition', () => {
+    voices = [{ name: 'Ava', lang: 'en-US', localService: true, default: true }, { name: 'Lucía', lang: 'es-ES', localService: true }];
+    const doc = makeSampleDoc((d) => {
+      d.i18n = {
+        editions: { es: { lang: 'es', lines: { pg_1_l1: { text: 'Delhi antigua. Antes del calor.', status: 'reviewed', sourceHash: 'h', at: 0 } }, balloons: {}, register: 'everyday' } },
+        glossary: []
+      };
+    });
+    renderTab(doc);
+    // A draft edition (the studio offers those too).
+    fireEvent.click(screen.getByRole('radio', { name: /^Español/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table read' }));
+    expect(spoken.filter((u) => u.text.trim()).map((u) => u.text)).toEqual(['Delhi antigua. Antes del calor.']);
+    fireEvent.click(screen.getByTestId('narration-flag'));
+    const composed: ComposeRequest[] = [];
+    const listen = (e: Event) => composed.push((e as CustomEvent<ComposeRequest>).detail);
+    window.addEventListener(COMPOSE_EVENT, listen);
+    fireEvent.click(within(screen.getByTestId('table-read-flags')).getByRole('button', { name: 'Send to the Director' }));
+    window.removeEventListener(COMPOSE_EVENT, listen);
+    expect(composed[0].text).toContain('in the Spanish edition');
+    expect(composed[0].text).toContain('- Page 1, panel 1, caption: “Delhi antigua. Antes del calor.”');
+  });
+
   it('Clear drops the flags; the plain full-screen reader has no flag', () => {
     renderTab();
     fireEvent.click(screen.getByRole('button', { name: 'Table read' }));
