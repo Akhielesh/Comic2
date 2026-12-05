@@ -19,6 +19,7 @@ import { runDirectorDraft } from '../comic/directorDraft.js';
 import { recoveryOps, DIRECTOR_DRAFT_LEASE_MS, StudioSession } from '../comic/session.js';
 import { sanitizePublicDoc } from '../comic/store.js';
 import { runDirectorTurn } from '../comic/director.js';
+import { lineVariants, variantIndex } from '../comic/voice/lines/index.js';
 import { respondBlocked, screenTurnInput as realScreenTurnInput, type ScreenResult } from '../comic/safety/index.js';
 import { expand, installSafetyFakes, resetSafety, type SafetyFakes } from '../comic/safety/testkit.js';
 import type { RoutedIntent } from '../comic/intents.js';
@@ -835,7 +836,12 @@ describe('POST /projects/:id/stream', () => {
     expect(gated.gate).toMatchObject({ status: 'open', reason: 'policy', action: { type: 'render_cover' } });
     expect(gated.gate!.estimateUsd).toBeCloseTo(fresh, 4);
     expect(gated.cover.render.status).not.toBe('ready');
-    expect(gated.conversation.some((m) => /The price changed since that button was shown/.test(m.text))).toBe(true);
+    // The card says the price changed, in the wording this gate's own id picks from the voice's lines (simple-creation.md
+    // § Studio lines: a line rotates by a seed, so two gates in a row don't read the same).
+    const staleLines = lineVariants('gate_stale', 'balanced');
+    const said = staleLines[variantIndex('gate_stale', staleLines.length, gated.gate!.id)];
+    const saidShape = new RegExp(said.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+'));
+    expect(gated.conversation.some((m) => saidShape.test(m.text))).toBe(true);
     expect((events[events.length - 1] as Extract<StudioEvent, { type: 'done' }>).spentUsd ?? 0).toBe(0);
 
     // The same click carrying the price that holds runs at once.

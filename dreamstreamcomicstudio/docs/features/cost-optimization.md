@@ -142,7 +142,9 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
   the allowance's price, and a tap does not open a "price changed" Approve the screen didn't cause.
 - **A stale price opens Approve instead of spending.** The server re-quotes with its own price book (`quoteIsStale` in
   `server/src/comic/jobs.ts`): a fresh estimate past quoted × 1.15 + $0.01 starts nothing and opens the approval at the
-  fresh price, with "The price changed since that button was shown". Resume on a paused plan of work sends the rest it
+  fresh price, with "The price changed since that button was shown" (the line `gate_stale`; with the voices on it reads
+  in the person's voice and its wording rotates by the gate, simple-creation.md § Studio lines, always naming the new
+  and the old price). Resume on a paused plan of work sends the rest it
   shows; a rest that now costs more stays paused and the card re-reads it (`server/src/comic/workPlan.ts`).
 - **The guard reads the type, not a list.** `tests/config/spendQuoteGuard.test.ts` asks the type checker for every
   `StudioAction` member, treats each one that declares `quotedUsd` (and every `SPEND_ACTION_TYPES` member) as priced, and
