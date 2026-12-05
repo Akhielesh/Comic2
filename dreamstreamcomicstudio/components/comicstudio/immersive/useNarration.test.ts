@@ -3,7 +3,7 @@
 // person makes take over, pauses when the tab is hidden, and hands the headphone buttons over to Media Session.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { resetSpeechForTests } from '../../../services/speech';
+import { resetSpeechForTests, speak, stopSpeaking } from '../../../services/speech';
 import type { BookView } from './readerLayout';
 import type { ReaderEvent } from './readerMachine';
 import type { NarrationLine, NarrationVoice } from './narration';
@@ -143,6 +143,21 @@ describe('useNarration', () => {
     // A late end from the cancelled line reads nothing more.
     spoken[0].onend?.();
     expect(spoken).toHaveLength(1);
+  });
+
+  it('anything else speaking (Listen, the mic) pauses it on its line; Play says that line again', () => {
+    const { result } = setup();
+    act(() => result.current.play());
+    act(() => {
+      speak([{ text: 'A reply read aloud', lang: 'en' }]);
+    });
+    expect(result.current.status).toBe('paused');
+    expect(result.current.line?.lineId).toBe('a');
+    act(() => result.current.play());
+    act(() => stopSpeaking());
+    expect(result.current.status).toBe('paused');
+    act(() => result.current.play());
+    expect(spoken.map((u) => u.text)).toEqual(['Wait for me!', 'A reply read aloud', 'Wait for me!', 'Wait for me!']);
   });
 
   it('starting during the cover intro opens the book first', () => {

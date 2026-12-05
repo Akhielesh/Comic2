@@ -7,7 +7,7 @@
 // - A turn the person makes (a swipe, a key, the scrubber) takes over: narration carries on from the first line of the
 //   page they turned to.
 // - Pause cancels the voice and keeps the line (pause/resume is unreliable across browsers, so Play says the line
-//   again). The tab going to the background pauses it too.
+//   again). The tab going to the background pauses it too, and so does anything else starting to speak.
 // - In the scrolling column (webtoon), the column scrolls to each panel as it is read instead of turning.
 // - Media Session: headphone and lock-screen play/pause, previous and next line (in a Table read, next flags the line).
 //
@@ -97,10 +97,12 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
     if (hold.current) clearTimeout(hold.current);
     hold.current = null;
   };
+  // Our own stop: the handle is let go first, so its 'stopped' is not taken for someone else taking the voice.
   const silence = () => {
     clearHold();
-    handle.current?.stop();
+    const h = handle.current;
     handle.current = null;
+    h?.stop();
   };
 
   // A turn the person made: carry on from the page they turned to.
@@ -191,7 +193,8 @@ export function useNarration<V extends NarrationVoice>(args: UseNarrationArgs<V>
         if (handle.current !== h) return;
         handle.current = null;
         if (reason === 'end') setIndex((i) => i + 1);
-        else if (reason === 'error' || reason === 'failed') setStatus('paused');
+        // A voice error, or someone else took the voice (Listen, the mic, a speaker on choices): pause on this line.
+        else setStatus((s) => (s === 'playing' ? 'paused' : s));
       }
     });
     handle.current = h;
