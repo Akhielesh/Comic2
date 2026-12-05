@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * "Start creating" (the New comic and All comics frame, components/comicstudio/ComicCreationWorkspace.tsx) in the
+ * "Start creating" (the New comic and My comics frame, components/comicstudio/ComicCreationWorkspace.tsx) in the
  * studio's look (navtheme NT-3). comicCreationWorkspace.css is a plain stylesheet no component test loads, so this
  * reads it as data (the cssTokens.ts parser):
  *
@@ -12,7 +12,7 @@
  *    in the frame and the studio); the FOCUS_RING outline and the FIELD ring, with FIELD's transparent outline so forced colours
  *    still paints focus; FIELD edges and the canvas on the fields; the z-ladder and the overlay shadow on the phone
  *    drawer; transitions only when motion is welcome.
- * 3. One fill per view, and no cobalt on work surfaces: the panel's New comic is the All comics view's fill, an outline
+ * 3. One fill per view, and no cobalt on work surfaces: the panel's New comic is the My comics view's fill, an outline
  *    while the New comic view shows Start (the view's one fill), a plain row elsewhere, and neither carries
  *    `.comics-primary-action` (whose Paper block is the public chrome's cobalt, decision Q5).
  * 4. comicsShell.css: the Atlas values of `.comics-primary-action` are the skin's tokens, and under Atlas they resolve
@@ -107,11 +107,31 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
     expect(header.has('background-color')).toBe(false);
     // StudioHeader: content-box, so the safe-area top adds to the height instead of eating it.
     expect(header.get('box-sizing')).toBe('content-box');
-    expect(header.get('padding')).toBe('var(--sa-top, 0px) 8px 0');
+    // 8 px gutters (12 from 640 px) inside the left and right safe areas (a phone held sideways).
+    expect(header.get('padding')).toBe(norm('var(--sa-top, 0px) calc(8px + var(--sa-right, 0px)) 0 calc(8px + var(--workspace-inset-left))'));
     const resized = rulesFor('.comic-workspace-header').filter((r) => r.parents.length > 0 && /(?:^|;)\s*(?:min-|max-)?height\s*:/.test(r.body));
     expect(resized.map((r) => r.parents.join(' '))).toEqual([]);
     const wide = rulesFor('.comic-workspace-header').find((r) => r.parents.join(' ').replace(/\s+/g, '') === '@media(min-width:640px)');
-    expect(wide && declsOf(wide).get('padding-inline')).toBe('12px');
+    expect(wide && declsOf(wide).get('padding-left')).toBe(norm('calc(12px + var(--workspace-inset-left))'));
+    expect(wide && declsOf(wide).get('padding-right')).toBe(norm('calc(12px + var(--sa-right, 0px))'));
+    // No header rule sets a side padding without its safe area.
+    for (const rule of rulesFor('.comic-workspace-header')) {
+      const decls = declsOf(rule);
+      expect(decls.has('padding-inline'), rule.parents.join(' ')).toBe(false);
+      for (const side of ['padding-left', 'padding-right'] as const) {
+        const value = decls.get(side);
+        if (value !== undefined) expect(value, `${rule.parents.join(' ')} ${side}`).toMatch(side === 'padding-left' ? /var\(--workspace-inset-left\)/ : /var\(--sa-right, 0px\)/);
+      }
+    }
+  });
+
+  it('the content keeps the right and bottom safe areas, and the left one unless the rail or the docked column is the edge', () => {
+    expect(baseDecls('.comic-creation-workspace').get('--workspace-inset-left')).toBe('var(--sa-left, 0px)');
+    expect(baseDecls('.comic-workspace-sidebar + .comic-workspace-body').get('--workspace-inset-left')).toBe('0px');
+    expect(baseDecls('.comic-workspace-content').get('padding')).toBe(norm('0 var(--sa-right, 0px) var(--sa-bottom-eff, 0px) var(--workspace-inset-left)'));
+    expect(baseDecls('.comic-workspace-rail + .comic-workspace-content').get('padding-left')).toBe('0');
+    for (const docked of ['aside.comic-workspace-sidebar', '.comic-workspace-rail']) expect(baseDecls(docked).get('margin-left'), docked).toBe('var(--sa-left, 0px)');
+    expect(baseDecls('.comic-workspace-drawer').get('padding-left')).toBe('var(--sa-left, 0px)');
   });
 
   it('the header row is the studio’s own height: 48 px on the workspace, 44 px where the studio takes its phone layouts', () => {
@@ -187,7 +207,7 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
     }
   });
 
-  it('one fill per view: Start keeps the ink fill; the panel’s New comic is the ink fill on All comics, an outline on its own view', () => {
+  it('one fill per view: Start keeps the ink fill; the panel’s New comic is the ink fill on My comics, an outline on its own view', () => {
     const start = baseDecls('.comic-idea-start');
     expect(start.get('background')).toBe('var(--ds-accent-fill)');
     expect(start.get('color')).toBe('var(--ds-on-accent)');
@@ -244,7 +264,7 @@ describe('ComicCreationWorkspace.tsx: no cobalt on work surfaces', () => {
     expect(read('components/comicstudio/panel/ComicSidePanel.tsx')).not.toContain('comics-primary-action');
   });
 
-  it('New comic (current on the New comic view) and Start render without it; New comic fills only on All comics', () => {
+  it('New comic (current on the New comic view) and Start render without it; New comic fills only on My comics', () => {
     const html = renderToStaticMarkup(React.createElement(React.Fragment, null,
       React.createElement(ComicSidePanel, { place: 'new', links }),
       React.createElement(ComicIdeaForm, { name: '', idea: 'A lighthouse keeper finds a map.', pending: false, error: null, onName: noop, onIdea: noop, onStart: noop, onDraft: noop, onStartBlank: noop, onClassic: noop, onLibrary: noop })

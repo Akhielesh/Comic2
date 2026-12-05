@@ -320,6 +320,20 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     }
   });
 
+  it('the main dashboard keeps its gutters inside the safe areas; in the comics workspace the frame’s content does', () => {
+    const main = renderDashboard([studioProject()]);
+    const root = (heading: HTMLElement) => heading.closest('.max-w-7xl') as HTMLElement;
+    const page = root(screen.getByRole('heading', { level: 1, name: 'My comics' }));
+    expect(page.className).toContain('pl-[calc(1rem+var(--sa-left,0px))]');
+    expect(page.className).toContain('pr-[calc(1rem+var(--sa-right,0px))]');
+    expect(page.className).toContain('pb-[calc(1rem+var(--sa-bottom-eff,0px))]');
+    main.unmount();
+    renderDashboard([studioProject()], { comicWorkspace: true, accountId: 'author-a' });
+    const framed = root(screen.getByRole('heading', { level: 1, name: 'My comics' }));
+    expect(framed.className).not.toMatch(/--sa-(left|right)/);
+    expect(framed.closest('.comic-workspace-content')).not.toBeNull();
+  });
+
   it('shows each comic’s stage line, status and cover; a classic card names its editor and opens it with Edit', () => {
     renderDashboard([studioProject(), classicProject()]);
 

@@ -88,6 +88,9 @@ const TOOLBAR_ROW = 'flex flex-wrap items-center gap-3';
 const TOOLBAR_SEARCH = 'min-w-0 grow basis-64';
 const TOOLBAR_FILTERS = 'grid min-w-0 basis-full grid-cols-2 gap-2 [@container(min-width:30rem)]:flex [@container(min-width:30rem)]:basis-auto [@container(min-width:30rem)]:flex-wrap [@container(min-width:30rem)]:items-center';
 const TOOLBAR_SELECT = 'w-full [@container(min-width:30rem)]:w-auto';
+/** The page's gutters inside the safe areas (a phone held sideways puts the notch beside the content). */
+const SAFE_AREA =
+  'pl-[calc(1rem+var(--sa-left,0px))] pr-[calc(1rem+var(--sa-right,0px))] pb-[calc(1rem+var(--sa-bottom-eff,0px))] medium:pl-[calc(2rem+var(--sa-left,0px))] medium:pr-[calc(2rem+var(--sa-right,0px))] medium:pb-[calc(2rem+var(--sa-bottom-eff,0px))]';
 
 type CardModelEntry = { project: Project; row: CardStageRow | undefined; status: CardStageStatus; now: number; locale: string | undefined; model: MyComicCardModel };
 
@@ -481,7 +484,8 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const openContinue = (id: string, destination?: TaskDestination | null) => cardActions.open(id, destination ?? null);
 
   const dashboard = (
-    <div className={cn('max-w-7xl mx-auto p-4 medium:p-8', RISE_IN)}>
+    // Inside the comics workspace its content keeps the safe areas; the main dashboard keeps its own.
+    <div className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
       <DataRescue />
       {/* Comic Studio members draw on the platform allowance: no setup checklist there (below, under the page's h1: the
           comic to continue and a line when their own key, if they added one, is over its limit). The main dashboard

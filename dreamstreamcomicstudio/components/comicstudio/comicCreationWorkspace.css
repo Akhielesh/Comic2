@@ -1,35 +1,42 @@
-/* "Start creating" (New comic and All comics) in the studio's look: the skin's face, StudioHeader's height, hairline and
+/* "Start creating" (New comic and My comics) in the studio's look: the skin's face, StudioHeader's height, hairline and
    paddings, the studio rail's width and fill, token radii, FIELD edges, the FOCUS_RING outline, one fill per view, and
    the z-ladder and overlay shadow on the phone drawer. Tokens only: tests/config/creationWorkspaceTokens.test.ts. */
-.comic-creation-workspace { display:flex; width:100%; min-width:0; height:var(--app-h,100dvh); overflow:hidden; background:var(--ds-canvas); color:var(--ds-ink); --header-h:48px; }
+.comic-creation-workspace { display:flex; width:100%; min-width:0; height:var(--app-h,100dvh); overflow:hidden; background:var(--ds-canvas); color:var(--ds-ink); --header-h:48px; --workspace-inset-left:var(--sa-left, 0px); }
 /* The studio's own header token (phoneChrome.ts phoneChromeVars): 48 px on the workspace, 44 px in its phone layouts
    (under SPLIT_MIN_WIDTH wide or COMPACT_HEIGHT tall), so the header keeps its height from New comic into a comic. */
 @media (max-width:719px), (max-height:479px) { .comic-creation-workspace { --header-h:44px; } }
 .comic-workspace-body { min-width:0; flex:1; display:flex; flex-direction:column; }
+/* A phone held sideways puts the notch at a side: the header and the content keep their controls and words inside the
+   left and right safe areas while their hairline and canvas run to the edge. The left one belongs to whatever is at the
+   left edge: the docked column (then the body starts beside it), the rail (then the content does), else the body. */
+.comic-workspace-sidebar + .comic-workspace-body { --workspace-inset-left:0px; }
 /* StudioHeader: var(--header-h) above the safe area, the soft hairline, no fill. */
-.comic-workspace-header { box-sizing:content-box; height:var(--header-h, 56px); flex:none; display:flex; align-items:center; gap:6px; padding:var(--sa-top, 0px) 8px 0; border-bottom:1px solid var(--ds-hairline-soft); }
-@media (min-width:640px) { .comic-workspace-header { padding-inline:12px; } }
+.comic-workspace-header { box-sizing:content-box; height:var(--header-h, 56px); flex:none; display:flex; align-items:center; gap:6px; padding:var(--sa-top, 0px) calc(8px + var(--sa-right, 0px)) 0 calc(8px + var(--workspace-inset-left)); border-bottom:1px solid var(--ds-hairline-soft); }
+@media (min-width:640px) { .comic-workspace-header { padding-left:calc(12px + var(--workspace-inset-left)); padding-right:calc(12px + var(--sa-right, 0px)); } }
 .comic-workspace-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ds-text-md); font-weight:600; letter-spacing:-0.025em; }
 .comic-workspace-icon { width:44px; height:44px; display:grid; place-items:center; flex:none; border-radius:var(--ds-radius-control); }
 .comic-workspace-icon svg { width:20px; height:20px; }
-.comic-workspace-content { min-width:0; min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; }
+.comic-workspace-content { min-width:0; min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:0 var(--sa-right, 0px) var(--sa-bottom-eff, 0px) var(--workspace-inset-left); }
+.comic-workspace-rail + .comic-workspace-content { padding-left:0; }
 /* The panel's column: 14rem on --ds-surface-soft with the rail's hairline; the brand row is centred on the header row.
    The panel (components/comicstudio/panel) brings its own rows and scrolling; the header's controls read its hover tint. */
 .comic-workspace-sidebar { width:14rem; flex:none; display:flex; flex-direction:column; min-height:0; padding:calc(var(--sa-top, 0px) + (var(--header-h, 56px) - 44px) / 2) 0 0; overflow:hidden; border-right:1px solid var(--ds-hairline); background:var(--ds-surface-soft); color:var(--ds-ink); }
 .comic-workspace-brand { min-height:44px; margin:0 12px 8px; }
+/* Docked at the left edge, the column and the rail sit beside the notch (the canvas shows under it). */
+aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left, 0px); }
 /* Collapsed: the panel's slim rail under the header (the studio's own 3.5rem rail). */
 .comic-workspace-row { min-width:0; min-height:0; flex:1; display:flex; }
 .comic-workspace-rail { width:3.5rem; flex:none; min-height:0; border-right:1px solid var(--ds-hairline); background:var(--ds-surface-soft); color:var(--ds-ink); }
 .comic-workspace-header-brand { margin-inline-end: 4px; }
 .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 8px; border-inline-start: 1px solid var(--ds-hairline); }
 @media (max-width: 359px) {
-  .comic-workspace-header { padding-inline: 4px; gap: 2px; }
+  .comic-workspace-header { padding-left: calc(4px + var(--workspace-inset-left)); padding-right: calc(4px + var(--sa-right, 0px)); gap: 2px; }
   .comic-workspace-header .comic-workspace-header-brand { margin-inline: 0; }
   .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 4px; font-size: var(--ds-text-sm); }
 }
 .comic-workspace-icon:hover { background:var(--ds-hover); }
 /* One fill per view. Start is the New comic view's fill (ink in Atlas and Paper: the skin's --ds-accent-fill, never the
-   public chrome's cobalt); the panel's New comic is the All comics view's, and an outline on the New comic view
+   public chrome's cobalt); the panel's New comic is the My comics view's, and an outline on the New comic view
    (components/comicstudio/panel/panelStyles.ts PANEL_FILL, PANEL_OUTLINE). */
 .comic-idea-start { background:var(--ds-accent-fill); color:var(--ds-on-accent); font-weight:600; }
 .comic-idea-start:hover:not(:disabled) { background:var(--ds-accent-fill-hover); color:var(--ds-on-accent); }
@@ -40,7 +47,7 @@
 /* The phone drawer: the scrim rung, the sheet rung above it, the overlay shadow (its edge reads in dark too). Go to sits
    at its foot, so the drawer stops above the home indicator (the studio's SideSheet pads the same way). */
 .comic-workspace-drawer-backdrop { position:fixed; inset:0; z-index:var(--ds-z-scrim); background:var(--ds-scrim); }
-.comic-workspace-drawer { position:relative; z-index:var(--ds-z-sheet); width:min(300px,calc(100% - 32px)); height:100%; padding-top:calc(var(--sa-top, 0px) + 12px); padding-bottom:var(--sa-bottom-eff, 0px); box-shadow:var(--ds-shadow-overlay); outline:none; }
+.comic-workspace-drawer { position:relative; z-index:var(--ds-z-sheet); width:min(calc(300px + var(--sa-left, 0px)),calc(100% - 32px)); height:100%; padding-top:calc(var(--sa-top, 0px) + 12px); padding-bottom:var(--sa-bottom-eff, 0px); padding-left:var(--sa-left, 0px); box-shadow:var(--ds-shadow-overlay); outline:none; }
 .comic-workspace-drawer-close { margin-left:auto; }
 .comic-idea-entry {
   width: min(calc(100% - 64px), 1080px);
