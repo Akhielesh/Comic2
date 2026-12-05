@@ -77,6 +77,7 @@ import { AssignMenu, targetLabel } from './AssignMenu';
 import { DictationButton } from '../../chat/DictationButton';
 import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type DictationEngine, type FinalInfo } from '../../../hooks/useDictation';
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
+import { stopSpeaking } from '../../../services/speech';
 import { CONTROL_BTN, FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, OVERLINE, PRESS, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { enterAction } from '../../ds/enterKey';
@@ -2164,6 +2165,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                       disabled={!ready || (locked && !queueMode)}
                       align="start"
                       showHeard
+                      // The mic must not hear a reply, a page or a set of choices being read aloud (services/speech.ts).
+                      onStart={stopSpeaking}
                       onFinal={onDictationFinal}
                       onTypeInstead={focusEnd}
                       stackAboveRef={composerBoxRef}

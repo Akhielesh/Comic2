@@ -40,9 +40,10 @@ import { tileSources, type IsUnsignable, type TileSources } from './cards/render
 import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
 import { ReplyRating } from './ReplyRating';
+import { ReadReplyAloud } from '../../chat/ReadReplyAloud';
 import { ReceiptRow } from './ReceiptRow';
 import { receiptShows } from '../../../shared/comic/receipt';
-import { DENSITY, FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
+import { DENSITY, FOCUS_RING, INK_TILE, RADIUS_CONTROL, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
@@ -556,6 +557,17 @@ export const ReplyMore: React.FC<{ id: string; text: string; phone: boolean }> =
   );
 };
 
+/** Listen under a reply: a quiet ink word like the rating's links (24 px with a mouse, 44 px on touch). */
+const LISTEN_BUTTON = cx(
+  'inline-flex min-h-6 items-center gap-1 px-1.5 font-medium text-[var(--ds-muted)] hover:text-[var(--ds-ink)] data-[reading]:text-[var(--ds-ink)]',
+  RADIUS_CONTROL,
+  DENSITY.coarse,
+  FOCUS_RING
+);
+/** An older reply's actions wait for hover or focus where a pointer can hover (ReplyRating's quiet state). */
+const REPLY_QUIET =
+  'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100';
+
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
   const sv = useVoice(studio);
   const full = stripMarkdownImages(draft ?? msg.text ?? '');
@@ -585,6 +597,25 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // only card types it doesn't know yet) still says something.
   const silent = !text && !streaming && shown.length === 0;
   const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} /> : null;
+  // Listen (fn-readaloud; code-chat-director-no-listen): a finished reply with words is read aloud by this device's own
+  // voice in the reply's language, its More included. Never while it streams (it would read half a reply); hidden where
+  // the browser cannot speak, and a device with no voice for the reply's language says so (ReadReplyAloud). An older
+  // reply keeps it quiet on a pointer that can hover, as its thumbs do.
+  const listenText = !streaming && draft === undefined && text ? [text, folded.more].filter(Boolean).join('\n\n') : '';
+  const listen = listenText ? (
+    <span className={cx('inline-flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}>
+      <ReadReplyAloud text={listenText} resetKey={msg.id} className={LISTEN_BUTTON} />
+    </span>
+  ) : null;
+  const actionRow =
+    listen && ratingRow ? (
+      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+        {listen}
+        {ratingRow}
+      </div>
+    ) : (
+      listen || ratingRow
+    );
   return (
     <div className="group/reply flex min-w-0 gap-3 pr-2" data-role="assistant">
       <DirectorMark className="mt-0.5" />
@@ -612,9 +643,9 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
         {chips.length > 0 && <NextStepChips chips={chips} studio={studio} />}
         {/* The work receipt (work-receipts.md) sits under the reply, its More and its cards, sharing a row with the rating. */}
         {!streaming && receiptShows(msg.receipt) ? (
-          <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={ratingRow} />
+          <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={actionRow} />
         ) : (
-          ratingRow
+          actionRow
         )}
       </div>
     </div>

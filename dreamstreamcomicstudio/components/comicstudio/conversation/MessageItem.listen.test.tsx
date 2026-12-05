@@ -1,0 +1,79 @@
+// Listen on Director replies (fn-readaloud; code-chat-director-no-listen): a finished reply with words can be read aloud
+// by the device's own voice, in the reply's language (an Arabic reply gets an Arabic voice), More included; never while
+// it streams; nothing where the browser cannot speak.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { Msg } from '../../../shared/comic/doc';
+import { resetSpeechForTests } from '../../../services/speech';
+import { AssistantMessage } from './MessageItem';
+import { makeFakeStudio, resetUsageStatus } from './testing/fixtures';
+
+type Utterance = { text: string; lang?: string; voice?: { name: string }; onend?: () => void };
+const spoken: Utterance[] = [];
+const VOICES = [
+  { name: 'Ava', lang: 'en-US', localService: true, default: true },
+  { name: 'Lina', lang: 'ar-SA', localService: true }
+];
+const synth = {
+  getVoices: () => VOICES,
+  speak: vi.fn((u: Utterance) => spoken.push(u)),
+  cancel: vi.fn(),
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn()
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  spoken.length = 0;
+  synth.cancel.mockClear();
+  resetSpeechForTests();
+});
+afterEach(() => {
+  cleanup();
+  resetUsageStatus();
+  vi.unstubAllGlobals();
+});
+
+const reply = (text: string, extra: Partial<Msg> = {}): Msg => ({ id: 'a1', role: 'assistant', text, at: 1, ...extra });
+
+describe('Listen on a Director reply', () => {
+  it('reads an Arabic reply in an Arabic voice, and Stop stops it', () => {
+    render(<AssistantMessage msg={reply('تم تلوين الصفحة الأولى. هل نرسم الصفحة الثانية؟')} studio={makeFakeStudio()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    expect(spoken.map((u) => u.text).join(' ')).toContain('تم تلوين الصفحة الأولى');
+    expect(spoken[0].lang).toMatch(/^ar/);
+    expect(spoken[0].voice?.name).toBe('Lina');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
+  });
+
+  it('reads the words under More too, as plain speech', () => {
+    render(<AssistantMessage msg={reply('Page 1 is **drawn**.', { more: 'The cat gets its own panel.' })} studio={makeFakeStudio()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    const said = spoken.map((u) => u.text).join(' ');
+    expect(said).toContain('Page 1 is drawn.');
+    expect(said).toContain('The cat gets its own panel.');
+    expect(said).not.toContain('**');
+  });
+
+  it('not while the reply is still streaming', () => {
+    render(<AssistantMessage msg={reply('')} draft="Drawing page 1 now" streaming studio={makeFakeStudio()} />);
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+  });
+
+  it('sits beside the thumbs on a rated reply', () => {
+    render(<AssistantMessage msg={reply('Page 1 is ready.')} rating="latest" studio={makeFakeStudio()} />);
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Rate this reply' })).toBeInTheDocument();
+  });
+
+  it('nothing where the browser cannot speak', () => {
+    vi.unstubAllGlobals();
+    render(<AssistantMessage msg={reply('Page 1 is ready.')} studio={makeFakeStudio()} />);
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+  });
+});
