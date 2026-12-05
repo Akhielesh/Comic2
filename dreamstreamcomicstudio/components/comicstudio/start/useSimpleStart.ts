@@ -3,18 +3,23 @@
 // ("Simple | Full" on New comic, or "Start new comics the simple way" in Settings: one stored choice,
 // comicVoicePrefs.startSimple, that follows the account to every device), and, before any choice, for a young creator
 // (owner decision: simple by default under 13). The caps come from GET /api/comic/caps once per account per page
-// session, only while New comic shows; nothing polls.
+// session, only while New comic shows; nothing polls. Caps this page session already read are known in the first frame
+// (peekCaps), so a second New comic never flashes the other start; before the first read, a stored choice of Simple
+// opens Simple at once, a stored Full opens Full, and with no choice New comic holds a quiet placeholder (pending)
+// until the caps say which start is this person's.
 
 import { useCallback, useEffect, useState } from 'react';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { useComicVoicePrefs, type ComicVoicePrefs } from '../../../services/comicVoicePrefs';
-import { fetchCaps } from '../studioApi';
+import { fetchCaps, peekCaps } from '../studioApi';
 
 export interface SimpleStartChoice {
   /** The Simple start exists for this account (and the Simple | Full switch shows). */
   available: boolean;
   /** It is the start New comic shows. */
   on: boolean;
+  /** The caps are still on their way and no stored choice decides: show neither start yet. */
+  pending: boolean;
   young: boolean;
   setOn(on: boolean): void;
 }
@@ -24,19 +29,24 @@ export const simpleStartOn = (caps: Pick<StudioCaps, 'simple' | 'youngCreator'> 
   caps?.simple === true && (prefs.startSimple ?? caps.youngCreator === true);
 
 export function useSimpleStart(accountId: string | undefined, enabled: boolean): SimpleStartChoice {
-  const [caps, setCaps] = useState<StudioCaps | null>(null);
+  const [read, setRead] = useState<{ id: string; caps: StudioCaps | null } | null>(null);
   const [prefs, setPrefs] = useComicVoicePrefs(accountId);
   useEffect(() => {
     if (!accountId || !enabled) return;
     let live = true;
-    void fetchCaps(accountId).then((c) => {
-      if (live) setCaps(c);
+    void fetchCaps(accountId).then((caps) => {
+      if (live) setRead({ id: accountId, caps });
     });
     return () => {
       live = false;
     };
   }, [accountId, enabled]);
   const setOn = useCallback((on: boolean) => setPrefs({ startSimple: on }), [setPrefs]);
-  const ready = Boolean(accountId) && caps !== null;
-  return { available: ready && caps?.simple === true, on: ready && simpleStartOn(caps, prefs), young: caps?.youngCreator === true, setOn };
+  // undefined: not known yet. null: known to have no caps (signed out, an older server, a failed read): the Full start.
+  const caps = !accountId ? null : read?.id === accountId ? read.caps : peekCaps(accountId);
+  if (caps === undefined) {
+    const chose = prefs.startSimple;
+    return { available: chose === true, on: chose === true, pending: enabled && chose === undefined, young: false, setOn };
+  }
+  return { available: caps?.simple === true, on: simpleStartOn(caps, prefs), pending: false, young: caps?.youngCreator === true, setOn };
 }

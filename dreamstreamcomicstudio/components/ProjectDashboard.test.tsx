@@ -2,9 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
-const studioApi = vi.hoisted(() => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async (_id: string): Promise<unknown> => null) }));
+const studioApi = vi.hoisted(() => ({
+  streamStudio: vi.fn(),
+  fetchCaps: vi.fn(async (_id: string): Promise<unknown> => null),
+  // What this page session already read: null (known, none) unless a test says the caps are still on their way.
+  peekCaps: vi.fn((_id: string): unknown => null)
+}));
 
-vi.mock('./comicstudio/studioApi', () => ({ streamStudio: studioApi.streamStudio, fetchCaps: studioApi.fetchCaps }));
+vi.mock('./comicstudio/studioApi', () => ({ streamStudio: studioApi.streamStudio, fetchCaps: studioApi.fetchCaps, peekCaps: studioApi.peekCaps }));
 vi.mock('./DataRescue', () => ({ DataRescue: () => null }));
 vi.mock('./ReadinessChecklist', () => ({ ReadinessChecklist: () => null }));
 vi.mock('./common/SmartImage', () => ({
@@ -16,6 +21,7 @@ vi.mock('../services/supabase', async () => ({ supabase: (await import('../servi
 import { ProjectDashboard, syncStudioTitle } from './ProjectDashboard';
 import { fakeSupabase } from '../services/projectRows.testkit';
 import { loadProjects } from '../services/db';
+import { setComicVoicePrefs } from '../services/comicVoicePrefs';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
 import { FormFactorProvider, formFactorFor } from './comicstudio/mobile/useFormFactor';
 import { resetAnnouncer } from './ds';
@@ -113,6 +119,8 @@ beforeEach(() => {
   studioApi.streamStudio.mockResolvedValue(undefined);
   studioApi.fetchCaps.mockReset();
   studioApi.fetchCaps.mockResolvedValue(null);
+  studioApi.peekCaps.mockReset();
+  studioApi.peekCaps.mockReturnValue(null);
 });
 
 describe('Comic Studio idea workspace', () => {
@@ -263,7 +271,10 @@ describe('Comic Studio new comic: Simple | Full', () => {
   const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };
   const SIMPLE_CAPS = { simple: true };
   const YOUNG_CAPS = { simple: true, youngCreator: true };
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    studioApi.peekCaps.mockReturnValue(undefined);
+  });
 
   it('a young creator who never chose opens on the Simple start; Make my comic is the one tap that makes the comic', async () => {
     studioApi.fetchCaps.mockResolvedValue(YOUNG_CAPS);
@@ -297,6 +308,31 @@ describe('Comic Studio new comic: Simple | Full', () => {
     await flush();
     expect(screen.queryByRole('radiogroup', { name: 'How to start' })).toBeNull();
     expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
+  });
+
+  it('before the caps arrive, a young creator with no choice sees a quiet hold, never the Full form, then the Simple start', async () => {
+    let answer!: (caps: unknown) => void;
+    studioApi.fetchCaps.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderDashboard([], options);
+    expect(screen.getByRole('region', { name: 'New comic, getting ready' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'How to start' })).toBeNull();
+    await act(async () => answer(YOUNG_CAPS));
+    expect(screen.getByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'New comic, getting ready' })).toBeNull();
+  });
+
+  it('a stored choice opens its start at once, before the caps arrive; caps this page already read open the right start in the first frame', async () => {
+    studioApi.fetchCaps.mockReturnValue(new Promise(() => {}));
+    setComicVoicePrefs('author-a', { startSimple: false });
+    const full = renderDashboard([], options);
+    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
+    full.unmount();
+    localStorage.clear();
+    studioApi.peekCaps.mockReturnValue(YOUNG_CAPS);
+    renderDashboard([], options);
+    expect(screen.getByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'New comic, getting ready' })).toBeNull();
   });
 
   it('My comics alone reads no caps (only New comic asks)', async () => {

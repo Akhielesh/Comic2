@@ -413,7 +413,7 @@ export async function runHandmadeRedraw(ctx: StudioContext, action: RedrawAction
   // The tap that states its price is the confirmation within the big-spend line; past it (or confirm 'always') the
   // standard approval card, holding the render itself.
   const estimate = await jobs.quoteSpendFor(ctx, render);
-  const waits = !opts.confirmed || jobs.directAskWaits(ctx.session.doc, estimate, opts.priorUsd, jobs.governedFor(ctx, opts));
+  const waits = !opts.confirmed || jobs.directAskWaits(ctx.session.doc, estimate, opts.priorUsd, jobs.neverAskOffFor(ctx, opts));
   // Page 1 drawn again: the Style check asks afresh once it lands (jobs.ts offerRestAfterPilot clears the verdict).
   return jobs.startAction(ctx, render, { ...opts, confirmed: !waits, ...(waits ? { forceGate: 'policy' as const } : {}) });
 }

@@ -488,7 +488,7 @@ export interface ComposerSeed {
    * New comic's Make my comic (KID-4, simple-creation.md § Make my comic): the seed goes out as the comic's first message
    * once the comic is open, with no second tap: `start` marks it a Simple start (the hint), `inboxPaths` are the drawings
    * New comic already uploaded, `dropped` how many could not come along (said once). Refused (rare: the comic is new and
-   * nothing waits), the words come back into the box to send by hand.
+   * nothing waits), the words and the drawings come back into the box to send by hand.
    */
   send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number };
 }
@@ -791,31 +791,6 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     },
     []
   );
-
-  // Make my comic (KID-4): the seed is the comic's first message, sent once as soon as the comic is open (the person
-  // already tapped Make my comic; a second Send would be one tap too many). Refused, the words wait in the box.
-  const autoSent = useRef(new Set<string>());
-  useEffect(() => {
-    const how = initialIdea?.send;
-    if (!doc || !initialIdea || !how || inSheet) return;
-    const key = `${doc.id}:${initialIdea.id}`;
-    if (autoSent.current.has(key)) return;
-    autoSent.current.add(key);
-    const seed = initialIdea;
-    onInitialIdeaConsumed?.(seed.id);
-    const dropped = Math.max(0, Math.floor(how.dropped ?? 0));
-    if (dropped) showNotice(dropped === 1 ? 'One drawing couldn’t come along. Add it again with +.' : `${dropped} drawings couldn’t come along. Add them again with +.`);
-    const inboxPaths = (how.inboxPaths ?? []).filter((p) => typeof p === 'string' && p);
-    const opts: SendOptions = { ...(how.start === 'simple' ? { start: 'simple' as const } : {}), ...(inboxPaths.length ? { inboxPaths } : {}) };
-    void Promise.resolve(studio.send(seed.text, opts))
-      .then(sendOutcomeOf, () => 'refused' as const)
-      .then((outcome) => {
-        if (outcome !== 'refused' || !mountedRef.current) return;
-        boxDraftRef.current.update((d) => (d.seeds.includes(seed.id) ? d : { ...d, text: withPrefill(d.text, seed.text), seeds: [...d.seeds, seed.id] }));
-        setHint('Your story is ready. Send it to the Director.');
-        focusEnd();
-      });
-  }, [doc?.id, initialIdea, inSheet, onInitialIdeaConsumed, showNotice, studio, focusEnd]);
 
   // Files that could not come back with the draft (the page reloaded, or a photo was still uploading when the box
   // closed) are named once, so nothing goes missing without a word.
@@ -1516,6 +1491,37 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     },
     [doc, setText, setAttachments, showNotice, focusEnd]
   );
+
+  // Make my comic (KID-4): the seed is the comic's first message, sent once as soon as the comic is open (the person
+  // already tapped Make my comic; a second Send would be one tap too many). It goes as Send sends a box: a story longer
+  // than one message carries is the comic's script file (buildOutgoing), never refused for its length. Refused, the
+  // words and the drawings wait in the box (restoreMessage), so nothing the creator made is lost.
+  const autoSent = useRef(new Set<string>());
+  useEffect(() => {
+    const how = initialIdea?.send;
+    if (!doc || !initialIdea || !how || inSheet) return;
+    const key = `${doc.id}:${initialIdea.id}`;
+    if (autoSent.current.has(key)) return;
+    autoSent.current.add(key);
+    const seed = initialIdea;
+    onInitialIdeaConsumed?.(seed.id);
+    const dropped = Math.max(0, Math.floor(how.dropped ?? 0));
+    if (dropped) showNotice(dropped === 1 ? 'One drawing couldn’t come along. Add it again with +.' : `${dropped} drawings couldn’t come along. Add them again with +.`);
+    const inboxPaths = (how.inboxPaths ?? []).filter((p) => typeof p === 'string' && p);
+    const outgoing = buildOutgoing(seed.text, []);
+    const opts: SendOptions = {
+      ...(how.start === 'simple' ? { start: 'simple' as const } : {}),
+      ...(inboxPaths.length ? { inboxPaths } : {}),
+      ...(outgoing.attachments.length ? { attachments: outgoing.attachments } : {})
+    };
+    void Promise.resolve(studio.send(outgoing.text, opts))
+      .then(sendOutcomeOf, () => 'refused' as const)
+      .then((outcome) => {
+        if (outcome !== 'refused' || !mountedRef.current) return;
+        restoreMessage({ text: seed.text, inboxPaths });
+        setHint('Your story is ready. Send it to the Director.');
+      });
+  }, [doc?.id, initialIdea, inSheet, onInitialIdeaConsumed, showNotice, studio, restoreMessage]);
 
   useImperativeHandle(
     apiRef,

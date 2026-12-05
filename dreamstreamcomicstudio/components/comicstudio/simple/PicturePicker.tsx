@@ -11,7 +11,7 @@
 import React, { useId, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { OVERLINE, SHADOW_SOFT } from '../../chat/studioDesign';
+import { OVERLINE, RADIUS_ROUND, SHADOW_SOFT } from '../../chat/studioDesign';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
 import { BottomSheet } from '../../ds/sheet';
 import { isPhoneLayout } from '../mobile/formFactor';
@@ -147,7 +147,8 @@ export const PickerTiles: React.FC<{
             {t.on && (
               <span
                 className={cn(
-                  'absolute end-1.5 top-1.5 grid size-5 place-items-center rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]',
+                  'absolute end-1.5 top-1.5 grid size-5 place-items-center border border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]',
+                  RADIUS_ROUND,
                   SHADOW_SOFT
                 )}
                 aria-hidden

@@ -6,8 +6,9 @@
 //       Look     the sample look's picture, or the child's drawing ("Your drawing guides the look");
 //       Length   the page stack, "4 pages · about 3 minutes";
 //       Friends  the friends' faces, "Bo + 2";
-//     a pick is a free patch (an Undo on the line under the tiles); the server re-prices the offered book under the
-//     same plan, so the total below moves and Make it! sends the new quote;
+//     a pick is a free patch (an Undo on the line under the tiles, the patch's own undo entry: a sample look is the
+//     same style patch the Style tab makes, "Your drawing" takes the sample look away again); the server re-prices the
+//     offered book under the same plan, so the total below moves and Make it! sends the new quote;
 //   - "What happens" (closed): "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price;
 //   - when the money does not cover it: what it needs and what is left, the shorter book that fits as a free tile, and
 //     for a young creator "Ask a grown-up for more" (never a top-up);
@@ -18,7 +19,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { minutesWords, pagesWords } from '../../../shared/comic/bookShape';
-import { newId, type Character, type WorkPlan } from '../../../shared/comic/doc';
+import { newId, type Character, type ComicDoc, type WorkPlan } from '../../../shared/comic/doc';
+import type { DocOp } from '../../../shared/comic/ops';
+import { sheetTargets } from '../../../shared/comic/plan';
 import { isSampleLook } from '../../../shared/comic/sampleLooks';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets';
 import { plainCopy } from '../../../shared/comic/voice';
@@ -30,6 +33,7 @@ import type { ComicStudioController } from '../useStudio';
 import { useVoice } from '../voice/useVoice';
 import { useCostFormat } from '../conversation/cost';
 import { CardShell, GhostButton, PrimaryButton } from '../conversation/ui';
+import { CLEAR, presetOps } from '../board/boardModel';
 import { CastAvatar } from '../conversation/cards/castVisual';
 import { PagesGlyph } from '../conversation/cards/OptionsCard';
 import { useAction } from '../conversation/cards/useAction';
@@ -67,6 +71,29 @@ export const lookChoicesFor = (doc: Parameters<typeof rankPresets>[0], page = 0)
 
 /** Was a sample look? (Only these have pictures to show; a handmade or a hand-made style has none.) */
 const sampleLook = (id: string | undefined): boolean => !!id && isSampleLook(id);
+
+/**
+ * "Your drawing": the sample look's written style taken away again, so the drawings (style.refs, kept) guide the look
+ * as they did after the Simple start. One style patch with its own Undo; nothing when no sample look is set.
+ */
+export const drawingLookOps = (doc: Pick<ComicDoc, 'style'>): DocOp[] =>
+  doc.style.presetId
+    ? [
+        {
+          op: 'style',
+          patch: {
+            status: 'empty',
+            presetId: CLEAR,
+            name: CLEAR,
+            spec: CLEAR,
+            palette: CLEAR,
+            linework: CLEAR,
+            avoid: CLEAR,
+            ...(doc.style.board ? { board: CLEAR } : {})
+          }
+        }
+      ]
+    : [];
 
 const TILE = cn(
   'tap-target group flex min-w-0 flex-col overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-start',
@@ -168,6 +195,11 @@ const FriendRow: React.FC<{
   onRemove(id: string): void;
 }> = ({ friend, disabled, onRename, onRemove }) => {
   const [name, setName] = useState(friend.name);
+  const editing = useRef(false);
+  // The stored name wins whenever the field is not being typed in (the server trims, an Undo brings an old name back).
+  useEffect(() => {
+    if (!editing.current) setName(friend.name);
+  }, [friend.name]);
   const inputId = useId();
   const commit = (next: string) => {
     const clean = next.trim().slice(0, 60);
@@ -183,7 +215,13 @@ const FriendRow: React.FC<{
         disabled={disabled}
         maxLength={60}
         onChange={(e) => setName(e.target.value)}
-        onBlur={() => commit(name)}
+        onFocus={() => {
+          editing.current = true;
+        }}
+        onBlur={() => {
+          editing.current = false;
+          commit(name);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -225,9 +263,11 @@ export interface BookCardProps {
   studio: Studio;
   /** Forces the pickers' presentation (the gallery); by default the screen decides. */
   pickerPresentation?: 'sheet' | 'popover';
+  /** A picker open from the first frame (the picture-picker QA scene); by default none is. */
+  initialPicker?: 'look' | 'length' | 'friends';
 }
 
-export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresentation }) => {
+export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresentation, initialPicker }) => {
   const doc = studio.doc!;
   const cost = useCostFormat(studio);
   const { voice } = useVoice(studio);
@@ -236,7 +276,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const say = (text: string) => plainCopy(text, voice);
   const { run, isPending } = useAction(studio.act);
   const totalId = useId();
-  const [picker, setPicker] = useState<'look' | 'length' | 'friends' | null>(null);
+  const [picker, setPicker] = useState<'look' | 'length' | 'friends' | null>(initialPicker ?? null);
   const [lookPage, setLookPage] = useState(0);
   const [changed, setChanged] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -266,9 +306,12 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const title = named && named !== 'Untitled comic' ? named : 'Your book';
   const shown = `${plain ? 'Make it!' : 'Approve'} · ${cost.approx(total)}`;
 
-  /** A free pick: patched now (with its Undo), said on the line under the tiles; the server re-prices the book. */
-  const pick = (what: string, apply: () => Promise<unknown>) => {
-    setPicker(null);
+  /**
+   * A free pick: patched now (with its Undo), said on the line under the tiles; the server re-prices the book. A tile
+   * pick closes its picker; an edit inside Friends (rename, add, remove) keeps it open for the next one.
+   */
+  const pick = (what: string, apply: () => Promise<unknown>, keepOpen = false) => {
+    if (!keepOpen) setPicker(null);
     setPicking(true);
     Promise.resolve()
       .then(apply)
@@ -287,8 +330,15 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
     );
   };
   const setLook = (id: string) => {
-    if (id === presetId) return setPicker(null);
-    pick(`Changed the look to ${getStylePreset(id)?.name ?? 'a new look'}`, () => studio.act({ type: 'use_preset', presetId: id }));
+    const next = getStylePreset(id);
+    if (id === presetId || !next) return setPicker(null);
+    // The Style tab's own patch for a sample look (and its colour mode), with its own Undo.
+    pick(`Changed the look to ${next.name}`, () => studio.patch(presetOps(doc, next), { label: `look: ${next.name}` }));
+  };
+  const pickDrawingLook = () => {
+    const ops = drawingLookOps(doc);
+    if (drawingLook || !ops.length) return setPicker(null);
+    pick('Changed the look to your drawing', () => studio.patch(ops, { label: 'look: your drawing' }));
   };
 
   const lookTiles: PickerTile[] = [
@@ -300,8 +350,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
             line: 'Your drawing guides the look',
             art: drawingUrl ? <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} /> : null,
             on: drawingLook,
-            // The drawing is the look until a sample look is picked; Undo on the line below brings it back.
-            onPick: () => setPicker(null)
+            onPick: pickDrawingLook
           }
         ]
       : []),
@@ -418,31 +467,40 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
               cast={cast}
               disabled={busy}
               onRename={(id, name) =>
-                pick(`Renamed to ${name}`, () =>
-                  studio.patch([{ op: 'character', id, patch: { name } }], {
-                    label: `rename to ${name}`
-                  })
+                pick(
+                  `Renamed to ${name}`,
+                  () =>
+                    studio.patch([{ op: 'character', id, patch: { name } }], {
+                      label: `rename to ${name}`
+                    }),
+                  true
                 )
               }
               onRemove={(id) =>
-                pick(`Took ${cast.find((c) => c.id === id)?.name || 'a friend'} out`, () =>
-                  studio.patch([{ op: 'character_remove', id }], {
-                    label: 'remove a friend'
-                  })
+                pick(
+                  `Took ${cast.find((c) => c.id === id)?.name || 'a friend'} out`,
+                  () =>
+                    studio.patch([{ op: 'character_remove', id }], {
+                      label: 'remove a friend'
+                    }),
+                  true
                 )
               }
               onAdd={(name) =>
-                pick(`Added ${name}`, () =>
-                  studio.patch(
-                    [
-                      {
-                        op: 'character',
-                        id: newId('c'),
-                        patch: { name, tier: cast.length ? 'support' : 'lead' }
-                      }
-                    ],
-                    { label: `add ${name}` }
-                  )
+                pick(
+                  `Added ${name}`,
+                  () =>
+                    studio.patch(
+                      [
+                        {
+                          op: 'character',
+                          id: newId('c'),
+                          patch: { name, tier: cast.length ? 'support' : 'lead' }
+                        }
+                      ],
+                      { label: `add ${name}` }
+                    ),
+                  true
                 )
               }
             />
@@ -483,7 +541,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
             {say(
               bookHappens(
                 steps,
-                cast.map((c) => c.name)
+                friendsOf(sheetTargets(doc)).map((c) => c.name)
               )
             )}
           </p>
@@ -506,8 +564,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
           >
             <p className={WRAP_TEXT}>
               {left
-                ? `This needs about ${cost.approx(total)}; you have ${left.replace(/ left( on your key)?$/, '')} left.`
-                : `This needs about ${cost.approx(total)}, more than is left.`}
+                ? `This needs ${cost.spoken(total)}; you have ${left.replace(/ left( on your key)?$/, '')} left.`
+                : `This needs ${cost.spoken(total)}, more than is left.`}
             </p>
             {fits ? (
               <GhostButton className="tap-target mt-2 min-h-11" disabled={busy} onClick={() => setPages(fits)} data-book-fits={fits}>

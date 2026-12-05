@@ -2,6 +2,7 @@
 // Director publish tools never act (sharing.md §11 #36) + the publish actions (card lifecycle).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComicDoc } from '../../../../shared/comic/doc.js';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { fakeAssetStore, newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { createDirectorTurn } from '../tools.js';
 import * as publication from '../publication/publication.js';
@@ -102,6 +103,23 @@ describe('publish tool group', () => {
     expect(await tools.update_publication.execute({})).toMatch(/^Nothing to change\. Settings: .*allow_embed, show_creator/);
     expect(publicationSummary(doc)[0]).toMatch(/^Published: public · \/c\/Ab3…/);
     expect(publicationSummary(doc)[0]).not.toContain('Ab3dEf6hIj9kLm2nP');
+  });
+});
+
+describe('a young creator’s byline (always off)', () => {
+  it('update_publication never offers or carries show_creator for a young creator', async () => {
+    const doc = drawn();
+    doc.publication = { visibility: 'unlisted', status: 'live', slug: 'Ab3dEf6hIj9kLm2nP', publishedRev: 4, publishedAt: Date.now(), languages: ['en'] };
+    const session = newSession(doc);
+    const ctx = testContext(session, { caps: { ...DEFAULT_CAPS, youngCreator: true } });
+    const turn = createDirectorTurn();
+    const tools = Object.fromEntries(publishToolGroup.tools(ctx, turn).map((t) => [t.spec.function.name, t]));
+    expect(JSON.stringify(tools.update_publication.spec.function.parameters)).not.toContain('show_creator');
+    expect(await tools.update_publication.execute({ show_creator: true })).toMatch(/name never shows/);
+    expect(turn.cards).toHaveLength(0);
+    expect(await tools.update_publication.execute({ show_creator: true, allow_download: false })).toMatch(/Update card shown/);
+    const card = turn.cards.at(-1) as { request?: Record<string, unknown> };
+    expect(card.request).not.toHaveProperty('showCreator');
   });
 });
 

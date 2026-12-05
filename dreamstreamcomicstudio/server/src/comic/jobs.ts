@@ -108,7 +108,7 @@ import {
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
-import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -1267,6 +1267,12 @@ export { confirmPolicyFor };
 
 /** Whether this request's person spends DreamStream's allowance (they never see $ and cannot turn approvals off). */
 export const governedFor = (ctx: Pick<StudioContext, 'caps'>, opts?: Pick<RunActionOptions, 'caps'>): boolean => costViewFor(opts?.caps ?? ctx.caps).governed;
+/**
+ * Whether "Never ask" is off for this request's person: DreamStream's allowance (governedFor), or a young creator (always
+ * asked before a spend, KID-4). Their stored 'never' reads as 'big' wherever a spend is judged (confirmPolicyFor).
+ */
+export const neverAskOffFor = (ctx: Pick<StudioContext, 'caps'>, opts?: Pick<RunActionOptions, 'caps'>): boolean =>
+  governedFor(ctx, opts) || youngCreatorOf(opts?.caps ?? ctx.caps);
 
 /** A confirmed spend whose fresh estimate outgrew the price on the chip/button (same tolerance as a gate). */
 export const quoteIsStale = (quotedUsd: unknown, estimate: SpendEstimate): boolean =>
@@ -1299,7 +1305,7 @@ export function gateDecision(
     /** The spend would replace a ready, current image (a director redraw always stops). */
     redraw?: boolean;
     action?: GatedSpend;
-    /** The person spends DreamStream's allowance (costViewFor(caps).governed): "never ask" does not apply to them. */
+    /** "Never ask" is off for the person (neverAskOffFor: DreamStream's allowance, or a young creator). */
     governed?: boolean;
   } = {}
 ): Gate['reason'] | null {
@@ -1551,7 +1557,7 @@ export async function runFeatureAction(ctx: StudioContext, handler: ActionHandle
   const stale = opts.confirmed && quoteIsStale(action.quotedUsd, estimate);
   // A small direct ask (ActionHandler.directAsk) is its own confirmation only within the big-spend line and while the
   // person has not asked to approve every spend; past either it waits for the approval card like any other spend.
-  const governed = governedFor(ctx, opts);
+  const governed = neverAskOffFor(ctx, opts);
   const asked = opts.confirmed && !stale && !(handler.directAsk && directAskWaits(ctx.session.doc, estimate, opts.priorUsd, governed));
   const reason = gateDecision(ctx.session.doc, estimate, asked, {
     budgetApproved: opts.budgetApproved,
@@ -2342,7 +2348,7 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
     forceGate: stale ? 'policy' : opts.forceGate,
     redraw: !opts.confirmed && replacesCurrentArt(doc, action),
     action,
-    governed: governedFor(ctx, opts)
+    governed: neverAskOffFor(ctx, opts)
   });
   // A handmade book's drawing always waits for Approve, whatever the confirm setting (never a small step): its own offer
   // (handmadeBook), and any other drawing of its pages nobody confirmed yet (the director naming pages, or anything that
@@ -2672,7 +2678,7 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
     priorUsd: opts.priorUsd,
     forceGate: stale ? 'policy' : opts.forceGate,
     action,
-    governed: governedFor(ctx, opts)
+    governed: neverAskOffFor(ctx, opts)
   });
   if (reason) return createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom });
   const short = await textCreditShort(ctx, opts, action, estimate);

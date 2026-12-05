@@ -38,6 +38,7 @@ import {
   type ShareCard
 } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isContentRating, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../../shared/comic/safety.js';
+import { youngCreatorOf } from '../../../../shared/comic/capabilities.js';
 import { publicFlatsOf } from '../../../../shared/comic/handmade/book.js';
 import { publicCoverOf, publicCoverState, withPublicCover } from '../../../../shared/comic/handmade/publicCover.js';
 import { ensurePublicCover, holdingPublicCovers } from '../handmade/flatten.js';
@@ -877,7 +878,8 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
 
     const previousCard = !fresh && isRecord(live!.card) && (live!.card as unknown as ShareCard).v === 1 ? (live!.card as unknown as ShareCard) : null;
     const { og, themeColor, written } = await buildOg(ctx, prepared, snapshot, plan, languages, previousCard, rating);
-    const showCreator = req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
+    // A young creator's byline is always off (their username never goes on a public page), whatever was asked or kept.
+    const showCreator = youngCreatorOf(ctx.caps) ? false : req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
     const creator = showCreator ? await d.store.publicUsername(ctx.userId) : undefined;
     const card = buildShareCard({ doc: prepared, snapshot, languages, publicUrl: d.publicUrl, og, ...(themeColor ? { themeColor } : {}), ...(creator ? { creator } : {}) });
 
@@ -1061,10 +1063,12 @@ export async function updatePublication(ctx: StudioContext, rawPatch: Publicatio
     }
     if (patch.allowDownload !== undefined) next.allowDownload = patch.allowDownload;
     if (patch.allowEmbed !== undefined) next.allowEmbed = patch.allowEmbed;
-    if (patch.showCreator !== undefined && patch.showCreator !== row.showCreator) {
-      next.showCreator = patch.showCreator;
+    // A young creator's byline is always off: a request to show it is ignored, and any update turns a kept one off.
+    const showCreator = youngCreatorOf(ctx.caps) ? (patch.showCreator !== undefined || row.showCreator ? false : undefined) : patch.showCreator;
+    if (showCreator !== undefined && showCreator !== row.showCreator) {
+      next.showCreator = showCreator;
       const card = { ...(row.card as ShareCard) };
-      if (patch.showCreator) {
+      if (showCreator) {
         const name = await d.store.publicUsername(ctx.userId);
         if (name) card.creator = cleanText(name, 40);
       } else delete card.creator;

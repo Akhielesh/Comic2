@@ -7,6 +7,11 @@
 // card, and Publish held (in words) until there is a box over the artist's name and, when the name is in the words, an
 // explicit "Share with the name in it". The box itself is drawn in the Share sheet ("Open the Share sheet"). The link
 // reads "Family link".
+//
+// A young creator (caps.youngCreator; KID-4, simple-creation.md § Sharing) reads the same defaults as the Share sheet
+// (publishDefaultsFor): the link is the "Family link", a Library card asks the Share sheet's one extra step first
+// (GrownUpConfirm: "Everyone can read this. Check with a grown-up first."), "Keep the family link" turns this card into a
+// family link, and their name never goes on it (the server forces that too).
 
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { CheckCircle2, Globe2, Link2, Loader2, Share2 } from 'lucide-react';
@@ -16,7 +21,7 @@ import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, STATUS_DOT, STATUS_SURFACE,
 import { CardShell, GhostButton, PrimaryButton, cx } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
 import { readinessRows } from './PublishPanel';
-import { ShareSheet } from './ShareSheet';
+import { GrownUpConfirm, ShareSheet, publishDefaultsFor } from './ShareSheet';
 import { comicTitle, liveShareTarget, shareLinkFor } from './shareModel';
 import { useShareCapabilities } from './useShareCapabilities';
 import { NamesCheck } from '../handmade/NamesCheck';
@@ -35,13 +40,23 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
   const [copied, setCopied] = useState(false);
   // A handmade book: the family said "Share with the name in it" on this card.
   const [nameOk, setNameOk] = useState(false);
+  // A young creator's Library card: the grown-up step is open (with the pages a retry leaves out), or a grown-up said
+  // yes, or they kept the family link instead.
+  const [askGrownUp, setAskGrownUp] = useState<{ exclude?: string[] } | null>(null);
+  const [grownUpOk, setGrownUpOk] = useState(false);
+  const [keptFamily, setKeptFamily] = useState(false);
   const holdId = useId();
   const doc = studio.doc;
   const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
   const handmadeByline = useMemo(() => (doc?.handmade ? bylineViewOf(doc) : null), [doc]);
   const title = comicTitle(doc);
   const destructive = card.mode === 'unpublish' || card.mode === 'regenerate';
-  const visibility = card.request?.visibility ?? doc?.publication?.visibility ?? 'unlisted';
+  const defaults = publishDefaultsFor(doc, studio.caps);
+  const asked = card.request?.visibility ?? doc?.publication?.visibility ?? 'unlisted';
+  const visibility = keptFamily && asked === 'public' ? 'unlisted' : asked;
+  // Already in the Library (a settings update): nothing new to check with a grown-up.
+  const inLibrary = doc?.publication?.status === 'live' && doc.publication.visibility === 'public';
+  const needsGrownUp = defaults.grownUpFirst && !destructive && visibility === 'public' && !inLibrary && !grownUpOk;
 
   useEffect(() => {
     if (card.status === 'pending' && !studio.publication && !destructive) studio.refreshPublication().catch(() => undefined);
@@ -54,13 +69,22 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
   const actionFor = (excludePageIds?: string[]) => {
     if (card.mode === 'unpublish') return { type: 'unpublish' as const, cardId: card.id };
     if (card.mode === 'regenerate') return { type: 'regenerate_link' as const, cardId: card.id };
-    const request = { ...(card.request || { visibility }), ...(excludePageIds?.length ? { excludePageIds } : {}) };
+    const request = {
+      ...(card.request || { visibility }),
+      visibility,
+      ...(defaults.bylineOff ? { showCreator: false } : {}),
+      ...(excludePageIds?.length ? { excludePageIds } : {})
+    };
     return { type: 'publish' as const, cardId: card.id, request };
   };
 
   const go = (excludePageIds?: string[]) => {
     if (destructive && !armed) {
       setArmed(true);
+      return;
+    }
+    if (needsGrownUp) {
+      setAskGrownUp({ ...(excludePageIds?.length ? { exclude: excludePageIds } : {}) });
       return;
     }
     setArmed(false);
@@ -78,7 +102,7 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
   const hold = handmadeCheck && !destructive ? handmadeShareHold(handmadeByline, handmadeCheck, nameOk) : null;
   // The box is drawn in the Share sheet: a hold that needs it offers the sheet instead of Publish.
   const needsSheet = !!hold && !!handmadeByline?.hide && !handmadeByline.box;
-  const linkLabel = visibility === 'public' ? 'Library + link' : doc.handmade ? 'Family link' : 'Link only';
+  const linkLabel = visibility === 'public' ? 'Library + link' : defaults.familyLink ? 'Family link' : 'Link only';
 
   return (
     <CardShell
@@ -157,7 +181,21 @@ export const PublishCard: React.FC<CardProps<PublishCardData>> = ({ card, studio
         </p>
       )}
       {card.status === 'declined' && <p className="m-0 text-[13px] text-[var(--ds-muted)]">Not published — nothing changed.</p>}
-      {(card.status === 'pending' || card.status === 'failed') && !running && (
+      {askGrownUp && (card.status === 'pending' || card.status === 'failed') && !running ? (
+        <GrownUpConfirm
+          busy={running}
+          onKeep={() => {
+            setAskGrownUp(null);
+            setKeptFamily(true);
+          }}
+          onYes={() => {
+            const exclude = askGrownUp.exclude;
+            setAskGrownUp(null);
+            setGrownUpOk(true);
+            void run('go', actionFor(exclude));
+          }}
+        />
+      ) : (card.status === 'pending' || card.status === 'failed') && !running && (
         <div className="flex flex-wrap items-center gap-2">
           {card.status === 'failed' && blockedIds.length > 0 && card.mode !== 'unpublish' && card.mode !== 'regenerate' && (
             <GhostButton className={big} onClick={() => go(blockedIds)}>

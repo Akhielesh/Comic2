@@ -353,6 +353,34 @@ describe('the book kind (KID-4: Make my comic)', () => {
     expect(bookHappens([step('sheets', 0.04, { count: 2 })], [])).toBe('I draw 2 characters');
     expect(bookHappens([step('cover', 0.05)], [])).toBe('I draw the cover');
     expect(bookHappens([], ['Bo'])).toBe('');
+    // One picture names only the first friend (never "Bo and 0 friends"); a row before the story names anyone.
+    expect(bookHappens([step('sheets', 0.02, { count: 1 })], ['Bo', 'Crowd'])).toBe('I draw Bo');
+    expect(bookHappens([step('sheets', 0.02, { count: 1 })], [])).toBe('I draw the hero');
+  });
+
+  it('an idea alone (no cast yet) still gets the hero’s picture row, so the writer’s cast is the book approved', () => {
+    const idea = unwritten();
+    idea.cast = [];
+    const needs = bookPlanFor(idea);
+    expect(needs).toEqual([
+      { kind: 'plan', count: 4 },
+      { kind: 'sheets', count: 1, room: BOOK_SHEET_ROOM },
+      { kind: 'pages', count: 4 },
+      { kind: 'cover' }
+    ]);
+    // Approved as offered; the writer then adds the hero and a friend: still the plan approved, not a grown one.
+    const plan = { steps: needs.map((n) => step(n.kind, 0.02, { ...(n.count ? { count: n.count } : {}), ...(n.room ? { room: n.room } : {}) })) };
+    const written = applyOps(idea, [
+      { op: 'character', id: 'c_bo', patch: { name: 'Bo', tier: 'lead' } },
+      { op: 'character', id: 'c_kit', patch: { name: 'Kit', tier: 'support' } }
+    ]);
+    expect(planGrew(plan, runStepsFor(written))).toBe(false);
+    // The run kind keeps its own rule: no cast, no sheets row.
+    expect(runStepsFor(idea).some((n) => n.kind === 'sheets')).toBe(false);
+    // Once the story is written the row is the cast's own again.
+    const planned = plannedDoc();
+    planned.cast = [];
+    expect(bookPlanFor(planned).some((n) => n.kind === 'sheets')).toBe(false);
   });
 
   it('scales the per-page rows for a shorter book and keeps the pictures and the cover', () => {

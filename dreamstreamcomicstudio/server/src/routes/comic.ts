@@ -81,7 +81,7 @@ import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/act
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, governedFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -1795,7 +1795,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // (handmade_plan, a small direct ask). It waits for Approve exactly when that button does (confirm 'always', or past
     // the big-spend line): the tap opens the storyboard's own approval card (runFeatureAction decides it, as for the
     // bench) and claims no draft. The offer stays open; its card reads "Answer the open approval first" meanwhile.
-    if (quote.handmade && directAskWaits(session.doc, quote.estimate, undefined, governedFor(turnCtx))) {
+    if (quote.handmade && directAskWaits(session.doc, quote.estimate, undefined, neverAskOffFor(turnCtx))) {
       logger.info('comic_draft_storyboard_gated', { projectId: turnCtx.projectId, pages: quote.pages, offer: !!offer });
       await runAction(turnCtx, { type: 'handmade_plan', quotedUsd: quote.estimate.usd }, { confirmed: true, origin: 'user', ...(turnCtx.caps ? { caps: turnCtx.caps } : {}) });
       return;

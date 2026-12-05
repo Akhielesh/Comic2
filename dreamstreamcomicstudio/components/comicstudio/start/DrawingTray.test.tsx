@@ -82,9 +82,15 @@ describe('DrawingTray', () => {
     render(<Harness d={d} />);
     pick([file('kite.png')]);
     expect(await screen.findByText('Couldn’t add this one')).toBeInTheDocument();
+    // Why, in words a sighted creator sees (not only a tooltip or screen-reader text), and Try again carries it too.
+    const why = screen.getByText(/^Drawing 1: That file couldn.t be opened as an image\.$/);
+    expect(why).toBeVisible();
+    expect(why).not.toHaveClass('sr-only');
+    expect(screen.getByRole('button', { name: 'Try again, drawing 1' })).toHaveAccessibleDescription(why.textContent ?? '');
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again, drawing 1' }));
     expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.queryByText(/^Drawing 1:/)).toBeNull();
   });
 
   it('a file that is too big has no Try again (it would never work)', async () => {
@@ -93,7 +99,7 @@ describe('DrawingTray', () => {
     pick([file('huge.png')]);
     expect(await screen.findByText('Couldn’t add this one')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
-    expect(screen.getByText(/over 40 MB/)).toBeInTheDocument();
+    expect(screen.getByText('Drawing 1: That photo is over 40 MB — choose a smaller one.')).toBeVisible();
   });
 
   it('six at most: the rest are left out and said once; Add is off while it is full', async () => {

@@ -684,7 +684,9 @@ card the creator approves once; the server then runs every step itself, one afte
 - **Young words:** the young voice reads the card and the plan's messages in everyday words (`plainCopy`:
   "Character pictures (2)", "Story, pictures and words for every page"); prices are left as they are.
 - **Approve, checked:** the server reads the plan again after every network read it waits on (fresh quotes, the
-  balance), so a second tap, or Not now in another tab meanwhile, wins and nothing more starts. A fresh card offered at
+  balance), so a second tap, or Not now in another tab meanwhile, wins and nothing more starts. A free change that
+  re-priced the offered plan meanwhile (a Book card pick, KID-4) does not run on the old rows: when the plan's rows no
+  longer match the ones the card showed, nothing starts and a fresh card is offered, priced now. A fresh card offered at
   Approve (an old price, a grown plan, a short balance) keeps the checkpoints ticked on this one and may have a single
   row; when nothing is left to offer, the offer ends (its card reads "Ended") instead of refusing every Approve.
 - **The run:** an awaited chain inside the request that approved (or resumed) it. Each step starts off the previous

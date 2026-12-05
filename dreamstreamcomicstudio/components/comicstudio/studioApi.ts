@@ -556,12 +556,17 @@ export async function getStudioModels(): Promise<{ models: ImageModelSpec[]; tie
  * kept, a failure is not, so the next New comic tries again), and never on a timer: the backend stays sleepable.
  */
 const capsByAccount = new Map<string, Promise<StudioCaps | null>>();
+const capsKnown = new Map<string, StudioCaps | null>();
 export function fetchCaps(accountId: string): Promise<StudioCaps | null> {
   const key = accountId || 'anon';
   const hit = capsByAccount.get(key);
   if (hit) return hit;
   const promise = get<{ caps?: unknown }>('/api/comic/caps')
-    .then((res) => asCaps(res?.caps) ?? null)
+    .then((res) => {
+      const caps = asCaps(res?.caps) ?? null;
+      capsKnown.set(key, caps);
+      return caps;
+    })
     .catch(() => {
       capsByAccount.delete(key);
       return null;
@@ -569,8 +574,16 @@ export function fetchCaps(accountId: string): Promise<StudioCaps | null> {
   capsByAccount.set(key, promise);
   return promise;
 }
+/**
+ * The caps this page session already read, at once (undefined while they are unknown), so the second New comic opens
+ * on the right start in its first frame instead of flashing the other one while the kept promise settles.
+ */
+export const peekCaps = (accountId: string): StudioCaps | null | undefined => capsKnown.get(accountId || 'anon');
 /** Tests only: forget the session's caps. */
-export const resetCapsCacheForTests = (): void => capsByAccount.clear();
+export const resetCapsCacheForTests = (): void => {
+  capsByAccount.clear();
+  capsKnown.clear();
+};
 
 // ── Stream ───────────────────────────────────────────────────────────────────
 

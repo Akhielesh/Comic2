@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { Plus, AlertTriangle, Star, Filter, Clock, Loader2, MessageSquare, X } from 'lucide-react';
 import { AppStep, Project } from '../types';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, EmptyState, IconButton, Input, Select, announce } from './ds';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, EmptyState, IconButton, Input, Select, Skeleton, announce } from './ds';
 import { FIELD_LABEL } from './ds/Field';
 import { FILTER_CHIP, FILTER_CHIP_ON } from './ds/FilterChips';
 import {
@@ -185,6 +185,21 @@ interface ProjectDashboardProps {
 }
 
 
+
+/**
+ * New comic before its start is known (KID-4): the caps are on their way and no stored choice says Simple or Full, so
+ * neither form shows yet (a young creator would otherwise see the Full form flash before Make my comic). Same
+ * footprint as the starts, quiet shimmer, busy for a screen reader.
+ */
+const NewComicStartHold: React.FC = () => (
+  <section aria-label="New comic, getting ready" aria-busy="true" data-new-comic-start="pending"
+    className="mx-auto flex w-full min-w-0 max-w-[720px] flex-col gap-5 px-4 pb-6 pt-6 medium:px-8 medium:pt-10">
+    <Skeleton shape="text" className="h-9 w-2/3" />
+    <Skeleton shape="text" className="w-1/2" />
+    <Skeleton className="h-40 w-full" />
+    <Skeleton className="h-12 w-40" />
+  </section>
+);
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   projects, projectsLoaded = true, openNewComic = false, initialLookBrief, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
@@ -828,7 +843,8 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         <Segmented label="How to start" size="sm" value={simpleStart.on ? 'simple' : 'full'} onChange={(v) => simpleStart.setOn(v === 'simple')} disabled={!!createPending}
           options={[{ value: 'simple', label: 'Simple' }, { value: 'full', label: 'Full' }]} />
       </div>}
-      {simpleStart.on ? <SimpleStart idea={draft.idea} onIdea={draft.setIdea} pending={!!createPending} error={createError} onMake={(make) => void startSimple(make)}
+      {simpleStart.pending ? <NewComicStartHold />
+      : simpleStart.on ? <SimpleStart idea={draft.idea} onIdea={draft.setIdea} pending={!!createPending} error={createError} onMake={(make) => void startSimple(make)}
         ways={{ onDraft: () => void startIdea('director'), onStart: () => void startIdea(), onStartBlank: () => void startIdea('blank'), onClassic: () => setClassicForm(true),
           onHandmade: () => void startHandmade(), onImages: onNavigate && (() => onNavigate('images')) }} />
       : <ComicIdeaForm name={newProjectName} idea={draft.idea} pending={!!createPending} error={createError}

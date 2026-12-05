@@ -73,6 +73,51 @@ describe('PublishCard', () => {
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'unpublish', cardId: 'c1' }));
   });
 
+  it('a young creator’s Library card asks for a grown-up first; Keep the family link turns it into a family link', async () => {
+    const young = { ...makeFakeStudio().caps, youngCreator: true as const, simple: true };
+    const studio = makeFakeStudio({ caps: young });
+    render(<PublishCard card={card({ request: { visibility: 'public', showCreator: true } })} message={msg} studio={studio} />);
+    expect(screen.getByText('Library + link')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    // Nothing is sent yet: the Share sheet's one extra step, with focus on its safe choice.
+    const ask = screen.getByRole('alertdialog', { name: 'Check with a grown-up' });
+    expect(ask).toHaveTextContent('Everyone can read this. Check with a grown-up first.');
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep the family link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the family link' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Family link')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    // The family link, and their name stays off.
+    await waitFor(() =>
+      expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'unlisted', showCreator: false } })
+    );
+  });
+
+  it('a young creator’s Library card goes to the Library once a grown-up said yes; a young link reads Family link', async () => {
+    const young = { ...makeFakeStudio().caps, youngCreator: true as const, simple: true };
+    const studio = makeFakeStudio({ caps: young });
+    const { unmount } = render(<PublishCard card={card({ request: { visibility: 'public' } })} message={msg} studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'A grown-up said yes' }));
+    await waitFor(() =>
+      expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'public', showCreator: false } })
+    );
+    unmount();
+    // A link card (not the Library) needs no grown-up step, and reads as the family link.
+    render(<PublishCard card={card()} message={msg} studio={makeFakeStudio({ caps: young })} />);
+    expect(screen.getByText('Family link')).toBeInTheDocument();
+  });
+
+  it('a grown-up’s Library card publishes at once (no grown-up step)', async () => {
+    const studio = makeFakeStudio();
+    render(<PublishCard card={card({ request: { visibility: 'public' } })} message={msg} studio={studio} />);
+    expect(screen.getByText('Library + link')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'publish', cardId: 'c1', request: { visibility: 'public' } }));
+  });
+
   it('a failed card shows the reason and Retry, plus "Publish without page N" for safety blocks', async () => {
     const doc = makeSampleDoc();
     const studio = makeFakeStudio({ doc });

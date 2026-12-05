@@ -28,7 +28,7 @@ export const BOOK_CARD_STATES = ['young', 'key', 'short'] as const;
 export type BookCardSceneState = (typeof BOOK_CARD_STATES)[number];
 
 /** A synthetic governed usage status: 63% left (young), or under 1% (short). */
-const allowance = (pctLeft: number): AllowanceStatus => ({
+export const bookCardAllowance = (pctLeft: number): AllowanceStatus => ({
   enabled: true,
   governed: true,
   pctUsed: 100 - pctLeft,
@@ -145,7 +145,7 @@ function BookCardScene() {
   const state = useMemo(() => param<BookCardSceneState>('state', BOOK_CARD_STATES, 'young'), []);
   // The allowance views read a synthetic usage status (published before the first render: nothing is fetched).
   useState(() => {
-    if (state !== 'key') publishAllowanceStatus(allowance(state === 'short' ? 0.8 : 63));
+    if (state !== 'key') publishAllowanceStatus(bookCardAllowance(state === 'short' ? 0.8 : 63));
     return null;
   });
   return (

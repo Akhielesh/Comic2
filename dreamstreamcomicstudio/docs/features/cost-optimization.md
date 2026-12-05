@@ -186,12 +186,15 @@ uses before the tap. Nothing re-reads on a timer to keep a price fresh.
   the look) is free and on the receipt with its Undo. Its one Director turn is the usual chat turn.
 - The whole book is priced once, on the Book card (`book` plan of work: the story, the character pictures, the pages,
   the cover), with each row's price under "What happens" and the total beside **Make it!**, the one Approve. A Look,
-  Length or Friends pick is free and re-prices the offered book under the same plan (`refreshOfferedBook`), so Make it!
-  always sends the quote it shows; the run's ordinary checks (15 % + $0.01, the balance) still stop it.
+  Length or Friends pick is free and re-prices the offered book under the same plan (`refreshOfferedBook`), and so does
+  a Director turn that changes the book in words, so Make it! always sends the quote it shows; the run's ordinary checks
+  (15 % + $0.01, the balance) still stop it. Make it! starts only the rows the card showed: when a pick lands while it
+  checks the balance and the rows moved, nothing starts and a fresh card is offered, priced now.
 - The character pictures row's "at most" covers one extra friend (`room: 1`), so a friend the story adds does not
   stop the run for a fresh card.
 - When the balance does not cover the book, the card offers the longest length that fits as a free tile. A young
-  creator reads "Ask a grown-up for more", never a top-up or a price, and can never turn asking off.
+  creator reads "Ask a grown-up for more", never a top-up or a price, and can never turn asking off, on any plan
+  (`neverAskOffFor`).
 - `GET /api/comic/caps` is read once per account per page session, only while New comic or the Settings card shows;
   nothing polls it (the backend stays sleepable).
 

@@ -2,16 +2,17 @@
 // a creator's drawings in before the comic exists. Up to six, from the photo picker, the camera (a phone), a drop or a
 // paste. Each drawing is made ready on this device (prepareImageFile: turned upright, shrunk to at most 2048 px, hashed)
 // one at a time (phone memory), and shows as a 64 px tile with its state in words: "Getting ready…", "Ready", or
-// "Couldn't add this one" with Try again when trying again can help. Nothing is uploaded here and nothing is spent:
-// Make my comic uploads the ready ones to the new comic's inbox (start/uploadDrawings.ts) and its first message carries
-// them, so the Director takes them as the book's look and its hero (KID-2's drawings picked).
+// "Couldn't add this one" (and, under the tiles, why: "Drawing 2: That file is empty.") with Try again when trying again
+// can help. Nothing is uploaded here and nothing is spent: Make my comic uploads the ready ones to the new comic's inbox
+// (start/uploadDrawings.ts) and its first message carries them, so the Director takes them as the book's look and its
+// hero (KID-2's drawings picked).
 //
 // No style-read row here: reading a drawing's style is STY-1's, a later release.
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ImageOff, ImagePlus, Loader2, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_ROUND, SHADOW_SOFT, TRANSITION } from '../../chat/studioDesign';
+import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, RADIUS_ROUND, SHADOW_SOFT, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { PREPARE_COPY, PrepareError, RASTER_ACCEPT_ATTR, prepareImageFile, quickReject, type PreparedImage } from '../refs/downscale';
@@ -235,6 +236,7 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
   const count = tray.drawings.length;
   const readyCount = tray.ready.length;
   const summary = count ? `${readyCount} of ${count} ${count === 1 ? 'drawing' : 'drawings'} ready` : '';
+  const failed = tray.drawings.flatMap((d, i) => (d.state === 'failed' && d.message ? [{ id: d.id, n: i + 1, message: d.message }] : []));
 
   const take = (input: HTMLInputElement | null) => {
     const chosen = Array.from(input?.files ?? []);
@@ -352,19 +354,14 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
                     </span>
                   </button>
                 </div>
-                <span
-                  className={cn('w-full text-center text-[12px] leading-4', d.state === 'failed' ? INK : MUTED)}
-                  title={d.state === 'failed' ? d.message : undefined}
-                >
-                  {STATE_WORDS[d.state]}
-                  {d.state === 'failed' && d.message && <span className="sr-only">: {d.message}</span>}
-                </span>
+                <span className={cn('w-full text-center text-[12px] leading-4', d.state === 'failed' ? INK : MUTED)}>{STATE_WORDS[d.state]}</span>
                 {d.state === 'failed' && d.retryable && (
                   <button
                     type="button"
                     disabled={disabled}
                     onClick={() => tray.retry(d.id)}
                     aria-label={`Try again, drawing ${n}`}
+                    aria-describedby={d.message ? `${id}-why-${d.id}` : undefined}
                     className={cn('min-h-11 px-1 text-[12px] font-medium underline underline-offset-2 disabled:opacity-50', INK, RADIUS_CONTROL, FOCUS_RING)}
                   >
                     Try again
@@ -374,6 +371,16 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
             );
           })}
         </ul>
+      )}
+      {/* Why each one could not come along, in words anyone can see (a tile is too narrow to say it). */}
+      {failed.length > 0 && (
+        <div className="mt-2 flex min-w-0 flex-col gap-1">
+          {failed.map((f) => (
+            <p key={f.id} id={`${id}-why-${f.id}`} className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED, WRAP_TEXT)} data-drawing-why={f.n}>
+              Drawing {f.n}: {f.message}
+            </p>
+          ))}
+        </div>
       )}
       <p role="status" className={cn('mt-2 min-h-0 text-[length:var(--ds-text-sm)] empty:mt-0', INK)}>
         {tray.notice}

@@ -98,6 +98,38 @@ export const publishDefaultsFor = (doc: Pick<ComicDoc, 'handmade'> | null | unde
   return { familyLink: family, preselectLink: family, grownUpFirst: young, bylineOff: young };
 };
 
+/**
+ * A young creator's one extra step before the Library (YOUNG_LIBRARY_CONFIRM): the Share sheet and the chat's publish
+ * card both show this one box, so the two ways to publish say the same thing. "Keep the family link" goes back to the
+ * family link (nothing is published); "A grown-up said yes" goes on to the Library.
+ */
+export const GrownUpConfirm: React.FC<{ busy?: boolean; onKeep(): void; onYes(): void }> = ({ busy, onKeep, onYes }) => {
+  const id = useId();
+  const keep = useRef<HTMLButtonElement>(null);
+  // It takes focus on its safe choice, as every confirmation in the sheet does.
+  useEffect(() => keep.current?.focus(), []);
+  return (
+    <div role="alertdialog" aria-label="Check with a grown-up" aria-describedby={id} className={cx('border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] p-3', RADIUS_CONTROL)}>
+      <p id={id} className="m-0 text-[13px] text-[var(--ds-ink)]">
+        {YOUNG_LIBRARY_CONFIRM}
+      </p>
+      <div className="mt-2 flex flex-wrap justify-end gap-2">
+        <button ref={keep} type="button" onClick={onKeep} className={cx('min-h-[44px] px-4 text-[14px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING)}>
+          Keep the family link
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onYes}
+          className={cx('min-h-[44px] px-4 text-[14px] font-semibold disabled:opacity-50', ACCENT_BG, ACCENT_BG_HOVER, ON_ACCENT_TEXT, RADIUS_CONTROL, FOCUS_RING)}
+        >
+          A grown-up said yes
+        </button>
+      </div>
+    </div>
+  );
+};
+
 // AH-2: the two buttons of "a finished language is ready" (add it, or update without it). Tokens and recipes only.
 const ADD_LANGUAGE_BTN = cx('min-h-[44px] px-3 font-semibold disabled:opacity-50 touch-manipulation', ACCENT_BG, ACCENT_BG_HOVER, ON_ACCENT_TEXT, RADIUS_CONTROL, FOCUS_RING);
 const PLAIN_UPDATE_BTN = cx('min-h-[44px] px-3 font-semibold text-[var(--ds-ink)] disabled:opacity-50 touch-manipulation', CONTROL_BTN, FOCUS_RING);
@@ -497,29 +529,16 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
 
   const confirmBox =
     confirm === 'grownup' ? (
-      <div role="alertdialog" aria-label="Check with a grown-up" aria-describedby={`${hintId}-grownup`} className={cx('border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] p-3', RADIUS_CONTROL)}>
-        <p id={`${hintId}-grownup`} className="m-0 text-[13px] text-[var(--ds-ink)]">
-          {YOUNG_LIBRARY_CONFIRM}
-        </p>
-        <div className="mt-2 flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={() => setConfirm(null)} className={cx('min-h-[44px] px-4 text-[14px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING)}>
-            Keep the family link
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              if (published) return setConfirm('public');
-              setConfirm(null);
-              setPublishAs('public');
-            }}
-            className={cx('min-h-[44px] px-4 text-[14px] font-semibold disabled:opacity-50', ACCENT_BG, ACCENT_BG_HOVER, ON_ACCENT_TEXT, RADIUS_CONTROL, FOCUS_RING)}
-          >
-            A grown-up said yes
-          </button>
-        </div>
-      </div>
+      <GrownUpConfirm
+        busy={busy}
+        onKeep={() => setConfirm(null)}
+        onYes={() => {
+          setError(null);
+          if (published) return setConfirm('public');
+          setConfirm(null);
+          setPublishAs('public');
+        }}
+      />
     ) : confirm === 'public' ? (
       <div role="alertdialog" aria-label="List it in the Library?" className="rounded-xl border border-[color:color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[var(--ds-accent-soft)] p-3">
         <p className="m-0 text-[13px] text-[var(--ds-ink)]">

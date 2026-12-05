@@ -96,11 +96,16 @@ export const BOOK_SHEET_ROOM = 1;
  * A Simple start's picture book, as it stands: write the story (none yet), the character pictures still missing
  * (artwork cast never needs one: sheetTargets skips it), the pages, the cover. No "Ready to publish" row: the book is
  * ready when its cover is. The style read joins as a first row once the drawings are read (STY, release 3).
+ * A book whose story is still to write and whose cast is empty (an idea alone) gets the hero's picture row the writer's
+ * cast will need, with the same room: the writer adds the hero and a friend after Make it!, and that is the book the
+ * person approved, not a grown plan (planGrew would stop on a sheets row the plan never had).
  */
-export const bookPlanFor = (doc: ComicDoc): StepNeed[] =>
-  runStepsFor(doc)
-    .filter((n) => n.kind !== 'ready')
-    .map((n) => (n.kind === 'sheets' ? { ...n, room: BOOK_SHEET_ROOM } : n));
+export const bookPlanFor = (doc: ComicDoc): StepNeed[] => {
+  const needs = runStepsFor(doc).filter((n) => n.kind !== 'ready');
+  const writes = needs.some((n) => n.kind === 'plan');
+  if (writes && !doc.cast.length && !needs.some((n) => n.kind === 'sheets')) needs.splice(1, 0, { kind: 'sheets', count: 1 });
+  return needs.map((n) => (n.kind === 'sheets' ? { ...n, room: BOOK_SHEET_ROOM } : n));
+};
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
@@ -269,7 +274,8 @@ export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed
 
 /**
  * What happens, in the Book card's own words: "I write the story · I draw Bo · I draw 4 pages and a cover". `names`:
- * the friends who get a picture (the lead first); more than two read "Bo and 2 friends".
+ * the friends who get a picture (sheetTargets, the lead first); more than two read "Bo and 2 friends", one picture names
+ * only the first ("I draw Bo"), and a row before the story names anyone reads "I draw the hero".
  */
 export const bookHappens = (steps: readonly Pick<WorkStep, 'kind' | 'count'>[], names: readonly string[]): string => {
   const parts: string[] = [];
@@ -279,13 +285,15 @@ export const bookHappens = (steps: readonly Pick<WorkStep, 'kind' | 'count'>[], 
     const who = names.filter(Boolean);
     const n = Math.max(1, sheets.count ?? (who.length || 1));
     parts.push(
-      who.length === 1 && n === 1
+      who.length && n === 1
         ? `I draw ${who[0]}`
         : who.length && n === who.length && n <= 2
           ? `I draw ${who.join(' and ')}`
           : who.length
             ? `I draw ${who[0]} and ${plural(n - 1, 'friend')}`
-            : `I draw ${plural(n, 'character')}`
+            : n === 1
+              ? 'I draw the hero'
+              : `I draw ${plural(n, 'character')}`
     );
   }
   const pages = steps.find((s) => s.kind === 'pages');

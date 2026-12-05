@@ -163,3 +163,36 @@ describe('a young creator’s “make the comic for me” on a new comic', () =>
     expect(docOf(doc.id).workPlan).toBeUndefined();
   });
 });
+
+describe('an offered Book card after a Director turn', () => {
+  it('is re-quoted under the same plan when the person changes the book in words ("make it 6 pages")', async () => {
+    const start = createEmptyDoc('book-said');
+    const doc = seed({
+      ...start,
+      brief: { ...start.brief, premise: 'Bo builds a kite that flies to the moon.' },
+      format: { ...start.format, pageCount: 4 },
+      workPlan: {
+        id: 'wp_said',
+        kind: 'book',
+        status: 'proposed',
+        createdAt: 1,
+        steps: [
+          { id: 'st_plan', kind: 'plan', label: 'Write the story', count: 4, usd: 0.02, status: 'todo' },
+          { id: 'st_pages', kind: 'pages', label: 'Draw 4 pages', count: 4, usd: 0.32, status: 'todo' },
+          { id: 'st_cover', kind: 'cover', label: 'Cover', usd: 0.08, status: 'todo' }
+        ]
+      }
+    });
+    llm.script.director = [call('set_format', { pageCount: 6 }), { text: 'Six pages it is.' }];
+    const events = await stream(doc.id, { kind: 'message', text: 'make it 6 pages' });
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const after = docOf(doc.id);
+    expect(after.format.pageCount).toBe(6);
+    // The same offer (its id, its rows' ids by kind), priced for the book as it is now.
+    expect(after.workPlan).toMatchObject({ id: 'wp_said', kind: 'book', status: 'proposed' });
+    const pages = after.workPlan!.steps.find((s) => s.kind === 'pages')!;
+    expect(pages).toMatchObject({ id: 'st_pages', count: 6, label: 'Draw 6 pages' });
+    expect(after.workPlan!.steps.find((s) => s.kind === 'plan')).toMatchObject({ id: 'st_plan', count: 6 });
+    expect(pages.usd).toBeGreaterThan(0);
+  });
+});

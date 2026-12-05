@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { DEFAULT_SETTINGS, normalizeDoc, type AssetRef, type ComicDoc, type RenderState } from '../../../../shared/comic/doc.js';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { editionProgress, editionReadiness, fallbackLineIds, lineSourceHash, localizeDoc } from '../../../../shared/comic/i18n.js';
 import { ASSET_KEY_RE, SLUG_RE, type ShareCard } from '../../../../shared/comic/publication.js';
 import { effectiveRating, publishableText, safetyStatusOf, type SafetyStatus } from '../../../../shared/comic/safety.js';
@@ -664,6 +665,26 @@ describe('publish', () => {
     await expect(updatePublication(ctx, { defaultLang: 'hi' })).rejects.toMatchObject({ status: 400 });
     await expect(updatePublication(ctx, { startPage: 9 })).rejects.toMatchObject({ status: 400 });
     await expect(updatePublication(ctx, { languages: ['en'] } as never)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('a young creator’s byline is always off: a publish or an update asking for it stores it off, and an update turns a kept one off', async () => {
+    // The same comic and session, read by an under-13 account.
+    const young = testContext(ctx.session as unknown as Parameters<typeof testContext>[0], { assets, caps: { ...(ctx.caps ?? DEFAULT_CAPS), youngCreator: true } });
+    await publish(young, { visibility: 'unlisted', showCreator: true });
+    expect(store.rows.get('proj-1')!.showCreator).toBe(false);
+    expect((store.rows.get('proj-1')!.card as ShareCard).creator).toBeUndefined();
+    await updatePublication(young, { showCreator: true });
+    expect(store.rows.get('proj-1')!.showCreator).toBe(false);
+    expect((store.rows.get('proj-1')!.card as ShareCard).creator).toBeUndefined();
+    // A byline kept from before (shown while the account was a grown-up's): any update takes it off.
+    const row = store.rows.get('proj-1')!;
+    store.rows.set('proj-1', { ...row, showCreator: true, card: { ...(row.card as ShareCard), creator: 'maya_draws' } as never });
+    await updatePublication(young, { allowDownload: false });
+    expect(store.rows.get('proj-1')!.showCreator).toBe(false);
+    expect((store.rows.get('proj-1')!.card as ShareCard).creator).toBeUndefined();
+    // A grown-up's byline still follows their choice.
+    await updatePublication(ctx, { showCreator: true });
+    expect((store.rows.get('proj-1')!.card as ShareCard).creator).toBe('maya_draws');
   });
 
   it('"Make it public" gates the PUBLISHED art: a page redrawn since (not yet updated) does not block it, while publishing that redraw still does', async () => {

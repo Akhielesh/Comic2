@@ -15,11 +15,13 @@ vi.mock('../../chat/DictationButton', () => ({
 }));
 
 import type { StudioCaps } from '../../../shared/comic/capabilities';
-import type { Character, ComicDoc, WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../shared/comic/doc';
+import { emptyRender, type Character, type ComicDoc, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
+import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { stepLabel } from '../../../shared/comic/workPlan';
 import { WorkPlanCard } from '../conversation/cards/WorkPlanCard';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
-import { BookCard, friendsWords, lengthWords, lengthsWith, lookChoicesFor } from './BookCard';
+import { makeUndoEntry, type UndoEntry } from '../useUndo';
+import { BookCard, drawingLookOps, friendsWords, lengthWords, lengthsWith, lookChoicesFor } from './BookCard';
 
 const SIMPLE = { simple: true } as Partial<StudioCaps> as StudioCaps;
 const YOUNG = {
@@ -83,6 +85,42 @@ const docWith = (plan: WorkPlan | undefined, over: Partial<ComicDoc> = {}): Comi
     ...over
   };
 };
+
+/**
+ * The Book card on a studio that keeps its doc and its undo stack as useStudio does: a patch applies its ops and records
+ * its own inverse (makeUndoEntry), Undo applies the newest inverse. `seen` reads the doc as it stands.
+ */
+const LiveBook: React.FC<{ start: ComicDoc; caps: StudioCaps; seen: { doc?: ComicDoc } }> = ({ start, caps, seen }) => {
+  const [doc, setDoc] = React.useState(start);
+  const stack = React.useRef<UndoEntry[]>([]);
+  seen.doc = doc;
+  const studio = makeFakeStudio({
+    doc,
+    byok: true,
+    caps,
+    canUndo: stack.current.length > 0,
+    patch: vi.fn(async (ops: DocOp[], opts?: { label?: string }) => {
+      setDoc((cur) => {
+        const entry = makeUndoEntry(cur, ops, { origin: 'user', label: opts?.label, at: 1 });
+        if (entry) stack.current.push(entry);
+        return applyOps(cur, ops);
+      });
+    }),
+    undo: vi.fn(() => {
+      const entry = stack.current.pop();
+      if (entry) setDoc((cur) => applyOps(cur, entry.inverse));
+    })
+  });
+  return <BookCard plan={doc.workPlan!} studio={studio} pickerPresentation="popover" />;
+};
+
+const drawingRef = {
+  id: 'r_1',
+  path: 'u/x/p/drawing.webp',
+  source: 'upload',
+  at: 1,
+  photo: false
+} as never;
 
 describe('Book card words', () => {
   it('lengths are 4 · 6 · 8, with the comic’s own count joining when it is none of them', () => {
@@ -227,7 +265,7 @@ describe('Book card', () => {
     await waitFor(() => expect(document.activeElement).toBe(tile));
   });
 
-  it('Look picks a sample look for free (use_preset); a drawing the child brought shows as the look', async () => {
+  it('Look picks a sample look as a free style patch (no server action); a drawing the child brought shows as the look', async () => {
     const studio = makeFakeStudio({
       doc: docWith(bookOf()),
       byok: true,
@@ -240,26 +278,20 @@ describe('Book card', () => {
       .getAllByRole('radio')
       .find((r) => r.getAttribute('aria-checked') === 'false')!;
     fireEvent.click(other);
+    const id = other.getAttribute('data-picker-tile');
     await waitFor(() =>
-      expect(studio.act).toHaveBeenCalledWith({
-        type: 'use_preset',
-        presetId: other.getAttribute('data-picker-tile')
-      })
+      expect(studio.patch).toHaveBeenCalledWith(
+        expect.arrayContaining([expect.objectContaining({ op: 'style', patch: expect.objectContaining({ presetId: id }) })]),
+        { label: expect.stringMatching(/^look: /) }
+      )
     );
+    expect(studio.act).not.toHaveBeenCalled();
     cleanup();
     const drawn = docWith(bookOf(), {
       style: {
         ...makeSampleDoc().style,
         presetId: undefined,
-        refs: [
-          {
-            id: 'r_1',
-            path: 'u/x/p/drawing.webp',
-            source: 'upload',
-            at: 1,
-            photo: false
-          } as never
-        ]
+        refs: [drawingRef]
       }
     });
     render(<BookCard plan={bookOf()} studio={makeFakeStudio({ doc: drawn, byok: true, caps: SIMPLE })} />);
@@ -268,6 +300,49 @@ describe('Book card', () => {
         name: 'Look: Your drawing. Your drawing guides the look. Change'
       })
     ).toBeInTheDocument();
+  });
+
+  it('Undo after a Look pick brings the look before it back, not an earlier pick', async () => {
+    const seen: { doc?: ComicDoc } = {};
+    render(<LiveBook start={docWith(bookOf())} caps={SIMPLE} seen={seen} />);
+    // An earlier pick first (Length), then the look.
+    fireEvent.click(screen.getByRole('button', { name: /^Length: / }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'How long' })).getAllByRole('radio')[1]);
+    await waitFor(() => expect(seen.doc?.format.pageCount).toBe(6));
+    fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    const other = within(await screen.findByRole('dialog', { name: 'Pick a look' }))
+      .getAllByRole('radio')
+      .find((r) => r.getAttribute('aria-checked') === 'false')!;
+    const picked = other.getAttribute('data-picker-tile');
+    fireEvent.click(other);
+    await waitFor(() => expect(seen.doc?.style.presetId).toBe(picked));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Changed the look to .+ · Undo/));
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(seen.doc?.style.presetId).toBe('watercolor-storybook'));
+    // The Length pick stays.
+    expect(seen.doc?.format.pageCount).toBe(6);
+  });
+
+  it('"Your drawing" is a real pick: it takes the sample look away (the drawings stay), with its own Undo', async () => {
+    const seen: { doc?: ComicDoc } = {};
+    const start = docWith(bookOf(), {
+      style: { ...makeSampleDoc().style, status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
+    });
+    render(<LiveBook start={start} caps={SIMPLE} seen={seen} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
+    const mine = within(dialog).getByRole('radio', { name: /Your drawing/ });
+    expect(mine).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(mine);
+    await waitFor(() => expect(seen.doc?.style.presetId ?? undefined).toBeUndefined());
+    expect(seen.doc?.style.refs).toHaveLength(1);
+    expect(seen.doc?.style.spec ?? undefined).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Look: Your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Changed the look to your drawing · Undo'));
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(seen.doc?.style.presetId).toBe('watercolor-storybook'));
+    // Nothing to take away when no sample look is set.
+    expect(drawingLookOps({ style: { ...start.style, presetId: undefined } })).toEqual([]);
   });
 
   it('Friends: rename, add and take out a friend, each a free patch', async () => {
@@ -295,17 +370,50 @@ describe('Book card', () => {
         { label: 'add Zed' }
       )
     );
-    fireEvent.click(screen.getByRole('button', { name: /^Friends: / }));
-    const again = await screen.findByRole('dialog', { name: 'Friends' });
-    fireEvent.click(within(again).getByRole('button', { name: 'Remove Pip' }));
+    // Edits inside Friends keep the picker open for the next one.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove Pip' })).not.toBeDisabled());
+    expect(screen.getByRole('dialog', { name: 'Friends' })).toBe(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove Pip' }));
     await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'character_remove', id: 'c_pip' }], { label: 'remove a friend' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Friends: / }));
-    const third = await screen.findByRole('dialog', { name: 'Friends' });
+    await waitFor(() => expect(within(dialog).getByLabelText('Name of Bo')).not.toBeDisabled());
+    const third = screen.getByRole('dialog', { name: 'Friends' });
     const name = within(third).getByLabelText('Name of Bo');
     fireEvent.change(name, { target: { value: 'Bobo' } });
     fireEvent.keyDown(name, { key: 'Enter' });
     await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'character', id: 'c_bo', patch: { name: 'Bobo' } }], { label: 'rename to Bobo' }));
     expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('a friend’s name field follows the stored name when it is not being typed in (a trimmed rename, an Undo)', async () => {
+    const seen: { doc?: ComicDoc } = {};
+    render(<LiveBook start={docWith(bookOf())} caps={SIMPLE} seen={seen} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Friends: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Friends' });
+    const field = within(dialog).getByLabelText('Name of Bo') as HTMLInputElement;
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'Bobo' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(seen.doc?.cast.find((c) => c.id === 'c_bo')?.name).toBe('Bobo'));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove Bobo' })).not.toBeDisabled());
+    // Undo brings the old name back into the field.
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(seen.doc?.cast.find((c) => c.id === 'c_bo')?.name).toBe('Bo'));
+    await waitFor(() => expect((within(dialog).getByLabelText('Name of Bo') as HTMLInputElement).value).toBe('Bo'));
+  });
+
+  it('"What happens" names only the friends who get a picture', async () => {
+    // Bo still needs his picture; the crowd (an extra) never gets one.
+    const undrawn = (c: Character): Character => ({ ...c, sheet: emptyRender() });
+    const plan = bookOf({ steps: [STEPS[0], { ...STEPS[1], count: 1 }, STEPS[2], STEPS[3]] });
+    const studio = makeFakeStudio({
+      doc: docWith(plan, { cast: [undrawn(friend('c_bo', 'Bo', 'lead')), undrawn(friend('c_crowd', 'Crowd', 'extra'))] }),
+      byok: true,
+      caps: SIMPLE
+    });
+    render(<BookCard plan={plan} studio={studio} />);
+    const happens = document.querySelector('[data-book-happens]') as HTMLElement;
+    expect(happens).toHaveTextContent('I write the story · I draw Bo · I draw 4 pages and a cover');
+    expect(happens.textContent).not.toMatch(/0 friends/);
   });
 
   it('a young creator who is short: the shorter book that fits as a free tile and Ask a grown-up, never a top-up or dollars', async () => {
@@ -328,6 +436,19 @@ describe('Book card', () => {
       })
     );
     await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'format', patch: { pageCount: 4 } }], { label: '4 pages' }));
+  });
+
+  it('short on an own key: the need is said in words ("This needs about $…"), never "about ≈"', () => {
+    const plan = bookOf({ short: { fits: 4 } });
+    const studio = makeFakeStudio({
+      doc: docWith(plan, { format: { ...makeSampleDoc().format, pageCount: 6 } }),
+      byok: true,
+      caps: SIMPLE
+    });
+    render(<BookCard plan={plan} studio={studio} />);
+    const need = document.querySelector('[data-book-short] p') as HTMLElement;
+    expect(need).toHaveTextContent(/^This needs about \$\d/);
+    expect(need.textContent).not.toMatch(/≈/);
   });
 
   it('running, the book keeps the stepper in book words under its own name', () => {

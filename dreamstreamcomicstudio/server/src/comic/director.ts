@@ -54,7 +54,7 @@ import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
 import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleStart.js';
-import { proposeWorkPlan } from './workPlan.js';
+import { proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
@@ -1219,6 +1219,11 @@ async function directorTurnBody(
   // of the reply and the Picked length card under it. A set-up made before a Stop or a failure still brings its card
   // (the way to change it); the clause is for a reply that went through.
   if (!cancelled && !refused && !failure) setUpBookNow();
+  // An offered Book card follows what this turn changed in words (KID-4): "make it 8 pages", a new friend or a look
+  // re-prices the book under the same plan id, so its total and the quote Make it! sends match the comic, as a pick on
+  // the card does. Also after a Stop or a failure (what landed before it counts). Nothing when no book is offered or
+  // nothing moved; never throws.
+  await refreshOfferedBook(ctx);
   let bookClause = '';
   const setUp = book as BookSetUp | null;
   if (setUp) {

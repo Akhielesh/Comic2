@@ -194,12 +194,14 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   tablets and desktops. While the plan is offered, the stage strip's next step opens its card.
 - **A small direct ask** ("redraw page 3") still starts at once and states its cost.
 - **"Never ask":** on the allowance, Settings does not offer it (young creators included), and a stored one reads as
-  "Ask for big spends only". A young creator can never turn it on: the server refuses `confirm: 'never'` from an
-  under-13 account (KID-4).
+  "Ask for big spends only". A young creator can never turn it on, on any plan: the server refuses `confirm: 'never'`
+  from an under-13 account, Settings does not offer it, and a comic that still stores it reads as "Ask for big spends
+  only" wherever a spend is judged (`neverAskOffFor`, KID-4).
 - **The Book card (kids-make KID-4):** a Simple start's whole book is one `book` plan of work. Offered, it shows as the
   Book card: the title and story line, three free pickers (Look, Length, Friends), "What happens", the total and
-  **Make it!** (the young and simple voices' Approve). A free pick re-prices the offered book under the same plan, so
-  the total follows it. When the money does not cover it, the card offers the shorter book that fits, and a young creator
+  **Make it!** (the young and simple voices' Approve). A free pick, or a Director turn that changes the book, re-prices
+  the offered book under the same plan, so the total follows it; if the rows moved while Make it! checked the balance,
+  nothing starts and a fresh card is offered. When the money does not cover it, the card offers the shorter book that fits, and a young creator
   reads "Ask a grown-up for more". Running, it is the same plan of work in book words. `docs/features/simple-creation.md`
   §15.
 

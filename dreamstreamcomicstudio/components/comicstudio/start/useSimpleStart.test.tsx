@@ -4,10 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
-import { loadComicVoicePrefs } from '../../../services/comicVoicePrefs';
+import { loadComicVoicePrefs, setComicVoicePrefs } from '../../../services/comicVoicePrefs';
 
 const fetchCaps = vi.fn<(id: string) => Promise<StudioCaps | null>>();
-vi.mock('../studioApi', () => ({ fetchCaps: (id: string) => fetchCaps(id) }));
+const peekCaps = vi.fn<(id: string) => StudioCaps | null | undefined>(() => undefined);
+vi.mock('../studioApi', () => ({ fetchCaps: (id: string) => fetchCaps(id), peekCaps: (id: string) => peekCaps(id) }));
 
 import { simpleStartOn, useSimpleStart } from './useSimpleStart';
 
@@ -15,7 +16,11 @@ const SIMPLE: StudioCaps = { ...DEFAULT_CAPS, simple: true };
 const YOUNG: StudioCaps = { ...SIMPLE, youngCreator: true };
 
 beforeEach(() => localStorage.clear());
-afterEach(() => fetchCaps.mockReset());
+afterEach(() => {
+  fetchCaps.mockReset();
+  peekCaps.mockReset();
+  peekCaps.mockReturnValue(undefined);
+});
 
 describe('simpleStartOn', () => {
   it('the choice wins; with none, a young creator starts simple and a grown-up starts Full', () => {
@@ -52,6 +57,35 @@ describe('useSimpleStart', () => {
     act(() => result.current.setOn(true));
     expect(result.current.on).toBe(true);
     expect(loadComicVoicePrefs('acct-1')).toEqual({ startSimple: true });
+  });
+
+  it('before the caps arrive: no stored choice holds (pending), a stored choice opens its start at once', () => {
+    fetchCaps.mockReturnValue(new Promise(() => {}));
+    const none = renderHook(() => useSimpleStart('acct-1', true));
+    expect(none.result.current).toMatchObject({ pending: true, available: false, on: false });
+    const shut = renderHook(() => useSimpleStart('acct-1', false));
+    expect(shut.result.current.pending).toBe(false);
+    setComicVoicePrefs('acct-1', { startSimple: true });
+    expect(renderHook(() => useSimpleStart('acct-1', true)).result.current).toMatchObject({ pending: false, available: true, on: true });
+    setComicVoicePrefs('acct-1', { startSimple: false });
+    expect(renderHook(() => useSimpleStart('acct-1', true)).result.current).toMatchObject({ pending: false, on: false });
+  });
+
+  it('caps this page session already read decide in the first render (no flash of the other start)', () => {
+    fetchCaps.mockResolvedValue(YOUNG);
+    peekCaps.mockReturnValue(YOUNG);
+    const { result } = renderHook(() => useSimpleStart('acct-1', true));
+    expect(result.current).toMatchObject({ pending: false, available: true, on: true, young: true });
+  });
+
+  it('the answer settles the hold: a young creator opens Simple, a grown-up opens Full', async () => {
+    fetchCaps.mockResolvedValueOnce(YOUNG);
+    const young = renderHook(() => useSimpleStart('acct-1', true));
+    expect(young.result.current.pending).toBe(true);
+    await waitFor(() => expect(young.result.current).toMatchObject({ pending: false, on: true }));
+    fetchCaps.mockResolvedValueOnce(SIMPLE);
+    const grown = renderHook(() => useSimpleStart('acct-2', true));
+    await waitFor(() => expect(grown.result.current).toMatchObject({ pending: false, available: true, on: false }));
   });
 
   it('no account or no caps: the Full start, and no switch', async () => {

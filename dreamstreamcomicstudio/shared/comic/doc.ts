@@ -95,12 +95,13 @@ export type LetteringMode = 'overlay' | 'in_art';
 /** always = confirm every spend; big = confirm above settings.bigSpendUsd; never = only the budget cap stops it. */
 export type ConfirmPolicy = 'always' | 'big' | 'never';
 /**
- * The confirm setting a spend is judged by. People on DreamStream's allowance (governed: young creators included) cannot
- * turn approvals off: Settings never offers them "Never ask" and the server refuses the patch; a comic that still stores
- * 'never' (set before that, or before its owner moved onto the allowance) is read as 'big'.
+ * The confirm setting a spend is judged by. People on DreamStream's allowance (governed) and young creators cannot turn
+ * approvals off (`neverOff`): Settings never offers them "Never ask" and the server refuses the patch; a comic that
+ * still stores 'never' (set before that, before its owner moved onto the allowance, or before the account was a young
+ * creator's) is read as 'big'.
  */
-export const confirmPolicyFor = (settings: { confirm: ConfirmPolicy }, governed: boolean): ConfirmPolicy =>
-  governed && settings.confirm === 'never' ? 'big' : settings.confirm;
+export const confirmPolicyFor = (settings: { confirm: ConfirmPolicy }, neverOff: boolean): ConfirmPolicy =>
+  neverOff && settings.confirm === 'never' ? 'big' : settings.confirm;
 export type ColorMode = 'color' | 'bw' | 'limited';
 
 // ── Assets, references, versions ─────────────────────────────────────────────
@@ -2758,10 +2759,10 @@ const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit
 const workId = (v: unknown): string | undefined => (typeof v === 'string' && v && v.length <= WORK_PLAN_LIMITS.idChars ? v : undefined);
 const workUsd = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
-/** One stored step, or undefined when it is malformed. */
 /** The most extra items a row's at-most may cover. */
 export const WORK_STEP_ROOM_MAX = 2;
 
+/** One stored step, or undefined when it is malformed. */
 const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
   if (!isObject(v)) return undefined;
   const id = workId(v.id);

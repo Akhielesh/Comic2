@@ -300,8 +300,8 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
   `&dir=rtl`): the real reply rows; a tap is a recorded `pick_option` with Undo.
 - **Settings → Gallery → Comic Studio, "The right book"**, and the **QA scenes `shape-tiles` and `simple-empty`**: the
   Shape tiles and the picture starters (§14).
-- **Settings → Gallery → Comic Studio, the plan of work** (its Book card figures), and the **QA scenes `simple-start` and
-  `book-card`**: Make my comic's two taps (§15).
+- **Settings → Gallery → Comic Studio, the plan of work** (its Book card figures), and the **QA scenes `simple-start`,
+  `book-card` and `picture-picker`**: Make my comic's two taps and the Book card's pickers (§15).
 
 ## 11. Tests
 
@@ -660,7 +660,10 @@ choice, `comicVoicePrefs.startSimple`, the same one Settings' "Start new comics 
 follows the account to every device. With no choice yet, a young creator starts Simple and everyone else Full (owner
 decision: simple by default under 13). The caps come from `GET /api/comic/caps` once per account per page session, only
 while New comic (or the Settings card) shows; a failed read is forgotten so the next visit asks again, and nothing
-polls. With the voices off, or an older server, New comic is as it was, with no switch.
+polls. With the voices off, or an older server, New comic is as it was, with no switch. A stored choice opens at once.
+With no choice yet, New comic holds its place with a quiet placeholder the size of the start
+(`data-new-comic-start="pending"`) until the answer comes, so a young creator never sees the Full form flash first.
+Once read, a later New comic in the same page session opens on that answer in its first frame (`peekCaps`).
 
 The Simple start, top to bottom:
 - **"What’s your story?"** and "Say it, type it, or show a drawing."
@@ -669,8 +672,10 @@ The Simple start, top to bottom:
 - **Add my drawings** (and **Take a photo** under a coarse pointer). Up to six; a drop or a paste adds them too. Each
   drawing is made ready on the device (turned upright, shrunk to at most 2048 px, hashed) one at a time, and its 64 px
   tile says where it is in words: "Getting ready…", "Ready", or "Couldn’t add this one" with Try again when trying
-  again can help (a file that is too big or not a picture has none). Remove is a 44 px target and puts the focus back on
-  Add my drawings. The same drawing twice comes along once; more than six are left out and said once.
+  again can help (a file that is too big or not a picture has none). Why it could not be added shows under the tiles,
+  one line a drawing ("Drawing 2: That file couldn't be opened as an image."), and is Try again's description. Remove
+  is a 44 px target and puts the focus back on Add my drawings. The same drawing twice comes along once; more than six
+  are left out and said once.
 - **"Or start from a picture"**: the three picture starters (§14). A tap fills the box (or follows the person's own
   words) and keeps the focus there.
 - **Make my comic**, ink (never the spark: it spends nothing), with "You’ll see your whole book first. Nothing is drawn
@@ -685,9 +690,10 @@ desktop is one 720 px column.
 
 **Make my comic** (the first tap) makes the comic, uploads the ready drawings to its refs inbox two at a time, and
 opens the studio. The composer then sends the first message on its own, once: the words, the drawings' inbox paths, and
-`hint.start: 'simple'`. A drawing the server refuses, or one that cannot reach it, is left out and said once in the
-composer. A send the studio refuses puts the words back in the box. Work step by step keeps today's prefill and sends
-nothing.
+`hint.start: 'simple'`. It goes the way a typed send goes (`buildOutgoing`), so a story longer than one message travels
+as a script file instead of being refused. A drawing the server refuses, or one that cannot reach it, is left out and
+said once in the composer. A send the studio refuses puts the words and the drawings back in the box, with "Your story is
+ready. Send it to the Director." Work step by step keeps today's prefill and sends nothing.
 
 ### The set-up turn
 
@@ -711,7 +717,10 @@ book"):
 - the book's title and its story line;
 - three tiles, each a free picker: **Look** (the sample look's picture, or the child's drawing: "Your drawing guides the
   look"), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2");
-- **What happens**, closed: "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price;
+- **What happens**, closed: "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price. It
+  names the friends who get a picture, the lead first ("I draw Bo", "I draw Bo and Ana", "I draw Bo and 2 friends").
+  An idea alone, with no friends yet, still has the hero's picture row ("I draw the hero"), with the same room, so the
+  hero the writer adds after Make it! is the book that was approved, not a plan that grew;
 - the total, what is left, and **Make it!** in the young and simple voices ("Approve" otherwise), the one Approve. Its
   name says what it shows, and its description is the total. **Not now** closes the offer.
 
@@ -722,18 +731,26 @@ dollars. Running, paused and closed, the book keeps the plan of work's stepper r
 **The pickers** (`PicturePicker`) open on the existing bottom sheet on a phone and a popover elsewhere; Escape closes one
 and puts the focus back on its tile. Look offers three sample looks a page ("Different ones" brings the next three) and
 "Your drawing" when there are drawings. Length offers 4 · 6 · 8 pages (4 is a young creator's default), with the comic's
-own count when it is none of them. Friends renames (typed or said), adds and takes out a friend. Each pick is a free,
-undoable patch with "Changed to 6 pages · Undo" under the tiles. After every free action the server re-prices the
-offered book under the same plan (`refreshOfferedBook`), so the total follows the pick and Make it! sends the new quote.
+own count when it is none of them. Friends renames (typed or said), adds and takes out a friend, and stays open for the
+next one; a row shows the stored name whenever it is not being typed in (so an Undo brings the old name back). Each pick
+is a free, undoable patch (its own entry in the studio's Undo) with "Changed to 6 pages · Undo" under the tiles: a
+sample look is the Style tab's own patch, and "Your drawing" takes the sample look away again so the drawings guide the
+look (`drawingLookOps`). After every free action, and after every Director turn (a length or a friend asked for in
+words), the server re-prices the offered book under the same plan (`refreshOfferedBook`), so the total follows the
+change and Make it! sends the new quote.
 
 **When it does not fit**, the plan carries `short` (and `fits`, the longest length the balance covers). The card says
-what the book needs and what is left, and offers "Make it N pages: that fits" as a free tile. A young creator reads
-"Ask a grown-up for more", never a top-up or a price.
+what the book needs and what is left, in spoken money words, and offers "Make it N pages: that fits" as a free tile.
+A young creator reads "Ask a grown-up for more", never a top-up or a price.
 
 **After Make it!** the plan of work runs as live-agent.md §13 (Plan of work) describes: the story, the friends' pictures,
 the pages, the cover. It stops only when the book grew, the price moved or the money ran out (and on Stop). Its "at
-most" covers one extra friend's picture (`room: 1` on that row). A young creator can never turn asking off: a
-`confirm: 'never'` patch from an under-13 account is refused.
+most" covers one extra friend's picture (`room: 1` on that row). Make it! starts only the rows the person saw: when a
+pick lands while it checks the balance and the rows no longer match, nothing starts and a fresh card is offered, priced
+now (stop reason `price`). A young creator can never turn asking off, on any plan: a `confirm: 'never'` patch from an
+under-13 account is refused, Settings does not offer Never ask ("For a young creator Comic Studio always asks before big
+steps…"), and a comic that still stores it reads as "Ask for big spends only" wherever a spend is judged
+(`neverAskOffFor` in `server/src/comic/jobs.ts`).
 
 ### Sharing for a young creator
 
@@ -744,6 +761,11 @@ first, before a first publish too: "Everyone can read this. Check with a grown-u
 and **A grown-up said yes** (which goes on to the Library publish, or to the usual "List it in the Library?" step on a
 live link). Every other comic's sheet is as it was.
 
+The studio's publish card (the one the Director offers, `share/PublishCard.tsx`) reads the same defaults: "Family link"
+for the link, the same grown-up step before a Library card (**Keep the family link** turns the card into a family link),
+and the name off. The server holds to it too: a young creator's publish and every later update store the byline off
+whatever was asked or kept (`publication.ts`), and the Director's publish tool offers them no byline setting.
+
 ### Where to see it and tests
 
 - **Settings → Gallery → Comic Studio, the plan of work** (`conversation/cards/WorkPlanGallery.tsx`): the Book card on an
@@ -752,15 +774,22 @@ live link). Every other comic's sheet is as it was.
   start with synthetic drawings; Make my comic and every way in are recorded client ops.
 - **QA scene `book-card`** (`?surface=app&scene=book-card`, `&state=key|short`): the real reply rows; Make it! and every
   pick are recorded.
+- **QA scene `picture-picker`** (`?surface=app&scene=picture-picker`, `&picker=look|length|friends`, `&as=sheet|popover`):
+  a young creator's Book card with one picker open, as a bottom sheet or a popover (by default the screen decides); a
+  pick is a recorded op.
 - **Shared:** `shared/comic/workPlan.test.ts` (book steps and words, room, the shorter total).
 - **Server:** `server/src/comic/simpleStart.test.ts` (when a turn is one, the free set-up, the rule, the fallback card),
-  `server/src/routes/comic.simpleStart.test.ts` (`GET /caps` is the caller's own, the young delegation), the plan of
-  work and jobs tests.
+  `server/src/routes/comic.simpleStart.test.ts` (`GET /caps` is the caller's own, the young delegation),
+  `server/src/comic/workPlan.test.ts` (re-quote after a pick, Make it! re-offers when the rows moved),
+  `jobs.approvals.test.ts` (never ask is off for a young creator on any plan), `publication/publication.test.ts` and
+  `tools/publish.test.ts` (a young creator's byline stays off).
 - **Client:** `start/DrawingTray.test.tsx`, `start/SimpleStart.test.tsx`, `start/useSimpleStart.test.tsx`,
   `start/uploadDrawings.test.ts`, `simple/BookCard.test.tsx`, `simple/PicturePicker.test.tsx`,
   `StudioComposer.makeMyComic.test.tsx`, `studioApi.caps.test.ts`, `voice/sendHint.test.ts`,
-  `ProjectDashboard.test.tsx` (Simple | Full), `share/ShareSheet.young.test.tsx`, `services/comicVoicePrefs.test.tsx`
-  (the Settings switch), `qa/app/scenes/simple-start.test.tsx`, `qa/app/scenes/book-card.test.tsx`.
+  `ProjectDashboard.test.tsx` (Simple | Full, the hold before the caps answer), `share/ShareSheet.young.test.tsx`,
+  `share/PublishCard.test.tsx` (the young creator's publish card), `SettingsPanel.confirm.test.tsx`,
+  `services/comicVoicePrefs.test.tsx` (the Settings switch), `qa/app/scenes/simple-start.test.tsx`,
+  `qa/app/scenes/book-card.test.tsx`, `qa/app/scenes/picture-picker.test.tsx`.
 
 ### Left out on purpose
 

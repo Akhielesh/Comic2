@@ -455,7 +455,8 @@ const lateApprove = (ctx: StudioContext, opts: RunActionOptions, planId: string)
  * what the plan does (else a fresh card); the payer has enough for the total (MA's check: else MA's words and a fresh
  * card with what is left); the at-most total fits the comic's budget cap (else "Raise the budget"). The plan is read
  * again after every await (the quotes and the balance are network reads): a second tap or another tab that answered it
- * meanwhile wins, and the run starts from the plan as it is then. A fresh card keeps the checkpoints ticked on this one.
+ * meanwhile wins, and a card re-quoted meanwhile (a free pick) is offered again, priced now, so the run always starts
+ * from the rows these checks priced. A fresh card keeps the checkpoints ticked on this one.
  */
 export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction, opts: RunActionOptions): Promise<StartedAction> {
   const plan = ctx.session.doc.workPlan;
@@ -477,15 +478,17 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
   if (!offeredPlan(ctx, plan.id)) return lateApprove(ctx, opts, plan.id);
   const reason: WorkPlanStopReason | null =
     shown === null || priceMoved(shown, planTotalUsd(plan.steps)) ? 'price' : nextMoveStop(plan, needs, fresh);
-  if (reason === 'grew' || reason === 'price') {
+  // A moved plan is offered again, priced now, with the checkpoints carried; nothing starts.
+  const offerAgain = async (why: 'grew' | 'price'): Promise<StartedAction> => {
     const offered = await proposeWorkPlan(ctx, plan.kind, {
       ...offerOpts,
-      stop: { reason, at: Date.now() },
-      text: (p) => `${stopHeadline(reason)} since this plan was offered, so nothing started. Here it is again, priced now: ${costFormatterFor(ctx).approx(planTotalUsd(p.steps))}.`
+      stop: { reason: why, at: Date.now() },
+      text: (p) => `${stopHeadline(why)} since this plan was offered, so nothing started. Here it is again, priced now: ${costFormatterFor(ctx).approx(planTotalUsd(p.steps))}.`
     });
     if (!offered.ok) return endOffer(ctx, opts, plan.id, `${offered.reason} Nothing was started.`);
     return finished({ status: 'blocked', message: 'The plan changed since it was offered; a fresh card is up. Nothing was started.', code: 'CONFLICT' });
-  }
+  };
+  if (reason === 'grew' || reason === 'price') return offerAgain(reason);
 
   // MA's check on the whole plan before anything starts.
   const total = planTotalUsd(plan.steps);
@@ -510,9 +513,13 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
     return finished({ status: 'blocked', message: text, code: 'BUDGET_EXCEEDED' });
   }
 
-  // From the plan as it stands now (nothing above awaits after this read).
+  // The plan as it stands now (nothing below awaits after this read). Its rows must still be the ones the checks above
+  // priced: a free pick meanwhile (Length, Friends, Look, or a Director turn) re-quotes an offered card in place
+  // (refreshOfferedBook), and the person approved the rows and the price they saw, not the new ones. Moved rows are
+  // offered again, priced now, as a moved quote is; the run, its ceiling and the checks always read the same rows.
   const current = offeredPlan(ctx, plan.id);
   if (!current) return lateApprove(ctx, opts, plan.id);
+  if (!sameRows(current.steps, plan.steps)) return offerAgain('price');
   const running: WorkPlan = {
     ...current,
     status: 'running',
@@ -542,6 +549,10 @@ const endOffer = (ctx: StudioContext, opts: RunActionOptions, planId: string, me
   if (plan) ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'ended'), { origin: 'job' });
   return refuse(ctx, opts, message);
 };
+
+/** The same rows at the same prices (ids and ticks aside): what a run's ceiling and the approve-time checks rest on. */
+const sameRows = (a: readonly WorkStep[], b: readonly WorkStep[]): boolean =>
+  a.length === b.length && a.every((s, i) => s.kind === b[i].kind && s.count === b[i].count && s.usd === b[i].usd && s.maxUsd === b[i].maxUsd);
 
 /** Grew or price, judged as the run would before its first step (approve-time re-check). */
 const nextMoveStop = (plan: WorkPlan, needs: readonly StepNeed[], fresh: Readonly<Record<string, number>>): WorkPlanStopReason | null => {

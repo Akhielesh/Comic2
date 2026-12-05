@@ -88,7 +88,7 @@ import {
   QUALITY_TIERS,
   billedLlm,
   confirmPolicyFor,
-  governedFor,
+  neverAskOffFor,
   imageRouteFor,
   newTextSpendTracker,
   planPages,
@@ -951,7 +951,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     });
   const doc = () => ctx.session.doc;
   // The director's own gates, judged for this person (a governed person cannot turn approvals off).
-  const gateReason = (d: ComicDoc, kind: SpendKind, o: { redraw?: boolean } = {}) => forcedGateReason(d, state, kind, { ...o, governed: governedFor(ctx) });
+  const gateReason = (d: ComicDoc, kind: SpendKind, o: { redraw?: boolean } = {}) => forcedGateReason(d, state, kind, { ...o, governed: neverAskOffFor(ctx) });
   // Every director edit is one undoable step with a short human label (origin 'director', contract §7).
   const commit = (ops: DocOp[], label?: string) => ctx.session.commit(ops, { origin: 'director', ...(label ? { label } : {}) });
   const byok = () => spendIsByok(ctx.keys);

@@ -29,7 +29,7 @@ import { languageLabel, overlayFix, quoteTranslation, resolveLanguage, resolveLa
 import { scriptShare } from '../i18n/translate.js';
 import { swapSourceOps } from '../actions/i18n.js';
 import { prefilterText } from '../safety/index.js';
-import { governedFor, priceBookWithin, startAction, type RunActionOptions } from '../jobs.js';
+import { neverAskOffFor, priceBookWithin, startAction, type RunActionOptions } from '../jobs.js';
 import { costFormatterFor, governDollars } from '../costText.js';
 import { pushNextSteps, type DirectorTurn } from '../tools.js';
 import { LANG_WORDS } from './languageAsk.js';
@@ -158,7 +158,7 @@ async function quoteAndStartTranslate(ctx: StudioContext, turn: DirectorTurn, ac
     // card). A comic set to "never ask" starts at once, as before (a governed person's stored 'never' reads as "big
     // spends only": doc.ts confirmPolicyFor). An offer nobody asked for always asks.
     const userAsked = LANG_WORDS.test(turn.userText || '');
-    const never = confirmPolicyFor(doc.settings, governedFor(ctx)) === 'never';
+    const never = confirmPolicyFor(doc.settings, neverAskOffFor(ctx)) === 'never';
     const forceGate = !userAsked ? ('no_intent' as const) : never ? undefined : ('policy' as const);
     const started = await startAction(ctx, action, { ...opts, confirmed: false, priorUsd: turn.spentUsd, ...(forceGate ? { forceGate } : {}) });
     const outcome = started.outcome;
@@ -519,7 +519,7 @@ export const i18nToolGroup: ToolGroup = {
     return hasEditions(doc) || LANG_WORDS.test(turn.userText || '') || !sameLanguage(doc.format.language || 'en', 'en');
   },
   tools: (ctx, turn) => [translateComicTool(ctx, turn), setComicLanguageTool(ctx, turn), editTranslationTool(ctx), readTranslationTool(ctx), setGlossaryTool(ctx)],
-  promptRules: (doc, ctx) => i18nPromptRules(doc, ctx ? governedFor(ctx) : false),
+  promptRules: (doc, ctx) => i18nPromptRules(doc, ctx ? neverAskOffFor(ctx) : false),
   summaryLines(doc) {
     const line = languagesSummary(doc);
     return line ? [line] : [];

@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../../services/apiClient', () => api);
 
-import { fetchCaps, resetCapsCacheForTests } from './studioApi';
+import { fetchCaps, peekCaps, resetCapsCacheForTests } from './studioApi';
 
 afterEach(() => {
   resetCapsCacheForTests();
@@ -39,6 +39,20 @@ describe('fetchCaps', () => {
     resetCapsCacheForTests();
     api.get.mockResolvedValue({});
     expect(await fetchCaps('acct_a')).toBeNull();
+  });
+
+  it('caps already read are known at once (peekCaps); before the read, and after a failure, they are unknown', async () => {
+    let answer!: (v: unknown) => void;
+    api.get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const read = fetchCaps('acct_a');
+    expect(peekCaps('acct_a')).toBeUndefined();
+    answer({ caps: { simple: true, youngCreator: true } });
+    await read;
+    expect(peekCaps('acct_a')).toMatchObject({ simple: true, youngCreator: true });
+    expect(peekCaps('acct_b')).toBeUndefined();
+    api.get.mockRejectedValueOnce(new Error('offline'));
+    await fetchCaps('acct_b');
+    expect(peekCaps('acct_b')).toBeUndefined();
   });
 
   it('a failure resolves to null and is forgotten, so the next New comic asks again', async () => {
