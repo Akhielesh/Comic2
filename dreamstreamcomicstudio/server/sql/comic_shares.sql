@@ -26,7 +26,7 @@ create index if not exists idx_comic_shares_project on public.comic_shares (proj
 -- Access: the backend is the only reader and writer of this table (server/src/routes/sharing.ts
 -- uses the service role for create, list, revoke and token reads), and no browser code queries
 -- it. So the API roles get no grants and no policies: RLS stays on with nothing allowed, and
--- the service role (which bypasses RLS) keeps working. Safe to run again.
+-- the service role (not subject to RLS) keeps working. Safe to run again.
 alter table public.comic_shares enable row level security;
 
 drop policy if exists shares_owner_all on public.comic_shares;
