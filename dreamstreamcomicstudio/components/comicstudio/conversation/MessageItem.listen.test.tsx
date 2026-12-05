@@ -1,6 +1,6 @@
 // Listen on Director replies (fn-readaloud; code-chat-director-no-listen): a finished reply with words can be read aloud
 // by the device's own voice, in the reply's language (an Arabic reply gets an Arabic voice), More included; never while
-// it streams; nothing where the browser cannot speak.
+// it streams; nothing where the browser cannot speak. The young and simple voices get it first (KID-5).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -112,5 +112,41 @@ describe('Read to me on a finished comic (young and simple)', () => {
     } finally {
       synth.getVoices = () => VOICES;
     }
+  });
+});
+
+describe('Listen first for the young and simple voices (KID-5)', () => {
+  const calmStudio = (young: boolean) =>
+    makeFakeStudio({ doc: young ? makeSampleDoc() : { ...makeSampleDoc(), settings: { ...makeSampleDoc().settings, voice: 'simple' } }, caps: { ...DEFAULT_CAPS, simple: true, youngCreator: young } });
+  const steps: NextStep[] = [{ label: 'Draw page 2', say: 'Draw page 2' }];
+  const order = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+  for (const young of [true, false]) {
+    it(`${young ? 'young' : 'simple'}: Listen sits right under the reply’s words, before More, the chips and the thumbs`, () => {
+      render(<AssistantMessage msg={reply('Page 1 is ready.', { more: 'The cat gets its own panel.', nextSteps: steps })} rating="latest" showSuggestions studio={calmStudio(young)} />);
+      const listen = screen.getByRole('button', { name: 'Listen' });
+      expect(listen.closest('[data-listen-first]')).not.toBeNull();
+      expect(order(listen, screen.getByRole('button', { name: /More/ }))).toBeTruthy();
+      expect(order(listen, screen.getByRole('group', { name: 'Next steps' }))).toBeTruthy();
+      expect(order(listen, screen.getByRole('group', { name: 'Rate this reply' }))).toBeTruthy();
+      // Tab reaches it first too (it is first in the DOM, never moved by CSS).
+      fireEvent.click(listen);
+      expect(spoken.map((u) => u.text).join(' ')).toContain('The cat gets its own panel.');
+    });
+  }
+
+  it('hidden where this device has no voice for the comic (no "install a voice" for them)', () => {
+    synth.getVoices = () => [{ name: 'Cloud', lang: 'en-US', localService: false }] as never;
+    try {
+      render(<AssistantMessage msg={reply('Page 1 is ready.')} studio={calmStudio(true)} />);
+      expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+    } finally {
+      synth.getVoices = () => VOICES;
+    }
+  });
+
+  it('every other voice keeps Listen beside the thumbs, after the reply', () => {
+    render(<AssistantMessage msg={reply('Page 1 is ready.')} rating="latest" studio={makeFakeStudio()} />);
+    expect(screen.getByRole('button', { name: 'Listen' }).closest('[data-listen-first]')).toBeNull();
   });
 });

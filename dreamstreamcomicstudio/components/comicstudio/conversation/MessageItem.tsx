@@ -604,12 +604,20 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // voice in the reply's language, its More included. Never while it streams (it would read half a reply); hidden where
   // the browser cannot speak, and a device with no voice for the reply's language says so (ReadReplyAloud). An older
   // reply keeps it quiet on a pointer that can hover, as its thumbs do.
-  const listenText = !streaming && draft === undefined && text ? [text, folded.more].filter(Boolean).join('\n\n') : '';
-  const listen = listenText ? (
-    <span className={cx('inline-flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}>
+  // The young and simple voices (KID-5): Listen comes first, right under the reply's words (many of them listen before
+  // they read), and only where this device has a voice for the comic's language (no "install a voice" there).
+  const calm = !!studio.doc && (sv.voice === 'young' || sv.voice === 'simple');
+  const listenText = !streaming && draft === undefined && text && (!calm || canReadAloud) ? [text, folded.more].filter(Boolean).join('\n\n') : '';
+  const listenNode = listenText ? (
+    <span
+      className={cx('inline-flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}
+      {...(calm ? { 'data-listen-first': '' } : {})}
+    >
       <ReadReplyAloud text={listenText} resetKey={msg.id} className={LISTEN_BUTTON} />
     </span>
   ) : null;
+  const listenFirst = calm ? listenNode : null;
+  const listen = calm ? null : listenNode;
   // On the work receipt's line, Listen and the rating are its own items (the line gives an open rating note a full line
   // of its own); without a receipt they share a row of their own that does the same.
   const onReceiptLine = !streaming && receiptShows(msg.receipt) && !!studio.doc;
@@ -640,6 +648,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
             {streaming && <StreamingCaret />}
           </div>
         )}
+        {listenFirst}
         {folded.more && <ReplyMore id={`reply-more-${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
         {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done — the board shows the latest.</p>}
         {cards.map((card) => {
