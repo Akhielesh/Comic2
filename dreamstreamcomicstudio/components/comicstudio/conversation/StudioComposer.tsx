@@ -37,7 +37,10 @@
 //    for), and then the mic's Done reads Send. The mic sits at the left of the toolbar under the text box,
 //    so its boxes line up with its left edge and open above the whole composer box, keeping the text in view.
 //  - Gemini-style option chips (format · style · quality) open anchored panels above the
-//    composer; changes there are instant doc patches.
+//    composer; changes there are instant doc patches. The young and simple voices get a calmer row (KID-3,
+//    simple-creation.md § The right book): no Quality or Format chip, the mic first among the tools, and the book's
+//    shape one row of + away ("Book shape", which opens the Format panel as Shape tiles; Quality joins it there from
+//    1024 px, where the composer chip was its only home).
 //  - Fit (composerFit.ts), by the COMPOSER's measured width, never the viewport's: under 420 px Research is a row of
 //    the + menu and the chips take their own row under the box; wider, the chips share the toolbar row only when they
 //    fit beside the tools and Send (measured), else they get their own row too. Stop / Queue / Send are one group that
@@ -97,17 +100,23 @@ import { QualityPanel } from './panels/QualityPanel';
 import { AspectGlyph, cx } from './ui';
 import { edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { importScriptFile, scriptKindOf, ScriptImportError, SCRIPT_ACCEPT } from './scriptImport';
+import { bookWords } from '../../../shared/comic/bookShape';
+import { useVoice } from '../voice/useVoice';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
 /** The + button's name: everything its menu holds, so neither a screen reader nor a hover hides a moved control. */
-export const plusName = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>): string =>
-  `${fit.researchInMenu ? 'Add images, a script or research' : 'Add images or a script'}${fit.optionsInMenu ? ', or change format and style' : ''}`;
+export const plusName = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>, calm = false): string =>
+  `${fit.researchInMenu ? 'Add images, a script or research' : 'Add images or a script'}${
+    fit.optionsInMenu ? ', or change format and style' : calm ? ', or change the book shape' : ''
+  }`;
 /** Its tip when the menu holds more than attachments. */
-export const plusTitle = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>): string =>
+export const plusTitle = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>, calm = false): string =>
   fit.optionsInMenu
     ? `Attach an image or script${fit.researchInMenu ? ', research your comic' : ''}, or change its format and style`
-    : 'Attach an image or script, or research your comic';
+    : calm
+      ? `Attach an image or script${fit.researchInMenu ? ', research your comic' : ''}, or change the book shape`
+      : 'Attach an image or script, or research your comic';
 /** The Format row's detail in +: the page shape and the length, as the chip shows them. */
 const formatSummary = (format: { pageAspect?: string; pageCount?: number } | undefined): string => {
   const pages = format?.pageCount ?? 6;
@@ -607,10 +616,13 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // From 1024 px the header has no quality chip: this composer's chip is quality's one on-screen home (DC-1 #3, D10),
   // so it never hides, even in a composer narrower than ROOMY_PX (a compact "{Tier}" + lock there).
   const qualityHome = !inSheet && composerIsQualityHome(phone, ff.width);
+  // The young and simple voices (KID-3): no Quality or Format chip, the mic first, "Book shape" in +.
+  const { voice } = useVoice({ caps: studio.caps, doc });
+  const calm = !!doc && (voice === 'young' || voice === 'simple');
   // On touch, under ROOMY_PX (400: the voice toggle lives in it), under STACK_PX (420: Research lives in it) or with
   // saved photos to offer, + opens the attach sheet; a mouse on a wider composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
-  const attachSheet = coarse || fit.researchInMenu || fit.optionsInMenu || !roomy || savedPhotos.length > 0;
+  const attachSheet = coarse || calm || fit.researchInMenu || fit.optionsInMenu || !roomy || savedPhotos.length > 0;
   // The chip row scrolls sideways when even its own row is too narrow — fade the clipped edge so it reads as "more"
   // (the board's edge-clip hook and fade: one implementation for every sideways strip).
   const { clip: chipsClipped, measure: measureClip } = useEdgeClip(chipsRef, []);
@@ -650,7 +662,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     return () => ro.disconnect();
   }, [measureLayout]);
   // Chip labels change width (style name, page count, tier) and the row moves when the chips stack or unstack.
-  useLayoutEffect(measureLayout, [measureLayout, roomy, fit.stackChips, fit.researchInMenu, fit.optionsInMenu, doc?.style.name, doc?.style.status, doc?.settings.quality, doc?.format.pageAspect, doc?.format.pageCount]);
+  useLayoutEffect(measureLayout, [measureLayout, roomy, calm, fit.stackChips, fit.researchInMenu, fit.optionsInMenu, doc?.style.name, doc?.style.status, doc?.settings.quality, doc?.format.pageAspect, doc?.format.pageCount]);
   // A mouse wheel turned over the chips scrolls them sideways while they overflow (a trackpad swipe and Shift+wheel
   // already do); at either end the wheel goes back to the page, and Ctrl/⌘ + wheel or a pinch still zooms it.
   // Non-passive, so the page does not scroll as well.
@@ -1593,7 +1605,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         : roomy
           ? 'Describe your comic, paste a script, or drop in character photos…'
           : 'Describe your comic or paste a script…');
-  const panelLabel = panel === 'format' ? 'Format' : panel === 'style' ? 'Style' : 'Quality';
+  // The calm voices open the Format panel from "Book shape", and it says so.
+  const panelLabel = panel === 'format' ? (calm ? 'Book shape' : 'Format') : panel === 'style' ? 'Style' : 'Quality';
   // Phones: the box never grows past 30 % of the visible height, so the keyboard can't push the
   // conversation away (mobile.md §3.8); elsewhere the 240 px cap of today.
   const textareaMaxHeight = phone ? `min(${MAX_TEXTAREA_PX}px, calc(var(--app-h, 100dvh) * 0.3))` : `${MAX_TEXTAREA_PX}px`;
@@ -1648,6 +1661,50 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     </button>
   );
 
+  // The mic and its Send-when-Done setting. The calm voices get it first among the tools (talking is how many of them
+  // start); everyone else after + and Research, as before. Moved in the DOM, never by CSS order: Tab follows what you see.
+  const micTools = voiceOk ? (
+    <>
+      {/* The shared dictation control keeps its desktop look; on touch the mic and its settings caret are real 44 px targets. */}
+      <span className="contents coarse:[&_button]:min-h-[44px] coarse:[&_button]:min-w-[44px]">
+        <DictationButton
+          disabled={!ready || (locked && !queueMode)}
+          align="start"
+          showHeard
+          // The mic must not hear a reply, a page or a set of choices being read aloud (services/speech.ts).
+          onStart={stopSpeaking}
+          onFinal={onDictationFinal}
+          onTypeInstead={focusEnd}
+          stackAboveRef={composerBoxRef}
+          onEngineChange={setVoiceEngine}
+          // Done reads Send exactly when a Done take will send (the mic also checks it is browser dictation).
+          sendsOnDone={autoSend && voiceSendOk && ready && (!locked || queueMode)}
+        />
+      </span>
+      {showVoiceToggleInline && voiceSendOk && (
+        <button
+          type="button"
+          onClick={toggleAutoSend}
+          aria-pressed={autoSend}
+          aria-label="Send when I tap Done"
+          title={
+            autoSend
+              ? 'On: browser dictation in English sends when you tap Done. The private voice model, and messages that ask to remove something, always wait for you. Click so your words always wait.'
+              : 'Off: your words wait in the box for you to read and send. Click to send browser dictation when you tap Done.'
+          }
+          className={cx(
+            // A quiet setting beside the mic, not a call to action: icon only, accent ink when on.
+            `relative ${iconBtn} ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING}`,
+            autoSend ? 'text-[var(--ds-accent)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
+          )}
+        >
+          <AudioLines className="h-4 w-4" aria-hidden />
+          {autoSend && <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--ds-accent)] ring-2 ring-[var(--ds-surface)]" aria-hidden />}
+        </button>
+      )}
+    </>
+  ) : null;
+
   return (
     <div ref={rootSizeRef} className={cx('relative min-w-0', className)} data-composer={variant} {...dropHandlers}>
       {doc && (
@@ -1656,8 +1713,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           onClose={() => setPanel(null)}
           label={panelLabel}
           title={panelLabel}
-          // Format and Style in + (a short phone): their sheet opens from + and gives focus back to it.
-          anchorRef={fit.optionsInMenu ? plusRef : chipsRef}
+          // Format and Style in + (a short phone), or Book shape and Quality in + (the calm voices): their sheet opens
+          // from + and gives focus back to it.
+          anchorRef={fit.optionsInMenu || (calm && panel !== 'style') ? plusRef : chipsRef}
           // Inside the phone sheet the panels stack as their own bottom sheet; elsewhere they pop above
           // the composer as before (popover), or become a bottom sheet on phones / with the keyboard up.
           presentation={inSheet ? 'bottom' : 'auto'}
@@ -1701,14 +1759,18 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
           {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
-          {/* A short phone keeps the toolbar to one row: the option chips are rows here, under the same name. */}
-          {fit.optionsInMenu && doc && (
+          {/* A short phone keeps the toolbar to one row: the option chips are rows here, under the same name. The calm
+              voices keep their hidden Format chip here as "Book shape" (and Quality, where its chip was its only home). */}
+          {(fit.optionsInMenu || calm) && doc && (
             <div role="group" aria-labelledby={optionsHeadingId} className="mt-1 border-t border-[var(--ds-hairline-soft)] pt-1" data-composer-options-menu>
               <p id={optionsHeadingId} className={`px-3 pb-0.5 pt-1.5 ${OVERLINE}`}>
                 Comic options
               </p>
-              {attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, 'Format', formatSummary(format), () => setPanel('format'))}
-              {attachRow('style', <Palette className="h-4 w-4" />, 'Art style', styleName || 'Not chosen yet', () => setPanel('style'))}
+              {calm
+                ? attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, 'Book shape', format ? bookWords(format.kind, format.pageCount) : formatSummary(format), () => setPanel('format'))
+                : attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, 'Format', formatSummary(format), () => setPanel('format'))}
+              {fit.optionsInMenu && attachRow('style', <Palette className="h-4 w-4" />, 'Art style', styleName || 'Not chosen yet', () => setPanel('style'))}
+              {calm && qualityHome && attachRow('quality', <Sparkles className="h-4 w-4" />, 'Quality', tierLabel, () => setPanel('quality'))}
             </div>
           )}
           {voiceOk && voiceSendOk && !showVoiceToggleInline && (
@@ -2051,7 +2113,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                 role="toolbar"
                 aria-label="Comic options"
               >
-                {chip(
+                {!calm && chip(
                   'quality',
                   <>
                     <Sparkles className="h-3.5 w-3.5" aria-hidden />
@@ -2066,7 +2128,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   'Quality',
                   'quality'
                 )}
-                {chip(
+                {!calm && chip(
                   'format',
                   <>
                     <AspectGlyph aspect={format?.pageAspect || '2:3'} size={13} />
@@ -2122,6 +2184,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
               )}
             </div>
             <div ref={toolsRef} data-composer-tools className="flex shrink-0 items-center gap-1.5">
+              {calm && micTools}
               <button
                 ref={plusRef}
                 type="button"
@@ -2129,12 +2192,12 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                 disabled={!ready}
                 // Research lives in this menu on a narrow composer, Format and Style on a short phone: the name says so,
                 // or nothing on the toolbar would.
-                aria-label={plusName(fit)}
+                aria-label={plusName(fit, calm)}
                 aria-haspopup={attachSheet ? 'menu' : undefined}
                 aria-expanded={attachSheet ? attachOpen : undefined}
                 title={
-                  fit.researchInMenu || fit.optionsInMenu
-                    ? plusTitle(fit)
+                  fit.researchInMenu || fit.optionsInMenu || calm
+                    ? plusTitle(fit, calm)
                     : attachSheet
                       ? 'Attach an image or script'
                       : 'Add character photos, style references or a script (.txt, .md)'
@@ -2157,47 +2220,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   <Search className="h-4 w-4" aria-hidden />
                 </button>
               )}
-              {voiceOk && (
-                <>
-                  {/* The shared dictation control keeps its desktop look; on touch the mic and its settings caret are real 44 px targets. */}
-                  <span className="contents coarse:[&_button]:min-h-[44px] coarse:[&_button]:min-w-[44px]">
-                    <DictationButton
-                      disabled={!ready || (locked && !queueMode)}
-                      align="start"
-                      showHeard
-                      // The mic must not hear a reply, a page or a set of choices being read aloud (services/speech.ts).
-                      onStart={stopSpeaking}
-                      onFinal={onDictationFinal}
-                      onTypeInstead={focusEnd}
-                      stackAboveRef={composerBoxRef}
-                      onEngineChange={setVoiceEngine}
-                      // Done reads Send exactly when a Done take will send (the mic also checks it is browser dictation).
-                      sendsOnDone={autoSend && voiceSendOk && ready && (!locked || queueMode)}
-                    />
-                  </span>
-                  {showVoiceToggleInline && voiceSendOk && (
-                    <button
-                      type="button"
-                      onClick={toggleAutoSend}
-                      aria-pressed={autoSend}
-                      aria-label="Send when I tap Done"
-                      title={
-                        autoSend
-                          ? 'On: browser dictation in English sends when you tap Done. The private voice model, and messages that ask to remove something, always wait for you. Click so your words always wait.'
-                          : 'Off: your words wait in the box for you to read and send. Click to send browser dictation when you tap Done.'
-                      }
-                      className={cx(
-                        // A quiet setting beside the mic, not a call to action: icon only, accent ink when on.
-                        `relative ${iconBtn} ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING}`,
-                        autoSend ? 'text-[var(--ds-accent)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-                      )}
-                    >
-                      <AudioLines className="h-4 w-4" aria-hidden />
-                      {autoSend && <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--ds-accent)] ring-2 ring-[var(--ds-surface)]" aria-hidden />}
-                    </button>
-                  )}
-                </>
-              )}
+              {!calm && micTools}
             </div>
             {/* Stop / Queue / Send: one group that never shrinks and never sits inside the chips' scroller, so it is
                 always whole on screen (it wraps under the tools before anything would clip it). */}
