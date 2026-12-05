@@ -68,6 +68,7 @@ import {
   STREAM_ATTACH,
   confirmedAgoOf,
   hasLiveWork,
+  HINT_FIXED_MAX,
   type AttachmentTarget,
   type SteerRequest,
   type SteerResponse,
@@ -239,6 +240,8 @@ interface OutgoingMessage {
   input?: 'voice';
   /** New comic's Simple start (SendOptions.start). */
   start?: 'simple';
+  /** Words typing help fixed in it (SendOptions.fixed). */
+  fixed?: number;
 }
 
 /** Extra state the conversation pane uses on top of the shared StudioController contract. */
@@ -498,15 +501,17 @@ export const withTimeZone = (request: StreamRequest, caps: StudioCaps): StreamRe
  * A Simple start's first message always carries one, so the server knows to set the book up (KID-4): with no source it
  * is the plain chat hint.
  */
-export const hintFrom = (deps: Pick<UseStudioDeps, 'hint'>, input?: 'voice', start?: 'simple'): StudioHint | undefined => {
+export const hintFrom = (deps: Pick<UseStudioDeps, 'hint'>, input?: 'voice', start?: 'simple', fixed?: number): StudioHint | undefined => {
   let hint: StudioHint | undefined;
   try {
     hint = deps.hint?.(input);
   } catch {
     hint = undefined;
   }
-  if (start !== 'simple') return hint;
-  return { ...(hint ?? { surface: 'desktop', input: input === 'voice' ? 'voice' : 'mouse', viewing: 'chat' }), start };
+  // Typing help's count (KID-5) rides on the hint the message already has; it never makes one on its own.
+  const fixes = typeof fixed === 'number' && Number.isFinite(fixed) && fixed > 0 ? Math.min(HINT_FIXED_MAX, Math.floor(fixed)) : 0;
+  if (start !== 'simple') return hint && fixes ? { ...hint, fixed: fixes } : hint;
+  return { ...(hint ?? { surface: 'desktop', input: input === 'voice' ? 'voice' : 'mouse', viewing: 'chat' }), start, ...(fixes ? { fixed: fixes } : {}) };
 };
 
 /** An action's stream carries the hint too, so the studio's own lines for it speak the same way (patches excluded). */
@@ -1161,6 +1166,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(m.requeue ? { requeue: m.requeue } : {}),
         ...(m.input ? { input: m.input } : {}),
         ...(m.start ? { start: m.start } : {}),
+        ...(m.fixed ? { fixed: m.fixed } : {}),
         at: Date.now(),
         status: 'sending',
         streamId
@@ -1168,7 +1174,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       dispatch({ type: 'message_pending', message: pending });
       const attachments = [...m.files, ...m.inbox.map((inboxPath) => ({ inboxPath }))];
       const generation = generationRef.current;
-      const hint = hintFrom(depsRef.current, m.input, m.start);
+      const hint = hintFrom(depsRef.current, m.input, m.start, m.fixed);
       const request: StreamRequest & { card?: OptionCardAnswer } = {
         kind: 'message',
         text: m.text,
@@ -1254,6 +1260,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const card = o.card && typeof o.card.id === 'string' && o.card.id ? o.card : undefined;
       const input = o.input === 'voice' ? o.input : undefined;
       const start = o.start === 'simple' ? o.start : undefined;
+      const fixed = typeof o.fixed === 'number' && Number.isInteger(o.fixed) && o.fixed > 0 ? o.fixed : undefined;
       const message: OutgoingMessage = {
         text: clean,
         files,
@@ -1262,7 +1269,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(focus ? { focus } : {}),
         ...(card ? { card } : {}),
         ...(input ? { input } : {}),
-        ...(start ? { start } : {})
+        ...(start ? { start } : {}),
+        ...(fixed ? { fixed } : {})
       };
 
       if (!liveQueueOn(capsRef.current)) {
@@ -1321,7 +1329,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(pending.focus ? { focus: pending.focus } : {}),
       ...(pending.card ? { card: pending.card } : {}),
       ...(pending.input ? { input: pending.input } : {}),
-      ...(pending.start ? { start: pending.start } : {})
+      ...(pending.start ? { start: pending.start } : {}),
+      ...(pending.fixed ? { fixed: pending.fixed } : {})
     });
   }, [send]);
 

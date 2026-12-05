@@ -36,6 +36,9 @@
 //    something. That setting shows only while browser dictation is the chosen engine (the only one it acts
 //    for), and then the mic's Done reads Send. The mic sits at the left of the toolbar under the text box,
 //    so its boxes line up with its left edge and open above the whole composer box, keeping the text in view.
+//  - Typing help (KID-5, voice-dictation.md § Typing help): after a 900 ms pause, small typos in the finished words
+//    are fixed on the device (never the comic's cast or places), with "Fixed 3 words · Undo" under the box; the count
+//    goes with the message as hint.fixed. The young and simple voices get the large mic (56 px), first among the tools.
 //  - Gemini-style option chips (format · style · quality) open anchored panels above the
 //    composer; changes there are instant doc patches. The young and simple voices get a calmer row (KID-3,
 //    simple-creation.md § The right book): no Quality or Format chip, the mic first among the tools, and the book's
@@ -61,7 +64,7 @@
 //  - A selection in the page editor shows as a focus chip ("Page 3 · 2 balloons ×"); the next
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
-import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
 import { SHORT_PHONE_PX, actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal, type ComposerFit } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
@@ -103,6 +106,10 @@ import { edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
 import { importScriptFile, scriptKindOf, ScriptImportError, SCRIPT_ACCEPT } from './scriptImport';
 import { bookWords } from '../../../shared/comic/bookShape';
 import { useVoice } from '../voice/useVoice';
+import { useTypingHelp } from '../typing/useTypingHelp';
+import { useTypingHelpOn } from '../typing/useTypingHelpOn';
+import { protectedWordsOf } from '../typing/typingHelp';
+import { TypingHelpRow } from '../typing/TypingHelpRow';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
@@ -345,10 +352,12 @@ export const sendArgs = (
   inboxPaths: string[],
   focusSelection: boolean,
   attachmentTargets?: AttachmentTarget[],
-  input?: 'voice'
+  input?: 'voice',
+  fixed?: number
 ): [string, SendOptions | PendingAttachment[]] => {
   const targets = attachmentTargets && attachmentTargets.some(Boolean) ? attachmentTargets : undefined;
-  if (!inboxPaths.length && !focusSelection && !targets && !input) return [outgoing.text, outgoing.attachments];
+  const fixes = typeof fixed === 'number' && fixed > 0 ? Math.floor(fixed) : 0;
+  if (!inboxPaths.length && !focusSelection && !targets && !input && !fixes) return [outgoing.text, outgoing.attachments];
   return [
     outgoing.text,
     {
@@ -356,7 +365,8 @@ export const sendArgs = (
       ...(inboxPaths.length ? { inboxPaths } : {}),
       ...(targets ? { attachmentTargets: targets } : {}),
       ...(focusSelection ? { focus: 'selection' as const } : {}),
-      ...(input ? { input } : {})
+      ...(input ? { input } : {}),
+      ...(fixes ? { fixed: fixes } : {})
     }
   ];
 };
@@ -488,9 +498,10 @@ export interface ComposerSeed {
    * New comic's Make my comic (KID-4, simple-creation.md § Make my comic): the seed goes out as the comic's first message
    * once the comic is open, with no second tap: `start` marks it a Simple start (the hint), `inboxPaths` are the drawings
    * New comic already uploaded, `dropped` how many could not come along (said once). Refused (rare: the comic is new and
-   * nothing waits), the words and the drawings come back into the box to send by hand.
+   * nothing waits), the words and the drawings come back into the box to send by hand. `fixed`: how many words typing
+   * help fixed in New comic's box (KID-5), sent as hint.fixed.
    */
-  send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number };
+  send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number; fixed?: number };
 }
 
 export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, className, variant = 'docked', onSent, placeholder: placeholderProp, initialIdea, onInitialIdeaConsumed }) => {
@@ -613,6 +624,15 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // The young and simple voices (KID-3): no Quality or Format chip, the mic first, "Book shape" in +.
   const { voice } = useVoice({ caps: studio.caps, doc });
   const calm = !!doc && (voice === 'young' || voice === 'simple');
+  // Typing help (KID-5, voice-dictation.md § Typing help): small typos fixed on the device after a pause, never the
+  // comic's own cast and place names; "Fix my typing" in Preferences turns it off. How many fixes a message carries
+  // goes with it as hint.fixed (a count only: it shapes the Director's voice, nothing else).
+  const typingOn = useTypingHelpOn();
+  const typingProtect = useMemo(
+    () => protectedWordsOf([...(doc?.cast ?? []).map((c) => c.name), ...(doc?.places ?? []).map((p) => p.name)]),
+    [doc?.cast, doc?.places]
+  );
+  const typing = useTypingHelp({ ref: textareaRef, enabled: typingOn && !!doc, protect: typingProtect, lang: doc?.format.language, value: text });
   // On touch, under ROOMY_PX (400: the voice toggle lives in it), under STACK_PX (420: Research lives in it) or with
   // saved photos to offer, + opens the attach sheet; a mouse on a wider composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
@@ -1271,7 +1291,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       if (!outgoing.text && !outgoing.attachments.length && !inboxPaths.length) return false;
       // Aligned with the IMAGE attachments as sent: inline photos first, then inbox photos.
       const targets: AttachmentTarget[] = [...inline.filter((a) => a.kind === 'image'), ...uploaded].map((a) => a.target ?? null);
-      const [sendText, opts] = sendArgs(outgoing, inboxPaths, focusActive, targets, saidAloud(rawText, lastSpoken.current) ? 'voice' : undefined);
+      const said = saidAloud(rawText, lastSpoken.current);
+      // The fixes still in place go with the words that carry them (then the count starts again for the next message).
+      const fixed = typing.takeFixed();
+      const [sendText, opts] = sendArgs(outgoing, inboxPaths, focusActive, targets, said ? 'voice' : undefined, fixed);
       lastSpoken.current = null;
       // Never lose a draft (plan §3 A1, G20). A free turn: the message goes now, so the box clears at once (and the
       // phone sheet closes); were it refused after all, every word and photo comes back. A locked turn: the note goes
@@ -1332,7 +1355,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         });
       return true;
     },
-    [locked, queueMode, queueing, ready, studio, focusActive, onSent, showNotice, inSheet, setText, setAttachments]
+    [locked, queueMode, queueing, ready, studio, focusActive, onSent, showNotice, inSheet, setText, setAttachments, typing.takeFixed]
   );
 
   const submit = () => {
@@ -1509,8 +1532,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     if (dropped) showNotice(dropped === 1 ? 'One drawing couldn’t come along. Add it again with +.' : `${dropped} drawings couldn’t come along. Add them again with +.`);
     const inboxPaths = (how.inboxPaths ?? []).filter((p) => typeof p === 'string' && p);
     const outgoing = buildOutgoing(seed.text, []);
+    const fixed = Math.max(0, Math.floor(how.fixed ?? 0));
     const opts: SendOptions = {
       ...(how.start === 'simple' ? { start: 'simple' as const } : {}),
+      ...(fixed ? { fixed } : {}),
       ...(inboxPaths.length ? { inboxPaths } : {}),
       ...(outgoing.attachments.length ? { attachments: outgoing.attachments } : {})
     };
@@ -1691,9 +1716,11 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // start); everyone else after + and Research, as before. Moved in the DOM, never by CSS order: Tab follows what you see.
   const micTools = voiceOk ? (
     <>
-      {/* The shared dictation control keeps its desktop look; on touch the mic and its settings caret are real 44 px targets. */}
-      <span className="contents coarse:[&_button]:min-h-[44px] coarse:[&_button]:min-w-[44px]">
+      {/* The shared dictation control keeps its desktop look; on touch the mic and its settings caret are real 44 px targets.
+          The calm voices get the large mic (56 px on every pointer, KID-5): the wrapper leaves its size alone. */}
+      <span className={calm ? 'contents' : 'contents coarse:[&_button]:min-h-[44px] coarse:[&_button]:min-w-[44px]'}>
         <DictationButton
+          size={calm ? 'large' : 'default'}
           disabled={!ready || (locked && !queueMode)}
           align="start"
           showHeard
@@ -2082,6 +2109,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
               inlineRow ? 'min-w-0 flex-1 basis-[10rem]' : 'w-full'
             )}
           />
+
+          {/* "Fixed 3 words · Undo" right under the words it is about, before the toolbar in Tab order. */}
+          <TypingHelpRow help={typing} className="basis-full px-1.5 pb-1" />
 
           {text.trim().length > MAX_MESSAGE_CHARS && (
             <p className="order-first mb-1.5 basis-full px-1.5 text-[11.5px] text-[var(--ds-muted)]">

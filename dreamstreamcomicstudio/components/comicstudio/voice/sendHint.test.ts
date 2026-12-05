@@ -1,9 +1,9 @@
 // How a message and an action carry the per-message hint (docs/features/simple-creation.md § The hint): dictated words
 // marked as spoken (StudioComposer saidAloud / sendArgs), every action but a patch carrying the sender's screen
 // (useStudio withActionHint), and a Simple start's first message marked start: simple (KID-4). A hint source that throws
-// sends nothing rather than breaking the send.
+// sends nothing rather than breaking the send. Typing help's count (KID-5) rides on the hint as `fixed`.
 import { describe, expect, it } from 'vitest';
-import type { StreamRequest, StudioHint } from '../../../shared/comic/events';
+import { HINT_FIXED_MAX, normalizeStudioHint, type StreamRequest, type StudioHint } from '../../../shared/comic/events';
 import { saidAloud, sendArgs } from '../conversation/StudioComposer';
 import { hintFrom, withActionHint } from '../useStudio';
 
@@ -79,5 +79,24 @@ describe('a Simple start’s first message (KID-4, useStudio hintFrom)', () => {
       )
     ).toEqual({ surface: 'desktop', input: 'mouse', viewing: 'chat', start: 'simple' });
     expect(hintFrom({})).toBeUndefined();
+  });
+});
+
+describe('typing help’s count (KID-5, hint.fixed)', () => {
+  it('sendArgs carries how many words typing help fixed, and only a positive count', () => {
+    expect(sendArgs({ text: 'hi', attachments: [] }, [], false, undefined, undefined, 3)).toEqual(['hi', { attachments: [], fixed: 3 }]);
+    expect(sendArgs({ text: 'hi', attachments: [] }, [], false, undefined, undefined, 0)).toEqual(['hi', []]);
+    expect(sendArgs({ text: 'hi', attachments: [] }, [], false, undefined, 'voice', 2)).toEqual(['hi', { attachments: [], input: 'voice', fixed: 2 }]);
+  });
+
+  it('rides on the sender’s hint, capped at HINT_FIXED_MAX; never makes a hint on its own', () => {
+    expect(hintFrom({ hint: () => HINT }, undefined, undefined, 3)).toEqual({ ...HINT, fixed: 3 });
+    expect(hintFrom({ hint: () => HINT }, undefined, undefined, 0)).toEqual(HINT);
+    expect(hintFrom({ hint: () => HINT }, undefined, undefined, 9999)).toEqual({ ...HINT, fixed: HINT_FIXED_MAX });
+    expect(hintFrom({ hint: () => HINT }, undefined, undefined, Number.NaN)).toEqual(HINT);
+    expect(hintFrom({}, undefined, undefined, 3)).toBeUndefined();
+    expect(hintFrom({}, undefined, 'simple', 2)).toEqual({ surface: 'desktop', input: 'mouse', viewing: 'chat', start: 'simple', fixed: 2 });
+    // What the server keeps of it is the same count (normalizeStudioHint).
+    expect(normalizeStudioHint({ ...HINT, fixed: 3 })?.fixed).toBe(3);
   });
 });

@@ -87,6 +87,8 @@ export interface PendingUserMessage {
   input?: 'voice';
   /** A Simple start's first message (SendOptions.start), kept for "Try again". */
   start?: 'simple';
+  /** Words typing help fixed in it (SendOptions.fixed): "Try again" sends the same hint. */
+  fixed?: number;
   /**
    * Live queue (plan §3 A1): the notes this message carries. If the server answers BUSY (another tab or device holds
    * the turn) they go back to Up next — drained notes at the head, a message sent straight from the composer at the

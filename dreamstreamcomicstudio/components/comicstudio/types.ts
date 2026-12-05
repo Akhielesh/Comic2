@@ -167,6 +167,11 @@ export interface SendOptions {
    * hint carries it: the studio sets the book up for free and the Director offers it on the Book card.
    */
   start?: 'simple';
+  /**
+   * How many words typing help fixed in the words this message carries (KID-5, voice-dictation.md § Typing help): a
+   * count only, sent as hint.fixed (0..HINT_FIXED_MAX); never stored, never logged.
+   */
+  fixed?: number;
 }
 
 export interface RefUploadResult {
