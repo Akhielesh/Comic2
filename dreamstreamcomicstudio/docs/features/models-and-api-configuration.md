@@ -17,10 +17,14 @@ measurement limits, privacy and release verification, and
   Account middleware resolves the stored credential on the server.
 - Where keys live, as the Privacy Policy (section 4 and its FAQ) states it: a device key
   stays in that browser's local storage and travels to our servers over TLS with the
-  requests that use it; a key saved to the account is encrypted by the server before it
-  is stored (`server/src/lib/secureStore.ts`, `user_api_keys`) and used on the server to
-  call the provider (`server/src/middleware/accountKeys.ts`). Nothing is decrypted in
-  the browser. `components/LegalLaunchCopy.test.tsx` pins the wording.
+  app's requests (`services/apiClient.ts` adds the enabled providers' keys as request
+  headers); a key saved to the account is encrypted by the server before it is stored
+  (`server/src/lib/secureStore.ts`, `user_api_keys`) and used on the server to call the
+  provider (`server/src/middleware/accountKeys.ts`). Nothing is decrypted in the browser.
+  Deleting a key in Settings on a device that holds it also removes it from the account
+  (the active key's copy through `services/byokSync.ts`, the settings snapshot through
+  `services/cloudSync.ts`); the policy promises no more than that.
+  `components/LegalLaunchCopy.test.tsx` pins the wording.
 - **Key saved** and **Verified** are different states. Validation checks the
   selected device or account key without silently testing a platform key. Provider
   outages do not establish that a credential is invalid, and a public model list

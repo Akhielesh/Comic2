@@ -41,14 +41,17 @@ describe('launch legal copy', () => {
     render(<PrivacyPolicy onBack={vi.fn()} />);
 
     const device = screen.getByText('Your own API keys:').closest('li');
-    expect(device).toHaveTextContent(/kept in this browser's local storage and sent to our servers over an encrypted connection/i);
+    // The app's requests carry the device's keys (services/apiClient.ts), so the copy names no narrower set of requests.
+    expect(device).toHaveTextContent(/kept in this browser's local storage and sent to our servers over an encrypted connection with your requests\./i);
     const account = screen.getByText('Keys saved to your account:').closest('li');
     // Keys saved to the account are encrypted by the server (server/src/lib/secureStore.ts) and read on the
     // server to call the provider (server/src/middleware/accountKeys.ts); the browser never decrypts them.
     expect(account).toHaveTextContent(/our servers encrypt each key before it is stored, and use it on our servers to call that provider for you/i);
-    expect(account).toHaveTextContent(/remove a saved key in Settings/i);
+    // Deleting a key on a device that holds it updates the account copy too (services/byokSync.ts, services/cloudSync.ts).
+    expect(account).toHaveTextContent(/Deleting a key in Settings on a device that holds it also removes it from your account\./i);
+    expect(account).not.toHaveTextContent(/at any time/i);
     const faq = screen.getByText('Where are my API keys stored?').closest('li');
-    expect(faq).toHaveTextContent(/encrypted on our servers with your account/i);
+    expect(faq).toHaveTextContent(/encrypted on our servers with your account, where each key is used to call its provider for you\./i);
     expect(document.body).not.toHaveTextContent(/client-side after login|decryption occurs client-side|Flux keys/i);
   });
 

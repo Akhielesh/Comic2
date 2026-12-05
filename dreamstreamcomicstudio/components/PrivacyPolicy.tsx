@@ -12,7 +12,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                 <header className="mb-8 sm:mb-10">
                     <p className={OVERLINE_DISPLAY}>Legal</p>
                     <h1 className={cn(DISPLAY_SECTION, 'mt-4 text-[var(--ds-ink)]')}>Privacy Policy</h1>
-                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: December 4, 2026</p>
+                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: December 5, 2026</p>
                 </header>
                 <div className={cn(SECTION_CARD, 'p-6 sm:p-8')}>
                 <div className={LEGAL_PROSE}>
@@ -64,8 +64,8 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                     <h3>4. Keys and Security</h3>
                     <ul className="list-disc pl-5 space-y-2">
                         <li>Data is transmitted over encrypted channels.</li>
-                        <li><strong>Your own API keys:</strong> A key you add is kept in this browser's local storage and sent to our servers over an encrypted connection with the requests that use it.</li>
-                        <li><strong>Keys saved to your account:</strong> When you are signed in, the keys you add are also saved to your account so your other devices can use them. Our servers encrypt each key before it is stored, and use it on our servers to call that provider for you. You can remove a saved key in Settings at any time.</li>
+                        <li><strong>Your own API keys:</strong> A key you add is kept in this browser's local storage and sent to our servers over an encrypted connection with your requests.</li>
+                        <li><strong>Keys saved to your account:</strong> When you are signed in, the keys you add are also saved to your account so your other devices can use them. Our servers encrypt each key before it is stored, and use it on our servers to call that provider for you. Deleting a key in Settings on a device that holds it also removes it from your account.</li>
                         <li>Payment methods are stored as Stripe token references; DreamStream does not store raw card numbers.</li>
                         <li>Billing policy actions (for example cancellation scheduling, reactivation, credit checkout completion, and overage charge events) are logged for accounting/security auditability.</li>
                         <li>No client-side storage method is perfect. You are responsible for securing your device, rotating keys, and protecting account credentials.</li>
@@ -99,7 +99,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                         <li><strong>Do you sell my personal data?</strong> No.</li>
                         <li><strong>Do you train your own model on my private projects?</strong> Not by default in this product flow. Third-party model providers may process requests under their own terms.</li>
                         <li><strong>What is sent to AI providers?</strong> The request data needed to fulfill your action, such as prompts, selected model context, and any reference images you submit.</li>
-                        <li><strong>Where are my API keys stored?</strong> In this browser's local storage and, when you are signed in, encrypted on our servers with your account, where it is used to call its provider for you.</li>
+                        <li><strong>Where are my API keys stored?</strong> In this browser's local storage and, when you are signed in, encrypted on our servers with your account, where each key is used to call its provider for you.</li>
                         <li><strong>What billing data is stored?</strong> If paid billing is enabled for your account, DreamStream may store wallet balances, token usage events, subscription lifecycle state, and Stripe payment-method references required for billing operations.</li>
                         <li><strong>Can other users see my drafts?</strong> No, unless you intentionally make a project public.</li>
                         <li><strong>What data stays on my device?</strong> Local caches including key settings, guest projects, test runs/images, and reader/learning state can be stored in localStorage/IndexedDB.</li>
