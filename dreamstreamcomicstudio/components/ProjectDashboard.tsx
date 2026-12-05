@@ -172,7 +172,8 @@ interface ProjectDashboardProps {
    * `start`: 'handmade' opens the Book bench; 'simple' is New comic's Make my comic (KID-4): the comic's first message
    * goes out on its own, with the `drawings` the Simple start made ready (App uploads them to the comic's inbox).
    */
-  onCreateProject: (name: string, mode: NewComicMode, initialIdea?: string, directorCreationId?: string, start?: 'handmade' | 'simple', drawings?: readonly PreparedImage[]) => void | Promise<void>;
+  /** `fixed`: how many words typing help fixed in the Simple start's box (KID-5), the first message's hint.fixed. */
+  onCreateProject: (name: string, mode: NewComicMode, initialIdea?: string, directorCreationId?: string, start?: 'handmade' | 'simple', drawings?: readonly PreparedImage[], fixed?: number) => void | Promise<void>;
   onOpenProject: (id: string) => void;
   onOpenStudioWork?: (id: string) => void;
   onDeleteProject: (id: string) => void;
@@ -454,13 +455,15 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
 
   // Make my comic (KID-4, simple-creation.md § Make my comic): the comic opens and its first message (the words and the
   // ready drawings) goes out on its own; the Director sets the book up for free and ends on the Book card.
-  const startSimple = async ({ text, drawings }: { text: string; drawings: readonly PreparedImage[] }) => {
+  const startSimple = async ({ text, drawings, fixed }: { text: string; drawings: readonly PreparedImage[]; fixed?: number }) => {
     if (createInFlightRef.current || !text.trim()) return;
     createInFlightRef.current = true;
     setCreateError(null);
     setCreatePending('studio');
     try {
-      await onCreateProject(newProjectName.trim().slice(0, PROJECT_NAME_MAX), 'studio', text, undefined, 'simple', drawings);
+      const name = newProjectName.trim().slice(0, PROJECT_NAME_MAX);
+      // The count only when typing help fixed something (no trailing undefined for the common case).
+      await (fixed ? onCreateProject(name, 'studio', text, undefined, 'simple', drawings, fixed) : onCreateProject(name, 'studio', text, undefined, 'simple', drawings));
       draft.clear();
       setIsCreating(false);
     } catch (err) {

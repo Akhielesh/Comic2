@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('../../chat/DictationButton', () => ({
-  DictationButton: ({ onFinal, disabled }: { onFinal: (text: string) => void; disabled?: boolean }) => (
-    <button type="button" data-testid="mic" disabled={disabled} onClick={() => onFinal('and a lantern')}>
+  DictationButton: ({ onFinal, disabled, size }: { onFinal: (text: string) => void; disabled?: boolean; size?: string }) => (
+    <button type="button" data-testid="mic" data-size={size} disabled={disabled} onClick={() => onFinal('and a lantern')}>
       mock-mic
     </button>
   )
@@ -16,6 +16,8 @@ vi.mock('../../../services/speech', () => ({ stopSpeaking: vi.fn() }));
 
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { PreparedImage } from '../refs/downscale';
+import { __resetLexiconForTests, parseLexicon } from '../typing/lexicon';
+import { TYPING_IDLE_MS } from '../typing/useTypingHelp';
 import type { DrawingTrayDeps } from './DrawingTray';
 import { SIMPLE_START_HELP, SimpleStart, makeText, withSeed, type SimpleStartProps, type SimpleStartWays } from './SimpleStart';
 import { STORY_SEEDS } from './StorySeeds';
@@ -195,6 +197,26 @@ describe('SimpleStart', () => {
     fireEvent.change(box(), { target: { value: 'A dragon' } });
     fireEvent.click(within(more).getByRole('button', { name: 'Draft it for me' }));
     expect(w.onDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('typing help (KID-5): small typos fixed after a pause, Undo under the box, the count goes with Make my comic; the mic is the large one', () => {
+    vi.useFakeTimers();
+    const words = 'a and big castle dragon flew friend i it my over park the to was went who is scared of dark';
+    __resetLexiconForTests(parseLexicon(`#SCOWL test list\n@10\n${words.split(' ').map((w) => `0${w}`).join('\n')}\n`));
+    try {
+      const onMake = vi.fn();
+      renderAt(AT_390, <Page onMake={onMake} />);
+      expect(screen.getByTestId('mic')).toHaveAttribute('data-size', 'large');
+      fireEvent.input(box(), { target: { value: 'a dragun who is scaerd of teh dark ' } });
+      act(() => void vi.advanceTimersByTime(TYPING_IDLE_MS));
+      expect(box().value).toBe('a dragon who is scared of the dark ');
+      expect(screen.getByRole('button', { name: 'Fixed 3 words' })).toBeInTheDocument();
+      fireEvent.click(makeButton());
+      expect(onMake).toHaveBeenCalledExactlyOnceWith({ text: 'a dragon who is scared of the dark', drawings: [], fixed: 3 });
+    } finally {
+      __resetLexiconForTests();
+      vi.useRealTimers();
+    }
   });
 
   it.each([

@@ -5,7 +5,8 @@
 // Book card shows the whole book and its cost before anything is drawn.
 //
 // Say it (the mic), type it (a 16 px box, so a phone never zooms), or show a drawing (Add my drawings, Take a photo, a
-// drop or a paste). A picture starter fills the box and keeps the focus there. Ctrl/Cmd+Enter makes the comic. The
+// drop or a paste); the mic is the large one, and typing help fixes small typos after a pause, with Undo (KID-5). A
+// picture starter fills the box and keeps the focus there. Ctrl/Cmd+Enter makes the comic. The
 // other ways in (Draft it for me, Work step by step, a handmade book, Start blank, the classic editor, a standalone
 // image) sit under "More ways to start".
 //
@@ -26,6 +27,9 @@ import { stopSpeaking } from '../../../services/speech';
 import type { PreparedImage } from '../refs/downscale';
 import { DrawingTray, imageFilesOf, useDrawingTray, type DrawingTrayDeps } from './DrawingTray';
 import { STORY_SEEDS, StorySeeds } from './StorySeeds';
+import { useTypingHelp } from '../typing/useTypingHelp';
+import { useTypingHelpOn } from '../typing/useTypingHelpOn';
+import { TypingHelpRow } from '../typing/TypingHelpRow';
 
 /** The box holds a story, a script or a long idea; the composer turns a very long one into a script file. */
 const STORY_LIMIT = 200000;
@@ -61,8 +65,11 @@ export interface SimpleStartProps {
   onIdea(value: string): void;
   pending: boolean;
   error: string | null;
-  /** Make my comic: the first message's words and the ready drawings. */
-  onMake(make: { text: string; drawings: readonly PreparedImage[] }): void;
+  /**
+   * Make my comic: the first message's words and the ready drawings, and how many words typing help fixed in the box
+   * (KID-5: a count only, the first message's hint.fixed).
+   */
+  onMake(make: { text: string; drawings: readonly PreparedImage[]; fixed?: number }): void;
   ways: SimpleStartWays;
   /** Tests only: the tray's preparation. */
   trayDeps?: DrawingTrayDeps;
@@ -89,6 +96,9 @@ export const SimpleStart: React.FC<SimpleStartProps> = ({ idea, onIdea, pending,
   const sideBySide = surface === 'tablet' || (surface === 'phone' && ff.orientation === 'landscape');
   const phone = surface === 'phone' && !sideBySide;
   const box = useRef<HTMLTextAreaElement>(null);
+  // Typing help (KID-5, voice-dictation.md § Typing help): small typos fixed on the device after a pause, with Undo.
+  const typingOn = useTypingHelpOn();
+  const typing = useTypingHelp({ ref: box, enabled: typingOn && !pending, value: idea });
   const tray = useDrawingTray(trayDeps);
   const text = makeText(idea, tray.ready.length);
   const canMake = !pending && !tray.busy && Boolean(text);
@@ -96,7 +106,8 @@ export const SimpleStart: React.FC<SimpleStartProps> = ({ idea, onIdea, pending,
 
   const make = () => {
     if (!canMake) return;
-    onMake({ text, drawings: tray.ready });
+    const fixed = typing.takeFixed();
+    onMake({ text, drawings: tray.ready, ...(fixed ? { fixed } : {}) });
   };
   const onDictationFinal = (spoken: string, info?: { end?: string }) => {
     const said = (spoken || '').trim();
@@ -159,8 +170,11 @@ export const SimpleStart: React.FC<SimpleStartProps> = ({ idea, onIdea, pending,
             RADIUS_CONTROL
           )}
         />
+        <TypingHelpRow help={typing} className="px-3" />
         <div className="flex items-center gap-2 px-2 pb-2 pt-1">
           <DictationButton
+            // The Simple start is the young and simple voices' door: talking first, on a 56 px mic (KID-5).
+            size="large"
             disabled={pending}
             align="start"
             showHeard

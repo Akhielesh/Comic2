@@ -323,7 +323,7 @@ const App: React.FC = () => {
     }
   }, []);
   // A new comic's first words for its composer; `send` (Make my comic, KID-4) sends them on their own once it opens.
-  const [firstIdea, setFirstIdea] = useState<{ accountId: string; projectId: string; id: string; text: string; send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number } } | null>(null);
+  const [firstIdea, setFirstIdea] = useState<{ accountId: string; projectId: string; id: string; text: string; send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number; fixed?: number } } | null>(null);
   const accountRef = useRef(user?.id);
   accountRef.current = user?.id;
   useEffect(() => {
@@ -1057,7 +1057,7 @@ const App: React.FC = () => {
   // New comics start in the conversational studio. The server creates the projects row +
   // the comic_docs row in one call; failures reject with a user-safe message the dashboard
   // shows inline (offline, expired session, studio storage unavailable…).
-  const handleCreateProject = async (name: string, mode: NewComicMode = 'studio', initialIdea?: string, directorCreationId?: string, start?: 'handmade' | 'simple', drawings?: readonly PreparedImage[]): Promise<void> => {
+  const handleCreateProject = async (name: string, mode: NewComicMode = 'studio', initialIdea?: string, directorCreationId?: string, start?: 'handmade' | 'simple', drawings?: readonly PreparedImage[], fixed?: number): Promise<void> => {
     if (mode === 'studio') {
       const accountId = user?.id;
       // The Comic Studio API and document normalization are needed only after explicit creation.
@@ -1081,7 +1081,9 @@ const App: React.FC = () => {
         const { uploadDrawingsToInbox } = await import('./components/comicstudio/start/uploadDrawings');
         const sent = drawings?.length ? await uploadDrawingsToInbox(projectId, drawings, uploadStudioRef) : { inboxPaths: [], dropped: 0 };
         if (accountRef.current !== accountId) return;
-        setFirstIdea({ accountId, projectId, id: projectId, text: initialIdea, send: { start: 'simple', ...(sent.inboxPaths.length ? { inboxPaths: sent.inboxPaths } : {}), ...(sent.dropped ? { dropped: sent.dropped } : {}) } });
+        // Typing help's count (KID-5) goes with the words it was about, as the first message's hint.fixed.
+        const fixes = typeof fixed === 'number' && fixed > 0 ? Math.floor(fixed) : 0;
+        setFirstIdea({ accountId, projectId, id: projectId, text: initialIdea, send: { start: 'simple', ...(sent.inboxPaths.length ? { inboxPaths: sent.inboxPaths } : {}), ...(sent.dropped ? { dropped: sent.dropped } : {}), ...(fixes ? { fixed: fixes } : {}) } });
       } else {
         setFirstIdea(initialIdea?.trim() ? { accountId, projectId, id: projectId, text: initialIdea } : null);
       }

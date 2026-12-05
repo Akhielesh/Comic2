@@ -19,6 +19,9 @@ import { planningCostText, planningOnOwnKey, planningQuote } from './conversatio
 import { draftShape } from '../../shared/comic/bookShape';
 import { createEmptyDoc } from '../../shared/comic/doc';
 import { HOME_START_HELP } from './home/homeModel';
+import { useTypingHelp } from './typing/useTypingHelp';
+import { useTypingHelpOn } from './typing/useTypingHelpOn';
+import { TypingHelpRow } from './typing/TypingHelpRow';
 import '../comicshost/comicsShell.css';
 import './comicCreationWorkspace.css';
 
@@ -135,6 +138,10 @@ function usePlanningCost(idea: string): string | null {
 export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages, onHandmade }: ComicIdeaFormProps) {
   const id = useId();
   const script = useRef<HTMLTextAreaElement>(null);
+  // Typing help (KID-5, voice-dictation.md § Typing help): small typos fixed on the device after a pause, with Undo; a
+  // pasted script is left as it came.
+  const typingOn = useTypingHelpOn();
+  const typing = useTypingHelp({ ref: script, enabled: typingOn && !pending, value: idea });
   const hasScript = Boolean(idea.trim());
   const planningCost = usePlanningCost(idea);
   const described = planningCost ? `${id}-help ${id}-cost` : `${id}-help`;
@@ -161,6 +168,7 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
               if (canStart && !event.repeat) event.currentTarget.form?.requestSubmit();
             }}
           />
+          <TypingHelpRow help={typing} className="px-3" />
           <p id={`${id}-help`} className="comic-idea-help">{HOME_START_HELP}</p>
           {planningCost && <p id={`${id}-cost`} className="comic-idea-help comic-idea-cost">{planningCost}</p>}
           <div className="comic-idea-compose-actions">
