@@ -197,8 +197,11 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   "Ask for big spends only".
 
 ### Option panels (Gemini-style, pop above the composer)
-- **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect, page count
-  (1–40), panels per page (Auto/3–6), lettering (Overlay/In-art), reading direction.
+- **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect (a storybook's include "Picture book", 3:4),
+  page count (1–40), panels per page (Auto/3–6), lettering (Overlay/In-art), reading direction. The young and simple
+  voices open it from "Book shape" in + as **Shape tiles**: Length (the book's three lengths, each with its reading
+  minutes) and Kind (Picture book · Comic · Manga), with More options opening this full panel in place. A kids book is
+  set up on its own as a turn ends (docs/features/simple-creation.md §14, The right book).
 - **Style**: 24 styles (shared/comic/stylePresets.ts) with colour/medium tags; Ink + one colour and Modern mono wash
   for black and white with one accent; or "Describe your own". Library manifest: 98 core images; each style has a
   scene style.<id>, a cast bust style.<id>.cast and a swatch anchor.<id>, all 1K 4:5. Style chips use UK spelling

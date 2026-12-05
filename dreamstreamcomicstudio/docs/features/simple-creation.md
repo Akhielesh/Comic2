@@ -298,6 +298,8 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
   320 and on a desktop, the drawings card, a clear question, a must-ask, and the settled row.
 - **QA scene `picked-card`** (`?surface=app&scene=picked-card`, `&state=picked|drawing|question|must-ask`,
   `&dir=rtl`): the real reply rows; a tap is a recorded `pick_option` with Undo.
+- **Settings → Gallery → Comic Studio, "The right book"**, and the **QA scenes `shape-tiles` and `simple-empty`**: the
+  Shape tiles and the picture starters (§14).
 
 ## 11. Tests
 
@@ -327,6 +329,8 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - `OptionsCard.v2.test.tsx`, `SettledCard.test.tsx`, `PickedGallery.test.tsx`.
 - `MessageItem.test.tsx` (no fillers; young done chips), `components/comicstudio/newComic.test.ts`,
   `qa/app/scenes/picked-card.test.tsx`.
+
+**KID-3:** listed in §14, "Where to see it and tests".
 
 ## 12. Left out on purpose
 
@@ -393,3 +397,198 @@ The Director decides what it sensibly can and says what it picked in one clause.
 - **Crisis words** get the young line, "If something hard is going on with you, please tell a grown-up you trust, like
   a mom, dad or teacher. You matter.", in place of the adult helpline line.
 - **Chips:** see §6, "The chip table per voice".
+
+## 14. The right book (kids-talk KID-3)
+
+A kids book gets the shape its reader needs without anyone being asked how long it should be. The studio sets it up
+free, once, as the turn ends, and says so in one clause; a Picked length card under the reply changes it with one tap.
+Young and simple creators pick the length and kind from picture tiles, talk first, and can start from a picture.
+
+### Where it lives
+
+| Part | File |
+|---|---|
+| The book shapes, length tiles, reading minutes, the BOOK line, the writer's budget | `shared/comic/bookShape.ts` |
+| Length words, a stated count, the young clamp, the draft's page count | `shared/comic/draftLength.ts` |
+| The one preset ranker | `shared/comic/stylePresets.ts` (`rankPresets`) |
+| The end-of-turn set-up and the Picked length card | `server/src/comic/bookShapeTurn.ts` (`setUpBook`) |
+| Shape tiles | `components/comicstudio/simple/ShapeTiles.tsx`, in `conversation/panels/FormatPanel.tsx` |
+| The calmer composer | `components/comicstudio/conversation/StudioComposer.tsx` |
+| Picture starters | `components/comicstudio/start/StorySeeds.tsx`, in `conversation/EmptyConversation.tsx` (`pictures`) |
+
+### Book shapes (owner decision 5)
+
+`bookShapeFor(doc, voice, text, { young, maxPages })` returns the book for this comic, this person and these words, or
+null for a grown-up book (which keeps today's defaults).
+
+| Audience | Kind | Page | Lengths (Short · Medium · Long) | Default | Young default | Words a page |
+|---|---|---|---|---|---|---|
+| Little kids | picture book | 3:4 | 4 · 6 · 8 | 4 | 4 | about 25 |
+| Kids | picture book, or the comic or manga their words name | 3:4 (a comic or manga keeps its own) | 4 · 6 · 8 | 6 | 4 | about 45 |
+| Grown-ups | none | none | 4 · 6 · 12 (`GROWN_LENGTHS`) | today's | none | none |
+
+- **Who it is for:**
+  - It comes from the brief first: a kids audience, or the storybook kind.
+  - Else it comes from the person's words (`audienceInWords`): "for my 5-year-old", "a picture book for my daughter", "for
+    my class".
+  - A teen or grown-up audience names none.
+  - A young creator with no audience gets the kids shape with its young default.
+- **Pages:** a stated count wins. A young creator's ask above 8 is clamped to 12, said in one line
+  (`book_clamped`). Else a length word decides, else the default, never above the account's page limit.
+- **Length words**, in every voice:
+  - "short", "quick" and "bedtime" mean the shape's Short.
+  - "long" and "chapter book" mean its Long.
+  - "Long ago" and "chapter 3" are not length words.
+  - A grown-up book uses `GROWN_LENGTHS`.
+- **Reading minutes:** about 40 seconds a picture-book page read aloud (`SECONDS_PER_PAGE`). Every Length tile carries
+  them: "6 pages · about 4 minutes".
+- **What setting it up changes** (`applyShapeOps`, only what differs):
+  - the kind, the picture-book page, a manga's right-to-left reading, and the pages;
+  - the kids lettering, never over a lettering pick or drawn-in lettering;
+  - Read to me on for a picture book, never over the person's own off;
+  - the audience, when the brief names none.
+  The automatic lettering follow keeps the kids lettering wherever the storybook lettering fits (`presetFitsComic`).
+- **One shape for the draft and its quote:** `draftShape` returns no shape when the idea carries the Library's format
+  line, since that line is the book. Both read it: the Director draft (`directorDraft.ts` `draftShapeOf`) and the
+  planning quote, on the server (`routes/comic.ts`) and in the client (`planningQuote.ts` `format` and `shape`).
+  So a bedtime story is quoted at the 4 pages its draft plans.
+
+### One preset ranker
+
+`rankPresets(doc, { audience, withSampleArt })` is the only ranker. It serves:
+
+- the default look (`jobs.ts` `pickDefaultPreset`);
+- the Director draft's look;
+- the writer's style examples (`writer.ts` `rankStylePresets`);
+- suggest_presets and the style summary (`tools/library.ts`).
+
+How it ranks:
+
+- **Ties.** A tie goes to the audience's look (`AUDIENCE_TIE_LOOK`): watercolour storybook for little kids, ligne claire
+  for kids. After that, catalogue order decides.
+- **Tradition looks.** A tradition look (`TRADITION_TAGS`, today `indian`) loses a point unless the story names it.
+- **Sample art.** `withSampleArt` keeps only the looks the app ships sample art for (`shared/comic/sampleLooks.ts`), so a
+  young or simple voice sees pictures, not names.
+
+It is deterministic and free.
+
+### Set up as the turn ends
+
+`setUpBook` runs once, at the end of a Director turn about the comic.
+
+- **It runs only when the comic is still open:**
+  - the format is untouched, nothing is planned and there are no pages;
+  - it is not a handmade book;
+  - no length card was offered before.
+- **It needs something to make:** an audience the brief or the person named, or a young creator's idea. A young "hi"
+  sets nothing up.
+- **It never runs** on a cancelled, refused, side or failed turn, or on a turn that adapts a tricky idea (a SAFETY
+  NOTE). That turn says one playful sentence only, and the book waits for the next turn.
+- **It is one director step** on the receipt with its own Undo: "Set up a picture book" or "Set up a comic for kids".
+- **The reply ends with one clause** (`book_set`, per voice, never folded behind More), for example "I set it up as a
+  4-page picture book — another length is one tap.".
+- **The Picked length card sits under it** ("How long", `about: 'pages'`, not blocking, the current length checked).
+
+### What the Director and the writer are told
+
+- **The BOOK line** sits in the doc summary beside Format, until anything is planned:
+  - While the book is still open: "BOOK: 4-page picture book for little kids; the studio sets it up free as your turn
+    ends and says so. Don't repeat it or ask about length."
+  - Otherwise, for a kids brief: "BOOK: 6-page picture book for kids, about 45 words a page; never ask about length."
+  - After planning the line is dropped; the writer carries the budget from then on.
+- **No length question.** A kids book never gets a `page_count` gap (`replies.ts` `materialGaps`).
+- **`set_format` clamps a young creator.** An ask above 8 pages becomes 12, said back in one line with the number they
+  asked for.
+- **The writer:**
+  - keeps a kids book to about 25 (little kids) or 45 (kids) words a page in all;
+  - keeps the page count the task gives;
+  - with a cast, uses only the listed cast.
+
+### Shape tiles
+
+The young and simple voices open the Format panel as two radiogroups of picture tiles, then **More options**, which
+opens today's full panel in place (`aria-expanded`).
+
+- **Length:** the book's three lengths, short to long, each a page stack with its reading minutes. A comic whose count
+  is none of the three (a young creator's 12) gets its own fourth tile.
+- **Kind:** Picture book · Comic · Manga, each drawn as its page.
+  - Picture book takes the 3:4 page.
+  - Manga reads right to left; leaving a manga goes back to left to right.
+  - Webtoons and strips stay in More options.
+- **Every pick is a free format patch** through the panel's own `set`. A page shape that would put drawn pages out of
+  date is told first, as in the full panel. Picks are ordinary recorded patches with the app's Undo.
+- **Price:** the price line under the tiles is the panel's own, in ink. A governed person sees a share of their
+  allowance, never $. Nothing coloured sits beside it.
+- **Sizes** (`optionLayoutFor`):
+
+  | Device | Layout |
+  |---|---|
+  | Phone, 320 px wide | 3 across at 88 px |
+  | Phone, 390 px and wider | 3 across at 104 px |
+  | Phone held sideways | compact art, so both rows and More options fit in one view |
+  | Tablet | 128 px, a 3 × 2 grid |
+  | Desktop | 160 px |
+
+  Columns shrink with the panel and never pass its width.
+- **Keys and direction:** arrow keys move between tiles, mirrored right to left; Enter or Space picks. Each tile's
+  accessible name carries its minutes.
+- **The full panel:** the storybook aspects gain "Picture book" (3:4).
+
+### A calmer composer
+
+For the young and simple voices:
+
+- **The chips:** there is no Quality or Format chip; Style stays.
+- **The mic comes first** among the tools.
+- **+ holds the book's shape:**
+  - a **Book shape** row ("6-page comic") opens the Format panel as Shape tiles, titled "Book shape";
+  - where the composer is Quality's home (not a phone, 1024 px and up), a **Quality** row joins it;
+  - below that width, Quality stays in the header as before.
+- **The + button names it:** "Add images or a script, or change the book shape".
+
+### Picture starters
+
+The empty studio for the young and simple voices asks "What should your story be about?" and shows three picture
+starters (`StorySeeds`): "The smallest rescuer", "The paper boat" and "A robot friend in space". They use art the app
+already ships.
+
+- **A tap sends the starter's premise** as the first message, the same as typing it.
+- **Layout:** on a phone they are one swipe row, with the next tile peeking in. Held sideways, on a tablet and on a
+  desktop, they show three across.
+- **Accessibility:** the pictures are decoration. Each button is named by its title, and its premise is its
+  description.
+- **Right to left,** the row and its swipe mirror.
+
+### Where to see it and tests
+
+- **Settings → Gallery → Comic Studio, "The right book"** (`simple/ShapeGallery.tsx`):
+  - the Shape tiles at 320, held sideways, on a tablet and on a desktop;
+  - the picture starters as a swipe row and three across.
+- **QA scene `shape-tiles`** (`?surface=app&scene=shape-tiles`, `&state=young`, `&dir=rtl`): the real Format panel.
+  Picks are recorded patches.
+- **QA scene `simple-empty`** (`?surface=app&scene=simple-empty`, `&who=young`, `&dir=rtl`): the real
+  ConversationPane's empty studio with the calmer composer. A tap is a recorded send.
+- **Shared tests:** `shared/comic/bookShape.test.ts`, `draftLength.test.ts`, `stylePresets.test.ts`,
+  `lettering/style.test.ts`.
+- **Server tests:**
+  - `server/src/comic/bookShapeTurn.test.ts`;
+  - `golden/bookShape.golden.test.ts` (scenario `parent-bedtime-tablet`);
+  - `styleFallback.test.ts`, `writer.test.ts`, `voice.test.ts`.
+- **Client tests:**
+  - `simple/ShapeTiles.test.tsx`, which covers RTL at 320, 768 and 1440;
+  - `panels/FormatPanel.calm.test.tsx`, `StudioComposer.calm.test.tsx`;
+  - `start/StorySeeds.test.tsx`, `simple/ShapeGallery.test.tsx`, `planningQuote.test.ts`;
+  - `qa/app/scenes/shape-tiles.test.tsx`, `qa/app/scenes/simple-empty.test.tsx`.
+
+### Left out on purpose
+
+- **KID-4:** the Book card, and SimpleStart. The picture starters are the row it reuses.
+- **New doc fields.** A book's shape is plain format, lettering, reader and brief fields. Nothing new is stored.
+- **A toast with Undo.** A tile pick is a recorded patch the app's Undo already reverses. The end-of-turn set-up has its
+  receipt Undo.
+- **Automatic panels per page.** The shape leaves panels at Auto.
+- **The voice in the Home quote.** On Home the planning quote reads only the idea's words, not the person's voice or a
+  young creator's flag. A young creator's idea that names no reader is quoted at today's default there, and an ask
+  above 8 is not clamped. Inside a comic the quote and the draft both use them.
+- **An audience for the first-turn style summary.** It ranks looks without a book audience, so a young creator whose
+  brief names no reader yet sees ties broken by catalogue order. The draft's look uses the audience.
