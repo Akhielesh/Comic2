@@ -34,7 +34,14 @@ export interface ReaderPrefs {
   fancyTurns: Tri;
   /** In-reader "Reduce motion" (adds to the OS setting, never overrides it). */
   reduceMotion: boolean;
+  /** Read to me speed (fn-readaloud): 0.75 or 1.25; absent = 1 (stored prefs from before stay as they were). */
+  readRate?: 0.75 | 1.25;
+  /** Read to me leaves sound effects out (fn-readaloud); absent = read them. */
+  skipSfx?: true;
 }
+
+/** The Read to me speed a reader chose (1 when they chose none). */
+export const readRateOf = (prefs: Pick<ReaderPrefs, 'readRate'>): 0.75 | 1 | 1.25 => prefs.readRate ?? 1;
 
 export const DEFAULT_PREFS: ReaderPrefs = {
   turn: 'auto',
@@ -89,7 +96,10 @@ export const sanitizePrefs = (raw: unknown): ReaderPrefs => {
     ambient: tri(r.ambient),
     room: r.room === 'day' ? 'day' : 'night',
     fancyTurns: tri(r.fancyTurns),
-    reduceMotion: r.reduceMotion === true
+    reduceMotion: r.reduceMotion === true,
+    // Read to me (fn-readaloud): only a non-default choice is kept, so prefs stored before it read back unchanged.
+    ...(r.readRate === 0.75 || r.readRate === 1.25 ? { readRate: r.readRate } : {}),
+    ...(r.skipSfx === true ? { skipSfx: true as const } : {})
   };
 };
 
