@@ -4,8 +4,9 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-03, with the Fixes B release: the studio on every screen, "Draft it for me" that asks first, a
-writer that keeps exact page counts, the editor on tablets, polish across the app, and system Back.
+Last updated: 2026-12-05, with release 1 of the customization programme: a Director that talks your way, asks less,
+carries a whole plan of work after one Approve, shows the true price on every button, and leaves a receipt with an Undo
+for every change.
 
 ## How work ships
 
@@ -42,47 +43,33 @@ writer that keeps exact page counts, the editor on tablets, polish across the ap
 | #324 | The page flip is back as the default in every reader, for past comics too: a comic that chose Paper, Slide or Fade keeps it, Reduce motion turns the page at once, and both readers count pages to the whole book. |
 | #327 | Handmade Books: a child's handmade book, photographed by the family, becomes their comic in their own hand. The Book bench straightens the photos at no cost, one small paid tap reads the handwriting, the child's figures become the cast and every word they wrote is kept; drawing waits for Approve and starts with page 1, every page sits on the child's own notebook paper, and "Their page" flips back to the handwriting. Private by default, with a read-only family link. |
 | #328 | Fixes A, the first half of the whole-product sweep: the backend sleeps again (nothing reads on a timer); Stop really stops a chat's work and its billing; people on DreamStream's allowance see a share of their usage, never money; classic comics stay private; both readers count to the whole book and speak the edition's language; a Library that lines up; a Chat composer that fits a phone; an assistant that keeps its conversation; message boxes that keep your draft. SQL waiting to be applied, in order: re-apply `comic_reader_library.sql`, then `comic_reader_library_originals.sql`, `studio_original_downloads.sql` (after the owner's sign-off) and `classic_publish_gate_2026_11.sql`, then re-apply `comic_discovery.sql` (all in `server/sql/`). |
+| #329 | Fixes B, the second half of the whole-product sweep: a studio composer that fits every screen; a calmer board with 44 px rows and Undo on reference photos; an editor that keeps the page in view on tablets and phones; "You decide" and "Draft it for me" that ask before the writer starts; exact page counts from the writer; monitors, dashboards and Tools that read on Refresh, never on a timer; artwork backups that let go of deleted art; polish across feedback, alerts, invites and sign-in; system Back on Android, iOS and the browser; "Draft it for me" on a handmade book keeps the child's words. SQL waiting to be applied, in order: re-apply `email_lifecycle.sql`, then `email_lifecycle_wake.sql`, then re-apply `comic_artwork_backup_manifest.sql` (all in `server/sql/`). |
+| #330 | Maintenance and hardening: a share link opens only a comic owned by the person who made it; new invite codes are longer (codes already handed out still work); stricter checks on admin search, tokens and outbound fetches (HTTPS only, so three small chat tools with no HTTPS source are retired: number facts, university lookup and people in space); email buttons open only DreamStream's own sites; accurate privacy and baby-monitor wording; the boarding pass draws its QR code on the device; a pinned Node runtime with a build check; crypto hygiene guards in CI. SQL waiting to be applied, in order: `server/sql/comic_shares.sql`, then `server/sql/mcp_servers.sql`. |
 
-## In this release (Fixes B)
-
-The second half of the whole-product sweep.
+## In this release (customization release 1: a Director that talks your way and asks less)
 
 | Package | What the person sees |
 | --- | --- |
-| Composer | The studio composer lays out by its own width, so it fits phones, the Ask sheet, the 768 split and desktop columns. On short phones Format and Style move into +, so the conversation keeps its share of the screen, and Stop, Queue and Send always show whole. |
-| Board | Story cards stop at a readable width on wide screens, Assets and History have full 44 px touch rows, Continuity review keeps your place, and a reference photo opens large instead of being deleted, with Undo when you remove one. |
-| Editor | Selecting a balloon no longer hides the page: the inspector sits beside the page on desktops, is a sheet on portrait tablets and floats beside the page on landscape phones. On a 768 x 1024 tablet the page fills 75 % of the height, up from about 37 %. |
-| Drafts | "You decide" never starts the writer on its own: the Director replies for free with what planning would use and a card to draft the whole comic or not now. A restart mid-draft no longer locks the comic. |
-| Writer | Exact page counts: one more targeted try when the count is wrong, no padded or dropped pages, and a quote that names its real upper bound. Older artwork loads from memory or one lookup. |
-| Sleep and backups | Live monitors, dashboards and Settings → Tools read on Refresh or when you come back, never on a timer; lifecycle email goes out on real requests. Artwork backups skip what they should not copy and let go of deleted art after 30 days, and of removed photos sooner. |
-| Polish | Send feedback with real controls, a clearer Alerts setting, honest invite and newsletter words, sign-in and home page polish, and landing pages clear of the notch on landscape phones. |
-| System Back | Android Back, an iOS edge swipe or the browser button leave a comic for My comics or wherever it was opened from; an open sheet or the editor closes first; the tab names the view on screen. |
-| With Handmade Books | "Draft it for me" on a handmade book makes the storyboard from the child's words, never a new story. It waits for Approve exactly like the bench's button and stops when the draft stops. A photo removed from a book leaves the artwork backup at the next check. |
+| Plan of work | Work of two or more steps comes as one "Plan of work" card listing every step with "Free" or its price (a share of usage on DreamStream's allowance, never dollars), optional "Show me first" checkpoints, and one Approve. The server then runs the steps one after another without polling and never spends past the approved ceiling; a grown plan or a moved price stops the run and offers the rest on a fresh card; Stop, the budget cap or a failure pause it with Resume and End plan. On the allowance, Settings no longer offers "Never ask". |
+| Honest prices | Every button that spends sends the price it shows; a stale price starts nothing and opens Approve at the true price. "Draft it for me" and "Draft page plan" say what planning uses. Provider activity and Images read only when asked. |
+| The Director talks your way | Four voices (young, simple, balanced, detailed), worked out on every turn from the comic, Preferences, the account and how the person writes; a stated young age holds the turn at PG and nothing is stored as an age. Replies fold the rest behind More; next-step chips are capped by voice and never sit under an open question. "How the Director talks" in Preferences and "How I talk" in the studio menu. |
+| Asks less, asks well | When it can choose sensibly, the Director picks, says so in one clause and shows a "Picked for you" card of picture tiles that change the choice free, with Undo. Real questions show what each option means, at most one "Recommended" (in words), and "You decide" except where only the creator can answer. Young and simple creators get only the must-ask questions and three short options. |
+| Work receipts | Under every reply that changed the comic, one quiet row ("Changed 4 things · Details") lists each change in plain words with its own Undo and Redo, then the turn's steps. Drawings never get a money Undo; a redraw offers "Keep the previous version" free. |
+| Studio and My comics | Below a 900 px split the project panel opens over the studio so the conversation keeps its room; the phone header keeps the comic's name readable and moves the wallet and Share into ⋯; Escape in the title restores the old name; My comics sizes its search and cards to the page. |
 
-SQL, applied by hand after review, in this order (none is applied yet):
-
-1. Re-apply `server/sql/email_lifecycle.sql`.
-2. `server/sql/email_lifecycle_wake.sql` (after step 1).
-3. Re-apply `server/sql/comic_artwork_backup_manifest.sql`.
+No SQL.
 
 ## Building now
 
-**Customization (designed; builds next).** Eight releases, listed under Next, that take Comic Studio from one rigid
-layout and a long list of questions to comics made your way: custom page layouts, creation for young makers with almost
-no questions, art that follows your own drawings, visual direction beyond text, and publishing as series and
-magazine-style editions.
+**Customization release 2: make my comic in two taps** builds next, from production once release 1 merges.
 
 ## Next
 
 The customization programme ships as eight releases, in this order, each one built from production after the one before
-it merges. Editions needs only releases 1 to 4, so it may build alongside 5 and 6. The earlier Wave 2 items (the
-agent and Approve; the Director sees and finishes; finish and feel) are placed inside these releases.
+it merges; release 1 is in this release. Editions needs only releases 1 to 4, so it may build alongside 5 and 6. The
+earlier Wave 2 items (the agent and Approve; the Director sees and finishes; finish and feel) are placed inside these
+releases.
 
-1. **A Director that talks your way and asks less.** One Approve before planning ("Plan and draw" or "Plan only
-   first"), then no further stop unless the plan grows; small paid steps asked for directly start at once and say their
-   cost. The Director can simply talk, adapts its voice to the person (a simpler voice for young makers), refuses less,
-   and asks at most one real question per reply, designed and readable, with a recommended answer and "You decide".
-   One Approve card per request with the price once; work receipts with an Undo for each change.
 2. **Make my comic in two taps.** A young maker's comic starts from a sentence or a drawing, picks a 4, 6 or 8 page
    book, and gets a free storyboard read-through before anything is drawn. Read to me: free narration on the device in
    every reader. A premiere when a book is finished, with the next steps. Young makers share with a family link by
