@@ -449,15 +449,21 @@ member has a sheet to show.
   and the print view. The motion comic goes from the title card straight to page 1.
 - **In the readers.** `readerModel` adds a `plate` item (`CAST_PLATE_ITEM`, labelled "Meet the cast", never numbered)
   after the cover; `ReaderSlot` letterboxes it on the paper and draws it with `PlateView`, its figures through the
-  host's own url resolver (a public reader's resolves only published crops). It is never withheld (software drew it).
+  host's own url resolver (a public reader's resolves only published crops). The scroll and webtoon layouts
+  (`ComicReaderView`'s `ScrollPage`) draw it as itself too, at the page's shape, never as a cover tile. It is never
+  withheld (software drew it).
   The transcript reads its heading and each name with its role word; Read to me reads one caption, "Meet the cast: Pip,
   Juno, Moth." Storyboard mode keeps it (it is real, drawn by software).
 - **Published.** A public snapshot shows the page only from crops cut at publish time
   (`publication/snapshot.ts planCastCrops`): only when the page is on, only for a sheet the studio DREW (a generated
   image in the comic's own lane, never an uploaded or adopted photo, never a handmade book's own drawing) that passes the
   rating the PG-13 gate verified. `publication.ts cutCastCrops` cuts each into `pub/<key>/cast-<sha12>.webp` beside the
-  copied pages; a crop that fails drops that member, never the publish. Everyone else keeps no sheet in the snapshot,
-  so a sheet that is not published this way never becomes public. A shared (unlisted) link reads the owner's comic
+  copied pages; a crop that fails drops that member, never the publish. A republish reuses a crop the live snapshot
+  already holds (same sheet, same name) at its published size, so only a new or redrawn sheet is downloaded and cut.
+  Everyone else keeps no sheet in the snapshot, so a sheet that is not published this way never becomes public. While
+  the page is in the book, the content fingerprint covers who is on it, the sheet each crop comes from and the role
+  word, so a redrawn or newly drawn sheet reads as a change since publishing; a comic without the page keeps the
+  fingerprint it was published with. A shared (unlisted) link reads the owner's comic
   read-only as before, so it shows the page from the owner's sheets.
 
 ### The premiere: "Your comic is ready"
@@ -466,8 +472,13 @@ The first time every planned page of a studio comic is drawn, the board shows "Y
 
 - **When** (`premiereDue`): every planned page is drawn (`bookComplete`, progressState's own "drawn": a withheld or
   failed page is not), the comic has not premiered on any device (`BookSettings.premieredAt` unset), it is not a
-  handmade book (its bench has its own finale), and its last page was drawn after the premiere shipped
-  (`PREMIERE_SINCE`, 2026-12-01): a comic finished last year does not suddenly premiere.
+  handmade book (its bench has its own finale), nothing of the finish is still on the way (`finishInProgress`: a plan
+  of work offered, running or paused, or the cover or a page queued or drawing; a plan's cover step after the last
+  page holds it, so the still is the drawn cover and The End never offers a cover the plan is drawing; a failed cover
+  does not hold it), and the book became complete after the premiere shipped (`completedAt` ≥ `PREMIERE_SINCE`,
+  2026-12-05). `completedAt` is the latest of each page's FIRST drawing (its earliest version: the current one, its
+  history, or one moved to the archive), so a comic finished last year does not premiere when someone redraws a page
+  today; a page drawn for the first time after the cutoff does finish the book now.
 - **Once per comic, on any device.** `premiere/PremiereHost.tsx` (mounted once by `BoardPane`) shows the layer and
   writes ONE `book` patch `{premieredAt}` off the undo stack the moment it shows, not when Read it is tapped. The
   server keeps the first value and never clears it (`sanitize/timeline.ts`), and the publication fingerprint ignores
@@ -475,7 +486,8 @@ The first time every planned page of a studio comic is drawn, the board shows "Y
   makes no request of its own beyond that one patch (no timer).
 - **The layer** (`premiere/PremiereLayer.tsx`, lazy: its code loads when a comic premieres or is replayed, never with
   the board): full-bleed on the canvas (`Z.reader`, portalled to `document.body` so a phone shows it even when the board
-  pane is hidden), the still (the drawn cover, else the first drawn page; only art the owner may be shown), "Your comic
+  pane is hidden; safe centring, `my-auto` in a scrolling layer, so a short screen scrolls to every part of it, and
+  under 480 px tall, a phone on its side, the still sits beside the words: `compact-h`), the still (the drawn cover, else the first drawn page; only art the owner may be shown), "Your comic
   is ready", the title, one ink **Read it** (the ds default Button: no spark, no colour, no price) and a quiet
   **Not now**. A dialog: focus starts on Read it and stays inside; Escape and the system Back close it; focus goes back
   where it was.
@@ -484,7 +496,8 @@ The first time every planned page of a studio comic is drawn, the board shows "Y
   (`--ds-motion-fast`, one local animation frame).
 - **Read it** sends `open_reader {immersive, intro, premiere}`. Only the owner's Read tab answers it: the immersive
   reader plays the cover intro once more (even in a session that already saw it) in the comic's own page turn, and
-  ends on the owner's next steps.
+  ends on the owner's next steps. A reader already open (the comic finished while the owner was reading) starts over
+  on the cover: the request remounts it (`readerRun`), as Replay does.
 
 ### The owner's next steps at The End
 
@@ -510,14 +523,18 @@ label folds to the icon below `lg`) shows the layer again; Read it opens the sam
 nothing.
 
 Tests: `shared/comic/finish.test.ts` (members, crop box, role words, `bookComplete`, `premiereDue` with old, handmade
-and premiered comics), `timeline/plates.test.tsx`, `shared/comic/book.test.ts`, `reader/readerModel.test.ts`,
-`publication/publication.test.ts` (crops only for public-safe studio-drawn sheets, a failed crop drops the member),
+and premiered comics, an old comic redrawn today, a live plan or a cover still drawing), `timeline/plates.test.tsx`,
+`shared/comic/book.test.ts`, `reader/readerModel.test.ts`, `reader/ComicReaderView.test.tsx` (the scroll layout draws
+the cast page), `sanitize/timeline.test.ts` (Undo of switching the page on),
+`publication/publication.test.ts` (crops only for public-safe studio-drawn sheets, a failed crop drops the member, a
+republish reuses its crops, a redrawn sheet is a change since publishing),
 `premiere/premiere.test.tsx` (one write with `{undo:false}`, never again on a rerender or the doc's echo, never for a
-premiered, unfinished or handmade comic, waits for an approval or the page editor, Read it, Escape, the focus trap, no
+premiered, unfinished or handmade comic, waits for an approval, the page editor or a plan's cover, a short screen
+reaches all of it, Read it, Escape, the focus trap, no
 money and no spark on the layer, reduced motion, the still's fallback and a blocked image, both kinds of steps),
 `immersive/EndCard.test.tsx` and `immersive/ImmersiveReader.test.tsx` (the owner's steps; the intro plays once more),
 `board/ReaderTab.premiere.test.tsx` (the cover price and its draw, Share leaves the reader, the kids' steps, none on an
-ordinary read, Replay writes nothing), `premiere/PremiereGallery.test.tsx` (Settings → Gallery → Comic Studio, "The
+ordinary read, Replay writes nothing, an open reader starts over on the cover), `premiere/PremiereGallery.test.tsx` (Settings → Gallery → Comic Studio, "The
 finish line") and `qa/app/scenes/premiere.test.tsx` (`?surface=app&scene=premiere`, with `&who=key`, `&who=young`,
 `&cover=drawn`, `&played=1`).
 

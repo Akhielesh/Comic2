@@ -498,7 +498,9 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
   - In a Director turn, the free tool `offer_finishing { titles, blurb }` is offered when the turn draws and the comic
     has had no card yet, or when the person asks for title ideas (`TITLE_ASK_RE`). It fills this turn's card (or posts
     one); a turn shows one card (`collectTurnCard` folds the run's card and the tool's together). It lives in the
-    timeline tool group.
+    timeline tool group. It waits for Approve: never while an approval card is open or a plan of work is offered and
+    not yet approved, and never in the turn that offered one (`turn.gated`), since nothing is drawing yet and the
+    run's own card comes once the creator approves.
   - Title ideas all go through one function, `shared/comic/finish.ts titleIdeas`: trimmed, wrapping quotes and a final
     full stop dropped, at most 4 words for a young creator or a young or simple voice (8 otherwise) and 60 characters
     (an idea over either is dropped, never cut), no duplicates, never the current title, at most three.
@@ -518,10 +520,13 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
 - **Settling** (`shared/comic/settle.ts`): a live view until Skip/Done (`skipped`), the book's premiere (`done`), a newer
   finishing card, or the conversation moving past. The line, words only and read from the doc (so an Undo or a change
   on the Pages tab shows): "Finishing touches · “{title}” · title page · Meet the cast · The End · back cover · a
-  dedication" (the title only when it is one of the card's ideas), else "Finishing touches · skipped" or "· none yet",
-  with one link to the board. The Director is told a skipped card is not offered again.
-- **Tests:** `server/src/comic/finishing.test.ts` (when the run posts it, once; the tool's offer, ideas and fold),
-  `tools/timeline.test.ts`, `shared/comic/finish.test.ts` (`titleIdeas`, `dedicationFor`), `settle.turns.test.ts` (settles
-  and lines), `comic.contract.test.ts`, `timeline/FinishingCard.test.tsx` (each tap one patch with Undo, Skip and Done,
+  dedication" (the title only when it is one of the card's ideas; Meet the cast only while the page shows, so not with
+  no drawn sheet), else "Finishing touches · skipped" or "· none yet", with one link to the board. The Director is told
+  what the creator chose (`finishingPicks`): "done: {picks}" after Done, or "skipped" only when nothing was set; the
+  Skip/Done action's own message says the same, and neither card is offered again.
+- **Tests:** `server/src/comic/finishing.test.ts` (when the run posts it, once; the tool's offer, ideas and fold; it
+  waits for Approve on a plan of work),
+  `tools/timeline.test.ts`, `shared/comic/finish.test.ts` (`titleIdeas`, `dedicationFor`), `settle.turns.test.ts` (settles,
+  lines, Meet the cast only when shown, the Director told the picks), `comic.contract.test.ts`, `timeline/FinishingCard.test.tsx` (each tap one patch with Undo, Skip and Done,
   the kids card, no price and no Library), and the Gallery demo `premiere/PremiereGallery.test.tsx` ("The finish line":
   the grown-up and kids cards, a pick renaming the demo's own comic with Undo).
