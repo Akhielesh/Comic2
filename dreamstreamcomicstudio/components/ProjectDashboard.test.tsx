@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
-const studioApi = vi.hoisted(() => ({ streamStudio: vi.fn() }));
+const studioApi = vi.hoisted(() => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async (_id: string): Promise<unknown> => null) }));
 
-vi.mock('./comicstudio/studioApi', () => ({ streamStudio: studioApi.streamStudio }));
+vi.mock('./comicstudio/studioApi', () => ({ streamStudio: studioApi.streamStudio, fetchCaps: studioApi.fetchCaps }));
 vi.mock('./DataRescue', () => ({ DataRescue: () => null }));
 vi.mock('./ReadinessChecklist', () => ({ ReadinessChecklist: () => null }));
 vi.mock('./common/SmartImage', () => ({
@@ -111,6 +111,8 @@ beforeEach(() => {
   clearOtherComicIdeaDrafts('author-a');
   studioApi.streamStudio.mockReset();
   studioApi.streamStudio.mockResolvedValue(undefined);
+  studioApi.fetchCaps.mockReset();
+  studioApi.fetchCaps.mockResolvedValue(null);
 });
 
 describe('Comic Studio idea workspace', () => {
@@ -253,6 +255,54 @@ describe('Comic Studio idea workspace', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(opener).toHaveFocus();
+  });
+});
+
+// KID-4 (docs/features/simple-creation.md § Make my comic): New comic's Simple start, where the simple voices are on.
+describe('Comic Studio new comic: Simple | Full', () => {
+  const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };
+  const SIMPLE_CAPS = { simple: true };
+  const YOUNG_CAPS = { simple: true, youngCreator: true };
+  beforeEach(() => localStorage.clear());
+
+  it('a young creator who never chose opens on the Simple start; Make my comic is the one tap that makes the comic', async () => {
+    studioApi.fetchCaps.mockResolvedValue(YOUNG_CAPS);
+    const { props } = renderDashboard([], options);
+    expect(await screen.findByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
+    expect(studioApi.fetchCaps).toHaveBeenCalledExactlyOnceWith('author-a');
+    const how = screen.getByRole('radiogroup', { name: 'How to start' });
+    expect(within(how).getByRole('radio', { name: 'Simple' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your story' }), { target: { value: 'A dragon who is scared of the dark' } });
+    fireEvent.click(screen.getByRole('button', { name: /Make my comic/ }));
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A dragon who is scared of the dark', undefined, 'simple', []));
+    expect(studioApi.streamStudio).not.toHaveBeenCalled();
+  });
+
+  it('a grown-up opens on Full, with the switch; Simple is one remembered choice and the words come along', async () => {
+    studioApi.fetchCaps.mockResolvedValue(SIMPLE_CAPS);
+    renderDashboard([], options);
+    const how = await screen.findByRole('radiogroup', { name: 'How to start' });
+    expect(within(how).getByRole('radio', { name: 'Full' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
+    fireEvent.click(within(how).getByRole('radio', { name: 'Simple' }));
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('A lighthouse keeper');
+    expect(JSON.stringify(localStorage)).toContain('startSimple');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'How to start' })).getByRole('radio', { name: 'Full' }));
+    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('A lighthouse keeper');
+  });
+
+  it('where the simple voices are off (or the caps cannot be read), New comic is as it was, with no switch', async () => {
+    studioApi.fetchCaps.mockResolvedValue({ simple: false, youngCreator: true });
+    renderDashboard([], options);
+    await flush();
+    expect(screen.queryByRole('radiogroup', { name: 'How to start' })).toBeNull();
+    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
+  });
+
+  it('My comics alone reads no caps (only New comic asks)', async () => {
+    renderDashboard([studioProject()], { comicWorkspace: true, accountId: 'author-a' });
+    await flush();
+    expect(studioApi.fetchCaps).not.toHaveBeenCalled();
   });
 });
 
