@@ -126,7 +126,7 @@ Each card has the cover, the title, the stage, one status line, the next step, R
 - The default sort, "Needs you, then recent": comics that wait on the person first, then the most recently edited.
   Recently created, A–Z and Z–A sort exactly so. Search ("Search comics"), Featured, Recently updated (edited in the
   last 7 days), dates, status, cover and comments are kept. Every label is in sentence case (All dates, Last 7 days,
-  More filters, All statuses, All steps, Has cover, Has comments, Reset filters).
+  More filters, All statuses, All steps, Has cover, Has comments, Reset filters, and the new comic form's Comic title).
 - The Step filter gains the studio's stages (Story, Style, Plan, Draw, Publish, Published) from the saved summary; a
   comic without a saved stage matches none of them. The classic editor's steps stay.
 - Nothing matching: an inline empty state, "No comics match", with Reset filters (no wash: it is a working view).

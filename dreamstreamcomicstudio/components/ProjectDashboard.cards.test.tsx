@@ -388,7 +388,7 @@ describe('My comics: empty', () => {
     expect(container.querySelectorAll('[class*="--ds-wash-"]')).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'No comics yet' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create a new comic' }));
-    expect(screen.getByLabelText('Comic Title')).toBeInTheDocument();
+    expect(screen.getByLabelText('Comic title')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'No comics yet' })).toBeNull();
   });
 

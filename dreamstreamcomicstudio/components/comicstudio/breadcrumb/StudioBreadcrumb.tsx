@@ -79,7 +79,7 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
   const type = 'border border-transparent px-2 text-[15px] font-semibold tracking-tight coarse:text-base';
   // With the stage under it, the name's line is 24 px and the stage's 17 px, together inside the one 44 px target: the
   // field covers both, its words in the top line (its bottom padding is the stage's line), and the stage steps aside while
-  // the name is being edited.
+  // the name is being edited (the padding with it, so the words sit in the middle of the editing field).
   return (
     <span className={cn('relative inline-grid min-w-0 max-w-full', stage && 'group/title content-center coarse:min-h-[44px]')}>
       <span aria-hidden className={cn('invisible min-w-0 overflow-hidden whitespace-pre', stage ? 'leading-[22px] coarse:leading-6' : 'py-1 coarse:min-h-[44px]', type)} data-title-copy>
@@ -117,7 +117,8 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
         className={cn(
           'absolute inset-0 h-full w-full min-w-0 truncate rounded-lg bg-transparent text-[var(--ds-ink)] outline-none hover:border-[var(--ds-hairline)] focus:border-[var(--ds-focus)] focus:bg-[var(--ds-surface-soft)] coarse:min-h-[44px]',
           type,
-          stage ? 'pb-[17px] pt-0' : 'py-1',
+          // While the name is edited the stage line hides, so its padding goes too: the words centre in the 44 px field.
+          stage ? 'pb-[17px] pt-0 focus:pb-0' : 'py-1',
           TRANSITION
         )}
       />

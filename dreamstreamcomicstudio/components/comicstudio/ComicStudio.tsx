@@ -29,7 +29,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import { DraftOwnerContext } from '../../services/composerDrafts';
 import { identityKey } from '../../services/sessionIdentity';
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
@@ -56,7 +56,7 @@ import { deriveLock } from '../../shared/comic/modelLock';
 import { historyEnabled, type StudioCaps } from '../../shared/comic/capabilities';
 import { CountUp } from '../studio/kit/streamMotion';
 import { Skeleton } from '../studio/kit/Shimmer';
-import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
+import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, STATUS_DOT, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
 import { initTheme } from '../../services/theme';
 import { COMIC_STUDIO_SKIN, isComicsHost } from '../../services/productHost';
 import { useComicThemeScope } from './useComicTheme';
@@ -94,7 +94,7 @@ import { phoneChromeVars } from './mobile/shell/phoneChrome';
 import { HeaderFitContext, phoneHeaderFit, walletWidth } from './mobile/shell/headerFit';
 import { keyBalanceInHeader } from './usage/KeyBalanceSlot';
 import { getLastAllowanceStatus, showsUsageMeter, subscribeAllowanceStatus } from '../../services/usageAllowance';
-import { openShareSheet, shareStatusWords } from './share/ShareButton';
+import { openShareSheet, shareStatus } from './share/ShareButton';
 import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './panel/ComicSidePanel';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
@@ -368,6 +368,10 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   const showSpendChip = !fit?.walletInMenu;
   const askIconOnly = !!fit?.askIconOnly;
   const headerFit = useMemo(() => ({ shareInMenu: !!fit?.shareInMenu }), [fit?.shareInMenu]);
+  // Share in ⋯: its state is the row's detail and its note ("changes not published") the row's second line; the note
+  // also puts a dot on ⋯, as the Share button's own dot did, so the cue survives the move.
+  const share = fit?.shareInMenu ? shareStatus(doc.publication, !!studio.publication?.behind) : null;
+  const shareNoteId = useId();
 
   // Book-posture foldables: no control may straddle the hinge (mobile.md §3.6). Back + title end just
   // before it, a spacer covers it, and the rest of the header lives on the second screen.
@@ -417,12 +421,13 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
     });
   }
   // Share, where the phone header has moved it here: the same sheet, which the Share slot still hosts.
-  if (fit?.shareInMenu && doc) {
+  if (share) {
     rows.push({
       id: 'share',
       label: 'Share',
       icon: <Share2 className="h-4 w-4" />,
-      detail: upperFirst(shareStatusWords(doc.publication, !!studio.publication?.behind)),
+      detail: upperFirst(share.state),
+      hint: share.note ? upperFirst(share.note) : undefined,
       opensSheet: true,
       onSelect: () => {
         // The sheet gives focus back to whatever had it when it opened: ⋯, not this row (gone with the menu).
@@ -633,9 +638,24 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         )}
 
         <div ref={menuRef} className="relative">
-          <button type="button" onClick={() => toggle('menu')} aria-haspopup="menu" aria-expanded={open === 'menu'} aria-label="More" className={headerIconBtn}>
+          <button
+            type="button"
+            onClick={() => toggle('menu')}
+            aria-haspopup="menu"
+            aria-expanded={open === 'menu'}
+            aria-label="More"
+            aria-describedby={share?.note ? shareNoteId : undefined}
+            className={headerIconBtn}
+          >
             <MoreHorizontal className="h-4 w-4" />
+            {/* Placed against the wrapper (relative), the button's own box: the ⋯ button keeps its icon family's class. */}
+            {share?.note && <span aria-hidden data-share-attention className={cx('absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', STATUS_DOT.attention)} />}
           </button>
+          {share?.note && (
+            <span id={shareNoteId} hidden>
+              {`Share: ${share.note}`}
+            </span>
+          )}
         </div>
         {slotRange(H.more, HEADER_BANNER_MIN_ORDER)}
       </div>

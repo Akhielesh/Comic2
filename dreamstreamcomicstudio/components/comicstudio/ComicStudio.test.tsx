@@ -50,6 +50,7 @@ import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
 import { DEFAULT_CAPS } from '../../shared/comic/capabilities';
 import type { Project } from '../../types';
+import type { PublicationOwnerView } from '../../shared/comic/publication';
 import { resetPanelPreferenceForTests, studioPanelDocksOpen } from './panel/panelPreference';
 import { DIRECTOR_NOTES_HEADING, addDirectorNote, directorNotesFor, resetDirectorNotesForTests } from '../../services/assistantStory';
 
@@ -707,6 +708,42 @@ describe('ComicStudio on phones (single)', () => {
       // The Share row opens the one Share sheet (the header's Share slot still hosts it).
       fireEvent.click(within(menu).getByRole('menuitem', { name: /^Share/ }));
       expect(await screen.findByRole('dialog', { name: /^Share/ })).toBeInTheDocument();
+    });
+
+    it('Share in ⋯ keeps its status whole: the state on the right, "Changes not published" on its own line, a dot on ⋯', () => {
+      showUsagePrices(1);
+      const publication = { visibility: 'public' as const, status: 'live' as const, slug: 'lantern-sea', publishedRev: 3, publishedAt: 1, languages: ['en'] };
+      const ownerView = { visibility: 'public', status: 'live', slug: 'lantern-sea', publishedRev: 3, docRev: 5, behind: true } as unknown as PublicationOwnerView;
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication }, publication: ownerView }));
+      toBoard();
+      const more = within(header()).getByRole('button', { name: 'More' });
+      // The Share button's attention dot moved with it: ⋯ carries it, and says why to a screen reader.
+      expect(more.querySelector('[data-share-attention]')).not.toBeNull();
+      expect(more).toHaveAccessibleDescription('Share: changes not published');
+      const row = within(openMenu()).getByRole('menuitem', { name: /^Share/ });
+      // The short state is the right-hand detail; the note is the full-width second line, never cut to "Library + link, c…".
+      expect(within(row).getByText('Library + link')).toBeInTheDocument();
+      expect(within(row).getByText('Changes not published')).toBeInTheDocument();
+      expect(within(row).queryByText(/Library \+ link, changes/)).toBeNull();
+      cleanup();
+
+      // Paused by review: the state says so and the second line says what readers get.
+      const paused = { ...publication, status: 'suspended' as const };
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication: paused } }));
+      toBoard();
+      expect(within(header()).getByRole('button', { name: 'More' })).toHaveAccessibleDescription('Share: the link isn’t active');
+      const pausedRow = within(openMenu()).getByRole('menuitem', { name: /^Share/ });
+      expect(within(pausedRow).getByText('Paused')).toBeInTheDocument();
+      expect(within(pausedRow).getByText('The link isn’t active')).toBeInTheDocument();
+      cleanup();
+
+      // Nothing to act on (private, or live and up to date): no dot and no second line.
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ doc: { ...makeSampleDoc(), publication } }));
+      toBoard();
+      const quiet = within(header()).getByRole('button', { name: 'More' });
+      expect(quiet.querySelector('[data-share-attention]')).toBeNull();
+      expect(quiet).not.toHaveAttribute('aria-describedby');
+      expect(within(openMenu()).getByRole('menuitem', { name: /^Share/ })).toHaveTextContent(/^ShareLibrary \+ link$/);
     });
 
     it('430 px in dollars: Share and the wallet stay in the header and Ask keeps its word', () => {

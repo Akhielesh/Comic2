@@ -37,13 +37,21 @@ export interface ShareButtonProps {
 export const OPEN_SHARE_EVENT = 'ds:open-share';
 
 /**
- * Where a comic is shared, in the words the header's Share button and the phone ⋯ menu's Share row both use: "private",
- * "paused", "Library + link" or "Link only" (with ", changes not published" while they are behind).
+ * Where a comic is shared, in the words the header's Share button and the phone ⋯ menu's Share row both use: the state
+ * ("private", "paused", "Library + link" or "Link only") and, when the owner should act, a note ("changes not
+ * published" while the link is behind, "the link isn’t active" while review has paused it). The ⋯ row shows the state
+ * on its right and the note on its own line, so a narrow menu never cuts the note off.
  */
+export const shareStatus = (publication: ComicDoc['publication'] | undefined, behind: boolean): { state: string; note?: string } => {
+  if (!publication) return { state: 'private' };
+  if (publication.status === 'suspended') return { state: 'paused', note: 'the link isn’t active' };
+  return { state: publication.visibility === 'public' ? 'Library + link' : 'Link only', note: behind ? 'changes not published' : undefined };
+};
+
+/** The Share button's status in one phrase: "private", "Library + link", "Link only, changes not published"… */
 export const shareStatusWords = (publication: ComicDoc['publication'] | undefined, behind: boolean): string => {
-  if (!publication) return 'private';
-  if (publication.status === 'suspended') return 'paused';
-  return `${publication.visibility === 'public' ? 'Library + link' : 'Link only'}${behind ? ', changes not published' : ''}`;
+  const { state, note } = shareStatus(publication, behind);
+  return note ? `${state}, ${note}` : state;
 };
 
 /** Open the studio Share sheet from anywhere (a card, a chip, the reader tab). */

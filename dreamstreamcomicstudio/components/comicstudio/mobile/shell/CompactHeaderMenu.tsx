@@ -18,7 +18,7 @@ export interface MenuRow {
   /** Right-hand detail (the tier, "$1.24 · saved $0.30"). */
   detail?: React.ReactNode;
   disabled?: boolean;
-  /** Why it is disabled (shown under the label). */
+  /** A second line under the label: why it is disabled, or what to know ("Changes not published"). */
   hint?: string;
   /** Opens another sheet (shows a chevron). */
   opensSheet?: boolean;

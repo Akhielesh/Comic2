@@ -533,7 +533,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
 
       {isCreating && (
         <div className={cn('mb-12 mx-auto max-w-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-6 text-[var(--ds-ink)]', RADIUS_PANEL, SHADOW_SOFT)}>
-          <label htmlFor="new-comic-title" className={cn(FIELD_LABEL, 'mb-2 block')}>Comic Title</label>
+          <label htmlFor="new-comic-title" className={cn(FIELD_LABEL, 'mb-2 block')}>Comic title</label>
           <Input
             id="new-comic-title"
             autoFocus

@@ -205,8 +205,10 @@ Fixes after the stages and panel releases, so the conversation, the board and th
   `aria-controls` names one element.
 - **The default split keeps each side's minimum** (`mobile/shell/StudioLayout.tsx` `SplitView`): the split measures its
   own width (a ResizeObserver) and clamps the stored or default share at render, so each pane keeps `minPanePx` (320 px
-  below 1024, 360 above) wherever two fit; where they do not, it stays half and half. The stored split changes only when
-  the person drags or uses the keys.
+  below 1024, 360 above) wherever two fit; where they do not, it stays half and half. The share is of what the panes
+  share, the width less the gutter (`splitGutterPx`: the 24 px touch strip, the 8 px fine line), so a 768 px touch tablet
+  in portrait gives the conversation its 320 px, not 42 % of 744 px (312 px). A drag and the arrow keys stop at the same
+  minimum, and a drag follows the pointer px for px. The stored split changes only when the person drags or uses the keys.
 
 ### Phone header
 
@@ -220,9 +222,12 @@ the rest give way in one order:
    chat" while the Director answers). Below 360 px the wallet is in ⋯ (its Spending row is there on every phone).
 2. The wallet moves into ⋯.
 3. Share moves into ⋯: a "Share" row, first among the rows that moved, with the comic's sharing state as its detail
-   ("Private", "Library + link", "Link only", "Paused", and ", changes not published" when the published copy is behind;
-   `share/ShareButton.tsx` `shareStatusWords`, the button's own words). It opens the same Share sheet: the header's Share
-   slot keeps its sheet mounted and drops only its button (`HeaderFitContext`).
+   ("Private", "Library + link", "Link only" or "Paused") and, when there is something to do, a note on its own line under
+   the label, where a narrow menu never cuts it ("Changes not published" when the published copy is behind, "The link
+   isn’t active" while review has paused it; `share/ShareButton.tsx` `shareStatus`, the button's own words). While there
+   is a note, ⋯ carries the attention dot the Share button had, and its description says it ("Share: changes not
+   published"). The row opens the same Share sheet: the header's Share slot keeps its sheet mounted and drops only its
+   button (`HeaderFitContext`).
 4. From 400 px up, Ask drops its word last.
 
 The rows that move in go above KID-1's "How I talk" group (Talk simpler, More detail, Automatic), which stays together
@@ -231,7 +236,7 @@ and last. A governed person's wallet keeps its words in ⋯ (a share of usage, n
 **The stage under the name.** On a phone the name shows the comic's stage under it in small muted words ("Story",
 "Drawing", "Ready to publish", "Published"…: `stageView(facts).word`, the word the strip and the panel use), inside the
 name's own 44 px target and named to screen readers as its description (`aria-describedby`). It hides while the name is
-being edited. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b). The layout harness sees
+being edited, and its band with it, so the typed name sits in the middle of the editing field. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b). The layout harness sees
 the field's box over the stage line as a collision; that is the design (the name's words are on the top line, the stage
 in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false positive
 (`shell-fp-title-stage-in-field`, matched to the stage line and the title field only).
@@ -260,9 +265,10 @@ lines) are in [`my-comics.md`](my-comics.md) §3 and §4.
 
 Tests: `ComicStudio.test.tsx` (the open panel docks at 1180 px fine and 1280 px coarse, and opens over the studio at
 1024 and 1100 px and at 1180 px coarse, the remembered choice not restored there; the phone header at 320 and 430 px:
-Ask's icon, Share and the wallet in ⋯ above "How I talk", the stage line), `mobile/shell/headerFit.test.ts` (the name
-keeps 96 px at every width from 320 to 599 px, governed or in dollars, on the board or in the chat; the order of give),
-`mobile/shell/shell.test.tsx` (the default split's minimum), `breadcrumb/StudioBreadcrumb.test.tsx` (Escape with real
+Ask's icon, Share and the wallet in ⋯ above "How I talk", the Share row's state and note and the dot on ⋯, the stage
+line), `mobile/shell/headerFit.test.ts` (the name keeps 96 px at every width from 320 to 599 px, governed or in dollars,
+on the board or in the chat; the order of give), `mobile/shell/shell.test.tsx` (the default split's minimum, the gutter
+counted: 320 px at 720 and 768 px touch, 360 px on a desktop), `breadcrumb/StudioBreadcrumb.test.tsx` (Escape with real
 focus; the stage line), `conversation/ConversationPane.test.tsx` (an empty comic stays at its heading).
 
 ## Persistence & sharing

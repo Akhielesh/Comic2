@@ -97,6 +97,8 @@ describe('StudioBreadcrumb', () => {
     expect(title.className).toContain('pb-[17px]');
     expect(stage.parentElement!.className).toContain('coarse:min-h-[44px]');
     expect(stage.className).toContain('group-focus-within/title:invisible');
+    // Editing, the stage's band goes with it: the typed name centres in the field instead of sitting over an empty band.
+    expect(title.className).toContain('focus:pb-0');
     // Without a stage the name is one line, as on tablets and desktops.
     cleanup();
     mount({ room: 'narrow' });

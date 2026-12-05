@@ -127,7 +127,7 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     const { props } = renderDashboard([], { comicWorkspace: true });
     // The classic form is reachable from the idea form; the brand brings the member back to the idea.
     fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
-    expect(screen.getByLabelText('Comic Title')).toBeInTheDocument();
+    expect(screen.getByLabelText('Comic title')).toBeInTheDocument();
     fireEvent.click(brand());
     expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
     expect(props.onNavigate).not.toHaveBeenCalled();
@@ -252,7 +252,7 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(screen.getByRole('region', { name: 'Continue Harbour Lights' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'New comic' }));
     fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
-    expect(screen.getByLabelText('Comic Title')).toBeInTheDocument();
+    expect(screen.getByLabelText('Comic title')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /^Continue/ })).toBeNull();
   });
