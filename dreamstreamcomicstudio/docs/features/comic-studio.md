@@ -231,7 +231,10 @@ and last. A governed person's wallet keeps its words in ⋯ (a share of usage, n
 **The stage under the name.** On a phone the name shows the comic's stage under it in small muted words ("Story",
 "Drawing", "Ready to publish", "Published"…: `stageView(facts).word`, the word the strip and the panel use), inside the
 name's own 44 px target and named to screen readers as its description (`aria-describedby`). It hides while the name is
-being edited. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b).
+being edited. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b). The layout harness sees
+the field's box over the stage line as a collision; that is the design (the name's words are on the top line, the stage
+in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false positive
+(`shell-fp-title-stage-in-field`, matched to the stage line and the title field only).
 
 ### The comic's title
 
