@@ -9,6 +9,7 @@ import { withRetry, type RetryOptions } from './retry';
 import { isRetryableError } from './apiErrors';
 import { appStatus } from './appStatus';
 import { markReachable } from '../components/ds/useOnline';
+import { routeUsesProviderKeys } from './providerKeyRoutes';
 
 let cachedAccessToken: string | undefined;
 /** The account `cachedAccessToken` belongs to. */
@@ -45,17 +46,27 @@ export const clearCachedAuthToken = (): void => {
   cachedUserId = undefined;
 };
 
-// Resolve the BYOK header for every enabled text provider from the shared registry, so a
-// key the user added for ANY provider is attached to requests (honoring governance). The
-// original providers keep their legacy single-key fallbacks. Image-only providers
-// (pixazo/ideogram) are attached separately by the callers.
-const providerKeyHeaders = (): Record<string, string> => {
+// The BYOK headers for a request to `path`. Only the AI routes that call a provider with the
+// caller's key get any (services/providerKeyRoutes.ts); every other call goes without them.
+// Each enabled text provider in the shared registry sends its key (honoring governance; the
+// original providers keep their legacy single-key fallbacks), then the image-only providers
+// (pixazo/ideogram), Sarvam on explicit opt-in, and the legacy image path's explicit Gemini key.
+const providerKeyHeaders = (path: string, options?: { apiKey?: string; useSarvamKey?: boolean }): Record<string, string> => {
   const headers: Record<string, string> = {};
+  if (!routeUsesProviderKeys(path)) return headers;
   for (const def of PROVIDERS_ORDERED) {
     if (!isProviderEnabled(def.id)) continue;
     const key = getProviderKeyValue(def.id);
     if (key) headers[def.header] = key;
   }
+  // Explicit per-call Gemini key override (used by the legacy image path) wins.
+  if (options?.apiKey && isProviderEnabled('gemini')) headers['X-Gemini-Key'] = options.apiKey.trim();
+  const fluxKey = isProviderEnabled('pixazo') ? getProviderKeyValue('pixazo') : null;
+  if (fluxKey) headers['X-Pixazo-Key'] = fluxKey;
+  const ideogramKey = isProviderEnabled('ideogram') ? getProviderKeyValue('ideogram') : null;
+  if (ideogramKey) headers['X-Ideogram-Key'] = ideogramKey;
+  const sarvamKey = options?.useSarvamKey && isProviderEnabled('sarvam') ? getProviderKeyValue('sarvam') : null;
+  if (sarvamKey) headers['X-Sarvam-Key'] = sarvamKey;
   return headers;
 };
 
@@ -137,13 +148,10 @@ const getAccountToken = async (expectedAccountId?: string): Promise<string | und
   return token;
 };
 
-// Build the common request headers (provider keys honoring governance, auth token,
-// model/source selection, free-only, allowed-sources). Shared by post + postStream.
-const buildRequestHeaders = async (options?: { apiKey?: string; modelId?: string; stage?: string; expectedAccountId?: string; useSarvamKey?: boolean }): Promise<Record<string, string>> => {
-  const providerHeaders = providerKeyHeaders();
-  const fluxKey = isProviderEnabled('pixazo') ? getProviderKeyValue('pixazo') : null;
-  const ideogramKey = isProviderEnabled('ideogram') ? getProviderKeyValue('ideogram') : null;
-  const sarvamKey = options?.useSarvamKey && isProviderEnabled('sarvam') ? getProviderKeyValue('sarvam') : null;
+// Build the common request headers (provider keys for AI routes, honoring governance; auth
+// token, model/source selection, free-only, allowed-sources). Shared by every method.
+const buildRequestHeaders = async (path: string, options?: { apiKey?: string; modelId?: string; stage?: string; expectedAccountId?: string; useSarvamKey?: boolean }): Promise<Record<string, string>> => {
+  const providerHeaders = providerKeyHeaders(path, options);
   const token = await getAccountToken(options?.expectedAccountId);
   const textModel = options?.stage ? getModelForStage(options.stage) : getSelectedTextModel();
   const textSource = options?.stage ? getSourceForStage(options.stage) : getSelectedTextSource();
@@ -151,11 +159,6 @@ const buildRequestHeaders = async (options?: { apiKey?: string; modelId?: string
   return {
     'Content-Type': 'application/json',
     ...providerHeaders,
-    // Explicit per-call Gemini key override (used by the legacy image path) wins.
-    ...(options?.apiKey && isProviderEnabled('gemini') ? { 'X-Gemini-Key': options.apiKey.trim() } : {}),
-    ...(fluxKey ? { 'X-Pixazo-Key': fluxKey } : {}),
-    ...(ideogramKey ? { 'X-Ideogram-Key': ideogramKey } : {}),
-    ...(sarvamKey ? { 'X-Sarvam-Key': sarvamKey } : {}),
     ...(textModel ? { 'X-Text-Model': textModel } : {}),
     ...(textSource ? { 'X-Text-Source': textSource as string } : {}),
     ...(options?.stage ? { 'X-Pipeline-Stage': options.stage } : {}),
@@ -168,7 +171,7 @@ const buildRequestHeaders = async (options?: { apiKey?: string; modelId?: string
 
 export const post = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal; apiKey?: string; modelId?: string; stage?: string; retry?: RetryOptions; expectedAccountId?: string; useSarvamKey?: boolean; idempotencyKey?: string; allowPaidImage?: boolean }): Promise<TRes> => {
   const attempt = async (): Promise<TRes> => {
-    const headers = await buildRequestHeaders(options);
+    const headers = await buildRequestHeaders(path, options);
     if (options?.allowPaidImage && path.split('?')[0] === '/api/image/standalone') delete headers['X-Free-Only'];
     if (options?.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
     const res = await safeFetch(buildApiUrl(path), {
@@ -188,7 +191,7 @@ export const post = async <TReq, TRes>(path: string, body: TReq, options?: { sig
 
 /** POST that returns the raw Response for streaming (SSE) reads. Throws ApiError on non-OK. */
 export const postStream = async <TReq>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<Response> => {
-  const headers = await buildRequestHeaders();
+  const headers = await buildRequestHeaders(path);
   headers.Accept = 'text/event-stream';
   const res = await safeFetch(buildApiUrl(path), {
     method: 'POST',
@@ -215,7 +218,7 @@ export const postStream = async <TReq>(path: string, body: TReq, options?: { sig
 
 /** DELETE that returns parsed JSON. Throws ApiError on non-OK. */
 export const del = async <TRes>(path: string, options?: { signal?: AbortSignal; expectedAccountId?: string }): Promise<TRes> => {
-  const headers = await buildRequestHeaders(options);
+  const headers = await buildRequestHeaders(path, options);
   const res = await safeFetch(buildApiUrl(path), { method: 'DELETE', headers, signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
@@ -223,7 +226,7 @@ export const del = async <TRes>(path: string, options?: { signal?: AbortSignal; 
 
 /** PUT with a JSON body. Throws ApiError on non-OK. */
 export const put = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<TRes> => {
-  const headers = await buildRequestHeaders();
+  const headers = await buildRequestHeaders(path);
   const res = await safeFetch(buildApiUrl(path), { method: 'PUT', headers, body: JSON.stringify(body), signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
@@ -231,7 +234,7 @@ export const put = async <TReq, TRes>(path: string, body: TReq, options?: { sign
 
 /** PATCH with a JSON body. Throws ApiError on non-OK. */
 export const patch = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<TRes> => {
-  const headers = await buildRequestHeaders();
+  const headers = await buildRequestHeaders(path);
   const res = await safeFetch(buildApiUrl(path), { method: 'PATCH', headers, body: JSON.stringify(body), signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
@@ -239,7 +242,7 @@ export const patch = async <TReq, TRes>(path: string, body: TReq, options?: { si
 
 export const get = async <TRes>(path: string, options?: { modelId?: string; signal?: AbortSignal; apiKey?: string; expectedAccountId?: string; allowPaidImage?: boolean; authOnly?: boolean }): Promise<TRes> => {
   if (path.startsWith('/api/image/standalone/route?')) {
-    const headers = await buildRequestHeaders(options);
+    const headers = await buildRequestHeaders(path, options);
     if (options?.allowPaidImage) delete headers['X-Free-Only'];
     const response = await safeFetch(buildApiUrl(path), { headers, signal: options?.signal });
     if (!response.ok) throw await parseError(response);
@@ -254,15 +257,10 @@ export const get = async <TRes>(path: string, options?: { modelId?: string; sign
     if (!res.ok) throw await parseError(res);
     return res.json() as Promise<TRes>;
   }
-  const providerHeaders = providerKeyHeaders();
-  const fluxKey = isProviderEnabled('pixazo') ? getProviderKeyValue('pixazo') : null;
-  const ideogramKey = isProviderEnabled('ideogram') ? getProviderKeyValue('ideogram') : null;
   const res = await safeFetch(buildApiUrl(path), {
     signal: options?.signal,
     headers: {
-      ...providerHeaders,
-      ...(fluxKey ? { 'X-Pixazo-Key': fluxKey } : {}),
-      ...(ideogramKey ? { 'X-Ideogram-Key': ideogramKey } : {}),
+      ...providerKeyHeaders(path),
       ...(getSelectedTextModel() ? { 'X-Text-Model': getSelectedTextModel() as string } : {}),
       ...(getSelectedTextSource() ? { 'X-Text-Source': getSelectedTextSource() as string } : {}),
       ...(options?.modelId ? { 'X-Gemini-Model': options.modelId } : {}),
