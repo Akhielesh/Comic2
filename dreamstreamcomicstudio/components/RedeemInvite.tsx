@@ -60,7 +60,7 @@ export const RedeemInvite: React.FC = () => {
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') void handleRedeem(); }}
-          placeholder="DS-XXXX-XXXX"
+          placeholder="DS-XXXX-XXXX-XXXX-XXXX"
           autoComplete="off"
           spellCheck={false}
           className="min-w-[10rem] flex-1 font-mono uppercase"

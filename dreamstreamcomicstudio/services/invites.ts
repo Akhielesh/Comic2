@@ -111,7 +111,8 @@ export const sendReferral = (
 
 // ── Pending invite capture (email-link deep link) ─────────────────────────────
 //
-// Invite emails link to `/?invite=DS-XXXX-XXXX`. The code is stashed here when the
+// Invite emails link to `/?invite=DS-XXXX-XXXX-XXXX-XXXX` (older emails carry the short
+// `DS-XXXX-XXXX` shape, which still redeems). The code is stashed here when the
 // app loads, survives the auth round-trip (sign-up → email verify → sign-in), and is
 // auto-redeemed on the first signed-in load — no manual code entry needed.
 

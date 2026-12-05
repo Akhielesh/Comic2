@@ -25,13 +25,13 @@ describe('describeRejection', () => {
   });
 
   it('never throws, even for an error whose fields cannot be read', () => {
-    const hostile = new Error('x');
-    Object.defineProperty(hostile, 'message', {
+    const unreadable = new Error('x');
+    Object.defineProperty(unreadable, 'message', {
       get() {
         throw new Error('no');
       }
     });
-    expect(describeRejection(hostile)).toEqual({ name: 'unreadable', message: '' });
+    expect(describeRejection(unreadable)).toEqual({ name: 'unreadable', message: '' });
   });
 });
 
