@@ -15,6 +15,18 @@ import {
 } from './comicVoicePrefs';
 import { DirectorVoiceCard, VOICE_PREFERENCE_CHOICES } from '../components/account/DirectorVoiceCard';
 import { VOICE_SAMPLES } from '../shared/comic/voice';
+import { DEFAULT_CAPS, type StudioCaps } from '../shared/comic/capabilities';
+
+// The card reads the account's caps once (GET /api/comic/caps); here it never reaches the network.
+vi.mock('../components/comicstudio/studioApi', () => ({ fetchCaps: vi.fn(async () => null) }));
+
+const SIMPLE_ON: StudioCaps = { ...DEFAULT_CAPS, simple: true };
+const YOUNG: StudioCaps = { ...SIMPLE_ON, youngCreator: true };
+// Stable loaders (outside any component), as Settings passes its own once.
+const capsOf = (caps: StudioCaps | null) => async () => caps;
+const simpleOn = capsOf(SIMPLE_ON);
+const young = capsOf(YOUNG);
+const simpleOff = capsOf({ ...DEFAULT_CAPS, simple: false });
 
 const A = 'user-a';
 const B = 'user-b';
@@ -105,13 +117,48 @@ describe('Preferences: "How the Director talks"', () => {
     expect(loadComicVoicePrefs(A)).toEqual({ voice: 'auto' });
   });
 
-  it('no "Start new comics the simple way" switch until SimpleStart reads it; a stored choice is kept untouched', () => {
+  it('no "Start new comics the simple way" switch where the simple voices are off (it would do nothing); a stored choice is kept untouched', async () => {
     setComicVoicePrefs(A, { startSimple: true });
-    render(<DirectorVoiceCard userId={A} />);
+    const load = vi.fn(simpleOff);
+    render(<DirectorVoiceCard userId={A} loadCaps={load} />);
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledExactlyOnceWith(A);
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByText(/Start new comics the simple way/)).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: /^Detailed/ }));
     expect(loadComicVoicePrefs(A)).toEqual({ voice: 'detailed', startSimple: true });
+  });
+
+  it('"Start new comics the simple way": off until chosen, applies at once and is the same stored choice New comic reads', async () => {
+    render(<DirectorVoiceCard userId={A} loadCaps={simpleOn} />);
+    const sw = await screen.findByRole('switch', { name: /Start new comics the simple way/ });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(sw);
+    expect(loadComicVoicePrefs(A)).toEqual({ startSimple: true });
+    expect(screen.getByRole('switch', { name: /Start new comics the simple way/ })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('switch', { name: /Start new comics the simple way/ }));
+    expect(loadComicVoicePrefs(A)).toEqual({ startSimple: false });
+  });
+
+  it('a young creator who never chose reads it on (simple by default under 13), and can still turn it off', async () => {
+    render(<DirectorVoiceCard userId={A} loadCaps={young} />);
+    const sw = await screen.findByRole('switch', { name: /Start new comics the simple way/ });
+    expect(sw).toHaveAttribute('aria-checked', 'true');
+    expect(loadComicVoicePrefs(A)).toEqual({});
+    fireEvent.click(sw);
+    expect(loadComicVoicePrefs(A)).toEqual({ startSimple: false });
+  });
+
+  it('the caps are read once per account, not on every render', async () => {
+    const load = vi.fn(simpleOn);
+    const { rerender } = render(<DirectorVoiceCard userId={A} loadCaps={load} />);
+    await screen.findByRole('switch');
+    rerender(<DirectorVoiceCard userId={A} loadCaps={load} className="x" />);
+    fireEvent.click(screen.getByRole('radio', { name: /^Simple/ }));
+    expect(load).toHaveBeenCalledTimes(1);
+    rerender(<DirectorVoiceCard userId={B} loadCaps={load} />);
+    await act(async () => undefined);
+    expect(load).toHaveBeenLastCalledWith(B);
   });
 
   it('rows are 48 px under a coarse pointer', () => {
