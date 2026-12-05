@@ -245,6 +245,9 @@ describe('plainCopy and jargonIn', () => {
     expect(plainCopy(text, 'young')).toBe('Draw Maya on 3 pictures with the Noir style — ≈ $0.21, waiting now.');
     expect(plainCopy('The image model draws the lettering.', 'young')).toBe('The art helper draws the words.');
     expect(plainCopy('Character sheets are ready.', 'young')).toBe('Character pictures are ready.');
+    expect(plainCopy('Cast sheets (2) · Show me the cast before drawing · Story, panels and words for every page', 'young')).toBe(
+      'Character pictures (2) · Show me the cast before drawing · Story, pictures and words for every page'
+    );
   });
   it('other voices read the studio text as written', () => {
     for (const v of ['simple', 'balanced', 'detailed'] as const) expect(plainCopy('Render 3 panels.', v)).toBe('Render 3 panels.');

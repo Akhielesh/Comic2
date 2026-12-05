@@ -283,6 +283,25 @@ describe('approve: one Approve runs every step', () => {
     expect(fresh).not.toMatch(/credit|top-up|own key|switch key|\$|¢/i);
   });
 
+  it('a young creator’s plan messages read everyday words ("character pictures", never "cast sheets" or "panels")', async () => {
+    const session = newSession(plannedDoc());
+    const caps: StudioCaps = { ...DEFAULT_CAPS, simple: true, youngCreator: true };
+    const ctx = testContext(session, { caps });
+    const plan = await offered(ctx);
+    const offer = findWorkPlanCard(session.doc, plan.id)!.msg.text ?? '';
+    expect(offer).toContain('Character pictures (2)');
+    expect(offer).not.toMatch(/\bcast sheets?\b|\bpanels?\b/i);
+    // The stop's message beside the fresh card too ("Here’s the character pictures, as you asked").
+    const pagesRow = plan.steps.find((s) => s.kind === 'pages')!;
+    await approve(ctx, plan, { checkpoints: [pagesRow.id] }, { ...USER, caps });
+    const fresh = findWorkPlanCard(session.doc, session.doc.workPlan!.id)!.msg.text ?? '';
+    expect(fresh).toMatch(/^Here’s the character pictures, as you asked/);
+    // Everyone else reads the studio's words as written.
+    const adult = newSession(plannedDoc());
+    const adultPlan = await offered(testContext(adult));
+    expect(findWorkPlanCard(adult.doc, adultPlan.id)!.msg.text).toContain('Cast sheets (2)');
+  });
+
   it('the comic’s budget cap: the at-most total must fit before anything starts (Raise the budget)', async () => {
     const doc = plannedDoc();
     doc.settings = { ...doc.settings, budgetUsd: 0.05 };
@@ -437,6 +456,26 @@ describe('stops', () => {
     expect(words).toMatch(/Ask for a top-up or use your own key, then approve the rest\.$/);
   });
 
+  it('a step whose price moved at its own start opens no gate of its own: one thing to approve, never a gate beside the plan card', async () => {
+    // The run's step, started the way runRow starts it, carrying a quote the price has since moved past.
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    const stepped = await startAction(ctx, { type: 'render_sheets', quotedUsd: 0.0001 }, { ...USER, planStep: true });
+    await stepped.done;
+    expect(stepped.outcome).toMatchObject({ status: 'gated', gate: { reason: 'policy' } });
+    expect(session.doc.gate?.status === 'open').toBe(false);
+    expect(cardsOf(session.doc).some((c) => c.type === 'gate')).toBe(false);
+    expect(session.doc.conversation).toHaveLength(0);
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    // The same stale quote outside a plan still opens its gate card, priced now.
+    const direct = await startAction(ctx, { type: 'render_sheets', quotedUsd: 0.0001 }, USER);
+    await direct.done;
+    expect(direct.outcome.status).toBe('gated');
+    expect(session.doc.gate?.status).toBe('open');
+    expect(cardsOf(session.doc).filter((c) => c.type === 'gate')).toHaveLength(1);
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
+
   it('budget: a cap lowered mid-run pauses before the next paid row; the card carries Resume, the message Raise the budget', async () => {
     const session = newSession(plannedDoc());
     const ctx = testContext(session);
@@ -485,6 +524,58 @@ describe('stops', () => {
     expect(session.doc.workPlan!.approvedAt).toBe(approvedAt);
     // Nothing was drawn twice: what Stop let finish is kept.
     expect(ctx.imagesFake.calls).toHaveLength(6);
+  });
+
+  it('Resume at a row the person asked to see first is their go-ahead for it: it runs, never a second card to approve', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    // The cap drops while the cast sheets draw: the run pauses right before the pages row the person ticked "Show me first" on.
+    ctx.imagesFake.behave = (_req, i) => {
+      if (i === 1) session.commit([{ op: 'settings', patch: { budgetUsd: 0.2 } }], { origin: 'user' });
+      return undefined;
+    };
+    const plan = await offered(ctx);
+    const pagesRow = plan.steps.find((s) => s.kind === 'pages')!;
+    await approve(ctx, plan, { checkpoints: [pagesRow.id] });
+    expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'paused', stop: { reason: 'budget', stepId: pagesRow.id } });
+    expect(ctx.imagesFake.calls).toHaveLength(2);
+    // They see the cast sheets now, raise the budget and press Resume: the pages draw under the same approval.
+    ctx.imagesFake.behave = undefined;
+    session.commit([{ op: 'settings', patch: { budgetUsd: 50 } }], { origin: 'user' });
+    const resumed = await startAction(ctx, { type: 'resume_work_plan', planId: plan.id }, USER);
+    await resumed.done;
+    await ctx.settled();
+    expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'done' });
+    expect(planCards(session.doc)).toHaveLength(1);
+    expect(ctx.imagesFake.calls).toHaveLength(6);
+  });
+
+  it('a row that failed past its checkpoint is tried again on Resume, not held at the checkpoint again', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    const plan = await offered(ctx);
+    const pagesRow = plan.steps.find((s) => s.kind === 'pages')!;
+    // The person passed the checkpoint (the run went on past it), then the pages row started and did not finish.
+    const paused: WorkPlan = {
+      ...plan,
+      status: 'paused',
+      approvedAt: Date.now(),
+      approvedUsd: planMaxUsd(plan.steps),
+      ceiling: planMaxUsd(plan.steps) * 2,
+      steps: plan.steps.map((s) => (s.kind === 'sheets' ? { ...s, status: 'done' as const } : s.id === pagesRow.id ? { ...s, checkpoint: true } : s)),
+      stop: { reason: 'failed', stepId: pagesRow.id, at: Date.now() }
+    };
+    session.commit([{ op: 'work_plan', plan: paused }], { origin: 'job' });
+    session.commit(
+      session.doc.cast.map((c) => ({ op: 'character' as const, id: c.id, patch: { sheet: READY() } })),
+      { origin: 'job' }
+    );
+    const resumed = await startAction(ctx, { type: 'resume_work_plan', planId: plan.id }, USER);
+    await resumed.done;
+    await ctx.settled();
+    expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'done' });
+    expect(session.doc.pages.every((p) => p.render.status === 'ready')).toBe(true);
+    expect(planCards(session.doc)).toHaveLength(1);
   });
 
   it('Resume carries the rest its card showed: a rest past that quote keeps the plan paused; the shown rest resumes', async () => {

@@ -12,7 +12,7 @@ import { publishPromptRules } from './tools/publish.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
 import { routeIntent, voiceIntent } from './intents.js';
 import { phaseHint } from './replies.js';
-import { signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
+import { VOICE_HISTORY, signalTextsOf, statedYoungIn, turnRating, turnVoiceOf, viewingLine, voiceFor, voiceRules } from './voice.js';
 import { BALANCED_LINES } from './voice/lines/balanced.js';
 import { LINE_POOLS, fillLine, lineVariants, studioLine, variantIndex, type LineKey } from './voice/lines/index.js';
 import { YOUNG_LINES, YOUNG_REDIRECT_COPY } from './voice/lines/young.js';
@@ -298,6 +298,13 @@ describe('a stated young age', () => {
     expect(turnRating('PG-13', createEmptyDoc('p'), "I'm 7")).toBe('PG');
     // Not an age: page and chapter counts.
     expect(statedYoungIn(docWith(['make it 8 pages']))).toBe(false);
+  });
+
+  it('holds for the whole chat the comic keeps, not only the last 40 messages', () => {
+    const long = docWith(['I am 8 and I want a dragon', ...Array.from({ length: 100 }, (_, i) => `make the dragon greener, take ${i + 1}`)]);
+    expect(long.conversation.filter((m) => m.role === 'user').length).toBeGreaterThan(VOICE_HISTORY);
+    expect(statedYoungIn(long)).toBe(true);
+    expect(turnRating('PG-13', long, 'and add a castle')).toBe('PG');
   });
 });
 

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { MUST_ASK_ABOUTS, PICK_A_LOOK, offersYouDecide } from '../../../shared/comic/chipPolicy.js';
 import { createEmptyDoc, newId, normalizeOptionsCard, type Card, type ComicDoc, type Msg, type RefAsset } from '../../../shared/comic/doc.js';
+import { tileHolds } from '../../../shared/comic/pickedTile.js';
 import { voiceProfile, type Voice } from '../../../shared/comic/voice.js';
 import { runDirectorTurn } from './director.js';
 import { JOB_TIMINGS, nextStepsFor, startAction } from './jobs.js';
@@ -379,6 +380,27 @@ describe('pick_option: a tap on another tile', () => {
     expect(llm.calls).toHaveLength(0);
   });
 
+  it('an Undo on the reply’s receipt takes the pick back: its tile is no longer "already picked", and a tap applies it again', async () => {
+    const { session, msg, card } = await pickedTurn();
+    const watercolor = card.choices.find((c) => c.id === card.picked)!;
+    const reply = session.doc.conversation.find((m) => m.id === msg.id)!;
+    const look = reply.receipt?.items.find((i) => i.undoable && i.undo?.some((op) => op.op === 'style'));
+    expect(look).toBeTruthy();
+    session.commit(look!.undo!, { origin: 'user', label: 'take back the look' });
+    expect(session.doc.style.presetId).not.toBe('watercolor-storybook');
+    // The card's stamp still names watercolor, but the comic no longer holds it (the card shows no tile checked).
+    expect(tileHolds(session.doc, watercolor.action)).toBe(false);
+    const ctx = testContext(session, { llm: scriptedLlm(), caps: ON });
+    const started = await startAction(ctx, { type: 'pick_option', msgId: msg.id, cardId: card.id, optionId: watercolor.id }, { confirmed: false, origin: 'user' });
+    await started.done;
+    expect(started.outcome).toMatchObject({ status: 'done', message: expect.stringMatching(/^Picked “Watercolor”/) });
+    expect(session.doc.style.presetId).toBe('watercolor-storybook');
+    expect(tileHolds(session.doc, watercolor.action)).toBe(true);
+    // Held again, the same tap is "already picked" and changes nothing.
+    const again = await startAction(ctx, { type: 'pick_option', msgId: msg.id, cardId: card.id, optionId: watercolor.id }, { confirmed: false, origin: 'user' });
+    expect(again.outcome.message).toMatch(/already picked/);
+  });
+
   it('refuses a stale card (the chat moved on, or a newer card about the same thing) and changes nothing', async () => {
     const { session, msg, card } = await pickedTurn();
     session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text: 'make the fox red', at: Date.now() + 1000 } }], { origin: 'user' });
@@ -430,6 +452,20 @@ describe('drawings: decided, never "Who is in this photo?"', () => {
       expect(hero.refs.map((r) => r.path)).toContain(DRAWING.path);
       expect(session.doc.style.refs.map((r) => r.path)).toContain(DRAWING.path);
     }
+  });
+
+  it('the look and hero a drawing set are on the reply’s receipt, each with its Undo', async () => {
+    const session = await drawingTurn('young');
+    const reply = session.doc.conversation.at(-1)!;
+    const items = reply.receipt?.items ?? [];
+    const look = items.find((i) => i.undo?.some((op) => op.op === 'ref_remove' && op.owner.kind === 'style'));
+    const hero = items.find((i) => i.undo?.some((op) => op.op === 'character_remove'));
+    expect(look?.undoable).toBe(true);
+    expect(hero?.undoable).toBe(true);
+    // The look's Undo takes the drawing off the look and leaves the hero.
+    session.commit(look!.undo!, { origin: 'user', label: 'take back the look' });
+    expect(session.doc.style.refs.map((r) => r.path)).not.toContain(DRAWING.path);
+    expect(session.doc.cast.map((c) => c.name)).toEqual(['Hero']);
   });
 
   it('"Just the look" leaves the cast as it was before the drawing; the hero tiles bring the hero back', async () => {

@@ -678,7 +678,11 @@ card the creator approves once; the server then runs every step itself, one afte
   · ≈ $0.68, the whole plan of work"; `spendButtonName`), so voice control can say the button a person sees (WCAG 2.5.3).
   Approve sends `{planId, quotedUsd: total, checkpoints}`. While it is
   offered, the stage strip's next step is "Review the plan of work" and opens this card (`review_work_plan`, place
-  `approval`), never Plan or Draw on the Pages tab.
+  `approval`), never Plan or Draw on the Pages tab. Paused, it is "Resume the plan of work" (`resume_work_plan`, after
+  an open approval and a credit stop): the paused card carries `data-approval-open` too, so the strip lands on its
+  Resume and never on the Pages tab's Draw beside a paused plan.
+- **Young words:** the young voice reads the card and the plan's messages in everyday words (`plainCopy`:
+  "Character pictures (2)", "Story, pictures and words for every page"); prices are left as they are.
 - **Approve, checked:** the server reads the plan again after every network read it waits on (fresh quotes, the
   balance), so a second tap, or Not now in another tab meanwhile, wins and nothing more starts. A fresh card offered at
   Approve (an old price, a grown plan, a short balance) keeps the checkpoints ticked on this one and may have a single
@@ -699,6 +703,10 @@ card the creator approves once; the server then runs every step itself, one afte
       out: "Top up or switch key" on an own key, "Ask for a top-up or use your own key" on DreamStream's allowance,
       "Ask a grown-up for more" with "not enough drawing time" for a young creator);
     - a checkpoint the creator ticked.
+
+    A step whose price moved at its own start opens no gate card of its own (`createGate` with `planStep`): the run
+    stops before it and offers the rest on the one fresh card (or pauses at the budget cap), so there is never a gate
+    card beside a plan card.
   - **Pause** (the message says why and points at the card; the budget cap adds "Raise the budget"):
     - Stop;
     - the comic's budget cap;
@@ -707,7 +715,9 @@ card the creator approves once; the server then runs every step itself, one afte
     with what is left; it carries on under the same approval and checks every stop again) and End plan. Resume sends the
     rest it shows as its quote: when the rest now costs more than that (past quoted × 1.15 + $0.01), nothing starts, the
     plan stays paused and the card re-reads the live rest (docs/features/cost-optimization.md § Every spend binds its
-    quote). End plan stops
+    quote). A Resume at a row the creator asked to see first (the plan paused there: Stop, the budget cap, a failure)
+    is their go-ahead for that row (`passCheckpoint`), so it never stops at the same checkpoint for a second approval;
+    a row that failed past its checkpoint is tried again. End plan stops
     for good and keeps what the run made; the card reads "Ended. Anything it already made is kept." There is no Resume
     chip: a chip goes as soon as anything else is posted.
   - A restart pauses a plan that was running (`session.ts` recovery) and says so in the conversation ("Your plan of
@@ -768,7 +778,8 @@ The whole feature: `docs/features/simple-creation.md`. What it changes about the
   voice (§6 of simple-creation.md). A queued note (§4) still drains as one message; it does not bring chips back under a
   question.
 - **Side questions:** a real-world question mid-comic runs as a side turn with `look_up_fact` only, so the doc cannot
-  change during it.
+  change during it. That includes images carried from earlier messages: a side turn files no drawing as the look or a
+  hero and asks no "Who's in these photos?"; they wait for the next turn about the comic.
 
 ## 15. Asking less and asking well (kids-talk KID-2)
 
@@ -847,6 +858,9 @@ at most one material question per reply. The voice rules (young, simple) are in 
   - A refusal puts the check back. The studio says why: "That choice was replaced — ask the Director to change it." or
     "That choice needs the Director — say it in the chat.".
   - A tile with no free action of its own sends its words to the Director instead.
+  - A stamp counts only while the comic still holds the tile (`shared/comic/pickedTile.ts` `tileHolds`, one rule for
+    the server and the card): an Undo from the reply's receipt, or any edit that took the pick back, leaves no tile
+    checked, and a tap on that tile applies it again.
 - **It never holds the chat:** no attention dot, no blocking of chips, and a typed message never answers it. It settles
   once the chat moves on ("Picked for you: 6 pages", or "You picked 8 pages" after a tap). A newer card with the same
   `about` settles the older one.
@@ -855,6 +869,7 @@ at most one material question per reply. The voice rules (young, simple) are in 
   check said yes or no: a check that said nothing leaves `photo` unset, so a photo is never taken for a drawing.
   - The studio files it with attach_refs as the look and on the lead, creating "Hero" when the comic has none.
   - It posts a Picked card: **Draw like this** (the look and the hero) · **Just the hero** · **Just the look**.
+  - The look and the hero are set before the turn's receipt is built, so the receipt lists them with their own Undo.
   - A "Hero" the card made lives only while a tile uses it: **Just the look** takes it away again (the cast is as it
     was before the drawing), and the hero tiles bring it back. When the comic already has a lead, "Just the hero" names
     it ("Mira only; the look stays as it was").
@@ -899,7 +914,10 @@ Full contract: `docs/features/work-receipts.md`.
 - **One live line.** While a reply is on its way the log shows one line (`DirectorProgress`): the newest Director
   step under way ("Updating the cast…"; activity tagged `source: 'director'`, so a background job's line never shows),
   else "Thinking…". The five-step "Director activity" disclosure is gone. The docked
-  `ActivityLine` (§13) still shows run status; the two never repeat each other.
+  `ActivityLine` (§13) still shows run status; the two never repeat each other: while the turn's line is in view (the
+  list pinned to the latest, not the phone's board in its place) the docked line leaves the Director's steps and its
+  "Thinking…" to it (`turnInView`) and shows only other work beside the turn (a plan's run, renders landing), else
+  nothing. Scrolled up, the docked line reads as before.
 - **The steps land in the receipt.** Once the reply commits, its row reads "Changed 4 things · Details". Details list
   each change with its own Undo, the drawings the turn started ("Keep the previous version" once a redraw lands), and
   the steps, each Done or Couldn’t finish. The row sits under the reply, its More, its cards and its chips, and shares

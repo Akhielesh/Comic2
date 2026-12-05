@@ -14,15 +14,19 @@
 //   closed    one line: done, replaced by a fresh card (the rest, priced now), Not now, or ended.
 //
 // Ink only: Approve spends, so no colour sits on it, on a price, or beside either (the Colour layer rule).
+// In this person's voice: a young creator reads the studio's words in everyday words (plainCopy: "pictures", never
+// "panels"); prices and the creator's own names stay as they are.
 
 import React, { useState } from 'react';
 import { Check, CircleSlash, ListChecks } from 'lucide-react';
 import type { WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
+import { plainCopy } from '../../../../shared/comic/voice';
 import { checkpointLabel, checkpointable, isPaidStep, planMaxUsd, planTotalUsd, remainingSteps, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
 import { cn } from '../../../../lib/utils';
 import { Checkbox } from '../../../ds/Checkbox';
 import { FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, WRAP_TEXT } from '../../../chat/studioDesign';
 import type { ComicStudioController } from '../../useStudio';
+import { useVoice } from '../../voice/useVoice';
 import { useCostFormat, type CostFormat } from '../cost';
 import { CardShell, GhostButton, PrimaryButton } from '../ui';
 import { useAction } from './useAction';
@@ -95,10 +99,14 @@ const STATUS_WORDS: Record<WorkStep['status'], string> = { todo: 'to do', runnin
 export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> = ({ card, studio }) => {
   const doc = studio.doc;
   const cost = useCostFormat(studio);
+  const { voice } = useVoice(studio);
+  const say = (text: string) => plainCopy(text, voice);
   const { run, isPending } = useAction(studio.act);
   const plan = livePlanOf(card, doc);
   const steps = plan ? plan.steps : Array.isArray(card.steps) ? card.steps : [];
   const offered = plan?.status === 'proposed';
+  // The card waits on the person while it is offered (Approve) or paused (Resume): the strip's next step lands on it.
+  const waits = offered || plan?.status === 'paused';
   // The checkpoints the creator ticked on this card (a fresh card carries the ones they kept from the last).
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(steps.filter((s) => s.checkpoint).map((s) => s.id)));
   if (!doc || !card || typeof card.planId !== 'string') return null;
@@ -109,7 +117,7 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
       <CardShell aria-label="Plan of work" className="min-w-0 max-w-full">
         <p className={cn('flex items-center gap-2 text-[13px]', MUTED, WRAP_TEXT)}>
           {closed === 'done' ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : <CircleSlash className="h-4 w-4 shrink-0" aria-hidden />}
-          {closedText(closed)}
+          {say(closedText(closed))}
         </p>
       </CardShell>
     );
@@ -145,12 +153,12 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
       title="Plan of work"
       icon={<ListChecks className="h-4 w-4" />}
       aria-label="Plan of work"
-      tabIndex={offered ? -1 : undefined}
-      data-approval-open={offered}
-      className={offered ? cn('min-w-0 max-w-full', FOCUS_RING) : 'min-w-0 max-w-full'}
+      tabIndex={waits ? -1 : undefined}
+      data-approval-open={waits}
+      className={waits ? cn('min-w-0 max-w-full', FOCUS_RING) : 'min-w-0 max-w-full'}
     >
-      {stopLine && <p className={cn('mb-2 text-[12.5px] font-semibold leading-snug', INK, WRAP_TEXT)}>{stopLine}</p>}
-      {offered && <p className={cn('mb-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>One Approve runs every step in order. Nothing starts until you approve.</p>}
+      {stopLine && <p className={cn('mb-2 text-[12.5px] font-semibold leading-snug', INK, WRAP_TEXT)}>{say(stopLine)}</p>}
+      {offered && <p className={cn('mb-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('One Approve runs every step in order. Nothing starts until you approve.')}</p>}
 
       <ol className="min-w-0 space-y-2.5" aria-label="Steps">
         {steps.map((step, i) => {
@@ -163,7 +171,7 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <span className={cn('text-[13px] font-medium leading-5', INK, WRAP_TEXT)}>
-                      {step.label}
+                      {say(step.label)}
                       <span className="sr-only">{`, ${STATUS_WORDS[step.status] ?? 'to do'}`}</span>
                     </span>
                     {/* Never narrower than its words beside the label, never wider than the row: a share of the usage with
@@ -172,11 +180,11 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
                       {stepPriceText(step, cost)}
                     </span>
                   </div>
-                  {detail && <p className={cn('text-[11.5px] leading-4', MUTED, WRAP_TEXT)}>{detail}</p>}
+                  {detail && <p className={cn('text-[11.5px] leading-4', MUTED, WRAP_TEXT)}>{say(detail)}</p>}
                   {canCheck && (
                     <div className="mt-1.5">
                       <Checkbox
-                        label={checkpointLabel({ steps }, step)}
+                        label={say(checkpointLabel({ steps }, step))}
                         checked={ticked.has(step.id)}
                         disabled={deciding}
                         onCheckedChange={(on) => toggle(step.id, on)}
@@ -220,10 +228,10 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
           </GhostButton>
         </div>
       ) : plan.status === 'running' ? (
-        <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>Approved and running, one step after another. Stop pauses it.</p>
+        <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('Approved and running, one step after another. Stop pauses it.')}</p>
       ) : plan.status === 'paused' ? (
         <>
-          <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>Resume carries on under the same approval. End plan stops here and keeps what it made.</p>
+          <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('Resume carries on under the same approval. End plan stops here and keeps what it made.')}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <PrimaryButton
               className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"

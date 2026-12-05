@@ -405,6 +405,8 @@ export const jargonIn = (text: string): string[] => {
 export const KID_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bcharacter sheets\b/gi, 'character pictures'],
   [/\bcharacter sheet\b/gi, 'character picture'],
+  [/\bcast sheets\b/gi, 'character pictures'],
+  [/\bcast sheet\b/gi, 'character picture'],
   [/\baspect ratios?\b/gi, 'shape'],
   [/\baspects?\b/gi, 'shape'],
   [/\brendering\b/gi, 'drawing'],

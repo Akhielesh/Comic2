@@ -53,7 +53,8 @@ import { confirmPolicyFor, type ComicDoc, type ConfirmPolicy, type SpendKind } f
 import type { DocOp } from '../../shared/comic/ops';
 import { PLATFORM_MARKUP, TIER_PRESETS, getImageModel, resolveImageJob } from '../../shared/comic/models';
 import { deriveLock } from '../../shared/comic/modelLock';
-import { historyEnabled, type StudioCaps } from '../../shared/comic/capabilities';
+import { historyEnabled, youngCreatorOf, type StudioCaps } from '../../shared/comic/capabilities';
+import { youngPersonIn } from '../../shared/comic/voiceDoc';
 import { CountUp } from '../studio/kit/streamMotion';
 import { Skeleton } from '../studio/kit/Shimmer';
 import { CANVAS_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_CONTROL, STATUS_DOT, TONE_CHIP, TRANSITION } from '../chat/studioDesign';
@@ -1119,7 +1120,9 @@ export const ComicStudioShell: React.FC<
   const partStore = useBoardPartTracker();
   const behind = studio.publication?.behind;
   // Where the comic stands, for the panel's own section and its row in Your comics (the strip reads the same facts).
-  const facts = useMemo(() => (doc ? stageFacts(doc, { behind }) : null), [doc, behind]);
+  // A young creator reads the credit step in their words ("Ask a grown-up for more"), in the strip and the panel alike.
+  const youngReader = useMemo(() => youngPersonIn(youngCreatorOf(studio.caps), doc), [studio.caps, doc]);
+  const facts = useMemo(() => (doc ? stageFacts(doc, { behind, young: youngReader }) : null), [doc, behind, youngReader]);
   // Whether this comic needs the person or is working, from the live doc (what the server saves), for its row in Your
   // comics: the saved rows lag a whole drawing run. Only while the list shows (the panel open, or its drawer).
   const listShown = !!panel && (navigationOverlay ? navigationOpen : navigationExpanded);
@@ -1323,7 +1326,7 @@ export const ComicStudioShell: React.FC<
   };
   // From 768 px a row under the header; on a phone, the top of the board's panel (it scrolls away with the work and
   // adds no fixed chrome: the conversation keeps its room, and its activity line already reports drawing).
-  const stageStrip = <StageStrip doc={doc} behind={behind} onGo={goToStage} />;
+  const stageStrip = <StageStrip doc={doc} behind={behind} young={youngReader} onGo={goToStage} />;
 
   // A part of the comic (the parts tree, the breadcrumb): a page opens in the page editor; a character's card or the
   // cover's comes into view in its tab, with focus on it. Only navigates.

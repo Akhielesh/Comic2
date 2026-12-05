@@ -5,7 +5,7 @@
 import type { ComicDoc, Msg } from './doc.js';
 import { deriveVoice, isPaste, latestStatedAge, writingSignals, type SignalText, type Voice, type VoiceChoice } from './voice.js';
 
-/** How far back the person's own messages are read for a stated age and writing signals. */
+/** How far back the person's own messages are read for writing signals (a stated age reads every message the comic holds). */
 export const VOICE_HISTORY = 40;
 /** A stated age below this makes the turn young and clamps its rating to PG (owner decision #2). */
 export const YOUNG_AGE = 13;
@@ -54,11 +54,12 @@ const withCurrent = (msgs: SignalText[], text: string): SignalText[] => {
 };
 
 /**
- * Whether the newest age the person stated in this comic (this message included) is under 13. Recomputed every turn.
- * Pastes (a script, notes) and option taps never state the person's age.
+ * Whether the newest age the person stated in this comic (this message included) is under 13. Recomputed every turn
+ * from every message the comic holds (never only the last VOICE_HISTORY: a long chat keeps its PG clamp and young
+ * voice); nothing is stored. Pastes (a script, notes) and option taps never state the person's age.
  */
 export const statedYoungIn = (doc: Pick<ComicDoc, 'conversation'> | null | undefined, text = ''): boolean => {
-  const texts = withCurrent(signalTextsOf(doc), text)
+  const texts = withCurrent(signalTextsOf(doc, Number.MAX_SAFE_INTEGER), text)
     .filter((m) => !m.option && !isPaste(m.text))
     .map((m) => m.text);
   const age = latestStatedAge(texts);

@@ -1123,10 +1123,29 @@ async function directorTurnBody(
       else if (!turn.nextSteps.some((s) => s.client?.type === 'open_model_picker')) pushNextSteps(turn, modelAdviceReply(advice, cost).steps.filter((s) => s.client));
     }
   }
+  // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps). Drawings
+  // are decided instead (the look and the lead) with a Picked card to change it; a Picked card never counts as asking.
+  // Decided before the receipt is built, so the look and hero the drawing set are on it with their Undo. A side question
+  // changes nothing in the comic: images carried from earlier messages wait for a turn about the comic.
+  if (!cancelled && !refused && !side && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options' && c.blocking !== false)) {
+    try {
+      if (unassignedImages(after, images).length) {
+        const drawn = drawingsPicked(after, images, tv.voice);
+        if (drawn) {
+          receiptWatch.record(() => ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' }));
+          cards.push(drawn.card);
+        }
+        const who = whoIsInTheseCard(ctx.session.doc, images);
+        if (who) cards.push(who);
+      }
+    } catch (err) {
+      logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
   // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
   const receipt = turnReceipt(receiptWatch, {
-    doc: after,
+    doc: ctx.session.doc,
     steps: turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined)),
     voice: tv.voice,
     ...(cost.governed ? { words: (s: string) => governDollars(s, cost.view) } : {}),
@@ -1141,23 +1160,6 @@ async function directorTurnBody(
   if (cancelled && !text) text = 'Stopped.';
   // Early turns: a live recap card of what the studio understood (director.md §3.2), unless the reply already says it.
   if (!cancelled && !failure && !refused && tv.profile.recap && !recapSaid && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
-  // refs.md §6.6: photos nobody was assigned are never left hanging — "Who's in these photos?" (free taps). Drawings
-  // are decided instead (the look and the lead) with a Picked card to change it; a Picked card never counts as asking.
-  if (!cancelled && !refused && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options' && c.blocking !== false)) {
-    try {
-      if (unassignedImages(after, images).length) {
-        const drawn = drawingsPicked(after, images, tv.voice);
-        if (drawn) {
-          ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' });
-          cards.push(drawn.card);
-        }
-        const who = whoIsInTheseCard(ctx.session.doc, images);
-        if (who) cards.push(who);
-      }
-    } catch (err) {
-      logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
-    }
-  }
   // Governed users never read dollars, whoever wrote them (a template, or the model) — in the reply
   // and on its cards (ask_user options carry prices the model writes; hosted job notices too).
   if (cost.governed) {

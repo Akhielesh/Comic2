@@ -35,6 +35,7 @@ import { YOU_DECIDE, offersYouDecide } from '../../../../shared/comic/chipPolicy
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../../shared/comic/lettering/style';
 import { aspectRatioOf } from '../../../../shared/comic/models';
 import { panelBoxesFor } from '../../../../shared/comic/pageGeometry';
+import { tileHolds } from '../../../../shared/comic/pickedTile';
 import { getStylePreset } from '../../../../shared/comic/stylePresets';
 import type { Surface } from '../../../../shared/comic/voice';
 import { cn } from '../../../../lib/utils';
@@ -429,14 +430,20 @@ type CardStudio = ComicStudioController;
  * checked tile takes Tab, arrows move (mirrored right to left), Enter or Space picks.
  */
 const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?: Msg; layout: OptionLayout; choices: OptionChoice[] }> = ({ card, studio, message, layout, choices }) => {
-  // The tap shows at once; the server's stamp (card.picked) takes over when it lands, or a refusal puts it back.
+  // The tap shows at once; the server's stamp (card.picked) takes over when it lands, or a refusal puts it back. The stamp
+  // checks its tile only while the comic still holds it (shared/comic/pickedTile.ts, the rule pick_option uses): an Undo
+  // from the reply's receipt, or an edit that took the pick back, leaves no tile checked, and a tap applies it again.
   const [local, setLocal] = useState<{ id: string; over: string | undefined } | null>(null);
   const [busy, setBusy] = useState(false);
-  const serverPicked = typeof card.picked === 'string' ? card.picked : undefined;
-  const current = local && local.over === serverPicked ? local.id : serverPicked;
+  const stamped = typeof card.picked === 'string' ? card.picked : undefined;
+  const stampedAction = choices.find((c) => c.id === stamped)?.action;
+  const holds = useMemo(() => !studio.doc || tileHolds(studio.doc, stampedAction), [studio.doc, stampedAction]);
+  const serverPicked = stamped && holds ? stamped : undefined;
+  const current = local && local.over === stamped ? local.id : serverPicked;
   useEffect(() => {
-    if (local && local.over !== serverPicked) setLocal(null);
-  }, [local, serverPicked]);
+    // A new stamp, or the comic now holding the tile this tap applied again (the same stamp), hands over to the server.
+    if (local && (local.over !== stamped || (!busy && serverPicked === local.id))) setLocal(null);
+  }, [local, stamped, serverPicked, busy]);
   const mounted = useRef(true);
   useEffect(() => () => void (mounted.current = false), []);
   const tiles = useRef(new Map<string, HTMLButtonElement>());
@@ -448,8 +455,8 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
   const disabled = !studio.doc || busy || !!turnBusy;
   const msgId = (message ?? messageOf(studio.doc, card.id))?.id;
   // The toast's Undo runs after later renders: it reads what is checked now, not what was checked when it was made.
-  const live = useRef({ current, disabled, serverPicked, msgId });
-  live.current = { current, disabled, serverPicked, msgId };
+  const live = useRef({ current, disabled, stamped, msgId });
+  live.current = { current, disabled, stamped, msgId };
 
   const pick = async (c: OptionChoice, opts: { undo?: boolean } = {}) => {
     const now = live.current;
@@ -460,7 +467,7 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
       return;
     }
     const before = choices.find((o) => o.id === now.current);
-    setLocal({ id: c.id, over: now.serverPicked });
+    setLocal({ id: c.id, over: now.stamped });
     setBusy(true);
     let ok = true;
     try {

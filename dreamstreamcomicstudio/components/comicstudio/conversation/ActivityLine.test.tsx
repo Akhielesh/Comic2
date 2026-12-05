@@ -91,6 +91,24 @@ describe('ActivityLine', () => {
 describe('ActivityLine: where the director is working', () => {
   const presence = (over: Partial<StudioPresence> = {}): StudioPresence => ({ pageId: 'pg_2', lineIds: ['pg_2_l1'], label: 'Moving a balloon', at: 1, ...over });
 
+  it('beside the turn’s own line in view, the Director’s steps and its "Thinking…" are said there, never twice; other work still shows', () => {
+    const turn = [{ ...item('t', 'Updating the cast', 'free'), source: 'director' as const }];
+    const { container, rerender } = render(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: turn })} turnInView />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: [] })} turnInView />);
+    expect(container).toBeEmptyDOMElement();
+    // A job's step beside the turn is its own: it shows, and the turn's step is not behind "+1".
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: [...turn, item('j', 'Drawing page 3', 'image')] })} turnInView />);
+    expect(screen.getByRole('status')).toHaveTextContent('Drawing page 3…');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Updating the cast');
+    expect(screen.queryByRole('button', { name: /\+1/ })).toBeNull();
+    // A Stop winding down still says so; out of view (scrolled up, or the board in the list's place) the line reads as before.
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, cancelling: true, activity: turn })} turnInView />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopping');
+    rerender(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: turn })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Updating the cast…');
+  });
+
   it('names the place beside the label ("page 2 · 1 balloon")', () => {
     render(<ActivityLine studio={makeFakeStudio({ busy: true, messageBusy: true, activity: [item('a', 'Moving a balloon', 'free')], presence: presence() })} />);
     const status = screen.getByRole('status');

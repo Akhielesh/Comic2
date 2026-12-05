@@ -74,14 +74,18 @@ While the reply is on its way, the log shows one line in `DirectorProgress`: the
 ("Updating the cast…"), else "Thinking…". Only the Director's own steps count: `director.ts` tags its activity events
 `source: 'director'` (`shared/comic/events.ts`; kept by `studioApi.ts` and `studioReducer.ts`), so a background
 drawing's line ("Drawing page 3") never shows there. The earlier five-step "Director activity" disclosure is gone: the
-steps land in the reply's receipt. The docked `ActivityLine` is unchanged and stays the one status line for runs
-(ag-plan's plan of work).
+steps land in the reply's receipt. The docked `ActivityLine` stays the one status line for runs (ag-plan's plan of
+work), and never says the same step twice: while this line is in view (the list pinned to the latest, not the phone's
+board in its place), the docked line leaves the Director's steps and its "Thinking…" here (`turnInView`) and shows only
+other work beside the turn (a plan's run, renders landing), else nothing. Scrolled up, it reads as before.
 
 ## 3. How a receipt is built (`shared/comic/receipt.ts`)
 
 - **Recording** (`server/src/comic/receipts.ts` `watchTurnCommits`): one session listener per turn, released in the
   turn's `finally`. Every `ops` event moves the tracked doc on (the creator's edits too); only the Director's commits
-  made while a tool runs (`during(() => tool.execute(args))`) are recorded, each with the doc right before it. A
+  made while a tool runs (`during(() => tool.execute(args))`) are recorded, each with the doc right before it, and so
+  is the turn's own last change after the tools (`record`: the look and hero a drawing set, decided before the receipt
+  is built, so they are on it with their Undo). A
   commit is *exact* when its rev follows the tracked doc's and nothing landed between; a nested commit from another
   listener breaks that, and its item keeps its words without an Undo. Drawings are recorded from `render` ops that
   queue a target (first per target), with the picture the target had.

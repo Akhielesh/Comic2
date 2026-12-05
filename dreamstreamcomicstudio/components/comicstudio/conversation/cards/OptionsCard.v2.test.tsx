@@ -9,7 +9,7 @@ import type { Card, Msg } from '../../../../shared/comic/doc';
 import { YOU_DECIDE } from '../../../../shared/comic/chipPolicy';
 import { ToastHost, resetToastsForTests } from '../../../ds/Toast';
 import { FormFactorProvider, formFactorFor } from '../../mobile/useFormFactor';
-import { makeFakeStudio } from '../testing/fixtures';
+import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
 import { OptionsCard, capChoices, optionLayoutFor } from './OptionsCard';
 
 type OptionsCardData = Extract<Card, { type: 'options' }>;
@@ -184,6 +184,20 @@ describe('a Picked card: a free pick with Undo', () => {
     renderAt(SCREENS.desktop1440, pickedCard(), { studio });
     fireEvent.click(screen.getByRole('radio', { name: /4 pages/ }));
     await waitFor(() => expect(screen.getByRole('radio', { name: /6 pages/ })).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('a pick the comic no longer holds (an Undo on the reply’s receipt) checks no tile; a tap applies it again', async () => {
+    // The Director made it 6 pages; the receipt's Undo put the comic back to 4. The card's stamp still says 6.
+    const studio = makeFakeStudio({ act: okAct(), doc: makeSampleDoc({ format: { ...makeSampleDoc().format, pageCount: 4 } }) });
+    renderAt(SCREENS.desktop1440, pickedCard(), { studio });
+    const tiles = screen.getAllByRole('radio');
+    expect(tiles.map((t) => t.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+    expect(screen.queryByText('Picked')).toBeNull();
+    // The 6 pages tile is no longer "already picked": a tap applies it again (free, no Undo toast: nothing was checked).
+    fireEvent.click(screen.getByRole('radio', { name: /6 pages/ }));
+    expect(screen.getByRole('radio', { name: /6 pages/ })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_option', msgId: 'm_dir', cardId: 'pk1', optionId: 'p6' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 

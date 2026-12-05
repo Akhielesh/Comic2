@@ -1927,6 +1927,16 @@ function createGate(
     status: 'open',
     reason
   };
+  // A plan of work's step never opens a gate of its own: the run stops before it and offers the rest on one fresh plan
+  // card priced now (a price that moved), or pauses with Resume and Raise the budget (the budget cap). One thing to
+  // approve, never a gate card beside a plan card (workPlan.ts runRow → stopPlan).
+  if (opts.planStep) {
+    return finished({
+      status: 'gated',
+      message: `${reason === 'budget' ? 'Over the budget cap' : 'The price moved'}: ${plan.what} did not start; the plan of work stops here and offers the rest.`,
+      gate
+    });
+  }
   const cards: Card[] = [];
   // The user sees what they approve (decisions-final #3): the breakdown of the bound pages above the gate.
   if (action.type === 'render_pages') {

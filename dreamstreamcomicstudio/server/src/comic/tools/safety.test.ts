@@ -73,6 +73,26 @@ describe('safety tool group', () => {
     expect(rules).toContain('cannot go above G');
   });
 
+  it('a stated young age this turn holds the prompt block and set_content_rating at PG, and stores nothing', async () => {
+    const ctx = testContext(newSession(plannedDoc()));
+    // turnRating clamped this turn to PG ("I'm 8" in the chat); the comic itself is PG-13.
+    const turn = { ...createDirectorTurn(), rating: 'PG' as const };
+    const set = safetyToolGroup.tools(ctx, turn).find((t) => t.spec.function.name === 'set_content_rating')!;
+    const rules = safetyToolGroup.promptRules!(ctx.session.doc)!;
+    expect(rules).toContain('CONTENT RATING — this comic is PG (a young creator is making it).');
+    expect(rules).toContain(RATING_RULES.PG.story);
+    expect(rules).toContain('cannot go above PG');
+    expect(safetyToolGroup.summaryLines!(ctx.session.doc, turn)[0]).toBe('Rating: PG — a young creator → up to PG');
+    expect(await set.execute({ rating: 'PG-13' })).toBe('Kept at PG — a young creator is making this comic, which keeps it at PG.');
+    expect(ctx.session.doc.settings.rating).toBeUndefined();
+    // Lower is always allowed.
+    expect(await set.execute({ rating: 'G' })).toMatch(/^Rating set to G/);
+    // A turn with no stated age reads the comic's own rating again (nothing was stored as an age).
+    const plain = testContext(newSession(plannedDoc()));
+    safetyToolGroup.tools(plain, createDirectorTurn());
+    expect(safetyToolGroup.promptRules!(plain.session.doc)).toContain('CONTENT RATING — this comic is PG-13.');
+  });
+
   it('summary lines show the rating, the cap and flagged renders', () => {
     const doc = plannedDoc();
     doc.brief.audience = 'kids 8-10';

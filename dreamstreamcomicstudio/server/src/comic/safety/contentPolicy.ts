@@ -487,12 +487,14 @@ export const grawlixLine = (text: string, rating: ContentRating = 'G'): string |
 
 // ── Director prompt (§6.1) ───────────────────────────────────────────────────
 
-export type RatingReason = 'little_kids' | 'kids_audience' | 'account_age' | 'chosen' | 'default';
+/** `stated_age`: someone said a young age in this comic's chat this turn (voice.ts turnRating), which holds it at PG. */
+export type RatingReason = 'little_kids' | 'kids_audience' | 'account_age' | 'stated_age' | 'chosen' | 'default';
 
 const REASON_SUFFIX: Partial<Record<RatingReason, string>> = {
   little_kids: ' (little-kids audience)',
   kids_audience: ' (kids audience)',
-  account_age: ' (your account)'
+  account_age: ' (your account)',
+  stated_age: ' (a young creator is making it)'
 };
 
 /**
@@ -648,6 +650,7 @@ export const ceilingReasonText = (reason: RatingReason | undefined, rating: Cont
   if (reason === 'little_kids') return `Little-kids audience → up to ${rating}`;
   if (reason === 'kids_audience') return `Kids audience → up to ${rating}`;
   if (reason === 'account_age') return `Your account → up to ${rating}`;
+  if (reason === 'stated_age') return `A young creator → up to ${rating}`;
   return undefined;
 };
 

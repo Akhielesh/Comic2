@@ -17,6 +17,11 @@
 // shows the run under it: a slim bar on phones, a stepper of the rows on tablets and desktops. Its Stop pauses the plan
 // (the plan's card then offers Resume). While a Director turn is in flight the line offers no Stop: the composer's Stop
 // is the turn's, and it leaves the plan running. One status line, never a second one.
+//
+// The turn's own line (work-receipts.md): while the reply is on its way and the conversation shows it in view
+// (ConversationPane's DirectorProgress: "Updating the cast…", else "Thinking…"), this line leaves the turn's steps to it and
+// shows only other work beside the turn (a plan's run, renders landing, a job's step), else nothing: the same words are
+// never live in two places.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Square } from 'lucide-react';
@@ -182,16 +187,23 @@ export interface ActivityLineProps {
   onView?: () => void;
   /** What View opens, for its spoken name ("View the pages"). */
   viewLabel?: string;
+  /**
+   * The turn's own live line is in view in the conversation (DirectorProgress): the Director's steps and its "Thinking…"
+   * are said there, so this line shows only other work, or nothing.
+   */
+  turnInView?: boolean;
 }
 
-export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, onView, viewLabel = 'View the pages' }) => {
+export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, onView, viewLabel = 'View the pages', turnInView = false }) => {
   const [open, setOpen] = useState(false);
-  const active = activeActivities(studio.activity);
+  const all = activeActivities(studio.activity);
+  // The turn's steps, while its own line shows them in the conversation, are not repeated here.
+  const active = turnInView ? all.filter((a) => a.source !== 'director') : all;
   // Renders landing with no stream of this tab's own: none at all, or only an attach hearing work started elsewhere
   // (a reload mid-render, another tab). Their start lines went out before the attach joined, so the doc's count speaks.
   const detached = (!studio.busy || !!studio.attachOnly) && studio.renderingTotal > 0;
   const plan = runningPlanOf(studio.doc);
-  const visible = active.length > 0 || studio.busy || detached || !!plan;
+  const visible = all.length > 0 || studio.busy || detached || !!plan;
   const savedUsd = studio.doc?.spend.savedUsd;
   const fmt = useCostFormat(studio);
   const ff = useFormFactor();
@@ -204,6 +216,8 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
   }, [visible, savedUsd]);
 
   if (!visible) return null;
+  // Nothing beside the turn: its own line says it all (a Stop winding down still says so here).
+  if (turnInView && !plan && !detached && !active.length && !studio.cancelling) return null;
 
   // The line's own activity: the newest one, or while a plan runs the newest that is its running row's (the rest,
   // a Director edit beside the run included, stay behind "+N").

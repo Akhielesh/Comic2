@@ -5,12 +5,15 @@
 // the chat moved past or a newer card about the same thing replaced, re-checks the tile's action is free (a stored card
 // may be old or tampered with), runs it through the same path any free edit takes (use_preset, or a sanitized patch),
 // and stamps `picked` (plus `answered`, so the settled line reads "You picked …") with one message_patch. Undo is
-// another pick_option back to the tile that was picked before. An old client that does not know pick_option sends the
-// tile's words instead, and the Director handles it as a message.
+// another pick_option back to the tile that was picked before. A stamp counts only while the comic still holds the tile
+// (shared/comic/pickedTile.ts tileHolds): a receipt Undo of the pick unchecks it on the card, and the tile applies
+// again. An old client that does not know pick_option sends the tile's words instead, and the Director handles it as a
+// message.
 
-import type { Card, ChoiceAction, ComicDoc, Msg } from '../../../../shared/comic/doc.js';
+import type { Card, Msg } from '../../../../shared/comic/doc.js';
 import { isChoiceAction } from '../../../../shared/comic/doc.js';
 import { isSpendAction, type StudioAction } from '../../../../shared/comic/ops.js';
+import { tileHolds, tileOps } from '../../../../shared/comic/pickedTile.js';
 import { buildSettleIndex, isPickedCard, settleOf } from '../../../../shared/comic/settle.js';
 import type { ActionHandler } from '../extensions.js';
 import type { ActionOutcome, StartedAction } from '../jobs.js';
@@ -31,21 +34,8 @@ export const findPickedCard = (ctx: Pick<StudioContext, 'session'>, msgId: strin
   return msg && card ? { msg, card } : undefined;
 };
 
-/**
- * A tile's action as it runs now. A drawings card's tiles carry the hero it made ("Hero"): the create runs only while that
- * character is gone (never re-patching one that is there, which may have been renamed since), and taking it away again
- * never drops a character whose sheet is drawn (paid work). Undefined when nothing is left to run.
- */
-export const tileOps = (doc: ComicDoc, act: ChoiceAction): ChoiceAction | undefined => {
-  if (act.type !== 'patch') return act;
-  const cast = new Map(doc.cast.map((c) => [c.id, c]));
-  const ops = act.ops.filter((op) => {
-    if (op.op === 'character') return !cast.has(op.id);
-    if (op.op === 'character_remove') return !cast.get(op.id)?.sheet?.asset;
-    return true;
-  });
-  return ops.length ? { ...act, ops } : undefined;
-};
+// The tile's change as it runs now, and whether the comic still holds it: one rule with the card (shared/comic/pickedTile.ts).
+export { tileOps };
 
 export async function runPickOption(ctx: StudioContext, action: PickOptionAction): Promise<StartedAction> {
   const msgId = id(action.msgId);
@@ -59,7 +49,9 @@ export async function runPickOption(ctx: StudioContext, action: PickOptionAction
   if (!settle || settle.state === 'settled') return refused('That choice was replaced — ask the Director to change it.');
   const choice = found.card.choices.find((c) => c.id === optionId);
   if (!choice) return refused('That choice is no longer on screen.');
-  if (found.card.picked === choice.id) return finished({ status: 'done', message: `“${choice.label}” is already picked.` });
+  // Already picked only while the comic still holds it: an Undo from the reply's receipt (or any edit that took it back)
+  // leaves the stamp, and a tap on that tile applies it again.
+  if (found.card.picked === choice.id && tileHolds(ctx.session.doc, choice.action)) return finished({ status: 'done', message: `“${choice.label}” is already picked.` });
   // Free only, checked again on the server whatever the stored card says.
   const act = choice.action;
   if (!act || !isChoiceAction(act) || isSpendAction(act as StudioAction)) return refused('That choice needs the Director — say it in the chat.', 'BAD_REQUEST');

@@ -10,7 +10,7 @@ is stored, except a comic's own explicit choice (`doc.settings.voice`) and the a
 | Part | File |
 |---|---|
 | Voices, profiles, precedence, More, plain words, turn intent | `shared/comic/voice.ts` |
-| The voice from a doc (stated age, writing signals over the last 40 messages) | `shared/comic/voiceDoc.ts` (`voiceOfDoc`), shared by the server and the studio |
+| The voice from a doc (a stated age over every message the comic holds, writing signals over the last 40) | `shared/comic/voiceDoc.ts` (`voiceOfDoc`), shared by the server and the studio |
 | Chip caps and blocking cards | `shared/comic/chipPolicy.ts` |
 | The hint and its validator | `shared/comic/events.ts` (`StudioHint`, `normalizeStudioHint`) |
 | The turn's voice, the VOICE block, the rating clamp, the viewing line | `server/src/comic/voice.ts` |
@@ -66,7 +66,12 @@ comic set to Balanced after "I'm 9", still gets the young-only rules (§4) and t
 
 **A stated age** (owner decision #2) also clamps the turn's rating to PG (`turnRating`):
 - the clamp only lowers;
-- it is recomputed every turn, in the stream route and in the Director's fallback;
+- it is recomputed every turn, in the stream route and in the Director's fallback, from every message the comic holds
+  (`statedYoungIn`), so a long chat keeps it; the bound is the conversation's own cap (the comic keeps its last 160
+  messages);
+- it reaches everything the turn rates by: the doc summary, the CONTENT RATING block and `set_content_rating`
+  (`turnRatingFacts`, reason `stated_age`: "Kept at PG — a young creator is making this comic"). Drawing checks keep
+  the comic's own rating;
 - nothing about the age is stored.
 
 ### Profiles
@@ -98,8 +103,8 @@ question at a time.
   - never suggest the Library (owner decision #4). The publish tools' rules say the same for them: always unlisted,
     and the Library is never mentioned unless the person asks.
 - **The final text runs:** read-back, then body, then `shapeReply`, then `governDollars` (on the shown part and on
-  More). The studio's own words (failure lines, the composed reply, the empty-reply guard) run `plainCopy` (the
-  `KID_WORDS` glossary, young voice only). A young voice that asks about the art model reads one line that the comic
+  More). The studio's own words (failure lines, the composed reply, the empty-reply guard, the plan of work's card and
+  messages) run `plainCopy` (the `KID_WORDS` glossary, young voice only; "cast sheets" read "character pictures"). A young voice that asks about the art model reads one line that the comic
   keeps one art helper (`model_kept`), never a model's name or price.
 - **The log:** each turn logs `comic_director_voice {voice}` and nothing else about the person.
 
@@ -107,6 +112,10 @@ question at a time.
 - the Director's reply when the allowance is used up (`BILLING_DENIED` only; other limits keep their own words);
 - a paid step that would not fit (`shortCreditText` with `young`: the `run_short` line, "not enough drawing time");
 - a plan of work that stops or pauses for it ("not enough drawing time", "Nothing was used up");
+- the stage strip's step on a run stopped for credit (`creditStepLabel`): "Ask a grown-up for more". The stop's payer
+  rides on the stage facts (`payer`), so DreamStream's allowance never reads "Top up or switch key": anyone else on
+  it reads "See how to keep drawing", and only an own key reads "Top up or switch key". The comic lists, which do not
+  know a stated age, read the neutral "See how to keep drawing";
 - the `credit` card (`CreditCard`): "Not enough drawing time" (or "Drawing time is used up"), "Ask a grown-up for
   more", and no "Ask for a top-up", no "Use my own key" and no Top up link. "Draw what fits" stays, because it spends
   nothing new.

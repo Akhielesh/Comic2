@@ -130,6 +130,11 @@ describe('ConversationPane — messages', () => {
     expect(log.queryByText(/Reading the previous page/)).not.toBeInTheDocument();
     expect(log.queryByText('Director activity')).not.toBeInTheDocument();
     expect(log.queryByRole('list', { name: 'Recent Director steps' })).not.toBeInTheDocument();
+    // One place per step: the docked line leaves the turn's step to the reply's line and shows only the drawing beside it.
+    expect(screen.getAllByText('Updating the cast…')).toHaveLength(1);
+    const docked = () => screen.getAllByRole('status').filter((el) => !el.closest('[role="log"]'));
+    expect(docked()).toHaveLength(1);
+    expect(docked()[0]).toHaveTextContent('Drawing page 3…');
     // Nothing of the Director's under way (only the background drawing): back to "Thinking…".
     rerender(
       <ConversationPane
@@ -144,6 +149,11 @@ describe('ConversationPane — messages', () => {
     );
     expect(log.getByText('Thinking…')).toBeInTheDocument();
     expect(log.queryByText('Drawing page 3…')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Thinking…')).toHaveLength(1);
+    // Only the turn under way: its line in the conversation is the one live line, the dock says nothing.
+    rerender(<ConversationPane studio={{ ...studio, activity: [{ id: 'cast', label: 'Updating the cast', phase: 'start', at: 2, source: 'director' }] }} />);
+    expect(screen.getAllByText('Updating the cast…')).toHaveLength(1);
+    expect(docked()).toHaveLength(0);
     rerender(<ConversationPane studio={{ ...studio, drafts: { a2: 'The coat matches now.' } }} />);
     expect(log.queryByText('Updating the cast…')).not.toBeInTheDocument();
     expect(log.getByText('The coat matches now.')).toBeInTheDocument();

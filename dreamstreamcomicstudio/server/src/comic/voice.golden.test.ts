@@ -3,7 +3,7 @@
 // is scripted.
 
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, type ComicDoc } from '../../../shared/comic/doc.js';
+import { createEmptyDoc, type ComicDoc, type RefAsset } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { HintInput } from '../../../shared/comic/events.js';
 import { CHIP_CAPS } from '../../../shared/comic/chipPolicy.js';
@@ -116,6 +116,28 @@ describe('a side question', () => {
     expect(llm.calls[0].tools!.map((t) => t.function.name)).toEqual([LOOK_UP_FACT]);
     expect(llm.calls[0].messages[0].content).toContain('SIDE QUESTION');
     expect(reply.text.endsWith('Source: https://en.wikipedia.org/wiki/Giraffe')).toBe(true);
+  });
+
+  it('changes nothing in the comic, even with a drawing from an earlier message still unassigned', async () => {
+    const doc = docIn('simple');
+    const drawing = { path: 'u/user-1/p/proj-golden/ref/up-drawing.webp', source: 'upload', at: 1, photo: false, subject: 'person', caption: 'a crayon drawing of a girl' } as RefAsset;
+    doc.conversation = [
+      { id: 'm0', role: 'user', text: 'my drawing', at: 1, attachments: [drawing] },
+      { id: 'm1', role: 'assistant', text: 'Lovely!', at: 2 }
+    ];
+    const session = newSession(doc);
+    const comic = () => JSON.stringify({ style: session.doc.style, cast: session.doc.cast });
+    const before = comic();
+    const llm = scriptedLlm({ director: [{ text: 'About 5.5 metres tall.' }] });
+    const ctx = testContext(session, { llm, caps: ON });
+    ctx.assetsFake.files.set(drawing.path, 'data:image/png;base64,RFJBVw==');
+    await runDirectorTurn(ctx, { text: 'How tall is a giraffe?', attachments: [] });
+    expect(llm.calls[0].tools!.map((t) => t.function.name)).toEqual([LOOK_UP_FACT]);
+    // The drawing waits for a turn about the comic: no look, no hero, no Picked card, nothing on a receipt.
+    expect(comic()).toBe(before);
+    const reply = session.doc.conversation.at(-1)!;
+    expect((reply.cards || []).filter((c) => c.type === 'options')).toEqual([]);
+    expect(reply.receipt).toBeUndefined();
   });
 
   it('waits while a question card is open: the answer to it is never a side turn', async () => {

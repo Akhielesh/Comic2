@@ -22,6 +22,11 @@ export interface TurnCommitWatch {
   readonly draws: readonly ReceiptDrawInput[];
   /** Stop listening (idempotent). */
   stop(): void;
+  /**
+   * Record one more synchronous step of the turn's own (its last commit, after the tools ran: the drawings it decided),
+   * stopped or not, so what it changes is on the receipt with its Undo like a tool's.
+   */
+  record<T>(run: () => T): T;
 }
 
 /**
@@ -37,7 +42,7 @@ export function watchTurnCommits(session: WatchedSession): TurnCommitWatch {
   const commits: ReceiptCommit[] = [];
   const draws: ReceiptDrawInput[] = [];
   const queued = new Set<string>();
-  const unsubscribe = session.subscribe((e) => {
+  const listen = (e: StudioEvent) => {
     if (e.type !== 'ops') return;
     const now = session.doc;
     if (running > 0) {
@@ -53,7 +58,8 @@ export function watchTurnCommits(session: WatchedSession): TurnCommitWatch {
       if (e.origin === 'director') commits.push({ before: last, ops: e.ops, ...(exact ? {} : { exact: false }) });
     }
     last = now;
-  });
+  };
+  const unsubscribe = session.subscribe(listen);
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -66,6 +72,18 @@ export function watchTurnCommits(session: WatchedSession): TurnCommitWatch {
         return await run();
       } finally {
         running -= 1;
+      }
+    },
+    record<T>(run: () => T): T {
+      // Stopped, the tracked doc missed what landed since: start from the doc as it is now, listening for this step only.
+      const off = stopped ? session.subscribe(listen) : undefined;
+      if (stopped) last = session.doc;
+      running += 1;
+      try {
+        return run();
+      } finally {
+        running -= 1;
+        off?.();
       }
     },
     commits,

@@ -172,6 +172,22 @@ describe('WorkPlanCard', () => {
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
   });
 
+  it('offered or paused, the card is where the strip’s next step lands (data-approval-open); running or closed, it is not', () => {
+    showDollarPrices();
+    const card = (status: WorkPlan['status']) => {
+      cleanup();
+      const plan = planOf({ status, ...(status === 'paused' ? { stop: { reason: 'budget' as const, at: 2 } } : {}) });
+      render(<WorkPlanCard card={cardOf()} studio={makeFakeStudio({ doc: docWith(plan), byok: true })} />);
+      return screen.getByRole('region', { name: 'Plan of work' });
+    };
+    for (const status of ['proposed', 'paused'] as const) {
+      const shell = card(status);
+      expect(shell).toHaveAttribute('data-approval-open');
+      expect(shell).toHaveAttribute('tabindex', '-1');
+    }
+    for (const status of ['running', 'done'] as const) expect(card(status)).not.toHaveAttribute('data-approval-open');
+  });
+
   it('paused: the card is the plan’s one home, Resume (priced: what is left) and End plan', async () => {
     showDollarPrices();
     const half = STEPS.map((s, i) => ({ ...s, status: (i < 2 ? 'done' : 'todo') as WorkStep['status'] }));
@@ -225,6 +241,23 @@ describe('WorkPlanCard', () => {
     unmount();
     render(<WorkPlanCard card={cardOf()} studio={other} />);
     expect(screen.getByText(closedText('gone'))).toBeInTheDocument();
+  });
+
+  it('a young creator reads everyday words on the card ("pictures", never "panels" or "cast sheets"); prices stay', () => {
+    showDollarPrices();
+    const caps = { ...makeFakeStudio().caps!, simple: true, youngCreator: true as const };
+    const steps = STEPS.map((s) => (s.kind === 'pages' ? { ...s, checkpoint: true } : s));
+    const studio = makeFakeStudio({ doc: docWith(planOf({ steps, stop: { reason: 'checkpoint', at: 2 } })), byok: true, caps });
+    const { container } = render(<WorkPlanCard card={cardOf({ steps })} studio={studio} />);
+    const text = container.textContent ?? '';
+    expect(text).not.toMatch(/\bpanels?\b|\bcast sheets?\b/i);
+    expect(text).toContain('Story, pictures and words for every page');
+    expect(text).toContain('Character pictures (3)');
+    expect(screen.getByTestId('work-plan-total').textContent).toMatch(/\$/);
+    // Everyone else reads the studio's words as written.
+    cleanup();
+    const adult = render(<WorkPlanCard card={cardOf()} studio={makeFakeStudio({ doc: docWith(planOf()), byok: true })} />);
+    expect(adult.container.textContent).toContain('Story, panels and words for every page');
   });
 
   it('renders through CardRenderer as a built-in card', () => {

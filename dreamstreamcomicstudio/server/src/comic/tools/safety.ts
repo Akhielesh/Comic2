@@ -40,8 +40,22 @@ export const ratingFacts = (doc: ComicDoc, accountCeiling: ContentRating = PLATF
   return { rating: eff.rating, reason, ceiling, ceilingReason, chosen: doc.settings?.rating };
 };
 
+/**
+ * The rating facts as this turn holds them. A stated young age ("I'm 8") clamps the turn to PG (voice.ts turnRating, owner
+ * decision #2: recomputed each turn, never stored): below the comic's own rating, the turn's rating is the rating and
+ * its ceiling, so the CONTENT RATING block and set_content_rating hold the same PG the summary does.
+ */
+export const turnRatingFacts = (doc: ComicDoc, accountCeiling: ContentRating = PLATFORM_CEILING, turnRating?: unknown) => {
+  const facts = ratingFacts(doc, accountCeiling);
+  if (!isContentRating(turnRating) || ratingRank(turnRating) >= ratingRank(facts.rating)) return facts;
+  const reason: RatingReason = 'stated_age';
+  return { ...facts, rating: turnRating, reason, ceiling: minRating(facts.ceiling, turnRating), ceilingReason: reason };
+};
+
 /** promptRules(doc) has no context: remember the account ceiling seen by tools() for this doc. */
 const ceilingByDoc = new WeakMap<ComicDoc, ContentRating>();
+/** This turn's rating (a stated young age clamps it), for the CONTENT RATING block. */
+const turnRatingByDoc = new WeakMap<ComicDoc, ContentRating>();
 /** This turn's voice for the CONTENT RATING block (what to do with an idea past the rating differs by voice). */
 const voiceByDoc = new WeakMap<ComicDoc, TurnVoice>();
 /** Whether this turn has offer_choices (tools.ts choicesOffered): the block names it only when it does. */
@@ -82,7 +96,7 @@ export const flaggedLines = (doc: ComicDoc, rating: ContentRating): string[] => 
   return out;
 };
 
-function setContentRating(ctx: StudioContext): DirectorTool {
+function setContentRating(ctx: StudioContext, turn?: Pick<DirectorTurn, 'rating'>): DirectorTool {
   return defineTool(
     'set_content_rating',
     'free',
@@ -92,17 +106,19 @@ function setContentRating(ctx: StudioContext): DirectorTool {
       const rating = args.rating;
       if (!isContentRating(rating)) throw toolArgError('rating must be "G", "PG" or "PG-13".');
       const doc = ctx.session.doc;
-      const facts = ratingFacts(doc, ctx.caps?.ratingCeiling);
+      const facts = turnRatingFacts(doc, ctx.caps?.ratingCeiling, turn?.rating);
       if (ratingRank(rating) > ratingRank(facts.ceiling)) {
         const why =
           facts.ceilingReason === 'account_age'
             ? 'this account caps at ' + facts.ceiling
-            : `the audience is ${doc.brief.audience ? `"${doc.brief.audience.slice(0, 60)}"` : 'kids'}, which caps at ${facts.ceiling}`;
-        return `Kept at ${facts.rating} — ${why}.${facts.ceilingReason === 'account_age' ? '' : ' Change the audience to go higher.'}`;
+            : facts.ceilingReason === 'stated_age'
+              ? `a young creator is making this comic, which keeps it at ${facts.ceiling}`
+              : `the audience is ${doc.brief.audience ? `"${doc.brief.audience.slice(0, 60)}"` : 'kids'}, which caps at ${facts.ceiling}`;
+        return `Kept at ${facts.rating} — ${why}.${facts.ceilingReason === 'account_age' || facts.ceilingReason === 'stated_age' ? '' : ' Change the audience to go higher.'}`;
       }
       if (doc.settings?.rating === rating && facts.rating === rating) return `The rating is already ${rating} (${RATING_LABEL[rating].blurb}).`;
       ctx.session.commit([{ op: 'settings', patch: { rating } }], { origin: 'director', label: `Rating ${rating}` });
-      const after = ratingFacts(ctx.session.doc, ctx.caps?.ratingCeiling).rating;
+      const after = turnRatingFacts(ctx.session.doc, ctx.caps?.ratingCeiling, turn?.rating).rating;
       const flagged = flaggedLines(ctx.session.doc, after);
       return `Rating set to ${after} (${RATING_LABEL[after].blurb}).${flagged.length ? ` Still flagged: ${flagged.join('; ')}.` : ''}`;
     }
@@ -140,18 +156,20 @@ export const safetyToolGroup: ToolGroup = {
   priority: 5,
   tools: (ctx, turn) => {
     ceilingByDoc.set(ctx.session.doc, ctx.caps?.ratingCeiling ?? PLATFORM_CEILING);
+    if (isContentRating(turn.rating)) turnRatingByDoc.set(ctx.session.doc, turn.rating);
+    else turnRatingByDoc.delete(ctx.session.doc);
     if (turn.voice) voiceByDoc.set(ctx.session.doc, turn.voice);
     else voiceByDoc.delete(ctx.session.doc);
     choicesByDoc.set(ctx.session.doc, choicesOffered(ctx.session.doc, turn));
-    return [setContentRating(ctx), requestSafetyReview(ctx, turn)];
+    return [setContentRating(ctx, turn), requestSafetyReview(ctx, turn)];
   },
   promptRules: (doc) => {
-    const facts = ratingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING);
+    const facts = turnRatingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING, turnRatingByDoc.get(doc));
     const tv = voiceByDoc.get(doc);
     return contentPolicyBlock(facts.rating, facts.reason, facts.ceiling, tv?.voice, { young: tv?.young, choices: choicesByDoc.get(doc) });
   },
   summaryLines: (doc, turn) => {
-    const facts = ratingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING);
+    const facts = turnRatingFacts(doc, ceilingByDoc.get(doc) ?? PLATFORM_CEILING, turn?.rating);
     const rating = turn?.rating && isContentRating(turn.rating) ? turn.rating : facts.rating;
     const capped = facts.chosen && isContentRating(facts.chosen) && ratingRank(facts.chosen) > ratingRank(rating);
     const reason = ceilingReasonText(facts.ceilingReason, facts.ceiling);

@@ -38,6 +38,7 @@ import {
 } from '../../../shared/comic/doc.js';
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
+import { plainCopy } from '../../../shared/comic/voice.js';
 import {
   ceilingFor,
   isPaidStep,
@@ -56,7 +57,7 @@ import {
 import { logger } from '../lib/logger.js';
 import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
 import { costFormatterFor } from './costText.js';
-import { youngCreatorFor } from './voice.js';
+import { voiceFor, youngCreatorFor } from './voice.js';
 import { planCheckGate } from './planCheckGate.js';
 import {
   budgetOf,
@@ -261,6 +262,9 @@ const rowsWords = (ctx: StudioContext, steps: readonly WorkStep[]): string => {
     .join(' · ');
 };
 
+/** The run's own messages in this person's voice: a young creator reads everyday words ("pictures", never "panels"). */
+const inVoice = (ctx: StudioContext, text: string): string => plainCopy(text, voiceFor(ctx, ctx.session.doc));
+
 // ── Offer ────────────────────────────────────────────────────────────────────
 
 export type ProposeResult =
@@ -333,7 +337,7 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
     ...(opts.collectNextSteps ? { collectNextSteps: opts.collectNextSteps } : {}),
     ...(opts.runAt !== undefined ? { runAt: opts.runAt } : {})
   };
-  commitWithMessage(ctx, say, ops, opts.text ? opts.text(plan) : summary, [card]);
+  commitWithMessage(ctx, say, ops, inVoice(ctx, opts.text ? opts.text(plan) : summary), [card]);
   return { ok: true, plan, card, summary };
 }
 
@@ -503,12 +507,15 @@ export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActi
       code: 'CONFLICT'
     });
   }
+  // The row the plan paused at: Resume there is the person's go-ahead for it, so its "Show me first" is passed (they are
+  // looking at the work so far now, or it already started and failed or was stopped), never a second approval.
+  const atRow = plan.stop ? plan.steps.find((s) => s.id === plan.stop!.stepId && s.checkpoint) : undefined;
   const running: WorkPlan = { ...plan, status: 'running', steps: plan.steps.map((s) => (s.status === 'running' || s.status === 'failed' ? { ...s, status: 'todo' as const } : s)) };
   delete running.stop;
   ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });
   return {
     outcome: { status: 'done', message: 'Resumed the plan of work under its approval.' },
-    done: runWorkPlan(ctx, planId, { caps: opts.caps })
+    done: runWorkPlan(ctx, planId, { caps: opts.caps, ...(atRow ? { passCheckpoint: atRow.id } : {}) })
   };
 }
 
@@ -649,7 +656,7 @@ const seenWords = (plan: WorkPlan, step: WorkStep): string => {
  * again (needs, fresh quotes, the budget cap, the payer's balance) and asks shared nextStep what to do; it ends when the
  * plan is done, stops (a fresh card or a pause), or stops being the comic's running plan. Never throws.
  */
-export async function runWorkPlan(ctx: StudioContext, planId: string, run: { caps?: StudioCaps } = {}): Promise<void> {
+export async function runWorkPlan(ctx: StudioContext, planId: string, run: { caps?: StudioCaps; passCheckpoint?: string } = {}): Promise<void> {
   // Stop is the session's abort as it is now; a later request's reset must not un-stop this run.
   const signal = ctx.session.abort.signal;
   const stopped = () => signal.aborted;
@@ -672,7 +679,13 @@ export async function runWorkPlan(ctx: StudioContext, planId: string, run: { cap
       const cap = budgetOf(ctx.session.doc.settings);
       const budgetFits =
         cap === undefined || !nextRow ? undefined : round4(ctx.session.doc.spend.totalUsd + pendingUsdOf(ctx.session) + rowBound(nextRow, fresh)) <= cap + 1e-9;
-      const move = nextStep(plan, { needs, fresh, stopped: stopped(), ...(budgetFits !== undefined ? { budgetFits } : {}) });
+      const move = nextStep(plan, {
+        needs,
+        fresh,
+        stopped: stopped(),
+        ...(budgetFits !== undefined ? { budgetFits } : {}),
+        ...(run.passCheckpoint ? { passCheckpoint: run.passCheckpoint } : {})
+      });
       if (move.kind === 'done') return finishPlan(ctx, plan, say);
       if (move.kind === 'stop') return stopPlan(ctx, plan, move.reason, move.step, { needs, fresh, say });
       const step = move.step;
@@ -732,7 +745,7 @@ async function finishPlan(ctx: StudioContext, plan: WorkPlan, say: RunActionOpti
   const lead = `Your plan of work is done (${done.steps.length} steps${spent > 0 ? `, ${cost.approx(spent)} in all` : ''}).`;
   const text = held?.heldBack.length && held.notice ? `${lead} ${held.notice}` : `${lead} Your comic is ready to read and publish.`;
   const steps = nextStepsFor(doc, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
-  commitWithMessage(ctx, say, planOps(doc, done, 'done'), text, [], steps);
+  commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps);
   logger.info('comic_work_plan_done', { projectId: ctx.projectId, steps: done.steps.length });
 }
 
@@ -794,5 +807,5 @@ async function stopPlan(
           ? `Paused before ${position}: not enough ${shortOf} for ${stepNoun(step)}. ${creditWays(ctx, facts.balance)}, then press Resume on the plan’s card.`
           : `Paused at ${position}: “${step.label}” didn’t finish. Resume on the plan’s card tries it again under the same approval.`;
   const chips: NextStep[] = reason === 'budget' ? [RAISE_BUDGET_STEP] : [];
-  commitWithMessage(ctx, facts.say, [{ op: 'work_plan', plan: paused }], text, [], chips);
+  commitWithMessage(ctx, facts.say, [{ op: 'work_plan', plan: paused }], inVoice(ctx, text), [], chips);
 }

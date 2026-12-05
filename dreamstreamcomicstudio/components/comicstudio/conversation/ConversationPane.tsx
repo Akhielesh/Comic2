@@ -374,7 +374,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
           <StudioErrorBanner studio={studio} className="mb-2" />
           <StudioNoticeToast studio={studio} className="mb-2" />
           <SavedByEditorNote studio={studio} className="mb-1" />
-          <ActivityLine studio={studio} className="mb-0.5" onView={onViewActivity} />
+          {/* The turn's own live line in view in the list: the docked line leaves its steps to it (one place per step). */}
+          <ActivityLine studio={studio} className="mb-0.5" onView={onViewActivity} turnInView={showThinking && !replaceList && pinned} />
           <QueuedMessages studio={studio} className="mb-1.5" />
           {aboveComposer}
           <StudioComposer studio={studio} apiRef={setComposer} initialIdea={initialIdea} onInitialIdeaConsumed={onInitialIdeaConsumed} />
