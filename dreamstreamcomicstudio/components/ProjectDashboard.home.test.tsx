@@ -15,6 +15,7 @@ vi.mock('../services/supabase', async () => ({ supabase: (await import('../servi
 import { ProjectDashboard } from './ProjectDashboard';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
 import { HOME_START_HELP } from './comicstudio/home/homeModel';
+import { originalLook } from './comicstudio/library/originalLooks';
 import { addKey, clearAllKeys, recordKeyUsage } from '../services/apiKeys';
 
 const HOUR = 3_600_000;
@@ -91,6 +92,27 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'My own version' } });
     expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('My own version');
   });
+
+  it('a second "Start a comic like this" replaces the first look’s Format and Art direction lines, never stacks them', () => {
+    const harbor = originalLook('DSOriginalWest001')!.brief;
+    const manga = originalLook('DSOriginalMarg001')!.brief;
+    sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: 'Keeper', idea: 'A lighthouse keeper finds a map.' }));
+    const first = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialLookBrief: harbor });
+    const idea = () => (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
+    expect(idea()).toBe(`A lighthouse keeper finds a map.\n\n${harbor}`);
+    // Back to the Library, then another look's "Start a comic like this".
+    first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialLookBrief={undefined} />);
+    first.rerender(<ProjectDashboard {...first.props} openNewComic initialLookBrief={manga} />);
+    expect(idea()).toBe(`A lighthouse keeper finds a map.\n\n${manga}`);
+    expect(idea().match(/^Format:/gm)).toHaveLength(1);
+    expect(idea().match(/^Art direction:/gm)).toHaveLength(1);
+    // The same look again changes nothing.
+    first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialLookBrief={undefined} />);
+    first.rerender(<ProjectDashboard {...first.props} openNewComic initialLookBrief={manga} />);
+    expect(idea()).toBe(`A lighthouse keeper finds a map.\n\n${manga}`);
+    expect(first.props.onCreateProject).not.toHaveBeenCalled();
+  });
+
   it('from the idea form, the brand shows All comics when comics exist and never leaves for the landing', () => {
     const { props } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true, openNewComic: true });
     expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();

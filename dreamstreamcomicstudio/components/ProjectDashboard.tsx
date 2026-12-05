@@ -50,6 +50,7 @@ import {
   type StageFilter
 } from './comicstudio/home/homeModel';
 import { STAGE_LABEL } from '../shared/comic/stage';
+import { withLookBrief } from './comicstudio/library/originalLooks';
 
 export { DUPLICATE_UNAVAILABLE_FOR_STUDIO } from './comicstudio/home/MyComicCard';
 
@@ -183,8 +184,11 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     if (!openNewComic) { requestOpened.current = false; return; }
     if (requestOpened.current) return;
     requestOpened.current = true;
-    if (initialLookBrief && !draft.idea.includes(initialLookBrief)) {
-      draft.setIdea([draft.idea.trimEnd(), initialLookBrief].filter(Boolean).join('\n\n'));
+    // "Start a comic like this": the look's Format and Art direction lines (any labelled line) replace the ones an
+    // earlier look wrote, so a second pick never stacks a second pair.
+    if (initialLookBrief) {
+      const idea = withLookBrief(draft.idea, initialLookBrief);
+      if (idea !== draft.idea) draft.setIdea(idea);
     }
     initialEntryChosen.current = true;
     setIsCreating(true);
