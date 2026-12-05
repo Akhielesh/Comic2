@@ -84,7 +84,12 @@ export function clipMenuItems(
   const busyReason = clip.busy ? `${clip.label} is still drawing — wait for it to finish.` : undefined;
   if (clip.plate) {
     return [
-      { action: 'plate_edit', label: clip.kind === 'title' ? 'Edit title text' : clip.kind === 'end' ? 'Edit credits' : 'Edit blurb', meta: 'Free', icon: icon(Type) },
+      {
+        action: 'plate_edit',
+        label: clip.kind === 'title' ? 'Edit title text' : clip.kind === 'cast' ? 'Preview' : clip.kind === 'end' ? 'Edit credits' : 'Edit blurb',
+        meta: 'Free',
+        icon: icon(Type)
+      },
       { action: 'plate_hide', label: `Hide ${clip.label.toLowerCase()}`, meta: 'Free', icon: icon(EyeOff) }
     ];
   }

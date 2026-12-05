@@ -894,6 +894,16 @@ export interface BookSettings {
   firstPageRight: boolean;
   /** Exports letterbox every sheet to format.pageAspect. */
   uniformTrim: boolean;
+  /**
+   * fn-premiere: the "Meet the cast" page after the title page (up to six cast members, each a crop of their ready
+   * sheet with a role word; drawn by software, never billed). Stored only when on; absent = off.
+   */
+  castPage?: boolean;
+  /**
+   * fn-premiere: when "Your comic is ready" first played for this comic (epoch ms). Set once, on any device, so the
+   * premiere plays once per comic; Replay in the Read tab never writes it. Absent on every older comic.
+   */
+  premieredAt?: number;
 }
 export const DEFAULT_BOOK: BookSettings = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true };
 
@@ -2991,7 +3001,10 @@ export const pickBook = (raw: unknown): BookSettings => {
         }
       : {}),
     firstPageRight: typeof b.firstPageRight === 'boolean' ? b.firstPageRight : DEFAULT_BOOK.firstPageRight,
-    uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim
+    uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim,
+    // Kept only when on / set, so a comic that never used them stores (and hashes) exactly what it did before.
+    ...(b.castPage === true ? { castPage: true } : {}),
+    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {})
   };
 };
 

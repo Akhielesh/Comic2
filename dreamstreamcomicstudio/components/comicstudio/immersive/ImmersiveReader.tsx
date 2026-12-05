@@ -722,7 +722,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       if (!vv) return '';
       const pages = vv.items.map((i) => items[i]).filter((it): it is ReaderItem => !!it?.page);
       if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? withoutFullStop(t('theEnd')) : t('insideCover');
-      if (!pages.length) return t('cover');
+      // A software page (Meet the cast) says its own name, like its heading (English, as the plate is lettered).
+      if (!pages.length) return vv.items.map((i) => items[i]).find((it) => it?.kind === 'plate')?.label ?? t('cover');
       return pages.length > 1
         ? t('pagesOf', { from: pages[0].page!.n, to: pages[pages.length - 1].page!.n, total: totalPages })
         : t('pageOf', { n: pages[0].page!.n, total: totalPages });
@@ -737,6 +738,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       if (!it) return '';
       // A storyboard page says it is a plan (the storyboard's words are English, like the rest of its chrome).
       if (it.storyboard && it.page) return `${t('pageOf', { n: it.page.n, total: totalPages })} (${STORYBOARD_NOT_DRAWN.toLowerCase()})`;
+      if (it.kind === 'plate') return it.label;
       return it.page ? t('pageOf', { n: it.page.n, total: totalPages }) : t('cover');
     },
     [items, t, totalPages]

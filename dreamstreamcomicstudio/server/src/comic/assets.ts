@@ -706,6 +706,12 @@ async function cropImage(
   });
 }
 
+/**
+ * fn-premiere: cut one part of a stored image (box 0..1) into a WebP for a publication's Meet the cast page. The
+ * caller reads the source through its own store and writes the result with putObject (the publication lane only).
+ */
+export const cropToWebp = async (buffer: Buffer, box: Box): Promise<EncodedImage> => (await cropImage(buffer, { box })).encoded;
+
 /** Source lanes a user may derive from (crop/fit): their own paths or the platform library. Never quarantine. */
 const assertDerivableSource = (path: string, userId: string) => {
   if (!isSafeStoragePath(path)) throw new StudioError('BAD_REQUEST', 'Invalid image path.', { status: 400 });

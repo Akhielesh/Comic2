@@ -1,0 +1,164 @@
+// The finish line (fn-premiere): the pure rules behind "While it draws", the Meet the cast page and the premiere.
+//
+// One home for each rule, so the studio, the exports, the server and the public snapshot agree:
+// - titleIdeas: THE title-idea path (the Director's offer_finishing, and later the release copy, filter through it);
+// - castPlateMembers / castCropBox / castPlateRole: who is on the Meet the cast page and which part of their sheet;
+// - bookComplete / premiereDue: when "Your comic is ready" plays (progressState is the single "drawn" truth).
+// Pure and dependency-light (doc types, safety and renderOutcome only).
+
+import { bookOf, type AssetRef, type Box, type Character, type ComicDoc } from './doc.js';
+import { progressState } from './renderOutcome.js';
+import { canServeToOwner } from './safety.js';
+
+// ── Title ideas ──────────────────────────────────────────────────────────────
+
+/** At most this many title ideas on one card. */
+export const TITLE_IDEAS_MAX = 3;
+/** A title idea's longest form (characters). */
+export const TITLE_IDEA_CHARS = 60;
+/** Words per idea: at most 4 for young and simple voices (the kids card's labels), 8 otherwise. */
+export const TITLE_IDEA_WORDS = { kids: 4, grownUp: 8 } as const;
+
+const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const foldTitle = (s: string): string => squash(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, '');
+
+/**
+ * Clean candidate titles into at most three distinct ideas: trimmed, wrapping quotes and trailing full stops dropped,
+ * at most `words` words and 60 characters (an idea over either is dropped, never cut mid-thought), no duplicates
+ * (case and punctuation folded), and never the comic's current title. Anything that is not a string is ignored.
+ */
+export function titleIdeas(raw: unknown, doc: Pick<ComicDoc, 'brief' | 'cover'>, opts: { kids?: boolean } = {}): string[] {
+  const words = opts.kids ? TITLE_IDEA_WORDS.kids : TITLE_IDEA_WORDS.grownUp;
+  const current = foldTitle(String(doc.cover?.title || doc.brief?.title || ''));
+  const seen = new Set<string>(current ? [current] : []);
+  const out: string[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (typeof item !== 'string') continue;
+    const t = squash(item)
+      .replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, '')
+      .replace(/[.。]+$/u, '')
+      .trim();
+    if (!t || t.length > TITLE_IDEA_CHARS || t.split(' ').length > words) continue;
+    const key = foldTitle(t);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+    if (out.length >= TITLE_IDEAS_MAX) break;
+  }
+  return out;
+}
+
+// ── Meet the cast ────────────────────────────────────────────────────────────
+
+/** The Meet the cast page holds at most this many cast members. */
+export const CAST_PLATE_MAX = 6;
+
+export interface CastPlateMember {
+  id: string;
+  name: string;
+  /** The role word under the name (castPlateRole): never the creator's private role notes. */
+  role: string;
+  /** The ready sheet the figure is cut from (known size). */
+  asset: AssetRef;
+  /** The part of the sheet the figure shows, 0..1 of the image. */
+  crop: Box;
+}
+
+/**
+ * The role word under a name: Lead, Support, Companion (a support animal), Extra or Prop. Derived from the cast tier
+ * and kind only, so nothing the creator typed as private planning notes reaches a page.
+ */
+export const castPlateRole = (c: Pick<Character, 'tier' | 'kind'>): string => {
+  if (c.tier === 'lead') return 'Lead';
+  if (c.tier === 'extra') return c.kind === 'object' || c.kind === 'vehicle' ? 'Prop' : 'Extra';
+  return c.kind === 'animal' ? 'Companion' : 'Support';
+};
+
+/** A Meet the cast figure frame's width over its height (portrait 3:4): the plate's frames and the published crops. */
+export const CAST_FIGURE_ASPECT = 3 / 4;
+
+/**
+ * The figure's part of a sheet (0..1 of the image), already the frame's 3:4 shape. A studio model sheet is a landscape
+ * turnaround (front, three-quarter and side views left to right, close-ups bottom right): the figure is its front view,
+ * the left third. A squarish sheet (a handmade book's drawing: one standing figure above its close-ups) shows its top
+ * 60%; a portrait sheet shows all of it. That region is then trimmed to 3:4, centred across and kept to the top so
+ * heads stay in. A sheet already 3:4 (a published crop) is used whole, so the public page shows the same figure.
+ */
+export const castCropBox = (asset: Pick<AssetRef, 'w' | 'h'>): Box => {
+  const w = asset.w || 0;
+  const h = asset.h || 0;
+  if (!(w > 0 && h > 0)) return { x: 0, y: 0, w: 1, h: 1 };
+  const r = w / h;
+  const region: Box = r >= 1.2 ? { x: 0, y: 0, w: 1 / 3, h: 1 } : r > 0.85 ? { x: 0, y: 0, w: 1, h: 0.6 } : { x: 0, y: 0, w: 1, h: 1 };
+  const shape = (region.w * w) / (region.h * h);
+  // Already the frame's shape, give or take a rounded pixel: used whole.
+  if (Math.abs(shape / CAST_FIGURE_ASPECT - 1) < 0.02) return region;
+  if (shape > CAST_FIGURE_ASPECT) {
+    const keep = region.w * (CAST_FIGURE_ASPECT / shape);
+    return { x: region.x + (region.w - keep) / 2, y: region.y, w: keep, h: region.h };
+  }
+  return { ...region, h: region.h * (shape / CAST_FIGURE_ASPECT) };
+};
+
+const TIER_ORDER: Record<Character['tier'], number> = { lead: 0, support: 1, extra: 2 };
+
+/** A sheet the page can show: drawn, its size known, and not blocked for the owner. */
+const shownSheet = (c: Character): AssetRef | undefined => {
+  const a = c.sheet?.status === 'ready' || c.sheet?.status === 'stale' ? c.sheet.asset : undefined;
+  return a?.path && a.w && a.h && canServeToOwner(a) ? a : undefined;
+};
+
+/** Who is on the Meet the cast page: up to six with a shown sheet, leads first, then support, then extras (cast order within a tier). */
+export function castPlateMembers(doc: Pick<ComicDoc, 'cast'>): CastPlateMember[] {
+  const out: (CastPlateMember & { order: number; at: number })[] = [];
+  (doc.cast || []).forEach((c, at) => {
+    const asset = shownSheet(c);
+    if (!asset) return;
+    out.push({ id: c.id, name: squash(c.name || '') || 'Unnamed', role: castPlateRole(c), asset, crop: castCropBox(asset), order: TIER_ORDER[c.tier] ?? 3, at });
+  });
+  return out
+    .sort((a, b) => a.order - b.order || a.at - b.at)
+    .slice(0, CAST_PLATE_MAX)
+    .map(({ order: _order, at: _at, ...m }) => m);
+}
+
+/** The Meet the cast page shows: the creator switched it on and at least one cast member has a sheet to show. */
+export const castPageShown = (doc: Pick<ComicDoc, 'book' | 'cast'>): boolean => !!doc.book?.castPage && castPlateMembers(doc).length > 0;
+
+// ── The premiere ─────────────────────────────────────────────────────────────
+
+/**
+ * When the premiere shipped (2026-12-01 UTC). A comic finished before it never premieres: "Your comic is ready" is
+ * the moment a book is finished, not a surprise on a comic someone finished last year.
+ */
+export const PREMIERE_SINCE = Date.UTC(2026, 11, 1);
+
+/** Every planned page is drawn (progressState's own "drawn": a withheld or failed page is not). At least one page. */
+export const bookComplete = (doc: Pick<ComicDoc, 'pages'>): boolean =>
+  (doc.pages || []).length > 0 && doc.pages.every((p) => progressState(p.render) === 'drawn');
+
+/** The newest page drawing's time (0 when none). */
+const lastDrawnAt = (doc: Pick<ComicDoc, 'pages'>): number => Math.max(0, ...(doc.pages || []).map((p) => (typeof p.render.asset?.at === 'number' ? p.render.asset.at : 0)));
+
+/**
+ * "Your comic is ready" plays now: the book is complete for the first time, it has not premiered on any device, it
+ * is a studio comic (a handmade book has its own finale), and its last page was drawn after the premiere shipped.
+ */
+export const premiereDue = (doc: Pick<ComicDoc, 'pages' | 'book' | 'handmade'>): boolean =>
+  !bookOf(doc as ComicDoc).premieredAt && !doc.handmade && bookComplete(doc) && lastDrawnAt(doc) >= PREMIERE_SINCE;
+
+// ── Dedication ───────────────────────────────────────────────────────────────
+
+/** The inside-cover line is at most this long (ReaderSettings.dedication). */
+export const DEDICATION_CHARS = 140;
+
+/**
+ * The kids card's "Who is this book for?": a name or a few words becomes "For Grandma"; a whole sentence the
+ * creator wrote ("To my brave little brother") is kept as written. Trimmed to the dedication's 140 characters.
+ */
+export const dedicationFor = (who: string): string => {
+  const t = squash(who);
+  if (!t) return '';
+  const line = /^(for|to)\b/i.test(t) || t.split(' ').length > 4 ? t : `For ${t}`;
+  return line.slice(0, DEDICATION_CHARS);
+};

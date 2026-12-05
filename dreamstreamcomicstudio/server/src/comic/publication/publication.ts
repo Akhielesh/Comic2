@@ -46,7 +46,8 @@ import { logger } from '../../lib/logger.js';
 import { runPublishGate, type PublishGateResult } from '../safety/index.js';
 import { PUBLIC_BUCKET } from '../storagePaths.js';
 import { StudioError, type AssetStore, type StudioContext, type StudioErrorCode } from '../types.js';
-import type { PublicationRow, SnapshotPlan, StatsRow } from './index.js';
+import type { CastCropPlan, PublicationRow, SnapshotPlan, StatsRow } from './index.js';
+import { cropToWebp, decodeImageDataUrl } from '../assets.js';
 import { newAssetKey, newSlug } from './ids.js';
 import { ogHash, renderOgCard, dominantColor, type OgRenderInput } from './ogImage.js';
 import {
@@ -672,6 +673,32 @@ async function copyPlanned(ctx: StudioContext, plan: SnapshotPlan, have: Set<str
   return { plan: { ...plan, paths }, copied };
 }
 
+/**
+ * fn-premiere: cut the planned Meet the cast crops into pub/ (best-effort: a crop that fails drops that member from the
+ * public page, never the publish). Every crop is re-cut so its size is known; one the previous snapshot already holds
+ * is not written again. Returns the plan with only the crops made (with their sizes) and the new objects written.
+ */
+async function cutCastCrops(ctx: StudioContext, plan: SnapshotPlan, have: Set<string>): Promise<{ plan: SnapshotPlan; written: string[] }> {
+  const crops = plan.castCrops;
+  if (!crops) return { plan, written: [] };
+  const made: Record<string, CastCropPlan> = {};
+  const written: string[] = [];
+  await mapLimit(Object.entries(crops), 2, async ([id, crop]) => {
+    try {
+      const encoded = await cropToWebp(decodeImageDataUrl(await ctx.assets.loadDataUrl(crop.src)).buffer, crop.box);
+      if (!have.has(crop.dst)) {
+        await ctx.assets.putObject(crop.dst, encoded.buffer, 'image/webp');
+        written.push(crop.dst);
+      }
+      made[id] = { ...crop, w: encoded.w, h: encoded.h };
+    } catch (err) {
+      logger.warn('comic_publish_cast_crop_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  });
+  const { castCrops: _planned, ...rest } = plan;
+  return { plan: Object.keys(made).length ? { ...rest, castCrops: made } : rest, written };
+}
+
 /** Give assets without downscales their 480/1080 variants (P1-STORAGE), best-effort. */
 async function withVariants(ctx: StudioContext, doc: ComicDoc, pageIds: string[], includeCover: boolean): Promise<ComicDoc> {
   const want = new Set(pageIds);
@@ -871,7 +898,9 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     const prevSnapshotPaths = live?.snapshot ? snapshotPaths(live.snapshot) : [];
     const prevOg = live ? pubPathsOfCard(live.card) : [];
     const have = new Set(fresh ? [] : prevSnapshotPaths);
-    const { plan: copiedPlan, copied } = await copyPlanned(ctx, basePlan, have);
+    const { plan: pagesPlan, copied } = await copyPlanned(ctx, basePlan, have);
+    const { plan: copiedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have);
+    copied.push(...cropsWritten);
     const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev };
     const snapshot = buildSnapshot(prepared, plan);
 

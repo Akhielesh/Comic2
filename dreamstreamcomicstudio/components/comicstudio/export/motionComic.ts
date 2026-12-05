@@ -164,6 +164,8 @@ export function buildMotionTimeline(doc: ComicDoc, opts: TimelineOptions = {}): 
       if (a?.path && canServeToOwner(a)) push({ kind: 'cover', box: FULL, durationMs: opts.coverMs ?? 2600, reveals: [], carried: [] });
       continue;
     }
+    // Meet the cast is a page of the book, not a title card: the motion comic goes from the title card to page 1.
+    if (slot.kind === 'cast') continue;
     if (slot.kind === 'title' || slot.kind === 'end' || slot.kind === 'back_cover') {
       if (opts.plates !== false) push({ kind: 'plate', plate: slot.kind, box: FULL, durationMs: opts.plateMs ?? 2400, reveals: [], carried: [] });
       continue;

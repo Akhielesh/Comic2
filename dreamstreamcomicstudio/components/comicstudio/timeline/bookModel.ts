@@ -7,6 +7,7 @@
 // cost/model/QC from what the render recorded, prices from the model registry. Unknown stays unknown
 // ("not recorded"), never estimated into a fact.
 
+import { castPlateMembers } from '../../../shared/comic/finish';
 import { aspectMismatch, bookSequence, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
 import {
   archiveOf,
@@ -239,7 +240,7 @@ export function clipSpend(doc: ComicDoc, targets: RenderTarget[]): Map<string, {
   return out;
 }
 
-/** The studio book order as filmstrip clips: cover → [title] → pages → [end] → [back cover]. */
+/** The studio book order as filmstrip clips: cover → [title] → [Meet the cast] → pages → [end] → [back cover]. */
 export function bookClips(doc: ComicDoc): ClipVM[] {
   const slots = bookSequence(doc, { audience: 'studio' });
   const targetOf = (slot: BookSlot): RenderTarget | undefined =>
@@ -273,7 +274,7 @@ export function bookClips(doc: ComicDoc): ClipVM[] {
   });
 }
 
-export type PlateKind = 'title' | 'end' | 'back_cover';
+export type PlateKind = 'title' | 'cast' | 'end' | 'back_cover';
 export interface GhostPlate { kind: PlateKind; label: string; patch: Partial<BookSettings> }
 
 /** Disabled software pages, offered as "+ Title page" chips (free toggles). */
@@ -282,13 +283,15 @@ export function ghostPlates(doc: ComicDoc): GhostPlate[] {
   const b = bookOf(doc);
   const out: GhostPlate[] = [];
   if (!b.titlePage) out.push({ kind: 'title', label: 'Title page', patch: { titlePage: true } });
+  // Meet the cast is offered once a cast member has a sheet to show (shared/comic/finish.ts).
+  if (!b.castPage && castPlateMembers(doc).length) out.push({ kind: 'cast', label: 'Meet the cast', patch: { castPage: true } });
   if (!b.endPage) out.push({ kind: 'end', label: '“The End”', patch: { endPage: true } });
   if (b.backCover === 'none') out.push({ kind: 'back_cover', label: 'Back cover', patch: { backCover: 'auto' } });
   return out;
 }
 
 export const plateOffPatch = (kind: PlateKind): Partial<BookSettings> =>
-  kind === 'title' ? { titlePage: false } : kind === 'end' ? { endPage: false } : { backCover: 'none' };
+  kind === 'title' ? { titlePage: false } : kind === 'cast' ? { castPage: false } : kind === 'end' ? { endPage: false } : { backCover: 'none' };
 
 export const STATUS_TEXT: Record<BookSlot['status'], string> = {
   planned: 'Planned',

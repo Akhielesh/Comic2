@@ -28,7 +28,8 @@ import {
   publishWithOutcome,
   sweepOrphanPublications
 } from './publication.js';
-import { contentFingerprint, fingerprintMatches, legacyContentFingerprint, planSnapshot } from './snapshot.js';
+import { contentFingerprint, fingerprintMatches, legacyContentFingerprint, planSnapshot, snapshotPaths } from './snapshot.js';
+import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 import { createMemoryPublicationStore, type MemoryPublicationStore } from './store.js';
 
 const USER = 'user-1';
@@ -1589,5 +1590,82 @@ describe('content fingerprint is canonical (a jsonb reload never marks the publi
     clock += 1000;
     await publish(ctx, { visibility: 'unlisted' });
     expect(store.rows.get('proj-1')!.safety?.contentHash).toBe(contentFingerprint(ctx.session.doc, row.languages));
+  });
+});
+
+describe('Meet the cast at publish (fn-premiere): crops of drawn sheets, public only through the gate', () => {
+  const sheetPng = async (w: number, h: number) =>
+    `data:image/png;base64,${(await sharp({ create: { width: w, height: h, channels: 3, background: { r: 200, g: 120, b: 40 } } }).png().toBuffer()).toString('base64')}`;
+  const castDoc = () => {
+    const doc = richDoc();
+    doc.book = { ...(doc.book || { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true }), castPage: true, premieredAt: 1_799_000_000_000 };
+    // A studio turnaround (landscape) for the lead, a portrait sheet for the support member.
+    doc.cast = doc.cast.map((c, i) => ({ ...c, sheet: ready(`sheet-${c.id}`, i === 0 ? { w: 1536, h: 1024 } : { w: 1024, h: 1536 }) }));
+    return doc;
+  };
+  const seedSheets = async (doc: ComicDoc) => {
+    for (const c of doc.cast) if (c.sheet.asset) assets.files.set(c.sheet.asset.path, await sheetPng(c.sheet.asset.w!, c.sheet.asset.h!));
+  };
+
+  it('cuts each figure into pub/ (3:4, named by the live sheet), and the snapshot carries only those crops', async () => {
+    const doc = castDoc();
+    setup(doc);
+    await seedSheets(doc);
+    await publish(ctx, { visibility: 'unlisted' });
+    const row = store.rows.get('proj-1')!;
+    const crops = assets.puts.filter((p) => p.contentType === 'image/webp');
+    expect(crops).toHaveLength(2);
+    expect(crops.every((p) => new RegExp(`^pub/${row.assetKey}/cast-[0-9a-f]{12}\\.webp$`).test(p.path))).toBe(true);
+    const snap = row.snapshot!;
+    for (const c of snap.cast) {
+      expect(c.sheet.status).toBe('ready');
+      expect(c.sheet.asset!.path).toMatch(new RegExp(`^pub/${row.assetKey}/cast-`));
+      expect(c.sheet.asset!.w! / c.sheet.asset!.h!).toBeCloseTo(3 / 4, 1);
+      expect(keys(c.sheet.asset!)).toEqual(['at', 'h', 'path', 'source', 'w']);
+    }
+    // The public reader shows the same page from the crops alone, each used whole.
+    expect(castPageShown(snap)).toBe(true);
+    expect(castPlateMembers(snap).map((m) => m.crop.w)).toEqual([1, 1]);
+    expect(snapshotPaths(snap)).toEqual(expect.arrayContaining(crops.map((p) => p.path)));
+    const json = JSON.stringify(snap);
+    expect(json).not.toMatch(/u\/user-1|proj-1|PRIVATE-LOOK/);
+    // The owner's premiere mark never reaches readers, and never makes the published version "behind".
+    expect(snap.book).toMatchObject({ castPage: true });
+    expect(snap.book).not.toHaveProperty('premieredAt');
+    const replayed = { ...ctx.session.doc, book: { ...ctx.session.doc.book!, premieredAt: 1_799_999_999_999 } };
+    expect(contentFingerprint(replayed, row.languages)).toBe(contentFingerprint(ctx.session.doc, row.languages));
+  });
+
+  it('never publishes an uploaded, handmade, over-rated or unchecked sheet; a crop that fails drops that member, not the publish', async () => {
+    const doc = castDoc();
+    const [lead, support] = doc.cast;
+    const variants = [
+      { ...support, sheet: ready(`sheet-${support.id}`, { source: 'upload' }) },
+      { ...support, artSource: 'artwork' as const },
+      { ...support, sheet: ready(`sheet-${support.id}`, { safety: { assessed: 'PG-13', at: 1, by: 'qc' } }) },
+      { ...support, sheet: ready(`sheet-${support.id}`, { safety: undefined }) }
+    ];
+    for (const other of variants) {
+      const plan = planSnapshot({ ...doc, cast: [lead, other] }, { assetKey: 'K'.repeat(22), pageIds: doc.pages.map((p) => p.id), includeCover: true, languages: ['en'] });
+      expect(Object.keys(plan.castCrops || {})).toEqual([lead.id]);
+    }
+    expect(planSnapshot({ ...doc, book: { ...doc.book!, castPage: undefined } }, { assetKey: 'K'.repeat(22), pageIds: [], includeCover: false, languages: ['en'] }).castCrops).toBeUndefined();
+
+    setup(doc);
+    await seedSheets(doc);
+    assets.missing.add(support.sheet.asset!.path);
+    const view = await publish(ctx, { visibility: 'unlisted' });
+    expect(view.status).toBe('live');
+    const snap = store.rows.get('proj-1')!.snapshot!;
+    expect(snap.cast.find((c) => c.id === lead.id)!.sheet.status).toBe('ready');
+    expect(snap.cast.find((c) => c.id === support.id)!.sheet).toEqual({ status: 'none', history: [] });
+  });
+
+  it('a book without the page publishes exactly as before: no crops, no sheets', async () => {
+    const doc = richDoc();
+    setup(doc);
+    await publish(ctx, { visibility: 'unlisted' });
+    expect(assets.puts.map((p) => p.contentType)).toEqual(['image/jpeg']);
+    for (const c of store.rows.get('proj-1')!.snapshot!.cast) expect(c.sheet).toEqual({ status: 'none', history: [] });
   });
 });

@@ -1014,7 +1014,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     ? withoutFullStop(t('theEnd'))
     : shown.length > 1 && shown.every((s) => s.page)
       ? `Pages ${shown[0].page!.n}–${shown[shown.length - 1].page!.n}`
-      : shown.map((s) => (s.kind === 'cover' ? t('cover') : `${t('page')} ${s.page!.n}`)).join(' + ');
+      : shown.map((s) => (s.kind === 'cover' ? t('cover') : s.kind === 'plate' || !s.page ? s.label : `${t('page')} ${s.page.n}`)).join(' + ');
   const counter = layout === 'scroll' ? `${drawnPages} ${drawnPages === 1 ? 'page' : 'pages'}` : `${shownLabel} · ${viewIdx + 1}/${views.length}`;
   const prevLabel = rtl ? t('nextPage') : t('previousPage');
   const nextLabel = rtl ? t('previousPage') : t('nextPage');
@@ -1247,7 +1247,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       const c = slot.content;
       if (c.kind === 'blank') return null;
       const item = c.kind === 'item' ? items[c.index] : undefined;
-      const label = item ? (item.kind === 'cover' ? t('cover') : t('pageOf', { n: item.page!.n, total: totalPages })) : undefined;
+      const label = item ? (item.kind === 'cover' ? t('cover') : item.kind === 'plate' || !item.page ? item.label : t('pageOf', { n: item.page.n, total: totalPages })) : undefined;
       return (
         <div
           key={c.kind === 'item' ? `i${c.index}` : c.kind === 'endpaper' ? `ep-${c.side}` : c.kind}
