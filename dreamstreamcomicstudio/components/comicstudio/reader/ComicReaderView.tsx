@@ -164,6 +164,11 @@ export interface ComicReaderViewProps {
    * any shows an ink "Their page" that flips to them. Never passed by a shared or public reader.
    */
   theirPages?: Record<string, string[]>;
+  /**
+   * The owner's studio Read tab only: an action under "Nothing to read yet" (its "Read the plan" while pages are planned
+   * but none is drawn). Never passed by a shared or public reader.
+   */
+  emptyAction?: React.ReactNode;
 }
 
 /** Reader ink on paper (same in both themes, like the immersive reading room). */
@@ -341,6 +346,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   urlFor,
   initialMode,
   toolbarExtra,
+  emptyAction,
   className,
   onImageError,
   autoFocus = true,
@@ -982,9 +988,11 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   if (!items.length) {
     return (
       <div className={cx('relative flex h-full items-center justify-center p-6', className)} data-testid="comic-reader">
-        <EmptyHint icon={<BookOpen className="h-8 w-8" />} title="Nothing to read yet">
+        <EmptyHint icon={<BookOpen className="h-8 w-8" />} title="Nothing to read yet" action={emptyAction}>
           {doc.pages.length
-            ? 'Pages appear here as soon as they are drawn.'
+            ? emptyAction
+              ? 'Pages appear here as soon as they are drawn. Until then, read the plan in the reader: free, nothing is drawn.'
+              : 'Pages appear here as soon as they are drawn.'
             : 'Once pages are planned and drawn, read the finished comic here — page by page or as one long scroll.'}
         </EmptyHint>
         {overlay && (

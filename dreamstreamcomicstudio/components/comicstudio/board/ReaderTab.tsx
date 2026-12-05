@@ -29,7 +29,7 @@
 // duplicate homes (docs/design/clean-and-smooth.md, C2).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
@@ -61,8 +61,13 @@ import { ShareSheet } from '../share/ShareSheet';
 import { useShareCapabilities } from '../share/useShareCapabilities';
 import { FOCUS_ITEM, FOCUS_RING, OVERLINE, RADIUS_CONTROL, SHADOW_SOFT, STATUS_SURFACE } from '../../chat/studioDesign';
 import { hasReadablePage } from '../reader/readerModel';
+import { storyboardOffered } from '../confidence/storyboardModel';
 import { CLEAR } from './boardModel';
 import { GhostButton, InlineField, PrimaryButton, Segmented, Surface, SwitchRow, cx } from './ui';
+
+// "Read the plan" (dr-storyboard): the owner's Storyboard reader loads on first use (its wireframes, panel sheet and
+// Approve page are nobody else's download).
+const StoryboardReader = React.lazy(() => import('../confidence/StoryboardReader'));
 
 const LARGE_PNG_EDGE = 3840;
 
@@ -225,6 +230,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [lookOpen, setLookOpen] = useState(false);
   // `readAloud`: open reading aloud (a Read to me chip, Table read). `tableRead`: the owner's Table read ("Flag this line").
   const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean; tableRead?: boolean } | null>(null);
+  // "Read the plan": the owner's Storyboard reader (every planned page, drawn or not, in the real reader).
+  const [storyboard, setStoryboard] = useState(false);
   const sheetAnchor = useRef<HTMLSpanElement>(null);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -281,13 +288,21 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     answeredRequests.add(request);
     // A handmade book just drawn opens on its cover intro: the child's real cover, then page 1.
     // "Read to me" (a done chip): straight into the book, reading aloud (the chip's click unlocked speech).
-    if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
+    // "Read the plan" (a plan card, the Pages tab): the Storyboard reader, while a planned page is still to draw (once
+    // every page is drawn, the tab itself shows the finished book).
+    if (request.storyboard) {
+      if (storyboardOffered(doc)) setStoryboard(true);
+    } else if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
     else if (request.share) setShareOpen(true);
+    // The doc is read once, for this request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
   const set = (s: ExportState) => mounted.current && setState(s);
   const working = state.kind === 'working';
   const drawn = !!doc.cover.render.asset?.path || doc.pages.some(hasReadablePage);
+  // A planned page is not drawn yet: the plan can be read (free) in the reader.
+  const planOffered = storyboardOffered(doc);
   const gifReady = doc.pages.filter(hasFinishedPageArt).length >= 2;
   const exportLabel = editionName ? ` (${editionName})` : '';
   // The exporters get the SOURCE doc and the edition's code: "-te" file names, that script's faces.
@@ -427,6 +442,21 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   // sound right. Offered only when the device has a voice for the edition on screen.
   const canTableRead = useHasVoice(L.lang);
   const tableFlags = useTableReadFlags(doc);
+  const openStoryboard = () => {
+    setSheetOpen(false);
+    setStoryboard(true);
+  };
+  const readPlanButton = (dense: boolean) => (
+    <GhostButton
+      size="sm"
+      onClick={openStoryboard}
+      aria-label="Read the plan"
+      title="Read every planned page in the reader before it is drawn. Free."
+      data-action="read-plan"
+    >
+      <LayoutTemplate className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read the plan</span>
+    </GhostButton>
+  );
   const openTableRead = () => {
     unlockSpeech();
     setSheetOpen(false);
@@ -469,6 +499,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       >
         <Expand className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden sm:inline'}>Read full screen</span>
       </PrimaryButton>
+      {planOffered && readPlanButton(dense)}
       {canTableRead && (
         <GhostButton size="sm" onClick={openTableRead} aria-label="Table read" title="Hear it read aloud on this device and flag lines to fix" data-action="table-read">
           <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
@@ -601,6 +632,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           urlFor={studio.urlFor}
           autoFocus={false}
           toolbarExtra={drawn && compactH ? actions(true) : undefined}
+          // Nothing drawn yet but the pages are planned: the empty reader offers the plan (the owner's Read tab only).
+          emptyAction={!drawn && planOffered ? readPlanButton(false) : undefined}
           // One full-screen entry (declutter F1): "Read full screen" above (or folded into this toolbar at a compact
           // height) opens the immersive reader; the inline reader's own browser full-screen icon stays off.
           fullscreenControl={false}
@@ -709,6 +742,21 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard } : undefined}
           onExit={() => setImmersive(null)}
         />
+      )}
+      {storyboard && (
+        <React.Suspense fallback={null}>
+          <StoryboardReader
+            studio={studio}
+            doc={doc}
+            language={L.slot}
+            onExit={() => setStoryboard(false)}
+            // Every planned page got drawn while reading: the finished book, in the normal reader.
+            onReadDrawn={() => {
+              setStoryboard(false);
+              setImmersive({ intro: false });
+            }}
+          />
+        </React.Suspense>
       )}
     </div>
   );

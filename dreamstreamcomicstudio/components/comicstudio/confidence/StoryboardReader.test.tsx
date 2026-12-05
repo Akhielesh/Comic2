@@ -1,0 +1,280 @@
+// "Read the plan" (dr-storyboard) in the real reader: a planned page shows its pencil wireframe, its beats and its
+// lettered lines, the HUD says "Storyboard: not drawn yet", a tapped panel opens its sheet ("Change this panel" puts
+// "Page 2, panel 1: " in the message box), and the last page holds the one estimate and the normal Approve in ink, a
+// share of the usage for governed people, and no second price while an approval is open.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import type { ComicDoc, Gate } from '../../../shared/comic/doc';
+import { fakeUrlFor, makeSampleDoc } from '../board/__fixtures__/sampleDoc';
+import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus';
+import { estimatePlanRender } from '../conversation/cards/PlanCard';
+import { resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
+import { resetSpeechForTests } from '../../../services/speech';
+import { narrationScript } from '../immersive/narration';
+import { pageImageCache } from '../immersive/pageImageCache';
+import { storyboardItems } from './storyboardModel';
+import { StoryboardReader, storyboardApproveLabel, storyboardEndState, type StoryboardStudio } from './StoryboardReader';
+
+const NO_DOLLARS = /\$\s?\d/;
+
+/** Three pages: page 1 drawn, pages 2 and 3 planned (not drawn). A draft plan. */
+const planDoc = (mutate?: (d: ComicDoc) => void): ComicDoc =>
+  makeSampleDoc((d) => {
+    d.pages = d.pages.slice(0, 3).map((p, i) => (i === 0 ? p : { ...p, render: { status: 'none', history: [] }, balloons: [] }));
+    d.format = { ...d.format, pageCount: 3 };
+    mutate?.(d);
+  });
+
+const studioOf = (doc: ComicDoc, extra: Partial<StoryboardStudio> = {}): StoryboardStudio => ({
+  doc,
+  error: null,
+  act: vi.fn(async () => undefined),
+  urlFor: vi.fn(fakeUrlFor),
+  caps: DEFAULT_CAPS,
+  byok: false,
+  ...extra
+});
+
+const openGate = (): Gate => ({
+  id: 'gate_sb',
+  action: { type: 'render_pages' },
+  title: 'Draw 2 pages?',
+  summary: '',
+  estimateUsd: 0.2,
+  imageCount: 2,
+  model: 'x',
+  createdAt: 1,
+  status: 'open',
+  reason: 'policy'
+});
+
+const realMatchMedia = window.matchMedia;
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('prefers-reduced-motion'),
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false
+  })) as unknown as typeof window.matchMedia;
+  Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['img'], { type: 'image/png' }), { status: 200 })));
+  let n = 0;
+  (URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL = () => `blob:test/${(n += 1)}`;
+  (URL as unknown as { revokeObjectURL: (u: string) => void }).revokeObjectURL = () => undefined;
+  (HTMLImageElement.prototype as unknown as { decode: () => Promise<void> }).decode = () => Promise.resolve();
+  vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+  showDollarPrices();
+});
+
+afterEach(() => {
+  cleanup();
+  window.matchMedia = realMatchMedia;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  pageImageCache.clear();
+  resetUsageStatus();
+});
+
+const reader = () => screen.getByTestId('immersive-reader');
+const key = (k: string) => fireEvent.keyDown(reader(), { key: k });
+const note = () => screen.queryByTestId('reader-hud-note')?.textContent ?? '';
+
+describe('StoryboardReader', () => {
+  it('reads the book straight through: art for the drawn page, the plan for the rest, with beats and lettered lines', () => {
+    render(<StoryboardReader studio={studioOf(planDoc())} doc={planDoc()} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    // Page 1 is drawn: the HUD says Storyboard only.
+    expect(screen.getByTestId('reader-hud-counter').textContent).toMatch(/1/);
+    expect(note()).toMatch(/^Storyboard ·/);
+    key('ArrowRight');
+    // Page 2 is a plan: the pencil wireframe on the reader's paper, its beats as captions, its lines lettered.
+    expect(note()).toMatch(/^Storyboard: not drawn yet ·/);
+    const page2 = document.querySelector('[data-testid="storyboard-page"][data-page-id="pg_2"]') as HTMLElement;
+    expect(page2).toBeTruthy();
+    expect(page2.querySelector('[data-wireframe-tone="pencil"]')).toBeTruthy();
+    const caption = page2.querySelector('[data-storyboard-panel="2:2"]') as HTMLElement;
+    expect(caption.tagName).toBe('BUTTON');
+    expect(caption.textContent).toContain('Maya slips a saffron tin into her satchel.');
+    // The real lettering engine letters the scripted lines on the plan (in its comic capitals, wrapped to the balloon).
+    const lettered = (page2.textContent ?? '').replace(/\s+/g, '');
+    expect(lettered).toContain('JUSTONEMORE…');
+    expect(lettered).toContain('YOUOWEMEANEXPLANATION,MAYA.');
+    // No colour in the reader: the planned page carries no hue token.
+    expect(page2.innerHTML).not.toMatch(/--ds-(hue|accent|spark|art)/);
+  });
+
+  it('a tapped panel opens its sheet; Escape closes it (not the reader) and focus goes back to the caption', () => {
+    const onExit = vi.fn();
+    render(<StoryboardReader studio={studioOf(planDoc())} doc={planDoc()} onExit={onExit} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    const caption = document.querySelector('[data-storyboard-panel="2:3"]') as HTMLElement;
+    fireEvent.click(caption);
+    const sheet = screen.getByTestId('storyboard-panel-sheet');
+    expect(within(sheet).getByRole('heading', { name: 'Page 2, panel 3' })).toBeTruthy();
+    expect(sheet.textContent).toContain('Arjun grabs her wrist; the vendor gapes behind them.');
+    expect(sheet.textContent).toContain('Vendor (shouting): Thief!');
+    expect(sheet.textContent).toContain('Arjun: You owe me an explanation, Maya.');
+    expect(sheet.textContent).toContain('Sound: GRAB');
+    expect(document.activeElement).toBe(sheet);
+    // An arrow inside the sheet does not turn the page under it.
+    fireEvent.keyDown(sheet, { key: 'ArrowRight' });
+    expect(note()).toMatch(/not drawn yet/);
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(screen.queryByTestId('storyboard-panel-sheet')).toBeNull();
+    expect(onExit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(caption);
+  });
+
+  it('"Change this panel" closes the reader and puts "Page 2, panel 1: " in the message box', async () => {
+    const onExit = vi.fn();
+    const asks: ComposeRequest[] = [];
+    const listen = (e: Event) => asks.push((e as CustomEvent<ComposeRequest>).detail);
+    window.addEventListener(COMPOSE_EVENT, listen);
+    try {
+      render(<StoryboardReader studio={studioOf(planDoc())} doc={planDoc()} onExit={onExit} onReadDrawn={() => undefined} />);
+      key('ArrowRight');
+      fireEvent.click(document.querySelector('[data-storyboard-panel="2:1"]') as HTMLElement);
+      fireEvent.click(screen.getByTestId('storyboard-change-panel'));
+      expect(onExit).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(asks).toEqual([{ text: 'Page 2, panel 1: ', focus: true }]));
+    } finally {
+      window.removeEventListener(COMPOSE_EVENT, listen);
+    }
+  });
+
+  it('the last page holds the one estimate and the normal Approve (approve, then draw at the price shown)', async () => {
+    const doc = planDoc();
+    const studio = studioOf(doc);
+    render(<StoryboardReader studio={studio} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('End');
+    const end = await screen.findByTestId('storyboard-end');
+    const usd = estimatePlanRender(doc, false).estimate.usd;
+    expect(usd).toBeGreaterThan(0);
+    // One price on the page, and it is the plan card's own estimate.
+    expect(within(end).getByTestId('storyboard-estimate').textContent).toMatch(/\$\d/);
+    expect(end.textContent!.match(/\$\d/g)).toHaveLength(1);
+    expect(end.textContent).toContain('1 of 3 pages drawn · 2 not drawn yet');
+    // In ink: the paper's filled recipe, never a hue or the spark.
+    const approve = within(end).getByRole('button', { name: 'Approve & render all' });
+    expect(approve.className).toContain('bg-[var(--ds-reader-ink)]');
+    expect(end.innerHTML).not.toMatch(/--ds-(hue|accent|spark)/);
+    fireEvent.click(approve);
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(2));
+    expect(studio.act).toHaveBeenNthCalledWith(1, { type: 'approve_plan' });
+    expect(studio.act).toHaveBeenNthCalledWith(2, { type: 'render_pages', quotedUsd: usd });
+  });
+
+  it('governed people see a share of their usage, never dollars', async () => {
+    showUsagePrices(1);
+    const doc = planDoc();
+    render(<StoryboardReader studio={studioOf(doc, { byok: false })} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('End');
+    const end = await screen.findByTestId('storyboard-end');
+    expect(within(end).getByTestId('storyboard-estimate').textContent).toMatch(/of your usage/);
+    expect(end.textContent).not.toMatch(NO_DOLLARS);
+  });
+
+  it('while an approval is open there is no second price and no button that spends', async () => {
+    const doc = planDoc((d) => {
+      d.gate = openGate();
+    });
+    render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('End');
+    const end = await screen.findByTestId('storyboard-end');
+    expect(end.textContent).toContain('Waiting for your OK in the studio.');
+    expect(end.textContent).not.toMatch(/\$\d/);
+    expect(within(end).queryByRole('button', { name: /Approve|Draw/ })).toBeNull();
+  });
+
+  it('a page drawn while reading turns from its plan into its art; with nothing left, "Read it" opens the finished book', async () => {
+    const doc = planDoc();
+    const onReadDrawn = vi.fn();
+    const { rerender } = render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={onReadDrawn} />);
+    expect(document.querySelector('[data-page-id="pg_2"][data-testid="storyboard-page"]')).toBeTruthy();
+    const drawn: ComicDoc = {
+      ...doc,
+      planStatus: 'approved',
+      pages: doc.pages.map((p) => (p.id === 'pg_1' ? p : { ...p, render: { status: 'ready', history: [], asset: { path: `u/${p.id}.png`, source: 'generated', at: 1, w: 1000, h: 1500 } } }))
+    };
+    rerender(<StoryboardReader studio={studioOf(drawn)} doc={drawn} onExit={() => undefined} onReadDrawn={onReadDrawn} />);
+    expect(document.querySelector('[data-testid="storyboard-page"]')).toBeNull();
+    key('End');
+    const end = await screen.findByTestId('storyboard-end');
+    expect(end.textContent).toContain('Every planned page is drawn.');
+    fireEvent.click(within(end).getByRole('button', { name: 'Read it' }));
+    expect(onReadDrawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('storyboardEndState', () => {
+  it('draft → Approve & render all; approved → Draw N pages; held back → named; drawing; gate; done', () => {
+    const draft = planDoc();
+    const s = storyboardEndState(draft, false);
+    expect(s).toMatchObject({ kind: 'draw', draft: true, pages: 2, drawing: 0, held: '' });
+    expect(storyboardApproveLabel(s as Extract<typeof s, { kind: 'draw' }>)).toBe('Approve & render all');
+
+    const approved = planDoc((d) => {
+      d.planStatus = 'approved';
+    });
+    const a = storyboardEndState(approved, false);
+    expect(a.kind === 'draw' && storyboardApproveLabel(a)).toMatch(/^Draw 2 pages/);
+
+    const drawing = planDoc((d) => {
+      d.pages = d.pages.map((p) => (p.id === 'pg_1' ? p : { ...p, render: { status: 'rendering', history: [] } }));
+    });
+    expect(storyboardEndState(drawing, false)).toEqual({ kind: 'drawing', drawing: 2 });
+
+    expect(storyboardEndState(planDoc((d) => (d.gate = openGate())), false)).toEqual({ kind: 'waiting' });
+
+    const done = planDoc((d) => {
+      d.pages = d.pages.map((p) => ({ ...p, render: { status: 'ready', history: [], asset: { path: `u/${p.id}.png`, source: 'generated', at: 1 } } }));
+    });
+    expect(storyboardEndState(done, false)).toEqual({ kind: 'done' });
+  });
+
+  it('Read to me stays: it reads the planned pages’ scripted lines too, in reading order', () => {
+    const spoken: Array<{ text: string }> = [];
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => [{ name: 'Ava', lang: 'en-US', localService: true, default: true }],
+      speak: vi.fn((u: { text: string }) => spoken.push(u)),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    });
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+    resetSpeechForTests();
+    const doc = planDoc((d) => (d.reader = { ...d.reader, readAloud: true }));
+    // The script the reader reads: every page's lines in page order, planned pages included.
+    const script = narrationScript(doc, storyboardItems(doc));
+    const planned = script.filter((l) => l.pageId === 'pg_2');
+    expect(planned.length).toBeGreaterThan(0);
+    render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    expect(note()).toMatch(/^Storyboard: not drawn yet/);
+    // On a planned page, Read to me starts with that page's first scripted line.
+    fireEvent.click(screen.getByTestId('narration-ready'));
+    expect(spoken.map((u) => u.text).filter((t) => t.trim())[0]).toBe(planned[0].text);
+    resetSpeechForTests();
+  });
+
+  it('act is never called just by reading (free)', async () => {
+    const doc = planDoc();
+    const studio = studioOf(doc);
+    render(<StoryboardReader studio={studio} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('ArrowRight');
+    key('ArrowRight');
+    key('End');
+    await screen.findByTestId('storyboard-end');
+    await act(async () => undefined);
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+});

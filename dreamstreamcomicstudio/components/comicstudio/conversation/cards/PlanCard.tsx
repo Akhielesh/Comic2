@@ -24,6 +24,7 @@ import { TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, cx, plural } from '../ui';
 import { heldBackPages } from '../../board/boardModel';
 import { useAction, useStudioSequenceGuard } from './useAction';
+import { storyboardOffered } from '../../confidence/storyboardModel';
 
 type PlanCardData = Extract<Card, { type: 'plan' }>;
 
@@ -200,6 +201,12 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
             </PrimaryButton>
           )
         ) : null}
+        {storyboardOffered(doc) && (
+          // dr-storyboard: every planned page in the real reader before it is drawn (free).
+          <GhostButton size="sm" className="tap-target" data-action="read-plan" onClick={() => studio.runClientAction({ type: 'open_reader', storyboard: true })}>
+            Read the plan
+          </GhostButton>
+        )}
         <GhostButton size="sm" className="tap-target" onClick={() => studio.setTab('pages')}>
           Open plan
         </GhostButton>

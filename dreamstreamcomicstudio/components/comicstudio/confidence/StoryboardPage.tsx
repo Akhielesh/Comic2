@@ -11,34 +11,20 @@
 //
 // The reader supplies the page's words to screen readers in reading order (its transcript), so the lettering stays
 // hidden from them here as on a drawn page; the captions are real buttons named by their beat.
+//
+// Only the owner's StoryboardReader loads this file: it hands it to the reader through StoryboardContext (`Page`), so
+// the shared, public and embedded readers never download it.
 
-import React, { createContext, useContext, useMemo } from 'react';
-import type { ComicDoc, Page } from '../../../shared/comic/doc';
+import React, { useContext, useMemo } from 'react';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { BalloonLayer } from '../board/BalloonLayer';
 import { PageWireframe } from '../breakdown/PageWireframe';
 import { END_CARD_RECIPES } from '../immersive/EndCard';
 import { cn } from '../../../lib/utils';
-import { panelBeat, panelRefOf, type StoryboardPanelRef } from './storyboardModel';
+import { StoryboardContext, type StoryboardPageProps } from './storyboardContext';
+import { panelBeat, panelRefOf } from './storyboardModel';
 
-/** What a tapped panel caption calls (the owner's StoryboardReader opens the panel's sheet). Null: captions are text. */
-export interface StoryboardTap {
-  onPanel(ref: StoryboardPanelRef, opener: HTMLElement): void;
-}
-export const StoryboardContext = createContext<StoryboardTap | null>(null);
-
-export interface StoryboardPageProps {
-  doc: ComicDoc;
-  /** The blueprint page (the storyboard item's page). */
-  page: Page;
-  /** The page box on screen (CSS px). */
-  width: number;
-  height: number;
-  /** Page aspect (w/h) of the box. */
-  aspect: number;
-  letteringAriaHidden: boolean;
-  visibleLineIds?: ReadonlySet<string>;
-}
+export type { StoryboardPageProps };
 
 /** Caption type that grows with the page and stays readable on a phone (px). */
 const captionPx = (width: number) => Math.round(Math.max(10, Math.min(13, width * 0.026)));
