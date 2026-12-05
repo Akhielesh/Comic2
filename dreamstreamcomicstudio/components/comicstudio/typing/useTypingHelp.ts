@@ -3,7 +3,8 @@
 //
 // - One local idle timer, cleared on every input, on composition and on unmount. Nothing calls /api; the only network
 //   is the word list, fetched once (lexicon.ts) the first time the box gets focus.
-// - IME composition (compositionstart … compositionend, isComposing, keyCode 229) is never fixed and sets no timer.
+// - IME composition (compositionstart … compositionend, isComposing, keyCode 229) is never fixed and sets no timer; nor
+//   is a paste, a drop, the system's own replacement text or the box's own undo and redo (typing only).
 // - Fixes go in with `setRangeText(…, 'preserve')` (the caret stays where it was) and one bubbling `input` event, so a
 //   React-controlled box takes the new value through its own onChange.
 // - Undo puts back the exact text and caret of the moment before the fixes (or, after more typing, changes each word
@@ -69,6 +70,8 @@ export interface TypingHelpOptions {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+/** Input that is not typing (InputEvent.inputType): never sets the timer. */
+const NOT_TYPING = /^(?:insertFromPaste|insertFromDrop|insertFromYank|insertReplacementText|history)/;
 
 const fixedWords = (n: number): string => (n === 1 ? 'Fixed 1 word' : `Fixed ${n} words`);
 
@@ -183,6 +186,9 @@ export function useTypingHelp(opts: TypingHelpOptions): TypingHelp {
       const b = batchRef.current;
       if (b && Math.abs(el.value.length - b.after.length) > ROW_DRIFT) show(null);
       if (composing.current || (e as InputEvent).isComposing) return;
+      // Typing only: a paste or a drop (a script brought in whole), the system's own replacement (its autocorrect or a
+      // suggestion picked) and the box's own undo or redo are left as they came.
+      if (NOT_TYPING.test((e as InputEvent).inputType ?? '')) return;
       timer.current = setTimeout(fixNow, o.idleMs ?? TYPING_IDLE_MS);
     },
     [fixNow, show, stopTimer]

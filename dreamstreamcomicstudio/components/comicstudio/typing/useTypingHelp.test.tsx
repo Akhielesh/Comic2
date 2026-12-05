@@ -137,6 +137,19 @@ describe('useTypingHelp', () => {
     expect(box().value).toBe('a dragun ');
   });
 
+  it('a paste, a drop, the system’s own replacement and the box’s own undo are not typing: no timer, no fix', () => {
+    render(<Box />);
+    for (const inputType of ['insertFromPaste', 'insertFromDrop', 'insertReplacementText', 'historyUndo', 'historyRedo']) {
+      type(`teh dog ${inputType} `, { inputType });
+      pause(TYPING_IDLE_MS * 2);
+      expect(box().value).toBe(`teh dog ${inputType} `);
+    }
+    // Typing after it is typing again.
+    type('teh dog ran ', { inputType: 'insertText' });
+    pause();
+    expect(box().value).toBe('the dog ran ');
+  });
+
   it('nothing is fetched before the box gets focus, then the list once, from our own /lexicon/ (never /api)', async () => {
     __resetLexiconForTests();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('nope', { status: 404 }));
