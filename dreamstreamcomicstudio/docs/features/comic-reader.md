@@ -1,8 +1,9 @@
 # Comic reader: page turns, reader tokens and never-blank turns
 
 The immersive reader (`components/comicstudio/immersive/`) is the full-screen reader for a comic's pages: book,
-guided view and webtoon. This page is its performance and token contract since Program 3 RD-A (S2a, 2026-11), and
-the page-turn contract every reader shares (fx-reader, 2026-11). The inline reader is
+guided view and webtoon. This page is its performance and token contract since Program 3 RD-A (S2a, 2026-11),
+the page-turn contract every reader shares (fx-reader, 2026-11), and Read to me, the on-device narration in every
+immersive reader (fn-readaloud, 2026-12). The inline reader is
 `components/comicstudio/reader/ComicReaderView.tsx`; older (Classic) comics open in `components/ComicReader.tsx`. The
 shared design-system view of the reader tokens is in `docs/design/design-system.md` ("Reader tokens").
 
@@ -237,6 +238,80 @@ the notebook's paper; `docs/features/handmade-books.md` § Privacy and sharing),
 from the same masked copy. The reader itself changes nothing: it shows the snapshot's cover as it is (lettering
 `in_art`, no title over the child's own). The owner's reader in the studio shows the cover as it is, name and all.
 Shared readers stay read-only with downloads on, and never show "Their page".
+
+## Read to me (fn-readaloud)
+
+Every immersive reader can read the comic aloud: the owner's full-screen reader in the studio, a shared link and the
+public reader at `/c/<slug>` (all three are `ImmersiveReader`). It uses the browser's own speech synthesis with the
+voices on this device only (`services/speech.ts`): nothing calls `/api`, nothing is sent anywhere and it costs nothing.
+The classic inline reader (`reader/ComicReaderView.tsx`) and older Classic comics (`components/ComicReader.tsx`) do not
+read aloud; the owner's inline Read view opens the full-screen reader for it (below).
+
+- **When it shows.** The HUD's **Read to me** button (`data-testid="reader-hud-read-to-me"`) shows only when the device
+  has a local voice for the reading language (`voiceFor`, the same language or nothing, never a cloud voice) and the
+  edition has words. Without one there is no button, no bar and no setting. Shared and public readers only read: they
+  never get Table read (below), and downloads stay as they were.
+- **What it says** (`immersive/narration.ts`, pure). The cover's title and tagline, then each page's panels in the
+  order Guided View uses (`pageTranscript.panelOrder` over `guidedModel.readingOrder`: right to left for a
+  right-to-left book), each panel's lines in their written order. Both pages of a spread are read, in reading order. Only the words are spoken, never the transcript's framing ("Panel 2.", "says:"). Captions and titles
+  get the narrator (the device's default voice for the language); each speaker gets a steady voice, pitch and rate,
+  seeded by the character's id (`hashString`), so Maya always sounds like Maya. Whispers are softer and slower,
+  thoughts a little quieter, shouts quicker. An untranslated line keeps its own language and voice. Withheld and
+  wordless pages add nothing.
+- **Following the voice** (`immersive/useNarration.ts`). After the last line on the pages in view the page turns by
+  itself after a short breath; a wordless page holds for 2 s, then turns; after the last line the book turns to the
+  End card and stops. A turn the person makes (swipe, key, scrubber) takes over: reading carries on from the first line
+  of the page they turned to. In the scrolling column the column scrolls to each panel instead of turning. The only
+  timer is that hold, a local UI timeout cleared on every change, pause, stop and unmount.
+- **Guided follow.** While a line is read at the whole-page fit, the camera eases to its panel and the spotlight dims
+  around it (`BookStage focus`, `guidedModel.cameraFor`, capped zoom). A turn eases the camera home first. With reduced
+  motion (the OS setting or the reader's own) the camera never moves; only the spotlight marks the panel. A page laid
+  out to the width is not followed.
+- **The spoken balloon** gets an ink ring (`BalloonLayer`, `SpokenLineContext`): a 2 px ink line just outside its outline
+  with a paper halo so it reads on dark art, turning with the balloon. No colour. Lettering painted into the art
+  (`in_art`) has no balloon to ring.
+- **The controls** (`immersive/NarrationBar.tsx`): one glass bar in the bottom thumb zone, in place of the scrubber
+  while it is open, with one large Play/Pause in the middle, the previous and next line on either side (pointing the
+  way the book reads), the speed (0.75×, 1×, 1.25×) and Stop. It stays while the HUD fades. **Space** plays and pauses
+  while the bar is open (instead of turning). Pause cancels the voice and keeps the line; Play says that line again
+  (pause and resume are unreliable across browsers). **Media Session**: headphone and lock-screen play, pause, previous
+  and next line, with the comic's title and author.
+- **Settings** (`ReaderSettingsSheet`, shown only with a voice): Read to me speed and **Skip sound effects**. Both stay
+  on this device (`readerPrefs`: `readRate` 0.75 or 1.25, `skipSfx`; absent is 1× and read them, so prefs stored
+  before read back unchanged).
+- **Stops by itself.** It pauses on its line when the tab goes to the background (`visibilitychange`) and when anything
+  else starts speaking (Listen, the composer's mic, a speaker on choices: one owner per window); it stops when the
+  reader closes.
+- **Every name speaks the reading language** (`readerStrings`: `readToMe`, `playReading`, `pauseReading`,
+  `previousLine`, `nextLine`, `readingSpeed`, `stopReading`, `flagLine`, `lineFlagged`, `skipSoundEffects`).
+- **The creator's choice** (`ReaderSettings.readAloud`, `readAloudOf`): storybooks open with the bar ready, everything
+  else does not, unless the creator says otherwise: the **Read to me** switch in the Read view's Reader look sheet, or the
+  Director (`set_reader_options readAloud`, free; null clears it, as the undo of a first choice does). Ready means the bar shows; Play still waits for a tap, since nothing speaks by itself. Older comics with
+  no choice follow their kind.
+- **Opening it reading.** `open_reader {immersive: true, readAloud: true}` (a `ReaderRequest` with `readAloud`) opens the
+  owner's full-screen reader past the cover intro and starts reading as soon as the device's voices are known; the tap
+  that asked for it unlocks speech (`unlockSpeech`, one silent utterance, as iOS needs a gesture). Young and simple
+  creators get it as the **Read to me** chip on a finished comic (`simple-creation.md` § 6).
+
+### Table read (the owner's studio Read view)
+
+The owner's Read tab shows a ghost **Table read** button (`data-action="table-read"`) only when the device has a voice
+for the edition. It opens the full-screen reader reading aloud with **Flag this line** in the bar (and headphone
+"next" flags the line instead of skipping it). Flags live on this device, one key per comic
+(`services/tableReadFlags.ts`, `comicstudio.tableRead.v1.<comicId>`, the newest 200 kept; with storage blocked they last the visit), and a
+flag whose line left the comic drops out. Under the reader a strip says "N lines flagged in your Table read" with
+**Send to the Director** and **Clear**. Send puts one message in the composer (`composerBus.composeInStudio`, focused)
+and never sends it: the owner reads it and taps Send. The message (`shared/comic/reviewNotes.tableReadMessage`) lists
+each flagged line in reading order with its page, panel and who says it, the words quoted, capped at 20 lines ("(and N more)"). Only the
+studio's Read tab passes `tableRead` to `ImmersiveReader`; the shared and public readers never do.
+
+Proof: `immersive/narration.test.ts` (order, right to left, Skip sound effects, voice seeding, whispers and shouts,
+Arabic lines), `immersive/useNarration.test.ts` (turns, takeover, pause, the hidden tab, Media Session, the Table read
+flag on next), `immersive/ImmersiveReader.readAloud.test.tsx` (no voice no button, Space, the hidden tab, the creator's
+choice, the speed kept, the read-only gate: only the studio's Read view passes Table read), `services/speech.test.ts`,
+`services/tableReadFlags.test.ts`, `shared/comic/reviewNotes.tableRead.test.ts`, `board/ReaderTab.tableRead.test.tsx`,
+`immersive/readerPrefs.test.ts`, `i18n/readerStrings.test.ts`, `server/src/comic/sanitize/reader.test.ts`,
+`server/src/comic/tools/reader.test.ts`.
 
 ## Reserved names
 

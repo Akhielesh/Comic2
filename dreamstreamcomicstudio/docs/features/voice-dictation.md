@@ -4,7 +4,8 @@ Dictation transcribes speech **fully in the browser** with open-source Whisper v
 transformers.js — WebGPU where the engine that runs has it and the device has a usable GPU,
 WASM otherwise. Audio never leaves the
 device; no API key or inference service is involved. The browser's own online
-dictation (Web Speech) is offered as the instant alternative. (Short readme:
+dictation (Web Speech) is offered as the instant alternative. Reading words back aloud (Listen, Read to me, the
+speaker on choices) shares one on-device speech channel, below. (Short readme:
 `services/dictation/README.md`; this is the full doc. It names functions, not line
 numbers, so it does not go stale as the files change.)
 
@@ -305,6 +306,39 @@ same-origin documents only, still denied to embedded third-party frames.
   The boxes come after the mic in the DOM, so Tab from the caret reaches the open settings next. Tokens only
   (`Z.popover`, `OVERLAY`, `STATUS_*`). Checked in Chromium by `tests/e2e/studio.dictation.spec.ts` at 320, 390,
   768 and 1280 px (on screen, never over the text box, typing during a take kept, a second take starts empty).
+
+## Speaking back: the device's voice (fn-readaloud)
+
+The other direction, words read aloud, uses the browser's own speech synthesis with the voices on this device only:
+no model, no `/api` call, no cost, and the words never leave the device. `services/speech.ts` is the one speech channel
+for the whole app (what to say, plain words, sentence-sized pieces, the language and the voice, still comes from
+`services/readAloud.ts`):
+
+- **One owner per window.** SpeechSynthesis has one queue per window, so whoever starts speaking stops whoever spoke
+  before (`speak()` returns a handle; the one stopped hears `onDone('stopped')`), and `stopSpeaking()` stops anyone.
+  Pieces are spoken one after another, so a stop between sentences is immediate.
+- **The mic stops it.** Starting a take in Comic Studio's composer (`DictationButton onStart={stopSpeaking}`) and in
+  Chat's (`stopReadingAloud`) stops whatever is being read, so the microphone never hears a reply, a page or a set of
+  choices. A reader's Read to me pauses on its line and Play says it again.
+- **Local voices only** (`voiceFor`, `useSpeechVoices`, `useHasVoice`): the exact language or the same language, never a
+  cloud voice. The list fills a moment after load in Chrome; the hooks follow it. Where there is no voice for the
+  words, the reader's Read to me, Table read, the "Read to me" chip and the speaker on choices are not there at all.
+- **A tap unlocks it.** `unlockSpeech()` speaks one silent utterance once per page inside a tap (iOS speaks only from a
+  gesture), so a reader opened by the "Read to me" chip can start reading after it mounts.
+- **Who speaks through it:**
+  - Listen on a Chat answer and on a **Director reply** in Comic Studio (`ReadReplyAloud`, bug
+    code-chat-director-no-listen): a finished reply with words, its More included, in the reply's own language (an
+    Arabic reply gets an Arabic voice). It sits on the reply's action row beside the thumbs, never while the reply
+    streams, and is absent where the browser cannot speak. Cards and option sets get no Listen.
+  - **Read to me** in every immersive reader and the owner's **Table read** (`comic-reader.md` § Read to me).
+  - **The speaker on choices** (`conversation/cards/SpeakChoices.tsx`): one press reads the question, then each choice's
+    words; a second press stops. Every Picked-for-you card has it; a question card has it only for a young or simple
+    creator (a 48 px target) until it is answered. It is not there without a voice for the words' language.
+
+Proof: `services/speech.test.ts` (order, one owner, a handle stops only itself, errors, unlock, local voices),
+`components/comicstudio/conversation/MessageItem.listen.test.tsx` (an Arabic reply in an Arabic voice, More included,
+not while streaming, beside the thumbs, nothing without speech; Read to me chips per voice and without a voice),
+`conversation/cards/SpeakChoices.test.tsx`, `immersive/useNarration.test.ts` ("anything else speaking pauses it").
 
 ## Failure modes
 

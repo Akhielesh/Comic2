@@ -201,7 +201,8 @@ reads both parts.
 
 `chipPolicy` (`shared/comic/chipPolicy.ts`), on the server's suggestions and on whatever the studio would show (next
 steps, then suggestions, then the fallback):
-- **The cap:** young 2, simple 2, balanced 3, detailed 4.
+- **The cap:** young 2, simple 2, balanced 3, detailed 4. A quiet **Make another** (the `new_comic` client action, the
+  last chip on a finished comic) never counts toward it (`isQuietStep`; the client passes `stepOf` for its chip models).
 - **No chips at all while the reply carries an open blocking card:**
   - an unanswered options question;
   - the comic's open gate;
@@ -220,13 +221,17 @@ steps, then suggestions, then the fallback):
 - **Young and simple:**
   - "Pick a look" (free; it opens the Style tab's Look picker) instead of the paid "Show me 3 styles".
   - No character-sheet chips before there is a plan.
-  - Once the comic is done: **Read it · Make another**. "Make another" is the `new_comic` client action: the studio
+  - Once the comic is done: **Read to me · Read it · Make another** for a young creator, **Read it · Read to me · Make
+    another** for a simple one (fn-readaloud). "Read to me" (`READ_TO_ME`, `open_reader {immersive: true, readAloud:
+    true}`) opens the full-screen reader reading the book aloud in this device's own voices, free
+    (`comic-reader.md` § Read to me); the conversation drops it where the device has no voice for the comic's
+    language (`useHasVoice`), leaving Read it · Make another. "Make another" is the `new_comic` client action: the studio
     asks its shell (`components/comicstudio/newComic.ts`), and the shell's own New comic link starts one.
     - Done means every page drawn and up to date, and the cover drawn (`comicDone`). A page changed since it was drawn,
       or a cover still to draw, is work left, so its chips (Redraw, Draw the cover) stay.
     - A step this turn added on a done comic (a retry, a fix, words a tap says) stays first, with Read it after it.
       Read it and Make another stand in only for the comic's sharing chips.
-    - An older reply that sent "Read it" as words still opens the reader.
+    - An older reply that sent "Read it" (or "Read to me") as words still opens the reader.
 - **Balanced and detailed** keep their steps.
 
 ## 7. The recap
@@ -359,6 +364,10 @@ The Director decides what it sensibly can and says what it picked in one clause.
 - **Balanced and detailed questions** get pictures where they fit: 4 options on a phone, 5 elsewhere. Each option says
   what picking it means, and at most one is Recommended. These are words, never a colour.
 - **"You decide"** sits under every open question except a must-ask.
+- **Hear the choices** (fn-readaloud): every Picked for you card, and for a young or simple creator every open question,
+  has a speaker (48 px for them) that reads the question, then each choice's words, in this device's own voice
+  (`SpeakChoices`, `voice-dictation.md` § Speaking back). A second press stops it; it is gone once the question is
+  answered, and not there at all without a voice for the words.
 
 ### Drawings
 
