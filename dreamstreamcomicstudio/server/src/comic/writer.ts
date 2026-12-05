@@ -43,6 +43,7 @@ import {
   textUnitFor
 } from '../../../shared/comic/panelRules.js';
 import { ALWAYS_RULE, RATING_RULES, effectiveRating, isKidsAudience, isLittleKidsAudience, softenAction, type ContentRating } from '../../../shared/comic/safety.js';
+import { wordsPerPageFor } from '../../../shared/comic/bookShape.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type StylePreset } from '../../../shared/comic/stylePresets.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { extractBalancedJson } from '../ai/jsonCoerce.js';
@@ -432,6 +433,13 @@ const kindRules = (doc: ComicDoc): string[] => {
         ? 'Audience is little children: very short, warm, simple sentences; repetition and sound words are welcome; gentle stakes that resolve on the same page.'
         : 'Audience includes children: gentle stakes, simple vivid words, nothing gory or frightening beyond what the brief asks for.'
     );
+  }
+  // The right book for the reader (KID-3, shared/comic/bookShape.ts): a kids book has a words budget a parent can read
+  // aloud in about 40 seconds a page, and a kids comic with a cast keeps to it (a young reader follows the faces they know).
+  const words = wordsPerPageFor(doc);
+  if (words) {
+    rules.push(`Words budget: about ${words} words a page in all (captions and balloons together); keep each page within it, and keep the page count the TASK gives.`);
+    if (doc.cast.length) rules.push('Use only the listed cast: no new named characters (a background crowd is fine).');
   }
   return rules;
 };
