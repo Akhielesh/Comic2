@@ -6,6 +6,8 @@
  * young creator who never chose reads it on (simple by default under 13). Like Appearance it applies at once, with no
  * Save, and follows the account to every device (services/comicVoicePrefs.ts
  * through cloudSync). A comic can still pick its own voice from the studio's ⋯ menu, or by saying "talk simpler".
+ * "Fix my typing" (KID-5, docs/features/voice-dictation.md § Typing help) is for everyone, on unless turned off: small
+ * typos fixed on the device after a pause, in the studio's box and both New comic boxes.
  * Rows are 48 px tall under a coarse pointer.
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -43,6 +45,7 @@ export function DirectorVoiceCard({ userId, className, loadCaps = loadAccountCap
   const [prefs, setPrefs] = useComicVoicePrefs(userId);
   const name = useId();
   const switchId = useId();
+  const typingId = useId();
   const [caps, setCaps] = useState<StudioCaps | null>(null);
   const loader = useRef(loadCaps);
   loader.current = loadCaps;
@@ -59,6 +62,7 @@ export function DirectorVoiceCard({ userId, className, loadCaps = loadAccountCap
   }, [userId]);
   const startSimple = prefs.startSimple ?? caps?.youngCreator === true;
   const current: VoicePreference = prefs.voice ?? 'auto';
+  const typingHelp = prefs.typingHelp !== false;
   return (
     <div className={className}>
       <h3 className={SECTION_TITLE}>How the Director talks</h3>
@@ -93,6 +97,15 @@ export function DirectorVoiceCard({ userId, className, loadCaps = loadAccountCap
           <Switch id={switchId} className="mt-1" checked={startSimple} onCheckedChange={(on) => setPrefs({ startSimple: on })} />
         </div>
       )}
+      <div className="mt-4 flex items-start justify-between gap-4 border-t border-[var(--ds-hairline-soft)] pt-4" data-typing-help={typingHelp ? 'on' : 'off'}>
+        <label htmlFor={typingId} className="min-w-0 flex-1 cursor-pointer">
+          <span className="block font-semibold text-[var(--ds-ink)]">Fix my typing</span>
+          <span className="block text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">
+            Fixes small typos after you pause, with Undo. It works on this device; your words are not sent anywhere to check.
+          </span>
+        </label>
+        <Switch id={typingId} className="mt-1" checked={typingHelp} onCheckedChange={(on) => setPrefs({ typingHelp: on })} />
+      </div>
     </div>
   );
 }
