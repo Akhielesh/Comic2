@@ -81,12 +81,17 @@ export interface DocVoiceInputs {
   youngCreator?: boolean;
   /** The account preference (Preferences; the hint's `voice`). Absent = Automatic. */
   preference?: VoiceChoice;
+  /** How many words typing help fixed in the message this turn answers (the hint's `fixed`, KID-5). */
+  fixed?: number;
 }
 
 /** The voice for this person on this comic (`text`: the message being answered, when there is one). */
 export const voiceOfDoc = (i: DocVoiceInputs, doc: Pick<ComicDoc, 'conversation' | 'settings'> | null | undefined, text = ''): Voice => {
   if (!i.simpleOn) return 'balanced';
   const msgs = withCurrent(signalTextsOf(doc), text);
+  // Typing help's count belongs to the message this turn answers: the newest of the person's own (never stored).
+  const last = msgs[msgs.length - 1];
+  if (last && typeof i.fixed === 'number' && i.fixed > 0) msgs[msgs.length - 1] = { ...last, fixed: i.fixed };
   return deriveVoice({
     simpleOn: true,
     choice: doc?.settings?.voice,

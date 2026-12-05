@@ -36,7 +36,7 @@ type VoiceCtx = Pick<StudioContext, 'caps' | 'hint'>;
 
 /** The voice for this person on this comic (`text`: the message this turn answers, when there is one). */
 export const voiceFor = (ctx: VoiceCtx, doc: Pick<ComicDoc, 'conversation' | 'settings'> | null | undefined, text = ''): Voice =>
-  voiceOfDoc({ simpleOn: simpleOn(ctx.caps), youngCreator: youngCreatorOf(ctx.caps), preference: ctx.hint?.voice }, doc, text);
+  voiceOfDoc({ simpleOn: simpleOn(ctx.caps), youngCreator: youngCreatorOf(ctx.caps), preference: ctx.hint?.voice, fixed: ctx.hint?.fixed }, doc, text);
 
 /**
  * A young creator this turn (owner decisions #1-#4): an under-13 account, or a young age said in this comic. Not gated

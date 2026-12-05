@@ -280,6 +280,25 @@ describe('the voice a turn derives', () => {
     expect(tv.profile.discussWords).toBe(80);
   });
 
+  it('a message typing help had to fix a lot of leans simple for that turn (KID-5 hint.fixed), never young', () => {
+    const base = createEmptyDoc('p');
+    const hint = (fixed?: number) => ({ caps: ON, hint: { surface: 'phone' as const, input: 'touch' as const, viewing: 'chat' as const, ...(fixed !== undefined ? { fixed } : {}) } });
+    const text = 'a dragon who is scared of the dark';
+    // 3 of 8 words fixed: one ask for easy words.
+    expect(voiceFor(hint(3), base, text)).toBe('simple');
+    // Too few fixes, or too small a share of a long message: how the person writes is unchanged.
+    expect(voiceFor(hint(2), base, text)).toBe('balanced');
+    expect(voiceFor(hint(3), base, `${text} ${'and then the dragon flies over the hills '.repeat(3)}`)).toBe('balanced');
+    expect(voiceFor(hint(), base, text)).toBe('balanced');
+    // The message already in the comic (the turn reads it from the doc): the same.
+    expect(voiceFor(hint(3), docWith([text]))).toBe('simple');
+    // Craft words still cancel it; an under-13 account was young anyway.
+    expect(voiceFor(hint(4), base, 'splash page then pacing beats')).toBe('balanced');
+    expect(voiceFor({ ...hint(3), caps: { ...ON, youngCreator: true } }, base, text)).toBe('young');
+    // The voices off: balanced, whatever the count.
+    expect(voiceFor({ ...hint(5), caps: OFF }, base, text)).toBe('balanced');
+  });
+
   it('skips option taps when reading how the person writes', () => {
     const doc = createEmptyDoc('p');
     doc.conversation = [
