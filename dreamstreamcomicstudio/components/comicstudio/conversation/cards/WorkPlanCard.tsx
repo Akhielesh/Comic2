@@ -18,7 +18,7 @@
 // "panels"); prices and the creator's own names stay as they are.
 
 import React, { useState } from 'react';
-import { Check, CircleSlash, ListChecks } from 'lucide-react';
+import { BookOpen, Check, CircleSlash, ListChecks } from 'lucide-react';
 import type { WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
 import { plainCopy } from '../../../../shared/comic/voice';
 import { checkpointLabel, checkpointable, isPaidStep, planMaxUsd, planTotalUsd, remainingSteps, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
@@ -27,11 +27,14 @@ import { Checkbox } from '../../../ds/Checkbox';
 import { FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, WRAP_TEXT } from '../../../chat/studioDesign';
 import type { ComicStudioController } from '../../useStudio';
 import { useVoice } from '../../voice/useVoice';
-import { useCostFormat, type CostFormat } from '../cost';
+import { BookCard } from '../../simple/BookCard';
+import { useCostFormat } from '../cost';
 import { CardShell, GhostButton, PrimaryButton } from '../ui';
 import { useAction } from './useAction';
+import { leftText, spendButtonName, stepPriceText } from './workPlanWords';
 
-type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps'>;
+// The Book card's pickers patch the comic (Look, Length, Friends) and undo a pick; the stepper only acts.
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor'>;
 
 /** The plan this card shows live, or null once it is no longer the comic's plan (or the card is stamped). */
 export const livePlanOf = (card: Pick<WorkPlanCardData, 'planId' | 'closed'>, doc: Studio['doc']): WorkPlan | null => {
@@ -39,26 +42,7 @@ export const livePlanOf = (card: Pick<WorkPlanCardData, 'planId' | 'closed'>, do
   return !card.closed && plan && plan.id === card.planId ? plan : null;
 };
 
-/** A row's price in this person's terms: "Free", "≈ $0.48" (or "≈2% of your usage"), and the at-most when higher. */
-export const stepPriceText = (step: Pick<WorkStep, 'usd' | 'maxUsd'>, cost: CostFormat): string => {
-  if (!isPaidStep(step)) return 'Free';
-  const max = step.maxUsd && step.maxUsd > step.usd ? step.maxUsd : 0;
-  return max ? `${cost.approx(step.usd)}, up to ${cost.exact(max)}` : cost.approx(step.usd);
-};
-
-/**
- * A spend button's accessible name: exactly what it shows first, so a voice-control user can say what they see
- * (WCAG 2.5.3 label in name), then what the press covers.
- */
-export const spendButtonName = (shown: string, covers: string): string => `${shown}, ${covers}`;
-
-/** The footer's "left": a share for a governed person, an own key's dollars, nothing when nothing reports it. */
-export const leftText = (left: WorkPlan['left'] | undefined, cost: CostFormat): string | null => {
-  if (!left) return null;
-  if (typeof left.pct === 'number' && Number.isFinite(left.pct)) return `${Math.max(0, Math.round(left.pct * 10) / 10)}% of your usage left`;
-  if (!cost.governed && typeof left.usd === 'number' && Number.isFinite(left.usd)) return `${cost.exact(left.usd)} left on your key`;
-  return null;
-};
+export { leftText, spendButtonName, stepPriceText };
 
 /** A closed card's one line. */
 export const closedText = (closed: NonNullable<WorkPlanCardData['closed']> | 'gone'): string =>
@@ -111,6 +95,10 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(steps.filter((s) => s.checkpoint).map((s) => s.id)));
   if (!doc || !card || typeof card.planId !== 'string') return null;
 
+  // A Simple start's whole book (KID-4): while it is offered it is the Book card (free Look, Length and Friends pickers,
+  // Make it! the one Approve); running, paused and closed it is this stepper, in book words.
+  if (plan && offered && plan.kind === 'book') return <BookCard plan={plan} studio={studio} />;
+
   if (!plan) {
     const closed = card.closed ?? 'gone';
     return (
@@ -150,9 +138,9 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
 
   return (
     <CardShell
-      title="Plan of work"
-      icon={<ListChecks className="h-4 w-4" />}
-      aria-label="Plan of work"
+      title={plan.kind === 'book' ? 'Your book' : 'Plan of work'}
+      icon={plan.kind === 'book' ? <BookOpen className="h-4 w-4" /> : <ListChecks className="h-4 w-4" />}
+      aria-label={plan.kind === 'book' ? 'Your book' : 'Plan of work'}
       tabIndex={waits ? -1 : undefined}
       data-approval-open={waits}
       className={waits ? cn('min-w-0 max-w-full', FOCUS_RING) : 'min-w-0 max-w-full'}
