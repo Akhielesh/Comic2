@@ -112,3 +112,94 @@ describe('a loopback test server over http', () => {
     }
   });
 });
+
+describe('request headers across a redirect', () => {
+  const listen = async (handler: http.RequestListener) => {
+    const server = http.createServer(handler);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    return { server, origin: `http://127.0.0.1:${port}` };
+  };
+  const close = (server: http.Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+  const sent = {
+    Authorization: 'Bearer synthetic-token',
+    'x-cg-pro-api-key': 'synthetic-key',
+    'x-egress-key': 'synthetic-relay-key',
+    'X-Api-Version': '2024-01-01',
+    'Accept-Language': 'en'
+  };
+
+  it('keeps every header on a redirect within the same origin', async () => {
+    const seen: http.IncomingHttpHeaders[] = [];
+    const { server, origin } = await listen((req, res) => {
+      seen.push(req.headers);
+      if (req.url === '/old') {
+        res.writeHead(301, { location: '/new' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    try {
+      expect(await fetchJson(`${origin}/old`, { headers: sent })).toEqual({ ok: true });
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toMatchObject({ authorization: 'Bearer synthetic-token', 'x-cg-pro-api-key': 'synthetic-key', 'x-api-version': '2024-01-01' });
+    } finally {
+      await close(server);
+    }
+  });
+
+  it('sends only Accept, Accept-Language and User-Agent to another origin', async () => {
+    const seen: http.IncomingHttpHeaders[] = [];
+    const second = await listen((req, res) => {
+      seen.push(req.headers);
+      if (req.url === '/back') {
+        res.writeHead(302, { location: `${first.origin}/done` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('moved');
+    });
+    const firstSeen: http.IncomingHttpHeaders[] = [];
+    const first = await listen((req, res) => {
+      firstSeen.push(req.headers);
+      if (req.url === '/done') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end('back home');
+        return;
+      }
+      res.writeHead(307, { location: `${second.origin}${req.url === '/round' ? '/back' : '/data'}` });
+      res.end();
+    });
+    try {
+      for (const read of [
+        () => fetchText(`${first.origin}/start`, { headers: sent }),
+        () => fetchTextCapped(`${first.origin}/start`, { headers: sent, maxBytes: 1000 }).then((r) => r.text)
+      ]) {
+        seen.length = 0;
+        firstSeen.length = 0;
+        expect(await read()).toBe('moved');
+        expect(firstSeen[0]).toMatchObject({ authorization: 'Bearer synthetic-token', 'x-cg-pro-api-key': 'synthetic-key' });
+        expect(seen).toHaveLength(1);
+        for (const name of ['authorization', 'x-cg-pro-api-key', 'x-egress-key', 'x-api-version']) {
+          expect(seen[0][name], name).toBeUndefined();
+        }
+        expect(seen[0]['user-agent']).toMatch(/DreamStreamComicStudio/);
+        expect(seen[0]).toMatchObject({ accept: 'text/plain, */*', 'accept-language': 'en' });
+      }
+
+      // Once left behind, the headers stay behind, even when a later hop comes back.
+      firstSeen.length = 0;
+      expect(await fetchText(`${first.origin}/round`, { headers: sent })).toBe('back home');
+      expect(firstSeen).toHaveLength(2);
+      expect(firstSeen[1].authorization).toBeUndefined();
+      expect(firstSeen[1]['x-cg-pro-api-key']).toBeUndefined();
+    } finally {
+      await close(first.server);
+      await close(second.server);
+    }
+  });
+});

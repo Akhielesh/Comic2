@@ -85,8 +85,11 @@ fundamentals (EDGAR companyfacts — free, commercial-ok, NOT yet integrated).
 - **HTTPS only.** The shared tool fetch helpers (`server/src/ai/tools/http.ts`: `fetchJson`, `fetchText`,
   `fetchTextCapped`) reach `https://` addresses only — the first address, every redirect hop (followed by
   the helper, at most `MAX_REDIRECTS`, each re-checked) and the egress relay. Anything else is refused
-  before a request is made or metered (`assertHttpsUrl`). Plain http is allowed only to a loopback test
-  server while the test runner runs (`http.https.test.ts`). Three keyless lookups that answered over plain
+  before a request is made or metered (`assertHttpsUrl`). A redirect hop to another origin carries only
+  `Accept`, `Accept-Language` and `User-Agent`: `Authorization`, provider API keys, the relay's
+  `x-egress-key` and any other header stay with the origin they were written for, for the rest of that
+  request (`headersForAnotherOrigin`). Plain http is allowed only to a loopback test server while the
+  test runner runs (`http.https.test.ts`). Three keyless lookups that answered over plain
   HTTP only were removed: Numbers API (`number_fact`; its certificate does not match), Hipolabs
   (`find_university`; HTTPS resets the connection) and Open Notify (`people_in_space`, and the
   position-only `iss_location` fallback; HTTPS does not answer). `iss_location` reads Where the ISS at?

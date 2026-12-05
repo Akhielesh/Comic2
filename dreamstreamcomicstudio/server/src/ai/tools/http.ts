@@ -42,14 +42,34 @@ export const assertHttpsUrl = (url: string): void => {
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
+ * The only request headers that follow a redirect to another origin. Everything else (Authorization,
+ * provider API keys, the egress relay key, provider-specific headers) belongs to the origin it was
+ * written for and is left behind, whatever its name.
+ */
+const CROSS_ORIGIN_HEADERS = new Set(['accept', 'accept-language', 'user-agent']);
+
+/** `headers` reduced to CROSS_ORIGIN_HEADERS (names arrive lower-cased from Headers). */
+export const headersForAnotherOrigin = (headers: HeadersInit | undefined): Headers => {
+  const kept = new Headers();
+  new Headers(headers).forEach((value, name) => {
+    if (CROSS_ORIGIN_HEADERS.has(name)) kept.set(name, value);
+  });
+  return kept;
+};
+
+const originOf = (url: string): string => new URL(url).origin;
+
+/**
  * fetch that follows redirects itself so every hop is checked by assertHttpsUrl: a 3xx whose
- * Location is not https is refused instead of followed. GET only (every helper here reads).
+ * Location is not https is refused instead of followed. A hop to another origin carries only the
+ * CROSS_ORIGIN_HEADERS from then on. GET only (every helper here reads).
  */
 const fetchHttpsOnly = async (url: string, init: RequestInit): Promise<Response> => {
   let current = url;
+  let hopInit = init;
   for (let hop = 0; ; hop++) {
     assertHttpsUrl(current);
-    const res = await fetch(current, { ...init, redirect: 'manual' });
+    const res = await fetch(current, { ...hopInit, redirect: 'manual' });
     const location = REDIRECT_STATUSES.has(res.status) ? res.headers.get('location') : null;
     if (!location) return res;
     await res.body?.cancel().catch(() => undefined);
@@ -60,6 +80,7 @@ const fetchHttpsOnly = async (url: string, init: RequestInit): Promise<Response>
     } catch {
       throw new Error(`${hostOf(url)} redirected to an invalid address`);
     }
+    if (originOf(next) !== originOf(current)) hopInit = { ...hopInit, headers: headersForAnotherOrigin(hopInit.headers) };
     current = next;
   }
 };
