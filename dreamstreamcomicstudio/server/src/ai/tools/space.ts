@@ -1,5 +1,5 @@
-// Space & science tools — ISS position, people in space, earthquakes, rocket
-// launches and NASA's Astronomy Picture of the Day. Free; NASA uses DEMO_KEY
+// Space & science tools — ISS position, earthquakes, rocket launches and NASA's
+// Astronomy Picture of the Day. Free; NASA uses DEMO_KEY
 // unless a NASA_API_KEY is configured (which lifts the hourly/daily limit).
 
 import type { ChatTool } from './types.js';
@@ -36,8 +36,8 @@ export const issLocationTool: ChatTool = {
     'Get the International Space Station\'s current position (latitude, longitude, altitude, speed). Use for "where is the ISS right now" or live-tracking the station.',
   parameters: { type: 'object', properties: {} },
   execute: async (_args, signal) => {
-    // Primary: Where the ISS at? (rich: altitude/speed). Fallback: Open Notify
-    // iss-now (position only) — keeps the tool working if one host is down.
+    // Where the ISS at? (position, altitude, speed). It is the one source with HTTPS; the old
+    // position-only fallback answered over plain HTTP only and was removed.
     let telemetry: IssTelemetry | undefined;
     let extra = '';
     try {
@@ -47,74 +47,25 @@ export const issLocationTool: ChatTool = {
       );
       if (typeof d.latitude === 'number' && typeof d.longitude === 'number') {
         telemetry = { latitude: d.latitude, longitude: d.longitude, altitude: d.altitude, velocity: d.velocity, visibility: d.visibility };
-        extra = ` (altitude ${Math.round(d.altitude || 0)} km, speed ${Math.round(d.velocity || 0).toLocaleString()} km/h, ${d.visibility || 'unknown'} side)`;
+        extra = [
+          typeof d.altitude === 'number' ? `altitude ${Math.round(d.altitude)} km` : '',
+          typeof d.velocity === 'number' ? `speed ${Math.round(d.velocity).toLocaleString()} km/h` : '',
+          d.visibility ? `${d.visibility} side` : ''
+        ]
+          .filter(Boolean)
+          .join(', ');
+        if (extra) extra = ` (${extra})`;
       }
     } catch {
-      /* fall through to Open Notify */
+      /* unreachable: answered below */
     }
     if (!telemetry) {
-      try {
-        const d = await fetchJson<{ iss_position?: { latitude?: string; longitude?: string } }>(
-          'http://api.open-notify.org/iss-now.json',
-          { signal }
-        );
-        const p = d.iss_position;
-        if (p?.latitude) {
-          const lat = Number(p.latitude);
-          const lng = Number(p.longitude);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) telemetry = { latitude: lat, longitude: lng };
-        }
-      } catch {
-        /* both failed */
-      }
-    }
-    if (!telemetry) {
-      return { content: 'Could not get the ISS position right now (the tracking services are unreachable).' };
+      return { content: 'Could not get the ISS position right now (the tracking service is unreachable).' };
     }
     return {
       content: `The ISS is currently at ${telemetry.latitude.toFixed(2)}°, ${telemetry.longitude.toFixed(2)}°${extra}. (A live map with the ISS ground point is shown to the user.)`,
       artifacts: [{ type: 'map', data: { title: 'ISS — live position', markers: [issToMarker(telemetry)] } }]
     };
-  }
-};
-
-// --- People currently in space (Open Notify) ------------------------------------
-
-/** Map the Open Notify astronaut roster to a data table (name, craft). Pure. */
-export const astrosToTable = (people: { name: string; craft: string }[]): DataTableArtifact => ({
-  title: 'People in space right now',
-  subtitle: `${people.length} aboard ${new Set(people.map((p) => p.craft)).size} spacecraft`,
-  columns: [{ label: 'Astronaut' }, { label: 'Spacecraft', kind: 'badge' }],
-  rows: people.map((p) => [p.name, p.craft]),
-  caption: 'Source: Open Notify'
-});
-
-export const peopleInSpaceTool: ChatTool = {
-  name: 'people_in_space',
-  description:
-    'List the astronauts currently in space and the spacecraft they are aboard (via Open Notify). Use for "who is in space right now" or "how many people are in space".',
-  parameters: { type: 'object', properties: {} },
-  execute: async (_args, signal) => {
-    try {
-      const d = await fetchJson<{ number?: number; people?: { name: string; craft: string }[] }>(
-        'http://api.open-notify.org/astros.json',
-        { signal }
-      );
-      if (!d.people?.length) return { content: 'Could not retrieve who is currently in space.' };
-      const byCraft = new Map<string, string[]>();
-      for (const p of d.people) {
-        const arr = byCraft.get(p.craft) || [];
-        arr.push(p.name);
-        byCraft.set(p.craft, arr);
-      }
-      const groups = Array.from(byCraft.entries()).map(([craft, names]) => `• ${craft}: ${names.join(', ')}`);
-      return {
-        content: `There are currently ${d.number ?? d.people.length} people in space:\n${groups.join('\n')}\n(A roster table is shown to the user — don't repeat the names.)`,
-        artifacts: [{ type: 'data_table', data: astrosToTable(d.people) }]
-      };
-    } catch (err) {
-      return { content: `People-in-space lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
-    }
   }
 };
 
@@ -280,4 +231,4 @@ export const nasaApodTool: ChatTool = {
   }
 };
 
-export const SPACE_TOOLS: ChatTool[] = [issLocationTool, peopleInSpaceTool, earthquakesTool, spaceLaunchesTool, nasaApodTool];
+export const SPACE_TOOLS: ChatTool[] = [issLocationTool, earthquakesTool, spaceLaunchesTool, nasaApodTool];

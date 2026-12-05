@@ -1,5 +1,5 @@
 // Geography & reference tools — countries, IP geolocation, public holidays,
-// sunrise/sunset, world time, postal codes and universities. Free; all keyless except
+// sunrise/sunset, world time and postal codes. Free; all keyless except
 // IP geolocation (a free IPinfo token).
 // Structured results also emit rich artifact cards (metric_board / data_table /
 // world_clocks) so they render as widgets and pin to dashboards.
@@ -402,71 +402,11 @@ export const zipLookupTool: ChatTool = {
   }
 };
 
-// --- Universities (Hipolabs) ----------------------------------------------------
-
-/** Map Hipolabs universities to a linked data table. Pure. */
-export const universitiesToTable = (
-  unis: { name: string; country: string; web_pages?: string[] }[],
-  opts: { name?: string; country?: string; total?: number } = {}
-): DataTableArtifact => ({
-  title: 'Universities',
-  subtitle:
-    [opts.name ? `matching "${opts.name}"` : '', opts.country ? `in ${opts.country}` : ''].filter(Boolean).join(' ') ||
-    undefined,
-  columns: [{ label: 'University' }, { label: 'Country' }],
-  rows: unis.map((u) => [{ value: u.name, href: u.web_pages?.[0] }, u.country]),
-  caption:
-    opts.total && opts.total > unis.length
-      ? `Showing ${unis.length} of ${opts.total} matches · Source: Hipolabs`
-      : 'Source: Hipolabs'
-});
-
-export const findUniversityTool: ChatTool = {
-  name: 'find_university',
-  description:
-    'Search for universities/colleges by name and/or country, returning their official websites (via Hipolabs). Use for "universities in X", finding a college\'s website, or higher-education research.',
-  parameters: {
-    type: 'object',
-    properties: {
-      name: { type: 'string', description: 'University name or keyword (optional if country given).' },
-      country: { type: 'string', description: 'Country name, e.g. "United States", "Canada", "Germany" (optional).' }
-    }
-  },
-  execute: async (args, signal) => {
-    const name = String(args?.name || '').trim();
-    const country = String(args?.country || '').trim();
-    if (!name && !country) return { content: 'Provide a university name and/or a country.' };
-    try {
-      const params = [name ? `name=${encodeURIComponent(name)}` : '', country ? `country=${encodeURIComponent(country)}` : '']
-        .filter(Boolean)
-        .join('&');
-      const data = await fetchJson<{ name: string; country: string; web_pages?: string[] }[]>(
-        `http://universities.hipolabs.com/search?${params}`,
-        { signal }
-      );
-      if (!Array.isArray(data) || !data.length) return { content: `No universities found for "${name || country}".` };
-      const top = data.slice(0, 10);
-      const content = `Universities${name ? ` matching "${name}"` : ''}${country ? ` in ${country}` : ''}:\n${top
-        .map((u) => `• ${u.name}${u.web_pages?.[0] ? ` — ${u.web_pages[0]}` : ''} (${u.country})`)
-        .join('\n')}${data.length > top.length ? `\n…and ${data.length - top.length} more.` : ''}\n(A linked table is shown to the user — don't repeat the list.)`;
-      const citations = top.filter((u) => u.web_pages?.[0]).map((u) => ({ url: u.web_pages![0], title: u.name }));
-      return {
-        content,
-        ...(citations.length ? { citations } : {}),
-        artifacts: [{ type: 'data_table', data: universitiesToTable(top, { name, country, total: data.length }) }]
-      };
-    } catch (err) {
-      return { content: `University search failed: ${(err as Error)?.message || 'unknown error'}.` };
-    }
-  }
-};
-
 export const GEO_TOOLS: ChatTool[] = [
   countryInfoTool,
   ipLookupTool,
   publicHolidaysTool,
   sunTimesTool,
   worldTimeTool,
-  zipLookupTool,
-  findUniversityTool
+  zipLookupTool
 ];

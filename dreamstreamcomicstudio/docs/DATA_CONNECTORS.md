@@ -41,7 +41,7 @@ verification status, plus the complete logs/analytics/metrics collection list):
 | IP geolocation (`ip_lookup`) | IPinfo Lite (keyed, HTTPS) | — none: without `IPINFO_TOKEN` the tool says "IP lookup needs a configured data source" (the keyless ip-api.com fallback was plain HTTP and non-commercial; removed, with its `ip-api` budget) | `IPINFO_TOKEN` | attribution ✓ | text |
 | Knowledge/papers/books | Wikipedia (`wiki_lookup` through the shared `server/src/ai/tools/wikipedia.ts`: search, REST summary, langlinks; `wikipedia` budget), arXiv (`https://export.arxiv.org`; paper links over HTTPS), OpenLibrary | — | — | open ✓ | **rich cards** ✓ (document; HN → news card + split reader) |
 | Geo/civic (countries, holidays, time, postal) | Wikidata for `country_info` (keyless, CC0; by English Wikipedia title (`wbgetentities`) or ISO code (a `haswbstatement` search); answers cached a day, 4 s per call; `wikidata` budget 30/min, 1,000/day; flag image from flagcdn.com; an unusable answer says "The country facts source is offline right now", never "not found"), Nager.Date, Zippopotam | — (REST Countries retired its keyless API; its v5 needs a paid key) | — | CC0 / open ✓ | **rich cards** ✓ (metric board / data table / live clocks) |
-| Space/science | Open Notify, SpaceX API, USGS | — | — | open ✓ | **rich cards** ✓ (maps / data tables; APOD = image) |
+| Space/science | Where the ISS at?, SpaceX API, USGS | — | — | open ✓ | **rich cards** ✓ (maps / data tables; APOD = image) |
 | Food, words, entertainment | TheMealDB/CocktailDB, dictionaries, Jikan etc. | — | — | open/fair-use | **rich cards** ✓ (document / metric board; one-liner + trivia tools stay text by design) |
 | Dev (GitHub, npm, PyPI, QR) | public APIs | — | — | open ✓ | **rich cards** ✓ (data table / metric boards; QR = image, predict_name text by design) |
 | 800+ SaaS (OAuth) | Nango (self-hosted) | — | `NANGO_SECRET_KEY` | per-provider | text |
@@ -82,10 +82,15 @@ fundamentals (EDGAR companyfacts — free, commercial-ok, NOT yet integrated).
   Per-request HTTP metrics (latency, status, userId, requestId) are logged by
   `requestLogger` as JSON lines.
 - Caching: search 5 min, weather 10 min, quotes 60 s (`lib/cache.ts` TtlCache).
-- **Plain-HTTP lookups kept on purpose.** These hosts have no working HTTPS (checked 2026-11-19) and the
-  request carries no key, no IP and no location: `numbersapi.com` (`number_fact`; the certificate does not
-  match), `universities.hipolabs.com` (`find_university`; HTTPS resets the connection) and
-  `api.open-notify.org` (`iss_location`, `people_in_space`; HTTPS does not answer).
+- **HTTPS only.** The shared tool fetch helpers (`server/src/ai/tools/http.ts`: `fetchJson`, `fetchText`,
+  `fetchTextCapped`) reach `https://` addresses only — the first address, every redirect hop (followed by
+  the helper, at most `MAX_REDIRECTS`, each re-checked) and the egress relay. Anything else is refused
+  before a request is made or metered (`assertHttpsUrl`). Plain http is allowed only to a loopback test
+  server while the test runner runs (`http.https.test.ts`). Three keyless lookups that answered over plain
+  HTTP only were removed: Numbers API (`number_fact`; its certificate does not match), Hipolabs
+  (`find_university`; HTTPS resets the connection) and Open Notify (`people_in_space`, and the
+  position-only `iss_location` fallback; HTTPS does not answer). `iss_location` reads Where the ISS at?
+  alone. A replacement belongs in the checklist below (license first) with an HTTPS endpoint.
 
 ## Connected-account privacy and model routing (Google Limited Use)
 
@@ -362,15 +367,15 @@ new renderers were added. 23 tools upgraded: wiki_lookup / search_papers /
 search_books / define_word / find_recipe / find_cocktail / tv_show / anime_info
 → `document`; hacker_news → `news_results` (split reader); country_info /
 sun_times / pokemon_info / npm_package / pypi_package → `metric_board`;
-public_holidays / zip_lookup / find_university / people_in_space /
-space_launches / github_repo → `data_table`; world_time → `world_clocks`;
+public_holidays / zip_lookup / space_launches / github_repo → `data_table`
+(find_university and people_in_space were later removed: HTTP-only sources); world_time → `world_clocks`;
 iss_location / earthquakes → richer `map` markers (telemetry, depth/time, cap
 10). Pure mapping helpers are exported + unit-tested in the packs' `*.test.ts`
 files.
 
 Deliberately still text (each carries a one-line code comment saying why):
-number_fact, useless_fact, random_joke, random_advice, word_assoc (one-sentence
-payloads), trivia_questions (feeds the interactive quiz flow), predict_name
+useless_fact, random_joke, random_advice, word_assoc (one-sentence payloads;
+number_fact was later removed: HTTP-only source), trivia_questions (feeds the interactive quiz flow), predict_name
 (statistical guesses — a KPI board would overstate them), qr_code / nasa_apod
 (already render via the images channel), ip_lookup, exchange_rate, web_search,
 Nango and MCP results.
