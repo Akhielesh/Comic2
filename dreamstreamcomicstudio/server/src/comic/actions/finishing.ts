@@ -1,11 +1,13 @@
 // Skip on the "While it draws" card (fn-premiere; docs/features/settled-cards.md § While it draws).
 //
 // Free: it stamps the card `skipped: true` (a server-only `message_patch` on the card's message, the draft-offer
-// pattern), so a reload and another device read the same settled line, and changes nothing else. Every pick on the
+// pattern), so a reload and another device read the same settled line, and changes nothing else. The same stamp is
+// Done once something was picked: then the outcome names the picks, never "skipped". Every pick on the
 // card is the studio's own free patch with Undo; only Skip needs the server.
 
 import type { FinishingCard, Msg } from '../../../../shared/comic/doc.js';
 import type { StudioAction } from '../../../../shared/comic/ops.js';
+import { finishingPicks } from '../../../../shared/comic/settle.js';
 import type { ActionHandler } from '../extensions.js';
 import type { ActionOutcome, StartedAction } from '../jobs.js';
 import { StudioError, type StudioSessionApi } from '../types.js';
@@ -39,7 +41,14 @@ export const FINISHING_ACTIONS: ActionHandler[] = [
       if (found.card.skipped) return finished({ status: 'done', message: 'The finishing touches were already skipped.' });
       const cards = (found.msg.cards || []).map((c) => (c.type === 'finishing' && c.id === cardId ? { ...found.card, skipped: true as const } : c));
       ctx.session.commit([{ op: 'message_patch', id: found.msg.id, patch: { cards } }], { origin: 'job' });
-      return finished({ status: 'done', message: 'The creator skipped the finishing touches for now. Nothing changed; they stay on the Pages tab.' });
+      // Done (the card had picks) is not a skip: say what the book has now, so the Director never re-offers them.
+      const picks = finishingPicks(found.card, ctx.session.doc);
+      return finished({
+        status: 'done',
+        message: picks.length
+          ? `The creator finished the finishing touches: ${picks.join(', ')}. They can change them any time on the Pages tab.`
+          : 'The creator skipped the finishing touches for now. Nothing changed; they stay on the Pages tab.'
+      });
     }
   }
 ];

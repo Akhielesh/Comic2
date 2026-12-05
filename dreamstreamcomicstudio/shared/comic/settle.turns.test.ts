@@ -16,6 +16,8 @@ import {
   isHiddenSettle,
   isOpenQuestion,
   movesOn,
+  finishingPicks,
+  outcomeForModel,
   settleKey,
   summaryOf,
   type CardSettle
@@ -496,12 +498,28 @@ describe('finishing', () => {
     expect(done.settle).toMatchObject({ state: 'settled', outcome: 'skipped' });
     expect(done.summary).toMatchObject({ text: 'Finishing touches · title page', tone: 'done' });
   });
+  // A cast whose lead has a drawn sheet of known size: the Meet the cast page is in the book.
+  const sized = base.cast.map((c, i) => (i === 0 && c.sheet.asset ? { ...c, sheet: { ...c.sheet, asset: { ...c.sheet.asset, w: 1536, h: 1024 } } } : c));
   it('the premiere settles it; its line lists what the book has, the title only when it is one of the ideas', () => {
     const book = { ...DEFAULT_BOOK, ...base.book, titlePage: true, endPage: true, backCover: 'auto' as const, castPage: true, premieredAt: 5 };
-    const done = at({ book, brief: { ...base.brief, title: 'Up, Up and Gone' }, reader: { ...DEFAULT_READER, ...base.reader, dedication: 'For Grandma' } });
+    const done = at({ book, cast: sized, brief: { ...base.brief, title: 'Up, Up and Gone' }, reader: { ...DEFAULT_READER, ...base.reader, dedication: 'For Grandma' } });
     expect(done.settle).toMatchObject({ state: 'settled', outcome: 'done' });
     expect(done.summary?.text).toBe('Finishing touches · “Up, Up and Gone” · title page · Meet the cast · The End · back cover · a dedication');
     expect(done.summary?.text).not.toMatch(/\$|¢/);
+    expect(outcomeForModel(card, { ...base, book } as ComicDoc, done.settle)).toBe('the book premiered');
+  });
+  it('Meet the cast is listed only when the page is in the book (switched on and someone has a sheet to show)', () => {
+    const book = { ...DEFAULT_BOOK, ...base.book, castPage: true };
+    expect(finishingPicks(card, { ...base, book })).not.toContain('Meet the cast');
+    expect(finishingPicks(card, { ...base, book, cast: sized })).toContain('Meet the cast');
+  });
+  it('the Director reads Done as what the book has, and a bare Skip as a skip', () => {
+    const closed = { ...card, skipped: true } as Card;
+    const picked = { ...base, book: { ...DEFAULT_BOOK, ...base.book, titlePage: true, castPage: true }, cast: sized, brief: { ...base.brief, title: 'Up, Up and Gone' } } as ComicDoc;
+    const settle = at(picked, closed).settle;
+    expect(outcomeForModel(closed, picked, settle)).toBe('done: “Up, Up and Gone”, title page, Meet the cast');
+    const none = { ...base, book: { ...DEFAULT_BOOK, ...base.book, titlePage: false, endPage: false, backCover: 'none' as const }, reader: { ...DEFAULT_READER } } as ComicDoc;
+    expect(outcomeForModel(closed, none, at(none, closed).settle)).toBe('skipped: no finishing touches now');
   });
   it('a newer card replaces it; moving on with nothing picked says so', () => {
     expect(at({}, card, [reply('a2', [{ ...card, id: 'k_fin2' } as Card], 30)]).settle).toMatchObject({ state: 'settled', outcome: 'newer' });

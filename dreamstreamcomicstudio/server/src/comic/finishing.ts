@@ -29,6 +29,13 @@ export const finishingCardsOf = (msg: Msg | null | undefined): FinishingCard[] =
 const finishingFits = (doc: ComicDoc): boolean => !doc.handmade && typeof doc.book?.premieredAt !== 'number';
 
 /**
+ * Something waits for the creator's Approve: an open approval card, or a plan of work offered and not yet approved.
+ * Nothing is drawing then, so a "While it draws" card would sit beside a question (and use up the one the run posts
+ * once the creator approves).
+ */
+const awaitingApprove = (doc: ComicDoc): boolean => doc.gate?.status === 'open' || doc.workPlan?.status === 'proposed';
+
+/**
  * The "While it draws" card a render run posts with its progress card, or null. Only a run that draws at least one
  * page that was never drawn (the book is being made, not a page redrawn), with no approval open, on a studio comic that
  * has not premiered, the first time (the conversation holds no finishing card yet). The card starts empty: the
@@ -60,13 +67,14 @@ export const collectTurnCard = (turn: Pick<DirectorTurn, 'cards'>, card: Card): 
 export const TITLE_ASK_RE = /\b(?:title (?:ideas?|suggestions?|options?)|ideas? for (?:a |the |my )?(?:title|name)|(?:what|how) (?:should|could|can) (?:i|we) (?:call|name)|(?:a |the )?(?:title|name) for (?:it|this|my|the|our) (?:comic|book|story)|help (?:me )?(?:with|pick|choose|find) (?:a |the )?title|give me (?:some )?titles?)\b/i;
 
 /**
- * The Director gets offer_finishing: on a studio comic with pages that has not premiered and no approval open, when the
+ * The Director gets offer_finishing: on a studio comic with pages that has not premiered and nothing waiting for Approve
+ * (no approval open, no plan of work offered), when the
  * turn asks to draw and the comic has had no finishing card yet, or when the person asks for title ideas.
  */
 export const finishingOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText'>): boolean =>
   finishingFits(doc) &&
   doc.pages.length > 0 &&
-  doc.gate?.status !== 'open' &&
+  !awaitingApprove(doc) &&
   ((!!turn && turn.drawIntent !== 'none' && !hasFinishingCard(doc)) || TITLE_ASK_RE.test(turn?.userText ?? ''));
 
 /** Young creators and young or simple voices get the kids card: title ideas of at most four words. */
@@ -96,6 +104,8 @@ export function offerFinishingTool(ctx: StudioContext, turn: DirectorTurn): Dire
       const doc = ctx.session.doc;
       if (!finishingFits(doc)) return 'Not offered: this book has its own finish. Say nothing about finishing touches.';
       if (doc.gate?.status === 'open') return 'Not offered: an approval card is open. Ask the user to answer it first.';
+      // A plan of work or a spend this turn offered waits for Approve: the card comes with the drawing, not before it.
+      if (turn.gated || doc.workPlan?.status === 'proposed') return 'Not offered yet: it waits for Approve. The card comes when the pages start drawing; say nothing about it now.';
       const titles = titleIdeas(args.titles, doc, { kids });
       const blurb = typeof args.blurb === 'string' ? args.blurb.replace(/\s+/g, ' ').trim().slice(0, DOC_LIMITS.bookBlurbChars) : '';
       if (!titles.length && !blurb) throw toolArgError(`Give 1–${TITLE_IDEAS_MAX} title ideas of at most ${words} words each, different from the current title.`);

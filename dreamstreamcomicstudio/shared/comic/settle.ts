@@ -35,6 +35,7 @@ import { languageSpec } from './languages.js';
 import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
+import { castPageShown } from './finish.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -978,14 +979,15 @@ export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>)
  * then the title page, Meet the cast, The End, the back cover and the inside-cover line. Read from the doc, so an Undo
  * or a change on the Pages tab shows here too.
  */
-export const finishingPicks = (card: { titles?: unknown }, doc: Pick<ComicDoc, 'book' | 'reader' | 'brief' | 'cover'>): string[] => {
+export const finishingPicks = (card: { titles?: unknown }, doc: Pick<ComicDoc, 'book' | 'reader' | 'brief' | 'cover' | 'cast'>): string[] => {
   const book = doc.book;
   const title = str(doc.cover?.title) || str(doc.brief?.title);
   const ideas = Array.isArray(card.titles) ? card.titles.filter((t): t is string => typeof t === 'string') : [];
   return [
     title && ideas.some((t) => normalizeAnswer(t) === normalizeAnswer(title)) ? `“${clip(title, 40)}”` : '',
     book?.titlePage ? 'title page' : '',
-    book?.castPage ? 'Meet the cast' : '',
+    // Only when the page is in the book: switched on AND someone has a sheet to show (what the reader and exports draw).
+    castPageShown(doc) ? 'Meet the cast' : '',
     book?.endPage ? 'The End' : '',
     book?.backCover === 'auto' ? 'back cover' : '',
     str(doc.reader?.dedication) ? 'a dedication' : ''
@@ -1203,9 +1205,15 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
       return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
-    case 'finishing':
-      // The Director never offers the finishing touches again once they were skipped (offer_finishing is offered once).
-      return settle.outcome === 'skipped' ? 'skipped: no finishing touches now' : settle.outcome === 'done' ? 'the book premiered' : '';
+    case 'finishing': {
+      // The Director never offers the finishing touches again once the card is closed (offer_finishing is offered
+      // once). Closed with picks (Done) is not a skip: the model reads what the book has now, so it never re-offers
+      // titles the creator already chose or contradicts them.
+      if (settle.outcome === 'done') return 'the book premiered';
+      if (settle.outcome !== 'skipped') return '';
+      const picks = finishingPicks(card, doc);
+      return picks.length ? `done: ${picks.join(', ')}` : 'skipped: no finishing touches now';
+    }
     case 'work_plan': {
       const end = workPlanEnd(card, doc);
       return end === 'done'

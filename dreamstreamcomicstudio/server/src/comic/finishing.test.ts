@@ -163,4 +163,21 @@ describe('offer_finishing (the Director’s title ideas)', () => {
     const premiered = testContext(newSession({ ...doc, book: { ...doc.book!, premieredAt: 3 } }));
     expect(await offerFinishingTool(premiered, turnFor()).execute({ titles: ['Market Dash'] })).toMatch(/^Not offered/);
   });
+
+  it('waits for Approve on a plan of work: never beside an offered plan, in its own turn or a later one', async () => {
+    const doc = plannedDoc();
+    const proposed: ComicDoc = { ...doc, workPlan: { id: 'wp_1', kind: 'run', status: 'proposed', steps: [], createdAt: 1 } };
+    expect(finishingOffered(proposed, turnFor({ drawIntent: 'explicit' }))).toBe(false);
+    expect(finishingOffered(proposed, turnFor({ userText: 'Give me title ideas' }))).toBe(false);
+    // Once the plan runs, its first pages draw: the card is offered again.
+    expect(finishingOffered({ ...proposed, workPlan: { ...proposed.workPlan!, status: 'running' } }, turnFor({ drawIntent: 'explicit' }))).toBe(true);
+    // The same turn that offered the plan (propose_work_plan marks the turn gated) posts no card either.
+    const ctx = testContext(newSession(doc));
+    const turn = turnFor({ drawIntent: 'explicit', userText: 'make the whole comic' });
+    turn.gated = true;
+    expect(await offerFinishingTool(ctx, turn).execute({ titles: ['Market Dash'] })).toMatch(/^Not offered yet: it waits for Approve/);
+    expect(turn.cards).toEqual([]);
+    const later = testContext(newSession(proposed));
+    expect(await offerFinishingTool(later, turnFor({ userText: 'Give me title ideas' })).execute({ titles: ['Market Dash'] })).toMatch(/^Not offered yet/);
+  });
 });

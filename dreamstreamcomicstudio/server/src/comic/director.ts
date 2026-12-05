@@ -10,7 +10,7 @@
 
 import { castKindOf, newId, totalPanels, isPageStale, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset } from '../../../shared/comic/doc.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
-import { cardSettle, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
+import { cardSettle, finishingPicks, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { aspectFromSize, aspectMatches, resolveImageJob } from '../../../shared/comic/models.js';
@@ -392,7 +392,10 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
     case 'finishing': {
       // "While it draws": the free finishing touches (fn-premiere). Its title ideas as words; the tail says it was skipped.
       const ideas = (Array.isArray(card.titles) ? card.titles : []).map((t) => clip(t, 60)).join(' / ');
-      return `[offered free finishing touches while the pages draw${ideas ? ` with title ideas: ${ideas}` : ''}${card.skipped && !tail ? '; the creator skipped them' : ''}${tail}]`;
+      // Without a settled outcome: closed with picks is Done (what the book has), never "skipped".
+      const picks = card.skipped && !tail && cardDoc ? finishingPicks(card, cardDoc) : [];
+      const closed = card.skipped && !tail ? (picks.length ? `; done: ${picks.join(', ')}` : '; the creator skipped them') : '';
+      return `[offered free finishing touches while the pages draw${ideas ? ` with title ideas: ${ideas}` : ''}${closed}${tail}]`;
     }
     case 'draft_offer':
       // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.
