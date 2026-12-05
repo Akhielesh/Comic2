@@ -281,14 +281,18 @@ const NEW_LINE_TEXT: Record<LineKind, string> = {
   sfx: 'POW!'
 };
 
-/** The edit_page action for an instruction (+ optional marked region / panel). */
-export const editActionFor = (pageId: string, instruction: string, region?: Box | null, panelN?: number, regionShape?: 'ellipse'): StudioAction => ({
+/**
+ * The edit_page action for an instruction (+ optional marked region / panel), carrying the edit price the button showed
+ * as its quote (a fresh price past it opens Approve instead of spending).
+ */
+export const editActionFor = (pageId: string, instruction: string, quotedUsd: number, region?: Box | null, panelN?: number, regionShape?: 'ellipse'): StudioAction => ({
   type: 'edit_page',
   pageId,
   instruction: instruction.trim(),
   ...(region ? { region } : {}),
   ...(region && regionShape ? { regionShape } : {}),
-  ...(panelN ? { panelN } : {})
+  ...(panelN ? { panelN } : {}),
+  quotedUsd
 });
 
 /** Line kind change: drop the speaker for captions/SFX, give spoken lines one. */
@@ -1472,7 +1476,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     const editInstruction = editIntent === 'describe'
       ? instruction
       : `${{ add: 'Add an object', replace: 'Replace or change an object', remove: 'Remove an object' }[editIntent]} within the selected area. ${instruction.trim()} Preserve the surrounding art and other objects.`;
-    const action = editActionFor(sourcePage.id, editInstruction, region, panelN, markShape === 'circle' ? 'ellipse' : undefined);
+    const action = editActionFor(sourcePage.id, editInstruction, editPrice, region, panelN, markShape === 'circle' ? 'ellipse' : undefined);
     fire('edit', () => studio.act(action));
     setInstruction('');
     setEditIntent('describe');
@@ -1566,7 +1570,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const safety = drawn
     ? {
         rating,
-        onRedrawSafer: () => fire('safer', () => studio.act({ type: 'render_pages', pageIds: [sourcePage.id], force: true, safe: true })),
+        onRedrawSafer: () => fire('safer', () => studio.act({ type: 'render_pages', pageIds: [sourcePage.id], force: true, safe: true, quotedUsd: renderPrice })),
         // A safe redraw is this page's forced render: the same quote as Redraw, in this user's terms
         // (governed users read a share of their usage, never dollars).
         redrawPrice: cost(renderPrice),
@@ -2220,7 +2224,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             size="sm"
             busy={busyKey === 'render'}
             disabled={busy || !sourcePage.panels.length}
-            onClick={() => fire('render', () => studio.act({ type: 'render_pages', pageIds: [sourcePage.id], force: true }))}
+            onClick={() => fire('render', () => studio.act({ type: 'render_pages', pageIds: [sourcePage.id], force: true, quotedUsd: renderPrice }))}
             className="min-w-0"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="shrink-0">{drawn ? 'Try another take' : 'Render page'}</span>

@@ -7,8 +7,8 @@
 //             repair passes could cost more) with what is left, then Approve (ink) and Not now;
 //   running   the rows tick off as they finish (the running row is a still ink dot: the ActivityLine above the
 //             composer, "Step 2 of 4 · Drawing pages", is the run's one live mark) and its Stop pauses the run;
-//   paused    why it paused (Stop, a restart, the budget, a step that failed), then Resume (ink, priced: what is left)
-//             and End plan. The card is the paused plan's one durable home: it stays live under any later message.
+//   paused    why it paused (Stop, a restart, the budget, a step that failed), then Resume (ink, priced: what is left,
+//             sent as its quote) and End plan. The card is the paused plan's one durable home: it stays live under any later message.
 //             A checkpoint, a grown plan, moved prices or a short balance close this card as replaced and post a
 //             fresh one with the rest, priced now, its headline saying why;
 //   closed    one line: done, replaced by a fresh card (the rest, priced now), Not now, or ended.
@@ -113,7 +113,8 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
   const max = planMaxUsd(steps);
   const left = leftText(plan.left, cost);
   const deciding = isPending('approve') || isPending('decline') || isPending('resume') || isPending('end');
-  // What Resume carries on with: the rows not done yet, at their approved quotes.
+  // What Resume carries on with: the rows not done yet, at their approved quotes. Resume sends it as its quote, so a rest
+  // that grew since this card read it keeps the plan paused until the card shows the true one.
   const restUsd = planTotalUsd(remainingSteps({ steps }));
   const stopLine = plan.stop && (offered || plan.status === 'paused') ? stopHeadline(plan.stop.reason) : null;
   const approve = () =>
@@ -219,7 +220,7 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
               busy={isPending('resume')}
               disabled={deciding}
               aria-label={restUsd > 0 ? `Resume the plan of work, ${cost.spoken(restUsd)} left to run` : 'Resume the plan of work'}
-              onClick={() => void run('resume', { type: 'resume_work_plan', planId: plan.id })}
+              onClick={() => void run('resume', { type: 'resume_work_plan', planId: plan.id, quotedUsd: restUsd })}
             >
               {restUsd > 0 ? `Resume · ${cost.approx(restUsd)}` : 'Resume'}
             </PrimaryButton>

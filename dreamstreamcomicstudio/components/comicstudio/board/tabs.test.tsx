@@ -12,8 +12,8 @@ import type { ReaderRequest } from '../types';
 import { CastTab, castDetailPatch } from './CastTab';
 import { ReaderTab, liveShareUrl } from './ReaderTab';
 import { StoryTab, languageChipText } from './StoryTab';
-import { StyleTab } from './StyleTab';
-import { byokFromDoc, estimateOne, presetOps } from './boardModel';
+import { STYLE_DIRECTIONS, StyleTab } from './StyleTab';
+import { byokFromDoc, estimateOne, presetOps, quoteStyleOptions } from './boardModel';
 import { SAMPLE_NOW, asset, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
 
@@ -297,13 +297,14 @@ describe('CastTab', () => {
     const studio = dollarStudio();
     const doc = studio.doc!;
     render(<CastTab studio={studio} doc={doc} />);
-    const price = formatUsd(estimateOne(doc, 'sheet', byokFromDoc(doc)).usd);
+    const sheetUsd = estimateOne(doc, 'sheet', byokFromDoc(doc)).usd;
     const arjun = screen.getByRole('article', { name: 'Arjun' });
-    expect(arjun).toHaveTextContent(`≈ ${price}`);
+    expect(arjun).toHaveTextContent(`≈ ${formatUsd(sheetUsd)}`);
+    // Each tap binds the price its button shows: a fresh price past it opens Approve instead of spending.
     fireEvent.click(within(arjun).getByRole('button', { name: /Render sheet/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'], force: true, quotedUsd: sheetUsd });
     fireEvent.click(within(screen.getByRole('article', { name: 'Maya' })).getByRole('button', { name: /Re-roll sheet/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], force: true, quotedUsd: sheetUsd });
   });
 
   it('governed users read sheet prices as a share of their usage', () => {
@@ -318,7 +319,7 @@ describe('CastTab', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
     fireEvent.click(screen.getByRole('button', { name: /Render 1 sheet/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'] });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'], quotedUsd: estimateOne(studio.doc!, 'sheet', byokFromDoc(studio.doc!), 1).usd });
   });
 
   it('opens the sheet versions (v1 = oldest) in the shared version stack', () => {
@@ -364,7 +365,7 @@ describe('CastTab', () => {
     expect(within(maya).getByText('From older photos')).toBeInTheDocument();
     const hint = within(maya).getByTestId('older-photos-hint');
     fireEvent.click(within(hint).getByRole('button', { name: 'Redraw sheet' }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], force: true, quotedUsd: estimateOne(doc, 'sheet', byokFromDoc(doc)).usd });
   });
 
   it('a failed sheet is calm: when and why, Details on demand, Retry', () => {
@@ -388,7 +389,7 @@ describe('CastTab', () => {
     edit(within(place).getByLabelText('Look'), 'Narrow lanes, hanging lamps');
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'place', id: 'pl_market', patch: { look: 'Narrow lanes, hanging lamps' } }]);
     fireEvent.click(within(place).getByRole('button', { name: /Render location sheet/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['pl_market'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['pl_market'], force: true, quotedUsd: estimateOne(studio.doc!, 'place', byokFromDoc(studio.doc!)).usd });
   });
 
   it('adds a character', () => {
@@ -468,7 +469,7 @@ describe('StyleTab', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
     expect(within(options[2]).getByRole('group', { name: /Riso style board: failed · the model declined/ })).toBeInTheDocument();
     fireEvent.click(within(options[2]).getByRole('button', { name: /Retry · ≈ \$/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', directions: [{ name: 'Riso', spec: 'Two-color' }] });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', directions: [{ name: 'Riso', spec: 'Two-color' }], quotedUsd: quoteStyleOptions(doc, 1, byokFromDoc(doc), true) });
   });
 
   it('marks the option that is the locked board as chosen', () => {
@@ -483,9 +484,12 @@ describe('StyleTab', () => {
     const studio = dollarStudio(doc);
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    expect(screen.getByText(new RegExp(`≈ \\${formatUsd(estimateOne(doc, 'style_option', byokFromDoc(doc), 3).usd)} for 3 small boards`))).toBeInTheDocument();
+    // The boards and the writer call that proposes their directions, as the server estimates this action; the tap binds it.
+    const exploreUsd = quoteStyleOptions(doc, STYLE_DIRECTIONS, byokFromDoc(doc), false);
+    expect(exploreUsd).toBeGreaterThan(estimateOne(doc, 'style_option', byokFromDoc(doc), STYLE_DIRECTIONS).usd);
+    expect(screen.getByText(new RegExp(`≈ \\${formatUsd(exploreUsd)} for 3 small boards`))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Explore 3 directions/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options' });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', quotedUsd: exploreUsd });
   });
 
   it('confirms before a preset replaces a locked style', () => {

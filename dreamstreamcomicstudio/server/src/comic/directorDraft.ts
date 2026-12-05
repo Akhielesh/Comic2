@@ -2,6 +2,7 @@
 // durable reservation and takeover state. The creator approves a single itemized drawing run after the plan is ready.
 import { pageSpecHash, planInputHashOf, type ComicDoc, type Format } from '../../../shared/comic/doc.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
+import { LAYOUT_LINE, draftPageCount, lastLine } from '../../../shared/comic/draftLength.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch } from './jobs.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
@@ -163,43 +164,10 @@ async function draftHandmadeBook(ctx: StudioContext, assertActive: () => void, s
   return { pageId: page.id };
 }
 
-/** Use an explicit format request when present; leave ordinary narrative numbers alone. A handmade book never gets
- *  here: its length comes from its words (draftHandmadeBook). */
-function pagesForBrief(idea: string, current: number, maximum: number): number {
-  const units = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-  const words = [...units, 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
-    'twenty', ...units.map(unit => 'twenty ' + unit), 'thirty', ...units.map(unit => 'thirty ' + unit), 'forty'];
-  const count = '(\\d{1,3}|' + [...words].reverse().join('|') + ')';
-  const book = '(?:comic(?: book)?|manga|storybook|story|strip|graphic novel|issue|webtoon)';
-  const requirements = [
-    count + ' pages? ' + book,
-    book + ' (?:in|of|with|across) ' + count + ' pages?',
-    '(?:in|make it|keep it to|length of|page count of|aim for) ' + count + ' pages?',
-    '(?:create|write|draw|draft|plan|give me) (?:an? )?' + count + ' pages?'
-  ];
-  const normalized = idea.toLowerCase().replace(/[-‐‑–—]/g, ' ').replace(/[^\S\n]+/g, ' ');
-  // The last stated length wins ("a 4 page comic … actually make it 8 pages" plans 8), as the last look line does.
-  let format: RegExpMatchArray | undefined;
-  for (const match of normalized.matchAll(new RegExp('\\b(?:' + requirements.join('|') + ')\\b', 'g'))) format = match;
-  const token = format?.slice(1).find(Boolean);
-  const requested = token ? (/^\d/.test(token) ? Number(token) : words.indexOf(token) + 1) : current;
-  return Math.min(maximum, Math.max(1, requested));
-}
-
-/** The last line of a kind wins: picking a second Original's look after a first one drafts the second look. */
-const lastLine = (idea: string, re: RegExp): RegExpMatchArray | undefined => {
-  let last: RegExpMatchArray | undefined;
-  for (const match of idea.matchAll(re)) last = match;
-  return last;
-};
-const LAYOUT_LINE = /^format:[ \t]*[0-9]{1,3}[- ]pages? (comic|manga),[ \t]*(portrait|landscape),[ \t]*(left to right|right to left)\.?[ \t]*$/gim;
+// The page count a draft plans is read in shared/comic/draftLength.ts, so the client quotes the same pages before the
+// tap (docs/features/cost-optimization.md § Planning states its cost).
+export { draftPageCount };
 const ART_LINE = /^art direction:[ \t]*(\S[^\r\n]*)/gim;
-
-/** The page count a draft of `idea` plans: its (last) format line, else a stated length, else the comic's own. */
-export function draftPageCount(doc: ComicDoc, idea: string, maximum: number): number {
-  const layout = lastLine(idea, LAYOUT_LINE);
-  return pagesForBrief(layout?.[0] ?? idea, doc.format.pageCount, maximum);
-}
 
 /** No real title yet: the writer's title may name the comic. */
 const untitled = (title: string | undefined): boolean => !title?.trim() || /^untitled(?: comic)?$/i.test(title.trim());

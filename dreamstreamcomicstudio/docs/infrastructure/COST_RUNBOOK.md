@@ -101,6 +101,8 @@ Besides the Studio (§2.0), four things used to call `/api` on a clock. None doe
   read `/api/usage/providers` every 30 s for admins, and **platform balances** re-read 12 s after a refreshing answer.
   Now each reads on Refresh, and on its first view, window focus or the tab becoming visible once its data is older
   than its cadence, only while it is on screen (`useRefreshWhenStale`, components/ds); balances offer **Check again**.
+  The account's **provider activity** (Settings → API keys) also re-read 12 s after a refreshing answer; it now reads
+  once when the panel opens and once per Refresh or **Check again** tap (`components/usage/ProviderActivity.tsx`).
 - **Lifecycle email** ran a claim RPC every 60 s while the container was awake. It now drains on boot, the newsletter
   routes and real requests (at most once a minute; `services/lifecycleEmail.ts`). The optional database wake
   (`pg_cron` + `pg_net`, `wake_url`) GETs `/api/health` every 5 min only while a job is due; with

@@ -28,6 +28,7 @@ import { needMeter, type NeedMeter } from '../../../shared/comic/density.js';
 import { languageSpec, lineLengthRule } from '../../../shared/comic/languages.js';
 import { letteringAspect } from '../../../shared/comic/lettering/layout.js';
 import { resolveImageJob } from '../../../shared/comic/models.js';
+import { PLAN_WRITER_PASSES } from '../../../shared/comic/priceBook.js';
 import { quoteLockOf } from '../../../shared/comic/plan.js';
 import { checkPagePlan, splashIssues, type LayoutChoice } from '../../../shared/comic/pagePlanCheck.js';
 import {
@@ -79,10 +80,11 @@ export const ANALYSIS_SOURCE_LIMIT = 120_000;
 export const WRITER_STYLE_LIMIT = 2_000;
 /**
  * Writer calls a whole plan can take at most: the pass, its one repair round and one targeted page-count repair
- * (completeStructured mustFix). A rewrite of chosen pages keeps its pages by id, so it never needs the count repair.
- * The planning quote and the balance check use these, so the bound they state is the real one.
+ * (completeStructured mustFix), shared with the client's planning line (shared/comic/priceBook.ts). A rewrite of chosen
+ * pages keeps its pages by id, so it never needs the count repair. The planning quote and the balance check use these,
+ * so the bound they state is the real one.
  */
-export const PLAN_WRITER_PASSES = 3;
+export { PLAN_WRITER_PASSES };
 export const REVISION_WRITER_PASSES = 2;
 const MIN_STYLE_SPEC_WORDS = 35;
 

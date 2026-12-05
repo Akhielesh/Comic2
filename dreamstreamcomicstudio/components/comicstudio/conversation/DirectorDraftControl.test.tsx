@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { createEmptyDoc } from '../../../shared/comic/doc';
+import { formatUsd } from '../../../shared/comic/models';
+import { PLAN_WRITER_PASSES, planUsd } from '../../../shared/comic/priceBook';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory';
 import { OPEN_HANDMADE_EVENT } from '../handmade/openBench';
-import { makeFakeStudio, makeSampleDoc } from './testing/fixtures';
+import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showUsagePrices } from './testing/fixtures';
 import { DirectorDraftControl } from './DirectorDraftControl';
 
 const empty = () => createEmptyDoc('project-17', 'The Moon Ferry', 10);
@@ -124,5 +127,46 @@ describe('project Director drafting control', () => {
     expect(screen.getByLabelText('Idea for the Director')).toHaveValue('Harbor.');
     expect(screen.getByRole('button', { name: 'Draft page plan' })).toBeEnabled();
     expect(studio.act).not.toHaveBeenCalled();
+  });
+});
+
+// Planning states its cost (docs/features/cost-optimization.md): the sheet says what this idea's plan uses, beside the
+// button that spends it, in the person's words.
+describe('Draft page plan states what planning uses', () => {
+  afterEach(() => resetUsageStatus());
+  const costLine = () => document.getElementById(screen.getByRole('button', { name: 'Draft page plan' }).getAttribute('aria-describedby')!)!;
+  /** A 10-page comic: the plan is quoted at the comic's own count unless the idea states a length. */
+  const tenPages = () => {
+    const doc = empty();
+    return { ...doc, format: { ...doc.format, pageCount: 10 } };
+  };
+
+  /** The pass and the bound its repairs can reach, as the Director's own offer states them. */
+  const ownKeyLine = (pages: number) => {
+    const pass = planUsd(pages, true);
+    return `Planning ${pages} pages uses about ${formatUsd(pass)}, up to ${formatUsd(Math.round(PLAN_WRITER_PASSES * pass * 10000) / 10000)} if the plan needs a repair.`;
+  };
+
+  it('own key: the price for the pages this idea plans and its repair bound, following a stated length', () => {
+    const studio = makeFakeStudio({ doc: tenPages(), byok: true, caps: { ...DEFAULT_CAPS, byok: true } });
+    render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
+    open();
+    expect(costLine()).toHaveTextContent(ownKeyLine(10));
+    fireEvent.change(screen.getByLabelText('Idea for the Director'), { target: { value: 'A 4 page comic: a ferryman finds a second moon.' } });
+    expect(costLine()).toHaveTextContent(ownKeyLine(4));
+    expect(screen.queryByText(/model allowance/)).toBeNull();
+    // Ink, never a colour beside a spend.
+    expect(costLine().className).toMatch(/text-\[var\(--ds-ink\)\]/);
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('governed: a share of the usage, never dollars', () => {
+    showUsagePrices(1);
+    const studio = makeFakeStudio({ doc: tenPages(), byok: false });
+    const { container } = render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
+    open();
+    expect(costLine()).toHaveTextContent(/^Planning 10 pages uses (?:about|less than) [\d.]+% of your usage(?:, up to [\d.]+% if the plan needs a repair)?\.$/);
+    expect(document.body.textContent).not.toMatch(/\$|¢/);
+    expect(container.textContent).not.toMatch(/\$/);
   });
 });

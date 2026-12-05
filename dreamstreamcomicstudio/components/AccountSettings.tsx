@@ -812,16 +812,15 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             <div className={CARD}>
                 <h3 className={CARD_HEADING}>Generation Cost</h3>
                 <p className={cn('text-[length:var(--ds-text-base)]', MUTED)}>
-                    When Free-Only mode is on, generation will never silently fall back to a paid model. If no genuinely-free
-                    model can serve a step, that step is blocked with a clear message — your provider key is never charged
-                    behind your back. <strong>Note:</strong> image models listed as free per image that bill per token (like
-                    Gemini "Nano Banana") are NOT considered free.
+                    When Free-only is on, a step never quietly switches to a paid model. If no free model can do it, the step
+                    stops and tells you why, so nothing is charged without you choosing it. Some image models look free but
+                    still charge for each picture, so they don’t count as free.
                 </p>
                 <Checkbox
                     checked={freeOnly}
                     onChange={(e) => setFreeOnly(e.target.checked)}
                     label={<span className="font-semibold">Free-Only Mode {freeOnly && <span className={cn(STATUS_CHIP, STATUS_CHIP_TONE.healthy, 'ml-2 align-middle')}>On</span>}</span>}
-                    description={<>On by default — "free" means free. Blocks (with an explanation) instead of silently using a paid model. Turn this off to opt into paid fallback. Text uses :free models; images route to NVIDIA's free image tier when an nvapi- key is configured.</>}
+                    description={<>On by default. Turn it off to let a paid model take over when no free one can.{isAdmin && <> Admin: text uses :free models; images use NVIDIA’s free image tier when an nvapi- key is configured.</>}</>}
                 />
             </div>
 
@@ -1095,7 +1094,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     const renderSettings = () => (
         <div className="space-y-6 max-w-3xl">
             <RedeemInvite />
-            <ApiConfiguration />
+            <ApiConfiguration admin={isAdmin} />
         </div>
     );
 

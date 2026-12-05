@@ -117,6 +117,8 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
 .comic-idea-start { display:flex; align-items:center; justify-content:center; gap:12px; min-width:110px; min-height:44px; padding:10px 18px; border-radius:var(--ds-radius-control); }
 .comic-idea-start svg { width:18px; height:18px; }
 .comic-idea-help { margin:2px 16px 6px; color:var(--ds-muted); font-size:12px; line-height:1.5; }
+/* The planning price beside "Draft it for me": ink, never a colour (docs/features/cost-optimization.md). */
+.comic-idea-cost { margin-top:-4px; color:var(--ds-ink); font-variant-numeric:tabular-nums; }
 .comic-idea-error { color:var(--ds-danger-text); font-size:var(--ds-text-base); line-height:1.5; }
 .comic-idea-alternatives { display:flex; flex-wrap:wrap; gap:8px 24px; margin-top:4px; }
 .comic-idea-alternatives button { min-height:44px; color:var(--ds-muted); font-size:var(--ds-text-sm); text-decoration:underline; text-underline-offset:3px; }

@@ -319,3 +319,26 @@ it('on the comics host it sits in the frame and side panel of My comics: one mai
   fireEvent.click(screen.getByRole('button', { name: 'Back to My comics' }));
   expect(onBack).toHaveBeenCalledTimes(1);
 });
+
+it('a refocused window asks nothing again, and a refresh keeps the shown hint until the new answer arrives', async () => {
+  const issue = (code: string, message: string) => Object.assign(new Error(message), { code });
+  let answer!: (route: { provider: 'openrouter'; payer: 'personal'; model: string }) => void;
+  api.loadStandaloneRoute
+    .mockRejectedValueOnce(issue('IMAGE_KEY_MISSING', 'Connect a key.'))
+    .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  await screen.findByRole('link', { name: 'Open API keys and usage' });
+  expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(1);
+  // Focus is not a change: no new read, the line stays.
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('link', { name: 'Open API keys and usage' })).toBeInTheDocument();
+  // A key changed: one new read, and the hint stays while it is asked (no blank line in between).
+  act(() => { window.dispatchEvent(new Event('dreamstream:api-keys:changed')); });
+  expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('link', { name: 'Open API keys and usage' })).toBeInTheDocument();
+  await act(async () => { answer({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-2.5-flash-image' }); });
+  await screen.findByText('Selected route · OpenRouter · your key');
+  expect(screen.queryByRole('link', { name: 'Open API keys and usage' })).toBeNull();
+  expect(api.renderStandalone).not.toHaveBeenCalled();
+});

@@ -22,7 +22,7 @@ import { isPhoneLayout } from '../mobile/formFactor';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import type { StudioController } from '../types';
 import { useFormFactor } from '../mobile/useFormFactor';
-import { byokFromDoc } from '../board/boardModel';
+import { pageDrawUsd, studioByok } from '../board/boardModel';
 import {
   bookClips,
   canAddPage,
@@ -222,7 +222,14 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     return out;
   }, [clips, doc, compact]);
 
-  const byok = doc ? ((studio as { byok?: boolean }).byok ?? byokFromDoc(doc)) : false;
+  const byok = doc ? studioByok(studio, doc) : false;
+  // Each page's Draw/Redraw price: the page and the sheets it still needs (the page card's price), shown on its clip and
+  // its menu row and bound as the quote, so a tap never opens a "price changed" Approve the screen didn't cause.
+  const pageUsd = useMemo(
+    () => new Map(doc ? doc.pages.map((p) => [p.id, pageDrawUsd(doc, p.id, byok, prices)] as const) : []),
+    [doc, byok, prices]
+  );
+  const drawUsd = (pageId: string) => pageUsd.get(pageId) ?? (doc ? redrawPrice(doc, 'page', byok, prices) : 0);
   const maxPages = Math.min(DOC_LIMITS.pages, studio.caps?.maxPages ?? DOC_LIMITS.pages);
   /** The strip is in the DOM (re-binds the touch listener when it mounts after loading / leaving Read). */
   const stripShown = !!doc && (compact || (open && studio.tab !== 'read'));
@@ -363,7 +370,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         return openVersions(clip, true);
       case 'redraw':
         if (!clip.page) return;
-        return void studio.act({ type: 'render_pages', pageIds: [clip.key], ...(clip.drawn ? { force: true } : {}), quotedUsd: redrawPrice(doc, 'page', byok, prices) });
+        return void studio.act({ type: 'render_pages', pageIds: [clip.key], ...(clip.drawn ? { force: true } : {}), quotedUsd: drawUsd(clip.key) });
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target });
@@ -587,7 +594,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
   const pageIdx = menuClip ? pageIndex(menuClip.key) : -1;
   const menuItems = menuClip
     ? clipMenuItems(menuClip, {
-        redrawUsd: redrawPrice(doc, 'page', byok, prices),
+        redrawUsd: menuClip.page ? drawUsd(menuClip.key) : redrawPrice(doc, 'page', byok, prices),
         coverUsd: redrawPrice(doc, 'cover', byok, prices),
         canMoveLeft: pageIdx > 0,
         canMoveRight: pageIdx >= 0 && pageIdx < pages.length - 1,
@@ -597,7 +604,6 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         writeUsd: planUsd(1, byok, prices)
       })
     : [];
-  const pagePrice = cost.approx(redrawPrice(doc, 'page', byok, prices));
 
   const strip = (
     <div
@@ -662,7 +668,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
               thumbHeight={compact ? undefined : panelSize.height}
               selected={studio.focusedPageId === clip.key}
               tabIndex={tabIndex}
-              nextPrice={clip.kind === 'page' && clip.page?.panels.length ? `${clip.drawn ? 'Redraw' : 'Draw'} ${pagePrice}` : undefined}
+              nextPrice={clip.kind === 'page' && clip.page?.panels.length ? `${clip.drawn ? 'Redraw' : 'Draw'} ${cost.approx(drawUsd(clip.key))}` : undefined}
               cost={cost}
               shift={shift}
               lifted={lifted}

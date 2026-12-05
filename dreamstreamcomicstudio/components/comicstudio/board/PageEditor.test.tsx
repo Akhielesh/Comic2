@@ -43,14 +43,15 @@ const withPanelBounds = () => makeSampleDoc((doc) => {
 });
 
 describe('pure helpers', () => {
-  it('builds the edit_page payload, trimming and omitting empty scope', () => {
-    expect(editActionFor('pg_1', '  make it night  ')).toEqual({ type: 'edit_page', pageId: 'pg_1', instruction: 'make it night' });
-    expect(editActionFor('pg_1', 'x', { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, 2)).toEqual({
+  it('builds the edit_page payload with the shown price as its quote, trimming and omitting empty scope', () => {
+    expect(editActionFor('pg_1', '  make it night  ', 0.05)).toEqual({ type: 'edit_page', pageId: 'pg_1', instruction: 'make it night', quotedUsd: 0.05 });
+    expect(editActionFor('pg_1', 'x', 0.05, { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, 2)).toEqual({
       type: 'edit_page',
       pageId: 'pg_1',
       instruction: 'x',
       region: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
-      panelN: 2
+      panelN: 2,
+      quotedUsd: 0.05
     });
   });
 
@@ -171,7 +172,8 @@ describe('PageEditor', () => {
       pageId: 'pg_1',
       instruction: 'Make it night, lanterns lit',
       region: { x: 0.1, y: 0.5, w: 0.4, h: 0.3 },
-      panelN: 2
+      panelN: 2,
+      quotedUsd: expect.any(Number)
     });
     // The form resets after sending.
     expect(screen.getByLabelText('What should change?')).toHaveValue('');
@@ -185,7 +187,7 @@ describe('PageEditor', () => {
     expect(screen.getByTestId('panel-edit-boundary')).toHaveStyle({ left: '52%', top: '52%', width: '46%', height: '46%' });
     expect(screen.getByText(/Only panel 3 will change/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Apply edit/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'edit_page', pageId: 'pg_1', instruction: 'Give Arjun his beard', panelN: 3 });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'edit_page', pageId: 'pg_1', instruction: 'Give Arjun his beard', panelN: 3, quotedUsd: expect.any(Number) });
     expect(studio.act).toHaveBeenCalledTimes(1);
     expect(studio.patch).not.toHaveBeenCalled();
     expect(screen.queryByTestId('panel-edit-boundary')).toBeNull();
@@ -203,7 +205,8 @@ describe('PageEditor', () => {
       type: 'edit_page',
       pageId: 'pg_1',
       panelN: 2,
-      instruction: 'Add an object within the selected area. A blue toolbox by the car. Preserve the surrounding art and other objects.'
+      instruction: 'Add an object within the selected area. A blue toolbox by the car. Preserve the surrounding art and other objects.',
+      quotedUsd: expect.any(Number)
     });
   });
 
@@ -234,7 +237,7 @@ describe('PageEditor', () => {
     expect(screen.getByTestId('panel-edit-boundary')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'Give Arjun his beard' } });
     fireEvent.click(screen.getByRole('button', { name: /Apply edit/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'edit_page', pageId: 'pg_1', instruction: 'Give Arjun his beard', panelN: 3 });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'edit_page', pageId: 'pg_1', instruction: 'Give Arjun his beard', panelN: 3, quotedUsd: expect.any(Number) });
   });
 
   it('adds an uploaded asset as an undoable image layer with no AI action', async () => {
@@ -351,7 +354,9 @@ describe('PageEditor', () => {
   it('re-renders and re-letters', () => {
     const { studio } = open();
     fireEvent.click(screen.getByRole('button', { name: /Try another take/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, quotedUsd: expect.any(Number) });
+    // The take binds the price its button shows (a stale one opens Approve on the server).
+    expect((vi.mocked(studio.act).mock.calls[0][0] as { quotedUsd?: number }).quotedUsd).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Re-letter/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'relayout_balloons', pageId: 'pg_1' });
   });
@@ -564,7 +569,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
     const redraw = within(stage).getByRole('button', { name: /^Redraw safer · \$\d/ });
     expect(screen.getByRole('button', { name: /Try another take/ }).textContent).toContain(redraw.textContent!.split(' · ')[1]);
     fireEvent.click(redraw);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true, quotedUsd: expect.any(Number) });
     fireEvent.click(within(stage).getByRole('button', { name: 'Check again' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'safety_recheck', target: { kind: 'page', id: 'pg_1' } });
   });
@@ -593,7 +598,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
     // The same quote the editor's own Redraw shows.
     expect(screen.getByRole('button', { name: /Try another take/ }).textContent).toContain(redraw.textContent!.split(' · ')[1]);
     fireEvent.click(redraw);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, safe: true, quotedUsd: expect.any(Number) });
   });
 
   it('safety: a blocked take cannot be marked up, AI-edited or fitted — the tools say why (no paid call is ever offered on it)', () => {

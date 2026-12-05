@@ -483,12 +483,26 @@ export function declineWorkPlan(ctx: StudioContext, planId: string): StartedActi
   return finished({ status: 'done', message: 'The creator chose not to run the plan of work now. Nothing was spent.' });
 }
 
-/** Resume a paused plan under the same approval: every stop is checked again before the next step. */
-export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActionOptions): StartedAction {
+/**
+ * Resume a paused plan under the same approval: every stop is checked again before the next step. `quotedUsd` is the
+ * rest the paused card showed ("Resume · price"): when the plan's rest at its approved quotes has moved past it (the
+ * same tolerance as every quote), the card was showing less than Resume would run, so nothing resumes and the plan
+ * stays paused; the card re-reads the live plan and shows the true rest for the next tap. A client that sends no quote
+ * (an older one) resumes as before; the run still re-checks each step's fresh price either way.
+ */
+export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActionOptions, quotedUsd?: number): StartedAction {
   const plan = ctx.session.doc.workPlan;
   if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'That plan of work is no longer the comic’s plan. Nothing was started.', code: 'CONFLICT' });
   if (plan.status === 'running') return finished({ status: 'done', message: 'The plan of work is already running.' });
   if (plan.status !== 'paused') return finished({ status: 'blocked', message: 'That plan of work is not paused. Nothing was started.', code: 'CONFLICT' });
+  if (quotedUsd !== undefined && priceMoved(quotedUsd, planTotalUsd(remainingSteps(plan)))) {
+    logger.info('comic_work_plan_resume_stale', { projectId: ctx.projectId });
+    return finished({
+      status: 'blocked',
+      message: `What is left of this plan costs more than the card showed (${costFormatterFor(ctx).approx(planTotalUsd(remainingSteps(plan)))} now), so nothing started. Check the card, then resume.`,
+      code: 'CONFLICT'
+    });
+  }
   const running: WorkPlan = { ...plan, status: 'running', steps: plan.steps.map((s) => (s.status === 'running' || s.status === 'failed' ? { ...s, status: 'todo' as const } : s)) };
   delete running.stop;
   ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });

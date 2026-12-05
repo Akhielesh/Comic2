@@ -246,7 +246,8 @@ const Slot: React.FC<{
   );
 };
 
-export const ModelSelectionPanel: React.FC = () => {
+/** `admin`: also name the server setting behind a missing live catalog (members never read environment variables). */
+export const ModelSelectionPanel: React.FC<{ admin?: boolean }> = ({ admin = false }) => {
   const [catalog, setCatalog] = useState<CatalogModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [degraded, setDegraded] = useState(false);
@@ -416,7 +417,7 @@ export const ModelSelectionPanel: React.FC = () => {
       {loading ? (
         <div className={`flex items-center gap-2 ${MUTED} text-sm py-4`}><Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> Loading live model catalog…</div>
       ) : degraded ? (
-        <div className={ATTENTION_NOTE}><AlertTriangle className={cn('w-3.5 h-3.5 shrink-0 mt-0.5', STATUS_INK.attention)} />Live catalog unavailable — Auto will be used. Add an OpenRouter key or set OPENROUTER_API_KEY.</div>
+        <div className={ATTENTION_NOTE}><AlertTriangle className={cn('w-3.5 h-3.5 shrink-0 mt-0.5', STATUS_INK.attention)} /><span>Live models are unavailable right now, so Auto picks for you.{admin && ' Admin: add an OpenRouter key, or set OPENROUTER_API_KEY on the server.'}</span></div>
       ) : (
         <div className="grid sm:grid-cols-2 gap-3">
           <Slot slot="image" icon={<ImageIcon className="w-4 h-4" />} label="Image" models={imageModels} selectedId={sel.imageModel} />

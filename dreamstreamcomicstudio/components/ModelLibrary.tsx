@@ -10,6 +10,7 @@ import type { ModelUsageRow } from '../services/modelUsageTrends';
 import type { ModelShowcaseResponse } from '../shared/modelShowcase';
 import { getProviderDef, PROVIDERS_ORDERED } from '../shared/providers';
 import { useAuth } from '../contexts/AuthContext';
+import { useAdminAccess } from './account/useAdminAccess';
 import { Button } from './ds/Button';
 import { Badge } from './ds/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './ds/Tabs';
@@ -29,6 +30,16 @@ import type { AllowanceStatus } from '../services/usageAllowance';
 const ApiConfiguration = lazy(() => import('./ApiConfiguration').then((m) => ({ default: m.ApiConfiguration })));
 const ModelsUsagePanel = lazy(() => import('./models/ModelsUsagePanel').then((m) => ({ default: m.ModelsUsagePanel })));
 const COMPARISON_TAB = 'h-auto min-h-11 whitespace-normal px-2 py-1 text-center leading-4 sm:flex-none sm:px-3';
+
+/**
+ * The key settings in Connections: the same panel as Settings, with its admin-only setup hints (environment variables)
+ * for admins, as Settings shows them. The role is read when the dialog opens, never before.
+ */
+const ConnectionKeys: React.FC = () => {
+  const { user } = useAuth();
+  const { isAdmin } = useAdminAccess(user?.id);
+  return <ApiConfiguration admin={isAdmin} />;
+};
 
 export interface ModelsWorkspaceData {
   catalog: CatalogResponse;
@@ -168,7 +179,7 @@ export const ModelLibrary: React.FC<ModelLibraryProps> = ({ onBack, onStartChat,
       </Tabs>
     </div>
 
-    <Dialog open={connections && !previewData} onOpenChange={(open) => setConnections(open && !previewData)}><DialogContent size="lg" className="max-h-[90dvh] max-w-6xl overflow-y-auto"><DialogTitle>Connections</DialogTitle><DialogDescription>Connect a provider once. Each studio uses the models and capabilities it supports.</DialogDescription><div className="my-5 grid gap-x-6 gap-y-3 sm:grid-cols-2">{PROVIDERS_ORDERED.map((provider) => <div key={provider.id} className="flex items-center gap-3 border-b border-[var(--ds-hairline)] py-3"><SourceIcon source={provider.id} className="size-5 shrink-0" /><span className="min-w-0 flex-1 text-sm">{provider.label}</span><span className={['text-xs', MUTED].join(' ')}>{connectionState(provider.id).label}</span></div>)}</div>{!previewData && <Suspense fallback={<p className={MUTED}>Loading key settings…</p>}><ApiConfiguration /></Suspense>}</DialogContent></Dialog>
+    <Dialog open={connections && !previewData} onOpenChange={(open) => setConnections(open && !previewData)}><DialogContent size="lg" className="max-h-[90dvh] max-w-6xl overflow-y-auto"><DialogTitle>Connections</DialogTitle><DialogDescription>Connect a provider once. Each studio uses the models and capabilities it supports.</DialogDescription><div className="my-5 grid gap-x-6 gap-y-3 sm:grid-cols-2">{PROVIDERS_ORDERED.map((provider) => <div key={provider.id} className="flex items-center gap-3 border-b border-[var(--ds-hairline)] py-3"><SourceIcon source={provider.id} className="size-5 shrink-0" /><span className="min-w-0 flex-1 text-sm">{provider.label}</span><span className={['text-xs', MUTED].join(' ')}>{connectionState(provider.id).label}</span></div>)}</div>{!previewData && <Suspense fallback={<p className={MUTED}>Loading key settings…</p>}><ConnectionKeys /></Suspense>}</DialogContent></Dialog>
 
     <Dialog open={Boolean(detail)} onOpenChange={(open) => { if (!open) setDetail(null); }}><DialogContent size="lg" onCloseAutoFocus={detailFocus.restore} className="max-h-[90dvh] overflow-y-auto">{detail && <><div className="mb-4 flex items-center gap-3"><ProviderIcon vendorId={modelMaker(detail).id} className="size-7" /><span className={['text-sm', MUTED].join(' ')}>{modelMaker(detail).label}</span></div><DialogTitle>{detail.name}</DialogTitle><DialogDescription>Served via {sourceLabel(detail.source)}</DialogDescription>{detail.description && <p className={['mt-4 text-sm leading-relaxed', MUTED].join(' ')}>{detail.description}</p>}<div className="my-5 flex flex-wrap gap-2">{modelCapabilities(detail).map((capability) => <Badge key={capability} variant="secondary">{capability}</Badge>)}</div><dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-y border-[var(--ds-hairline)] py-5 text-sm"><div><dt className={['text-xs', MUTED].join(' ')}>Input / 1M tokens</dt><dd className="mt-1 [overflow-wrap:anywhere]">{tokenPriceText(detail, 'input', textAnchor, costs).text}</dd></div><div><dt className={['text-xs', MUTED].join(' ')}>Output / 1M tokens</dt><dd className="mt-1 [overflow-wrap:anywhere]">{tokenPriceText(detail, 'output', textAnchor, costs).text}</dd></div>{[
       ['Context window', formatContext(detail.contextLength)], ['Typical response time', formatLatency(speeds[detail.id]?.p50Ms)], ['Catalog origin', detail.catalogOrigin || 'Not reported'], ['Pricing source', detail.pricingOrigin || 'Not reported'], ['Model last observed', formatDate(detail.catalogCheckedAt)], ['Authentication', connectionState(detail.source).label]

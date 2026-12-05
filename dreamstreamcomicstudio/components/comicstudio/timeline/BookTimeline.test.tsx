@@ -12,6 +12,8 @@ import { computeAccessibleName } from 'dom-accessibility-api';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { clipThumbWidth } from './TimelineClip';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import { formatUsd } from '../../../shared/comic/models';
+import { quoteRenderPages } from '../../../shared/comic/plan';
 import { OPEN_HISTORY_EVENT, type OpenHistoryRequest } from '../history/openHistory';
 import { BOOK_SIZE_KEY, bookThumbMax } from './useBookPanelSize';
 import { TONE_CHIP_ON_ART } from '../../chat/studioDesign';
@@ -240,6 +242,21 @@ describe('BookTimeline', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Redraw/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, quotedUsd: expect.any(Number) });
     expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('a page that still needs a sheet: its clip tip and menu row price the page and that sheet, and the tap binds that quote', () => {
+    const doc = makeSampleDoc();
+    // Page 2 is undrawn and Arjun (support cast on it) has no sheet: the server draws and bills that sheet first.
+    const server = quoteRenderPages(doc, { pageIds: ['pg_2'], byok: false, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
+    expect(server.sheetIds).toEqual(['c_arjun']);
+    const { studio } = setup(doc);
+    expect(optionNamed(/^Page 2,/).getAttribute('title')).toContain(`Draw ≈ ${formatUsd(server.usd)}`);
+    fireEvent.keyDown(optionNamed(/^Page 2,/), { key: 'm' });
+    const draw = within(screen.getByRole('menu', { name: 'Page 2 actions' })).getByRole('menuitem', { name: /Draw this page/ });
+    expect(draw).toHaveTextContent(`≈ ${formatUsd(server.usd)}`);
+    fireEvent.click(draw);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], quotedUsd: expect.any(Number) });
+    expect((studio.act.mock.calls[0][0] as { quotedUsd: number }).quotedUsd).toBeCloseTo(server.usd, 6);
   });
 
   it('governed users: the clip menu, the dock summary and clip names speak in shares of their usage', () => {

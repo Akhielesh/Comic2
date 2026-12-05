@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { emptyRender, type ComicDoc, type Line, type Page, type SpendEntry, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
-import { planMaxUsd, planTotalUsd } from '../../../shared/comic/workPlan.js';
+import { planMaxUsd, planTotalUsd, remainingSteps } from '../../../shared/comic/workPlan.js';
 import { startAction, type RunActionOptions } from './jobs.js';
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { WORK_PLAN_RESTART_TEXT, recoveryOps } from './session.js';
@@ -485,6 +485,38 @@ describe('stops', () => {
     expect(session.doc.workPlan!.approvedAt).toBe(approvedAt);
     // Nothing was drawn twice: what Stop let finish is kept.
     expect(ctx.imagesFake.calls).toHaveLength(6);
+  });
+
+  it('Resume carries the rest its card showed: a rest past that quote keeps the plan paused; the shown rest resumes', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    ctx.imagesFake.behave = (_req, i) => {
+      if (i === 1) session.abort.abort();
+      return undefined;
+    };
+    const plan = await offered(ctx);
+    await approve(ctx, plan);
+    expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'paused' });
+    session.resetAbort();
+    ctx.imagesFake.behave = undefined;
+    const drawn = ctx.imagesFake.calls.length;
+    const rest = planTotalUsd(remainingSteps(session.doc.workPlan!));
+    expect(rest).toBeGreaterThan(0.05);
+
+    // A card that showed far less than what is left (an older read): nothing resumes, the plan stays paused.
+    const stale = await startAction(ctx, { type: 'resume_work_plan', planId: plan.id, quotedUsd: Math.round(rest * 40) / 100 }, USER);
+    await stale.done;
+    expect(stale.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
+    expect(stale.outcome.message).toMatch(/costs more than the card showed.*nothing started/);
+    expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'paused' });
+    expect(ctx.imagesFake.calls).toHaveLength(drawn);
+    expect(findWorkPlanCard(session.doc, plan.id)?.card.closed).toBeUndefined();
+
+    // The rest the card shows now resumes under the same approval.
+    const resumed = await startAction(ctx, { type: 'resume_work_plan', planId: plan.id, quotedUsd: rest }, USER);
+    await resumed.done;
+    await ctx.settled();
+    expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'done' });
   });
 
   it('End plan on a paused plan: nothing more runs, what it made is kept, the card reads ended (never "Nothing was spent")', async () => {

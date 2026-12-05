@@ -9,10 +9,8 @@ import { Check, Lock, PenLine, Sparkles } from 'lucide-react';
 import type { ComicDoc, StyleBible } from '../../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops';
 import { STYLE_DIRECTIONS_USD } from '../../../../shared/comic/models';
-import type { PriceBook } from '../../../../shared/comic/modelLock';
-import { styleDirectionsQuoteUsd } from '../../../../shared/comic/priceBook';
 import { useStudioPrices } from '../../usage/useStudioPrices';
-import { estimateDocJobs } from '../../../../shared/comic/plan';
+import { quoteStyleOptions } from '../../board/boardModel';
 import type { StudioCaps } from '../../../../shared/comic/capabilities';
 import { STYLE_PRESETS, type StylePreset } from '../../../../shared/comic/stylePresets';
 import { LookArt } from '../../library/LookArt';
@@ -45,17 +43,8 @@ export const STYLE_DIRECTION_COUNT = 3;
 /** The writer cost for proposing directions — the shared constant the server gate uses (P2-AMEND). */
 export const STYLE_DIRECTIONS_TEXT_USD = STYLE_DIRECTIONS_USD;
 
-/**
- * The same quote the server gate makes for `render_style_options` (jobs.ts estimateSpendAction):
- * the style boards on the comic's locked model (else its tier/override), plus the writer call that proposes
- * directions when none are passed — both at the person's PriceBook when given (the studio's price sheet).
- * Shown on the buttons and sent as quotedUsd.
- */
-export const quoteStyleOptions = (doc: ComicDoc, count: number, byok: boolean, withDirections = false, prices?: PriceBook): number => {
-  const est = estimateDocJobs(doc, [{ kind: 'style_option', count, label: 'style options' }], { byok, ...(prices ? { prices } : {}) });
-  const text = withDirections ? 0 : styleDirectionsQuoteUsd(byok, prices);
-  return Math.round((est.usd + text) * 10000) / 10000;
-};
+/** The style options' quote lives with the board's (board/boardModel.ts): the panel, the cards and the Style tab share it. */
+export { quoteStyleOptions };
 
 export interface StylePanelProps {
   doc: ComicDoc;

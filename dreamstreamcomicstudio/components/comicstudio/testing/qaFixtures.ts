@@ -306,7 +306,6 @@ const heldBackNotices = (doc: ComicDoc): Card[] => {
   if (check.state !== 'overfull') return [];
   const line = page.panels[5].lines[0];
   // Beside the open "Render all" gate, "Draw anyway" is that same Render all with the page added (quoted as a whole).
-  const anyway = { type: 'render_pages' as const, drawOverfull: [page.id] };
   const usd = quoteRenderPages(doc, { byok: false, tier: doc.settings.quality, holdBack: { drawOverfull: [page.id] } }).usd;
   return [
     {
@@ -316,7 +315,7 @@ const heldBackNotices = (doc: ComicDoc): Card[] => {
       text: heldBackOf(check).text,
       fixes: [
         { label: `Make panel 6's first line a caption`, free: true, action: { type: 'patch', ops: [{ op: 'line', pageId: page.id, panelId: page.panels[5].id, id: line.id, patch: { kind: 'caption' } }] } },
-        { label: `Draw page ${page.n} anyway (with the rest)`, free: false, action: { ...anyway, quotedUsd: usd } }
+        { label: `Draw page ${page.n} anyway (with the rest)`, free: false, action: { type: 'render_pages', drawOverfull: [page.id], quotedUsd: usd } }
       ]
     },
     ...chipStateNotice(doc)

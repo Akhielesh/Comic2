@@ -24,7 +24,9 @@ export const PRICE_CALLS: ReadonlySet<string> = new Set([
   // The Models workspace (components/models): workspaceData.ts modelPrice ("$2.00" per 1M tokens) and priceWords.ts,
   // which words every price there for the viewer ("$0.03" or "about 4× the Standard model", "≈0.4% of your usage"),
   // and Chat's model picker and suggester rows (chatModelPriceText: costLabel, or "about 4×" / "≈0.4%/img").
-  'modelPrice', 'imagePriceText', 'tokenPriceText', 'observedCostText', 'relativePrice', 'chatModelPriceText'
+  'modelPrice', 'imagePriceText', 'tokenPriceText', 'observedCostText', 'relativePrice', 'chatModelPriceText',
+  // What planning a Director draft uses, beside "Draft it for me" and "Draft page plan" (conversation/planningQuote.ts).
+  'planningCostText'
 ]);
 /** Price constants: the governed "uses a little of your usage" while the share is unknown (costDisplay.ts, wording.ts). */
 export const PRICE_IDENTS: ReadonlySet<string> = new Set(['UNKNOWN_USAGE_SHARE', 'UNKNOWN_USAGE_SHARE_IN_SENTENCE']);
