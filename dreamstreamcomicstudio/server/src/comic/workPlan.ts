@@ -16,8 +16,10 @@
 // 'replaced'; stopped, budget and failed pause the plan: its card (the plan's one durable home) offers Resume and End
 // plan, and budget adds "Raise the budget".
 //
-// Kinds: PLAN_KINDS is the seam a later kind fills (its needs, its step → action map); the card, the run loop and the
-// stops are kind-agnostic.
+// Kinds: PLAN_KINDS is the seam each kind fills (its needs, its step → action map); the card, the run loop and the
+// stops are kind-agnostic. 'book' (KID-4) is a Simple start's picture book: its offer also says whether the payer can
+// cover it (and which shorter book would fit), and while it is offered it is re-derived after every free change
+// (refreshOfferedBook), so the Book card's total and Make it!'s quote follow a Look, Length or Friends pick.
 
 import type { StudioCaps } from '../../../shared/comic/capabilities.js';
 import {
@@ -38,8 +40,10 @@ import {
 } from '../../../shared/comic/doc.js';
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
+import { BOOK_SHAPES } from '../../../shared/comic/bookShape.js';
 import { plainCopy } from '../../../shared/comic/voice.js';
 import {
+  bookPlanFor,
   ceilingFor,
   isPaidStep,
   nextStep,
@@ -49,6 +53,7 @@ import {
   priceMoved,
   remainingSteps,
   runStepsFor,
+  scaledBookTotal,
   stepLabel,
   stepNoun,
   stopHeadline,
@@ -97,7 +102,8 @@ export interface PlanKindSpec {
 
 /** The plan kinds the server can offer and run. A later kind adds its entry here (and its rows' actions in stepAction). */
 export const PLAN_KINDS: Record<WorkPlanKind, PlanKindSpec> = {
-  run: { needs: runStepsFor }
+  run: { needs: runStepsFor },
+  book: { needs: bookPlanFor }
 };
 
 /** The steps a plan of this kind would hold now (empty when there is nothing to do). */
@@ -159,24 +165,44 @@ async function quoteStep(ctx: StudioContext, kind: WorkStepKind, count: number |
   }
 }
 
-/** The rows of a fresh plan for these needs, priced now. */
-export async function priceRunSteps(ctx: StudioContext, needs: readonly StepNeed[]): Promise<WorkStep[]> {
+/**
+ * The rows of a fresh plan of this kind for these needs, priced now. A row with `room` (a book's character pictures)
+ * prices the extra items into its at-most, at the same price each.
+ */
+export async function priceRunSteps(ctx: StudioContext, needs: readonly StepNeed[], kind: WorkPlanKind = 'run'): Promise<WorkStep[]> {
   const steps: WorkStep[] = [];
   for (const need of needs) {
     const sheetsFirst = needs.some((n) => n.kind === 'sheets') && need.kind === 'pages';
     const quote = await quoteStep(ctx, need.kind, need.count, sheetsFirst);
+    const room = need.room && need.count ? need.room : 0;
+    const roomMax = room ? round4(quote.usd + (quote.usd / need.count!) * room) : undefined;
+    const max = Math.max(quote.maxUsd ?? 0, roomMax ?? 0);
     steps.push({
       id: newId('step'),
       kind: need.kind,
-      label: stepLabel(need.kind, need.count),
+      label: stepLabel(need.kind, need.count, kind),
       ...(typeof need.count === 'number' ? { count: need.count } : {}),
       usd: quote.usd,
-      ...(quote.maxUsd !== undefined && quote.maxUsd > quote.usd ? { maxUsd: quote.maxUsd } : {}),
+      ...(max > quote.usd ? { maxUsd: max } : {}),
+      ...(room ? { room } : {}),
       status: 'todo'
     });
   }
   return steps;
 }
+
+/** Every book length a shape offers (owner decision 5), shortest first. */
+const BOOK_LENGTHS: readonly number[] = [...new Set([...BOOK_SHAPES.littleKids.lengths, ...BOOK_SHAPES.kids.lengths])].sort((a, b) => a - b);
+
+/**
+ * A book offer the payer cannot cover: the longest shorter book that would fit (`fits`), from the book lengths, at
+ * about the same price per page (scaledBookTotal). Undefined when the balance is unknown or the book fits.
+ */
+export const shortBookOf = (steps: readonly WorkStep[], pages: number, budget: CreditBudget): WorkPlan['short'] | undefined => {
+  if (!budget.known || fitsBudget(budget, planTotalUsd(steps))) return undefined;
+  const fits = [...BOOK_LENGTHS].reverse().find((n) => n < pages && fitsBudget(budget, scaledBookTotal(steps, pages, n)));
+  return fits ? { fits } : {};
+};
 
 /**
  * Fresh quotes of the rows still to run, by row id, on the same basis as their approved quotes: a row's honest bound
@@ -301,14 +327,16 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
   if (!real.length || real.length < (opts.minSteps ?? 2)) {
     return { ok: false, reason: real.length ? 'One step is left: start it directly (it states its cost), no plan needed.' : 'Nothing is left to do: the comic is drawn and current.' };
   }
-  const steps = await priceRunSteps(ctx, needs);
+  const steps = await priceRunSteps(ctx, needs, kind);
   if (opts.checkpoints?.size) {
     steps.forEach((s, i) => {
       if (i > 0 && isPaidStep(s) && opts.checkpoints!.has(s.kind)) s.checkpoint = true;
     });
   }
   if (!steps.some(isPaidStep)) return { ok: false, reason: 'Every step is free: just do them, no approval needed.' };
-  const left = leftOf(await pageBalanceFor(ctx, planTotalUsd(steps)));
+  const balance = await pageBalanceFor(ctx, planTotalUsd(steps));
+  const left = leftOf(balance);
+  const short = kind === 'book' ? shortBookOf(steps, bookPagesOf(doc, steps), balance) : undefined;
   const now = Date.now();
   const card: WorkPlanCard = { type: 'work_plan', id: newId('card'), planId: newId('wp'), kind, steps };
   const plan: WorkPlan = {
@@ -319,7 +347,8 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
     createdAt: now,
     cardId: card.id,
     ...(opts.stop ? { stop: opts.stop } : {}),
-    ...(left ? { left } : {})
+    ...(left ? { left } : {}),
+    ...(short ? { short } : {})
   };
   const before = ctx.session.doc;
   const old = before.workPlan;
@@ -339,6 +368,56 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
   };
   commitWithMessage(ctx, say, ops, inVoice(ctx, opts.text ? opts.text(plan) : summary), [card]);
   return { ok: true, plan, card, summary };
+}
+
+/** The pages a book plan draws (its pages row), else the comic's page count. */
+const bookPagesOf = (doc: ComicDoc, steps: readonly WorkStep[]): number =>
+  steps.find((s) => s.kind === 'pages')?.count ?? Math.max(1, Math.round(doc.format.pageCount || 1));
+
+/**
+ * Re-derive the offered book (KID-4): after a free change (a Look, Length or Friends pick, an Undo) the comic's book is
+ * priced again under the SAME plan id and card, so the card's total and the quote Make it! sends follow the change. The
+ * checkpoints the rows had stay with their kinds. Nothing when no book is offered, when nothing changed, or when the
+ * comic no longer needs a plan (Approve then explains, as for any plan). Never throws: a failed re-quote leaves the
+ * offer as it was, and Make it! re-checks it anyway.
+ */
+export async function refreshOfferedBook(ctx: StudioContext): Promise<boolean> {
+  try {
+    const plan = ctx.session.doc.workPlan;
+    if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return false;
+    const needs = planNeedsFor('book', ctx.session.doc);
+    if (!needs.length) return false;
+    const steps = await priceRunSteps(ctx, needs, 'book');
+    const checked = new Set(plan.steps.filter((s) => s.checkpoint).map((s) => s.kind));
+    steps.forEach((s, i) => {
+      if (i > 0 && isPaidStep(s) && checked.has(s.kind)) s.checkpoint = true;
+    });
+    const balance = await pageBalanceFor(ctx, planTotalUsd(steps));
+    // Read again after the awaits: an Approve or Not now meanwhile wins.
+    const now = ctx.session.doc.workPlan;
+    if (!now || now.id !== plan.id || now.status !== 'proposed') return false;
+    const same = (a: WorkStep, b: WorkStep) => a.kind === b.kind && a.count === b.count && a.usd === b.usd && a.maxUsd === b.maxUsd && a.label === b.label;
+    const left = leftOf(balance);
+    const short = shortBookOf(steps, bookPagesOf(ctx.session.doc, steps), balance);
+    const unchanged =
+      steps.length === now.steps.length &&
+      steps.every((s, i) => same(s, now.steps[i])) &&
+      JSON.stringify(left ?? null) === JSON.stringify(now.left ?? null) &&
+      JSON.stringify(short ?? null) === JSON.stringify(now.short ?? null);
+    if (unchanged) return false;
+    // Rows keep their ids where the kind is the same, so a ticked "Show me first" stays on its row.
+    const ids = new Map(now.steps.map((s) => [s.kind, s.id]));
+    const next: WorkPlan = { ...now, steps: steps.map((s) => ({ ...s, id: ids.get(s.kind) ?? s.id })) };
+    delete next.left;
+    delete next.short;
+    if (left) next.left = left;
+    if (short) next.short = short;
+    ctx.session.commit([{ op: 'work_plan', plan: next }], { origin: 'job' });
+    return true;
+  } catch (err) {
+    logger.warn('comic_work_plan_refresh_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return false;
+  }
 }
 
 // ── Approve, decline, resume ─────────────────────────────────────────────────
@@ -617,7 +696,7 @@ const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, ste
     case 'grew': {
       const grown = needs.find((n) => {
         const row = plan.steps.find((s) => s.kind === n.kind);
-        return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) : n.kind === 'sheets';
+        return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) + (row.room ?? 0) : n.kind === 'sheets';
       });
       if (grown?.kind === 'sheets') return `the story now has ${grown.count === 1 ? 'a character' : `${grown.count} characters`} to draw a cast sheet for, more than this plan covered.`;
       if (grown?.kind === 'pages') return `there are now ${grown.count} pages to draw, more than this plan covered.`;

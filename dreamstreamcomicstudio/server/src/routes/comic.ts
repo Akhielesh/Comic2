@@ -65,6 +65,8 @@ import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
+import { simpleDelegationOf } from '../comic/simpleStart.js';
+import { refreshOfferedBook } from '../comic/workPlan.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
 import { checkQualityAccess, studioCapsFor, type StudioCapsDeps } from '../comic/access.js';
@@ -1253,6 +1255,16 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     res.json({ models: IMAGE_MODELS, tiers: TIER_PRESETS, presets: STYLE_PRESETS });
   });
 
+  // The signed-in person's own caps before any comic is open (KID-4: New comic opens in Simple for a young creator,
+  // owner decision 1). Read-only, behind the router's auth like every studio route; the caps are computed from the
+  // caller's own request only (never another account's), and never cached by a shared cache.
+  router.get('/caps', owned(async (req, res) => {
+    requireUser(req);
+    const caps = await capsFor(req, keysFor(req).byok);
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ caps });
+  }));
+
   router.post(
     '/projects',
     requireActive,
@@ -1715,6 +1727,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
+            // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
+            // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.
+            if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') await refreshOfferedBook(turnCtx);
           }
         }
       } catch (err) {
@@ -1917,8 +1932,17 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (ops.length) session.commit(ops);
 
     // A delegated creative choice never spends from free text: with no pages the studio offers the whole draft (a card the
-    // creator presses), and with pages it offers the drawing estimate (an approval).
-    if (!prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text)) {
+    // creator presses), and with pages it offers the drawing estimate (an approval). A young or simple voice's "make me a
+    // comic" on a new comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is
+    // the offer (its Make it! is the one Approve).
+    const delegated = !prepared.focus && !prepared.answer && !attachments.length && delegatesComic(prepared.text);
+    let simpleAsk = false;
+    try {
+      simpleAsk = delegated && simpleDelegationOf(ctx, session.doc, text);
+    } catch (err) {
+      logger.warn('comic_simple_delegation_failed', { requestId: req.requestId, projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+    if (delegated && !simpleAsk) {
       if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
       const idea = delegatedIdea(session.doc, text);
       if (session.doc.gate?.status === 'open') {
@@ -1939,7 +1963,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
 
     // A typed yes to the offer just above ("yes please", "go ahead"): only the offer's button starts the writer, so instead
     // of a paid Director reply (which cannot start a draft) the studio points at the button again, free, with a fresh card.
-    if (!prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
+    if (!simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && acceptsDraftOffer(prepared.text)) {
       const offered = pendingDraftOffer(session);
       if (offered) {
         if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
@@ -1950,7 +1974,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
 
     // Free, read-only answers ("show me the pages", "what's left?") — no model call, $0.
     // Skipped when the screen left a note for the director (adapt / IP steering).
-    if (!attachments.length && screened.decision === 'allow' && !screened.note && text) {
+    if (!simpleAsk && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
       const cost = costFormatterFor(ctx);
       let routed: ReturnType<typeof routeIntent> = null;
       try {
@@ -2014,7 +2038,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       sourceSaved: prepared.ops.some((o) => o.op === 'source'),
       ...(prepared.focus ? { focus: prepared.focus } : {}),
       ...(screened.note ? { safetyNote: screened.note } : {}),
-      optionAnswerHandled: true
+      optionAnswerHandled: true,
+      ...(simpleAsk ? { simpleStart: true } : {})
     });
   }
 

@@ -53,6 +53,8 @@ import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type T
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
+import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleStart.js';
+import { proposeWorkPlan } from './workPlan.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
@@ -672,6 +674,9 @@ export interface DirectorTurnInput {
   safetyNote?: string;
   /** The route already matched this message against the open option cards (recordOptionAnswer), answered or not. */
   optionAnswerHandled?: boolean;
+  /** The route sent a young or simple voice's "make me a comic" here as a Simple start (KID-4), instead of the draft
+   *  offer: the Book card is the offer. */
+  simpleStart?: boolean;
 }
 
 /**
@@ -703,6 +708,8 @@ export async function runDirectorTurn(ctx: StudioContext, input: DirectorTurnInp
   try {
     await directorTurnBody(ctx, input, body);
   } catch (err) {
+    // The turn's receipt watch stops with the turn, however it ended.
+    body.stopWatch?.();
     // Never silent, even when something outside the model loop breaks (a malformed doc, a seam that
     // throws): the user's message always gets an honest answer and a way to try again. Steer notes the
     // turn never read are answered for here too (only a Stop with nothing left unread ends quietly).
@@ -740,6 +747,8 @@ interface TurnBody {
   userText: string;
   attachments: AssetRef[];
   unread: SteerNote[];
+  /** Stops the turn's commit watch (set once it starts; the crash path calls it). */
+  stopWatch?: () => void;
 }
 
 async function directorTurnBody(
@@ -782,13 +791,22 @@ async function directorTurnBody(
   // ask_user and offer_choices read it from the turn (how many options, what young and simple are asked).
   const tv = turnVoiceOf(ctx, before, { text: userText, seed: msgId });
   turn.voice = tv;
-  // Core tools + the feature groups active this turn (contract §12.1).
-  const toolset = buildTurnToolset(ctx, turn, toolGroups());
   const intent = attachments.length ? 'act' : turnIntentFor(before, userText);
   // A side question ("how tall is a giraffe?") is answered in place: look_up_fact is the turn's only tool, so nothing in
   // the comic can change; the reply ends with the link the lookup found. With the voices off (COMIC_SIMPLE), every turn
   // keeps the full toolset.
   const side = intent === 'side' && simpleOn(ctx.caps);
+  // A Simple start (KID-4, simple-creation.md § Make my comic): set before the toolset, which offers propose_work_plan
+  // (the Book card) on it. A turn that adapts a tricky idea (a SAFETY NOTE) is not one: the book waits for the next turn.
+  if (!side && !(input.safetyNote || '').trim()) {
+    try {
+      if (simpleStartOf(ctx, before, tv, { text: userText, images, asked: input.simpleStart === true })) turn.simpleStart = true;
+    } catch (err) {
+      logger.warn('comic_director_simple_start_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
+  // Core tools + the feature groups active this turn (contract §12.1).
+  const toolset = buildTurnToolset(ctx, turn, toolGroups());
   let factSource = '';
   const tools: DirectorTool[] = side ? [lookUpFactTool(ctx.signal, (url) => (factSource = url))] : toolset.tools;
   logger.info('comic_director_voice', { projectId: ctx.projectId, voice: tv.voice, ...(side ? { side: true } : {}) });
@@ -798,11 +816,26 @@ async function directorTurnBody(
   const byok = spendIsByok(ctx.keys);
   const cost = costFormatterFor(ctx);
 
+  // The reply's work receipt (shared/comic/receipt.ts): the Director's commits and the drawings queued while each tool
+  // runs, each with the doc right before it. Started before the summary, so a Simple start's set-up is on it.
+  const receiptWatch = watchTurnCommits(session);
+  t.stopWatch = () => receiptWatch.stop();
+  // A Simple start's book is set up before the model reads the comic (free, one receipt step with its Undo), so the
+  // summary and the Book card name the same book and look.
+  if (turn.simpleStart) {
+    try {
+      const set = applySimpleDefaults(ctx, tv, userText, images, (commit) => receiptWatch.record(commit));
+      if (set?.card) turn.cards.push(set.card);
+    } catch (err) {
+      logger.warn('comic_director_simple_defaults_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
+
   const doc = session.doc;
   const { summary: memory } = parseMemory(doc.memory);
   // With the conflict guard on, the model also hears the A3 rule: ask once before overriding DECIDED or a Conflict: result.
   const contradictions = conflictGuardOn(ctx.caps);
-  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : [])];
+  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [SIMPLE_START_RULE] : [])];
   if (doc.directorDraft?.status === 'review') {
     rules.push('The creator chose an AI-led first draft and now has an editable page plan. Use the existing pages and cast for changes. Do not repeat the initial writer pass. If a drawing quote is open, direct the creator to review it before drawing. Never interpret the original draft request as permission for more spending, publishing or sharing.');
   }
@@ -854,9 +887,6 @@ async function directorTurnBody(
   // so the committed reply can be checked against what actually happened (honest outcomes).
   // A model_outage card is the studio pausing a run (reliability.md §2): the reply must never claim it started.
   const outages: OutageCard[] = [];
-  // The reply's work receipt (shared/comic/receipt.ts): the Director's commits and the drawings queued while each tool
-  // runs, each with the doc right before it.
-  const receiptWatch = watchTurnCommits(session);
   const unwatch = session.subscribe((e) => {
     if (e.type !== 'ops') return;
     for (const op of e.ops) {
@@ -874,7 +904,9 @@ async function directorTurnBody(
   // per turn, free, on the receipt with its Undo — right before a tool plans or prices the pages (so a plan card and the
   // reply name the same book), else at the end of a turn about the comic. A side question changes nothing in the comic,
   // and a turn that adapts a tricky idea (a SAFETY NOTE) says one playful sentence only: the book waits for the next turn.
-  const bookTurn = !side && !(input.safetyNote || '').trim();
+  // A Simple start set its book up before the model ran: the Book card's Length tile is the way to change it, so no
+  // How long card joins it.
+  const bookTurn = !side && !(input.safetyNote || '').trim() && !turn.simpleStart;
   let book: BookSetUp | null = null;
   let bookTried = false;
   const setUpBookNow = () => {
@@ -1169,6 +1201,20 @@ async function directorTurnBody(
       logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
   }
+  // A Simple start always ends on its Book card (KID-4): when the Director did not offer it, the studio does, free, on
+  // this reply. Not after a Stop, a failure, a refusal or a question (the person answers first), nor without a story yet.
+  if (turn.simpleStart && !cancelled && !refused && !failure && !turn.askedUser && !cards.some((c) => c.type === 'work_plan')) {
+    const d = ctx.session.doc;
+    const hasStory = !!(d.brief.premise?.trim() || d.brief.logline?.trim() || d.source.script?.trim() || d.cast.length || d.brief.notes.length);
+    if (hasStory && d.gate?.status !== 'open') {
+      try {
+        const offer = await proposeWorkPlan(ctx, 'book', { collectCard: (c) => cards.push(c), origin: 'director' });
+        if (!offer.ok) logger.info('comic_simple_book_not_offered', { projectId: ctx.projectId });
+      } catch (err) {
+        logger.warn('comic_simple_book_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+      }
+    }
+  }
   // The kids book, unless a tool already set it up (or priced the pages as they were) this turn: one clause at the end
   // of the reply and the Picked length card under it. A set-up made before a Stop or a failure still brings its card
   // (the way to change it); the clause is for a reply that went through.
@@ -1196,7 +1242,7 @@ async function directorTurnBody(
   const spokeBeforeStop = cancelled && !!text;
   if (cancelled && !text) text = 'Stopped.';
   // Early turns: a live recap card of what the studio understood (director.md §3.2), unless the reply already says it.
-  if (!cancelled && !failure && !refused && tv.profile.recap && !recapSaid && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
+  if (!cancelled && !failure && !refused && !turn.simpleStart && tv.profile.recap && !recapSaid && wantsRecap(before, after)) cards.unshift({ type: 'recap', id: newId('card') } as Card);
   // Governed users never read dollars, whoever wrote them (a template, or the model) — in the reply
   // and on its cards (ask_user options carry prices the model writes; hosted job notices too).
   if (cost.governed) {

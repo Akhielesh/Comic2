@@ -42,7 +42,8 @@ import {
   type RefAsset,
   type RefOwner,
   type RenderTarget,
-  type StyleBible
+  type StyleBible,
+  type WorkPlanKind
 } from '../../../shared/comic/doc.js';
 import { withPlanCounts } from '../../../shared/comic/settle.js';
 import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
@@ -201,6 +202,9 @@ export interface DirectorTurn {
   startRev?: number;
   /** Director edits held back because the creator changed the same entity mid-turn; one conflict card after the loop. */
   conflicts?: ConflictItem[];
+  /** A Simple start (KID-4, simple-creation.md § Make my comic): the comic's first turn from New comic's Simple start, or
+   *  a young or simple voice's first ask. Its plan of work is the Book card ('book'), offered without a draw word. */
+  simpleStart?: boolean;
 }
 
 /** Source material shorter than this is stored without a (paid) writer analysis. */
@@ -2048,14 +2052,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
 }
 
 /**
- * The director gets propose_work_plan: the turn asks to draw (or what drawing would cost), the comic has work of two or
- * more steps left (plan, sheets, pages, cover) and no plan of work is running. Without a turn, the doc's half alone.
+ * The director gets propose_work_plan: the turn asks to draw (or what drawing would cost), or is a Simple start (whose
+ * whole point is the Book card), the comic has work of two or more steps left (plan, sheets, pages, cover) and no plan
+ * of work is running. Without a turn, the doc's half alone.
  */
-export const workPlanOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText'>): boolean =>
+export const workPlanOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText' | 'simpleStart'>): boolean =>
   !doc.handmade &&
   doc.workPlan?.status !== 'running' &&
-  (!turn || turn.drawIntent !== 'none' || PRICE_QUESTION_RE.test(turn.userText)) &&
+  (!turn || !!turn.simpleStart || turn.drawIntent !== 'none' || PRICE_QUESTION_RE.test(turn.userText)) &&
   runStepsFor(doc).filter((n) => n.kind !== 'ready').length >= 2;
+
+/** The plan kind a turn offers: a Simple start's Book card, else the comic's run. */
+export const turnPlanKind = (turn: Pick<DirectorTurn, 'simpleStart'>): WorkPlanKind => (turn.simpleStart ? 'book' : 'run');
 
 /**
  * propose_work_plan (live-agent.md § Plan of work): FREE. Work of two or more steps is offered as ONE card the user
@@ -2066,15 +2074,17 @@ export function workPlanTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
   return define(
     'propose_work_plan',
     'free',
-    'Offer ALL the work left (plan, cast sheets, pages, cover) as one plan the user approves once, for any ask of 2+ steps ("make the whole comic", "draw everything", "what would it all cost"). Say its total in one line and stop. A one-step ask is not a plan: start it directly (it states its cost).',
-    schema({}),
-    async () => {
+    'Offer ALL the work left (plan, cast sheets, pages, cover) as one plan the user approves once, for any ask of 2+ steps ("make the whole comic", "draw everything", "what would it all cost"). Say its total in one line and stop. A one-step ask is not a plan: start it directly (it states its cost). A Simple start offers its Book card (kind "book").',
+    schema({ kind: S('"book" for a Simple start’s Book card, else "run" (the default).', { enum: ['run', 'book'] }) }),
+    async (args) => {
       if (turn.gated) return 'Refused: something from this turn already waits for the user’s approval. Stop here.';
       const d = ctx.session.doc;
       if (d.gate?.status === 'open') return 'Refused: an approval card is already open. Ask the user to answer it first.';
       const hasStory = !!(d.pages.length || d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.brief.notes.length);
       if (!hasStory) throw argError('Nothing to plan yet — capture the story (brief, cast or source) first.');
-      const out = await proposeWorkPlan(ctx, 'run', {
+      // The Book card is a Simple start's own; any other turn offers the comic's run, whatever the model asked for.
+      const kind: WorkPlanKind = args.kind === 'book' && turn.simpleStart ? 'book' : turnPlanKind(turn);
+      const out = await proposeWorkPlan(ctx, kind, {
         collectCard: (c) => turn.cards.push(c),
         collectNextSteps: (steps) => pushNextSteps(turn, steps),
         origin: 'director'

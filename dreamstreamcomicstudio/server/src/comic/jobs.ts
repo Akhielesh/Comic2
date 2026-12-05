@@ -1256,6 +1256,8 @@ const neverDrawn = (doc: ComicDoc): boolean => doc.pages.every((p) => !p.render.
 
 /** The refusal when a governed person asks to turn approvals off. */
 export const NEVER_ASK_GOVERNED_TEXT = '“Never ask” isn’t available on DreamStream’s allowance: Comic Studio still asks before big steps.';
+/** A young creator never turns asking off (KID-4, owner decision 4's spirit: every paid step waits for Make it!). */
+export const NEVER_ASK_YOUNG_TEXT = '“Never ask” is off for young creators: Comic Studio always asks before it draws.';
 
 /** Under "never ask", the most one director turn starts without asking before it asks anyway. */
 export const NEVER_ASK_TURN_CEILING_USD = 5;
@@ -6229,6 +6231,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         assertSettingsPatchAllowed(doc, patch);
         // People on DreamStream's allowance cannot turn approvals off (Settings never offers it to them).
         if (patch.confirm === 'never' && sanitizeCtx && costViewFor(sanitizeCtx.caps).governed) throw new StudioError('FORBIDDEN', NEVER_ASK_GOVERNED_TEXT, { status: 403 });
+        if (patch.confirm === 'never' && sanitizeCtx?.caps?.youngCreator === true) throw new StudioError('FORBIDDEN', NEVER_ASK_YOUNG_TEXT, { status: 403 });
         out.push({ op: 'settings', patch });
         break;
       }
