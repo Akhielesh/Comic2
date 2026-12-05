@@ -189,6 +189,22 @@ describe('the backend image pins one exact Node release', () => {
     expect(check).toBeGreaterThan(0);
     expect(check).toBeLessThan(firstInstall);
   });
+
+  it('Dependabot proposes newer releases of the image within its major, after a cooldown', () => {
+    const dependabot = path.join(REPO, '.github', 'dependabot.yml');
+    expect(existsSync(dependabot)).toBe(true);
+    const docker = readFileSync(dependabot, 'utf8')
+      .split(/\n(?=\s*- package-ecosystem:)/)
+      .find((section) => /^\s*- package-ecosystem:\s*docker\s*$/m.test(section));
+    expect(docker, 'a docker entry in .github/dependabot.yml').toBeTruthy();
+    // The folder that holds both Dockerfiles.
+    expect(docker).toMatch(/^\s*directory:\s*\/dreamstreamcomicstudio\s*$/m);
+    expect(Number(/cooldown:\s*\n\s*default-days:\s*(\d+)/.exec(docker!)?.[1])).toBeGreaterThanOrEqual(7);
+    // Updates stay on the image's major: the next major and later are ignored for node.
+    const major = Number(PINNED_FROM.exec(images['Dockerfile.cloudflare'][0])?.[1].split('.')[0]);
+    expect(major).toBeGreaterThanOrEqual(22);
+    expect(docker).toMatch(new RegExp(`- dependency-name:\\s*node\\s*\\n\\s*versions:\\s*\\[\\s*'>=${major + 1}'\\s*\\]`));
+  });
 });
 
 describe.skipIf(!existsSync(WORKFLOWS))('GitHub workflows run the backend\'s Node', () => {

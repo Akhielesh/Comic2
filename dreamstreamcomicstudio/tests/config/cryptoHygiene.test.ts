@@ -6,15 +6,17 @@
  *
  *   1. TLS keeps Node's defaults. Nothing turns certificate checks off (`rejectUnauthorized` set to anything but
  *      `true`, `NODE_TLS_REJECT_UNAUTHORIZED`, a custom `checkServerIdentity`) or hand-picks curves, cipher lists,
- *      protocol versions or OpenSSL option bits (`ecdhCurve`, `ciphers:`, `secureOptions`, `secureProtocol`,
- *      `minVersion` / `maxVersion`, `tls.DEFAULT_*`). The backend image's Node (22.20 or later, OpenSSL 3.5:
- *      tests/edge/nodeRuntime.test.ts) chooses them. The deploy config is read for the environment variable too: every
- *      string var in api-proxy/wrangler.jsonc reaches the backend container.
+ *      protocol versions or OpenSSL option bits (`ecdhCurve`, `ciphers`, `secureOptions`, `secureProtocol`,
+ *      `minVersion` / `maxVersion`, `tls.DEFAULT_*`, set in an object or by assignment). The backend image's Node
+ *      (22.20 or later, OpenSSL 3.5: tests/edge/nodeRuntime.test.ts) chooses them. The deploy config is read too
+ *      (CONFIG_TLS_SETTINGS: the certificate-check and extra-CA variables, and the Node TLS and OpenSSL flags NODE_OPTIONS
+ *      could carry): every string var in api-proxy/wrangler.jsonc reaches the backend container.
  *   2. No general-purpose crypto library is a dependency of any package.json (jose, jsonwebtoken, crypto-js,
  *      node-forge, tweetnacl, elliptic, @noble/*). `node:crypto` and WebCrypto cover what the code does.
  *   3. Node ciphers name their algorithm as a literal from CIPHER_MODES (AES-256-GCM, the only one used,
  *      server/src/lib/secureStore.ts), with an IV (`createCipheriv` / `createDecipheriv`, never the IV-less forms), no
- *      `-ecb` cipher name appears anywhere, and WebCrypto AES is AES-GCM.
+ *      `-ecb` cipher name appears anywhere, and WebCrypto AES is AES-GCM (its names are read in any case, as WebCrypto
+ *      reads them).
  *   4. `Math.random` is not used in server/src/services or server/src/routes, where ids, codes and tokens are made:
  *      those come from `node:crypto` (randomUUID, randomInt, randomBytes). RANDOM_BASELINE lists today's other uses
  *      (retry jitter), per file.
@@ -116,10 +118,10 @@ export const TLS_OPTIONS: readonly RegExp[] = [
   /\bNODE_TLS_REJECT_UNAUTHORIZED\b/,
   /\bcheckServerIdentity\b/,
   /\becdhCurve\b/,
-  /\bciphers\s*:/,
+  /\bciphers\s*(?::|=(?!=))/,
   /\bsecureOptions\b/,
   /\bsecureProtocol\b/,
-  /\b(?:min|max)Version\s*:\s*['"`]TLS/,
+  /\b(?:min|max)Version\s*(?::|=(?!=))\s*['"`]TLS/,
   /\btls\.DEFAULT_[A-Z_]+\s*=(?!=)/
 ];
 
@@ -127,6 +129,21 @@ export const TLS_OPTIONS: readonly RegExp[] = [
 export const TLS_ALLOWLIST: Record<string, { count: number; reason: string }> = {};
 
 export const tlsOverrides = (source: string): Hit[] => hitsOf(source, TLS_OPTIONS);
+
+/**
+ * What deploy and build config could hand the backend or a Worker to move TLS off Node's defaults: the environment
+ * variable that turns certificate checks off, extra trusted CAs, and the Node flags (in NODE_OPTIONS or a command)
+ * that pin protocol versions or ciphers, write session keys to a file, or load another OpenSSL config or its legacy
+ * provider.
+ */
+export const CONFIG_TLS_SETTINGS: readonly RegExp[] = [
+  /\bNODE_TLS_REJECT_UNAUTHORIZED\b/,
+  /\bNODE_EXTRA_CA_CERTS\b/,
+  /--tls-(?:(?:min|max)-v1\.\d|cipher-list|keylog)\b/,
+  /--openssl-(?:legacy-provider|config|shared-config)\b/
+];
+
+export const configTlsSettings = (source: string): Hit[] => hitsOf(source, CONFIG_TLS_SETTINGS);
 
 /** Deploy and build config that can set an environment variable for the backend or a Worker. */
 const configFiles = (): string[] => [
@@ -185,8 +202,10 @@ export const cipherProblems = (source: string): Hit[] => {
       else if (!CIPHER_MODES.includes(literal.toLowerCase())) problem(`cipher algorithm ${literal} is not listed`);
     }
     if (/['"`][^'"`\s]*-ecb\b[^'"`\s]*['"`]/i.test(text)) problem('ECB cipher name');
-    for (const m of text.matchAll(/['"`](AES-[A-Z]+)['"`]/g)) {
-      if (!WEBCRYPTO_AES.includes(m[1])) problem(`WebCrypto ${m[1]} is not listed`);
+    // WebCrypto matches algorithm names in any case ('aes-cbc' is AES-CBC), so this does too.
+    for (const m of text.matchAll(/['"`](aes-[a-z0-9]+)['"`]/gi)) {
+      const name = m[1].toUpperCase();
+      if (!WEBCRYPTO_AES.includes(name)) problem(`WebCrypto ${name} is not listed`);
     }
   }
   return out;
@@ -216,9 +235,21 @@ describe('the detectors', () => {
     expect(lines("https.request({ ciphers: 'DEFAULT' });")).toEqual([1]);
     expect(lines('x({ secureOptions: 0 });\ny({ checkServerIdentity: () => undefined });')).toEqual([1, 2]);
     expect(lines("z({ minVersion: 'TLSv1' });\ntls.DEFAULT_MIN_VERSION = 'TLSv1';")).toEqual([1, 2]);
+    expect(lines("opts.ciphers = 'RC4-SHA';\nopts.minVersion = 'TLSv1';\nopts.maxVersion=\"TLSv1.2\";")).toEqual([1, 2, 3]);
+    expect(lines("const minVersion = 'TLSv1';\ntls.connect({ host, minVersion });")).toEqual([1]);
+    expect(lines("if (opts.ciphers === undefined) use();\nconst minVersion = '1.4.0';")).toEqual([]);
     expect(lines('const agent = new Agent({ rejectUnauthorized: true });')).toEqual([]);
     expect(lines('// never set ecdhCurve or ciphers: here\n * NODE_TLS_REJECT_UNAUTHORIZED stays unset')).toEqual([]);
     expect(lines("if (tls.DEFAULT_MIN_VERSION === 'TLSv1.2') ok();")).toEqual([]);
+  });
+
+  it('finds TLS settings in deploy config: the environment variables and the Node flags', () => {
+    const lines = (src: string) => configTlsSettings(src).map((h) => h.line);
+    expect(lines('ENV NODE_OPTIONS="--tls-min-v1.0 --max-old-space-size=512"')).toEqual([1]);
+    expect(lines('"NODE_OPTIONS": "--tls-cipher-list=RC4-SHA",\n"X": "--tls-max-v1.2"')).toEqual([1, 2]);
+    expect(lines('ENV NODE_OPTIONS=--tls-keylog=/tmp/keys.log\nRUN node --openssl-legacy-provider build.js')).toEqual([1, 2]);
+    expect(lines('NODE_EXTRA_CA_CERTS = "/etc/ca.pem"\nNODE_TLS_REJECT_UNAUTHORIZED: "0"\nnode --openssl-config=/x.cnf s.mjs')).toEqual([1, 2, 3]);
+    expect(lines('ENV NODE_ENV=production \\\n    NODE_OPTIONS=--max-old-space-size=512')).toEqual([]);
   });
 
   it('finds a crypto library by name, by scope and through an alias', () => {
@@ -238,6 +269,9 @@ describe('the detectors', () => {
     expect(why("crypto.createCipher('aes-256-gcm', password);")).toEqual(['cipher without an IV']);
     expect(why("const mode = 'aes-128-ecb';")).toEqual(['ECB cipher name']);
     expect(why("crypto.subtle.importKey('raw', k, 'AES-CBC', false, ['encrypt']);")).toEqual(['WebCrypto AES-CBC is not listed']);
+    expect(why("crypto.subtle.importKey('raw', k, 'aes-cbc', false, ['encrypt']);")).toEqual(['WebCrypto AES-CBC is not listed']);
+    expect(why('crypto.subtle.encrypt({ name: "Aes-Ctr", counter, length: 64 }, key, data);')).toEqual(['WebCrypto AES-CTR is not listed']);
+    expect(why("crypto.subtle.decrypt({ name: 'aes-gcm', iv }, key, data);")).toEqual([]);
   });
 
   it('counts Math.random in code, called or passed along, and not in comment lines', () => {
@@ -263,7 +297,7 @@ describe('crypto hygiene', () => {
     });
     expect(config.map(rel)).toEqual(expect.arrayContaining(['Dockerfile.cloudflare', 'api-proxy/wrangler.jsonc']));
     const envProblems = config.flatMap((f) =>
-      hitsOf(readFileSync(f, 'utf8'), [/\bNODE_TLS_REJECT_UNAUTHORIZED\b/]).map((h) => `${posix(relative(REPO_ROOT, f))}:${h.line}`)
+      configTlsSettings(readFileSync(f, 'utf8')).map((h) => `${posix(relative(REPO_ROOT, f))}:${h.line}: ${h.text.trim()}`)
     );
     expect(envProblems).toEqual([]);
   });
