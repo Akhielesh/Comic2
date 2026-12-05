@@ -107,7 +107,9 @@ export const pickedCardSceneDoc = (state: PickedCardState): ComicDoc => {
     { id: 'pc_qa_u0', role: 'user', text: ask, at: QA_NOW + 900 },
     { id: 'pc_qa_a0', role: 'assistant', text: reply, at: QA_NOW + 1_000, cards: [card] }
   ];
-  return { ...base, id: 'proj_qa_picked', conversation: msgs };
+  // The comic holds what its card picked: a tile reads Picked only while the comic still holds it (shared/comic/pickedTile.ts).
+  const format = state === 'picked' ? { ...base.format, pageCount: 6 } : base.format;
+  return { ...base, id: 'proj_qa_picked', format, conversation: msgs };
 };
 
 const param = <T extends string>(name: string, allowed: readonly T[], fallback: T): T => {
