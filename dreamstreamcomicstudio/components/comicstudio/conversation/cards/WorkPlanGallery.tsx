@@ -80,7 +80,8 @@ const BOOK_DOC = {
 const BOOK_KEY = bookPlan('gl_bk_key', { left: { usd: 4.2 } });
 const BOOK_ALLOWANCE = bookPlan('gl_bk_allowance', { left: { pct: 63 } });
 const BOOK_SHORT = bookPlan('gl_bk_short', { left: { pct: 0.8 }, short: { fits: 4 } });
-const BOOK_SHORT_DOC = { ...BOOK_DOC, format: { pageCount: 6 } } as unknown as Partial<ComicDoc>;
+const BOOK_SIMPLE_DOC = { ...BOOK_DOC, settings: { voice: 'simple' } } as unknown as Partial<ComicDoc>;
+const BOOK_SHORT_DOC = { ...BOOK_DOC, format: { pageCount: 6 }, settings: { voice: 'young' } } as unknown as Partial<ComicDoc>;
 
 const OFFERED_KEY = plan('gl_wp_key', { left: { usd: 4.2 } });
 const OFFERED_ALLOWANCE = plan('gl_wp_allowance', { left: { pct: 63 } });
@@ -117,7 +118,7 @@ export function WorkPlanGallery() {
       paused: studioFor(PAUSED, 'own-key'),
       gone: studioFor(undefined, 'own-key'),
       bookKey: studioFor(BOOK_KEY, 'own-key', BOOK_DOC),
-      bookAllowance: studioFor(BOOK_ALLOWANCE, 'allowance', BOOK_DOC),
+      bookAllowance: studioFor(BOOK_ALLOWANCE, 'allowance', BOOK_SIMPLE_DOC),
       bookShort: studioFor(BOOK_SHORT, 'young', BOOK_SHORT_DOC)
     }),
     []
