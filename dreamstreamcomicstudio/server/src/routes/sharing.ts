@@ -18,6 +18,49 @@ const publicShareProject = (project: Record<string, unknown>): Record<string, un
     return out;
 };
 
+/** The one answer for a link that does not resolve: unknown, revoked, or no longer its owner's comic. */
+const SHARE_NOT_FOUND = { error: { message: 'Share not found or revoked' } } as const;
+
+type ShareRow = Record<string, any>;
+type ProjectRow = Record<string, any>;
+
+/** An id no row has: the project lookup runs with it when there is no live share to look up. */
+const NO_ROW_ID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Resolve a live share token to its share and project, or null. A share only ever serves a
+ * comic that belongs to the person who made the share: when the project's owner is not the
+ * share's owner (or the project is gone), the token resolves exactly like an unknown one, so
+ * every such case leaves through the same `null` and the same 404 before any other check runs.
+ * Every token takes the same two lookups: with no live share, the project lookup still runs (on
+ * an id no row has), so an unknown token and a mismatched one take the same path.
+ */
+export const resolveShareToken = async (
+    admin: ReturnType<typeof getSupabaseAdmin>,
+    token: string
+): Promise<{ share: ShareRow; project: ProjectRow } | null> => {
+    const { data: found, error } = await admin
+        .from('comic_shares')
+        .select('*')
+        .eq('share_token', token)
+        .is('revoked_at', null)
+        .maybeSingle();
+    if (error) throw error;
+    const usable = (row: ShareRow | null): row is ShareRow =>
+        !!row && typeof row.owner_id === 'string' && !!row.owner_id && typeof row.project_id === 'string' && !!row.project_id;
+    const share: ShareRow | null = usable(found) ? found : null;
+
+    const { data: project, error: projErr } = await admin
+        .from('projects')
+        .select('*')
+        .eq('id', share ? share.project_id : NO_ROW_ID)
+        .eq('user_id', share ? share.owner_id : NO_ROW_ID)
+        .maybeSingle();
+    if (projErr) throw projErr;
+    if (!share || !project || project.user_id !== share.owner_id) return null;
+    return { share, project };
+};
+
 const sharingRouter = Router();
 
 // ---------- CREATE SHARE ----------
@@ -108,15 +151,11 @@ sharingRouter.get('/token/:token', async (req: Request, res: Response, next: Nex
         if (!token) return res.status(400).json({ error: { message: 'Token required' } });
 
         const admin = getSupabaseAdmin();
-        const { data: share, error } = await admin
-            .from('comic_shares')
-            .select('*')
-            .eq('share_token', token)
-            .is('revoked_at', null)
-            .maybeSingle();
-
-        if (error) throw error;
-        if (!share) return res.status(404).json({ error: { message: 'Share not found or revoked' } });
+        // The share and its project resolve together, and only when the project is still the
+        // share owner's: anything else answers like an unknown token, before expiry or access.
+        const resolved = await resolveShareToken(admin, token);
+        if (!resolved) return res.status(404).json(SHARE_NOT_FOUND);
+        const { share, project } = resolved;
 
         // Check expiry
         if (share.expires_at && new Date(share.expires_at) < new Date()) {
@@ -156,22 +195,13 @@ sharingRouter.get('/token/:token', async (req: Request, res: Response, next: Nex
             }
         }
 
-        // Fetch project
-        const { data: project, error: projErr } = await admin
-            .from('projects')
-            .select('*')
-            .eq('id', share.project_id)
-            .maybeSingle();
-
-        if (projErr) throw projErr;
-        if (!project) return res.status(404).json({ error: { message: 'Project not found' } });
-
         const viewerId = req.user?.id;
-        const viewerIsOwner = !!viewerId && (viewerId === share.owner_id || viewerId === project.user_id);
+        // The share owner and the project owner are the same person here (resolveShareToken).
+        const viewerIsOwner = !!viewerId && viewerId === project.user_id;
         // Moderation: a force-private comic is never served through a share link (same 404 as
         // a revoked link, so the link reveals nothing about why).
         if (project.is_forced_private === true && !viewerIsOwner) {
-            return res.status(404).json({ error: { message: 'Share not found or revoked' } });
+            return res.status(404).json(SHARE_NOT_FOUND);
         }
         // Comic Studio (v4) comics are read through the studio's sanitized public reader. The
         // listing row's mirrored state carries the live draft cover path and the private style

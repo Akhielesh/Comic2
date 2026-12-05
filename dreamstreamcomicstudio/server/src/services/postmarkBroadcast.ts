@@ -1,6 +1,7 @@
 // Product updates use Postmark Broadcasts. Receipts and account mail use the transactional Worker.
-import { renderEmail, type EmailParams } from '../../../shared/email/index.js';
+import { pinLinkParams, renderEmail, type EmailParams } from '../../../shared/email/index.js';
 import { APP_PUBLIC_URL, EMAIL_HMAC_SECRET, EMAIL_PUBLIC_BASE_URL } from '../config.js';
+import { backendLinkOrigins } from './emailLinkOrigins.js';
 
 const API = 'https://api.postmarkapp.com';
 const singleMailbox = (value: string) => /^[^\s@,;:<>"\\]+@[^\s@,;:<>"\\]+\.[^\s@,;:<>"\\]+$/.test(value);
@@ -26,7 +27,7 @@ export function broadcastReadiness() {
 }
 
 /** Postmark supplies RFC 8058 headers and provider-side suppression on its managed broadcast stream. */
-export async function deliverProductUpdate(to: string, params: EmailParams, signal: AbortSignal, subject?: string): Promise<string> {
+export async function deliverProductUpdate(to: string, params: EmailParams, signal: AbortSignal): Promise<string> {
   if (!broadcastReadiness().configured || !singleMailbox(to)) throw new Error('Invalid broadcast configuration or recipient');
   const { stream, token, from } = configuration();
   const headers = { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Postmark-Server-Token': token };
@@ -38,7 +39,10 @@ export async function deliverProductUpdate(to: string, params: EmailParams, sign
     throw new Error('Postmark requires an active Broadcast stream with Postmark-managed unsubscribes');
   }
 
-  const rendered = renderEmail('product-update', params, {
+  // Links open only our own origins, as on the Worker's /send and in the Email Console preview;
+  // any other button link is left out and the update shows its default link instead.
+  const { params: linked } = pinLinkParams(params, backendLinkOrigins());
+  const rendered = renderEmail('product-update', linked, {
     appUrl: APP_PUBLIC_URL,
     companyName: process.env.COMPANY_NAME,
     companyAddress: process.env.COMPANY_ADDRESS,
@@ -48,7 +52,7 @@ export async function deliverProductUpdate(to: string, params: EmailParams, sign
   const send = await fetch(`${API}/email`, {
     method: 'POST', headers, signal, redirect: 'error',
     body: JSON.stringify({
-      From: from, To: to, Subject: subject || rendered.subject, HtmlBody: rendered.html,
+      From: from, To: to, Subject: rendered.subject, HtmlBody: rendered.html,
       TextBody: rendered.text, MessageStream: stream, TrackOpens: false, TrackLinks: 'None'
     })
   });

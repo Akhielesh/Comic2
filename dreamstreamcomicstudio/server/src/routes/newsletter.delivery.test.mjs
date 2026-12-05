@@ -93,6 +93,9 @@ it('delivers access and update messages through the signed worker, then honors o
     const env = {
       EMAIL_HMAC_SECRET: fixture.secret,
       EMAIL_FROM: 'notifications@example.test',
+      // As in production, the Worker's receipt origin is the backend's EMAIL_PUBLIC_BASE_URL:
+      // the confirm and unsubscribe links it carries must open one of the Worker's own origins.
+      EMAIL_RECEIPT_ORIGIN: fixture.appOrigin,
       EMAIL: { send: async (message) => {
         await slowDelivery;
         inbox.push(message);

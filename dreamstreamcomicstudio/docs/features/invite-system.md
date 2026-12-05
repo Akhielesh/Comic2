@@ -26,9 +26,29 @@ accepted.
 `access_invite_sends` exists — it's the only way to answer *"does this email hold a
 pending invite?"* and *"which of my invites were accepted?"*.
 
+## Codes
+
+- **Shape.** New codes are `DS-` and four groups of four symbols from the unambiguous alphabet
+  (no 0/O/1/I), e.g. `DS-7K9F-Q3MX-H2WE-5RTA`: 16 symbols drawn with `crypto.randomInt`
+  (`generateCode` in `server/src/services/invites.ts`). Codes in the first shape, `DS-XXXX-XXXX`,
+  stay valid wherever they were handed out (old admin batches and referral links).
+- **Redeem.** `redeemInvite` normalises what was typed or pasted (trim, upper-case, no spaces,
+  typographic dashes read as `-`), accepts only those two shapes, and looks the code up exactly
+  (`.eq`). A code that cannot be used (wrong shape, unknown, revoked, expired or used up) always
+  gets the same answer, `INVITE_CODE_UNUSABLE`: "That invite code can't be used. Check it, or ask
+  for a new one." An empty field still asks for a code; a repeat by the same person is still a
+  calm success. Tests: `server/src/services/invites.test.ts`.
+- **Admin lookups.** The admin user search and the email lookups (`server/src/routes/admin.ts`,
+  and the telemetry message search) match the typed text literally through
+  `server/src/lib/likePattern.ts`: `%`, `_` and `\` are escaped; the searches drop the PostgREST
+  `*`, and the user search's `or()` filter drops `,`, `(`, `)` and `"` so it keeps its two
+  conditions. The exact email lookups (product access, a usage budget set by email) answer "No
+  account with this email yet" for an address holding `*` without looking it up, since PostgREST
+  cannot match `*` literally (`exactLikeLiteral`; `server/src/routes/admin.search.test.ts`).
+
 ## Invited person's journey (the fixed flow)
 
-1. **Email link** → `/?invite=DS-XXXX-XXXX`. On load, `captureInviteCodeFromUrl()`
+1. **Email link** → `/?invite=DS-XXXX-XXXX-XXXX-XXXX` (older emails carry `DS-XXXX-XXXX`; both work). On load, `captureInviteCodeFromUrl()`
    (services/invites.ts) stashes the code in localStorage and strips the param.
 2. **Not signed in** → App routes to the auth page, which shows an invite banner and —
    crucially — **unlocks the real Sign Up tab** even while public signups are off

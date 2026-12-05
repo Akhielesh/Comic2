@@ -1,6 +1,6 @@
 // Knowledge & reference tools — all free, keyless public APIs.
 //
-// Wikipedia, Free Dictionary, Datamuse, Numbers API, Open Library, arXiv and
+// Wikipedia, Free Dictionary, Datamuse, Open Library, arXiv and
 // Hacker News. Each returns clean structured text the model synthesizes PLUS a
 // rich artifact card where the data is genuinely structured (document /
 // news_results); every network failure degrades to a message.
@@ -176,35 +176,6 @@ export const wordAssocTool: ChatTool = {
       return { content: `${relation.replace('_', ' ')} of "${word}": ${data.map((d) => d.word).join(', ')}` };
     } catch (err) {
       return { content: `Word association failed: ${(err as Error)?.message || 'unknown error'}.` };
-    }
-  }
-};
-
-// --- Numbers API: a fact about a number, math property, date or year ------------
-// Deliberately text-only: the payload is one sentence — a card would outweigh the fact.
-export const numberFactTool: ChatTool = {
-  name: 'number_fact',
-  description:
-    'Get an interesting fact about a number — trivia, a math property, a year in history, or a calendar date (month/day). Use for fun facts, "tell me about the number N", "what happened in year Y", or "fact about today\'s date".',
-  parameters: {
-    type: 'object',
-    properties: {
-      number: { type: 'string', description: 'A number, a year, or "month/day" (e.g. "42", "1969", "7/4"). Omit for a random trivia fact.' },
-      type: { type: 'string', enum: ['trivia', 'math', 'year', 'date'], description: 'Kind of fact (default "trivia").' }
-    }
-  },
-  execute: async (args, signal) => {
-    const type = ['trivia', 'math', 'year', 'date'].includes(String(args?.type)) ? String(args?.type) : 'trivia';
-    const number = String(args?.number || '').trim() || 'random';
-    try {
-      const data = await fetchJson<{ text?: string; number?: number; found?: boolean }>(
-        `http://numbersapi.com/${encodeURIComponent(number)}/${type}?json`,
-        { signal }
-      );
-      if (!data?.text) return { content: `No ${type} fact found for "${number}".` };
-      return { content: data.text };
-    } catch (err) {
-      return { content: `Number fact lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
     }
   }
 };
@@ -427,7 +398,6 @@ export const KNOWLEDGE_TOOLS: ChatTool[] = [
   wikiLookupTool,
   defineWordTool,
   wordAssocTool,
-  numberFactTool,
   searchBooksTool,
   searchPapersTool,
   hackerNewsTool

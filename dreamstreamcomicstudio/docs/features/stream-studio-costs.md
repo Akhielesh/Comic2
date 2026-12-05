@@ -553,7 +553,7 @@ Three user words cover them: **Home Wi-Fi**, **Direct** and **Through our server
 | Path | Pill | Tooltip |
 |---|---|---|
 | LAN P2P | **Home Wi-Fi · free** | "Straight between your devices. Nothing leaves your home, and it keeps working if the internet drops." |
-| Internet P2P | **Direct · free** | "Device to device, end-to-end encrypted. No server in between." |
+| Internet P2P | **Direct · free** | "A direct, encrypted connection between your devices. No server in between." |
 | TURN | **Through our relay · encrypted** | "Your network blocks direct links, so an encrypted relay forwards it. It can't see your video. Uses relay data: 2.1 of 10 GB this month." |
 | DO relay, today | **Through our server** (keeps the fps suffix) | "In memory only, never stored, not end-to-end encrypted." (the wording `privacyCopy.unit.test.ts` requires) |
 | DO relay, after E2E (P7) | **Through our server · encrypted** | Updated once the relay is end-to-end encrypted |
@@ -640,7 +640,9 @@ Proposed numbers. The owner decides (§8, question 2).
 
 A new `live/costCopy.unit.test.ts`, alongside the existing `privacyCopy.unit.test.ts`, checks that:
 - "free" is never attached to the `turn` or `server` paths;
-- "end-to-end" is never used for the server relay until the room advertises `e2e1`;
+- "end-to-end" is never used for the server relay until the room advertises `e2e1`, and never for
+  Direct or Home Wi-Fi, which are "a direct, encrypted connection between your devices" (the Usage
+  card's sub-line: "encrypted, straight between your devices");
 - every server-paid action in `QuickStart`, `SaveSheet` and `StudioView` has a path line before it starts;
 - dollar figures appear only inside "What this costs DreamStream", with "est.".
 

@@ -5,8 +5,11 @@
   // those public endpoints from Cloudflare's IPs instead. Mounted on the zone
   // so the backend has a deterministic URL (no per-account workers.dev guess):
   //   https://dreamstreamstudio.ai/egress/fetch?url=…
-  // Optional hardening: `wrangler secret put EGRESS_SHARED_SECRET` here and
-  // set the same value as DATA_EGRESS_SECRET on the backend.
+  // Shared key: set DATA_EGRESS_SECRET on the backend first (it then sends it as
+  // x-egress-key on every relay call), then `wrangler secret put EGRESS_SHARED_SECRET`
+  // here with the same value; from then on a call without the key is refused.
+  // Redirects are followed by the worker itself, each hop held to the allowlist,
+  // and cookies only cross it in x-upstream-cookie (src/index.ts).
   "name": "dreamstream-data-egress",
   "main": "src/index.ts",
   "compatibility_date": "2026-01-01",

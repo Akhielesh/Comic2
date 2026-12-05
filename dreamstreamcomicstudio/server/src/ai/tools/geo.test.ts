@@ -7,8 +7,7 @@ import {
   weekdayUtc,
   holidaysToTable,
   sunTimesToMetrics,
-  zipPlacesToTable,
-  universitiesToTable
+  zipPlacesToTable
 } from './geo.js';
 import { __resetProviderUsage } from '../../lib/providerUsage.js';
 import { __resetCountryCache } from './wikipedia.js';
@@ -243,21 +242,5 @@ describe('zipPlacesToTable', () => {
   it('nulls out unparseable coordinates', () => {
     const table = zipPlacesToTable('XX', 'Nowhere', [{ 'place name': 'X', state: '', latitude: 'n/a', longitude: '' }]);
     expect(table.rows[0]).toEqual(['X', '—', null, null]);
-  });
-});
-
-describe('universitiesToTable', () => {
-  it('links each university to its website and reports the shown/total counts', () => {
-    const table = universitiesToTable(
-      [
-        { name: 'MIT', country: 'United States', web_pages: ['http://web.mit.edu/'] },
-        { name: 'Mystery College', country: 'United States' }
-      ],
-      { name: 'tech', country: 'United States', total: 42 }
-    );
-    expect(table.subtitle).toBe('matching "tech" in United States');
-    expect(table.rows[0][0]).toEqual({ value: 'MIT', href: 'http://web.mit.edu/' });
-    expect((table.rows[1][0] as { href?: string }).href).toBeUndefined();
-    expect(table.caption).toBe('Showing 2 of 42 matches · Source: Hipolabs');
   });
 });

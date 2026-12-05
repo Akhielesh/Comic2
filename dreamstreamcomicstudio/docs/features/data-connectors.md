@@ -70,7 +70,7 @@ Key properties you can rely on while researching:
 | US yield curve | Treasury daily par-yield XML | `get_yield_curve` |
 | US national debt | Treasury FiscalData (Debt to the Penny) | `get_national_debt` (debt clock) |
 | Places/POI | OpenStreetMap/Nominatim | `find_places`, `show_map`, trip geocoding |
-| Quakes, ISS, space | USGS, Open Notify, SpaceX | space tools |
+| Quakes, ISS, space | USGS, Where the ISS at?, SpaceX | space tools |
 
 **Caveat to watch:** Yahoo and CNN are *unofficial* public endpoints. They work
 today and have for years, but they can change without notice. If finance becomes

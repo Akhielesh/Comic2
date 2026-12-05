@@ -1,5 +1,8 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest';
-import { EGRESS_HOSTS, egressBase, egressHeaders, egressUrlFor } from './egressProxy.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { EGRESS_COOKIE_HEADER, EGRESS_HOSTS, egressBase, egressHeaders, egressRequestHeaders, egressUrlFor } from './egressProxy.js';
 
 const reset = () => {
   delete process.env.DATA_EGRESS_URL;
@@ -45,5 +48,34 @@ describe('egressHeaders', () => {
     expect(egressHeaders()).toEqual({});
     process.env.DATA_EGRESS_SECRET = ' s3cret ';
     expect(egressHeaders()).toEqual({ 'x-egress-key': 's3cret' });
+  });
+});
+
+describe('egressRequestHeaders', () => {
+  it('keeps the request headers and adds the key whenever DATA_EGRESS_SECRET is set', () => {
+    const headers = { Accept: 'application/json', 'User-Agent': 'UA/1' };
+    expect(egressRequestHeaders(headers)).toEqual(headers);
+    process.env.DATA_EGRESS_SECRET = 'relay-key';
+    expect(egressRequestHeaders(headers)).toEqual({ ...headers, 'x-egress-key': 'relay-key' });
+    expect(egressRequestHeaders()).toEqual({ 'x-egress-key': 'relay-key' });
+  });
+
+  it('moves a cookie into the relay cookie header, never a cookie header', () => {
+    const out = egressRequestHeaders({ Accept: 'text/plain', Cookie: 'A=1; B=2' });
+    expect(out).toEqual({ Accept: 'text/plain', [EGRESS_COOKIE_HEADER]: 'A=1; B=2' });
+    expect(Object.keys(egressRequestHeaders({ cookie: '' }))).toEqual([]);
+  });
+});
+
+describe('the relay Worker agrees with this client', () => {
+  const relaySource = readFileSync(fileURLToPath(new URL('../../../data-egress/src/relay.ts', import.meta.url)), 'utf8');
+
+  it('allows the same hosts', () => {
+    const hosts = [...relaySource.matchAll(/^\s+'([a-z0-9.-]+\.[a-z]+)',?$/gm)].map((m) => m[1]);
+    expect(new Set(hosts)).toEqual(EGRESS_HOSTS);
+  });
+
+  it('reads the same cookie header', () => {
+    expect(relaySource).toContain(`COOKIE_HEADER = '${EGRESS_COOKIE_HEADER}'`);
   });
 });

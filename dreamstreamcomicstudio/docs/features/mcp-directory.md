@@ -9,7 +9,11 @@ agents (Claude/Cursor/…).
 
 `server/src/services/mcpRegistry.ts` persists a user's custom MCP servers in Supabase
 (`mcp_servers` table) so they sync across devices instead of living in per-device
-localStorage (`mcpRegistry.ts:1-4`).
+localStorage (`mcpRegistry.ts:1-4`). The table is server-only: the backend reads and
+writes it with the service role, and `server/sql/mcp_servers.sql` revokes every
+privilege from the `anon` and `authenticated` roles (the browser never queries it;
+its own list lives in localStorage, below). Harness test:
+`server/sql/tests/comic_shares_access.test.sql`.
 
 - `listMcpServers(userId)` — newest-first, max 50 (`:33-42`). Rows carry
   `enabled`, `health: ok|error|unknown`, `lastCheckedAt`, `failCount` (`:14-19`).
@@ -161,9 +165,19 @@ DreamStream's own tools published **as** an MCP server
 (`server/src/routes/mcp.ts:88-170`), so external agents can call the registry over
 JSON-RPC. Mounted at `app.use('/api/connect', systemRateLimit, mcpOutboundRouter)`
 **before** the global `requireAuth` (`server/src/index.ts:169-172`) because it uses
-its own auth: a static bearer token (`MCP_OUTBOUND_TOKEN` env), checked in constant
-time (`crypto.timingSafeEqual`, `mcp.ts:106-112`). Unset token → `503
-MCP_OUTBOUND_DISABLED`; bad token → `401 MCP_UNAUTHORIZED` (`:118-124`).
+its own auth: a static bearer token (`MCP_OUTBOUND_TOKEN` env). `outboundTokenOk`
+(`mcp.ts`, through `tokenMatches` in `server/src/lib/tokenMatch.ts`, which the connector
+webhook token check shares) compares SHA-256 digests of the presented and expected tokens with
+`crypto.timingSafeEqual`, so both sides are always 32 bytes whatever was sent (multibyte or
+any length is a plain no), inside a try/catch. For a rotation, set the variable to
+`old|new`: either value is accepted until the old one is removed (blank parts are ignored, so
+a token itself never contains `|`). Unset token → `503 MCP_OUTBOUND_DISABLED`; missing, blank
+or wrong token → `401 MCP_UNAUTHORIZED`. Anything unexpected inside the handler goes to the
+error handler (`next`), and the backend logs any unhandled promise rejection as one
+`unhandled_rejection` line (error name and message only) and keeps serving
+(`server/src/lib/processGuards.ts`, installed in `server/src/index.ts`, which also logs the
+Node and OpenSSL versions once at boot). Tests: `server/src/routes/mcpOutbound.test.ts`,
+`server/src/lib/tokenMatch.test.ts`, `server/src/lib/processGuards.test.ts`.
 
 Published tools are the **read-only, side-effect-free subset only**
 (`OUTBOUND_TOOL_NAMES`, `mcp.ts:95-104`): `web_search`, `get_news`, `get_weather`,

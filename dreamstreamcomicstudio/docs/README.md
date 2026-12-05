@@ -62,6 +62,7 @@ agent** can get oriented quickly and avoid re-deriving context.
 | `features/universal-assistant.md` | The floating help assistant: free models only on the platform key, what the model is told (the Director-flow knowledge, the money rule), how people on the included usage hear only their percent left (no CT or dollar figures, no comic cost), the browser-context allowlist, and Comic Studio comics summarized from their listing mirror. |
 | `MODELS_WORKSPACE.md` (top level) | The `/models` workspace: sources, prices for each viewer (dollars only where no usage limit applies; relative words and usage shares otherwise), private examples, freshness, connections and verification. |
 | `features/comic-navigation.md` | Comic Studio's one side panel (My comics, New comic, Images, inside a comic): where you are, the comic's own section, Your comics (the merged AI activity: Needs you, In progress, Finished, Recent; older comics never freshly finished), Go to; when it fetches (never on a timer), open or rail per viewer, phone drawers, keyboard; inside a comic, its parts tree (each character, each page's drawn state, the cover, Find a page) and the header's breadcrumb. |
+| `features/crypto-hygiene.md` | The backend's one exact Node release (digest pin, `.nvmrc` / `.node-version`, engines floor, the OpenSSL build check, Dependabot's image updates) and the crypto hygiene guards: TLS on Node's defaults, no general-purpose crypto library, AES-256-GCM ciphers, no `Math.random` where ids, codes and tokens are made. |
 
 ## Conventions
 

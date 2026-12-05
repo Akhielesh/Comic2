@@ -10,6 +10,7 @@ import { getSupabaseAdmin, getSupabaseCapabilityStatus } from './supabase.js';
 import { logger } from '../lib/logger.js';
 import { TtlCache } from '../lib/cache.js';
 import { failureSignature } from '../lib/failureSignature.js';
+import { likeLiteral } from '../lib/likePattern.js';
 
 // The overview runs ~9 queries; admin dashboards poll/refresh it repeatedly, so a
 // short TTL coalesces those into one round-trip per window per day-range.
@@ -248,7 +249,7 @@ export const listTelemetryEvents = async (opts: ListOptions) => {
     if (opts.severity) query = query.eq('severity', opts.severity);
     if (opts.source) query = query.eq('source', opts.source);
     if (opts.type) query = query.eq('event_type', opts.type);
-    if (opts.q) query = query.ilike('message', `%${String(opts.q).replace(/[%_]/g, '')}%`);
+    if (opts.q) query = query.ilike('message', `%${likeLiteral(String(opts.q))}%`);
     const { data, error } = await query;
     if (error) throw error;
     const items = (data || []) as Array<Record<string, unknown>>;
