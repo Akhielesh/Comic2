@@ -27,7 +27,9 @@ model: no extra call, no extra cost. Release 1 (kids-talk), package ag-receipts.
   end of the same row and wrap under it on a narrow screen; the rating's note takes a full line of its own when it
   opens (`basis-full` on the row's `[data-reply-rating=noting]` child), so it never squeezes beside the words.
 - **Where it sits.** Under the reply, its More, its cards and its chips; never inside the reply's words or its More. A
-  reply still streaming shows no row.
+  reply still streaming shows no row. A reply that changed something and then only asked (no words of its own) keeps
+  its row once the chat moves past the question: the question settles away, the receipt and its Undo stay
+  (`assistantRowEmpty` in `MessageItem.tsx`).
 - **Tablet and desktop.** Details open inline under the row (`Collapse` + `RISE_IN`, at once under reduced motion),
   marked by a hairline at the start edge.
 - **Phone.** The row is 44 px (`DENSITY.touch`) and opens a bottom sheet titled "What changed"

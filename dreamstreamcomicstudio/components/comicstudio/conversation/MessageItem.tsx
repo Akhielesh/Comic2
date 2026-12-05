@@ -458,10 +458,11 @@ const knownCards = (msg: Msg): Card[] =>
   (Array.isArray(msg.cards) ? msg.cards : []).filter((c) => !!c && typeof c.type === 'string' && (CARD_TYPES.includes(c.type) || !!registeredCard(c.type)));
 
 /**
- * A reply that renders nothing at all (Q-SETTLE): no words, not streaming, no chips, and every card it has is a settled
- * card that shows nothing (a question the chat moved past with nothing chosen, looks nobody picked, a gate's own
- * breakdown). Pure, so the pane can leave the row out entirely (no empty offscreen wrapper holding room) and the row
- * agrees with it.
+ * A reply that renders nothing at all (Q-SETTLE): no words, not streaming, no chips, no work receipt, and every card it
+ * has is a settled card that shows nothing (a question the chat moved past with nothing chosen, looks nobody picked, a
+ * gate's own breakdown). A reply that changed the comic before it asked keeps its row for the receipt, so the changes
+ * and their Undo never vanish with the question (work-receipts.md). Pure, so the pane can leave the row out entirely
+ * (no empty offscreen wrapper holding room) and the row agrees with it.
  */
 export const assistantRowEmpty = (
   msg: Msg,
@@ -469,6 +470,7 @@ export const assistantRowEmpty = (
 ): boolean => {
   if (msg.role !== 'assistant' || opts.streaming || !opts.settles) return false;
   if (stripMarkdownImages(opts.draft ?? msg.text ?? '')) return false;
+  if (receiptShows(msg.receipt)) return false;
   const known = knownCards(msg);
   if (!known.length || !known.every((c) => typeof c.id === 'string' && isHiddenSettle(c, settleOf(opts.settles!, msg, c)))) return false;
   return !(opts.showSuggestions && chipsFor(msg, opts.doc ?? null, { fallback: true }).length > 0);

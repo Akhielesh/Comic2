@@ -139,6 +139,28 @@ describe('the options vanish once the conversation has moved on', () => {
     expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(0);
     expect(screen.queryByText(/the board shows the latest/)).toBeNull();
   });
+
+  it('a wordless question that changed the comic first keeps its row for the work receipt once the chat moved on', () => {
+    // The Director set the format, then asked; the creator wrote something else. The question settles away, but what
+    // the turn changed (and its Undo) must not vanish with it (work-receipts.md).
+    const changed: Msg[] = [
+      { id: 'u0', role: 'user', text: 'Start', at: 1 },
+      {
+        id: 'a1',
+        role: 'assistant',
+        text: '',
+        at: 2,
+        cards: [look],
+        receipt: { items: [{ id: 'format', kind: 'format', target: 'Format', label: 'Now 6 pages', undoable: false }] }
+      },
+      { id: 'u1', role: 'user', text: 'make it rain', at: 3 }
+    ];
+    const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: changed }), caps: DEFAULT_CAPS })} />);
+    expect(slot(container, 'q_look')).toBeNull();
+    const rows = container.querySelectorAll('[data-role="assistant"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/Changed 1 thing/);
+  });
 });
 
 describe('background work and the newest ask (Q-SETTLE)', () => {
