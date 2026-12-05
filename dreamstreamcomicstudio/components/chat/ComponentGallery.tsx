@@ -1722,6 +1722,7 @@ const PickedShowcase = React.lazy(() => import('../comicstudio/conversation/card
 const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/ReceiptGallery'));
 /** Read the plan: a planned page in the reader's Storyboard mode, its panel sheet, and the last page's estimate and Approve (synthetic comic only). */
 const StoryboardShowcase = React.lazy(() => import('../comicstudio/confidence/StoryboardGallery'));
+const PremiereShowcase = React.lazy(() => import('../comicstudio/premiere/PremiereGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1799,6 +1800,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Read the plan showcase" />}>
         <StoryboardShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      The finish line: while the pages draw, the free “While it draws” card (title ideas, book pages, who the book is for); the Meet the cast page from the cast’s sheets; “Your comic is ready” once per comic; and the owner’s next steps at The End — share, publish, a cover with its price in ink — or, for a young creator, Read it again · Read to me · Make another.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the finish line showcase" />}>
+        <PremiereShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
