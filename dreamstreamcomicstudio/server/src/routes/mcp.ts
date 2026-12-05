@@ -9,7 +9,7 @@
 //    agents (Claude/Cursor/…) can call our registry over JSON-RPC. Exposes only the
 //    read-only, side-effect-free tools; never the swarm or the render_* tools.
 
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
 import { MCP_OUTBOUND_TOKEN } from '../config.js';
 import { resolveTools, toToolSpec } from '../ai/tools/registry.js';
@@ -103,23 +103,47 @@ const OUTBOUND_TOOL_NAMES = [
   'video_search'
 ];
 
-// Constant-time bearer check so the endpoint is genuinely authenticated, not just gated.
-const tokenOk = (header: string | undefined): boolean => {
-  if (!MCP_OUTBOUND_TOKEN) return false;
-  const presented = (header || '').replace(/^Bearer\s+/i, '').trim();
-  if (!presented || presented.length !== MCP_OUTBOUND_TOKEN.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(MCP_OUTBOUND_TOKEN));
+/**
+ * The tokens the endpoint accepts. MCP_OUTBOUND_TOKEN is one token, or "old|new" while a token is
+ * being rotated: either value is valid until the old one is removed. Blank parts are ignored.
+ */
+export const outboundTokens = (configured: string = MCP_OUTBOUND_TOKEN): string[] =>
+  configured.split('|').map((t) => t.trim()).filter(Boolean);
+
+const sha256 = (value: string): Buffer => crypto.createHash('sha256').update(value, 'utf8').digest();
+
+/**
+ * Bearer check, compared by digest: both sides are SHA-256 digests (always 32 bytes), so
+ * timingSafeEqual compares equal lengths whatever was presented, multibyte text included. Every
+ * accepted token is compared (no early exit), and any input that cannot be read is a plain no.
+ */
+export const outboundTokenOk = (header: unknown, configured: string = MCP_OUTBOUND_TOKEN): boolean => {
+  try {
+    const expected = outboundTokens(configured);
+    if (!expected.length || typeof header !== 'string') return false;
+    const presented = header.replace(/^Bearer\s+/i, '').trim();
+    if (!presented) return false;
+    const digest = sha256(presented);
+    let ok = false;
+    for (const token of expected) {
+      if (crypto.timingSafeEqual(digest, sha256(token))) ok = true;
+    }
+    return ok;
+  } catch {
+    return false;
+  }
 };
 
 const rpcResult = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id: id ?? null, result });
 const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
-// POST /api/connect/mcp — JSON-RPC (MCP Streamable HTTP, JSON responses).
-mcpOutboundRouter.post('/mcp', async (req, res) => {
-  if (!MCP_OUTBOUND_TOKEN) {
+// POST /api/connect/mcp — JSON-RPC (MCP Streamable HTTP, JSON responses). Express 4 does not
+// catch a rejected async handler, so anything unexpected goes to the error handler via next().
+const handleOutboundMcp = async (req: Request, res: Response) => {
+  if (!outboundTokens().length) {
     return res.status(503).json({ error: { message: 'The outbound MCP endpoint is not enabled (set MCP_OUTBOUND_TOKEN).', code: 'MCP_OUTBOUND_DISABLED' } });
   }
-  if (!tokenOk(req.headers.authorization)) {
+  if (!outboundTokenOk(req.headers.authorization)) {
     return res.status(401).json({ error: { message: 'Unauthorized: a valid Bearer token is required.', code: 'MCP_UNAUTHORIZED' } });
   }
 
@@ -167,4 +191,7 @@ mcpOutboundRouter.post('/mcp', async (req, res) => {
   }
 
   return res.json(rpcError(id, -32601, `Method not found: ${method || '(none)'}`));
+};
+mcpOutboundRouter.post('/mcp', (req, res, next) => {
+  handleOutboundMcp(req, res).catch(next);
 });
