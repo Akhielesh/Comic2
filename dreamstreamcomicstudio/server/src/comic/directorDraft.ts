@@ -218,12 +218,13 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // picked more than one Original, the last look they picked is the one drafted.
   const layout = lastLine(idea, LAYOUT_LINE);
   // The right book for the reader (KID-3, shared/comic/bookShape.ts): a kids audience (the brief or the idea's words) or a
-  // young creator drafts its book shape — a picture book's kind, page and length, the kids lettering, Read to me — while
-  // the format is untouched and no Library format line chose one. The client's planning quote reads the same shape.
+  // young creator drafts its book shape — a picture book's kind, page and length, the kids book's lettering — while the
+  // format is untouched, no Library format line chose one, and its length was never offered (a length the person picked
+  // again, or a set-up they undid, is theirs: shape.settled). The client's planning quote reads the same shape.
   const shape = draftShapeOf(ctx, before, idea);
   const pageCount = draftPageCount(before, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages, shape);
   const format: Partial<Format> = {};
-  const shapeOps = shape && formatUntouched(before.format) ? applyShapeOps(before, { ...shape, pages: pageCount }) : [];
+  const shapeOps = shape && !shape.settled && formatUntouched(before.format) ? applyShapeOps(before, { ...shape, pages: pageCount }) : [];
   for (const op of shapeOps) {
     if (op.op === 'format') Object.assign(format, op.patch);
     else ops.push(op);

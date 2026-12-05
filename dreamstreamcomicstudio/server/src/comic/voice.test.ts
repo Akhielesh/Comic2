@@ -47,7 +47,7 @@ const SAMPLE_VARS = {
   first: '',
   err: 'the page was busy.',
   source: 'https://en.wikipedia.org/wiki/Cat',
-  book: '4-page picture book',
+  book: 'a 4-page picture book',
   asked: 100
 };
 

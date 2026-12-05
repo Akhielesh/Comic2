@@ -398,10 +398,11 @@ The Director decides what it sensibly can and says what it picked in one clause.
   a mom, dad or teacher. You matter.", in place of the adult helpline line.
 - **Chips:** see §6, "The chip table per voice".
 
-## 14. The right book (kids-talk KID-3)
+## 14. The right book (kids-make KID-3)
 
 A kids book gets the shape its reader needs without anyone being asked how long it should be. The studio sets it up
-free, once, as the turn ends, and says so in one clause; a Picked length card under the reply changes it with one tap.
+free, once, in the turn it is asked for, and says so in one clause; a Picked length card under the reply changes it with
+one tap.
 Young and simple creators pick the length and kind from picture tiles, talk first, and can start from a picture.
 
 ### Where it lives
@@ -429,25 +430,48 @@ null for a grown-up book (which keeps today's defaults).
 
 - **Who it is for:**
   - It comes from the brief first: a kids audience, or the storybook kind.
-  - Else it comes from the person's words (`audienceInWords`): "for my 5-year-old", "a picture book for my daughter", "for
-    my class".
+  - Else it comes from the person's words (`audienceInWords`), when they name the book's reader: "for my 5-year-old",
+    "a picture book for my daughter", "a bedtime story for my baby", "for my kindergarten class", "for ages 4–6",
+    "readers aged 5", "a children's book", "a toddler book".
+  - A story's subject is never its reader. These name no kids audience, so a grown-up keeps today's defaults:
+    - a character's age ("a horror comic about a 7-year-old haunted by her twin", "a haunted 7 year old doll");
+    - "for" after a search, a wait or a fight ("police search for a 6-year-old");
+    - a passing "toddlers" ("a satirical comic about parenting toddlers");
+    - a class, students or a baby with no age ("my class reunion", "for my students about thermodynamics", "my baby
+      shower invitations").
   - A teen or grown-up audience names none.
   - A young creator with no audience gets the kids shape with its young default.
-- **Pages:** a stated count wins. A young creator's ask above 8 is clamped to 12, said in one line
-  (`book_clamped`). Else a length word decides, else the default, never above the account's page limit.
-- **Length words**, in every voice:
-  - "short", "quick" and "bedtime" mean the shape's Short.
-  - "long" and "chapter book" mean its Long.
-  - "Long ago" and "chapter 3" are not length words.
+- **Pages:** a stated count wins, however it is said: "a 6-page bedtime story", "8 pages please", "about 10 pages
+  long". A young creator's ask above 8 is clamped to 12, said in one line (`book_clamped`). Else a length word decides,
+  else the default, never above the account's page limit.
+- **Length words**, in every voice, only where the person asks:
+  - "a short story", "keep it short", "a quick read" and "a bedtime story" mean the shape's Short.
+  - "a long adventure", "make it longer", "a chapter book" and "in chapters" mean its Long.
+  - They are never read inside quoted speech, a script line (`MARLOWE:`, `PAGE 1`, `PANEL 2`, `INT.`), an idiom ("it's a
+    long story", "long story short") or a title ("based on the short story by …"). "Long ago", "long past bedtime",
+    "chapter 3" and "the final chapter" are not length words either.
   - A grown-up book uses `GROWN_LENGTHS`.
 - **Reading minutes:** about 40 seconds a picture-book page read aloud (`SECONDS_PER_PAGE`). Every Length tile carries
   them: "6 pages · about 4 minutes".
 - **What setting it up changes** (`applyShapeOps`, only what differs):
   - the kind, the picture-book page, a manga's right-to-left reading, and the pages;
-  - the kids lettering, never over a lettering pick or drawn-in lettering;
-  - Read to me on for a picture book, never over the person's own off;
+  - the kids book's lettering, never over a lettering pick or drawn-in lettering. It is a look the studio may write
+    today (`shapeLettering`): the free "Kids storybook" look until Pro looks may be written (`PRO_EDIT_OPS_PATCHABLE`,
+    the switch the Director's own lettering tool and every client write obey), then the Pro "kids" look. So Undo and
+    Redo on the set-up's receipt always pass the patch sanitizer;
   - the audience, when the brief names none.
-  The automatic lettering follow keeps the kids lettering wherever the storybook lettering fits (`presetFitsComic`).
+  Read to me needs no change: a picture book reads aloud by its kind (`readAloudOf`), so nothing is stored, the person's
+  own off is kept, and a later switch to a comic turns it off with the kind. The automatic lettering follow keeps the
+  kids lettering wherever the storybook lettering fits (`presetFitsComic`).
+- **A length offered once is the person's** (`lengthOffered`, `shape.settled`). Once a How long card (or any question
+  about the length) was offered on this comic, the shape still names who the book is for, but:
+  - it is never set up again;
+  - a draft plans the comic's own count (a tile the person picked, or the format a receipt Undo put back): neither the
+    shape's own length nor an earlier length word in the idea ("a bedtime story") plans over it. A count they state
+    still wins;
+  - a draft adds no shape changes;
+  - the BOOK line takes its plain form.
+  The client's planning quote reads the same doc, so quote and draft agree.
 - **One shape for the draft and its quote:** `draftShape` returns no shape when the idea carries the Library's format
   line, since that line is the book. Both read it: the Director draft (`directorDraft.ts` `draftShapeOf`) and the
   planning quote, on the server (`routes/comic.ts`) and in the client (`planningQuote.ts` `format` and `shape`).
@@ -460,7 +484,9 @@ null for a grown-up book (which keeps today's defaults).
 - the default look (`jobs.ts` `pickDefaultPreset`);
 - the Director draft's look;
 - the writer's style examples (`writer.ts` `rankStylePresets`);
-- suggest_presets and the style summary (`tools/library.ts`).
+- suggest_presets and the style summary (`tools/library.ts`). suggest_presets ranks with the turn's book audience (a
+  kids brief, the person's words, or a young creator), as the draft's look does, so a young creator's spooky idea
+  never leads with the noir look.
 
 How it ranks:
 
@@ -472,28 +498,32 @@ How it ranks:
 
 It is deterministic and free.
 
-### Set up as the turn ends
+### Set up in the turn
 
-`setUpBook` runs once, at the end of a Director turn about the comic.
+`setUpBook` runs once in a Director turn about the comic: as the turn ends, or earlier, just before the Director offers
+a plan of work or plans the pages in that turn (`BOOK_FIRST_TOOLS` in `director.ts`: `propose_work_plan`, `plan_pages`).
+So the plan card prices the book the reply names, and Approve never bounces on a page count that changed after it.
 
 - **It runs only when the comic is still open:**
   - the format is untouched, nothing is planned and there are no pages;
   - it is not a handmade book;
-  - no length card was offered before.
-- **It needs something to make:** an audience the brief or the person named, or a young creator's idea. A young "hi"
-  sets nothing up.
+  - no length card was offered before (`lengthOffered`).
+- **It needs something to make:** an audience the brief or the person named, or a young creator's story (a premise,
+  a logline or a pasted story). A young "hi" sets nothing up, and neither does a drawing on its own: its hero is not
+  yet a story, so the drawing's turn keeps its one card.
 - **It never runs** on a cancelled, refused, side or failed turn, or on a turn that adapts a tricky idea (a SAFETY
   NOTE). That turn says one playful sentence only, and the book waits for the next turn.
 - **It is one director step** on the receipt with its own Undo: "Set up a picture book" or "Set up a comic for kids".
 - **The reply ends with one clause** (`book_set`, per voice, never folded behind More), for example "I set it up as a
-  4-page picture book — another length is one tap.".
+  4-page picture book — another length is one tap.". The book carries its own article (`aBookWords`: "an 8-page
+  picture book", "an 11-page comic"), and the clause names the How long card, never "Length tiles".
 - **The Picked length card sits under it** ("How long", `about: 'pages'`, not blocking, the current length checked).
 
 ### What the Director and the writer are told
 
 - **The BOOK line** sits in the doc summary beside Format, until anything is planned:
-  - While the book is still open: "BOOK: 4-page picture book for little kids; the studio sets it up free as your turn
-    ends and says so. Don't repeat it or ask about length."
+  - While the book is still open and its length was never offered: "BOOK: 4-page picture book for little kids; the
+    studio sets it up free this turn and says so. Don't repeat it or ask about length."
   - Otherwise, for a kids brief: "BOOK: 6-page picture book for kids, about 45 words a page; never ask about length."
   - After planning the line is dropped; the writer carries the budget from then on.
 - **No length question.** A kids book never gets a `page_count` gap (`replies.ts` `materialGaps`).
@@ -507,7 +537,8 @@ It is deterministic and free.
 ### Shape tiles
 
 The young and simple voices open the Format panel as two radiogroups of picture tiles, then **More options**, which
-opens today's full panel in place (`aria-expanded`).
+opens today's full panel in place (`aria-expanded`; `aria-controls` names the panel only while it is open, since it is
+not in the page before).
 
 - **Length:** the book's three lengths, short to long, each a page stack with its reading minutes. A comic whose count
   is none of the three (a young creator's 12) gets its own fourth tile.
@@ -517,8 +548,9 @@ opens today's full panel in place (`aria-expanded`).
   - Webtoons and strips stay in More options.
 - **Every pick is a free format patch** through the panel's own `set`. A page shape that would put drawn pages out of
   date is told first, as in the full panel. Picks are ordinary recorded patches with the app's Undo.
-- **Price:** the price line under the tiles is the panel's own, in ink. A governed person sees a share of their
-  allowance, never $. Nothing coloured sits beside it.
+- **Price:** a calm note under the tiles, in everyday words and in ink: "Drawing all 6 pages uses about $0.42." A
+  governed person sees a share of their allowance ("… uses about 6% of your usage."), never $. It never names a model
+  or the planning workflow (the full panel's own draw line does, under More options). Nothing coloured sits beside it.
 - **Sizes** (`optionLayoutFor`):
 
   | Device | Layout |
@@ -532,7 +564,9 @@ opens today's full panel in place (`aria-expanded`).
   Columns shrink with the panel and never pass its width.
 - **Keys and direction:** arrow keys move between tiles, mirrored right to left; Enter or Space picks. Each tile's
   accessible name carries its minutes.
-- **The full panel:** the storybook aspects gain "Picture book" (3:4).
+- **The full panel:** the storybook aspects gain "Picture book" (3:4). Their five page shapes sit 3 + 2 in a narrow
+  panel and 5 across once the panel is 22rem wide (a container query on the section), never one alone on a row; a long
+  name wraps to two lines instead of being cut. Kinds with four shapes or fewer keep their one row.
 
 ### A calmer composer
 
@@ -571,7 +605,7 @@ already ships.
 - **Shared tests:** `shared/comic/bookShape.test.ts`, `draftLength.test.ts`, `stylePresets.test.ts`,
   `lettering/style.test.ts`.
 - **Server tests:**
-  - `server/src/comic/bookShapeTurn.test.ts`;
+  - `server/src/comic/bookShapeTurn.test.ts`, `directorDraft.test.ts` (a settled length), `tools/library.test.ts`;
   - `golden/bookShape.golden.test.ts` (scenario `parent-bedtime-tablet`);
   - `styleFallback.test.ts`, `writer.test.ts`, `voice.test.ts`.
 - **Client tests:**
@@ -583,7 +617,8 @@ already ships.
 ### Left out on purpose
 
 - **KID-4:** the Book card, and SimpleStart. The picture starters are the row it reuses.
-- **New doc fields.** A book's shape is plain format, lettering, reader and brief fields. Nothing new is stored.
+- **New doc fields.** A book's shape is plain format, lettering and brief fields; whether its length was offered is read
+  from the conversation's How long card. Nothing new is stored.
 - **A toast with Undo.** A tile pick is a recorded patch the app's Undo already reverses. The end-of-turn set-up has its
   receipt Undo.
 - **Automatic panels per page.** The shape leaves panels at Auto.

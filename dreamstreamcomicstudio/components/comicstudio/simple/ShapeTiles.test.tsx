@@ -138,7 +138,8 @@ describe('ShapeTiles', () => {
     expect(note.className).not.toMatch(/hue|accent|spark|success|warning/);
     const more = screen.getByRole('button', { name: 'More options' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
-    expect(more).toHaveAttribute('aria-controls', 'more-id');
+    // The full panel is not in the page while collapsed, so the button names it only once it is open.
+    expect(more).not.toHaveAttribute('aria-controls');
     fireEvent.click(more);
     expect(onToggle).toHaveBeenCalledTimes(1);
     rerender(
@@ -147,6 +148,7 @@ describe('ShapeTiles', () => {
       </FormFactorProvider>
     );
     expect(screen.getByRole('button', { name: 'Fewer options' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Fewer options' })).toHaveAttribute('aria-controls', 'more-id');
     expect(container.textContent).not.toMatch(/\$/);
   });
 });

@@ -3,10 +3,12 @@
 //  - Length: the book's own three lengths, short to long (shared/comic/bookShape.ts lengthTiles: a page stack,
 //    "6 pages", "about 4 minutes"); the comic's own count joins as a fourth tile when it is none of the three.
 //  - Kind: Picture book · Comic · Manga, each drawn as its page (LayoutGlyph).
-//  - More options opens today's full panel in place (FormatPanel renders it; aria-expanded on the button).
+//  - More options opens today's full panel in place (FormatPanel renders it; aria-expanded on the button, and
+//    aria-controls only while the panel it names is there).
 // Every pick is a free format patch through the panel's own `set` (so a page shape that would put drawn pages out of
-// date is told first and can be switched back, as in the full panel). The price line under the tiles is the panel's,
-// in ink, in the person's words (a share of the usage for governed people, never $), with nothing coloured beside it.
+// date is told first and can be switched back, as in the full panel). The price line under the tiles is the panel's
+// calm one ("Drawing all 4 pages uses about …": no model name, no planning words), in ink, in the person's words (a
+// share of the usage for governed people, never $), with nothing coloured beside it.
 //
 // Sizes follow the options card (cards/OptionsCard.tsx optionLayoutFor): 3 across at 88 px on a 320 phone and 104 px
 // from 390, 128 px on a tablet (a 3 × 2 grid with the Kind row), 160 px on a desktop; a phone held sideways gets
@@ -193,7 +195,7 @@ export const ShapeTiles: React.FC<ShapeTilesProps> = ({ format, lengths, onForma
         <button
           type="button"
           aria-expanded={more.open}
-          aria-controls={more.controls}
+          aria-controls={more.open ? more.controls : undefined}
           onClick={more.onToggle}
           className={cn(
             'flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[12.5px] font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]',

@@ -52,7 +52,7 @@ import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
 import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
-import { setUpBook, turnBookShape } from './bookShapeTurn.js';
+import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
@@ -453,6 +453,9 @@ const parseMemory = (memory?: string): { summary: string; through?: string } => 
 };
 
 // ── Turn ─────────────────────────────────────────────────────────────────────
+
+/** Tools that plan or price the pages from the format's page count: a kids book is set up before they run (KID-3). */
+const BOOK_FIRST_TOOLS: ReadonlySet<string> = new Set(['propose_work_plan', 'plan_pages']);
 
 const TOOL_ACTIVITY: Record<string, string> = {
   update_brief: 'Updating the story',
@@ -867,6 +870,23 @@ async function directorTurnBody(
     }
   });
 
+  // The right book for the reader (KID-3, docs/features/simple-creation.md § The right book): a kids book is set up once
+  // per turn, free, on the receipt with its Undo — right before a tool plans or prices the pages (so a plan card and the
+  // reply name the same book), else at the end of a turn about the comic. A side question changes nothing in the comic,
+  // and a turn that adapts a tricky idea (a SAFETY NOTE) says one playful sentence only: the book waits for the next turn.
+  const bookTurn = !side && !(input.safetyNote || '').trim();
+  let book: BookSetUp | null = null;
+  let bookTried = false;
+  const setUpBookNow = () => {
+    if (!bookTurn || bookTried) return;
+    bookTried = true;
+    try {
+      book = setUpBook(ctx, tv, userText, turn.cards, (commit) => receiptWatch.record(commit));
+    } catch (err) {
+      logger.warn('comic_director_book_shape_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  };
+
   const spoken: string[] = [];
   let streamedChars = 0;
   const emitDelta = (text: string) => session.emit({ type: 'delta', msgId, text });
@@ -981,6 +1001,8 @@ async function directorTurnBody(
           // Presence (plan §3 A2/A4): the page and balloons this call works on, so the editor can outline them.
           const where = label ? activityWhere(ctx, turn, call.name, args) : undefined;
           if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, source: 'director', ...(where ? { where } : {}) });
+          // A plan or its price reads the page count: the kids book is set up first, so both name the same book.
+          if (BOOK_FIRST_TOOLS.has(call.name)) setUpBookNow();
           let committed = 0;
           const unsubscribe = session.subscribe((e) => {
             if (e.type === 'ops') committed += e.ops.length;
@@ -1147,20 +1169,15 @@ async function directorTurnBody(
       logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
   }
-  // A kids book is set up once, at the end of a turn about the comic (docs/features/simple-creation.md § The right
-  // book): free, on the receipt with its Undo, one clause at the end of the reply and the Picked length card under it.
-  // A turn that adapts a tricky idea (a SAFETY NOTE) says one playful sentence only: the book waits for the next turn.
+  // The kids book, unless a tool already set it up (or priced the pages as they were) this turn: one clause at the end
+  // of the reply and the Picked length card under it. A set-up made before a Stop or a failure still brings its card
+  // (the way to change it); the clause is for a reply that went through.
+  if (!cancelled && !refused && !failure) setUpBookNow();
   let bookClause = '';
-  if (!cancelled && !refused && !side && !failure && !(input.safetyNote || '').trim()) {
-    try {
-      const book = setUpBook(ctx, tv, userText, cards, (commit) => receiptWatch.record(commit));
-      if (book) {
-        cards.push(book.card);
-        bookClause = book.clause;
-      }
-    } catch (err) {
-      logger.warn('comic_director_book_shape_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
-    }
+  const setUp = book as BookSetUp | null;
+  if (setUp) {
+    cards.push(setUp.card);
+    if (!cancelled && !refused && !failure) bookClause = setUp.clause;
   }
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
   // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.

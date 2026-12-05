@@ -92,6 +92,6 @@ export const BALANCED_LINES: LinePool = {
     'Not ready yet — everything you made stays in this comic, and I can bring your characters back on any page.'
   ],
   // KID-3: the book the studio set up for a kids audience (one clause; the Picked length card sits under it).
-  book_set: ['I set it up as a {book} — another length is one tap.', 'It’s a {book} for now; tap another length any time.', 'I made it a {book} — the length is yours to change.'],
+  book_set: ['I set it up as {book} — another length is one tap.', 'It’s {book} for now; tap another length any time.', 'I made it {book} — the length is yours to change.'],
   book_clamped: ['{asked} pages is a lot for one book, so I made it {pages}.', 'I kept it to {pages} — {asked} pages is a lot for one book.'],
 };

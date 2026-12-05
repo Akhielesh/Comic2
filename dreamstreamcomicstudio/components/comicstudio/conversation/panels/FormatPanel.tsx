@@ -21,7 +21,7 @@ import { nearestAspect, resolveImageJob, type ImageModelSpec } from '../../../..
 import { estimateDocJobs, quoteLockOf, unitPrice } from '../../../../shared/comic/plan';
 import { PANEL_LIMITS, panelCountNote, panelCountRule } from '../../../../shared/comic/panelRules';
 import type { StudioCaps } from '../../../../shared/comic/capabilities';
-import { ACCENT_SOFT_BG, TONE_SURFACE, TRANSITION } from '../../../chat/studioDesign';
+import { ACCENT_SOFT_BG, TONE_SURFACE, TRANSITION, TWO_LINE_TEXT } from '../../../chat/studioDesign';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { useCostFormat } from '../cost';
@@ -339,6 +339,10 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
       {cost.approx(perPage * format.pageCount)} to draw {format.pageCount === 1 ? 'it' : `all ${format.pageCount}`} on {pageModel.nickname} · planning is free until you approve.
     </>
   );
+  // The Shape tiles' own note, in the calm voices' everyday words: what drawing the pages uses, never a model's name or
+  // the planning workflow (in ink like every price; a share of the usage for governed people).
+  const drawUsd = perPage * format.pageCount;
+  const calmNote = drawUsd > 0 ? `Drawing ${format.pageCount === 1 ? 'the page' : `all ${format.pageCount} pages`} uses ${cost.spoken(drawUsd)}.` : null;
 
   const notices =
     undoStale && staleNow > 0 ? (
@@ -404,9 +408,14 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
         </div>
       </div>
 
-      <div>
+      <div className="[container-type:inline-size]">
         <SectionLabel>Page shape</SectionLabel>
-        <div role="radiogroup" aria-label="Page shape" className="grid grid-cols-4 gap-2">
+        {/* Up to four shapes sit in one row; a picture book's five go 3 + 2 in a narrow panel and 5 across once it fits. */}
+        <div
+          role="radiogroup"
+          aria-label="Page shape"
+          className={cx('grid gap-2', shapeList.length > 4 ? 'grid-cols-3 [@container(min-width:22rem)]:grid-cols-5' : 'grid-cols-4')}
+        >
           {shapeList.map((s) => {
             const on = s.value === format.pageAspect;
             return (
@@ -425,7 +434,7 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
               >
                 <AspectGlyph aspect={s.value} size={26} className={on ? 'text-[var(--ds-accent)]' : ''} />
                 <span className="text-[11px] font-semibold tabular-nums">{s.value}</span>
-                <span className="w-full truncate text-[10px]">{s.label}</span>
+                <span className={cx('w-full text-[10px]', shapeList.length > 4 ? cx(TWO_LINE_TEXT, 'leading-tight') : 'truncate')}>{s.label}</span>
               </button>
             );
           })}
@@ -556,7 +565,7 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
   return (
     <div className="space-y-4 p-4" data-format-calm>
       {notices}
-      <ShapeTiles format={format} lengths={lengths} onFormat={set} note={drawLine} more={{ open: more, onToggle: () => setMore((m) => !m), controls: moreId }} />
+      <ShapeTiles format={format} lengths={lengths} onFormat={set} note={calmNote} more={{ open: more, onToggle: () => setMore((m) => !m), controls: moreId }} />
       {more ? (
         <div id={moreId} className="space-y-5 border-t border-[var(--ds-hairline-soft)] pt-4">
           {sections}

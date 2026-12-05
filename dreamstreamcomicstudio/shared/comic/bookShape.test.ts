@@ -1,23 +1,29 @@
 // The right book for the reader (KID-3, docs/features/simple-creation.md § The right book): the book shape a kids
 // audience or a young creator gets, length words, the Length tiles and the ops that set a comic up. Synthetic ideas only.
+// A story's subject is never its reader, and the book's lettering is one the studio may write today.
 import { describe, expect, it } from 'vitest';
 import {
   BOOK_SHAPES,
   SECONDS_PER_PAGE,
   YOUNG_ASK_MAX,
+  aBookWords,
   applyShapeOps,
   audienceInWords,
   bookLine,
   bookShapeFor,
   draftShape,
+  lengthOffered,
   lengthTiles,
   minutesWords,
   readingMinutes,
+  shapeLettering,
   shapeOpen,
   wordsPerPageFor
 } from './bookShape';
-import { DEFAULT_FORMAT, createEmptyDoc, readAloudOf, type ComicDoc } from './doc';
-import { applyOps } from './ops';
+import { DEFAULT_FORMAT, createEmptyDoc, readAloudOf, type Card, type ComicDoc } from './doc';
+import { draftPageCount } from './draftLength';
+import { sanitizeLetteringStyleOpPatch } from './lettering/style';
+import { PRO_EDIT_OPS_PATCHABLE, applyOps } from './ops';
 import { effectiveRating } from './safety';
 
 const blank = (brief: Partial<ComicDoc['brief']> = {}, format: Partial<ComicDoc['format']> = {}): ComicDoc => {
@@ -31,13 +37,15 @@ describe('bookShapeFor', () => {
   it('a bedtime story for a 5-year-old is a 4-page picture book, rated G once set up', () => {
     const text = 'A bedtime story for my 5-year-old about a sleepy owl';
     const shape = bookShapeFor(blank(), 'balanced', text)!;
-    expect(shape).toMatchObject({ audience: 'littleKids', kind: 'storybook', aspect: '3:4', pages: 4, lettering: 'kids', readAloud: true, young: false });
+    expect(shape).toMatchObject({ audience: 'littleKids', kind: 'storybook', aspect: '3:4', pages: 4, lettering: shapeLettering('kids'), readAloud: true, young: false });
     expect(shape.audiencePatch).toBe('Little kids');
     const doc = applyOps(blank(), applyShapeOps(blank(), shape), 2);
     expect(doc.format).toMatchObject({ kind: 'storybook', pageAspect: '3:4', pageCount: 4 });
-    expect(doc.letterStyle?.presetId).toBe('kids');
-    expect(doc.reader.readAloud).toBe(true);
+    expect(doc.letterStyle?.presetId).toBe(shapeLettering('kids'));
+    // Read to me is on by the picture book's kind: nothing is stored, so a later switch to a comic turns it off.
+    expect(doc.reader.readAloud).toBeUndefined();
     expect(readAloudOf(doc)).toBe(true);
+    expect(readAloudOf(applyOps(doc, [{ op: 'format', patch: { kind: 'comic' } }], 3))).toBe(false);
     expect(doc.brief.audience).toBe('Little kids');
     expect(effectiveRating(doc).rating).toBe('G');
   });
@@ -118,6 +126,88 @@ describe('audienceInWords', () => {
     expect(audienceInWords('my daughter is getting married')).toBeUndefined();
     expect(audienceInWords('')).toBeUndefined();
   });
+
+  it('a story’s subject is not its reader: a character’s age, a search, a reunion or a lecture name no kids audience', () => {
+    const grownIdeas = [
+      'A horror comic about a 7-year-old girl haunted by her twin',
+      'A story about a 5-year-old who finds a dragon',
+      'A gritty crime drama about a 10-year-old witness to a murder',
+      'A war story told through the eyes of an 8-year-old girl in 1944',
+      'A horror comic about a haunted 7 year old doll',
+      'A thriller where a mother searches for her missing 6-year-old son',
+      'Police search for a 6-year-old boy lost in the fog',
+      'A satirical comic about parenting toddlers',
+      'A comic for my class reunion',
+      'Something for my baby shower invitations',
+      'A comic for my students about thermodynamics'
+    ];
+    for (const idea of grownIdeas) {
+      expect(audienceInWords(idea), idea).toBeUndefined();
+      // A grown-up's turn keeps today's defaults: no picture book, no kids lettering.
+      expect(bookShapeFor(blank(), 'balanced', idea), idea).toBeNull();
+    }
+  });
+
+  it('young readers named as readers still count: a school class, a reading age, a baby', () => {
+    expect(audienceInWords('a comic for my kindergarten class about recycling')).toBe('kids');
+    expect(audienceInWords('a story for our 2nd grade students')).toBe('kids');
+    expect(audienceInWords('a picture story for ages 8-10')).toBe('kids');
+    expect(audienceInWords('a story for readers aged 5')).toBeDefined();
+    expect(audienceInWords('a bedtime story for my baby')).toBeDefined();
+    expect(audienceInWords('a toddler book about colours')).toBe('littleKids');
+  });
+});
+
+describe('the kids book’s lettering', () => {
+  it('is a look the studio may write today: the Pro "kids" look once Pro looks are writable, else the free storybook look', () => {
+    expect(shapeLettering('kids', true)).toBe('kids');
+    expect(shapeLettering('kids', false)).toBe('storybook');
+    expect(shapeLettering('kids')).toBe(PRO_EDIT_OPS_PATCHABLE ? 'kids' : 'storybook');
+    // Redo on the set-up's receipt is a client patch: its lettering passes the same sanitizer every client write does.
+    const shape = bookShapeFor(blank(), 'balanced', 'A comic for kids about robots')!;
+    const op = applyShapeOps(blank(), shape).find((o) => o.op === 'letter_style')!;
+    expect(op.op === 'letter_style' && sanitizeLetteringStyleOpPatch(op.patch, new Set(), { allowPro: PRO_EDIT_OPS_PATCHABLE })?.presetId).toBe(shape.lettering);
+  });
+});
+
+describe('aBookWords: the book with its article', () => {
+  it('says "an" before eight, eleven and eighteen', () => {
+    expect(aBookWords('storybook', 4)).toBe('a 4-page picture book');
+    expect(aBookWords('storybook', 8)).toBe('an 8-page picture book');
+    expect(aBookWords('comic', 11)).toBe('an 11-page comic');
+    expect(aBookWords('comic', 18)).toBe('an 18-page comic');
+    expect(aBookWords('manga', 80)).toBe('an 80-page manga');
+    expect(aBookWords('comic', 12)).toBe('a 12-page comic');
+  });
+});
+
+describe('a length offered once is the person’s', () => {
+  const lengthCardOf = (picked: string): Card =>
+    ({ type: 'options', id: 'c1', about: 'pages', question: 'How long', options: [], blocking: false, picked }) as unknown as Card;
+  // A young creator's robot comic was set up at 4 pages; they tapped 6 on How long, which is the default format again.
+  const repicked = (cardPick: string): ComicDoc =>
+    ({ ...blank(), conversation: [{ id: 'm1', role: 'assistant', text: 'Done.', at: 3, cards: [lengthCardOf(cardPick)] }] }) as ComicDoc;
+
+  it('settles the shape: it still knows the reader, but never plans its own length or says it will set the book up', () => {
+    const doc = repicked('len-6');
+    expect(lengthOffered(doc)).toBe(true);
+    expect(lengthOffered(blank(), [lengthCardOf('len-4')])).toBe(true);
+    expect(lengthOffered(blank())).toBe(false);
+    const shape = bookShapeFor(doc, 'young', 'a comic about a robot')!;
+    expect(shape).toMatchObject({ audience: 'kids', pages: 4, settled: true });
+    // The draft plans the child's 6, not the shape's 4.
+    expect(draftPageCount(doc, 'a comic about a robot', 24, shape)).toBe(DEFAULT_FORMAT.pageCount);
+    expect(bookLine(doc, shape)).not.toMatch(/sets it up/);
+    // A parent's bedtime story they picked 6 for: the earlier "bedtime story" no longer plans Short over their pick.
+    const bedtime = bookShapeFor(doc, 'balanced', 'A bedtime story for my 5-year-old about a sleepy owl')!;
+    expect(draftPageCount(doc, 'A bedtime story for my 5-year-old about a sleepy owl', 24, bedtime)).toBe(DEFAULT_FORMAT.pageCount);
+    // A count they state still wins.
+    expect(draftPageCount(doc, 'a comic about a robot, 8 pages', 24, shape)).toBe(8);
+    // A fresh comic still plans the shape's own length.
+    const fresh = bookShapeFor(blank(), 'young', 'a comic about a robot')!;
+    expect(fresh.settled).toBeUndefined();
+    expect(draftPageCount(blank(), 'a comic about a robot', 24, fresh)).toBe(4);
+  });
 });
 
 describe('lengthTiles', () => {
@@ -148,7 +238,7 @@ describe('applyShapeOps', () => {
     expect(applyShapeOps(doc, shape)).toEqual([]);
   });
 
-  it('never overrides a lettering pick, drawn-in lettering, or Read to me turned off', () => {
+  it('never overrides a lettering pick or drawn-in lettering, and never writes Read to me', () => {
     const shape = bookShapeFor(blank(), 'balanced', 'a bedtime story for my 3-year-old')!;
     const picked = blank();
     picked.letterStyle = { ...(picked.letterStyle ?? { presetId: 'classic' }), presetId: 'noir', auto: false } as ComicDoc['letterStyle'];
@@ -156,6 +246,7 @@ describe('applyShapeOps', () => {
     const ops = applyShapeOps(picked, shape);
     expect(ops.some((o) => o.op === 'letter_style')).toBe(false);
     expect(ops.some((o) => o.op === 'reader')).toBe(false);
+    expect(applyShapeOps(blank(), shape).some((o) => o.op === 'reader')).toBe(false);
     const inArt = blank({}, { lettering: 'in_art' });
     expect(applyShapeOps(inArt, shape).some((o) => o.op === 'letter_style')).toBe(false);
   });
@@ -166,7 +257,7 @@ describe('the BOOK line and the writer’s budget', () => {
     const shape = bookShapeFor(blank(), 'balanced', 'a bedtime story for my 5-year-old')!;
     expect(shapeOpen(blank())).toBe(true);
     expect(bookLine(blank(), shape)).toBe(
-      "BOOK: 4-page picture book for little kids; the studio sets it up free as your turn ends and says so. Don't repeat it or ask about length."
+      "BOOK: 4-page picture book for little kids; the studio sets it up free this turn and says so. Don't repeat it or ask about length."
     );
     const set = applyOps(blank(), applyShapeOps(blank(), shape), 2);
     expect(shapeOpen(set)).toBe(false);

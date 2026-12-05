@@ -4,13 +4,15 @@
 // raises, a young creator's 12-page clamp in set_format, and the Director draft taking the same shape. Synthetic
 // ideas, scripted model replies and fake images only: no network, $0.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { shapeLettering } from '../../../shared/comic/bookShape.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
-import { DEFAULT_FORMAT, createEmptyDoc, type Card, type ComicDoc } from '../../../shared/comic/doc.js';
+import { DEFAULT_FORMAT, createEmptyDoc, readAloudOf, type Card, type ComicDoc, type WorkPlanCard } from '../../../shared/comic/doc.js';
+import { inverseOps } from '../../../shared/comic/undo.js';
 import { LENGTH_CARD_TITLE, lengthCard, lengthOffered, setUpBook } from './bookShapeTurn.js';
 import { runDirectorTurn } from './director.js';
 import { draftShapeOf } from './directorDraft.js';
-import { JOB_TIMINGS } from './jobs.js';
-import { newSession, scriptedLlm, testContext, type ScriptStep } from './orchestrator.fakes.js';
+import { JOB_TIMINGS, sanitizePatchOps } from './jobs.js';
+import { newSession, opsOf, scriptedLlm, testContext, type ScriptStep } from './orchestrator.fakes.js';
 import { materialGaps } from './replies.js';
 import { turnVoiceOf } from './voice.js';
 
@@ -51,8 +53,10 @@ describe('setUpBook', () => {
     const { book, doc, recorded, labels } = setUp(blank({ premise: 'A sleepy owl looks for the moon.' }), 'a bedtime story for my 5-year-old about an owl');
     expect(recorded).toBe(1);
     expect(doc.format).toMatchObject({ kind: 'storybook', pageAspect: '3:4', pageCount: 4 });
-    expect(doc.letterStyle?.presetId).toBe('kids');
-    expect(doc.reader.readAloud).toBe(true);
+    expect(doc.letterStyle?.presetId).toBe(shapeLettering('kids'));
+    // Read to me is on by the picture book's own kind: nothing is pinned on the comic.
+    expect(doc.reader.readAloud).toBeUndefined();
+    expect(readAloudOf(doc)).toBe(true);
     expect(doc.brief.audience).toBe('Little kids');
     expect(book!.clause).toContain('4-page picture book');
     expect(book!.card).toMatchObject({ type: 'options', about: 'pages', question: LENGTH_CARD_TITLE, blocking: false, picked: 'len-4' });
@@ -63,7 +67,7 @@ describe('setUpBook', () => {
   it('a comic for kids about robots stays a comic of 6 pages: only the kids lettering and the audience change', () => {
     const { book, doc } = setUp(blank({ premise: 'Two robots build a treehouse.' }), 'A comic for kids about robots');
     expect(doc.format).toMatchObject({ kind: 'comic', pageCount: DEFAULT_FORMAT.pageCount, pageAspect: DEFAULT_FORMAT.pageAspect });
-    expect(doc.letterStyle?.presetId).toBe('kids');
+    expect(doc.letterStyle?.presetId).toBe(shapeLettering('kids'));
     expect(doc.reader.readAloud).toBeUndefined();
     expect(book!.clause).toContain('6-page comic');
     expect(book!.card).toMatchObject({ picked: 'len-6' });
@@ -82,6 +86,29 @@ describe('setUpBook', () => {
     expect(setUp(undone, 'a bedtime story for my 3-year-old').book).toBeNull();
     // A length card in this very turn counts too.
     expect(setUp(blank({ premise: 'An owl.' }), 'a bedtime story for my 3-year-old', DEFAULT_CAPS, [lengthCard({ lengths: [4, 6, 8], pages: 4 }, 4)]).book).toBeNull();
+  });
+
+  it('writes only what a client may write back: Undo and Redo on its receipt pass the patch sanitizer', () => {
+    const before = blank({ premise: 'A sleepy owl looks for the moon.' });
+    const session = newSession(before);
+    const ctx = testContext(session);
+    const text = 'a bedtime story for my 5-year-old about an owl';
+    setUpBook(ctx, turnVoiceOf(ctx, session.doc, { text }), text, [], (commit) => commit());
+    const ops = opsOf(ctx.events);
+    expect(ops.map((o) => o.op)).toEqual(['format', 'letter_style', 'brief']);
+    const sctx = { userId: 'user-1', caps: DEFAULT_CAPS, rating: 'PG-13' as const, now: T0 };
+    // Undo is the inverse batch; Redo sends the set-up's own ops again. A Pro look in either would be refused.
+    expect(() => sanitizePatchOps(session.doc, inverseOps(before, ops), sctx)).not.toThrow();
+    const redo = sanitizePatchOps(before, ops, sctx) as typeof ops;
+    expect(redo.find((o) => o.op === 'letter_style')).toMatchObject({ patch: { presetId: shapeLettering('kids') } });
+  });
+
+  it('a grown-up story about a child is not a kids book: no set-up, no length card', () => {
+    for (const text of ['A horror comic about a 7-year-old girl haunted by her twin', 'A thriller where a mother searches for her missing 6-year-old son']) {
+      const { book, doc } = setUp(blank({ premise: text }), text);
+      expect(book, text).toBeNull();
+      expect(doc.format, text).toEqual(DEFAULT_FORMAT);
+    }
   });
 
   it('never overrides a format the person chose, a plan, or a handmade book', () => {
@@ -127,10 +154,30 @@ describe('the end of a Director turn', () => {
     expect(reply.text).toContain('6-page comic');
     expect((reply.cards || []).filter((c) => c.type === 'options' && c.about === 'pages')).toHaveLength(1);
     expect(session.doc.format.kind).toBe('comic');
-    expect(session.doc.letterStyle?.presetId).toBe('kids');
+    expect(session.doc.letterStyle?.presetId).toBe(shapeLettering('kids'));
     // The BOOK line told the Director the studio sets it up: it never asked about length.
     const system = JSON.stringify(llm.calls.find((c) => c.role === 'director')?.messages ?? []);
     expect(system).toContain('BOOK: 6-page comic for kids; the studio sets it up free');
+  });
+
+  it('sets the book up before a plan of work in the same turn, so the card prices the book the reply names', async () => {
+    const session = newSession(blank());
+    const llm = scriptedLlm({
+      director: [call('update_brief', { premise: 'A sleepy owl looks for the moon.' }), call('propose_work_plan', {}, 1), { text: 'Here is the plan.' }]
+    });
+    const ctx = testContext(session, { llm });
+    await runDirectorTurn(ctx, { text: 'draw a bedtime story for my 5-year-old about a sleepy owl', attachments: [] });
+    await ctx.settled();
+    expect(session.doc.format).toMatchObject({ kind: 'storybook', pageCount: 4 });
+    const reply = [...session.doc.conversation].reverse().find((m) => m.role === 'assistant')!;
+    const plan = (reply.cards || []).find((c): c is WorkPlanCard => c.type === 'work_plan');
+    expect(plan).toBeDefined();
+    // The plan's write and draw steps are the book's 4 pages, as the reply's clause says, so Approve does not bounce.
+    expect(plan!.steps.find((st) => st.kind === 'plan')?.count).toBe(4);
+    expect(plan!.steps.find((st) => st.kind === 'pages')?.count).toBe(4);
+    expect(reply.text).toContain('4-page picture book');
+    // One set-up only, with its Picked length card.
+    expect((reply.cards || []).filter((c) => c.type === 'options' && c.about === 'pages')).toHaveLength(1);
   });
 
   it('never overrides a format the Director changed in the same turn', async () => {

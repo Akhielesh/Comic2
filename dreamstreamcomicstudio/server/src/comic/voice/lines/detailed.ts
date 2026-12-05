@@ -50,6 +50,6 @@ export const DETAILED_LINES: LinePool = {
     'That isn’t available yet. The cast and the style stay with this comic, and I can reuse them on any page.',
     'Not available yet — everything stays in this comic, so I can reuse the cast and the style on any page.'
   ],
-  book_set: ['Set up as a {book} for its reader — the Length tiles change it for free.', 'The format is now a {book}; pick another length below at no cost.'],
+  book_set: ['Set up as {book} for its reader — pick another length in How long, free.', 'The format is now {book}; another length in How long costs nothing.'],
   book_clamped: ['{asked} pages is a lot for one book, so I capped it at {pages}.', 'Capped at {pages}: {asked} pages is a lot for one book.'],
 };

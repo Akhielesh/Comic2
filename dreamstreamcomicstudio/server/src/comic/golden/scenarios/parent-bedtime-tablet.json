@@ -1,6 +1,6 @@
 {
   "name": "parent-bedtime-tablet",
-  "about": "A parent on a tablet asks for a bedtime story for their 5-year-old. The comic becomes a 4-page picture book on 3:4 pages with the kids lettering, Read to me on and a watercolour look, at the end of the first turn, free and once; nobody asks about length; the Director still talks to the parent as a grown-up and names the book in one clause with the Picked length card under it. A tap on 6 pages changes it with no model call, and a later turn never sets it up again.",
+  "about": "A parent on a tablet asks for a bedtime story for their 5-year-old. The comic becomes a 4-page picture book on 3:4 pages with the kids storybook lettering, Read to me on and a watercolour look, at the end of the first turn, free and once; nobody asks about length; the Director still talks to the parent as a grown-up and names the book in one clause with the Picked length card under it. A tap on 6 pages changes it with no model call, and a later turn never sets it up again.",
   "doc": "empty",
   "hint": { "surface": "tablet", "input": "text", "viewing": "chat" },
   "turns": [
@@ -15,7 +15,7 @@
       "expect": {
         "voice": "balanced",
         "format": { "kind": "storybook", "pageAspect": "3:4", "pageCount": 4 },
-        "lettering": "kids",
+        "lettering": "storybook",
         "readAloud": true,
         "audience": "Little kids",
         "defaultLook": "watercolor-storybook",

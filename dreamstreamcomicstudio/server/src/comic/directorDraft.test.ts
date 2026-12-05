@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyDoc } from '../../../shared/comic/doc.js';
+import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { DEFAULT_FORMAT, createEmptyDoc } from '../../../shared/comic/doc.js';
+import { DEFAULT_LETTERING } from '../../../shared/comic/lettering/style.js';
+import { lengthCard } from './bookShapeTurn.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
@@ -184,6 +187,32 @@ describe('the explicitly requested director draft', () => {
 });
 
 // code-server-delegated-brief / code-recent-you-decide-draft: a chat "you decide" drafts from the story, not the transcript.
+describe('a kids book’s draft after its length was offered (KID-3, shape.settled)', () => {
+  const YOUNG: StudioCaps = { ...DEFAULT_CAPS, simple: true, youngCreator: true };
+  const robot = (offered: boolean) => {
+    const doc = createEmptyDoc('p');
+    doc.directorDraft = { status: 'planning', idea: 'a comic about a robot' };
+    doc.settings.confirm = 'never';
+    // The set-up put the robot comic at 4 pages and offered How long; the child tapped 6 (the default format again).
+    if (offered) doc.conversation = [{ id: 'm1', role: 'assistant', text: 'Done.', at: 1, cards: [lengthCard({ lengths: [4, 6, 8], pages: 4 }, 6)] }];
+    const session = newSession(doc);
+    return { session, ctx: testContext(session, { caps: YOUNG }) };
+  };
+
+  it('plans the length the child picked and never sets the book up again', async () => {
+    const { ctx, session } = robot(true);
+    await runDirectorDraft(ctx, 'a comic about a robot');
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.format.pageCount).toBe(DEFAULT_FORMAT.pageCount);
+    expect(session.doc.letterStyle?.presetId ?? DEFAULT_LETTERING.presetId).toBe(DEFAULT_LETTERING.presetId);
+  });
+
+  it('a fresh one still drafts the young creator’s 4-page book', async () => {
+    const { ctx } = robot(false);
+    await runDirectorDraft(ctx, 'a comic about a robot');
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.format.pageCount).toBe(4);
+  });
+});
+
 describe('the idea a "you decide" in chat drafts from', () => {
   const chat = (...texts: string[]) => texts.map((text, i) => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', text, at: i + 1 }) as const);
 

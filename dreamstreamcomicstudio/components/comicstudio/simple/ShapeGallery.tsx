@@ -17,7 +17,7 @@ const TABLET = formFactorFor({ w: 768, h: 1024, coarse: true });
 const DESKTOP = formFactorFor({ w: 1440, h: 900 });
 
 /** The draw line as a governed person reads it: a share of the usage, never a price. */
-const NOTE = 'About 6% of your usage to draw all 6 on Nano Banana 2.1 · planning is free until you approve.';
+const NOTE = 'Drawing all 6 pages uses about 6% of your usage.';
 
 const Caption: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <figcaption className="text-[11px] font-medium text-[var(--ds-muted)]">{children}</figcaption>

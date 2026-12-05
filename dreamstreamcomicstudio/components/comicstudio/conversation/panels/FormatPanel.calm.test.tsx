@@ -1,5 +1,5 @@
 // The Format panel for the young and simple voices (KID-3, docs/features/simple-creation.md § The right book): it
-// opens as Shape tiles (Length, Kind) with the panel's own draw line under them, in ink and in the person's words; More
+// opens as Shape tiles (Length, Kind) with a calm draw note under them, in ink and in the person's words; More
 // options opens today's full panel in place. A kids book offers 4 · 6 · 8, a grown-up's simple comic 4 · 6 · 12. The
 // balanced and detailed voices keep the full panel. Synthetic comics only.
 import React from 'react';
@@ -52,8 +52,10 @@ describe('FormatPanel — Shape tiles for the calm voices', () => {
       [...new Set([4, 6, 12, pageCount])].sort((a, b) => a - b).map((n) => `${n} pages`)
     );
     expect(within(screen.getByRole('radiogroup', { name: 'Length' })).getByRole('radio', { checked: true })).toHaveAccessibleName(new RegExp(`^${pageCount} pages`));
-    // The panel's own line about drawing, under the tiles.
-    expect(screen.getByText(/planning is free until you approve/)).toBeInTheDocument();
+    // The tiles' own note about drawing, in everyday words: no model name, no planning workflow.
+    const note = screen.getByText(/^Drawing all \d+ pages uses about \$/);
+    expect(note.textContent).toMatch(new RegExp(`^Drawing all ${pageCount} pages uses about \\$[\\d.,]+\\.$`));
+    expect(note.textContent).not.toMatch(/planning|approve|Nano|Banana|Flux|Imagen|GPT|\bon\b/i);
 
     const more = screen.getByRole('button', { name: 'More options' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
@@ -87,7 +89,7 @@ describe('FormatPanel — Shape tiles for the calm voices', () => {
   it('governed: the draw line under the tiles is a share of the usage, never dollars', () => {
     showUsagePrices(1);
     const { container } = renderPanel(simpleDoc(), SIMPLE);
-    expect(screen.getByText(/planning is free until you approve/).textContent).toMatch(/usage/);
+    expect(screen.getByText(/^Drawing all \d+ pages uses/).textContent).toMatch(/of your usage\.$/);
     expect(container.textContent).not.toMatch(/\$\s?\d/);
   });
 
@@ -98,5 +100,30 @@ describe('FormatPanel — Shape tiles for the calm voices', () => {
     expect(screen.getByRole('radiogroup', { name: 'Comic kind' })).toBeInTheDocument();
     expect(ASPECTS_BY_KIND.storybook[0].value).toBe('4:3');
     expect(ASPECTS_BY_KIND.storybook[ASPECTS_BY_KIND.storybook.length - 1]).toEqual({ value: '3:4', label: 'Picture book' });
+  });
+
+  it('a picture book’s five page shapes sit 3 + 2 in a narrow panel and 5 across once it fits, never one alone on a row', () => {
+    const doc = makeSampleDoc();
+    doc.format = { ...doc.format, kind: 'storybook', pageAspect: '3:4' };
+    renderPanel(doc, SIMPLE);
+    const group = screen.getByRole('radiogroup', { name: 'Page shape' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(ASPECTS_BY_KIND.storybook.length);
+    expect(ASPECTS_BY_KIND.storybook.length).toBe(5);
+    expect(group.className).toContain('grid-cols-3');
+    expect(group.className).toContain('[@container(min-width:22rem)]:grid-cols-5');
+    expect(group.parentElement!.className).toContain('[container-type:inline-size]');
+    // Two lines for a long name, never cut to "Picture b…".
+    const label = within(group).getByText('Picture book');
+    expect(label.className).toContain('line-clamp-2');
+    expect(label.className).not.toContain('truncate');
+  });
+
+  it('a comic’s four page shapes keep their one row', () => {
+    const doc = makeSampleDoc();
+    doc.format = { ...doc.format, kind: 'comic' };
+    renderPanel(doc, SIMPLE);
+    const group = screen.getByRole('radiogroup', { name: 'Page shape' });
+    expect(within(group).getAllByRole('radio').length).toBeLessThanOrEqual(4);
+    expect(group.className).toContain('grid-cols-4');
   });
 });

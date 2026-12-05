@@ -5,10 +5,10 @@
 // a Director draft (directorDraft.ts and the client's planning quote, through draftLength.ts), the Shape tiles and the
 // BOOK summary line all read it. Grown-ups get null: DEFAULT_FORMAT is unchanged. Pure: no I/O, $0.
 
-import { DEFAULT_FORMAT, type AspectRatio, type ComicDoc, type ComicKind, type Format, type OptionChoice } from './doc.js';
+import { DEFAULT_FORMAT, type AspectRatio, type Card, type ComicDoc, type ComicKind, type Format, type OptionChoice } from './doc.js';
 import { GROWN_LENGTHS, LAYOUT_LINE, UNASKED_MAX, YOUNG_ASK_MAX, formatUntouched, lastLine, lengthWordOf, statedPageCount, youngAsk } from './draftLength.js';
 import { DEFAULT_LETTERING, type LetteringPresetId } from './lettering/style.js';
-import type { DocOp } from './ops.js';
+import { PRO_EDIT_OPS_PATCHABLE, type DocOp } from './ops.js';
 import { isKidsAudience, isLittleKidsAudience } from './safety.js';
 import type { Voice } from './voice.js';
 
@@ -28,6 +28,7 @@ interface ShapeRow {
   pages: number;
   /** A young creator's own default. */
   youngPages: number;
+  /** The owner's lettering for a kids book: the Pro 'kids' look (shapeLettering says which look is stored today). */
   lettering: 'kids';
   /** About this many words a page in all (the writer's budget; panelRules counts them). */
   wordsPerPage: number;
@@ -77,8 +78,9 @@ export interface BookShape {
   lengths: readonly [number, number, number];
   /** The pages it plans: a stated count, else a length word, else the default (never above maxPages). */
   pages: number;
-  lettering: 'kids';
-  /** Read to me on (the storybook kind; fn-readaloud's ReaderSettings.readAloud). */
+  /** The lettering it sets (shapeLettering: the free 'storybook' look until Pro looks may be written). */
+  lettering: ShapeLettering;
+  /** Read to me starts on: the storybook kind's own default (readAloudOf), so nothing is stored for it. */
   readAloud: boolean;
   wordsPerPage: number;
   /** A young creator (their default and the 12-page clamp). */
@@ -89,18 +91,51 @@ export interface BookShape {
   audiencePatch?: string;
   /** A young creator asked for more than UNASKED_MAX pages: what they asked and what they get. */
   clamped?: { asked: number; pages: number };
+  /**
+   * The book's length was offered on this comic already (a How long card, or any question about its length): the
+   * person has seen it, so a length they picked again or a set-up they undid is theirs. The shape still says who the
+   * book is for, but never sets it up or plans its own length again (setUpBook, a draft, the BOOK line).
+   */
+  settled?: boolean;
 }
 
-const GROWN_RE = /\b(?:teens?|teenagers?|young adults?|ya|adults?|grown[- ]?ups?|mature)\b/i;
-/** Who a book is for, in the person's words: "for my 5-year-old", "for kids 3–6", "a children's book", "toddlers". */
-const FOR_WHOM_RE =
-  /\bfor (?:my |our |a |the |young |little |small |)(?:(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ]?(?:years?|yrs?)[- ]?olds?|kids?|children|child|toddlers?|preschoolers?|little ones|babies|baby|grandkids?|class(?:room)?|students|first graders|kindergartners?)\b(?:\s*(?:aged?|ages?)?\s*\d{1,2}(?:\s*(?:[-–]|to)\s*\d{1,2})?)?/i;
-const KIDS_BOOK_RE = /\b(?:kids?'?|children'?s)\s+(?:comic|book|story|storybook|picture book|tale)s?\b|\bpicture book\b|\b(?:toddlers?|preschoolers?|little ones)\b/i;
-const AGES_RE = /\b(?:ages?|aged)\s*\d{1,2}(?:\s*(?:[-–]|to)\s*\d{1,2})?\b|\b\d{1,2}[- ]?(?:years?|yrs?)[- ]?olds?\b/i;
-/** "A bedtime story for my daughter": a parent's own child, with a bedtime or a picture book to go with it. */
-const OWN_CHILD_RE = /\bfor (?:my|our) (?:son|daughter|grandson|granddaughter|niece|nephew|little one)\b/i;
+/** The lettering a kids book stores. The Pro 'kids' look obeys the switch the Director's own lettering tool and every
+ *  client write obey (ops.ts PRO_EDIT_OPS_PATCHABLE): until it flips, the book gets the free 'storybook' look, which
+ *  the automatic follow keeps (presetForComic) and Redo on the set-up's receipt can write back. */
+export type ShapeLettering = 'kids' | 'storybook';
+export const shapeLettering = (wish: 'kids', proLooks: boolean = PRO_EDIT_OPS_PATCHABLE): ShapeLettering => (proLooks ? wish : 'storybook');
 
-/** The kids audience the person's own words name, or undefined (a teen or grown-up audience names none). */
+const isLengthCard = (c: Card): boolean => c.type === 'options' && c.about === 'pages';
+
+/** A length was offered on this comic (a Picked "How long" card or a question about its length, in the thread or in
+ *  this turn's `cards`): the person has seen it, so the shape never sets the book up or plans its own length again. */
+export const lengthOffered = (doc: Partial<Pick<ComicDoc, 'conversation'>>, cards: readonly Card[] = []): boolean =>
+  cards.some(isLengthCard) || (doc.conversation || []).some((m) => (m.cards || []).some(isLengthCard));
+
+const GROWN_RE = /\b(?:teens?|teenagers?|young adults?|ya|adults?|grown[- ]?ups?|mature)\b/i;
+const AGE_WORD = '(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+// "for" after these names who the story is about, never who reads it ("police search for a 6-year-old").
+const NOT_A_READER = String.raw`(?<!\b(?:search(?:es|ed|ing)?|look(?:s|ed|ing)?|hunt(?:s|ed|ing)?|wait(?:s|ed|ing)?|ask(?:s|ed|ing)?|fight(?:s|ing)?|fought|car(?:e|es|ed|ing)|pray(?:s|ed|ing)?|cr(?:y|ies|ied|ying)|mourn(?:s|ed|ing)?|griev(?:e|es|ed|ing)|reach(?:es|ed|ing)?|call(?:s|ed|ing)?|kill(?:s|ed|ing)?|die(?:s|d)?|dying|liv(?:e|es|ed|ing)|work(?:s|ed|ing)?|babysit(?:s|ting)?|ransom|reward|custody|responsible|blamed?|framed?)\s)`;
+/** A school group that is young readers ("my kindergarten class", "our 2nd grade students"); a bare "class" or
+ *  "students" names no age ("my class reunion", "my students about thermodynamics"). */
+const SCHOOL = String.raw`(?:kindergarten|preschool|pre-?k|nursery|reception|primary(?: school)?|elementary(?: school)?|(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)[- ]grade|grade (?:one|two|three|four|five|[1-5])|year (?:one|two|three|four|[1-4]))[- ](?:class(?:room)?|students|pupils|kids)`;
+/** Who a book is for, in the person's words: "for my 5-year-old", "for kids 3–6", "for toddlers", "for babies". */
+const FOR_WHOM_RE = new RegExp(
+  String.raw`${NOT_A_READER}\bfor (?:my |our |a |the |young |little |small |)(?:${AGE_WORD}[- ]?(?:years?|yrs?)[- ]?olds?|kids?|children|child|toddlers?|preschoolers?|little ones|babies|grandkids?|first graders|kindergartners?|${SCHOOL})\b(?:\s*(?:aged?|ages?)?\s*\d{1,2}(?:\s*(?:[-–]|to)\s*\d{1,2})?)?`,
+  'i'
+);
+/** A kids book by name: "a kids' comic", "a children's book", "a picture book", "a toddler book". */
+const KIDS_BOOK_RE = /\b(?:kids'?|kid's|children'?s)\s+(?:comic|book|story|storybook|picture book|tale)s?\b|\bpicture book\b|\b(?:toddler|preschool|preschooler|kindergarten)s?'?\s+(?:comic|book|story|storybook|picture book|tale)s?\b/i;
+/** An age as a reading level ("ages 4–6", "ages 5+", "for ages 6", "readers aged 7"), never a character's age. */
+const AGES_RE = /\bages?\s*\d{1,2}\s*(?:(?:[-–]|to)\s*\d{1,2}|\+|and up)|\b(?:for|readers?|kids|children|audience)\s+(?:aged?|ages?)\s*\d{1,2}\b/i;
+/** "A bedtime story for my daughter": a parent's own child, with a bedtime or a picture book to go with it. */
+const OWN_CHILD_RE = /\bfor (?:my|our) (?:son|daughter|grandson|granddaughter|niece|nephew|little one|baby|toddler)\b/i;
+
+/**
+ * The kids audience the person's own words name as the book's READER, or undefined. A story's subject is not its
+ * reader: a character's age ("a 7-year-old haunted by her twin"), a passing "toddlers", "my class reunion" or "for my
+ * students about thermodynamics" name none, and a teen or grown-up audience names none.
+ */
 export const audienceInWords = (text: string): BookAudience | undefined => {
   const t = (text || '').slice(0, 4000).replace(/[’‘]/g, "'");
   if (!t.trim()) return undefined;
@@ -109,7 +144,7 @@ export const audienceInWords = (text: string): BookAudience | undefined => {
   if (/\bfor (?:the )?(?:teens?|teenagers?|young adults?|adults?|grown[- ]?ups?)\b/i.test(t)) return undefined;
   const as = { brief: { audience: phrase, notes: [] as string[] }, format: DEFAULT_FORMAT } as unknown as Pick<ComicDoc, 'brief' | 'format'>;
   if (isLittleKidsAudience(as)) return 'littleKids';
-  if (isKidsAudience(as) || OWN_CHILD_RE.test(phrase) || /\b(?:grandkids?|class(?:room)?|students|graders|kindergartners?)\b/i.test(phrase)) return 'kids';
+  if (isKidsAudience(as) || OWN_CHILD_RE.test(phrase) || /\b(?:grandkids?|class(?:room)?|students|pupils|graders|kindergartners?)\b/i.test(phrase)) return 'kids';
   return undefined;
 };
 
@@ -136,7 +171,7 @@ const kindInWords = (text: string): 'comic' | 'manga' | 'storybook' | undefined 
  * else the default; never above `maxPages`.
  */
 export const bookShapeFor = (
-  doc: Pick<ComicDoc, 'brief' | 'format'>,
+  doc: Pick<ComicDoc, 'brief' | 'format'> & Partial<Pick<ComicDoc, 'conversation'>>,
   voice: Voice | undefined,
   text: string,
   opts: { young?: boolean; maxPages?: number } = {}
@@ -169,13 +204,14 @@ export const bookShapeFor = (
     aspect: kind === 'storybook' ? row.aspect : DEFAULT_FORMAT.pageAspect,
     lengths: row.lengths,
     pages,
-    lettering: row.lettering,
+    lettering: shapeLettering(row.lettering),
     readAloud: kind === 'storybook',
     wordsPerPage: row.wordsPerPage,
     young,
     source: fromBrief ? 'brief' : fromWords ? 'words' : 'young',
     ...(needsAudience ? { audiencePatch: row.audienceWords } : {}),
-    ...(clamped ? { clamped } : {})
+    ...(clamped ? { clamped } : {}),
+    ...(lengthOffered(doc) ? { settled: true } : {})
   };
 };
 
@@ -185,7 +221,7 @@ export const bookShapeFor = (
  * Library's format line (that line is the book).
  */
 export const draftShape = (
-  doc: Pick<ComicDoc, 'brief' | 'format'>,
+  doc: Pick<ComicDoc, 'brief' | 'format'> & Partial<Pick<ComicDoc, 'conversation'>>,
   voice: Voice | undefined,
   idea: string,
   opts: { young?: boolean; maxPages?: number } = {}
@@ -202,6 +238,11 @@ export const pagesWords = (pages: number): string => (pages === 1 ? '1 page' : `
 /** The book in words: "4-page picture book", "6-page comic", "manga". */
 export const bookWords = (kind: ComicKind, pages: number): string =>
   `${pages}-page ${kind === 'storybook' ? 'picture book' : kind === 'manga' ? 'manga' : kind === 'webtoon' ? 'webtoon' : kind === 'strip' ? 'strip' : 'comic'}`;
+/** The same with its article, as a sentence says it: "a 4-page picture book", "an 8-page comic", "an 11-page manga". */
+export const aBookWords = (kind: ComicKind, pages: number): string => {
+  const n = String(Math.max(1, Math.round(pages)));
+  return `${/^8/.test(n) || n === '11' || n === '18' ? 'an' : 'a'} ${bookWords(kind, pages)}`;
+};
 
 /**
  * The Length tiles (Short · Medium · Long), each a free page-count patch with a page-stack picture and its reading
@@ -225,10 +266,11 @@ export const lengthTiles = (shape: Pick<BookShape, 'lengths' | 'pages'>, current
 /**
  * The ops that make this comic the shape's book, only what differs: the format (kind, the picture-book page — each
  * drawing maps it to the page model's nearest shape, prompts.ts pageAspectFor — the reading direction a manga needs,
- * the pages), the kids lettering (never over a lettering pick or drawn-in lettering), Read to me on for a picture book
- * (never over the person's own off), and the audience when the brief names none. Empty when it already is that book.
+ * the pages), the kids book's lettering (never over a lettering pick or drawn-in lettering), and the audience when the
+ * brief names none. Read to me needs no op: a picture book reads aloud by its kind (readAloudOf), and switching the
+ * kind later lets it follow. Empty when it already is that book.
  */
-export const applyShapeOps = (doc: Pick<ComicDoc, 'brief' | 'format' | 'letterStyle' | 'reader'>, shape: BookShape): DocOp[] => {
+export const applyShapeOps = (doc: Pick<ComicDoc, 'brief' | 'format' | 'letterStyle'>, shape: BookShape): DocOp[] => {
   const ops: DocOp[] = [];
   const f = doc.format;
   const format: Partial<Format> = {};
@@ -238,12 +280,12 @@ export const applyShapeOps = (doc: Pick<ComicDoc, 'brief' | 'format' | 'letterSt
   if (f.pageCount !== shape.pages) format.pageCount = shape.pages;
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
   const ls = doc.letterStyle ?? DEFAULT_LETTERING;
-  // 'kids' is one of the Pro looks: stored like any look (a studio commit, as tools.ts does for a Pro lettering tile).
-  const kids = shape.lettering as unknown as LetteringPresetId;
-  if (ls.auto !== false && f.lettering !== 'in_art' && ls.presetId !== kids) {
-    ops.push({ op: 'letter_style', patch: { presetId: kids, auto: true, keepOverrides: true } });
+  // A Pro look ('kids') travels as a LetteringPresetId at runtime (lettering/style.ts); shapeLettering returns it only
+  // once Pro looks may be written, so the receipt's Redo can always write this back.
+  const look = shape.lettering as LetteringPresetId;
+  if (ls.auto !== false && f.lettering !== 'in_art' && ls.presetId !== look) {
+    ops.push({ op: 'letter_style', patch: { presetId: look, auto: true, keepOverrides: true } });
   }
-  if (shape.readAloud && doc.reader?.readAloud === undefined) ops.push({ op: 'reader', patch: { readAloud: true } });
   if (shape.audiencePatch && !(doc.brief?.audience || '').trim()) ops.push({ op: 'brief', patch: { audience: shape.audiencePatch } });
   return ops;
 };
@@ -265,8 +307,8 @@ export const wordsPerPageFor = (doc: Pick<ComicDoc, 'brief' | 'format'>): number
  */
 export const bookLine = (doc: Pick<ComicDoc, 'brief' | 'format' | 'planStatus' | 'pages'>, shape?: BookShape | null): string => {
   if (doc.planStatus !== 'none' || (doc.pages || []).length) return '';
-  if (shape && shapeOpen(doc)) {
-    return `BOOK: ${bookWords(shape.kind, shape.pages)} for ${BOOK_SHAPES[shape.audience].forWhom}; the studio sets it up free as your turn ends and says so. Don't repeat it or ask about length.`;
+  if (shape && !shape.settled && shapeOpen(doc)) {
+    return `BOOK: ${bookWords(shape.kind, shape.pages)} for ${BOOK_SHAPES[shape.audience].forWhom}; the studio sets it up free this turn and says so. Don't repeat it or ask about length.`;
   }
   const a = briefAudienceOf(doc);
   if (a !== 'littleKids' && a !== 'kids') return '';

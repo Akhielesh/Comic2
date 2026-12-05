@@ -36,6 +36,6 @@ export const SIMPLE_LINES: LinePool = {
   phase_done: ['Read it, or tell me what to change.', 'It’s ready to read. Or tell me what to change.'],
   refusal: ['The AI’s filter stopped that one. I can try a gentler version of the idea.', 'That hit the AI’s filter. Want a toned-down version?'],
   library_unavailable: ['That isn’t ready yet. Your characters stay in this comic, and I can use them again.', 'Not ready yet. I can reuse your characters on any page.'],
-  book_set: ['It’s a {book}. Tap a length to change it.', 'I made it a {book}. Another length is one tap.'],
+  book_set: ['It’s {book}. Tap a length to change it.', 'I made it {book}. Another length is one tap.'],
   book_clamped: ['{asked} pages is a lot, so I made it {pages}.', 'I kept it to {pages}. {asked} is a lot for one book.'],
 };

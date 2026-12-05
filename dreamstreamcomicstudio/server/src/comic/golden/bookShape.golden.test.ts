@@ -1,13 +1,13 @@
 // @vitest-environment node
 // Golden scenario for the right book for the reader (KID-3, docs/features/simple-creation.md § The right book):
 // golden/scenarios/parent-bedtime-tablet.json. A parent's bedtime story becomes a 4-page picture book (3:4 pages, the
-// kids lettering, Read to me, a watercolour look) at the end of the first turn, free and once, with nobody asking about
+// kids storybook lettering, Read to me, a watercolour look) at the end of the first turn, free and once, with nobody asking about
 // length, while the Director still talks to the parent as a grown-up. Scripted model replies and fake images: $0.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Card, ComicDoc, Format, Msg } from '../../../../shared/comic/doc.js';
+import { readAloudOf, type Card, type ComicDoc, type Format, type Msg } from '../../../../shared/comic/doc.js';
 import type { StudioHint } from '../../../../shared/comic/events.js';
 import { isPickedCard } from '../../../../shared/comic/settle.js';
 import { runDirectorTurn } from '../director.js';
@@ -102,7 +102,8 @@ describe('the right book golden scenario', () => {
       const doc = session.doc;
       if (e.format) expect(doc.format, label).toMatchObject(e.format);
       if (e.lettering) expect(doc.letterStyle?.presetId, label).toBe(e.lettering);
-      if (e.readAloud !== undefined) expect(doc.reader.readAloud, label).toBe(e.readAloud);
+      // Read to me as the reader starts it: a picture book's kind turns it on unless the person turned it off.
+      if (e.readAloud !== undefined) expect(readAloudOf(doc), label).toBe(e.readAloud);
       if (e.audience) expect(doc.brief.audience, label).toBe(e.audience);
       if (e.defaultLook) expect(pickDefaultPreset(doc).id, `${label}: the look a drawing would take`).toBe(e.defaultLook);
 

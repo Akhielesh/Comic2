@@ -19,6 +19,16 @@ describe('statedPageCount', () => {
   it('leaves ordinary narrative numbers alone', () => {
     expect(statedPageCount('Three sisters find 8 keys on page 3')).toBeUndefined();
     expect(statedPageCount('She read 40 pages of her diary')).toBeUndefined();
+    expect(statedPageCount('He tore 3 pages from the ledger, and ran')).toBeUndefined();
+  });
+
+  it('reads a count said with a kind of story, or on its own, so it beats the length words', () => {
+    expect(statedPageCount('A 6-page bedtime story about a shy dragon for my 5-year-old')).toBe(6);
+    expect(statedPageCount('An 8-page bedtime story')).toBe(8);
+    expect(statedPageCount('A 10-page short story about a lighthouse keeper')).toBe(10);
+    expect(statedPageCount('A bedtime story for my 5-year-old, 8 pages please')).toBe(8);
+    expect(statedPageCount('A sleepy owl. 6 pages.')).toBe(6);
+    expect(statedPageCount('A fox and a hen, about 10 pages long')).toBe(10);
   });
 });
 
@@ -33,6 +43,31 @@ describe('lengthWordOf', () => {
   it('never reads "long ago", "chapter 3" or a short character', () => {
     for (const t of ['once, long ago, a fox', 'chapter 3 begins at sea', 'a short wizard and a tall knight', 'it takes a long time', ''])
       expect(lengthWordOf(t), t).toBeUndefined();
+  });
+
+  it('only where the person asks: never inside quoted speech, a script line, an idiom or a title', () => {
+    for (const t of [
+      'MARLOWE: "It\'s a long story, kid."',
+      'MARLOWE: It\'s a long story, kid.',
+      'He says "it was a long night in the city" and leaves.',
+      'It was long past bedtime when the shots rang out',
+      'Three chapters and a prologue, set in Lisbon',
+      'The final chapter of the saga',
+      'Based on the short story by my grandfather',
+      'He tells a long story about the war',
+      'Long story short, the heist fails',
+      'A noir: it\'s a long story how she got here',
+      'PAGE 1\nPANEL 1: A long road at night.'
+    ])
+      expect(lengthWordOf(t), t).toBeUndefined();
+  });
+
+  it('a stated count beats the words around it', () => {
+    expect(draftPageCount(fresh, 'A 6-page bedtime story about a shy dragon for my 5-year-old', 40)).toBe(6);
+    expect(draftPageCount(fresh, 'A 10-page short story about a lighthouse keeper', 40)).toBe(10);
+    expect(draftPageCount(fresh, 'A bedtime story for my 5-year-old, 8 pages please', 40)).toBe(8);
+    // A grown-up's noir script with a long story in its dialogue plans the comic's own count.
+    expect(draftPageCount(fresh, 'MARLOWE: "It\'s a long story, kid."', 40)).toBe(DEFAULT_FORMAT.pageCount);
   });
 
   it('the last length said wins', () => {
