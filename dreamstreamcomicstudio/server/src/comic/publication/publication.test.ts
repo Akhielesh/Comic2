@@ -1668,4 +1668,62 @@ describe('Meet the cast at publish (fn-premiere): crops of drawn sheets, public 
     expect(assets.puts.map((p) => p.contentType)).toEqual(['image/jpeg']);
     for (const c of store.rows.get('proj-1')!.snapshot!.cast) expect(c.sheet).toEqual({ status: 'none', history: [] });
   });
+
+  it('a republish reuses the crops it already published (no download, no re-cut); only a redrawn sheet is cut again', async () => {
+    const doc = castDoc();
+    const [lead, support] = doc.cast;
+    setup(doc);
+    await seedSheets(doc);
+    await publish(ctx, { visibility: 'unlisted' });
+    const first = store.rows.get('proj-1')!.snapshot!;
+    const loaded: string[] = [];
+    const load = assets.loadDataUrl.bind(assets);
+    assets.loadDataUrl = async (p) => (loaded.push(p), load(p));
+    assets.puts.length = 0;
+
+    clock += 1000;
+    ctx.session.commit([{ op: 'brief', patch: { title: 'A new title' } }], { origin: 'user' });
+    await publish(ctx, { visibility: 'unlisted' });
+    expect(loaded.filter((p) => p.includes('sheet-'))).toEqual([]);
+    expect(assets.puts.filter((p) => p.contentType === 'image/webp')).toEqual([]);
+    // The reused crops keep their published size and path.
+    const again = store.rows.get('proj-1')!.snapshot!;
+    expect(again.cast.map((c) => c.sheet.asset)).toEqual(first.cast.map((c) => c.sheet.asset));
+    expect(again.cast.every((c) => c.sheet.status === 'ready')).toBe(true);
+
+    // A redrawn lead sheet is a new crop: that one is downloaded and cut, the support member's is still reused.
+    const v2 = ready(`sheet-${lead.id}-v2`, { w: 1536, h: 1024 });
+    assets.files.set(v2.asset!.path, await sheetPng(1536, 1024));
+    ctx.session.commit([{ op: 'character', id: lead.id, patch: { sheet: v2 } }], { origin: 'user' });
+    clock += 1000;
+    await publish(ctx, { visibility: 'unlisted' });
+    expect(loaded.filter((p) => p.includes('sheet-'))).toEqual([v2.asset!.path]);
+    expect(assets.puts.filter((p) => p.contentType === 'image/webp')).toHaveLength(1);
+    const third = store.rows.get('proj-1')!.snapshot!;
+    expect(third.cast.find((c) => c.id === support.id)!.sheet.asset!.path).toBe(first.cast.find((c) => c.id === support.id)!.sheet.asset!.path);
+    expect(third.cast.find((c) => c.id === lead.id)!.sheet.asset!.path).not.toBe(first.cast.find((c) => c.id === lead.id)!.sheet.asset!.path);
+  });
+
+  it('a redrawn or newly drawn sheet is a change since publishing while the page is in the book, and only then', async () => {
+    const { getPublicationView } = await import('./index.js');
+    const doc = castDoc();
+    const [lead, support] = doc.cast;
+    const base = contentFingerprint(doc, ['en']);
+    const redrawn = { ...doc, cast: [{ ...lead, sheet: ready(`sheet-${lead.id}-v2`, { w: 1536, h: 1024 }) }, support] };
+    expect(contentFingerprint(redrawn, ['en'])).not.toBe(base);
+    const firstSheet = { ...doc, cast: [lead, { ...support, sheet: { status: 'none' as const, history: [] } }] };
+    expect(contentFingerprint(firstSheet, ['en'])).not.toBe(base);
+    // Without the page, a sheet is not on any published page: the fingerprint is the one an old comic was published with.
+    const off = (d: ComicDoc): ComicDoc => ({ ...d, book: { ...d.book!, castPage: undefined } });
+    expect(contentFingerprint(off(redrawn), ['en'])).toBe(contentFingerprint(off(doc), ['en']));
+    expect(contentFingerprint(off(doc), ['en'])).toBe(contentFingerprint({ ...off(doc), cast: doc.cast.map((c) => ({ ...c, sheet: { status: 'none' as const, history: [] } })) }, ['en']));
+
+    // End to end: publish, redraw the lead's sheet, and the publication reads as behind.
+    setup(doc);
+    await seedSheets(doc);
+    await publish(ctx, { visibility: 'unlisted' });
+    expect((await getPublicationView(ctx)).behind).toBe(false);
+    ctx.session.commit([{ op: 'character', id: lead.id, patch: { sheet: ready(`sheet-${lead.id}-v2`, { w: 1536, h: 1024 }) } }], { origin: 'user' });
+    expect((await getPublicationView(ctx)).behind).toBe(true);
+  });
 });

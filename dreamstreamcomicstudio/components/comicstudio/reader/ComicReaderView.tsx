@@ -47,6 +47,7 @@ import { useFormFactor } from '../mobile/useFormFactor';
 import { TouchCanvas } from '../mobile/touch/TouchCanvas';
 import { RatingBadge } from '../safety/RatingBadge';
 import { SafetyVeil } from '../safety/SafetyVeil';
+import { PlateView } from '../timeline/PlateView';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
 import {
   IOS_FULLSCREEN_NOTE,
@@ -223,6 +224,8 @@ const ScrollPage: React.FC<{
   onImageError?: () => void;
 }> = ({ doc, item, img, paper, eager, coverAlt, loadingCoverLabel, onImageError }) => {
   const frameUrl = useReaderFrameUrl(img.urlFor);
+  // A plate's figures (Meet the cast crops), at the width the page slots use for them.
+  const plateUrl = useCallback((path: string) => frameUrl(path, 480), [frameUrl]);
   const aspect = item.asset?.w && item.asset.h ? item.asset.w / item.asset.h : item.page ? pageAspectOf(doc, item.page) : aspectNumber(doc.format.pageAspect);
   if (isWithheld(item)) {
     // Never fetched, never an <img>: a neutral tile in the page's place.
@@ -233,6 +236,15 @@ const ScrollPage: React.FC<{
             {null}
           </SafetyVeil>
         </div>
+      </div>
+    );
+  }
+  if (item.kind === 'plate') {
+    // A page drawn by software (Meet the cast): PlateView at the book's trim, its figures through the host's own url
+    // resolver (a public reader's resolves only published crops). Never a cover: no loading tile, no cover title.
+    return (
+      <div data-testid="reader-page" data-key={item.key} data-plate={item.plate} className={cx('relative w-full overflow-hidden', PAGE_SHADOW)} style={{ aspectRatio: String(aspect) }}>
+        {item.plate === 'cast' && <PlateView doc={doc} kind="cast" urlFor={plateUrl} className="absolute inset-0 block h-full w-full" />}
       </div>
     );
   }

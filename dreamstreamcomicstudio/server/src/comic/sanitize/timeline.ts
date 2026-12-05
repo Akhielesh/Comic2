@@ -253,6 +253,12 @@ const book: OpSanitizer<Op<'book'>> = {
     const patch: Record<string, unknown> = {};
     for (const key of ['titlePage', 'endPage', 'firstPageRight', 'uniformTrim', 'castPage'] as const) {
       if (raw[key] === undefined) continue;
+      // Meet the cast is stored only when on, so Undo of switching it on (restoreFull: a key absent before comes back
+      // as null) clears it: null reads as off, and pickBook drops off.
+      if (key === 'castPage' && raw[key] === null) {
+        patch.castPage = false;
+        continue;
+      }
       if (typeof raw[key] !== 'boolean') throw bad(`Invalid book setting: ${key}.`);
       patch[key] = raw[key];
     }

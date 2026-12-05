@@ -52,7 +52,7 @@ import { canServeToPublic, effectiveRating, isKidsAudience, type ContentRating }
 import { isSafeStoragePath, variantPathFor } from '../assets.js';
 import { isLibraryPath, pubPath } from '../storagePaths.js';
 import type { CastCropPlan, SnapshotPlan } from './index.js';
-import { castPlateMembers } from '../../../../shared/comic/finish.js';
+import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 
 // ── Text hygiene ─────────────────────────────────────────────────────────────
 
@@ -667,6 +667,10 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
       return tuple;
     }),
     cast: (doc.cast || []).map((c) => [c.id, c.name]),
+    // Meet the cast (fn-premiere): who is on the page, which sheet their crop comes from and their role word. Only
+    // while the page is in the book, so every comic without it keeps the fingerprint it was published with; a redrawn
+    // or newly drawn sheet then reads as a change since publishing (the public page shows the published crops).
+    ...(castPageShown(doc) ? { castPlate: castPlateMembers(doc).map((m) => [m.id, m.asset.path, m.role]) } : {}),
     letterStyle: doc.letterStyle,
     // When the owner's premiere played is the owner's own business: never a change since publishing.
     book: publicBook(doc.book),
