@@ -57,6 +57,7 @@ import {
   DEFAULT_LETTERING,
   FONT_IDS,
   normalizeColor,
+  presetFitsComic,
   presetForComic,
   resolveLetterStyle,
   sanitizeLetterStylePatch,
@@ -954,8 +955,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     const d = doc();
     const ls = d.letterStyle ?? DEFAULT_LETTERING;
     if (!ls.auto || d.format.lettering === 'in_art') return '';
+    if (presetFitsComic(ls.presetId, d.format, d.brief)) return '';
     const fit = presetForComic(d.format, d.brief);
-    if (fit === ls.presetId) return '';
     // Guarded (A3): a lettering pick the creator made while the director worked wins over the automatic follow.
     const g = commitGuarded(ctx, state, [{ op: 'letter_style', patch: { presetId: fit, auto: true, keepOverrides: true } }], 'Lettering preset');
     if (!g.allowed.length) return ` ${g.note}`;

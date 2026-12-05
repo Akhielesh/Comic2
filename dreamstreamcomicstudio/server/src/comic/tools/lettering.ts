@@ -34,6 +34,7 @@ import {
   TEXT_CASES,
   letteringPresetOf,
   normalizeColor,
+  presetFitsComic,
   presetForComic,
   resolveLetterStyle,
   sanitizeLetterStylePatch,
@@ -1306,7 +1307,7 @@ const summaryFor = (doc: ComicDoc, turn: DirectorTurn | undefined): string[] => 
   for (const [id, p] of Object.entries(ls.speakers ?? {})) if (p) bits.push(`${nameOf(doc, id) ?? id} ${describePatch(p)}`);
   const balloonOverrides = allHits(doc, doc.pages).filter((h) => h.line.style && Object.keys(h.line.style).length).length;
   const fit = presetForComic(doc.format, doc.brief);
-  let line = `Lettering: preset ${ls.presetId}${ls.auto ? ` (auto${fit !== ls.presetId ? `; ${fit} fits this comic` : ''})` : ''}`;
+  let line = `Lettering: preset ${ls.presetId}${ls.auto ? ` (auto${!presetFitsComic(ls.presetId, doc.format, doc.brief) ? `; ${fit} fits this comic` : ''})` : ''}`;
   if (bits.length) line += `; overrides: ${bits.slice(0, 4).join('; ')}${bits.length > 4 ? '; …' : ''}`;
   if (balloonOverrides) line += `; ${plural(balloonOverrides, 'balloon override')}`;
   const out = [`${line}.`];

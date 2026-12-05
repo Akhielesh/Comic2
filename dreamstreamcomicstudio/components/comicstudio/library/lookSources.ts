@@ -8,7 +8,7 @@
 // reserves the file's own aspect before it arrives. Pure: no React, no fetch, no index.
 
 import { stylePreviewId } from '../../../shared/comic/library';
-import { SAMPLE_LOOKS, SAMPLE_THUMB_SIZE, samplePageSize, samplePageUrl, sampleThumbnailUrl, type SampleLook } from './sampleArt';
+import { SAMPLE_THUMB_SIZE, isSampleLook, samplePageSize, samplePageUrl, sampleThumbnailUrl } from './sampleArt';
 
 /** A file's size in pixels. */
 export interface LookSize {
@@ -42,8 +42,6 @@ export interface LookFile {
   src: string;
   size?: LookSize;
 }
-
-const isSampleLook = (id: string): id is SampleLook => (SAMPLE_LOOKS as readonly string[]).includes(id);
 
 /** The static pictures of one look (empty when it has none yet). */
 export function lookSourcesOf(presetId: string): LookSources {
