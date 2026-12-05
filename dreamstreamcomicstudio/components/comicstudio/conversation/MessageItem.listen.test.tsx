@@ -117,7 +117,7 @@ describe('Read to me on a finished comic (young and simple)', () => {
 
 describe('Listen first for the young and simple voices (KID-5)', () => {
   const calmStudio = (young: boolean) =>
-    makeFakeStudio({ doc: young ? makeSampleDoc() : { ...makeSampleDoc(), settings: { ...makeSampleDoc().settings, voice: 'simple' } }, caps: { ...DEFAULT_CAPS, simple: true, youngCreator: young } });
+    makeFakeStudio({ doc: young ? makeSampleDoc() : { ...makeSampleDoc(), settings: { ...makeSampleDoc().settings, voice: 'simple' } }, caps: { ...DEFAULT_CAPS, simple: true, ...(young ? { youngCreator: true as const } : {}) } });
   const steps: NextStep[] = [{ label: 'Draw page 2', say: 'Draw page 2' }];
   const order = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
 

@@ -93,7 +93,7 @@ export const lexiconNow = (): Lexicon | null => ready;
  * Loads the list once per page session. Resolves to null on any failure (and stays null: no retry loop). Call it only
  * from a box's first focus.
  */
-export const loadLexicon = (fetchImpl: typeof fetch = (...args) => fetch(...args)): Promise<Lexicon | null> => {
+export const loadLexicon = (fetchImpl: typeof fetch = (input, init) => fetch(input, init)): Promise<Lexicon | null> => {
   if (pending) return pending;
   pending = (async () => {
     try {
