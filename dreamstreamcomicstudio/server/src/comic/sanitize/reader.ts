@@ -113,7 +113,7 @@ export function sanitizeReaderPatch(raw: unknown, opts?: ReaderPatchOptions): Pa
   // shared/comic/doc.ts readAloudOf), as the undo of a first choice does.
   if (raw.readAloud !== undefined) {
     if (raw.readAloud !== true && raw.readAloud !== false && raw.readAloud !== null) throw bad('readAloud must be true or false (or null to clear it).');
-    patch.readAloud = raw.readAloud === null ? CLEAR : raw.readAloud;
+    patch.readAloud = raw.readAloud === null ? CLEAR : (raw.readAloud as boolean);
   }
   if (withMotion && raw.motion !== undefined) {
     if (raw.motion !== null && !(READER_MOTION_VALUES as readonly unknown[]).includes(raw.motion)) throw bad('Reader motion must be on or off.');

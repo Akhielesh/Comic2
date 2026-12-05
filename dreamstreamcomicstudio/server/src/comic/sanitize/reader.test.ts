@@ -116,7 +116,7 @@ describe('through sanitizePatchOps (the UI path)', () => {
     expect(readAloudOf({ ...doc, format: { ...doc.format, kind: 'storybook' } })).toBe(true);
     const on = applyOps(doc, sanitizePatchOps(doc, [{ op: 'reader', patch: { readAloud: true } }], sctx));
     expect(readAloudOf(on)).toBe(true);
-    const back = applyOps(on, inverseOps(doc, [{ op: 'reader', patch: { readAloud: true } }], on));
+    const back = applyOps(on, inverseOps(doc, [{ op: 'reader', patch: { readAloud: true } }]));
     expect(readerOf(back).readAloud).toBeUndefined();
     const offStorybook = applyOps({ ...doc, format: { ...doc.format, kind: 'storybook' } }, [{ op: 'reader', patch: { readAloud: false } }]);
     expect(readAloudOf(offStorybook)).toBe(false);
