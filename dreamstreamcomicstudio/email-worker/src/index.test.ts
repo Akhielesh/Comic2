@@ -10,7 +10,7 @@ import { describeDevice, describeMethod, formatWhen, maskIp, parseSignInAlert, s
 const SECRET = 'test-hmac-secret';
 const APP = 'https://dreamstreamstudio.ai';
 
-type Sent = { from: unknown; to: unknown; subject: string; html?: string; text?: string; replyTo?: unknown };
+type Sent = { from: unknown; to: unknown; subject: string; html?: string; text?: string; replyTo?: unknown; headers?: Record<string, string> };
 
 const makeEnv = (overrides: Partial<Env> = {}) => {
   const sent: Sent[] = [];
@@ -121,6 +121,124 @@ describe('POST /send (worker route)', () => {
     expect((await send(env, { template: 'auth-confirm-signup' })).status).toBe(400);
     expect((await send(env, { to: 'ada@example.com', template: 'not-a-template' })).status).toBe(400);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('POST /send subjects', () => {
+  it('keeps each template’s own subject; a subject in the body changes nothing', async () => {
+    const { env, sent } = makeEnv();
+    expect(await send(env, confirm({ subject: 'A different subject' }))).toEqual({ status: 200, json: { ok: true, messageId: 'm1' } });
+    await send(env, { template: 'welcome', to: 'ada@example.com', subject: 'A different subject', params: { firstName: 'Ada' } });
+    expect(sent.map((m) => m.subject)).toEqual(['Confirm your email — DreamStream Studio', 'Welcome to DreamStream Studio']);
+  });
+
+  it('builds an announcement’s subject from its own params, as the Email Console sends them', async () => {
+    const { env, sent } = makeEnv();
+    const announcement = { template: 'announcement', to: 'ada@example.com' };
+    await send(env, { ...announcement, params: { heading: 'Studio notice', subject: 'Spring schedule' } });
+    await send(env, { ...announcement, params: { heading: 'Studio notice' } });
+    expect(sent.map((m) => m.subject)).toEqual(['Spring schedule', 'Studio notice']);
+  });
+});
+
+describe('POST /send links', () => {
+  const COMICS = 'https://comics.dreamstreamstudio.ai';
+  const STREAM = 'https://stream.dreamstreamstudio.ai';
+  const magicLink = (actionUrl: string) => ({ template: 'auth-magic-link', to: 'ada@example.com', params: { actionUrl } });
+
+  it('sends sign-in links on our origins exactly as the backend built them', async () => {
+    const { env, sent } = makeEnv();
+    const links = [
+      `${APP}/auth/callback?token_hash=h1&type=magiclink`,
+      `${COMICS}/auth/callback?token_hash=h2&type=magiclink`,
+      `${STREAM}/live?after=monitor&token_hash=h3&type=signup`
+    ];
+    for (const link of links) expect((await send(env, magicLink(link))).json).toEqual({ ok: true, messageId: `m${links.indexOf(link) + 1}` });
+    links.forEach((link, i) => {
+      expect(sent[i].text).toContain(link);
+      expect(sent[i].html).toContain(link.replace(/&/g, '&amp;'));
+      expect(sent[i].text).not.toContain('missing its action link');
+    });
+  });
+
+  it('leaves out a link to another site and still sends the message without it', async () => {
+    const { env, sent } = makeEnv();
+    const res = await send(env, magicLink('https://example.com/auth/callback?token_hash=h&type=magiclink'));
+    expect(res).toEqual({ status: 200, json: { ok: true, messageId: 'm1', dropped: ['actionUrl'] } });
+    expect(sent[0].subject).toBe('Your sign-in link — DreamStream Studio');
+    expect(sent[0].html + sent[0].text).not.toContain('example.com/auth');
+    expect(sent[0].text).toContain('This message is missing its action link.');
+  });
+
+  it('renders an announcement without its button when the button opens another site', async () => {
+    const { env, sent } = makeEnv();
+    const params = { heading: 'Studio notice', body: 'The studio is open.', ctaLabel: 'Read more', ctaUrl: 'https://example.com/post' };
+    expect((await send(env, { template: 'announcement', to: 'ada@example.com', params })).json).toMatchObject({ ok: true, dropped: ['ctaUrl'] });
+    await send(env, { template: 'announcement', to: 'ada@example.com', params: { ...params, ctaUrl: `${APP}/?view=chat` } });
+    expect(sent[0].text).toContain('The studio is open.');
+    expect(sent[0].html + sent[0].text).not.toContain('example.com/post');
+    expect(sent[0].text).not.toContain('Read more');
+    expect(sent[1].text).toContain(`Read more: ${APP}/?view=chat`);
+  });
+
+  it('falls back to the template’s own link for an invitation or welcome that names another site', async () => {
+    const { env, sent } = makeEnv();
+    await send(env, { template: 'beta-invite', to: 'ada@example.com', params: { inviteUrl: 'https://example.com/join', code: 'CODE1' } });
+    await send(env, { template: 'welcome', to: 'ada@example.com', params: { ctaUrl: 'https://example.com/' } });
+    await send(env, { template: 'welcome', to: 'ada@example.com', params: { ctaUrl: COMICS } });
+    expect(sent[0].text).toContain(`Accept invitation: ${APP}/?invite=CODE1`);
+    expect(sent[1].text).toContain(`Open your workspace: ${APP}`);
+    expect(sent[2].text).toContain(`Open your workspace: ${COMICS}\n`);
+    expect(sent.map((m) => m.html + m.text).join('')).not.toContain('example.com/');
+  });
+
+  it('keeps an unsubscribe link on the receipt origin, header and footer included', async () => {
+    const { env, sent } = makeEnv();
+    const unsubscribeUrl = `${APP}/api/newsletter/unsubscribe?e=ada%40example.com&t=abc`;
+    expect(await send(env, { template: 'newsletter-welcome', to: 'ada@example.com', params: { unsubscribeUrl } }))
+      .toEqual({ status: 200, json: { ok: true, messageId: 'm1' } });
+    expect(sent[0].headers?.['List-Unsubscribe']).toBe(`<${unsubscribeUrl}>`);
+    expect(sent[0].text).toContain(`Unsubscribe: ${unsubscribeUrl}`);
+  });
+
+  it('does not send marketing mail whose unsubscribe link is on another site, or missing', async () => {
+    const { env, sent } = makeEnv();
+    const welcome = (params: Record<string, string>) => ({ template: 'newsletter-welcome', to: 'ada@example.com', params });
+    expect(await send(env, welcome({ unsubscribeUrl: 'https://example.com/unsubscribe' }))).toEqual({
+      status: 422,
+      json: { error: 'Marketing mail needs an unsubscribe link on our origins', dropped: ['unsubscribeUrl'] }
+    });
+    expect(await send(env, welcome({ firstName: 'Ada' }))).toEqual({
+      status: 422,
+      json: { error: 'Marketing mail needs an unsubscribe link on our origins' }
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('sends marketing mail once the receipt origin names the backend host its unsubscribe link is on', async () => {
+    const api = 'https://api.example.test';
+    const unsubscribeUrl = `${api}/api/newsletter/unsubscribe?e=ada%40example.com&t=abc`;
+    const { env, sent } = makeEnv({ EMAIL_RECEIPT_ORIGIN: api });
+    expect((await send(env, { template: 'newsletter-welcome', to: 'ada@example.com', params: { unsubscribeUrl } })).status).toBe(200);
+    expect(sent[0].headers?.['List-Unsubscribe']).toBe(`<${unsubscribeUrl}>`);
+  });
+
+  it('accepts the exact extra origins in EMAIL_LINK_ORIGINS, and only those', async () => {
+    const local = 'http://localhost:3000/auth/callback?token_hash=h&type=magiclink';
+    const without = makeEnv();
+    expect((await send(without.env, magicLink(local))).json).toMatchObject({ dropped: ['actionUrl'] });
+    const withExtra = makeEnv({ EMAIL_LINK_ORIGINS: 'http://localhost:3000, http://localhost:7000' });
+    expect((await send(withExtra.env, magicLink(local))).json).toEqual({ ok: true, messageId: 'm1' });
+    expect(withExtra.sent[0].text).toContain(local);
+    expect((await send(withExtra.env, magicLink('http://localhost:3001/auth/callback'))).json).toMatchObject({ dropped: ['actionUrl'] });
+  });
+
+  it('follows APP_URL and EMAIL_RECEIPT_ORIGIN when they name other origins', async () => {
+    const { env, sent } = makeEnv({ APP_URL: 'https://preview.example.test', EMAIL_RECEIPT_ORIGIN: 'https://api.example.test' });
+    await send(env, { template: 'welcome', to: 'ada@example.com', params: { ctaUrl: 'https://preview.example.test/start' } });
+    await send(env, { template: 'newsletter-confirm', to: 'ada@example.com', params: { confirmUrl: 'https://api.example.test/api/newsletter/confirm?t=x' } });
+    expect(sent[0].text).toContain('Open your workspace: https://preview.example.test/start');
+    expect(sent[1].text).toContain('Confirm subscription: https://api.example.test/api/newsletter/confirm?t=x');
   });
 });
 

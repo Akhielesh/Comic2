@@ -50,6 +50,7 @@ export type SendSkipReason = 'not_configured' | 'suppressed' | 'rate_limited' | 
 
 export interface SendResult {
   ok: boolean;
+  /** Set whenever the message went out, including `error: 'link_dropped'` (sent without its own link). */
   messageId?: string;
   skipped?: SendSkipReason;
   error?: string;
@@ -58,8 +59,8 @@ export interface SendResult {
 export interface SendOptions {
   to: string;
   template: EmailTemplateName;
+  /** Each template builds its own subject from these (announcement and product-update read `subject`). */
   params?: EmailParams;
-  subject?: string;
   replyTo?: string;
   userId?: string | null;
   requestId?: string | null;
@@ -71,6 +72,16 @@ export interface SendOptions {
   /** false ⇒ no read-receipt pixel. Auth mail opts out: it carries sign-in links, not campaigns. */
   track?: boolean;
 }
+
+/**
+ * Link params that are a message's whole purpose: the action link of auth mail and the
+ * newsletter confirm link. Every other link param has a fallback in its template.
+ */
+const PURPOSE_LINKS = new Set(['actionUrl', 'confirmUrl']);
+
+/** The link params the Worker reports it left out (`dropped`), read defensively. */
+const droppedLinks = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((key): key is string => typeof key === 'string' && /^[A-Za-z]{1,40}$/.test(key)) : [];
 
 /** Usage snapshot + caps, for ops/cost dashboards and honest cost alerts. */
 export const getEmailUsageStatus = async () => {
@@ -169,7 +180,6 @@ export const sendEmail = async (opts: SendOptions): Promise<SendResult> => {
     template,
     to,
     params,
-    subject: opts.subject,
     replyTo: opts.replyTo,
     ...(opts.brand ? { brand: opts.brand } : {})
   });
@@ -177,7 +187,7 @@ export const sendEmail = async (opts: SendOptions): Promise<SendResult> => {
   const timer = setTimeout(() => controller.abort(), EMAIL_REQUEST_TIMEOUT_MS);
   try {
     if (campaign) {
-      const messageId = await deliverProductUpdate(to, params, controller.signal, opts.subject);
+      const messageId = await deliverProductUpdate(to, params, controller.signal);
       if (logId) await patchLog(logId, { status: 'sent', messageId });
       return { ok: true, messageId };
     }
@@ -187,9 +197,20 @@ export const sendEmail = async (opts: SendOptions): Promise<SendResult> => {
       body,
       signal: controller.signal
     });
-    const json = (await res.json().catch(() => null)) as { ok?: boolean; messageId?: string; error?: string } | null;
+    const json = (await res.json().catch(() => null)) as { ok?: boolean; messageId?: string; error?: string; dropped?: unknown } | null;
     if (res.ok && json?.ok) {
-      if (logId) await patchLog(logId, { status: 'sent', messageId: json.messageId });
+      const dropped = droppedLinks(json.dropped);
+      if (!dropped.length) {
+        if (logId) await patchLog(logId, { status: 'sent', messageId: json.messageId });
+        return { ok: true, messageId: json.messageId };
+      }
+      // The Worker sent the message without links that aren't on its origins. The row stays
+      // 'sent' (it went out, and counts as sent) and records what was left out.
+      const note = `link_dropped: ${dropped.join(', ')}`;
+      console.warn(`[email] ${template}: the Worker left out ${dropped.join(', ')}`);
+      if (logId) await patchLog(logId, { status: 'sent', messageId: json.messageId, error: note });
+      // A message whose own link was left out (sign-in, confirm) cannot do its job: report it.
+      if (dropped.some((key) => PURPOSE_LINKS.has(key))) return { ok: false, messageId: json.messageId, error: 'link_dropped' };
       return { ok: true, messageId: json.messageId };
     }
     const error = json?.error || `worker responded ${res.status}`;
@@ -233,7 +254,7 @@ export const sendSigninAlert = (
 
 export const sendProductUpdate = (
   email: string,
-  content: { title?: string; body?: string; bodyHtml?: string; ctaUrl?: string; ctaLabel?: string; subject?: string; firstName?: string },
+  content: { title?: string; body?: string; ctaUrl?: string; ctaLabel?: string; subject?: string; firstName?: string },
   req?: Parameters<typeof meta>[0]
 ) => sendEmail({ to: email, template: 'product-update', params: { ...content }, ...meta(req) });
 

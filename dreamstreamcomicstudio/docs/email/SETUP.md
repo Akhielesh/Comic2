@@ -178,13 +178,20 @@ EMAIL_MAX_PER_MONTH=2500     # keep < 3000 to stay free; raising it past 3000 ri
 
 > `EMAIL_PUBLIC_BASE_URL` is **required for marketing mail** (it builds the working
 > unsubscribe + read-receipt links). Without it, essential mail still sends; marketing mail is
-> skipped with `status='skipped'`.
+> skipped with `status='skipped'`. It must also be one of the email Worker's origins: its
+> `APP_URL`, or `EMAIL_RECEIPT_ORIGIN` when the API is on its own host (for example after moving
+> the backend to another host). Otherwise the Worker refuses marketing mail (no unsubscribe link
+> on its origins) and sends newsletter confirmations without their link
+> ([Subjects and links](./README.md#subjects-and-links)).
 
 The newsletter form then sends a double opt-in confirmation; the welcome email goes out when
 the recipient clicks confirm. These caps also cover the backend's own auth emails (sign-up
 confirm, resend, reset, magic link — see the top section), but **not** auth-hook mail (see 5.4).
 Local dev: set `AUTH_LINK_ORIGINS=http://localhost:3000,http://localhost:7000` so auth links
-land back on your dev server.
+land back on your dev server. The email Worker sends only links on its own origins, so a local
+backend that mails through it needs the same origins in the Worker's `EMAIL_LINK_ORIGINS`
+(`email-worker/wrangler.jsonc`); without them those messages go out without their link
+([Subjects and links](./README.md#subjects-and-links)).
 
 ## 5. Route Supabase auth emails through the worker (Send Email Hook)
 

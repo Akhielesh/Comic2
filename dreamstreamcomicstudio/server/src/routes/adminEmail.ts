@@ -6,9 +6,11 @@ import {
   STUDIO_INVITE_IDS,
   TEMPLATE_KIND,
   EMAIL_TEMPLATE_NAMES,
+  pinLinkParams,
   type EmailParams,
   type StudioInviteId
 } from '../../../shared/email/index.js';
+import { backendLinkOrigins } from '../services/emailLinkOrigins.js';
 import { APP_PUBLIC_URL, getEmailUsageStatus, mailerConfigured, sendBetaInvite, sendEmail } from '../services/mailer.js';
 import { normalizeEmail, recentLog } from '../services/emailStore.js';
 import { generateInvites, recordInviteSend } from '../services/invites.js';
@@ -61,15 +63,18 @@ adminEmailRouter.get('/log', async (req, res, next) => {
 });
 
 // Render a template to {subject, html, text} without sending — powers the live preview.
+// Links are held to our own origins as the email Worker holds them on /send, so the preview
+// shows what goes out; `droppedLinks` names any link param it left out.
 adminEmailRouter.post('/preview', (req, res) => {
   const template = req.body?.template;
   if (!isEmailTemplateName(template)) return res.status(400).json({ error: { message: 'Unknown template' } });
   try {
-    const params = { ...(req.body?.params ?? {}) } as EmailParams;
-    delete params.ackUrl;
-    delete params.pixelUrl;
+    const raw = { ...(req.body?.params ?? {}) } as EmailParams;
+    delete raw.ackUrl;
+    delete raw.pixelUrl;
+    const { params, dropped } = pinLinkParams(raw, backendLinkOrigins());
     const rendered = renderEmail(template, params);
-    res.json({ ...rendered, kind: TEMPLATE_KIND[template] });
+    res.json({ ...rendered, kind: TEMPLATE_KIND[template], ...(dropped.length ? { droppedLinks: dropped } : {}) });
   } catch (err) {
     res.status(400).json({ error: { message: (err as Error)?.message || 'Could not render' } });
   }
