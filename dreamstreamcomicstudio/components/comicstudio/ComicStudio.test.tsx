@@ -48,6 +48,7 @@ import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
+import { DEFAULT_CAPS } from '../../shared/comic/capabilities';
 import type { Project } from '../../types';
 import { resetPanelPreferenceForTests, studioPanelDocksOpen } from './panel/panelPreference';
 import { DIRECTOR_NOTES_HEADING, addDirectorNote, directorNotesFor, resetDirectorNotesForTests } from '../../services/assistantStory';
@@ -673,6 +674,66 @@ describe('ComicStudio on phones (single)', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Send' }));
     expect(studio.send).toHaveBeenCalledWith('Make page 2 moodier', []);
     expect(screen.queryByRole('dialog', { name: 'Ask the Director' })).toBeNull();
+  });
+
+  describe('the phone header keeps the comic’s name readable (headerFit.ts: 96 px for the name)', () => {
+    const header = () => screen.getByRole('banner');
+    const toBoard = () => fireEvent.click(within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Board/ }));
+    const openMenu = () => {
+      fireEvent.click(within(header()).getByRole('button', { name: 'More' }));
+      return screen.getByRole('menu', { name: 'More' });
+    };
+
+    it('320 px, governed, on the board: Ask is its icon, the wallet and Share move into ⋯ above How I talk', async () => {
+      showUsagePrices(1);
+      mountAt(formFactorFor({ w: 320, h: 640, coarse: true }), makeFakeStudio({ caps: { ...DEFAULT_CAPS, simple: true } }));
+      toBoard();
+      const ask = within(header()).getByRole('button', { name: 'Ask the Director' });
+      expect(ask).toHaveAttribute('data-ask', 'icon');
+      expect(ask).toHaveAttribute('title', 'Ask the Director about this board');
+      expect(ask.textContent).toBe('');
+      expect(within(header()).queryByRole('button', { name: /^Share \(/ })).toBeNull();
+      expect(within(header()).queryByRole('button', { name: /^Spent / })).toBeNull();
+      const menu = openMenu();
+      const labels = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).map((r) => r.textContent ?? '');
+      const at = (re: RegExp) => labels.findIndex((l) => re.test(l));
+      expect(at(/^Share/)).toBeGreaterThanOrEqual(0);
+      expect(at(/^Share/)).toBeLessThan(at(/^Spending/));
+      expect(within(menu).getByRole('menuitem', { name: /^Share/ })).toHaveTextContent('Private');
+      // KID-1's voice rows stay one group, after every row that moved in.
+      const group = within(menu).getByRole('group', { name: 'How I talk' });
+      expect(within(group).getAllByRole('menuitemradio')).toHaveLength(3);
+      expect(at(/^Talk simpler/)).toBeGreaterThan(at(/^Spending/));
+      // The Share row opens the one Share sheet (the header's Share slot still hosts it).
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Share/ }));
+      expect(await screen.findByRole('dialog', { name: /^Share/ })).toBeInTheDocument();
+    });
+
+    it('430 px in dollars: Share and the wallet stay in the header and Ask keeps its word', () => {
+      mountAt(formFactorFor({ w: 430, h: 932, coarse: true }), makeFakeStudio());
+      toBoard();
+      const ask = within(header()).getByRole('button', { name: /Ask the Director/ });
+      expect(ask).toHaveAttribute('data-ask', 'word');
+      expect(ask).toHaveTextContent(/^Ask/);
+      expect(labelInName(ask).ok).toBe(true);
+      expect(within(header()).getByRole('button', { name: /^Share \(/ })).toBeInTheDocument();
+      expect(within(header()).getByRole('button', { name: /^Spent / })).toBeInTheDocument();
+      expect(within(openMenu()).queryByRole('menuitem', { name: /^Share/ })).toBeNull();
+    });
+
+    it('the comic’s stage sits under its name (the strip scrolls away with the board on a phone)', () => {
+      mountAt(PHONE, makeFakeStudio());
+      const title = within(header()).getByRole('textbox', { name: 'Comic title' });
+      const stage = header().querySelector('[data-title-stage]') as HTMLElement;
+      expect(stage).not.toBeNull();
+      expect(stage.textContent).toMatch(/^(Story|Style|Planning|Drawing|Ready to publish|Published|Publishing paused)$/);
+      expect(title).toHaveAttribute('aria-describedby', stage.id);
+      expect(title).toHaveAccessibleDescription(stage.textContent!);
+      cleanup();
+      // Tablets and desktops keep the stage strip under the header: no second line under the name.
+      mountAt(DESK, makeFakeStudio());
+      expect(screen.getByRole('banner').querySelector('[data-title-stage]')).toBeNull();
+    });
   });
 
   it('settings open as a bottom sheet on phones', () => {

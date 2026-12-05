@@ -29,7 +29,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import { DraftOwnerContext } from '../../services/composerDrafts';
 import { identityKey } from '../../services/sessionIdentity';
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
@@ -45,6 +45,7 @@ import {
   MoreHorizontal,
   RefreshCw,
   Settings2,
+  Share2,
   Sparkles,
   Wallet
 } from 'lucide-react';
@@ -90,6 +91,10 @@ import { AdaptiveSheet } from './mobile/sheets/AdaptiveSheet';
 import { SideSheet } from './mobile/sheets/SideSheet';
 import { StudioLayout, SPLIT_STORAGE_KEY } from './mobile/shell/StudioLayout';
 import { phoneChromeVars } from './mobile/shell/phoneChrome';
+import { HeaderFitContext, phoneHeaderFit, walletWidth } from './mobile/shell/headerFit';
+import { keyBalanceInHeader } from './usage/KeyBalanceSlot';
+import { getLastAllowanceStatus, showsUsageMeter, subscribeAllowanceStatus } from '../../services/usageAllowance';
+import { openShareSheet, shareStatusWords } from './share/ShareButton';
 import { ComicSidePanel, PANEL_ID, PANEL_LABEL, type ComicPanelLinks } from './panel/ComicSidePanel';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
@@ -110,7 +115,7 @@ import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip } from './stage/StageStrip';
 import { RemovePhotos } from './handmade/RemovePhotos';
-import { stageFacts, type StagePlace } from '../../shared/comic/stage';
+import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
 import { buildStudioHint, lastPointerType, viewingOf, type StudioHintSource } from './voice/studioHint';
 import { voiceChoiceOp, voiceMenuRows } from './voice/voiceMenu';
@@ -121,8 +126,6 @@ export { SPLIT_STORAGE_KEY };
 // The full-screen reader is a heavy engine (page flip, guided view): loaded the first time it opens.
 const ImmersiveReader = React.lazy(() => import('./immersive/ImmersiveReader').then((m) => ({ default: m.ImmersiveReader })));
 
-/** Below this width the phone header moves the spend chip into the ⋯ menu (the title keeps ≥ 100 px). */
-export const SPEND_CHIP_MIN_WIDTH = 360;
 // The header's quality chip shows only below HEADER_QUALITY_CHIP_BELOW (qualityHome.ts; PROGRAM3 D22, declutter F2).
 export { HEADER_QUALITY_CHIP_BELOW } from './qualityHome';
 /** The full-screen reader re-signs image URLs after an image error at most this often. */
@@ -261,10 +264,14 @@ const HeaderSlots: React.FC<{ slots: readonly HeaderSlotRegistration[]; from: nu
   </>
 );
 
+const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 const QUALITY_DOT: Record<string, string> = { draft: 'bg-[var(--ds-chart-3)]', standard: 'bg-[var(--ds-chart-2)]', pro: 'bg-[var(--ds-accent)]' };
 
 // Fine pointers keep the calm 32 px pill; touch gets a real 44 px target (mobile.md §2.4).
 const headerBtn = `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[12.5px] font-medium text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:px-3.5 press`;
+/** headerBtn's bordered family as a circle: the phone board's Ask where it is its icon alone (below 400 px). */
+const headerRoundBtn = `grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11 press`;
 const headerIconBtn = `grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ds-muted)] ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING} coarse:h-11 coarse:w-11 press`;
 /**
  * headerIconBtn's family (borderless, no fill) for a phone control that also shows a short figure: the wallet's
@@ -299,6 +306,8 @@ export interface StudioHeaderProps {
   navigation?: { expanded: boolean; overlay: boolean; onToggle: () => void; buttonRef: React.RefObject<HTMLButtonElement | null> };
   /** The breadcrumb past the comic's name: the board's area and the part you are on (StudioBreadcrumb). */
   trail?: StudioTrailSource;
+  /** Phones: the comic's stage in a word ("Drawing"), under its name (the strip itself sits at the top of the board). */
+  stage?: string;
 }
 
 /**
@@ -308,7 +317,7 @@ export interface StudioHeaderProps {
  *  - regular  1024+: compact desktop header with pane switcher, quality in the composer and ⋯
  * Read (icon-only below regular) shows only while the board is out of sight and a page is drawn.
  */
-export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onBack, onRead, readHint, boardVisible = false, onOpenSettings, paneMode, onPaneMode, ask, navigation, trail }) => {
+export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onBack, onRead, readHint, boardVisible = false, onOpenSettings, paneMode, onPaneMode, ask, navigation, trail, stage }) => {
   const [open, setOpen] = useState<HeaderSheet>(null);
   const variant: HeaderVariant = headerVariantFor(ff);
   const compact = variant !== 'regular';
@@ -334,7 +343,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   // Governed users never see dollars (P1-LIMITS): the pill, the menu row and the sheet speak in usage.
   const cost = useCostFormat(studio);
   const pillShare = shortSpend(cost, doc.spend.totalUsd);
-  const showSpendChip = !phone || ff.width >= SPEND_CHIP_MIN_WIDTH;
   // One home per action (C2): the quality chip below 1024 only (the composer chip from there, F2); Read only
   // while the board — whose Read tab is the reader — is out of sight, and only once there is a page (F1, F5).
   const showQualityChip = headerShowsQualityChip(phone, ff.width);
@@ -342,6 +350,24 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   // The phone wallet joins the flat icon family (F4); icon-only when it shows no figure.
   const walletIconOnly = cost.governed && !(pillShare && doc.spend.totalUsd > 0);
   const showBack = ff.layout !== 'single-rail'; // the rail carries Back in phone landscape
+  // The phone header's fit (mobile/shell/headerFit.ts): the comic's name keeps 96 px. Below 400 px Ask is its icon; then
+  // the wallet and Share move into ⋯ (Spending and Share rows) as the width needs, and Ask drops its word last.
+  const allowance = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, getLastAllowanceStatus);
+  const fit = phone
+    ? phoneHeaderFit({
+        width: ff.width,
+        share: rowSlots.some((s) => s.id === 'share'),
+        wallet: walletWidth(walletIconOnly ? null : cost.governed ? pillShare : `$${doc.spend.totalUsd.toFixed(2)}`, cost.governed),
+        usage: !studio.caps?.byok && showsUsageMeter(allowance),
+        history: historyEnabled(studio.caps) && ff.width >= HISTORY_HEADER_ICON_MIN_WIDTH,
+        handmade: !!doc.handmade && ff.width >= HANDMADE_HEADER_ICON_MIN_WIDTH,
+        keyBalance: !!studio.caps?.byok && keyBalanceInHeader(ff),
+        ask: ask ? (ask.busy ? 'Replying' : 'Ask') : false
+      })
+    : null;
+  const showSpendChip = !fit?.walletInMenu;
+  const askIconOnly = !!fit?.askIconOnly;
+  const headerFit = useMemo(() => ({ shareInMenu: !!fit?.shareInMenu }), [fit?.shareInMenu]);
 
   // Book-posture foldables: no control may straddle the hinge (mobile.md §3.6). Back + title end just
   // before it, a spacer covers it, and the rest of the header lives on the second screen.
@@ -388,6 +414,21 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
       ),
       opensSheet: true,
       onSelect: () => setOpen('quality')
+    });
+  }
+  // Share, where the phone header has moved it here: the same sheet, which the Share slot still hosts.
+  if (fit?.shareInMenu && doc) {
+    rows.push({
+      id: 'share',
+      label: 'Share',
+      icon: <Share2 className="h-4 w-4" />,
+      detail: upperFirst(shareStatusWords(doc.publication, !!studio.publication?.behind)),
+      opensSheet: true,
+      onSelect: () => {
+        // The sheet gives focus back to whatever had it when it opened: ⋯, not this row (gone with the menu).
+        menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+        openShareSheet();
+      }
     });
   }
   if (phone) {
@@ -479,6 +520,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         // A phone held upright has room for the name only; held sideways, the name and the trail.
         room={variant === 'regular' ? 'wide' : phone && ff.width < BREADCRUMB_TRAIL_MIN_WIDTH ? 'narrow' : 'medium'}
         trail={trail}
+        stage={phone ? stage : undefined}
       />
     </>
   );
@@ -486,6 +528,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   const splitAtHinge = !!hinge && firstSegmentW !== null;
 
   return (
+    <HeaderFitContext.Provider value={headerFit}>
     <header
       ref={headerRef}
       className="flex shrink-0 items-center gap-1.5 border-b border-[var(--ds-hairline-soft)] px-2 sm:px-3"
@@ -569,17 +612,23 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
             type="button"
             onClick={ask.busy ? ask.onViewChat : ask.onAsk}
             aria-haspopup={ask.busy ? undefined : 'dialog'}
+            // Icon-only (a narrow phone): the name is the whole phrase, and the tooltip says it too.
+            aria-label={askIconOnly ? (ask.busy ? 'Replying — view the chat' : 'Ask the Director') : undefined}
             title={ask.busy ? 'The director is replying — view the chat' : 'Ask the Director about this board'}
-            className={cx(headerBtn, 'px-3')}
-            data-ask
+            className={askIconOnly ? headerRoundBtn : cx(headerBtn, 'px-3')}
+            data-ask={askIconOnly ? 'icon' : 'word'}
           >
             {ask.busy ? (
               <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--ds-accent)] motion-reduce:animate-none" aria-hidden />
             ) : (
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
             )}
-            <span>{ask.busy ? 'Replying' : 'Ask'}</span>{' '}
-            <span className="sr-only">{ask.busy ? '— view the chat' : 'the Director'}</span>
+            {!askIconOnly && (
+              <>
+                <span>{ask.busy ? 'Replying' : 'Ask'}</span>{' '}
+                <span className="sr-only">{ask.busy ? '— view the chat' : 'the Director'}</span>
+              </>
+            )}
           </button>
         )}
 
@@ -615,6 +664,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         top={compact ? <ModeToggle studio={studio} variant="menu" /> : undefined}
       />
     </header>
+    </HeaderFitContext.Provider>
   );
 };
 
@@ -1452,6 +1502,7 @@ export const ComicStudioShell: React.FC<
         onPaneMode={setPaneMode}
         navigation={{ expanded: navigationOverlay ? navigationOpen : navigationExpanded, overlay: navigationOverlay, onToggle: toggleNavigation, buttonRef: navigationButton }}
         trail={trail}
+        stage={phone && facts ? stageView(facts).word : undefined}
         ask={phone && view === 'board' && !readerOpen ? { busy: studio.messageBusy, onAsk: openAsk, onViewChat: () => setView('chat') } : undefined}
       />
       <HeaderBanners studio={studio} compact={headerVariantFor(ff) !== 'regular'} />

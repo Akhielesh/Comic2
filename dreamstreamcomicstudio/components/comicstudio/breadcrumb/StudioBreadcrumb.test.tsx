@@ -86,6 +86,24 @@ describe('StudioBreadcrumb', () => {
     expect(h.onRename).toHaveBeenLastCalledWith('Salt Road Again');
   });
 
+  it('a phone’s stage line: under the name, inside its target, read after it, and out of the way while it is edited', () => {
+    mount({ room: 'narrow', stage: 'Drawing' });
+    const title = within(nav()).getByRole('textbox', { name: 'Comic title' }) as HTMLInputElement;
+    const stage = nav().querySelector('[data-title-stage]') as HTMLElement;
+    expect(stage).toHaveTextContent('Drawing');
+    expect(title).toHaveAccessibleDescription('Drawing');
+    // The field lies over both lines (one 44 px target); its words sit in the top one, over the stage's padding.
+    expect(stage.parentElement).toBe(title.parentElement);
+    expect(title.className).toContain('pb-[17px]');
+    expect(stage.parentElement!.className).toContain('coarse:min-h-[44px]');
+    expect(stage.className).toContain('group-focus-within/title:invisible');
+    // Without a stage the name is one line, as on tablets and desktops.
+    cleanup();
+    mount({ room: 'narrow' });
+    expect(nav().querySelector('[data-title-stage]')).toBeNull();
+    expect(within(nav()).getByRole('textbox', { name: 'Comic title' })).not.toHaveAttribute('aria-describedby');
+  });
+
   it('truncates gracefully: the name shrinks first to a readable floor, then each crumb ends in an ellipsis at 44 px', () => {
     mount({ room: 'medium' });
     expect(within(nav()).queryByRole('button', { name: 'My comics' })).toBeNull();

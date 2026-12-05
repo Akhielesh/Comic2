@@ -6,9 +6,13 @@ import type { FeatureModule } from '../extensions';
 import { PublishCard } from './PublishCard';
 import { ShareButton } from './ShareButton';
 import { ShareCardView } from './ShareCardView';
+import { HeaderFitContext } from '../mobile/shell/headerFit';
 
-const ShareHeaderSlot: React.FC<{ studio: import('../types').StudioController; compact: boolean }> = ({ studio, compact }) =>
-  React.createElement(ShareButton, { studio, compact });
+const ShareHeaderSlot: React.FC<{ studio: import('../types').StudioController; compact: boolean }> = ({ studio, compact }) => {
+  // A narrow phone header moves Share into ⋯ (mobile/shell/headerFit.ts): then the slot keeps only the sheet.
+  const { shareInMenu } = React.useContext(HeaderFitContext);
+  return React.createElement(ShareButton, { studio, compact, inMenu: shareInMenu });
+};
 
 export const feature: FeatureModule = {
   cards: [
@@ -18,7 +22,7 @@ export const feature: FeatureModule = {
   headerSlots: [{ id: 'share', order: 10, Component: ShareHeaderSlot }]
 };
 
-export { ShareButton, openShareSheet, OPEN_SHARE_EVENT } from './ShareButton';
+export { ShareButton, openShareSheet, shareStatusWords, OPEN_SHARE_EVENT } from './ShareButton';
 export { ShareSheet } from './ShareSheet';
 export { LinkPreviewMock } from './LinkPreviewMock';
 export { ShareStats } from './ShareStats';

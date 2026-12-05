@@ -9,9 +9,12 @@
 // the part, each ending in an ellipsis and never below a 44 px target (the tooltip has every word). A phone held upright
 // has room for the name only (breadcrumbModel.ts): the trail folds into the drawer, and the name takes all the room
 // there is. The breadcrumb never pushes the header's controls, so nothing scrolls sideways at 320 px.
+// On a phone the comic's stage ("Drawing") sits under the name in small muted words: the stage strip is at the top of the
+// board there and scrolls away with the work. It is part of the name's 44 px target, read after the name by a screen
+// reader, and covered while the name is being edited.
 // Ink only: muted words for the way back, ink for where you are.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, TRANSITION } from '../../chat/studioDesign';
@@ -41,6 +44,8 @@ export interface StudioBreadcrumbProps extends StudioTrail {
   onMyComics?: () => void;
   /** The header's room: every crumb ('wide'), no My comics ('medium'), or the name alone ('narrow'). */
   room?: CrumbRoom;
+  /** Phones: the comic's stage in a word, under its name. */
+  stage?: string;
 }
 
 /**
@@ -48,8 +53,9 @@ export interface StudioBreadcrumbProps extends StudioTrail {
  * lies over it (absolutely placed), so the field's own intrinsic width (a browser gives a text field room for its widest
  * glyph even at size 1) never widens the name: it ends where its words do.
  */
-export const TitleField: React.FC<{ title: string; onCommit: (title: string) => void; current?: boolean }> = ({ title, onCommit, current }) => {
+export const TitleField: React.FC<{ title: string; onCommit: (title: string) => void; current?: boolean; stage?: string }> = ({ title, onCommit, current, stage }) => {
   const [draft, setDraft] = useState(title);
+  const stageId = useId();
   const editing = useRef(false);
   // Escape blurs the field, and blur saves; this tells that blur to put the name back instead (board/ui.tsx InlineField).
   const cancelled = useRef(false);
@@ -70,12 +76,20 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
     }
     if (next !== title) onCommit(next);
   };
-  const type = 'border border-transparent px-2 py-1 text-[15px] font-semibold tracking-tight coarse:text-base';
+  const type = 'border border-transparent px-2 text-[15px] font-semibold tracking-tight coarse:text-base';
+  // With the stage under it, the name's line is 24 px and the stage's 17 px, together inside the one 44 px target: the
+  // field covers both, its words in the top line (its bottom padding is the stage's line), and the stage steps aside while
+  // the name is being edited.
   return (
-    <span className="relative inline-grid min-w-0 max-w-full">
-      <span aria-hidden className={cn('invisible min-w-0 overflow-hidden whitespace-pre coarse:min-h-[44px]', type)} data-title-copy>
+    <span className={cn('relative inline-grid min-w-0 max-w-full', stage && 'group/title content-center coarse:min-h-[44px]')}>
+      <span aria-hidden className={cn('invisible min-w-0 overflow-hidden whitespace-pre', stage ? 'leading-[22px] coarse:leading-6' : 'py-1 coarse:min-h-[44px]', type)} data-title-copy>
         {`${draft || ' '} `}
       </span>
+      {stage && (
+        <span id={stageId} className="min-w-0 truncate px-2 pb-1 text-[11px] leading-[13px] text-[var(--ds-muted)] group-focus-within/title:invisible" data-title-stage>
+          {stage}
+        </span>
+      )}
       <input
         value={draft}
         onFocus={() => (editing.current = true)}
@@ -93,6 +107,7 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
           }
         }}
         aria-label="Comic title"
+        aria-describedby={stage ? stageId : undefined}
         aria-current={current ? 'page' : undefined}
         title={draft}
         maxLength={200}
@@ -102,6 +117,7 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
         className={cn(
           'absolute inset-0 h-full w-full min-w-0 truncate rounded-lg bg-transparent text-[var(--ds-ink)] outline-none hover:border-[var(--ds-hairline)] focus:border-[var(--ds-focus)] focus:bg-[var(--ds-surface-soft)] coarse:min-h-[44px]',
           type,
+          stage ? 'pb-[17px] pt-0' : 'py-1',
           TRANSITION
         )}
       />
@@ -112,7 +128,7 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
 const CRUMB = `inline-flex h-8 min-w-11 max-w-full items-center rounded-[var(--ds-radius-control)] px-1.5 text-[13px] hover:bg-[var(--ds-hover)] coarse:h-11 ${FOCUS_RING}`;
 const separator = <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" aria-hidden />;
 
-export function StudioBreadcrumb({ title, onRename, onMyComics, area, item, room = 'wide' }: StudioBreadcrumbProps) {
+export function StudioBreadcrumb({ title, onRename, onMyComics, area, item, room = 'wide', stage }: StudioBreadcrumbProps) {
   const crumbs = breadcrumbCrumbs({ myComics: !!onMyComics, room, area: area?.label, item: item?.label });
   const has = (key: CrumbKey) => crumbs.some((c) => c.key === key);
   const current = crumbs[crumbs.length - 1]?.key;
@@ -142,7 +158,7 @@ export function StudioBreadcrumb({ title, onRename, onMyComics, area, item, room
         )}
         {/* Alone, the name takes whatever room there is; with crumbs after it, it shrinks first, to a readable 5rem. */}
         <li className={cn('flex items-center', trail ? 'min-w-[5rem]' : 'min-w-0')}>
-          <TitleField title={title} onCommit={onRename} current={current === 'title'} />
+          <TitleField title={title} onCommit={onRename} current={current === 'title'} stage={stage} />
         </li>
         {trail && area && (
           <li className="flex max-w-[10rem] items-center gap-0.5">
