@@ -109,6 +109,21 @@ describe('DictationButton target sizes', () => {
     expect(screen.getByRole('button', { name: /^Balanced/ })).toHaveClass('coarse:min-h-11');
   });
 
+  it('size="large" (the young and simple voices): the mic is 56 px on every pointer, with a bigger glyph', () => {
+    const { unmount } = render(<DictationButton onFinal={vi.fn()} size="large" />);
+    const mic = screen.getByRole('button', { name: 'Start voice dictation' });
+    expect(px(mic.className, 'min-h')).toBe(56);
+    expect(px(mic.className, 'min-w')).toBe(56);
+    expect(mic.className).not.toContain('coarse:min-h-11');
+    expect(mic).toHaveAttribute('data-mic-size', 'large');
+    expect(mic.querySelector('svg')?.getAttribute('class')).toContain('h-6 w-6');
+    // The caret stays a real target and stretches to the mic's height.
+    expect(screen.getByRole('button', { name: 'Dictation settings' }).className).toContain('coarse:min-h-11');
+    unmount();
+    render(<DictationButton onFinal={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Start voice dictation' })).toHaveAttribute('data-mic-size', 'default');
+  });
+
   it('the caret discloses a named group of toggles, not a menu (no aria-haspopup); Escape closes it', () => {
     render(<DictationButton onFinal={vi.fn()} />);
     const caret = screen.getByRole('button', { name: 'Dictation settings' });
