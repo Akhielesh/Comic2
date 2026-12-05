@@ -599,7 +599,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // Never silent: a committed reply with no words and nothing this client can show (no cards, or
   // only card types it doesn't know yet) still says something.
   const silent = !text && !streaming && shown.length === 0;
-  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} /> : null;
+  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} voice={sv.voice} /> : null;
   // Listen (fn-readaloud; code-chat-director-no-listen): a finished reply with words is read aloud by this device's own
   // voice in the reply's language, its More included. Never while it streams (it would read half a reply); hidden where
   // the browser cannot speak, and a device with no voice for the reply's language says so (ReadReplyAloud). An older
