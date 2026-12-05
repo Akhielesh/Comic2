@@ -194,7 +194,24 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   tablets and desktops. While the plan is offered, the stage strip's next step opens its card.
 - **A small direct ask** ("redraw page 3") still starts at once and states its cost.
 - **"Never ask":** on the allowance, Settings does not offer it (young creators included), and a stored one reads as
-  "Ask for big spends only".
+  "Ask for big spends only". A young creator can never turn it on: the server refuses `confirm: 'never'` from an
+  under-13 account (KID-4).
+- **The Book card (kids-make KID-4):** a Simple start's whole book is one `book` plan of work. Offered, it shows as the
+  Book card: the title and story line, three free pickers (Look, Length, Friends), "What happens", the total and
+  **Make it!** (the young and simple voices' Approve). A free pick re-prices the offered book under the same plan, so
+  the total follows it. When the money does not cover it, the card offers the shorter book that fits, and a young creator
+  reads "Ask a grown-up for more". Running, it is the same plan of work in book words. `docs/features/simple-creation.md`
+  §15.
+
+### Make my comic (kids-make KID-4)
+
+Two taps from an idea to a whole book being drawn (`docs/features/simple-creation.md` §15). Where the simple voices are
+on, New comic shows **Simple | Full** (one remembered choice; a young creator starts Simple). The Simple start asks
+"What’s your story?" with one box, the mic, up to six drawings (made ready on the device) and the picture starters.
+**Make my comic** makes the comic, uploads the ready drawings to its inbox and opens the studio, where the first message
+sends itself with `hint.start: 'simple'`. That turn sets the book up for free (the shape and the best sample look, or the
+drawings as the look and the hero, on the receipt with its Undo) and ends on the Book card, whose **Make it!** is the
+one Approve. Nothing is drawn or spent before it.
 
 ### Option panels (Gemini-style, pop above the composer)
 - **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect (a storybook's include "Picture book", 3:4),
@@ -332,6 +349,7 @@ Client: `services/sse.ts readSSEStream` + `postStream`. 45 s idle watchdog.
 | POST | `/projects/:id/cancel` | → `{ok}` |
 | POST | `/projects/:id/urls` | `{paths}` → `{urls}` (owner; paths must belong to the doc) |
 | GET | `/models` | → `{models, tiers, presets}` |
+| GET | `/caps` | → `{caps}`: the signed-in person's own caps before any comic is open (New comic's Simple start, Settings); `Cache-Control: private, no-store` |
 | GET | `/public/:id` (mounted before requireAuth, optionalAuth) | → `{doc (sanitized: no conversation/spend/gate/memory/source), urls}` when `projects.is_public && !is_forced_private` |
 
 ### Persistence
