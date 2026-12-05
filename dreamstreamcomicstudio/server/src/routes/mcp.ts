@@ -10,7 +10,7 @@
 //    read-only, side-effect-free tools; never the swarm or the render_* tools.
 
 import { Router, type Request, type Response } from 'express';
-import crypto from 'crypto';
+import { tokenMatches } from '../lib/tokenMatch.js';
 import { MCP_OUTBOUND_TOKEN } from '../config.js';
 import { resolveTools, toToolSpec } from '../ai/tools/registry.js';
 import { MCP_CATALOG } from '../ai/tools/mcpCatalog.js';
@@ -110,28 +110,14 @@ const OUTBOUND_TOOL_NAMES = [
 export const outboundTokens = (configured: string = MCP_OUTBOUND_TOKEN): string[] =>
   configured.split('|').map((t) => t.trim()).filter(Boolean);
 
-const sha256 = (value: string): Buffer => crypto.createHash('sha256').update(value, 'utf8').digest();
-
 /**
- * Bearer check, compared by digest: both sides are SHA-256 digests (always 32 bytes), so
- * timingSafeEqual compares equal lengths whatever was presented, multibyte text included. Every
- * accepted token is compared (no early exit), and any input that cannot be read is a plain no.
+ * Bearer check, compared by digest (lib/tokenMatch.ts): every accepted token is compared in constant
+ * time whatever was presented, multibyte text included, and any input that cannot be read is a no.
  */
 export const outboundTokenOk = (header: unknown, configured: string = MCP_OUTBOUND_TOKEN): boolean => {
-  try {
-    const expected = outboundTokens(configured);
-    if (!expected.length || typeof header !== 'string') return false;
-    const presented = header.replace(/^Bearer\s+/i, '').trim();
-    if (!presented) return false;
-    const digest = sha256(presented);
-    let ok = false;
-    for (const token of expected) {
-      if (crypto.timingSafeEqual(digest, sha256(token))) ok = true;
-    }
-    return ok;
-  } catch {
-    return false;
-  }
+  if (typeof header !== 'string') return false;
+  const presented = header.replace(/^Bearer\s+/i, '').trim();
+  return tokenMatches(presented, outboundTokens(configured));
 };
 
 const rpcResult = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id: id ?? null, result });

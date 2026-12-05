@@ -166,7 +166,8 @@ DreamStream's own tools published **as** an MCP server
 JSON-RPC. Mounted at `app.use('/api/connect', systemRateLimit, mcpOutboundRouter)`
 **before** the global `requireAuth` (`server/src/index.ts:169-172`) because it uses
 its own auth: a static bearer token (`MCP_OUTBOUND_TOKEN` env). `outboundTokenOk`
-(`mcp.ts`) compares SHA-256 digests of the presented and expected tokens with
+(`mcp.ts`, through `tokenMatches` in `server/src/lib/tokenMatch.ts`, which the connector
+webhook token check shares) compares SHA-256 digests of the presented and expected tokens with
 `crypto.timingSafeEqual`, so both sides are always 32 bytes whatever was sent (multibyte or
 any length is a plain no), inside a try/catch. For a rotation, set the variable to
 `old|new`: either value is accepted until the old one is removed (blank parts are ignored, so
@@ -176,7 +177,7 @@ error handler (`next`), and the backend logs any unhandled promise rejection as 
 `unhandled_rejection` line (error name and message only) and keeps serving
 (`server/src/lib/processGuards.ts`, installed in `server/src/index.ts`, which also logs the
 Node and OpenSSL versions once at boot). Tests: `server/src/routes/mcpOutbound.test.ts`,
-`server/src/lib/processGuards.test.ts`.
+`server/src/lib/tokenMatch.test.ts`, `server/src/lib/processGuards.test.ts`.
 
 Published tools are the **read-only, side-effect-free subset only**
 (`OUTBOUND_TOOL_NAMES`, `mcp.ts:95-104`): `web_search`, `get_news`, `get_weather`,
