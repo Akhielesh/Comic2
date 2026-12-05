@@ -9,20 +9,25 @@
 // that had a picture offers its previous version back (a free restore_render).
 //
 // receiptItemState reads an item against the live doc, so every device agrees without a stored "undone" flag:
-//   live     the change is what the Director left: Undo.
-//   undone   the doc holds what was there before: Redo (the check ops).
-//   changed  neither: something changed it since, so it is never partly undone.
+//   live     the change is what the Director left, and Undo then Redo would give back this very doc: Undo.
+//   undone   the doc holds what was there before, and Redo then Undo would give it back: Redo (the check ops).
+//   changed  neither: something changed it since (or its Undo would reach past it, as removing a character someone
+//            has since put in a panel would), so it is never partly undone.
 //   waiting  the undo touches a picture that is drawing right now.
 //   fixed    no Undo for this item.
-// Drawing items: drawing, failed, drawn (Keep the previous version), previous, done, partial, gone.
+// Drawing items: drawing, failed, drawn (Keep the previous version), previous, changed (redrawn or switched since),
+// done, partial, gone.
+//
+// Labels quote the person's own words (names, titles, lines) exactly: a young voice's everyday words (plainCopy) only
+// ever touch the studio's words around them.
 
 import { findPage, getRender, renderTargetKey, trashOf, type Character, type ComicDoc, type Page, type Place, type RefOwner, type RenderTarget } from './doc.js';
 import { CLIENT_PATCHABLE_OPS, applyOp, type DocOp } from './ops.js';
-import { compactOps, inverseOps, isNoopOn, isUndoable, sendableOps, waitsOnDrawing } from './undo.js';
+import { compactOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, waitsOnDrawing } from './undo.js';
 import { i18nOf } from './i18n.js';
 import { languageSpec } from './languages.js';
 import { plainCopy, type Voice } from './voice.js';
-import { RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
+import { failedSteps, receiptCount, RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
 
 export { failedSteps, normalizeReceipt, receiptCount, receiptShows, RECEIPT_LIMITS } from './receiptDoc.js';
 export type { Receipt, ReceiptDraw, ReceiptItem, ReceiptKind, ReceiptStep } from './receiptDoc.js';
@@ -216,12 +221,34 @@ const clip = (s: string | undefined, max = 48): string => {
   const t = (s || '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
-const quote = (s: string | undefined): string => `“${clip(s)}”`;
+
+// The person's own words inside a label (a name, a quoted title or line) are marked while the label is built, so the
+// voice pass leaves them exactly as written; `inVoice` drops the marks.
+const KEEP_OPEN = '\uE000';
+const KEEP_CLOSE = '\uE001';
+const MARKS_RE = /[\uE000\uE001]/g;
+const KEPT_RE = /\uE000([^\uE001]*)\uE001/g;
+/** The person's own words, kept as written. */
+const keep = (s: string): string => `${KEEP_OPEN}${s.replace(MARKS_RE, '')}${KEEP_CLOSE}`;
+/** A label without its marks. */
+const bare = (text: string): string => text.replace(MARKS_RE, '');
+/** The studio's words in this voice (plainCopy); the person's marked words exactly as they are. */
+const inVoice = (text: string, voice: Voice): string => {
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(KEPT_RE)) {
+    out += plainCopy(text.slice(last, m.index), voice) + m[1];
+    last = (m.index ?? 0) + m[0].length;
+  }
+  return bare(out + plainCopy(text.slice(last), voice));
+};
+
+const quote = (s: string | undefined): string => `“${keep(clip(s))}”`;
 const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 const andList = (parts: readonly string[]): string =>
   parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-const possessive = (name: string): string => `${name}’s`;
+const possessive = (name: string): string => `${keep(name)}’s`;
 const isShort = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.trim().length <= 48;
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -234,7 +261,7 @@ const changedKeys = (before: object | undefined, after: object | undefined, orde
 };
 
 const BRIEF_WORDS: Record<string, string> = {
-  title: 'title', logline: 'pitch', premise: 'premise', genre: 'genre', tone: 'tone', audience: 'readers', setting: 'setting', themes: 'themes', notes: 'notes'
+  title: 'title', logline: 'pitch', premise: 'premise', genre: 'genre', tone: 'tone', audience: 'audience', setting: 'setting', themes: 'themes', notes: 'notes'
 };
 const FORMAT_WORDS: Record<string, string> = {
   kind: 'kind of comic', pageCount: 'page count', pageAspect: 'page shape', panelsPerPage: 'panels per page',
@@ -302,9 +329,9 @@ const castLabel = (id: string, before: ComicDoc, after: ComicDoc): string => {
   const now = after.cast.find((c) => c.id === id);
   if (!was && now) {
     const photos = refsChange(undefined, now);
-    return `Added ${now.name}${photos > 0 ? ` with ${plural(photos, 'photo')}` : ''}`;
+    return `Added ${keep(now.name)}${photos > 0 ? ` with ${plural(photos, 'photo')}` : ''}`;
   }
-  if (was && !now) return `Removed ${was.name}`;
+  if (was && !now) return `Removed ${keep(was.name)}`;
   if (!was || !now) return 'Updated the cast';
   return entityEditLabel(was, now, CHARACTER_WORDS, true);
 };
@@ -312,8 +339,8 @@ const castLabel = (id: string, before: ComicDoc, after: ComicDoc): string => {
 const placeLabel = (id: string, before: ComicDoc, after: ComicDoc): string => {
   const was = before.places.find((p) => p.id === id);
   const now = after.places.find((p) => p.id === id);
-  if (!was && now) return `Added ${now.name}`;
-  if (was && !now) return `Removed ${was.name}`;
+  if (!was && now) return `Added ${keep(now.name)}`;
+  if (was && !now) return `Removed ${keep(was.name)}`;
   if (!was || !now) return 'Updated the places';
   return entityEditLabel(was, now, {}, false);
 };
@@ -321,7 +348,7 @@ const placeLabel = (id: string, before: ComicDoc, after: ComicDoc): string => {
 /** "Maya is now called Mia", "Maya’s outfit is now “red jacket”", "Updated Maya’s hair and eyes", "Added 2 photos of Maya". */
 const entityEditLabel = (was: Character | Place, now: Character | Place, words: Record<string, string>, character: boolean): string => {
   const parts: string[] = [];
-  if (was.name !== now.name) return `${was.name} is now called ${now.name}`;
+  if (was.name !== now.name) return `${keep(was.name)} is now called ${keep(now.name)}`;
   if (character) {
     const look = changedKeys((was as Character).look, (now as Character).look, Object.keys(LOOK_WORDS));
     const fields = changedKeys(was, now, Object.keys(words), ['id', 'name', 'look', 'refs', 'sheet', 'artSource']);
@@ -334,11 +361,11 @@ const entityEditLabel = (was: Character | Place, now: Character | Place, words: 
     parts.push('look');
   }
   const photos = refsChange(was, now);
-  if (!parts.length && photos > 0) return `Added ${plural(photos, 'photo')} of ${now.name}`;
-  if (!parts.length && photos < 0) return `Removed ${plural(-photos, 'photo')} of ${now.name}`;
+  if (!parts.length && photos > 0) return `Added ${plural(photos, 'photo')} of ${keep(now.name)}`;
+  if (!parts.length && photos < 0) return `Removed ${plural(-photos, 'photo')} of ${keep(now.name)}`;
   if (!parts.length && !same(was.sheet?.asset?.path, now.sheet?.asset?.path)) return `Switched ${possessive(now.name)} sheet to another version`;
-  if (!parts.length && !same(was.refs, now.refs)) return `Updated the photos of ${now.name}`;
-  return parts.length ? `Updated ${possessive(now.name)} ${andList([...new Set(parts)])}` : `Updated ${now.name}`;
+  if (!parts.length && !same(was.refs, now.refs)) return `Updated the photos of ${keep(now.name)}`;
+  return parts.length ? `Updated ${possessive(now.name)} ${andList([...new Set(parts)])}` : `Updated ${keep(now.name)}`;
 };
 
 interface LineAt {
@@ -359,7 +386,7 @@ const saysLabel = (doc: ComicDoc, line: LineAt): string => {
   if (line.kind === 'sfx') return `The sound is now ${quote(line.text)}`;
   const who = doc.cast.find((c) => c.id === line.speakerId)?.name;
   const verb = line.kind === 'thought' ? 'thinks' : line.kind === 'whisper' ? 'whispers' : line.kind === 'shout' ? 'shouts' : 'says';
-  return who ? `${who} now ${verb} ${quote(line.text)}` : `A line now reads ${quote(line.text)}`;
+  return who ? `${keep(who)} now ${verb} ${quote(line.text)}` : `A line now reads ${quote(line.text)}`;
 };
 
 const pageLabel = (id: string, entries: readonly Entry[], before: ComicDoc, after: ComicDoc): string => {
@@ -520,6 +547,19 @@ const targetFor = (group: Group, before: ComicDoc, after: ComicDoc): string => {
 
 const bytesOf = (ops: readonly DocOp[]): number => JSON.stringify(ops).length;
 
+const applyAll = (doc: ComicDoc, ops: readonly DocOp[]): ComicDoc => ops.reduce((d, op) => applyOp(d, op), doc);
+
+/**
+ * True when `there` and then `back` leave `doc` exactly as it is (wire equality, the clock aside). This is the proof an
+ * item's Undo touches only its own change: removing a character the turn added also takes them out of every panel, so
+ * once someone has put them in one (this turn or later) the Redo would not put that back, and the item is not undone
+ * from here.
+ */
+const roundTrips = (doc: ComicDoc, there: readonly DocOp[], back: readonly DocOp[]): boolean => {
+  const out = applyAll(applyAll(doc, there), back);
+  return out === doc || sameWire({ ...out, updatedAt: 0 }, { ...doc, updatedAt: 0 });
+};
+
 /** An undo that ends by removing a cast member or place the turn added needs no patches of them before that. */
 const withoutWorkOnRemoved = (undo: DocOp[]): DocOp[] =>
   undo.filter((op, i) => {
@@ -541,8 +581,9 @@ const undoFor = (group: Group, doc: ComicDoc): { undo: DocOp[]; check: DocOp[] }
   if (!undo.length || undo.length > RECEIPT_LIMITS.opsPerItem || isNoopOn(itemAfter, undo) || !isUndoable(itemAfter, undo)) return null;
   const check = compactOps(sendableOps(inverseOps(itemAfter, undo)));
   if (!check.length || check.length > RECEIPT_LIMITS.opsPerItem) return null;
-  // A later change of the same turn (the creator's, or another step's) already overwrote it: no Undo that would undo both.
-  if (!isNoopOn(doc, check)) return null;
+  // A later change of the same turn (the creator's, or another step's) already overwrote it, or builds on it (a panel
+  // the added character now stands in): no Undo that would undo both.
+  if (!isNoopOn(doc, check) || !roundTrips(doc, undo, check)) return null;
   if (bytesOf(undo) + bytesOf(check) > RECEIPT_LIMITS.itemBytes) return null;
   return { undo, check };
 };
@@ -584,15 +625,15 @@ const oneTargetWords = (doc: ComicDoc, t: RenderTarget): string => {
     }
     case 'place': {
       const name = doc.places.find((p) => p.id === t.id)?.name;
-      return name ? `the ${name} place sheet` : 'a place sheet';
+      return name ? `the ${keep(name)} place sheet` : 'a place sheet';
     }
     default:
       return 'a style option';
   }
 };
 
-/** "Pages 1–4 and the cover", "Maya’s character sheet", "Page 2, the cover and 3 character sheets". */
-export const drawWords = (doc: ComicDoc, targets: readonly RenderTarget[]): string => {
+/** "Pages 1–4 and the cover", "Maya’s character sheet", "Page 2, the cover and 3 character sheets" (names marked). */
+const drawLabel = (doc: ComicDoc, targets: readonly RenderTarget[]): string => {
   const pages = targets.flatMap((t) => (t.kind === 'page' ? [findPage(doc, t.id)?.n ?? 0] : [])).filter((n) => n > 0);
   const sheets = targets.filter((t) => t.kind === 'sheet');
   const places = targets.filter((t) => t.kind === 'place');
@@ -605,6 +646,9 @@ export const drawWords = (doc: ComicDoc, targets: readonly RenderTarget[]): stri
   else if (places.length > 1) parts.push(plural(places.length, 'place sheet'));
   return cap(andList(parts)) || 'Pictures';
 };
+
+/** What a group of drawings covers, in plain words. */
+export const drawWords = (doc: ComicDoc, targets: readonly RenderTarget[]): string => bare(drawLabel(doc, targets));
 
 const drawItems = (doc: ComicDoc, draws: readonly ReceiptDrawInput[]): ReceiptItem[] => {
   const seen = new Set<string>();
@@ -629,7 +673,7 @@ const drawItems = (doc: ComicDoc, draws: readonly ReceiptDrawInput[]): ReceiptIt
   }
   const out: ReceiptItem[] = [];
   if (fresh.length) {
-    out.push({ id: 'draw:new', kind: 'drawing', target: TARGET_WORDS.drawing, label: drawWords(doc, fresh.slice(0, RECEIPT_LIMITS.drawTargets)), undoable: false, draw: { targets: fresh.slice(0, RECEIPT_LIMITS.drawTargets) } });
+    out.push({ id: 'draw:new', kind: 'drawing', target: TARGET_WORDS.drawing, label: drawLabel(doc, fresh.slice(0, RECEIPT_LIMITS.drawTargets)), undoable: false, draw: { targets: fresh.slice(0, RECEIPT_LIMITS.drawTargets) } });
   }
   return [...out, ...redraws];
 };
@@ -655,8 +699,9 @@ const mergeSteps = (steps: readonly ReceiptStep[] | undefined): ReceiptStep[] =>
 /** The work receipt of one Director turn (undefined when it changed nothing and every step finished). */
 export function buildReceipt(input: BuildReceiptInput): Receipt | undefined {
   const voice = input.voice ?? 'balanced';
+  // The studio's words in this voice, the person's own words exactly as written; then the words pass over all of it.
   const say = (text: string): string => {
-    const plain = plainCopy(text, voice);
+    const plain = inVoice(text, voice);
     return input.words ? input.words(plain) : plain;
   };
   const items: ReceiptItem[] = [];
@@ -696,7 +741,7 @@ export function buildReceipt(input: BuildReceiptInput): Receipt | undefined {
 // ── Reading an item against the live doc ────────────────────────────────────
 
 export type ReceiptEditState = 'live' | 'undone' | 'changed' | 'waiting' | 'fixed';
-export type ReceiptDrawState = 'drawing' | 'failed' | 'drawn' | 'previous' | 'done' | 'partial' | 'gone';
+export type ReceiptDrawState = 'drawing' | 'failed' | 'drawn' | 'previous' | 'changed' | 'done' | 'partial' | 'gone';
 export type ReceiptItemState = ReceiptEditState | ReceiptDrawState;
 
 const isBusy = (status: string | undefined): boolean => status === 'queued' || status === 'rendering';
@@ -711,6 +756,9 @@ const drawState = (doc: ComicDoc, item: ReceiptItem): ReceiptDrawState => {
     const r = live[0];
     if (r.status === 'failed') return 'failed';
     if (r.asset?.path === draw.prev) return 'previous';
+    // The picture in use is this turn's drawing only while the version right before it is the one the turn replaced:
+    // a later redraw (or a switch to another version) means "Keep the previous version" would skip past newer work.
+    if (r.history[0]?.path !== draw.prev) return 'changed';
     if (!isNoopOn(doc, [restoreOp(item)!])) return 'drawn';
     return 'done';
   }
@@ -724,10 +772,11 @@ export function receiptItemState(doc: ComicDoc, item: ReceiptItem): ReceiptItemS
   if (item.draw) return drawState(doc, item);
   if (!item.undoable || !item.undo?.length || !item.check?.length) return 'fixed';
   if (waitsOnDrawing(doc, item.undo) || waitsOnDrawing(doc, item.check)) return 'waiting';
-  const live = isNoopOn(doc, item.check);
-  const undone = isNoopOn(doc, item.undo);
-  if (live && !undone) return 'live';
-  if (undone && !live) return 'undone';
+  const holds = isNoopOn(doc, item.check);
+  const back = isNoopOn(doc, item.undo);
+  // Each way is proven by the round trip, so a press never reaches past the item (or lands on a newer edit).
+  if (holds && !back) return roundTrips(doc, item.undo, item.check) ? 'live' : 'changed';
+  if (back && !holds) return roundTrips(doc, item.check, item.undo) ? 'undone' : 'changed';
   return 'changed';
 }
 
@@ -735,12 +784,17 @@ export function receiptItemState(doc: ComicDoc, item: ReceiptItem): ReceiptItemS
 export const restoreOp = (item: ReceiptItem, at = 0): DocOp | null =>
   item.draw?.prev && item.draw.targets.length === 1 ? { op: 'render_use', target: item.draw.targets[0], path: item.draw.prev, at } : null;
 
-/** "Changed 4 things" / "One step couldn’t finish". */
-export function receiptHeadline(r: Receipt): string {
-  const n = r.items.length + (r.more ?? 0);
-  if (n) return `Changed ${plural(n, 'thing')}`;
-  const failed = (r.steps || []).filter((s) => !s.ok).length;
-  return failed === 1 ? 'One step couldn’t finish' : `${failed} steps couldn’t finish`;
+/**
+ * The row's words (ReceiptRow): "Changed 4 things", plus "1 step couldn’t finish" when one failed; a receipt with no
+ * change reads "One step couldn’t finish". Empty strings for the parts it has none of.
+ */
+export function receiptHeadline(r: Receipt): { changed: string; failed: string } {
+  const n = receiptCount(r);
+  const failed = failedSteps(r).length;
+  return {
+    changed: n ? `Changed ${plural(n, 'thing')}` : '',
+    failed: failed ? (n ? `${plural(failed, 'step')} couldn’t finish` : failed === 1 ? 'One step couldn’t finish' : `${failed} steps couldn’t finish`) : ''
+  };
 }
 
 /** The studio undo stack's label for pressing an item's Undo or Redo ("Undid: take back the cast change."; the stack's

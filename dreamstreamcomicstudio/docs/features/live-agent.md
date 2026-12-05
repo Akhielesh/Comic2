@@ -768,8 +768,9 @@ The whole feature: `docs/features/simple-creation.md`. What it changes about the
 
 Full contract: `docs/features/work-receipts.md`.
 
-- **One live line.** While a reply is on its way the log shows one line (`DirectorProgress`): the newest step under
-  way ("Updating the cast…"), else "Thinking…". The five-step "Director activity" disclosure is gone. The docked
+- **One live line.** While a reply is on its way the log shows one line (`DirectorProgress`): the newest Director
+  step under way ("Updating the cast…"; activity tagged `source: 'director'`, so a background job's line never shows),
+  else "Thinking…". The five-step "Director activity" disclosure is gone. The docked
   `ActivityLine` (§13) still shows run status; the two never repeat each other.
 - **The steps land in the receipt.** Once the reply commits, its row reads "Changed 4 things · Details". Details list
   each change with its own Undo, the drawings the turn started ("Keep the previous version" once a redraw lands), and

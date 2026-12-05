@@ -50,7 +50,7 @@ import { toolGroups } from './tools/index.js';
 import { lookUpFactTool, SIDE_TURN_RULE } from './tools/facts.js';
 import { turnIntentFor, turnRating, turnVoiceOf, viewingLine, voiceRules, type TurnVoice } from './voice.js';
 import { studioLine } from './voice/lines/index.js';
-import { turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
+import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
 import {
   guardModelReply,
@@ -961,7 +961,7 @@ async function directorTurnBody(
           const badge = call.name === 'insert_page' && args.write === true ? 'text' : tool.cost === 'paid' ? 'image' : tool.cost;
           // Presence (plan §3 A2/A4): the page and balloons this call works on, so the editor can outline them.
           const where = label ? activityWhere(ctx, turn, call.name, args) : undefined;
-          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, ...(where ? { where } : {}) });
+          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'start', cost: badge, source: 'director', ...(where ? { where } : {}) });
           let committed = 0;
           const unsubscribe = session.subscribe((e) => {
             if (e.type === 'ops') committed += e.ops.length;
@@ -972,8 +972,9 @@ async function directorTurnBody(
             unsubscribe();
           }
           const ok = !/^(Error|Refused)\b/.test(output);
-          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'end', ok, cost: badge, ...(where ? { where } : {}) });
-          turn.log.push({ tool: call.name, ok, cost: tool.cost, result: output.slice(0, 400), ops: committed });
+          if (label) session.emit({ type: 'activity', id: actId, label, phase: 'end', ok, cost: badge, source: 'director', ...(where ? { where } : {}) });
+          const target = callTarget(args);
+          turn.log.push({ tool: call.name, ok, cost: tool.cost, result: output.slice(0, 400), ops: committed, ...(target ? { target } : {}) });
         }
         if (!tool || malformed) turn.log.push({ tool: call.name, ok: false, cost: tool?.cost ?? 'free', result: output.slice(0, 400), ops: 0 });
         let content = output.slice(0, 16_000);

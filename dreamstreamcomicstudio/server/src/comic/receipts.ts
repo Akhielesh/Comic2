@@ -90,18 +90,31 @@ export function turnReceipt(
   }
 }
 
+/** The arguments that say which thing a tool call works on (a page, a panel, a line, a cast member, a language), not
+ *  what it writes there. */
+const TARGET_ARGS = ['page', 'pages', 'panel', 'line', 'pageId', 'panelId', 'lineId', 'id', 'name', 'characterId', 'placeId', 'target', 'targets', 'language', 'lang'] as const;
+
+/** What a tool call works on, for telling a retry from a second call on something else (undefined: it names nothing). */
+export function callTarget(args: Record<string, unknown> | undefined): string | undefined {
+  if (!args || typeof args !== 'object') return undefined;
+  const picked: Record<string, unknown> = {};
+  for (const key of TARGET_ARGS) if (args[key] !== undefined && args[key] !== null) picked[key] = args[key];
+  return Object.keys(picked).length ? JSON.stringify(picked) : undefined;
+}
+
 /**
  * The turn's steps for its receipt, from the tool log: each call the live line named, in order. A call that failed but
- * succeeded on a later try in the same turn (the model fixing its own arguments) counts as finished; the question a
- * reply asks is the reply, not a step.
+ * succeeded on a later try at the same thing in the same turn (the model fixing its own arguments) counts as finished;
+ * a later success on something else (page 3 after page 2 failed) does not. A failed call that named nothing (broken
+ * arguments) is retried by any later success of that tool. The question a reply asks is the reply, not a step.
  */
-export function turnSteps(log: readonly { tool: string; ok: boolean }[], nameOf: (tool: string) => string | undefined): ReceiptStep[] {
+export function turnSteps(log: readonly { tool: string; ok: boolean; target?: string }[], nameOf: (tool: string) => string | undefined): ReceiptStep[] {
   const steps: ReceiptStep[] = [];
   log.forEach((entry, i) => {
     if (entry.tool === 'ask_user') return;
     const label = nameOf(entry.tool);
     if (!label) return;
-    const ok = entry.ok || log.slice(i + 1).some((later) => later.tool === entry.tool && later.ok);
+    const ok = entry.ok || log.slice(i + 1).some((later) => later.tool === entry.tool && later.ok && (!entry.target || later.target === entry.target));
     steps.push({ label, ok });
   });
   return steps;

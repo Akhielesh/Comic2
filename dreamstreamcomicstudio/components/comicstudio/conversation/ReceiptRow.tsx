@@ -8,15 +8,18 @@
 // Every state is read from the live doc on each render (shared/comic/receipt.ts receiptItemState) and again at the
 // press, so an Undo never lands on something changed since: the item then says so instead. Undo and Redo are free,
 // undoable patches (the studio's own Undo takes a press back); "Keep the previous version" is the free restore_render.
+// Each press is confirmed to a screen reader through one polite status line per Details ("Undone.", "Brought back.",
+// "Couldn’t save that. Try again."); Keep the previous version moves focus to the line that says it is back.
+// The labels, targets and step names are the server's words in the turn's voice (the same voice as the reply above
+// them), shown as stored; only the row's own words go through plainCopy here.
 // No amounts anywhere: the server already wrote governed labels without them, and nothing here prints a price. Ink
 // only, no colour; the one warning word ("Couldn’t finish") reads in the readable warning ink with its word.
 
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { ComicDoc, Msg } from '../../../shared/comic/doc';
 import {
-  failedSteps,
-  receiptCount,
+  receiptHeadline,
   receiptItemState,
   receiptUndoLabel,
   restoreOp,
@@ -34,16 +37,6 @@ import type { ComicStudioController } from '../useStudio';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The row's words: "Changed 4 things", "Changed 2 things · 1 step couldn’t finish", "One step couldn’t finish". */
-export const receiptRowWords = (r: Receipt): { changed: string; failed: string } => {
-  const n = receiptCount(r);
-  const failed = failedSteps(r).length;
-  return {
-    changed: n ? `Changed ${plural(n, 'thing')}` : '',
-    failed: failed ? (n ? `${plural(failed, 'step')} couldn’t finish` : failed === 1 ? 'One step couldn’t finish' : `${failed} steps couldn’t finish`) : ''
-  };
-};
-
 /** What an item says under its words in this state ('' = nothing to add). */
 const STATE_LINE: Partial<Record<ReceiptItemState, string>> = {
   undone: 'Undone.',
@@ -56,9 +49,22 @@ const STATE_LINE: Partial<Record<ReceiptItemState, string>> = {
   gone: 'No longer in the comic.'
 };
 
+/** A redraw that was drawn again, or switched to another version, since. */
+const DRAWING_CHANGED = 'Changed since.';
+const SAVE_FAILED = 'Couldn’t save that. Try again.';
+
+type ItemAction = 'undo' | 'redo' | 'previous';
+
 /** The item's one button in this state, if any. */
-const ACTION_OF = (state: ReceiptItemState): 'undo' | 'redo' | 'previous' | null =>
+const ACTION_OF = (state: ReceiptItemState): ItemAction | null =>
   state === 'live' ? 'undo' : state === 'undone' ? 'redo' : state === 'drawn' ? 'previous' : null;
+
+/** The state a press of this action lands on, and what the status line then says. */
+const LANDS_ON: Record<ItemAction, [ReceiptItemState, string]> = {
+  undo: ['undone', 'Undone.'],
+  redo: ['live', 'Brought back.'],
+  previous: ['previous', 'Using the previous version.']
+};
 
 /** What the row needs from the studio: the live doc, a free patch (Undo, Redo) and an action (Keep the previous version). */
 export type ReceiptStudio = Pick<ComicStudioController, 'doc' | 'patch' | 'act'>;
@@ -69,29 +75,45 @@ interface ItemProps {
   doc: ComicDoc;
   studio: Studio;
   voice: Voice;
+  /** Say this on the Details' polite status line (a press's outcome). */
+  announce: (text: string) => void;
 }
 
-const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice }) => {
+const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice, announce }) => {
   const say = (text: string) => plainCopy(text, voice);
   const state = receiptItemState(doc, item);
   const action = ACTION_OF(state);
   const [failed, setFailed] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
-  const line = failed ? 'Couldn’t save that. Try again.' : STATE_LINE[state] ?? '';
+  // The press waiting for its outcome to show in the doc.
+  const pressed = useRef<ItemAction | null>(null);
+  const line = failed ? SAVE_FAILED : item.draw && state === 'changed' ? DRAWING_CHANGED : STATE_LINE[state] ?? '';
+
+  useEffect(() => {
+    const was = pressed.current;
+    if (!was || state !== LANDS_ON[was][0]) return;
+    pressed.current = null;
+    // Keep the previous version takes its button away: focus moves to the line that says the picture is back (read
+    // out as it lands). Undo and Redo keep their button, so the status line says what happened.
+    if (was === 'previous') statusRef.current?.focus({ preventScroll: true });
+    else announce(say(LANDS_ON[was][1]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the state a press lands on, nothing else.
+  }, [state]);
 
   const press = () => {
     const now = studio.doc ? receiptItemState(studio.doc, item) : null;
     // Read again at the press: something may have changed it since this row last drew.
-    if (!now || ACTION_OF(now) !== action) return;
+    if (!now || !action || ACTION_OF(now) !== action) return;
     setFailed(false);
-    const onFailed = () => setFailed(true);
+    pressed.current = action;
+    const onFailed = () => {
+      pressed.current = null;
+      setFailed(true);
+      announce(say(SAVE_FAILED));
+    };
     if (action === 'undo' && item.undo) void studio.patch(item.undo, { label: say(receiptUndoLabel(item)), onFailed });
     else if (action === 'redo' && item.check) void studio.patch(item.check, { label: say(receiptUndoLabel(item, true)), onFailed });
-    else if (action === 'previous' && item.draw?.prev && restoreOp(item)) {
-      void studio.act({ type: 'restore_render', target: item.draw.targets[0], path: item.draw.prev });
-      // The button goes once the previous version is back: focus moves to the line that says so.
-      requestAnimationFrame(() => statusRef.current?.focus({ preventScroll: true }));
-    }
+    else if (action === 'previous' && item.draw?.prev && restoreOp(item)) void studio.act({ type: 'restore_render', target: item.draw.targets[0], path: item.draw.prev });
   };
 
   const name = `${item.target} · ${item.label}`;
@@ -100,7 +122,7 @@ const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice }) => {
     <li className="min-w-0 py-1.5" data-receipt-item={item.id} data-state={state}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <p className="m-0 min-w-0 flex-1 basis-48 text-[13.5px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-          <span className="font-medium">{say(item.target)}</span>
+          <span className="font-medium">{item.target}</span>
           <span className={MUTED}> · </span>
           <span>{item.label}</span>
         </p>
@@ -128,12 +150,18 @@ const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice }) => {
 export const ReceiptDetails: React.FC<{ receipt: Receipt; studio: Studio; voice: Voice; doc: ComicDoc }> = ({ receipt, studio, voice, doc }) => {
   const say = (text: string) => plainCopy(text, voice);
   const steps = receipt.steps || [];
+  // One polite status line for the whole Details, in the page from the start so a press's outcome is read out.
+  const [said, setSaid] = useState('');
+  const announce = (text: string) => setSaid((prev) => (prev === text ? `${text}\u00a0` : text));
   return (
     <div className="flex min-w-0 flex-col gap-3" data-receipt-details="">
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       {receipt.items.length > 0 && (
         <ul aria-label={say('What changed')} className="m-0 flex min-w-0 list-none flex-col divide-y divide-[var(--ds-hairline-soft)] p-0">
           {receipt.items.map((item) => (
-            <ReceiptItemRow key={item.id} item={item} doc={doc} studio={studio} voice={voice} />
+            <ReceiptItemRow key={item.id} item={item} doc={doc} studio={studio} voice={voice} announce={announce} />
           ))}
         </ul>
       )}
@@ -144,7 +172,7 @@ export const ReceiptDetails: React.FC<{ receipt: Receipt; studio: Studio; voice:
           <ul aria-label={say('Steps')} className="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0 text-[12.5px] leading-snug">
             {steps.map((step, i) => (
               <li key={`${i}:${step.label}`} className="min-w-0 [overflow-wrap:anywhere]" data-step-ok={step.ok ? 'true' : 'false'}>
-                <span className="text-[var(--ds-ink)]">{say(step.label)}</span>
+                <span className="text-[var(--ds-ink)]">{step.label}</span>
                 <span className={MUTED}> · </span>
                 <span className={step.ok ? MUTED : TONE_TEXT.warning}>{say(step.ok ? 'Done' : 'Couldn’t finish')}</span>
               </li>
@@ -171,13 +199,14 @@ export const ReceiptRow: React.FC<ReceiptRowProps> = ({ msg, studio, voice, phon
   const [open, setOpen] = useState(false);
   const rowRef = useRef<HTMLButtonElement>(null);
   const detailsId = `receipt-${useId().replace(/:/g, '')}`;
-  const { changed, failed } = receiptRowWords(msg.receipt);
+  const { changed, failed } = receiptHeadline(msg.receipt);
   const doc = studio.doc;
   if (!doc || (!changed && !failed)) return aside ? <>{aside}</> : null;
   const toggle = say(open && !phone ? 'Hide' : 'Details');
   return (
     <div className="min-w-0" data-receipt-row={msg.id}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      {/* The rating shares the line; while its note is open it takes a full line of its own (as wide as before). */}
+      <div data-receipt-line="" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 [&>[data-reply-rating=noting]]:basis-full">
         <button
           ref={rowRef}
           type="button"

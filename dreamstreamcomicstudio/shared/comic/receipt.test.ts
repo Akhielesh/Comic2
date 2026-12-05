@@ -224,7 +224,7 @@ describe('buildReceipt — one golden item per tool kind', () => {
       ]
     })!;
     expect(r).toEqual({ items: [], steps: [{ label: 'Updating the cast', ok: false }, { label: 'Preparing pages', ok: true }] });
-    expect(receiptHeadline(r)).toBe('One step couldn’t finish');
+    expect(receiptHeadline(r)).toEqual({ changed: '', failed: 'One step couldn’t finish' });
     expect(buildReceipt({ commits: [], doc: sample(), steps: [{ label: 'Reading the plan', ok: true }] })).toBeUndefined();
   });
 
@@ -236,7 +236,32 @@ describe('buildReceipt — one golden item per tool kind', () => {
     const r = buildReceipt({ commits: t.commits, doc: t.doc })!;
     expect(r.items.map((i) => i.label)).toEqual(['Added Leo']);
     expect(r.items[0].undo).toEqual([{ op: 'character_remove', id: 'ch_leo' }]);
-    expect(receiptHeadline(r)).toBe('Changed 1 thing');
+    expect(receiptHeadline(r)).toEqual({ changed: 'Changed 1 thing', failed: '' });
+  });
+
+  it('young voice: the person’s own words (quoted values and names) are never rewritten, only the studio’s words', () => {
+    const t = turnOn(sample());
+    t.director([{ op: 'brief', patch: { title: 'The Model Panel Show' } }]);
+    t.director([{ op: 'line', pageId: 'pg_2', panelId: 'pg_2_p2', id: 'pg_2_l2', patch: { text: 'Hold the panel!' } }]);
+    t.director([{ op: 'character', id: 'ch_model', patch: { name: 'Panel', tier: 'extra', look: { summary: 'A robot' } } }]);
+    t.director([{ op: 'line', pageId: 'pg_1', panelId: 'pg_1_p1', id: 'pg_1_l1', patch: { text: 'Check the control panel, it renders the model!' } }]);
+    const r = buildReceipt({ commits: t.commits, doc: t.doc, voice: 'young' })!;
+    expect(r.items.map((i) => [i.target, i.label])).toEqual([
+      ['Story', 'Title is now “The Model Panel Show”'],
+      ['Page 2', 'Maya now whispers “Hold the panel!”'],
+      ['Cast', 'Added Panel'],
+      ['Page 1', 'The caption now reads “Check the control panel, it renders the model!”']
+    ]);
+    // The studio's own words around them still read plain: a panel edit is a "picture" change.
+    const p = turnOn(sample());
+    p.director([{ op: 'panel', pageId: 'pg_2', id: 'pg_2_p2', patch: { action: 'The model panel glows.' } }]);
+    expect(buildReceipt({ commits: p.commits, doc: p.doc, voice: 'young' })!.items[0].label).toBe('Picture 2 changed');
+    // Never a mark left in the stored words.
+    expect(JSON.stringify(r)).not.toMatch(/[\uE000\uE001]/);
+  });
+
+  it('the audience reads as one word ("Audience is now …")', () => {
+    expect(only(sample(), [{ op: 'brief', patch: { audience: 'Teens' } }]).item.label).toBe('Audience is now “Teens”');
   });
 
   it('young voice: labels go through plainCopy', () => {
@@ -269,7 +294,7 @@ describe('buildReceipt — one golden item per tool kind', () => {
     const r = buildReceipt({ commits: t.commits, doc: t.doc })!;
     expect(r.items).toHaveLength(RECEIPT_LIMITS.items);
     expect(r.more).toBe(2);
-    expect(receiptHeadline(r)).toBe('Changed 14 things');
+    expect(receiptHeadline(r)).toEqual({ changed: 'Changed 14 things', failed: '' });
 
     const big = 'x'.repeat(RECEIPT_LIMITS.itemBytes);
     const huge = only(sample(), [{ op: 'brief', patch: { premise: big } }]).item;
@@ -353,6 +378,61 @@ describe('per-item undo against the live doc', () => {
   });
 });
 
+describe('an Undo never reaches past its own item', () => {
+  const bo = { op: 'character' as const, id: 'ch_bo', patch: { name: 'Bo', tier: 'support' as const, look: { summary: 'A small owl' } } };
+  const inPanel = (doc: ComicDoc): DocOp => ({ op: 'panel', pageId: 'pg_1', id: 'pg_1_p2', patch: { castIds: [...doc.pages[0].panels[1].castIds, 'ch_bo'] } });
+
+  it('a character added and put in a panel in the same turn: the add has no Undo, the panel change keeps its own', () => {
+    const t = turnOn(sample());
+    t.director([bo]);
+    t.director([inPanel(t.doc)]);
+    const r = buildReceipt({ commits: t.commits, doc: t.doc })!;
+    const [cast, page] = r.items;
+    expect([cast.label, page.label]).toEqual(['Added Bo', 'Panel 2 changed']);
+    // Removing Bo would also take him out of the panel, and its Redo would not put him back.
+    expect(cast.undoable).toBe(false);
+    expect(receiptItemState(t.doc, cast)).toBe('fixed');
+    expect(receiptItemState(t.doc, page)).toBe('live');
+    // The panel's own Undo leaves Bo in the cast.
+    const undone = apply(t.doc, page.undo);
+    expect(undone.cast.some((c) => c.id === 'ch_bo')).toBe(true);
+    expect(undone.pages[0].panels[1].castIds).toEqual(['ch_maya']);
+  });
+
+  it('a character added by the turn and put in a panel later: the add reads "changed", never a partial Undo', () => {
+    const t = turnOn(sample());
+    t.director([bo]);
+    const item = buildReceipt({ commits: t.commits, doc: t.doc })!.items[0];
+    expect(item).toMatchObject({ label: 'Added Bo', undoable: true });
+    expect(receiptItemState(t.doc, item)).toBe('live');
+    // The creator puts Bo on page 1 afterwards.
+    const later = apply(t.doc, [inPanel(t.doc)]);
+    expect(receiptItemState(later, item)).toBe('changed');
+    // Taken out of the panel again: the item's Undo is exact once more.
+    expect(receiptItemState(apply(later, [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p2', patch: { castIds: ['ch_maya'] } }]), item)).toBe('live');
+  });
+
+  it('the same holds for a place someone has since set on a panel', () => {
+    const t = turnOn(sample());
+    t.director([{ op: 'place', id: 'pl_docks', patch: { name: 'Docks', look: 'Wet planks' } }]);
+    const item = buildReceipt({ commits: t.commits, doc: t.doc })!.items[0];
+    expect(receiptItemState(t.doc, item)).toBe('live');
+    const later = apply(t.doc, [{ op: 'panel', pageId: 'pg_2', id: 'pg_2_p1', patch: { placeId: 'pl_docks' } }]);
+    expect(receiptItemState(later, item)).toBe('changed');
+  });
+
+  it('an undone add whose Redo would not give the doc back is "changed" too', () => {
+    const t = turnOn(sample());
+    t.director([{ op: 'character_remove', id: 'ch_vendor' }]);
+    const item = buildReceipt({ commits: t.commits, doc: t.doc })!.items[0];
+    const undone = apply(t.doc, item.undo);
+    expect(receiptItemState(undone, item)).toBe('undone');
+    // The vendor comes back into a panel he was never in before the turn: Redo (removing him) would strip that too.
+    const moved = apply(undone, [{ op: 'panel', pageId: 'pg_1', id: 'pg_1_p2', patch: { castIds: ['ch_maya', 'ch_vendor'] } }]);
+    expect(receiptItemState(moved, item)).toBe('changed');
+  });
+});
+
 describe('receiptUndoLabel', () => {
   it('names the press for the studio undo stack ("Undid: take back the cast change.")', () => {
     const item = (target: string): ReceiptItem => ({ id: 'x', kind: 'cast', target, label: 'x', undoable: false });
@@ -379,6 +459,19 @@ describe('drawing items against the live doc', () => {
     const kept = apply(landed, [restoreOp(item, 10)!]);
     expect(getRender(kept, { kind: 'page', id: 'pg_1' })?.asset?.path).toBe('u/proj/pages/p1.png');
     expect(receiptItemState(kept, item)).toBe('previous');
+  });
+
+  it('a redraw drawn again since (or switched away from) no longer offers its previous version', () => {
+    const { doc, item } = redraw();
+    const v2 = apply(doc, [{ op: 'render', target: { kind: 'page', id: 'pg_1' }, patch: { status: 'ready', asset: { path: 'u/proj/pages/p1-v2.png', source: 'generated', at: 9 } } }]);
+    expect(receiptItemState(v2, item)).toBe('drawn');
+    // A later turn redraws page 1 again: "Keep the previous version" would skip past v2.
+    const v3 = apply(v2, [{ op: 'render', target: { kind: 'page', id: 'pg_1' }, patch: { status: 'ready', asset: { path: 'u/proj/pages/p1-v3.png', source: 'generated', at: 12 } } }]);
+    expect(receiptItemState(v3, item)).toBe('changed');
+    // The studio's own Undo of the item's restore puts the order back, and the button with it.
+    const kept = apply(v2, [restoreOp(item, 10)!]);
+    expect(receiptItemState(kept, item)).toBe('previous');
+    expect(receiptItemState(apply(kept, [{ op: 'render_use', target: { kind: 'page', id: 'pg_1' }, path: 'u/proj/pages/p1-v2.png', at: 11 }]), item)).toBe('drawn');
   });
 
   it('a failed drawing says so; a group reads done, partial or failed', () => {

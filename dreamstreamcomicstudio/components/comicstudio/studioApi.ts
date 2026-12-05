@@ -617,7 +617,8 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
         label: str(parsed.label) || '',
         phase,
         ...(typeof parsed.ok === 'boolean' ? { ok: parsed.ok } : {}),
-        ...(cost ? { cost } : {})
+        ...(cost ? { cost } : {}),
+        ...(parsed.source === 'director' ? { source: 'director' as const } : {})
       };
     }
     case 'urls':

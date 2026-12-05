@@ -8,7 +8,7 @@ import type { DocOp } from '../../../shared/comic/ops.js';
 import { receiptHeadline, receiptItemState } from '../../../shared/comic/receipt.js';
 import { runDirectorTurn } from './director.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
-import { turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
+import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 
 const lastReply = (doc: { conversation: Msg[] }): Msg => doc.conversation.filter((m) => m.role === 'assistant').at(-1)!;
 
@@ -94,6 +94,38 @@ describe('turnSteps', () => {
       { label: 'Drawing pages', ok: false }
     ]);
   });
+
+  it('a later success on another target is not a retry: page 2’s failed line stays “Couldn’t finish”', () => {
+    const names: Record<string, string> = { set_line: 'Editing a line' };
+    const p2 = callTarget({ page: 2, panel: 1, line: 1, text: 'Hello' });
+    const p3 = callTarget({ page: 3, panel: 1, line: 1, text: 'Hello' });
+    expect(p2).not.toBe(p3);
+    // The same line with fixed words is the same target (a retry); the words are not part of it.
+    expect(callTarget({ page: 2, panel: 1, line: 1, text: 'Hi' })).toBe(p2);
+    expect(callTarget({ title: 'x' })).toBeUndefined();
+    const steps = turnSteps(
+      [
+        { tool: 'set_line', ok: false, target: p2 },
+        { tool: 'set_line', ok: true, target: p3 }
+      ],
+      (tool) => names[tool]
+    );
+    expect(steps).toEqual([
+      { label: 'Editing a line', ok: false },
+      { label: 'Editing a line', ok: true }
+    ]);
+    // The fixed retry on page 2 itself does count as finished.
+    expect(
+      turnSteps(
+        [
+          { tool: 'set_line', ok: false, target: p2 },
+          { tool: 'set_line', ok: true, target: p3 },
+          { tool: 'set_line', ok: true, target: p2 }
+        ],
+        (tool) => names[tool]
+      ).map((s) => s.ok)
+    ).toEqual([true, true, true]);
+  });
 });
 
 describe('turnReceipt', () => {
@@ -135,12 +167,20 @@ describe('a Director turn', () => {
         { text: 'Renamed it and gave Maya a red jacket, so she stands out in the crowd.' }
       ]
     });
+    const lines: { label: string; source?: string }[] = [];
+    const off = session.subscribe((e) => {
+      if (e.type === 'activity') lines.push({ label: e.label, source: e.source });
+    });
     await runDirectorTurn(testContext(session, { llm }), { text: 'Call it Pepper Run and give Maya a red jacket', attachments: [] });
+    off();
+    // The turn's own steps are marked as the Director's (the reply's live line shows only those).
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((l) => l.source === 'director')).toBe(true);
     const reply = lastReply(session.doc);
     expect(reply.text).toContain('red jacket');
     const receipt = reply.receipt!;
     expect(receipt).toBeTruthy();
-    expect(receiptHeadline(receipt)).toBe('Changed 2 things');
+    expect(receiptHeadline(receipt).changed).toBe('Changed 2 things');
     expect(receipt.items.map((i) => [i.target, i.label, i.undoable])).toEqual([
       ['Story', 'Title is now “Pepper Run”', true],
       ['Cast', 'Maya’s outfit is now “red jacket”', true]
@@ -228,6 +268,6 @@ describe('a Director turn', () => {
     const receipt = lastReply(session.doc).receipt!;
     expect(receipt.items).toEqual([]);
     expect(receipt.steps).toEqual([{ label: 'Updating the story', ok: false }]);
-    expect(receiptHeadline(receipt)).toBe('One step couldn’t finish');
+    expect(receiptHeadline(receipt)).toEqual({ changed: '', failed: 'One step couldn’t finish' });
   });
 });

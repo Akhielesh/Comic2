@@ -24,7 +24,8 @@ model: no extra call, no extra cost. Release 1 (kids-talk), package ag-receipts.
   reads "One step couldn’t finish · Details". A reply that changed nothing and finished every step has no row, and its
   rating shows exactly as before.
 - **Shares its line with the rating.** The reply's thumbs (`ReplyRating`, `docs/features/reply-ratings.md`) sit at the
-  end of the same row and wrap under it on a narrow screen; the rating's note takes its own width when it opens.
+  end of the same row and wrap under it on a narrow screen; the rating's note takes a full line of its own when it
+  opens (`basis-full` on the row's `[data-reply-rating=noting]` child), so it never squeezes beside the words.
 - **Where it sits.** Under the reply, its More, its cards and its chips; never inside the reply's words or its More. A
   reply still streaming shows no row.
 - **Tablet and desktop.** Details open inline under the row (`Collapse` + `RISE_IN`, at once under reduced motion),
@@ -39,27 +40,40 @@ model: no extra call, no extra cost. Release 1 (kids-talk), package ag-receipts.
     of a change, and never lands on a newer edit.
   - "Waiting for a drawing to finish." while the Undo would touch a picture that is drawing.
   - No button and no line for a change that cannot be undone on its own (a page added, a plan written).
+  - **What a press says.** One polite status line per Details (`role="status"`, read by screen readers, not shown)
+    says "Undone." or "Brought back." once the press shows in the comic, and "Couldn’t save that. Try again." when the
+    save fails (that one also shows on the item). Keep the previous version moves focus to "Using the previous
+    version." once the picture is back.
 - **Drawings** have no money Undo: a drawing is never refunded from here. First drawings group into one line
   ("Drawing · Pages 1–4 and the cover"). A redraw of something that had a picture reads "New version of page 1"; once
   it lands it offers **Keep the previous version** (the free `restore_render`, the timeline's own restore). Before
-  that it says "Drawing…", after a failure "Couldn’t finish.", and "Using the previous version." once it is back.
+  that it says "Drawing…", after a failure "Couldn’t finish.", and "Using the previous version." once it is back. A
+  redraw drawn again since (a newer picture in front of the one this turn drew) reads "Changed since." with no button:
+  the restore only ever brings back the picture this turn replaced, never past a newer one.
 - **Steps.** Below the changes, the turn's tool steps in order ("Updating the cast · Done"). A step that failed and
-  then succeeded on a later try in the same turn (the model fixing its own arguments) counts as done. The question a
-  reply asks is the reply, not a step.
+  then succeeded on a later try at the same thing in the same turn (the model fixing its own arguments) counts as
+  done; a later success on something else does not (page 3 drawn after page 2 failed leaves page 2's step "Couldn’t
+  finish"). "The same thing" is the call's locator arguments (page, panel, line, cast member, place, language:
+  `callTarget` in `server/src/comic/receipts.ts`, kept on the turn log); a failed call that named nothing (broken
+  arguments) is retried by any later success of that tool. The question a reply asks is the reply, not a step.
 - **No amounts, no colour.** A receipt never adds an amount, and for a governed person the server runs every label
   through `governDollars` (`buildReceipt`'s `words` hook), since a label can quote the person's own words. Ink only;
   the one warning reads in `TONE_TEXT.warning`, always as words.
-- **Young and simple voices.** The server writes labels through `plainCopy` (young reads "picture", never "panel");
-  the client runs its own words, targets and step names through `plainCopy` too ("Lettering page 2" reads "Words page
-  2").
+- **Young and simple voices.** The server writes labels, targets and step names through `plainCopy` (young reads
+  "picture", never "panel"; "Lettering page 2" reads "Words page 2"), except the person's own words: a quoted value, a
+  title, a name (a character called "Panel") stays exactly as written. The client shows the stored words as they are,
+  so one receipt never mixes two voices.
 - **A Stop.** A turn stopped after it changed something still posts "Stopped." with its receipt: what changed before
   the stop is never silent. A Stop that changed nothing still posts nothing.
 
 ## 2. The live line
 
-While the reply is on its way, the log shows one line in `DirectorProgress`: the newest step under way ("Updating the
-cast…"), else "Thinking…". The earlier five-step "Director activity" disclosure is gone: the steps land in the reply's
-receipt. The docked `ActivityLine` is unchanged and stays the one status line for runs (ag-plan's plan of work).
+While the reply is on its way, the log shows one line in `DirectorProgress`: the newest Director step under way
+("Updating the cast…"), else "Thinking…". Only the Director's own steps count: `director.ts` tags its activity events
+`source: 'director'` (`shared/comic/events.ts`; kept by `studioApi.ts` and `studioReducer.ts`), so a background
+drawing's line ("Drawing page 3") never shows there. The earlier five-step "Director activity" disclosure is gone: the
+steps land in the reply's receipt. The docked `ActivityLine` is unchanged and stays the one status line for runs
+(ag-plan's plan of work).
 
 ## 3. How a receipt is built (`shared/comic/receipt.ts`)
 
@@ -76,15 +90,20 @@ receipt. The docked `ActivityLine` is unchanged and stays the one status line fo
   panel 3", "Added page 7", "Planned 3 pages").
 - **Undo per item:** the item's ops inverted one by one against the doc right before each (`inverseOps`, the studio
   Undo's own inverse), reversed, made sendable and compacted. An item is undoable only when every commit was exact,
-  every op is client-patchable and has an exact inverse, the undo really changes something, and `check` (the inverse
-  of the undo on the item's after-doc, "still in effect" proof and Redo) holds on the doc the turn ended with. Undo
-  work on a cast member or place the same item removes is dropped (an added-then-edited character's undo is one
-  removal).
+  every op is client-patchable and has an exact inverse, the undo really changes something, `check` (the inverse
+  of the undo on the item's after-doc, "still in effect" proof and Redo) holds on the doc the turn ended with, and the
+  undo then `check` gives that doc back exactly. Undo work on a cast member or place the same item removes is dropped
+  (an added-then-edited character's undo is one removal). An add whose removal would also reach into another item (a
+  character added and put in a panel in the same turn: removing a cast member also takes them out of every panel) has
+  no Undo.
 - **State against the live doc** (`receiptItemState`, pure, read on every render and again at the press): `live` while
-  `check` changes nothing and `undo` would; `undone` the other way round; `changed` when neither holds; `waiting` while
-  either would touch a picture that is drawing; `fixed` without an undo. Drawings: `drawing`, `failed`, `drawn`
-  (Keep the previous version), `previous`, `done`, `partial`, `gone`. Nothing is stamped on the server when a person
-  presses Undo: every device reads the same state from the doc.
+  `check` changes nothing, `undo` would, and the undo then `check` gives the doc back exactly; `undone` the other way
+  round (`check` then the undo gives it back); `changed` otherwise; `waiting` while either would touch a picture that
+  is drawing; `fixed` without an undo. The round trip is what keeps an Undo inside its own item: removing a character
+  the turn added also strips them from a panel added since, so that item reads `changed` until the panel is gone
+  again. Drawings: `drawing`, `failed`, `drawn` (Keep the previous version, only while the picture this turn replaced
+  is the newest in the history), `changed` (drawn again since), `previous`, `done`, `partial`, `gone`. Nothing is
+  stamped on the server when a person presses Undo: every device reads the same state from the doc.
 - **Caps** (`RECEIPT_LIMITS`): 12 items (the rest counted as "And 3 more changes."), 12 steps, labels 140 characters,
   60 ops per undo, 4000 bytes per item and 12000 per receipt (past them a change keeps its words without an Undo), 60
   drawing targets. `normalizeReceipt` drops junk on read; older messages have no receipt.
@@ -112,19 +131,27 @@ same breath. Talking it through (discuss, side) has no why clause. Every VOICE b
 ## 6. Tests
 
 - `shared/comic/receipt.test.ts`: a golden item per tool kind; Undo per item (live → undone → redo, changed since,
-  deleted since, a change overwritten within the turn, an inexact commit, waiting on a drawing); drawing states;
-  `normalizeReceipt` (junk, caps, round trip through `normalizeDoc`); the undo stack's label.
+  deleted since, a change overwritten within the turn, an inexact commit, waiting on a drawing); an Undo never reaches
+  past its own item (a character added and cast in the same turn, a panel or place set on them later, an undone
+  removal whose redo would strip a new panel); drawing states (a redraw drawn again since reads `changed`); the young
+  voice keeps quoted values and names; `normalizeReceipt` (junk, caps, round trip through `normalizeDoc`); the undo
+  stack's label.
 - `server/src/comic/receipts.test.ts`: only Director commits made during a tool are recorded, with the right befores;
-  drawings once per target with their previous picture; a nested commit is inexact; `turnSteps`; `turnReceipt` never
+  drawings once per target with their previous picture; a nested commit is inexact; `turnSteps` (a retry counts only
+  on the same target); every live-line activity of a Director turn is tagged `director`; `turnReceipt` never
   throws and passes labels through the reader's words; a Director turn with scripted tool calls posts a reply with a
   receipt whose Undo really works on the session; a Stop after a change posts "Stopped." with it, a Stop with no change
   stays silent.
 - `server/src/comic/voice.test.ts`: the why clause on acting turns, never on talk; every block ≤ 450 characters.
 - `components/comicstudio/conversation/ReceiptRow.test.tsx` at 1024 px and 320 px: the row shares its line with the
   rating; inline Details on a tablet; the 44 px row and the sheet on a phone; Undo → Undone → Redo; changed since (no
-  button, and a press on a row drawn before the change does nothing); Keep the previous version; Drawing…; no row while
-  streaming; young words.
-- `ConversationPane.test.tsx`: the single live line. `ReceiptGallery.test.tsx` and `qa/app/scenes/work-receipts.test.tsx`.
+  button, and a press on a row drawn before the change does nothing); Keep the previous version (focus lands on
+  "Using the previous version."); a redraw drawn again since ("Changed since."); the status line ("Undone.", "Brought
+  back.", "Couldn’t save that. Try again."); the rating's note on a full line; no row while streaming; stored words
+  shown as written.
+- `ConversationPane.test.tsx`: the single live line, which ignores a background job's line. `studioApi.test.ts` and
+  `studioReducer.test.ts`: the activity `source` survives parsing and updates. `ReceiptGallery.test.tsx` and
+  `qa/app/scenes/work-receipts.test.tsx`.
 
 ## 7. Gallery and QA
 

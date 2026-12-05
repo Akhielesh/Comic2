@@ -215,6 +215,20 @@ describe('studioReducer — streaming text, activity and errors', () => {
     expect(s.drafts).toEqual({});
   });
 
+  it('keeps which lines are a Director turn’s own steps (the reply’s live line shows only those)', () => {
+    const s = run(
+      loaded(),
+      start('a'),
+      ev('a', { type: 'activity', id: 'd', label: 'Updating the cast', phase: 'start', source: 'director' }),
+      ev('a', { type: 'activity', id: 'j', label: 'Drawing page 3', phase: 'start' }),
+      ev('a', { type: 'activity', id: 'd', label: 'Updating the cast', phase: 'end', ok: true, source: 'director' })
+    );
+    expect(s.activity.map((a) => [a.id, a.source ?? null, a.phase])).toEqual([
+      ['d', 'director', 'end'],
+      ['j', null, 'start']
+    ]);
+  });
+
   it('an end for an activity it never saw is ignored', () => {
     const s = run(loaded(), start('a'), ev('a', { type: 'activity', id: 'q', label: 'x', phase: 'end' }));
     expect(s.activity).toEqual([]);

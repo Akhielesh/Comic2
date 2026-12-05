@@ -26,7 +26,7 @@ import { buildSettleIndex, settledCardsOn } from '../../../shared/comic/settle';
 import { retriesVersion, subscribeRetries, waitingRetries } from '../reliability/retryIntents';
 import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
-import { ActivityLine } from './ActivityLine';
+import { ActivityLine, ellipsize } from './ActivityLine';
 import { DirectorDraftControl } from './DirectorDraftControl';
 import { QueuedMessages } from './QueuedMessages';
 import { composeInStudio } from './composerBus';
@@ -42,24 +42,20 @@ import { cx } from './ui';
 import { prefersReducedMotion } from '../../ds/useReducedMotion';
 
 const NEAR_BOTTOM_PX = 96;
-/** "Updating the cast" → "Updating the cast…" (a label that already ends a sentence keeps its own mark). */
-const working = (label: string): string => {
-  const clean = label.trim();
-  return /[.…!?]$/.test(clean) ? clean : `${clean}…`;
-};
 
 /**
  * The one live line while the reply is on its way (work-receipts.md): what the Director is doing right now ("Updating
- * the cast…"), else "Thinking…". The steps themselves land in the reply's receipt (Details: Done / Couldn’t finish), so
- * no step list waits here; the docked ActivityLine keeps the run's status.
+ * the cast…"), else "Thinking…". Only the turn's own steps count (`source: 'director'`): a plan's drawing in the
+ * background stays on the docked ActivityLine, never here. The steps themselves land in the reply's receipt (Details:
+ * Done / Couldn’t finish), so no step list waits here.
  */
 function DirectorProgress({ activity }: { activity: ActivityItem[] }) {
-  const now = [...activity].reverse().find((step) => step.phase === 'start' && step.label.trim());
+  const now = [...activity].reverse().find((step) => step.source === 'director' && step.phase === 'start' && step.label.trim());
   return (
     <div className="flex min-w-0 items-start gap-3" data-director-progress="">
       <DirectorMark />
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <AgentThinking label={now ? working(now.label) : 'Thinking…'} />
+        <AgentThinking label={now ? ellipsize(now.label) : 'Thinking…'} />
       </div>
     </div>
   );

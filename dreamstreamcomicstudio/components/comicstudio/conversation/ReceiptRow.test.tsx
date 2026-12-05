@@ -4,11 +4,12 @@
 // phone (320 px) opens a bottom sheet from a 44 px row; a tablet (1024 px) opens Details inline.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { normalizeDoc, type ComicDoc, type Msg } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { buildReceipt, receiptUndoLabel, type Receipt } from '../../../shared/comic/receipt';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
+import type { Voice } from '../../../shared/comic/voice';
 import { DENSITY } from '../../chat/studioDesign';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { AssistantMessage } from './MessageItem';
@@ -30,8 +31,9 @@ const SIMPLE_ON = { simple: true } as Partial<StudioCaps> as StudioCaps;
 const PG1 = { kind: 'page' as const, id: 'pg_1' };
 const outfit = (doc: ComicDoc, value: string): DocOp => ({ op: 'character', id: 'c_maya', patch: { look: { ...doc.cast[0].look, outfit: value } } });
 
-/** A turn over the sample comic: Maya gets a red jacket, the title changes, page 1 is redrawn and one step fails. */
-const turn = () => {
+/** A turn over the sample comic: Maya gets a red jacket, the title changes, page 1 is redrawn and one step fails. The
+ *  server writes the receipt in the turn's voice. */
+const turn = (voice?: Voice) => {
   const start = normalizeDoc(makeSampleDoc());
   const castOps = [outfit(start, 'red jacket')];
   const afterCast = applyOps(start, castOps, 1);
@@ -49,7 +51,8 @@ const turn = () => {
       { label: 'Updating the cast', ok: true },
       { label: 'Updating the story', ok: true },
       { label: 'Lettering page 2', ok: false }
-    ]
+    ],
+    voice
   })!;
   const landed = applyOps(drawing, [{ op: 'render', target: PG1, patch: { status: 'ready', asset: { path: 'u/x/p/pg_1-v2.webp', source: 'generated', at: 2 } } }], 2);
   return { start, drawing, landed, receipt };
@@ -157,15 +160,84 @@ describe('ReceiptRow on a tablet (1024 px)', () => {
     expect(studio.patch).not.toHaveBeenCalled();
   });
 
-  it('Keep the previous version is the free restore_render of the picture page 1 had', () => {
+  it('Keep the previous version is the free restore_render of the picture page 1 had; focus lands on the line that says so', () => {
     const { landed, receipt } = turn();
     const msg = reply(receipt);
     const studio = makeFakeStudio({ doc: withDoc(landed, msg) });
-    at(TABLET_1024, studio, msg);
+    const { rerender } = at(TABLET_1024, studio, msg);
     fireEvent.click(row());
     fireEvent.click(screen.getByRole('button', { name: /Keep the previous version/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'restore_render', target: PG1, path: 'u/x/p/pg_1.webp' });
     expect(studio.patch).not.toHaveBeenCalled();
+    // The previous picture is back: the button goes, and focus moves to the line saying so (read out as it lands).
+    const kept = withDoc(applyOps(landed, [{ op: 'render_use', target: PG1, path: 'u/x/p/pg_1.webp', at: 3 }], 3), msg);
+    rerender(
+      <FormFactorProvider value={TABLET_1024}>
+        <AssistantMessage msg={msg} studio={makeFakeStudio({ doc: kept })} rating="latest" />
+      </FormFactorProvider>
+    );
+    const item = document.querySelector('[data-receipt-item="draw:page:pg_1"]') as HTMLElement;
+    expect(item).toHaveAttribute('data-state', 'previous');
+    expect(document.activeElement).toBe(within(item).getByText('Using the previous version.'));
+  });
+
+  it('a redraw drawn again since offers no way back past the newer picture', () => {
+    const { landed, receipt } = turn();
+    const msg = reply(receipt);
+    const again = applyOps(landed, [{ op: 'render', target: PG1, patch: { status: 'ready', asset: { path: 'u/x/p/pg_1-v3.webp', source: 'generated', at: 5 } } }], 5);
+    at(TABLET_1024, makeFakeStudio({ doc: withDoc(again, msg) }), msg);
+    fireEvent.click(row());
+    const item = document.querySelector('[data-receipt-item="draw:page:pg_1"]') as HTMLElement;
+    expect(item).toHaveAttribute('data-state', 'changed');
+    expect(within(item).getByText('Changed since.')).toBeInTheDocument();
+    expect(within(item).queryByRole('button')).toBeNull();
+  });
+
+  it('tells a screen reader what a press did: Undone, Brought back, or that it could not save', () => {
+    const { landed, receipt } = turn();
+    const msg = reply(receipt);
+    let cur = makeFakeStudio({ doc: withDoc(landed, msg) });
+    const { rerender } = at(TABLET_1024, cur, msg);
+    const show = (doc: ComicDoc) => {
+      cur = makeFakeStudio({ doc: withDoc(doc, msg) });
+      rerender(
+        <FormFactorProvider value={TABLET_1024}>
+          <AssistantMessage msg={msg} studio={cur} rating="latest" />
+        </FormFactorProvider>
+      );
+    };
+    fireEvent.click(row());
+    const status = () => document.querySelector('[data-receipt-details] [role="status"]') as HTMLElement;
+    // In the page, empty, before anything is pressed (so what it says next is read out).
+    expect(status()).toBeInTheDocument();
+    expect(status().textContent).toBe('');
+    const cast = receipt.items[0];
+    fireEvent.click(screen.getByRole('button', { name: /^Undo: Cast/ }));
+    const undone = applyOps(landed, cast.undo!, 3);
+    show(undone);
+    expect(status()).toHaveTextContent('Undone.');
+    fireEvent.click(screen.getByRole('button', { name: /^Redo: Cast/ }));
+    show(applyOps(undone, cast.check!, 4));
+    expect(status()).toHaveTextContent('Brought back.');
+    // A save that fails says so, on the item and on the status line.
+    fireEvent.click(screen.getByRole('button', { name: /^Undo: Cast/ }));
+    const opts = cur.patch.mock.calls[0][1] as { onFailed: () => void };
+    act(() => opts.onFailed());
+    expect(status()).toHaveTextContent('Couldn’t save that. Try again.');
+    expect(within(document.querySelector('[data-receipt-item="character:c_maya"]') as HTMLElement).getByText('Couldn’t save that. Try again.')).toBeInTheDocument();
+  });
+
+  it('the rating shares the line, and its note takes a full line of its own when it opens', () => {
+    const { landed, receipt } = turn();
+    const msg = reply(receipt);
+    at(TABLET_1024, makeFakeStudio({ doc: withDoc(landed, msg) }), msg);
+    const line = document.querySelector('[data-receipt-line]') as HTMLElement;
+    expect(line.className.split(' ')).toContain('[&>[data-reply-rating=noting]]:basis-full');
+    expect(line.querySelector(':scope > [data-reply-rating="idle"]')).not.toBeNull();
+    fireEvent.click(within(line).getByRole('button', { name: 'Could be better' }));
+    // Still on the shared line, now in the state that takes the full width.
+    expect(line.querySelector(':scope > [data-reply-rating="noting"]')).not.toBeNull();
+    expect(within(line).getByRole('textbox')).toBeInTheDocument();
   });
 
   it('while the drawing is still under way the item says Drawing… with no button', () => {
@@ -206,8 +278,8 @@ describe('ReceiptRow on a phone (320 px)', () => {
     expect(studio.patch).toHaveBeenCalledWith(receipt.items[1].undo, expect.objectContaining({ label: 'take back the story change' }));
   });
 
-  it('a young creator reads the studio words in everyday words', () => {
-    const { landed, receipt } = turn();
+  it('a young creator reads the studio words in everyday words (the server wrote them in the turn’s voice)', () => {
+    const { landed, receipt } = turn('young');
     const msg = reply(receipt);
     const doc = { ...withDoc(landed, msg), settings: { ...landed.settings, voice: 'simple' as const } };
     at(PHONE_320, makeFakeStudio({ doc, caps: { ...SIMPLE_ON, youngCreator: true } as StudioCaps }), msg);
@@ -215,5 +287,17 @@ describe('ReceiptRow on a phone (320 px)', () => {
     const sheet = screen.getByRole('dialog', { name: 'What changed' });
     // "Lettering page 2" is the studio's step name; a young creator reads "Words page 2".
     expect(within(sheet).getByText('Words page 2')).toBeInTheDocument();
+  });
+
+  it('shows the stored words as written: a reply from another voice never reads half in one voice, half in another', () => {
+    const { landed, receipt } = turn();
+    const msg = reply(receipt);
+    const doc = { ...withDoc(landed, msg), settings: { ...landed.settings, voice: 'simple' as const } };
+    at(PHONE_320, makeFakeStudio({ doc, caps: { ...SIMPLE_ON, youngCreator: true } as StudioCaps }), msg);
+    fireEvent.click(row());
+    const sheet = screen.getByRole('dialog', { name: 'What changed' });
+    // Target, label and step are the turn's own words, exactly as the reply above them was written.
+    expect(within(sheet).getByText('Lettering page 2')).toBeInTheDocument();
+    expect(within(sheet).getByText('Cast')).toBeInTheDocument();
   });
 });

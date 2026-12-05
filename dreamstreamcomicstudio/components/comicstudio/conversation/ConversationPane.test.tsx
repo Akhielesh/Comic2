@@ -116,20 +116,34 @@ describe('ConversationPane — messages', () => {
       messageBusy: true,
       busy: true,
       activity: [
-        { id: 'scan', label: 'Reading the previous page', phase: 'end', at: 1, ok: true },
-        { id: 'cast', label: 'Updating the cast', phase: 'start', at: 2 }
+        { id: 'scan', label: 'Reading the previous page', phase: 'end', at: 1, ok: true, source: 'director' },
+        { id: 'cast', label: 'Updating the cast', phase: 'start', at: 2, source: 'director' },
+        // A plan's drawing running in the background is the docked ActivityLine's, never the reply's live line.
+        { id: 'job', label: 'Drawing page 3', phase: 'start', at: 3 }
       ]
     });
     const { rerender } = render(<ConversationPane studio={studio} />);
     const log = within(screen.getByRole('log'));
     expect(log.getByText('Updating the cast…')).toBeInTheDocument();
+    expect(log.queryByText('Drawing page 3…')).not.toBeInTheDocument();
     // The finished step lands in the reply's receipt, not here.
     expect(log.queryByText(/Reading the previous page/)).not.toBeInTheDocument();
     expect(log.queryByText('Director activity')).not.toBeInTheDocument();
     expect(log.queryByRole('list', { name: 'Recent Director steps' })).not.toBeInTheDocument();
-    // Nothing under way: back to "Thinking…".
-    rerender(<ConversationPane studio={{ ...studio, activity: [{ id: 'cast', label: 'Updating the cast', phase: 'end', at: 3, ok: true }] }} />);
+    // Nothing of the Director's under way (only the background drawing): back to "Thinking…".
+    rerender(
+      <ConversationPane
+        studio={{
+          ...studio,
+          activity: [
+            { id: 'cast', label: 'Updating the cast', phase: 'end', at: 3, ok: true, source: 'director' },
+            { id: 'job', label: 'Drawing page 3', phase: 'start', at: 3 }
+          ]
+        }}
+      />
+    );
     expect(log.getByText('Thinking…')).toBeInTheDocument();
+    expect(log.queryByText('Drawing page 3…')).not.toBeInTheDocument();
     rerender(<ConversationPane studio={{ ...studio, drafts: { a2: 'The coat matches now.' } }} />);
     expect(log.queryByText('Updating the cast…')).not.toBeInTheDocument();
     expect(log.getByText('The coat matches now.')).toBeInTheDocument();
