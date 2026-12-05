@@ -4,7 +4,7 @@
 // page reloads (the same stored doc, read again from JSON). Plus the guard that ties every card type to a rule.
 
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, type Card, type ComicDoc, type Msg } from './doc';
+import { createEmptyDoc, DEFAULT_BOOK, DEFAULT_READER, type Card, type ComicDoc, type Msg } from './doc';
 import { makeSampleDoc } from '../../components/comicstudio/conversation/testing/fixtures';
 import { costFormat } from '../../components/comicstudio/conversation/cost';
 import {
@@ -136,6 +136,13 @@ const KINDS: KindCase[] = [
     card: { type: 'draft_offer', id: 'k_offer', idea: 'A fox carries letters across a river.' },
     fresh: 'open',
     tap: { card: { type: 'draft_offer', id: 'k_offer', idea: 'A fox carries letters across a river.', answer: 'not_now' }, expect: { state: 'settled', outcome: 'picked', picked: ['not_now'] } }
+  },
+  {
+    // "While it draws": a live view while the pages draw; Skip (stamped by the server) settles it at once.
+    type: 'finishing',
+    card: { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away'] },
+    fresh: 'live',
+    tap: { card: { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away'], skipped: true }, expect: { state: 'settled', outcome: 'skipped' } }
   }
 ];
 
@@ -462,5 +469,39 @@ describe('work_plan', () => {
     const ended = { ...workPlanCard, closed: 'ended' } as Card;
     expect(at({ workPlan: workPlan('declined') }, ended).summary).toEqual({ text: 'Plan of work · ended', tone: 'quiet' });
     expect(at({ workPlan: workPlan('declined') }, ended).settle.state).toBe('settled');
+  });
+});
+
+// fn-premiere: "While it draws" is a live view while the pages draw; Skip, a newer card, the premiere or moving on
+// settles it, and its one line says what the book has now (read from the doc, so an Undo shows too). Never a price.
+describe('finishing', () => {
+  const card: Card = { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away', 'Up, Up and Gone'], blurb: 'A kite, a storm, a friend.' };
+  const at = (doc: Partial<ComicDoc>, c: Card = card, after: Msg[] = []) => {
+    const full = { ...base, ...doc, conversation: [user('u0', 'Draw it'), reply('a1', [c]), ...after] };
+    const settle = settleIn(full, 'k_fin');
+    return { settle, summary: summaryOf(c, full, settle, DOLLARS), hidden: isHiddenSettle(c, settle) };
+  };
+  it('is a live view, never an ask that holds the queue', () => {
+    expect(at({}).settle.state).toBe('live');
+    expect(carriesAsk(reply('a1', [card]))).toBe(false);
+    expect(isOpenQuestion({ ...base, conversation: [user('u0', 'Draw it'), reply('a1', [card])] })).toBe(false);
+  });
+  it('Skip settles it at once, with a quiet line that still points at the book settings', () => {
+    const skipped = at({}, { ...card, skipped: true } as Card);
+    expect(skipped.settle).toMatchObject({ state: 'settled', outcome: 'skipped' });
+    expect(skipped.hidden).toBe(false);
+    expect(skipped.summary).toMatchObject({ text: 'Finishing touches · skipped', tone: 'quiet', link: { client: { type: 'open_tab', tab: 'pages' } } });
+  });
+  it('the premiere settles it; its line lists what the book has, the title only when it is one of the ideas', () => {
+    const book = { ...DEFAULT_BOOK, ...base.book, titlePage: true, endPage: true, backCover: 'auto' as const, castPage: true, premieredAt: 5 };
+    const done = at({ book, brief: { ...base.brief, title: 'Up, Up and Gone' }, reader: { ...DEFAULT_READER, ...base.reader, dedication: 'For Grandma' } });
+    expect(done.settle).toMatchObject({ state: 'settled', outcome: 'done' });
+    expect(done.summary?.text).toBe('Finishing touches · “Up, Up and Gone” · title page · Meet the cast · The End · back cover · a dedication');
+    expect(done.summary?.text).not.toMatch(/\$|¢/);
+  });
+  it('a newer card replaces it; moving on with nothing picked says so', () => {
+    expect(at({}, card, [reply('a2', [{ ...card, id: 'k_fin2' } as Card], 30)]).settle).toMatchObject({ state: 'settled', outcome: 'newer' });
+    const passed = at({ book: { ...DEFAULT_BOOK, ...base.book, titlePage: false, endPage: false, backCover: 'none' } }, card, [user('u1', 'Make page 2 brighter')]);
+    expect(passed.summary).toMatchObject({ text: 'Finishing touches · none yet', tone: 'quiet' });
   });
 });

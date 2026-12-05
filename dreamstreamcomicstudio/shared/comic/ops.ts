@@ -423,6 +423,8 @@ export type StudioAction =
   | { type: 'take_over_director_draft' }
   /** "Not now" on a draft_offer card: free, stamps the card, starts nothing. */
   | { type: 'decline_draft_offer'; cardId: string }
+  /** Skip on the "While it draws" card (fn-premiere): free, stamps the card skipped, changes nothing else. */
+  | { type: 'skip_finishing'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
    *  showed (a fresh price over it by more than 15% + $0.01 posts a fresh card instead), `checkpoints` the ids of the
    *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval;

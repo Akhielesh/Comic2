@@ -234,6 +234,9 @@ describe('page structure', () => {
     expect(text).toBe('Book extras: title page on, “The End” on, back cover off — all free, made by software.');
     expect(session.doc.book).toMatchObject({ titlePage: true, endPage: true, credits: ['Story: Maya'] });
     expect(await tools().set_book.execute({})).toMatch(/^Error: Pass at least one/);
+    // fn-premiere: Meet the cast is one more free software page, said only when on.
+    expect(await tools().set_book.execute({ castPage: true })).toBe('Book extras: title page on, Meet the cast on, “The End” on, back cover off — all free, made by software.');
+    expect(session.doc.book).toMatchObject({ castPage: true });
   });
 });
 

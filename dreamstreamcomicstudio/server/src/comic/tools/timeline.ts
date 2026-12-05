@@ -45,6 +45,7 @@ import type { StudioContext } from '../types.js';
 import { runFitRender } from '../actions/timeline.js';
 import { costViewFor, governDollars } from '../costText.js';
 import { isLanguageAsk } from './i18n.js';
+import { finishingOffered, offerFinishingTool } from '../finishing.js';
 
 // ── Pure helpers (exported for tests and summaries) ──────────────────────────
 
@@ -509,11 +510,12 @@ function setBookTool(ctx: StudioContext): DirectorTool {
   return defineTool(
     'set_book',
     'free',
-    'Turn the book extras on or off: a title page, a "The End" page with credits, and a back cover with a blurb. All are laid out by software ($0) and appear in the reader, the timeline and exports.',
+    'Turn the book extras on or off: a title page, a "Meet the cast" page (each character from their model sheet), a "The End" page with credits, and a back cover with a blurb. All are laid out by software ($0) and appear in the reader, the timeline and exports.',
     {
       type: 'object',
       properties: {
         titlePage: { type: 'boolean' },
+        castPage: { type: 'boolean', description: '"Meet the cast" after the title page (shows only characters with a drawn model sheet).' },
         endPage: { type: 'boolean', description: '"The End" + credits page.' },
         backCover: { type: 'string', enum: ['none', 'auto'] },
         blurb: { type: 'string', description: `Back-cover blurb (≤ ${DOC_LIMITS.bookBlurbChars} chars; default: the logline).` },
@@ -524,6 +526,7 @@ function setBookTool(ctx: StudioContext): DirectorTool {
     (args) => {
       const patch: Partial<BookSettings> = {};
       if (typeof args.titlePage === 'boolean') patch.titlePage = args.titlePage;
+      if (typeof args.castPage === 'boolean') patch.castPage = args.castPage;
       if (typeof args.endPage === 'boolean') patch.endPage = args.endPage;
       if (args.backCover === 'none' || args.backCover === 'auto') patch.backCover = args.backCover;
       if (typeof args.blurb === 'string') patch.blurb = args.blurb.slice(0, DOC_LIMITS.bookBlurbChars);
@@ -533,7 +536,7 @@ function setBookTool(ctx: StudioContext): DirectorTool {
           .slice(0, DOC_LIMITS.bookCredits)
           .map((c) => c.slice(0, DOC_LIMITS.bookCreditChars));
       }
-      if (!Object.keys(patch).length) throw toolArgError('Pass at least one of titlePage, endPage, backCover, blurb, credits.');
+      if (!Object.keys(patch).length) throw toolArgError('Pass at least one of titlePage, castPage, endPage, backCover, blurb, credits.');
       const after = commit(ctx, [{ op: 'book', patch }], 'Change book pages');
       return `Book extras: ${bookLine(bookOf(after))} — all free, made by software.`;
     }
@@ -541,7 +544,7 @@ function setBookTool(ctx: StudioContext): DirectorTool {
 }
 
 const bookLine = (b: BookSettings): string =>
-  `title page ${b.titlePage ? 'on' : 'off'}, “The End” ${b.endPage ? 'on' : 'off'}, back cover ${b.backCover === 'auto' ? 'on' : 'off'}`;
+  `title page ${b.titlePage ? 'on' : 'off'}${b.castPage ? ', Meet the cast on' : ''}, “The End” ${b.endPage ? 'on' : 'off'}, back cover ${b.backCover === 'auto' ? 'on' : 'off'}`;
 
 function fitRenderTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   return defineTool(
@@ -599,6 +602,9 @@ export const timelineToolGroup: ToolGroup = {
     if (hasVersions(doc)) tools.push(listVersionsTool(ctx, turn), useVersionTool(ctx));
     if (doc.pages.length) tools.push(setBookTool(ctx));
     if (offShape(doc).length) tools.push(fitRenderTool(ctx, turn));
+    // "While it draws" (fn-premiere): title ideas and a blurb on the free finishing card, on a turn that draws new
+    // pages or asks for title ideas.
+    if (finishingOffered(doc, turn)) tools.push(offerFinishingTool(ctx, turn));
     return tools;
   },
   promptRules: (doc) => {
@@ -643,6 +649,7 @@ export const timelineToolGroup: ToolGroup = {
     list_versions: 'Looking at the versions',
     use_version: 'Switching versions',
     set_book: 'Setting up the book pages',
+    offer_finishing: 'Thinking of finishing touches',
     fit_render: 'Fitting the page shape'
   }
 };

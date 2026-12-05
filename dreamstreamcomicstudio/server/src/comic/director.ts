@@ -389,6 +389,11 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const why = card.keys?.length ? 'were all refused (out of credit or no image quota)' : card.noQuota ? 'has no image quota' : 'ran out of credit';
       return `[drawing stopped: ${key} ${why}${left}; the card offers a top-up or a key switch]`;
     }
+    case 'finishing': {
+      // "While it draws": the free finishing touches (fn-premiere). Its title ideas as words; the tail says it was skipped.
+      const ideas = (Array.isArray(card.titles) ? card.titles : []).map((t) => clip(t, 60)).join(' / ');
+      return `[offered free finishing touches while the pages draw${ideas ? ` with title ideas: ${ideas}` : ''}${card.skipped && !tail ? '; the creator skipped them' : ''}${tail}]`;
+    }
     case 'draft_offer':
       // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.
       return `[offered to draft the whole comic; ${card.answer === 'draft' ? 'the creator accepted' : card.answer === 'not_now' ? 'the creator said not now' : 'not answered'}]`;
@@ -402,7 +407,7 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
 };
 
 /** The card types whose settled outcome the model reads (SETTLE-CORE #2(e)). */
-const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan']);
+const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan', 'finishing']);
 
 /**
  * One message as words for the model. With `outcomes` (and a doc), an options, gate or conflict card reads its settled
@@ -467,6 +472,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   set_line: 'Editing a line',
   dialogue_edit: 'Editing dialogue',
   propose_work_plan: 'Pricing the plan of work',
+  offer_finishing: 'Thinking of finishing touches',
   render_pages: 'Preparing pages',
   edit_page: 'Preparing the edit',
   render_cover: 'Preparing the cover',
