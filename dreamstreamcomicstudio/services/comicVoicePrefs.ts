@@ -8,7 +8,9 @@
 // older Simple when the two merge. The hint (useStudio) sends only a real choice; Automatic sends none.
 
 import { useCallback, useSyncExternalStore } from 'react';
-import { isVoiceChoice, type VoiceChoice } from '../shared/comic/voice';
+// The choice guard alone (shared/comic/voiceChoice.ts): cloudSync syncs this store on every page's first load, which
+// must not carry the whole voice module.
+import { isVoiceChoice, type VoiceChoice } from '../shared/comic/voiceChoice';
 
 export type VoicePreference = VoiceChoice | 'auto';
 

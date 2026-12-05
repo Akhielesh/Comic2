@@ -3,15 +3,15 @@
 // the same way). Nothing here is stored: the voice is derived every turn, except the per-comic choice a person makes
 // (doc.settings.voice), and the rating is never touched here (statedYoungAge feeds a separate clamp).
 
-/** What a person can choose (Settings, ⋯ menu, "talk simpler"). Young is never a choice: it is who the creator is. */
-export type VoiceChoice = 'simple' | 'balanced' | 'detailed';
-export const VOICE_CHOICES: readonly VoiceChoice[] = ['simple', 'balanced', 'detailed'];
+import { isVoiceChoice, type VoiceChoice } from './voiceChoice.js';
+
+// What a person can choose lives in its own small module (the first load validates it); re-exported here.
+export { VOICE_CHOICES, isVoiceChoice, type VoiceChoice } from './voiceChoice.js';
 export type Voice = 'young' | VoiceChoice;
 export const VOICES: readonly Voice[] = ['young', 'simple', 'balanced', 'detailed'];
 export type Surface = 'phone' | 'tablet' | 'desktop';
 export const SURFACES: readonly Surface[] = ['phone', 'tablet', 'desktop'];
 
-export const isVoiceChoice = (v: unknown): v is VoiceChoice => typeof v === 'string' && (VOICE_CHOICES as readonly string[]).includes(v);
 export const isVoice = (v: unknown): v is Voice => typeof v === 'string' && (VOICES as readonly string[]).includes(v);
 
 // ── Profile ─────────────────────────────────────────────────────────────────

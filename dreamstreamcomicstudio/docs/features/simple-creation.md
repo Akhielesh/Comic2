@@ -20,7 +20,7 @@ is stored, except a comic's own explicit choice (`doc.settings.voice`) and the a
 | Caps (`simple`, `youngCreator`) | `shared/comic/capabilities.ts` (`COMIC_SIMPLE`), `server/src/comic/access.ts` |
 | The studio's voice | `components/comicstudio/voice/useVoice.ts`, `studioHint.ts`, `voiceMenu.tsx` |
 | More and the chips | `components/comicstudio/conversation/MessageItem.tsx` (`foldReply`, `ReplyMore`) |
-| Preferences and sync | `components/account/DirectorVoiceCard.tsx`, `services/comicVoicePrefs.ts`, `services/cloudSync.ts` |
+| Preferences and sync | `components/account/DirectorVoiceCard.tsx`, `services/comicVoicePrefs.ts`, `services/cloudSync.ts`; the choice guard alone in `shared/comic/voiceChoice.ts` (the sync runs on every page's first load, which never carries the rest of `shared/comic/voice.ts`) |
 
 ## 2. The kill switch: `COMIC_SIMPLE`
 
