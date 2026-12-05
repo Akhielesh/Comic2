@@ -1720,6 +1720,8 @@ const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/Adap
 const PickedShowcase = React.lazy(() => import('../comicstudio/conversation/cards/PickedGallery'));
 /** Work receipts: what a reply changed, each change with its own Undo, the redraw's previous version, the steps (synthetic comic only). */
 const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/ReceiptGallery'));
+/** The right book: Shape tiles (Length, Kind, More options) at 320, sideways, a tablet and a desktop, and the picture starters (synthetic formats only). */
+const ShapeShowcase = React.lazy(() => import('../comicstudio/simple/ShapeGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1789,6 +1791,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the work receipts showcase" />}>
         <ReceiptShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      The right book: young and simple creators pick a book’s length and kind from picture tiles, and can start a story from a picture.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the right book showcase" />}>
+        <ShapeShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
