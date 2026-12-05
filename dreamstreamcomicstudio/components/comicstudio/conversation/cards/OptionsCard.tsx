@@ -255,7 +255,7 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
 const TILE_W: Readonly<Record<number, string>> = { 88: 'w-[88px]', 104: 'w-[104px]', 128: 'w-[128px]', 160: 'w-[160px]' };
 /** Three tiles always share one row: three columns, each the screen's tile width at most, narrower when the card is
  *  (a phone's chat column is ~208 px at 320 and ~280–320 px at 390–430, less than three fixed tiles and their gaps). */
-const TILE_ROW_3: Readonly<Record<number, string>> = {
+export const TILE_ROW_3: Readonly<Record<number, string>> = {
   88: 'grid grid-cols-[repeat(3,minmax(0,88px))] gap-2',
   104: 'grid grid-cols-[repeat(3,minmax(0,104px))] gap-2',
   128: 'grid grid-cols-[repeat(3,minmax(0,128px))] gap-2',
@@ -301,7 +301,7 @@ export const capChoices = (choices: OptionChoice[], cap: number | null, keep: Re
 };
 
 /** The page runs right to left here (arrow keys mirror). */
-const isRtl = (el: HTMLElement | null): boolean => {
+export const isRtl = (el: HTMLElement | null): boolean => {
   if (!el) return false;
   try {
     if (getComputedStyle(el).direction === 'rtl') return true;
@@ -331,10 +331,10 @@ const lineOf = (c: OptionChoice): string | undefined => (c.consequence?.trim() |
 
 // ── Picture tiles ────────────────────────────────────────────────────────────
 
-const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`;
+export const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`;
 /** Chosen or picked: an ink edge on the pressed tint (no hue). */
-const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
-const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
+export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
+export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
 
 /** Pictures of the comic itself (a style preview, a balloon crop, a page spot, a drawing) fill the tile edge to edge. */
 const fillsTile = (v: OptionVisual | undefined): boolean => !!v && (v.kind === 'preset' || v.kind === 'balloon' || v.kind === 'spot' || v.kind === 'drawing');
