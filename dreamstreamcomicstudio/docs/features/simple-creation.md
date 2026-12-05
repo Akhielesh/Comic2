@@ -278,7 +278,8 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - **Settings → Gallery → Comic Studio, "Adaptive reply"** (`voice/AdaptiveReplyGallery.tsx`): one ask answered in all
   four voices, each with its More and chips, plus the phone's More row.
 - **QA scene `adaptive-reply`** (`?surface=app&scene=adaptive-reply`, `&voice=young|simple|balanced|detailed`,
-  `&state=reply|question`): the real reply rows; a reply that asks shows its options and no chips.
+  `&state=reply|question`): the real reply rows; a reply that asks shows its options and no chips. Its voice picker
+  stands up on a phone (one row per voice), so no voice's name is cut short.
 - **Settings → Gallery → Comic Studio, "Picked for you"** (`conversation/cards/PickedGallery.tsx`): the Picked card at
   320 and on a desktop, the drawings card, a clear question, a must-ask, and the settled row.
 - **QA scene `picked-card`** (`?surface=app&scene=picked-card`, `&state=picked|drawing|question|must-ask`,

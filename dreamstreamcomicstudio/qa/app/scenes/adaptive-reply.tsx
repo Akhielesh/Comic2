@@ -124,9 +124,12 @@ function AdaptiveReplyScene() {
         <p className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>
           {state === 'question' ? 'A reply that asks: its options are the next step, so no chips sit under it.' : 'The voice’s sentences, the rest behind More, and the voice’s chips.'}
         </p>
+        {/* Four voices do not fit side by side on a phone without cutting "Balanced" short: a compact width stands the
+            picker up, one row per voice (the ds answer for a container too narrow for its choices). */}
         <Segmented<Voice>
           label="Voice"
           className="w-full max-w-md"
+          orientation={ff.widthClass === 'compact' ? 'vertical' : 'horizontal'}
           value={voice}
           onChange={setVoice}
           options={[
