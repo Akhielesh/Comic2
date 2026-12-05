@@ -9,6 +9,7 @@ import {
   audienceInWords,
   bookLine,
   bookShapeFor,
+  draftShape,
   lengthTiles,
   minutesWords,
   readingMinutes,
@@ -180,5 +181,22 @@ describe('the BOOK line and the writer’s budget', () => {
     expect(wordsPerPageFor(blank({ audience: 'kids 8-10' }))).toBe(45);
     expect(wordsPerPageFor(blank({}, { kind: 'storybook' }))).toBe(45);
     expect(wordsPerPageFor(blank({ audience: 'adults' }))).toBeUndefined();
+  });
+});
+
+describe('draftShape: the book a Director draft takes (the server draft and the client quote read the same)', () => {
+  it('reads the idea for a kids audience; a Library format line or a grown-up idea gives none', () => {
+    expect(draftShape(blank(), undefined, 'A bedtime story for my 5-year-old about a sleepy owl')).toMatchObject({ kind: 'storybook', pages: 4, aspect: '3:4' });
+    expect(draftShape(blank(), undefined, 'A sleepy owl for my 5-year-old.\nFormat: 8-page comic, portrait, left to right.')).toBeNull();
+    expect(draftShape(blank(), undefined, 'A heist in Lisbon')).toBeNull();
+    expect(draftShape(blank(), undefined, '')).toBeNull();
+  });
+
+  it('a young creator: any idea is a kids book, and a big ask is clamped to 12', () => {
+    expect(draftShape(blank(), 'young', 'A dragon who is scared of the dark')).toMatchObject({ audience: 'kids', young: true });
+    expect(draftShape(blank(), undefined, 'A dragon who is scared of the dark', { young: true })).toMatchObject({ young: true });
+    expect(draftShape(blank(), 'young', 'I want 100 pages about my cat')).toMatchObject({ pages: 12, clamped: { asked: 100, pages: 12 } });
+    // Never past the person's page limit.
+    expect(draftShape(blank(), 'young', 'I want 100 pages about my cat', { maxPages: 8 })!.pages).toBe(8);
   });
 });

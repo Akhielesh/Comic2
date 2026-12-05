@@ -16,6 +16,8 @@ import { usePriceBook } from '../../services/priceSheet';
 import { getLastAllowanceStatus, subscribeAllowanceStatus } from '../../services/usageAllowance';
 import { useCostFormat } from './conversation/cost';
 import { planningCostText, planningOnOwnKey, planningQuote } from './conversation/planningQuote';
+import { draftShape } from '../../shared/comic/bookShape';
+import { createEmptyDoc } from '../../shared/comic/doc';
 import { HOME_START_HELP } from './home/homeModel';
 import '../comicshost/comicsShell.css';
 import './comicCreationWorkspace.css';
@@ -116,6 +118,9 @@ function HandmadeStart({ className, disabled, onClick }: { className: string; di
  * allowance does not cover it (planningOnOwnKey: the server's own text route); otherwise it is the allowance, so a
  * governed person reads a share of it and never a dollar figure. Read when the idea has words.
  */
+/** A new comic's brief and format, which the idea's own words shape (the book a draft of it takes). */
+const NEW_COMIC = createEmptyDoc('new_comic_quote', 'Untitled comic', 0);
+
 function usePlanningCost(idea: string): string | null {
   const { user } = useAuth();
   const hasIdea = Boolean(idea.trim());
@@ -123,7 +128,8 @@ function usePlanningCost(idea: string): string | null {
   const status = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, () => null);
   const byok = planningOnOwnKey(status, hasIdea && hasAccountKey('openrouter'));
   const cost = useCostFormat({ byok });
-  return hasIdea ? planningCostText(planningQuote(idea, { byok, prices }), cost) : null;
+  // A new comic: the idea's own words name the book ("a bedtime story for my 5-year-old" plans 4 pages, as the draft will).
+  return hasIdea ? planningCostText(planningQuote(idea, { byok, prices, shape: draftShape(NEW_COMIC, undefined, idea) }), cost) : null;
 }
 
 export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages, onHandmade }: ComicIdeaFormProps) {

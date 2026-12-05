@@ -6,7 +6,7 @@
 // BOOK summary line all read it. Grown-ups get null: DEFAULT_FORMAT is unchanged. Pure: no I/O, $0.
 
 import { DEFAULT_FORMAT, type AspectRatio, type ComicDoc, type ComicKind, type Format, type OptionChoice } from './doc.js';
-import { GROWN_LENGTHS, UNASKED_MAX, YOUNG_ASK_MAX, formatUntouched, lengthWordOf, statedPageCount, youngAsk } from './draftLength.js';
+import { GROWN_LENGTHS, LAYOUT_LINE, UNASKED_MAX, YOUNG_ASK_MAX, formatUntouched, lastLine, lengthWordOf, statedPageCount, youngAsk } from './draftLength.js';
 import { DEFAULT_LETTERING, type LetteringPresetId } from './lettering/style.js';
 import type { DocOp } from './ops.js';
 import { isKidsAudience, isLittleKidsAudience } from './safety.js';
@@ -178,6 +178,18 @@ export const bookShapeFor = (
     ...(clamped ? { clamped } : {})
   };
 };
+
+/**
+ * The book a Director draft of `idea` takes: the server's draft (directorDraft.ts) and the client's planning quote
+ * (planningQuote.ts) read the same one, so the quote prices the pages the draft plans. None when the idea carries the
+ * Library's format line (that line is the book).
+ */
+export const draftShape = (
+  doc: Pick<ComicDoc, 'brief' | 'format'>,
+  voice: Voice | undefined,
+  idea: string,
+  opts: { young?: boolean; maxPages?: number } = {}
+): BookShape | null => (lastLine(idea || '', LAYOUT_LINE) ? null : bookShapeFor(doc, voice, idea || '', opts));
 
 /** About how many minutes `pages` take to read aloud ("about 3 minutes"). */
 export const readingMinutes = (pages: number): number => Math.max(1, Math.ceil((Math.max(1, pages) * SECONDS_PER_PAGE) / 60));

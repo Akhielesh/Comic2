@@ -2,10 +2,9 @@
 // durable reservation and takeover state. The creator approves a single itemized drawing run after the plan is ready.
 import { pageSpecHash, planInputHashOf, type ComicDoc, type Format } from '../../../shared/comic/doc.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
-import { applyShapeOps, type BookShape } from '../../../shared/comic/bookShape.js';
+import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
-import { turnBookShape } from './bookShapeTurn.js';
 import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch } from './jobs.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { StudioError, type StudioContext } from './types.js';
@@ -176,8 +175,10 @@ export { draftPageCount };
  * theirs; a grown-up book, or an idea carrying the Library's format line, gets none. The draft and its planning quote
  * (routes/comic.ts draftPlanQuote) both read it, so the quoted pages are the drafted ones.
  */
-export const draftShapeOf = (ctx: Pick<StudioContext, 'caps' | 'hint'>, doc: ComicDoc, idea: string): BookShape | null =>
-  lastLine(idea, LAYOUT_LINE) ? null : turnBookShape(ctx, doc, turnVoiceOf(ctx, doc, { text: idea }), idea);
+export const draftShapeOf = (ctx: Pick<StudioContext, 'caps' | 'hint'>, doc: ComicDoc, idea: string): BookShape | null => {
+  const tv = turnVoiceOf(ctx, doc, { text: idea });
+  return draftShape(doc, tv.voice, idea, { young: tv.young, maxPages: ctx.caps?.maxPages ?? DOC_LIMITS.pages });
+};
 const ART_LINE = /^art direction:[ \t]*(\S[^\r\n]*)/gim;
 
 /** No real title yet: the writer's title may name the comic. */

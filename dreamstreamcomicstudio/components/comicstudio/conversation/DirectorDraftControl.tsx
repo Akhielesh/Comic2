@@ -1,6 +1,8 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, Feather } from 'lucide-react';
 import { DIRECTOR_DRAFT_IDEA_LIMIT } from '../../../shared/comic/doc';
+import { draftShape } from '../../../shared/comic/bookShape';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { stageFacts } from '../../../shared/comic/stage';
 import { FOCUS_RING } from '../../chat/studioDesign';
 import { openHandmadeBench } from '../handmade/openBench';
@@ -8,6 +10,7 @@ import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import type { ComicStudioController } from '../useStudio';
 import { useCostFormat } from './cost';
+import { useVoice } from '../voice/useVoice';
 import { planningCostText, planningQuote } from './planningQuote';
 import { GhostButton, PrimaryButton } from './ui';
 
@@ -31,6 +34,8 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
   // Planning states its cost (docs/features/cost-optimization.md): the person's book and words, read before the tap.
   const prices = useStudioPrices(studio);
   const cost = useCostFormat(studio);
+  // The book the draft takes (a kids audience, a young creator): the quote prices the pages it plans (KID-3).
+  const { voice } = useVoice(studio);
   if (!doc) return null;
 
   const draft = doc.directorDraft;
@@ -116,7 +121,7 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
             {value.trim().length > DIRECTOR_DRAFT_IDEA_LIMIT && <p id={field + '-limit'}>Shorten the idea to {DIRECTOR_DRAFT_IDEA_LIMIT.toLocaleString('en-US')} characters to start a plan.</p>}
             {/* The plan's own price, in ink beside the button that spends it (the pages this idea plans). */}
             <p id={field + '-cost'} className="tabular-nums text-[var(--ds-ink)]">
-              {planningCostText(planningQuote(value, { byok: studio.byok, prices, pageCount: doc.format.pageCount, maxPages: studio.caps?.maxPages }), cost)}
+              {planningCostText(planningQuote(value, { byok: studio.byok, prices, format: doc.format, maxPages: studio.caps?.maxPages, shape: draftShape(doc, voice, value, { young: voice === 'young' || youngCreatorOf(studio.caps), maxPages: studio.caps?.maxPages }) }), cost)}
             </p>
             <PrimaryButton busy={request === 'start'} disabled={!value.trim() || value.trim().length > DIRECTOR_DRAFT_IDEA_LIMIT || !!request || studio.busy || studio.messageBusy}
               aria-describedby={field + '-cost'} onClick={() => void run('start')}>Draft page plan</PrimaryButton>
