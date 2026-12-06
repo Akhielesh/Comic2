@@ -4,13 +4,11 @@
 // note (BlockedImageNote.tsx) and the chat's picture options read these. Which pictures may be adopted, and why one is
 // refused, is the shared rule (shared/comic/style/sourceRules.ts); the server decides again on every adoption.
 
-import type { Project } from '../../../types';
 import type { Card, ComicDoc, Msg, RefAsset, RefOwner, SourceNoteCard } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { refsOf } from '../../../shared/comic/refs';
-import { itemIdOf, labelMidSentence, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
-import { isStudioV4Project } from '../../../services/studioDeepLink';
-import { coverCandidates } from '../home/homeModel';
+import { itemIdOf, kitKeyOfLook, kitLookId, labelMidSentence, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
+import { kitLookWords, kitOf } from '../../../shared/comic/originalStyles';
 
 // ── Tabs ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -55,28 +53,15 @@ export const SOURCE_COPY = {
   adding: 'Adding…',
   free: 'free',
   fromLine: (where: string) => `From: ${where}`,
+  /** A preset's preview adopted as a sample (COMIC_LIBRARY_PRESET_BOARD). */
+  presetFrom: 'Studio look',
   pictureList: 'Pictures',
   comicList: 'Your other comics'
 } as const;
 
 // ── Your other comics ──────────────────────────────────────────────────────────────────────────────────────────
 
-/** One of the person's other comics, as the grid shows it. */
-export interface SheetComic {
-  id: string;
-  title: string;
-  /** The listing's own cover URL (already signed), when it has one. */
-  cover?: string;
-  updatedAt: number;
-}
-
-/** The person's other Comic Studio comics, newest first (this one left out). Reads only the list App already holds. */
-export const comicsForSheet = (projects: readonly Project[] | null | undefined, currentId: string | undefined, max = 60): SheetComic[] =>
-  (projects ?? [])
-    .filter((p) => p && typeof p.id === 'string' && p.id && p.id !== currentId && isStudioV4Project(p))
-    .map((p) => ({ id: p.id, title: (p.name || '').trim() || 'Untitled comic', cover: coverCandidates(p)[0], updatedAt: Number(p.updatedAt) || 0 }))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, max);
+export { comicsForSheet, type SheetComic } from './sheetComics';
 
 // ── Tiles ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -154,6 +139,23 @@ export const adoptToastWords = (label: string, where: { kind: 'comic'; title: st
   return `Added ${what}${from} · ${SOURCE_COPY.free}`;
 };
 
+/**
+ * A Studio Original's look as the sheet, the note and the studio adopt it (STY-5): its item id (`original:<key>`) and
+ * the toast's words ("Added the look of West of the Glass Hills · free"). Null for a key that is not one of the nine.
+ */
+export const kitAdoptItem = (keyOrLookId: string): { itemId: string; label: string; key: string; title: string } | null => {
+  const key = kitKeyOfLook(keyOrLookId) ?? keyOrLookId;
+  const kit = kitOf(key);
+  return kit ? { itemId: kitLookId(kit.key), label: kitLookWords(kit.title), key: kit.key, title: kit.title } : null;
+};
+
+/** The line for a picture or a look adopted there before ("The look of Harbor… is already there."). */
+export const alreadyThereWords = (item: { itemId: string; label: string }): string => {
+  if (!item.itemId.startsWith('original:')) return 'That picture is already there.';
+  const words = item.label.trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} is already there.`;
+};
+
 /** What the Undo takes back, read when it is tapped: every copy of this item the adoption added, and the lead it set. */
 export interface AdoptUndo {
   itemId: string;
@@ -196,12 +198,20 @@ export const adoptUndoOps = (doc: ComicDoc | null | undefined, undo: AdoptUndo):
 
 // ── Where a sample came from (the Look card's strip) ──────────────────────────────────────────────────────────
 
-/** "From: Sky Lanterns" / "From: Images" under a sample adopted from elsewhere; null for the person's own upload. */
+/**
+ * "From: Sky Lanterns" / "From: Images" / "From: West of the Glass Hills" (a Studio Original's crop) / "From: Studio look"
+ * (a preset's preview) under a sample adopted from elsewhere; null for the person's own upload.
+ */
 export const fromLineOf = (ref: Pick<RefAsset, 'provenance'>): string | null => {
   const p = ref.provenance;
   if (!p) return null;
   if (p.kind === 'comic' && p.title?.trim()) return SOURCE_COPY.fromLine(p.title.trim());
   if (p.kind === 'image') return SOURCE_COPY.fromLine('Images');
+  if (p.kind === 'original') {
+    const title = kitOf(p.key)?.title ?? p.title?.trim();
+    return title ? SOURCE_COPY.fromLine(title) : null;
+  }
+  if (p.kind === 'preset') return SOURCE_COPY.fromLine(SOURCE_COPY.presetFrom);
   return null;
 };
 

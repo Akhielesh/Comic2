@@ -10,11 +10,13 @@ import {
   adoptToastWords,
   adoptUndoOf,
   adoptUndoOps,
+  alreadyThereWords,
   comicTiles,
   comicsForSheet,
   fromLineOf,
   gridStep,
   imageTiles,
+  kitAdoptItem,
   latestSourceNote,
   MAX_COMIC_TILES,
   ownerOf,
@@ -107,6 +109,25 @@ describe('targets and words', () => {
     expect(fromLineOf(ref('x', { provenance: { kind: 'upload' } }))).toBeNull();
     expect(fromLineOf(ref('x'))).toBeNull();
   });
+
+  it('a Studio Original\'s crop says the book it came from; a preset\'s preview says Studio look (STY-5)', () => {
+    expect(fromLineOf(ref('x', { provenance: { kind: 'original', key: 'glass-hills', title: 'West of the Glass Hills', item: 'original:glass-hills' } }))).toBe('From: West of the Glass Hills');
+    // The kit's own title wins over whatever a stored copy says.
+    expect(fromLineOf(ref('x', { provenance: { kind: 'original', key: 'harbor', title: 'Old words', item: 'original:harbor' } }))).toBe('From: The Harbor That Listened');
+    expect(fromLineOf(ref('x', { provenance: { kind: 'preset', presetId: 'ligne-claire', item: 'preset:ligne-claire' } }))).toBe('From: Studio look');
+  });
+
+  it("a Studio Original's look: its item id and the toast's words; held books and unknown keys are not one", () => {
+    expect(kitAdoptItem('glass-hills')).toEqual({ itemId: 'original:glass-hills', label: 'the look of West of the Glass Hills', key: 'glass-hills', title: 'West of the Glass Hills' });
+    expect(kitAdoptItem('original:night-atlas')?.title).toBe('The Night Garden Atlas');
+    expect(kitAdoptItem('tide')).toBeNull();
+    expect(kitAdoptItem('original:bubble')).toBeNull();
+    expect(kitAdoptItem('nope')).toBeNull();
+    const kit = kitAdoptItem('glass-hills')!;
+    expect(adoptToastWords(kit.label, { kind: 'this' })).toBe('Added the look of West of the Glass Hills · free');
+    expect(alreadyThereWords(kit)).toBe('The look of West of the Glass Hills is already there.');
+    expect(alreadyThereWords({ itemId: 'image:f.webp', label: 'A cat' })).toBe('That picture is already there.');
+  });
 });
 
 describe('the Undo', () => {
@@ -173,6 +194,24 @@ describe('the Undo', () => {
     });
     expect(adoptUndoOps(after, undo)).toEqual([{ op: 'ref_remove', owner, path: adoptedCopy.path }]);
     expect(adoptUndoOps(null, undo)).toEqual([]);
+  });
+});
+
+describe("the Undo of a Studio Original's look (STY-5)", () => {
+  it('takes back exactly its crops, the lead, the Inspired it set and the empty look; the server re-measures', () => {
+    const before = doc((d) => {
+      d.style.status = 'empty';
+      d.style.refs = [ref('u/owner1/p/this-comic/refs/mine.webp')];
+    });
+    const undo = adoptUndoOf(before, 'original:harbor', { kind: 'style' });
+    const crop = (i: number) => ref(`u/owner1/p/this-comic/ref/kit-${i}.webp`, { provenance: { kind: 'original', key: 'harbor', title: 'The Harbor That Listened', item: 'original:harbor' } });
+    const after = { ...before, style: { ...before.style, status: 'drafted' as const, lead: 'samples' as const, strength: 'inspired' as const, refs: [...before.style.refs, crop(1), crop(2)] } };
+    expect(adoptUndoOps(after, undo)).toEqual([
+      { op: 'ref_remove', owner: { kind: 'style' }, path: crop(1).path },
+      { op: 'ref_remove', owner: { kind: 'style' }, path: crop(2).path },
+      { op: 'style_lead', lead: null, strength: null },
+      { op: 'style', patch: { status: 'empty' } }
+    ]);
   });
 });
 

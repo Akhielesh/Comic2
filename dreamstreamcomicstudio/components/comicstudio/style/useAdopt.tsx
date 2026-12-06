@@ -17,7 +17,7 @@ import { actOutcomeOf } from '../actOutcome';
 import { signStudioUrls } from '../studioApi';
 import { UndoToast, claimUndoToast, type UndoEntry } from '../timeline/UndoToast';
 import type { StudioController } from '../types';
-import { adoptToastWords, adoptUndoOf, adoptUndoOps, latestSourceNote, type AdoptUndo } from './sourceModel';
+import { adoptToastWords, adoptUndoOf, adoptUndoOps, alreadyThereWords, kitAdoptItem, latestSourceNote, type AdoptUndo } from './sourceModel';
 
 // ── The comic list ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -150,6 +150,7 @@ export const useSourceImageUrl = (visual: Extract<OptionVisual, { kind: 'image' 
 
 // ── Adopting ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Where an adopted picture came from, for the toast's "from …" (a Studio Original's look names itself: 'this'). */
 export type AdoptWhere = { kind: 'comic'; title: string } | { kind: 'image' } | { kind: 'this' };
 
 export type AdoptOutcome =
@@ -200,7 +201,7 @@ export function useAdopt(studio: StudioController): Adopter {
       if (!before) return { ok: false, skipped: true };
       // Adopted there before: nothing is copied again, and there is nothing to undo.
       if (adoptedIn(before, owner, item.itemId)) {
-        showToast({ title: ALREADY_THERE });
+        showToast({ title: alreadyThereWords(item) });
         return { ok: true };
       }
       const undo = adoptUndoOf(before, item.itemId, owner);
@@ -229,7 +230,10 @@ export function useAdopt(studio: StudioController): Adopter {
         ok = false;
       }
       // The question is answered either way; a picture that was already there has nothing to undo.
-      if (ok && already) showToast({ title: ALREADY_THERE });
+      if (ok && already) {
+        const kit = kitAdoptItem(itemId);
+        showToast({ title: kit ? alreadyThereWords(kit) : ALREADY_THERE });
+      }
       else if (ok) offer(words, undo);
       return ok;
     },

@@ -27,7 +27,7 @@
 
 import { newId, SOURCE_CODES, type AssetRef, type ComicDoc, type RefAsset, type RefOwner, type RefProvenance, type SourceCode, type SourceNoteCard, type SourceOffer } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
-import { HELD_TITLES, isKitKey, kitOf, originalLookOf, type OriginalKitCrop, type PublishableOriginalKey } from '../../../../shared/comic/originalStyles.js';
+import { HELD_TITLES, isKitKey, kitLookWords, kitOf, originalLookOf, type OriginalKitCrop, type PublishableOriginalKey } from '../../../../shared/comic/originalStyles.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
 import { adoptedIn } from '../../../../shared/comic/pickedTile.js';
 import { refsOf } from '../../../../shared/comic/refs.js';
@@ -466,8 +466,8 @@ async function adoptLocked(ctx: StudioContext, id: Extract<SourceItemId, { kind:
 const makeWay = (doc: ComicDoc, key: string): RefAsset[] =>
   styleSamplesOf(doc).filter((r) => (r.provenance?.kind === 'original' && r.provenance.key !== key) || r.provenance?.kind === 'preset');
 
-/** "the look of West of the Glass Hills" (the Undo toast and the receipt say it the same way). */
-export const kitLookWords = (title: string): string => `the look of ${title}`;
+/** "the look of West of the Glass Hills" (shared: the client's Undo toast says it the same way). */
+export { kitLookWords };
 
 /**
  * Adopt a Studio Original's look into this comic's Style (see the file comment). Nothing is read from the network: the

@@ -310,6 +310,9 @@ export const isKitKey = (key: unknown): key is PublishableOriginalKey => typeof 
 
 export const kitOf = (key: unknown): OriginalStyleKit | undefined => (isKitKey(key) ? ORIGINAL_STYLE_KITS[key] : undefined);
 
+/** "the look of West of the Glass Hills": how the Undo toast, the receipt and the server's answers name a kit's look. */
+export const kitLookWords = (title: string): string => `the look of ${title}`;
+
 /** The kit for a public edition identifier (a Library card, the reader's End card). */
 export const kitForSlug = (slug: string | undefined): OriginalStyleKit | undefined => {
   if (!slug) return undefined;

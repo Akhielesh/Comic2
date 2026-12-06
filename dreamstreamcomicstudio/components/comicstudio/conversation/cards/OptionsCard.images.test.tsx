@@ -58,6 +58,11 @@ const PROJECTS = [{ id: SKY, name: 'Sky Lanterns', updatedAt: 1, state: { studio
 const serverAct = (action: StudioAction, set: React.Dispatch<React.SetStateAction<ComicDoc>>) => {
   if (action.type !== 'pick_option') return undefined;
   if (action.optionId === 'o_refused') return { ok: false, error: "That's mostly writing.", gated: false, aborted: false, retryable: false };
+  if (action.optionId === 'o_atlas') {
+    const crop: RefAsset = { path: 'u/owner1/p/proj_1/ref/kit-1.webp', source: 'upload', at: 2, provenance: { kind: 'original', key: 'night-atlas', title: 'The Night Garden Atlas', item: 'original:night-atlas' } };
+    set((d) => applyOps(d, [{ op: 'ref_add', owner: { kind: 'style' }, ref: crop }]));
+    return { ok: true, gated: false, aborted: false, retryable: false };
+  }
   const copy: RefAsset = { path: 'u/owner1/p/proj_1/refs/adopted.webp', source: 'upload', at: 2, provenance: { kind: 'comic', projectId: SKY, title: 'Sky Lanterns', item: `comic:${SKY}:${skyPath('refs/dragon.webp')}` } };
   set((d) => applyOps(d, [{ op: 'ref_add', owner: { kind: 'style' }, ref: copy }]));
   return { ok: true, gated: false, aborted: false, retryable: false };
@@ -191,6 +196,22 @@ describe('OptionsCard: picture options', () => {
     expect(await screen.findByText('That picture is already there.')).toBeInTheDocument();
     expect(screen.queryByText(/· free$/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it("a Studio Original's look (STY-5): its kit picture, one tap adopts it, the toast names the book, Undo takes the crops back", async () => {
+    const atlas = choice('o_atlas', 'The Night Garden Atlas', { kind: 'original', key: 'night-atlas' }, 'original:night-atlas');
+    const unknown = choice('o_none', 'Something', { kind: 'original', key: 'tide' }, 'original:tide');
+    const { container, act: actSpy, patch } = setup(card([atlas, unknown, THREE[2]]));
+    expect(container.querySelector('[data-visual="original"] [data-kit-art="night-atlas"]')).not.toBeNull();
+    // A held book has no kit: the tile shows no picture of it.
+    expect(container.querySelectorAll('[data-visual="original"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /The Night Garden Atlas/ }));
+    await waitFor(() => expect(actSpy).toHaveBeenCalled());
+    expect(actSpy.mock.calls[0][0]).toEqual({ type: 'pick_option', msgId: 'm_find', cardId: 'q_pics', optionId: 'o_atlas' });
+    expect(await screen.findByText('Added the look of The Night Garden Atlas · free')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(patch.mock.calls[0][0][0]).toEqual({ op: 'ref_remove', owner: { kind: 'style' }, path: 'u/owner1/p/proj_1/ref/kit-1.webp' });
   });
 
   it('4 at most on a phone, 6 on a desktop', () => {

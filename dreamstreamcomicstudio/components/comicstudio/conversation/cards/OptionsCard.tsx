@@ -30,6 +30,7 @@
 //  - Picture options (STY-4; style-from-drawings.md § Reuse and refusals): an `image` visual is a picture the person
 //    already has (another of their comics, their Images, this comic). On a question card one tap adopts it (pick_option,
 //    free, no model call) and the toast says "Added … from “…” · free · Undo". A phone shows 4 at most, as above.
+//    An `original` visual (STY-5) is a published Studio Original's look: its kit thumbnail, adopted the same way.
 
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CornerDownLeft } from 'lucide-react';
@@ -44,6 +45,7 @@ import type { Surface } from '../../../../shared/comic/voice';
 import { cn } from '../../../../lib/utils';
 import { toast } from '../../../ds/Toast';
 import { LookArt } from '../../library/LookArt';
+import { KitArt } from '../../library/KitArt';
 import { BubblePreview } from '../../library/procedural/BubblePreview';
 import { LayoutGlyph } from '../../library/procedural/LayoutGlyph';
 import type { FormFactor } from '../../mobile/formFactor';
@@ -58,7 +60,7 @@ import { CastAvatar, KindIcon } from './castVisual';
 import { SpeakChoices } from './SpeakChoices';
 import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
-import { adoptToastWords } from '../../style/sourceModel';
+import { adoptToastWords, kitAdoptItem } from '../../style/sourceModel';
 import { titleOfProject, useAdopt, useSourceImageUrl, useSourceProjects } from '../../style/useAdopt';
 
 import { FOCUS_RING, MUTED, SHADOW_SOFT } from '../../../chat/studioDesign';
@@ -261,6 +263,13 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
     }
     case 'image':
       return typeof visual.path === 'string' && visual.path ? <ImageVisual visual={visual} doc={doc} urlFor={urlFor} /> : null;
+    case 'original':
+      // A published Studio Original's look (STY-5): the kit's own thumbnail (nothing for a key with no kit).
+      return kitAdoptItem(String(visual.key)) ? (
+        <span className="block h-full w-full overflow-hidden rounded-lg" data-visual="original">
+          <KitArt kitKey={String(visual.key)} alt="" />
+        </span>
+      ) : null;
     default:
       return null;
   }
@@ -354,7 +363,8 @@ export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
 export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
 
 /** Pictures of the comic itself (a style preview, a balloon crop, a page spot, a drawing) fill the tile edge to edge. */
-const fillsTile = (v: OptionVisual | undefined): boolean => !!v && (v.kind === 'preset' || v.kind === 'balloon' || v.kind === 'spot' || v.kind === 'drawing' || v.kind === 'image');
+const fillsTile = (v: OptionVisual | undefined): boolean =>
+  !!v && (v.kind === 'preset' || v.kind === 'balloon' || v.kind === 'spot' || v.kind === 'drawing' || v.kind === 'image' || v.kind === 'original');
 
 interface TileProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   choice: OptionChoice;
@@ -696,9 +706,11 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
     const v = isVisual(c.visual) && c.visual.kind === 'image' ? c.visual : undefined;
     const title = v?.from === 'comic' && v.projectId && v.projectId !== studio.doc?.id ? titleOfProject(projects, v.projectId) : undefined;
     const where = v?.from === 'image' ? ({ kind: 'image' } as const) : title ? ({ kind: 'comic', title } as const) : ({ kind: 'this' } as const);
+    // A Studio Original's look (STY-5) names itself: "Added the look of West of the Glass Hills · free".
+    const kit = kitAdoptItem(act.itemId);
     setLocalAnswer([c.id]);
     void adopter
-      .pick({ msgId, cardId: card.id, optionId: c.id, itemId: act.itemId, owner: act.to ?? { kind: 'style' }, words: adoptToastWords(c.label, where) })
+      .pick({ msgId, cardId: card.id, optionId: c.id, itemId: act.itemId, owner: act.to ?? { kind: 'style' }, words: adoptToastWords(kit ? kit.label : c.label, kit ? { kind: 'this' } : where) })
       .then((ok) => {
         if (!ok) setLocalAnswer(null);
       });

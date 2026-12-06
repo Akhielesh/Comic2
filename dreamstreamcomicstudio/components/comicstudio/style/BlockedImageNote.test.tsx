@@ -7,7 +7,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SOURCE_CODES, type ComicDoc, type SourceNoteCard } from '../../../shared/comic/doc';
-import { resetToastsForTests } from '../../ds/Toast';
+import { ToastHost, resetToastsForTests } from '../../ds/Toast';
 import { makeFakeStudio, makeSampleDoc } from '../conversation/testing/fixtures';
 import type { StudioController } from '../types';
 import { BlockedImageNote } from './BlockedImageNote';
@@ -74,5 +74,34 @@ describe('BlockedImageNote', () => {
     fireEvent.click(screen.getByRole('button', { name: firstCharacter.name.trim() }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'library_use', itemId: PHOTO, to: { kind: 'character', id: firstCharacter.id } }));
     expect(await screen.findByText(/· free$/)).toBeInTheDocument();
+  });
+
+  it("a held book's note offers the closest published Studio Original: its picture names the trait, one free tap adopts it with Undo", async () => {
+    const studio = studioWith();
+    const { container } = render(<BlockedImageNote note={note({ code: 'held_original', looks: ['original:harbor'] })} studio={studio as unknown as StudioController} />);
+    expect(container.textContent).toContain("That Studio Original isn't out yet.");
+    const tile = screen.getByRole('button', { name: 'Use the look of The Harbor That Listened' });
+    expect(tile.querySelector('[data-kit-art="harbor"]')).not.toBeNull();
+    expect(tile.textContent).toContain('The Harbor That Listened');
+    fireEvent.click(tile);
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'library_use', itemId: 'original:harbor' }));
+    expect(await screen.findByText('Added the look of The Harbor That Listened · free')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\$|¢/);
+  });
+
+  it('a look already there says so and adds nothing', async () => {
+    const studio = studioWith((d) => {
+      d.style.refs = [{ path: 'u/o/p/x/ref/k.webp', role: 'inspiration', addedBy: 'library', provenance: { kind: 'original', key: 'fox', title: 'The Fox Who Borrowed Tomorrow', item: 'original:fox' } } as never];
+    });
+    render(
+      <>
+        <BlockedImageNote note={note({ code: 'other_member', looks: ['original:fox'] })} studio={studio as unknown as StudioController} />
+        <ToastHost />
+      </>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use the look of The Fox Who Borrowed Tomorrow' }));
+    expect(await screen.findByText('The look of The Fox Who Borrowed Tomorrow is already there.')).toBeInTheDocument();
+    expect(studio.act).not.toHaveBeenCalled();
   });
 });
