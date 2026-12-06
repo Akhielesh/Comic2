@@ -17,7 +17,7 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookImage, BookOpen, ChevronDown, ChevronUp, Crop, Image as ImageIcon, MoreHorizontal, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
+import { BookImage, BookOpen, ChevronDown, ChevronUp, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
@@ -42,7 +42,8 @@ import { EmptyIllustration, FrameBadge, ImageFrame, THUMB_MAX_W, VersionsButton,
 import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
-import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
+import { storyboardOffered } from '../confidence/storyboardModel';
+import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
@@ -139,8 +140,8 @@ const WaitingNote: React.FC<{ header?: boolean }> = ({ header }) => (
  * because the approval's banner already prices that spend: one price per spend.
  */
 const pageGateTargets = (doc: ComicDoc): { pageIds: ReadonlySet<string>; cover: boolean } | null => {
-  const gate = doc.gate;
-  if (gate?.status !== 'open' || gate.action.type !== 'render_pages') return null;
+  const gate = openPageRenderGate(doc);
+  if (gate?.action.type !== 'render_pages') return null;
   const a = gate.action;
   // Who pays changes no target, so no payer is read here.
   // Targets only (which pages and the cover), never a price: the approval's own banner prices this spend.
@@ -688,6 +689,17 @@ const PlanHeader: React.FC<{
         {draft && (
           <GhostButton size="sm" busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
             Approve plan only
+          </GhostButton>
+        )}
+        {storyboardOffered(doc) && (
+          // dr-storyboard: every planned page in the real reader before it is drawn (free).
+          <GhostButton
+            size="sm"
+            title="Read every planned page in the reader before it is drawn. Free."
+            data-action="read-plan"
+            onClick={() => studio.runClientAction({ type: 'open_reader', storyboard: true })}
+          >
+            <LayoutTemplate className="h-3.5 w-3.5" aria-hidden /> Read the plan
           </GhostButton>
         )}
         {drawn > 0 && drawn === doc.pages.length && (

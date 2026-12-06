@@ -74,6 +74,7 @@ const NOT_CENTRED: Record<string, string> = {
   'components/comicstudio/board/PageEditor.tsx': 'the full-screen page editor: its header is a toolbar, not a dialog title',
   'components/comicstudio/immersive/ImmersiveReader.tsx': 'the full-screen reader itself',
   'components/comicstudio/immersive/ReaderSettingsSheet.tsx': 'a non-modal settings sheet in the reader (aria-modal="false")',
+  'components/comicstudio/confidence/StoryboardReader.tsx': 'the storyboard\'s panel sheet: a non-modal sheet in the reader (aria-modal="false"), its 15 px sheet header',
   'components/comicstudio/conversation/PopSheet.tsx': 'popover / side sheet (15 px header)',
   'components/comicstudio/mobile/sheets/BottomSheet.tsx': 'bottom sheet (15 px header)',
   'components/comicstudio/mobile/sheets/SideSheet.tsx': 'side sheet (15 px header)',

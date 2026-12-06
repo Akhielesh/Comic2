@@ -42,6 +42,12 @@ export interface ReaderHudProps {
   titleLang?: string;
   counter: string;
   chapter?: string;
+  /**
+   * Storyboard mode (dr-storyboard, the owner's studio only): "Storyboard: not drawn yet" after the counter (the page
+   * number stays first, so a phone's truncated line keeps it), in the HUD's own ink (never a colour). English, like the
+   * rest of the storyboard's words, and marked so.
+   */
+  note?: string;
   compact: boolean;
   language?: ReaderLanguageSlot;
   /** The reading language's strings (readerT); English by default. */
@@ -111,7 +117,16 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
               {p.title}
             </p>
             <p className="truncate text-[11px] tabular-nums text-[var(--ds-reader-hud-muted)]" data-testid="reader-hud-counter">
+              {/* The page counter leads: it is what changes as the reader turns, so a phone's truncated line keeps it. */}
               {p.counter}
+              {p.note ? (
+                <>
+                  {' · '}
+                  <span lang="en" dir="ltr" className="font-medium text-[var(--ds-reader-hud-ink)]" data-testid="reader-hud-note">
+                    {p.note}
+                  </span>
+                </>
+              ) : null}
               {p.chapter ? ` · ${p.chapter}` : ''}
             </p>
           </div>

@@ -1755,7 +1755,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             immersive: !!action.immersive || !!action.readAloud,
             guided: !!action.guided,
             ...(action.intro ? { intro: true } : {}),
-            ...(action.readAloud ? { readAloud: true } : {})
+            ...(action.readAloud ? { readAloud: true } : {}),
+            // "Read the plan" (dr-storyboard): the Read tab opens the owner's Storyboard reader.
+            ...(action.storyboard ? { storyboard: true } : {})
           }));
           return;
         case 'open_page':

@@ -76,3 +76,22 @@ describe('ReaderHud in the reading language (fx-readerchrome)', () => {
     expect(screen.getByRole('button', { name: 'Preparing download…' })).toBeDisabled();
   });
 });
+
+describe('ReaderHud storyboard note (dr-storyboard)', () => {
+  it('the page counter comes first and the note after it, so a phone’s truncated line keeps the page number', () => {
+    render(<ReaderHud {...props({ compact: true, counter: 'Page 3 of 12', chapter: 'The Market', note: 'Storyboard: not drawn yet' })} />);
+    const line = screen.getByTestId('reader-hud-counter');
+    expect(line.className).toContain('truncate');
+    expect(line.textContent).toBe('Page 3 of 12 · Storyboard: not drawn yet · The Market');
+    // The note is English (marked so), in the HUD's ink, never a colour.
+    const note = screen.getByTestId('reader-hud-note');
+    expect(note.getAttribute('lang')).toBe('en');
+    expect(note.className).not.toMatch(/--ds-(hue|accent|spark)/);
+  });
+
+  it('without a note the line is the counter (and the chapter) alone', () => {
+    render(<ReaderHud {...props({ counter: 'Page 2 of 6' })} />);
+    expect(screen.getByTestId('reader-hud-counter').textContent).toBe('Page 2 of 6');
+    expect(screen.queryByTestId('reader-hud-note')).toBeNull();
+  });
+});

@@ -2,8 +2,9 @@
 
 The immersive reader (`components/comicstudio/immersive/`) is the full-screen reader for a comic's pages: book,
 guided view and webtoon. This page is its performance and token contract since Program 3 RD-A (S2a, 2026-11),
-the page-turn contract every reader shares (fx-reader, 2026-11), and Read to me, the on-device narration in every
-immersive reader (fn-readaloud, 2026-12). The inline reader is
+the page-turn contract every reader shares (fx-reader, 2026-11), Read to me, the on-device narration in every
+immersive reader (fn-readaloud, 2026-12), and the owner's Storyboard mode, "Read the plan" before it is drawn
+(dr-storyboard, 2026-12). The inline reader is
 `components/comicstudio/reader/ComicReaderView.tsx`; older (Classic) comics open in `components/ComicReader.tsx`. The
 shared design-system view of the reader tokens is in `docs/design/design-system.md` ("Reader tokens").
 
@@ -337,6 +338,89 @@ gate: only the studio's Read view passes Table read), `services/speech.test.ts` 
 time, the edition's words), `board/ReaderTab.tableRead.test.tsx` (the rest stay flagged, a translated edition),
 `immersive/readerPrefs.test.ts`, `i18n/readerStrings.test.ts`, `server/src/comic/sanitize/reader.test.ts`,
 `server/src/comic/tools/reader.test.ts`.
+
+## Storyboard: read the plan before it is drawn (dr-storyboard)
+
+The owner reads the whole book in the real reader while pages are still only planned: free, owner-only, and no model
+call. `components/comicstudio/confidence/` holds it; the reader takes it as one small prop (`ImmersiveReader`'s
+`storyboard?: StoryboardMode`: `Page`, `end(ctx)`, `onPanel`, `overlay`), so a later release can add its own owner parts
+to the same reader without a second mode.
+
+**Where it is offered.** Whenever a page is planned and not drawn (`storyboardModel.storyboardOffered`: at least one
+page with panels and no readable art yet, whether or not pages are drawing right now, so a half-drawn book reads
+through while the rest draws), a ghost **Read the plan** button (`data-action="read-plan"`) sits on the plan card in the
+conversation (`PlanCard`'s page list and the breakdown card), in the Pages tab's plan header, and in the Read tab's
+actions; the Read tab's empty reader ("nothing drawn yet") offers it too, there with its words at every width (it is the
+one action on that screen; the toolbar's copy folds to its icon on a phone). Each sends
+`open_reader {storyboard: true}`; only the owner's Read tab answers it, by opening `StoryboardReader` (lazy, so the
+storyboard's code loads only when it is asked for).
+
+**What the reader shows.** Every page in page order (`storyboardItems`): a drawn page as its art, a planned page as its
+plan (`StoryboardPage`): the page's pencil wireframe built from its blueprint (`shared/comic/pageGeometry.blueprintPage`
+→ `PageWireframe` in the pencil tone, the reader's ink-on-paper tokens), each panel's beat as a small pencil caption,
+and the scripted lines lettered by the real lettering engine in the comic's balloons, captions and sound effects. The
+caption sits in the panel's bottom strip beside the panel's number and shot glyph ("2 · M"), both in screen pixels, so
+a long beat wraps before it reaches the number. The header's counter line reads "Page 3 of 12 · **Storyboard: not drawn
+yet**" on a view with a planned page and "… · **Storyboard**" on a drawn one (the page number first, so a phone's
+truncated line keeps it); a screen reader hears "Page 3 of 12 (storyboard: not drawn yet)". Reading the plan never moves
+the book's bookmark ("Continue from page N" stays where the finished book was left). A page drawn while the book is open turns into its art
+in place. The reader keeps its layouts: swipe on a phone, a spread on a tablet in landscape and on a desktop, and
+reduced motion is respected as everywhere else. No colour in the reader: the plan is pencil and ink on the paper. The
+storyboard's own words are English, like the reader's settings sheet; the lettered lines follow the edition shown.
+
+**Tap a panel.** A panel's caption is a button; it opens the panel sheet (a non-modal sheet in the reader, beside the
+page on a wide screen and from the bottom on a phone): the beat, each line with who says it, and **Change this panel**,
+which puts "Page 3, panel 2: " in the message box after any draft (`composerBus.composeInStudio`, focused, never sent)
+and closes the reader so the box is in view. Changing the plan is free. Escape closes the sheet before the reader;
+focus goes back to the caption. A page drawn or removed meanwhile closes its sheet (changing a drawn page is a paid
+redraw, not a free plan edit), and the focus stays in the reader. The sheet's own words are English; the beat and the
+lines carry the comic's language (`lang`, `dir="auto"`), so a screen reader reads them in the comic's voice.
+
+**The last page.** `StoryboardEnd` takes the reader's End card place with what drawing the rest costs: **one**
+estimate (`PlanCard.estimatePlanRender`, the server gate's own quote for a Render all, at the person's price book) and
+the normal Approve, ink on the paper with no colour beside it: **Approve & render all** on a draft plan (or "Approve &
+render N pages" when the plan check holds some back), **Draw N pages** on an approved one. The tap binds the quote it
+showed (`quotedUsd`) and runs the plan card's own sequence (`useAction` with `useStudioSequenceGuard`); nothing is spent
+before it. Governed people see a share of their usage ("about 4% of your usage"), never dollars (`useCostFormat`); an own
+key reads dollars. When an approval to draw pages is already open in the studio (a `render_pages` approval: the Pages
+tab's rule, `boardModel.openPageRenderGate`), the page says "Waiting for your OK in the studio" and shows no second
+price; an open approval for something else (a translation, the cover, an edit) draws none of these pages and leaves the
+estimate and the Approve in place. A tap that starts nothing says why on this page, since the studio's card and error
+banner sit behind the reader: the credit card's own words (`CreditCard.creditWords`: a share of the usage for governed
+people, "Ask a grown-up for more" for a young creator), a refusal notice, or the studio's error
+(`StoryboardReader.storyboardRefusal`), in ink, with the focus moved to it and **Back to the studio** below. Pages
+drawing now, pages held back for too many words (fixed in the studio, free), and a fully drawn book (**Read it**, the
+normal reader) each have their own words.
+
+**Left out on purpose.** No download (there is nothing finished to save), no Table read, no cover intro; the reader
+opens on the drawn cover or page 1. **Read to me** stays: in Storyboard mode it reads the planned pages' scripted lines
+too, in reading order, through the same narration engine (`immersive/narration.ts` over `storyboardItems`).
+
+**Owner only.** The planned-page renderer is injected through `StoryboardContext` (`confidence/storyboardContext.ts`),
+which only the reader's Storyboard mode provides, and `readerItems` (every other reader's list) never holds a planned
+page, so the shared, public, history and inline readers can neither show nor load it. `storyboardOwnerOnly.test.ts`
+pins this statically (who may import the host and the page renderer, pass the `storyboard` prop, provide the context,
+ask for `storyboard: true` and offer "Read the plan"; the shared and public readers hold none of it), and
+`storyboardOwnerOnly.runtime.test.tsx` renders the reader without the prop and a storyboard slot without the context.
+
+**Gallery and QA.** Settings → Gallery → Comic Studio shows "Read the plan" (`StoryboardGallery`): a planned page in
+pencil, a panel's sheet (open from the start without taking the focus, so opening the Gallery leaves the focus on its
+tabs; a tapped caption opens its own sheet with the focus), and the last page on an own key and on the allowance, at the
+built-in prices with nothing sent. The QA scene `?surface=app&scene=storyboard` (`qa/app/scenes/storyboard.tsx`) opens the reader on a
+twelve-page comic with two pages drawn (`&who=key` for an own key, `&open=0` for the page behind it); Approve is recorded
+in `window.__qaOps` and never sent. The layout smoke runs it at 360, 768 and 1440 in light and dark.
+
+Proof: `confidence/storyboardModel.test.ts` (offered, items, counts, the header note, panel refs and the prompt, beats,
+a right-to-left book), `shared/comic/pageGeometry.blueprint.test.ts` (the blueprint page), `confidence/StoryboardReader.test.tsx` (the
+header note after the counter, art and the pencil plan in one book, a caption beside its panel number, the sheet
+and Change this panel, Escape order, the sheet closing when its page is drawn, the story's language on the sheet, the
+end states and Approve with its bound quote, governed with no dollars, an open page approval (and an unrelated one that
+does not wait), a refused Approve saying why on the page (young and governed words), a page drawn while reading, the
+bookmark left alone, Read to me reading the planned lines in order, free to read), `immersive/ReaderHud.test.tsx` (the
+counter before the note),
+`confidence/storyboardEntryPoints.test.tsx` (the plan card, the Pages tab, the Read tab's actions, empty reader and a
+plan card's request; none on a fully drawn book), `confidence/storyboardOwnerOnly.test.ts` and `.runtime.test.tsx`,
+`confidence/StoryboardGallery.test.tsx`, `qa/app/scenes/storyboard.test.tsx`.
 
 ## Reserved names
 

@@ -128,6 +128,9 @@ const OUTLINED = `${BTN} px-5 text-[14px] border border-[var(--ds-reader-ink)] b
 /** The ghost row: words and an icon, a wash only on hover. */
 const GHOST = `${BTN} px-4 text-[13px] bg-transparent text-[var(--ds-reader-ink)] hover:bg-[var(--ds-reader-wash)]`;
 
+/** The card's recipes, for another page of the book drawn the same way (the Storyboard's last page: ink on paper). */
+export const END_CARD_RECIPES = { focus: PAPER_FOCUS, filled: FILLED, outlined: OUTLINED, ghost: GHOST } as const;
+
 export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, language, onReadAgain, onShare, onDownload, downloadBusy, dense }) => {
   // The doc on screen is the edition being read: the card speaks its language and declares it (lang, dir).
   const lang = doc.format.language || 'en';

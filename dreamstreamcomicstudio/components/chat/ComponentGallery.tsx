@@ -1724,6 +1724,8 @@ const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/Rec
 const ShapeShowcase = React.lazy(() => import('../comicstudio/simple/ShapeGallery'));
 /** Typing help: a box right after a pause fixed three slips, the "Fixed 3 words · Undo" row, the list (sheet, popover, right to left), turned off, and a Try it box (synthetic words; Try it loads the real list on focus). */
 const TypingHelpShowcase = React.lazy(() => import('../comicstudio/typing/TypingHelpGallery'));
+/** Read the plan: a planned page in the reader's Storyboard mode, its panel sheet, and the last page's estimate and Approve (synthetic comic only). */
+const StoryboardShowcase = React.lazy(() => import('../comicstudio/confidence/StoryboardGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1809,6 +1811,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the typing help showcase" />}>
         <TypingHelpShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Read the plan: the owner reads the whole book in the reader before it is drawn — each planned page in pencil with its lines lettered, a tapped panel ready to change, and the one estimate with Approve on the last page.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Read the plan showcase" />}>
+        <StoryboardShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
