@@ -239,24 +239,4 @@ export const sheetColumnsFor = (ff: { widthClass: string; heightClass: string })
   return 4;
 };
 
-/** Move in a grid of `cols` columns with the arrow keys (mirrored right to left); Home/End go to the ends. */
-export const gridStep = (key: string, at: number, count: number, cols: number, rtl: boolean): number | null => {
-  if (!count) return null;
-  const right = rtl ? -1 : 1;
-  switch (key) {
-    case 'ArrowRight':
-      return Math.min(count - 1, Math.max(0, at + right));
-    case 'ArrowLeft':
-      return Math.min(count - 1, Math.max(0, at - right));
-    case 'ArrowDown':
-      return Math.min(count - 1, at + cols);
-    case 'ArrowUp':
-      return Math.max(0, at - cols);
-    case 'Home':
-      return 0;
-    case 'End':
-      return count - 1;
-    default:
-      return null;
-  }
-};
+export { gridStep } from './sheetComics';

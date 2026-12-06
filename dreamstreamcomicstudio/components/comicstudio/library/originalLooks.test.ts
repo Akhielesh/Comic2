@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { originalLook, pendingOriginalLook, rememberOriginalLook, withLookBrief } from './originalLooks';
+import { LOOK_ACTIONS, lookActionHrefs, originalLook, pendingOriginalLook, pendingUseLook, rememberOriginalLook, withLookBrief } from './originalLooks';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -93,5 +93,31 @@ describe('withLookBrief: "Start a comic like this" writes its lines into the ide
     expect(once).toBe(`My train story.\n\n${plain}`);
     expect(withLookBrief(once, plain)).toBe(once);
     expect(withLookBrief('My train story.', '  ')).toBe('My train story.');
+  });
+});
+
+describe('the look actions an End card links to (STY-5)', () => {
+  it('Start a comic like this opens New comic led by the look; Use this look opens the Library sheet', () => {
+    expect(lookActionHrefs('DSOriginalWest001')).toEqual({ start: '/?view=dashboard&look=DSOriginalWest001', use: '/?view=gallery&uselook=DSOriginalWest001' });
+    expect(lookActionHrefs('a b&c')).toEqual({ start: '/?view=dashboard&look=a%20b%26c', use: '/?view=gallery&uselook=a%20b%26c' });
+    expect(LOOK_ACTIONS.useLabel('West of the Glass Hills')).toBe('Use the look of West of the Glass Hills');
+    expect(LOOK_ACTIONS.startLabel('West of the Glass Hills')).toBe('Start a comic like West of the Glass Hills');
+  });
+
+  it('reads ?uselook once, removes it from the address, and refuses a held or unknown book', () => {
+    try {
+      window.history.replaceState({ keep: 1 }, '', '/?view=gallery&uselook=DSOriginalWest001');
+      expect(pendingUseLook()).toBe('DSOriginalWest001');
+      expect(window.location.search).toBe('?view=gallery');
+      expect(window.history.state).toEqual({ keep: 1 });
+      expect(pendingUseLook()).toBeUndefined();
+      for (const slug of ['DSOriginalTide001', 'DSOriginalBubl001', 'nope']) {
+        window.history.replaceState({}, '', `/?view=gallery&uselook=${slug}`);
+        expect(pendingUseLook(), slug).toBeUndefined();
+        expect(window.location.search).toBe('?view=gallery');
+      }
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
   });
 });

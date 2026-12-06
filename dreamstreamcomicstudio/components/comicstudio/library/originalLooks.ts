@@ -68,3 +68,35 @@ export function pendingOriginalLook(): string | undefined {
     sessionStorage.removeItem(pendingKey);
   } catch { /* An unavailable or expired selection simply opens the ordinary form. */ }
 }
+
+/**
+ * A published Original's look actions, as one row on its Library card and on its End card (STY-5; LAY-5 adds "Use this
+ * page design" to the same row). "Start a comic like this" opens New comic led by the look; "Use this look" (signed in)
+ * offers New comic or one of the person's comics. The buttons' names say the book.
+ */
+export const LOOK_ACTIONS = {
+  start: 'Start a comic like this',
+  use: 'Use this look',
+  startLabel: (title: string) => `Start a comic like ${title}`,
+  useLabel: (title: string) => `Use the look of ${title}`
+} as const;
+
+/** The app addresses the End card's look actions lead to (the reader's page is its own document: full navigations). */
+export function lookActionHrefs(slug: string): { start: string; use: string } {
+  const s = encodeURIComponent(slug);
+  return { start: `/?view=dashboard&look=${s}`, use: `/?view=gallery&uselook=${s}` };
+}
+
+/** The Original whose "Use this look" an End card link asked for (`/?view=gallery&uselook=<slug>`), read once. */
+export function pendingUseLook(): string | undefined {
+  try {
+    const url = new URL(window.location.href);
+    const slug = url.searchParams.get('uselook');
+    if (!slug) return undefined;
+    url.searchParams.delete('uselook');
+    window.history.replaceState(window.history.state, '', url);
+    return originalLook(slug) ? slug : undefined;
+  } catch {
+    return undefined;
+  }
+}
