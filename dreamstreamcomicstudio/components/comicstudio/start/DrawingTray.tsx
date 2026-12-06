@@ -1,13 +1,14 @@
-// Add my drawings (KID-4, docs/features/simple-creation.md § Make my comic): the one tray New comic's Simple start holds
-// a creator's drawings in before the comic exists. Up to six, from the photo picker, the camera (a phone), a drop or a
-// paste. Each drawing is made ready on this device (prepareImageFile: turned upright, shrunk to at most 2048 px, hashed)
+// Add my drawings (KID-4, docs/features/simple-creation.md § Make my comic): the one tray New comic holds a creator's
+// drawings in before the comic exists, from the photo picker, the camera (a phone), a drop or a paste. Up to six on the
+// Simple start; up to eight on the Full New comic form (STY-2, docs/features/style-from-drawings.md § New comic), where
+// the drawings lead the look and are studied first: the same tray with `max: 8`, never a second one. Each drawing is made ready on this device (prepareImageFile: turned upright, shrunk to at most 2048 px, hashed)
 // one at a time (phone memory), and shows as a 64 px tile with its state in words: "Getting ready…", "Ready", or
 // "Couldn't add this one" (and, under the tiles, why: "Drawing 2: That file is empty.") with Try again when trying again
 // can help. Nothing is uploaded here and nothing is spent: Make my comic uploads the ready ones to the new comic's inbox
 // (start/uploadDrawings.ts) and its first message carries them, so the Director takes them as the book's look and its
-// hero (KID-2's drawings picked).
+// hero (KID-2's drawings picked). The Full form uploads them to the new comic's Style instead.
 //
-// No style-read row here: reading a drawing's style is STY-1's, a later release.
+// No price here: studying the drawings is a row of the plan's one Approve (or the Look card's direct ask), priced there.
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ImageOff, ImagePlus, Loader2, X } from 'lucide-react';
@@ -17,8 +18,10 @@ import { Button } from '../../ds/Button';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { PREPARE_COPY, PrepareError, RASTER_ACCEPT_ATTR, prepareImageFile, quickReject, type PreparedImage } from '../refs/downscale';
 
-/** At most this many drawings come along with the first message. */
+/** At most this many drawings come along with the Simple start's first message (the tray's default). */
 export const MAX_DRAWINGS = 6;
+/** At most this many on the Full New comic form (the read takes up to eight). */
+export const MAX_FULL_DRAWINGS = 8;
 
 export type DrawingState = 'preparing' | 'ready' | 'failed';
 
@@ -44,6 +47,8 @@ export interface DrawingTrayDeps {
   revokeUrl?: (url: string) => void;
   /** QA scenes and tests only: drawings the tray starts with, added once when it mounts. */
   initial?: readonly DrawingFile[];
+  /** How many drawings the tray holds (default MAX_DRAWINGS: the Simple start's six). */
+  max?: number;
 }
 
 export interface DrawingTrayApi {
@@ -53,6 +58,8 @@ export interface DrawingTrayApi {
   /** A drawing is still getting ready. */
   busy: boolean;
   full: boolean;
+  /** How many it holds. */
+  max: number;
   /** One line about the last thing that did not go as asked (too many, already here, not a picture). */
   notice: string | null;
   add(files: readonly DrawingFile[]): void;
@@ -60,7 +67,9 @@ export interface DrawingTrayApi {
   retry(id: string): void;
 }
 
-export const FULL_COPY = `Up to ${MAX_DRAWINGS} drawings. Remove one to add another.`;
+/** "Up to 6 drawings. Remove one to add another." for a tray of `max`. */
+export const fullCopy = (max: number): string => `Up to ${max} drawings. Remove one to add another.`;
+export const FULL_COPY = fullCopy(MAX_DRAWINGS);
 export const DUPLICATE_COPY = 'That drawing is already here.';
 export const NOT_A_PICTURE_COPY = 'Only pictures can come along.';
 
@@ -93,6 +102,7 @@ const nextId = (): string => `drawing-${Date.now().toString(36)}-${(seq += 1)}`;
 export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
   const depsRef = useRef(deps);
   depsRef.current = deps;
+  const max = Math.max(1, Math.floor(deps.max ?? MAX_DRAWINGS));
   const [drawings, setDrawings] = useState<TrayDrawing[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const files = useRef(new Map<string, DrawingFile>());
@@ -153,9 +163,10 @@ export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
     (incoming: readonly DrawingFile[]) => {
       const pictures = incoming.filter(looksLikeImage);
       let line: string | null = pictures.length < incoming.length ? NOT_A_PICTURE_COPY : null;
-      const room = Math.max(0, MAX_DRAWINGS - list.current.length);
+      const cap = Math.max(1, Math.floor(depsRef.current.max ?? MAX_DRAWINGS));
+      const room = Math.max(0, cap - list.current.length);
       const taken = pictures.slice(0, room);
-      if (pictures.length > room) line = FULL_COPY;
+      if (pictures.length > room) line = fullCopy(cap);
       setNotice(line);
       if (!taken.length) return;
       const added = taken.map((file) => {
@@ -205,7 +216,8 @@ export function useDrawingTray(deps: DrawingTrayDeps = {}): DrawingTrayApi {
     drawings,
     ready,
     busy: drawings.some((d) => d.state === 'preparing'),
-    full: drawings.length >= MAX_DRAWINGS,
+    full: drawings.length >= max,
+    max,
     notice,
     add,
     remove,
@@ -287,7 +299,7 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
           </Button>
         )}
         <span id={`${id}-what`} className={cn('text-[length:var(--ds-text-sm)]', MUTED)}>
-          {tray.full ? `${MAX_DRAWINGS} is the most` : canCapture ? `Up to ${MAX_DRAWINGS}` : `Up to ${MAX_DRAWINGS}, or drop them here`}
+          {tray.full ? `${tray.max} is the most` : canCapture ? `Up to ${tray.max}` : `Up to ${tray.max}, or drop them here`}
         </span>
       </div>
       <input

@@ -5,7 +5,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PrepareError, type PreparedImage } from '../refs/downscale';
-import { DUPLICATE_COPY, DrawingTray, FULL_COPY, MAX_DRAWINGS, NOT_A_PICTURE_COPY, useDrawingTray, type DrawingTrayDeps } from './DrawingTray';
+import { DUPLICATE_COPY, DrawingTray, FULL_COPY, fullCopy, MAX_DRAWINGS, MAX_FULL_DRAWINGS, NOT_A_PICTURE_COPY, useDrawingTray, type DrawingTrayDeps } from './DrawingTray';
 
 afterEach(cleanup);
 
@@ -108,6 +108,18 @@ describe('DrawingTray', () => {
     await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(MAX_DRAWINGS));
     expect(screen.getByRole('status')).toHaveTextContent(FULL_COPY);
     expect(screen.getByRole('button', { name: 'Add my drawings' })).toBeDisabled();
+  });
+
+  it('the Full New comic form\'s tray holds eight (the same tray, its max given); the Simple start keeps six', async () => {
+    expect(MAX_FULL_DRAWINGS).toBe(8);
+    expect(fullCopy(8)).toBe('Up to 8 drawings. Remove one to add another.');
+    render(<Harness d={deps({ max: MAX_FULL_DRAWINGS })} />);
+    expect(screen.getByRole('button', { name: 'Add my drawings' })).toHaveAccessibleDescription('Up to 8, or drop them here');
+    pick(Array.from({ length: 10 }, (_, i) => file(`f${i}.png`)));
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(8));
+    expect(screen.getByRole('status')).toHaveTextContent(fullCopy(8));
+    expect(screen.getByRole('button', { name: 'Add my drawings' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add my drawings' })).toHaveAccessibleDescription('8 is the most');
   });
 
   it('the same drawing twice comes along once', async () => {
