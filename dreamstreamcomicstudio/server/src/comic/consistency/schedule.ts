@@ -64,6 +64,19 @@ export function scheduleRun(doc: ComicDoc, pageIds: readonly string[], opts: Sch
   return { order: [...order.map((page) => page.id), ...pageIds.filter((id) => !known.has(id))], after, evidenceAfter, coverAfter: first?.id ?? null, settle: 'done' };
 }
 
+/**
+ * Same hand (STY-3, style-from-drawings.md § Page 1 first): page 1 of a samples-led run draws first and alone. Every
+ * page that would start at once (another scene chain's first page) and the cover wait for page 1's WHOLE job (its check
+ * included), so a miss in Exactly can stop the run before anything else starts. The default schedule already does this;
+ * scene chains need it. Unknown pilot: the schedule as it was.
+ */
+export function pilotFirst(schedule: RunSchedule, pilotId: string | null | undefined): RunSchedule {
+  if (!pilotId || !schedule.order.includes(pilotId)) return schedule;
+  const after: Record<string, string | null> = { ...schedule.after, [pilotId]: null };
+  for (const id of schedule.order) if (id !== pilotId && !after[id]) after[id] = pilotId;
+  return { ...schedule, order: [pilotId, ...schedule.order.filter((id) => id !== pilotId)], after, coverAfter: pilotId, settle: 'done' };
+}
+
 const drawnForReference = (p: Page): boolean => {
   if (p.render.status !== 'ready' || !p.render.asset?.path || !visualReferenceQcAllows(p.render.qc, false, p.render.asset?.path)) return false;
   const safety = safetyStatusOf(p.render.asset.safety, PLATFORM_CEILING);

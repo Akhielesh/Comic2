@@ -100,6 +100,7 @@ import type { StudioContext, StudioSessionApi } from './types.js';
 import { PLAN_WRITER_PASSES } from './writer.js';
 import { resolveTextRoute } from './textModels.js';
 import { quoteStyleRead } from './style/readRun.js';
+import { stylePilotOf } from '../../../shared/comic/style/check.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const finished = (outcome: ActionOutcome): StartedAction => ({ outcome, done: Promise.resolve() });
@@ -623,7 +624,11 @@ export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActi
   const atRow = plan.stop ? plan.steps.find((s) => s.id === plan.stop!.stepId && s.checkpoint) : undefined;
   const running: WorkPlan = { ...plan, status: 'running', steps: plan.steps.map((s) => (s.status === 'running' || s.status === 'failed' ? { ...s, status: 'todo' as const } : s)) };
   delete running.stop;
-  ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });
+  // Paused on page 1's miss: Resume is the person's Keep going (decision 7), so page 1 is kept as it is and the rest
+  // draws without checking it again.
+  const pilot = plan.stop?.reason === 'style_check' ? stylePilotOf(ctx.session.doc) : undefined;
+  const keep: DocOp[] = pilot?.verdict === 'miss' ? [{ op: 'style_pilot', pilot: { ...pilot, verdict: 'kept', at: Date.now() } }] : [];
+  ctx.session.commit([...keep, { op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });
   return {
     outcome: { status: 'done', message: 'Resumed the plan of work under its approval.' },
     done: runWorkPlan(ctx, planId, { caps: opts.caps, ...(atRow ? { passCheckpoint: atRow.id } : {}) })
@@ -733,6 +738,9 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
   }
   await started.done;
   if (started.stoppedOnCredit?.()) return { kind: 'stop', reason: 'credit' };
+  // Same hand (decision 7): page 1 missed the drawings in Exactly, so the run stopped before the rest; the plan pauses on
+  // it (its Keep going, or Resume here, carries on under the same approval).
+  if (started.stoppedOnStyle?.()) return { kind: 'stop', reason: 'style_check' };
   if (signal.aborted) return { kind: 'stop', reason: 'stopped' };
   // The comic still needs this row's work: some of it did not finish (a failed page, a refused drawing).
   const still = planNeedsFor(plan.kind, ctx.session.doc, planOptsFor(ctx)).find((n) => n.kind === step.kind);
@@ -936,7 +944,9 @@ async function stopPlan(
         ? `Paused before ${position}: “${step.label}” would pass the comic’s budget cap. Raise the budget, then press Resume on the plan’s card.`
         : reason === 'credit'
           ? `Paused before ${position}: not enough ${shortOf} for ${stepNoun(step)}. ${creditWays(ctx, facts.balance)}, then press Resume on the plan’s card.`
-          : `Paused at ${position}: “${step.label}” didn’t finish. Resume on the plan’s card tries it again under the same approval.`;
+          : reason === 'style_check'
+            ? `Paused at ${position}: ${stopHeadline('style_check').toLowerCase()}. Keep going on the Style check (or Resume on the plan’s card) carries on under the same approval; Redraw closer tries page 1 again first.`
+            : `Paused at ${position}: “${step.label}” didn’t finish. Resume on the plan’s card tries it again under the same approval.`;
   const chips: NextStep[] = reason === 'budget' ? [RAISE_BUDGET_STEP] : [];
   commitWithMessage(ctx, facts.say, [{ op: 'work_plan', plan: paused }], inVoice(ctx, text), [], chips);
 }

@@ -1670,6 +1670,8 @@ export interface StyleCheckCard {
   pageId: string;
   rest?: string[];
   cover?: boolean;
+  /** The run was a new take of pages already drawn (render_pages force): Keep going draws the rest the same way. */
+  force?: boolean;
   restUsd?: number;
 }
 

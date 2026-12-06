@@ -5,7 +5,8 @@
 // Older comics: NB-4's QcReport.handmade and handmade.pilot are read through qcStyleOf / stylePilotOf, so a handmade
 // book's checks and its page 1 read the same way here.
 
-import { STYLE_FLAGS, type ComicDoc, type Page, type QcReport, type QcStyle, type StyleFlag, type StylePilot, type TraitAxis } from '../doc.js';
+import { STYLE_FLAGS, type ComicDoc, type Page, type QcReport, type QcStyle, type StyleCheckCard, type StyleFlag, type StylePilot, type TraitAxis } from '../doc.js';
+import type { SpendAction } from '../ops.js';
 import { sampleSet } from './sampleSet.js';
 import { STYLE_PASS, stylePasses } from './thresholds.js';
 
@@ -161,6 +162,18 @@ export const styleNoteLine = (flags: readonly StyleFlag[]): string => {
   const known = STYLE_FLAGS.filter((f) => flags.includes(f));
   if (!known.length) return '';
   return `Correct only: ${known.map((f) => STYLE_NOTE_FIX[f]).join('; ')}. Keep everything else as it is.`;
+};
+
+// ── Keep going ────────────────────────────────────────────────────────────────
+
+/**
+ * What Keep going on a Style check starts: the rest of the run page 1 stopped (its pages, then the cover), drawn the
+ * way the run was (a new take stays a new take). Only the cover left: the cover alone. Nothing left: null.
+ */
+export const styleKeepAction = (card: Pick<StyleCheckCard, 'rest' | 'cover' | 'force'>): Extract<SpendAction, { type: 'render_pages' | 'render_cover' }> | null => {
+  const rest = (card.rest ?? []).filter((id) => typeof id === 'string' && id);
+  if (rest.length) return { type: 'render_pages', pageIds: rest, includeCover: card.cover === true, ...(card.force ? { force: true } : {}) };
+  return card.cover ? { type: 'render_cover' } : null;
 };
 
 /** The flags a Redraw closer of this page asks for: what its check found, or (a sameHand-only miss) the generic drift. */

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyRender, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { loadRamayanaCase, pageByN } from '../golden/promptChecks.js';
 import { MAX_PARALLEL_IMAGES, runAfter } from '../jobs.js';
-import { previousPageFor, scheduleRun, type RunSchedule } from './schedule.js';
+import { pilotFirst, previousPageFor, scheduleRun, type RunSchedule } from './schedule.js';
 
 const ids = (doc: ComicDoc) => doc.pages.map((p) => p.id);
 const id = (doc: ComicDoc, n: number) => pageByN(doc, n).id;
@@ -239,5 +239,61 @@ describe('scene chains: the wall time they cost (measured, not estimated)', () =
     // Page 1, then the five-page Lanka chain in parallel with pages 2–5.
     expect(chained).toBe(6 * (IMAGE_S + CHECK_S));
     expect(chained).toBeLessThan(await wallSeconds(scheduleRun(loadRamayanaCase(), ids(doc), { chains: true }), ids(doc)));
+  });
+});
+
+describe('pilotFirst (STY-3: page 1 first for a run the drawings lead)', () => {
+  it('every page that would start at once and the cover wait for page 1’s whole job; inner links stay as they were', () => {
+    const run: RunSchedule = { order: ['a', 'b', 'c', 'd'], after: { a: null, b: 'a', c: null, d: 'c' }, evidenceAfter: { d: 'b' }, coverAfter: null, settle: 'stored' };
+    const piloted = pilotFirst(run, 'a');
+    expect(piloted.order).toEqual(['a', 'b', 'c', 'd']);
+    expect(piloted.after).toEqual({ a: null, b: 'a', c: 'a', d: 'c' });
+    expect(piloted.evidenceAfter).toEqual({ d: 'b' });
+    expect(piloted.coverAfter).toBe('a');
+    expect(piloted.settle).toBe('done');
+    // A pilot later in the start order moves to the front and starts alone.
+    const late = pilotFirst(run, 'c');
+    expect(late.order[0]).toBe('c');
+    expect(Object.entries(late.after).filter(([, a]) => !a).map(([k]) => k)).toEqual(['c']);
+  });
+
+  it('the real schedule with scene chains: nothing but page 1 starts at once', () => {
+    const doc = twoScenes();
+    const run = scheduleRun(doc, ids(doc), { chains: true });
+    const first = id(doc, 1);
+    const piloted = pilotFirst(run, first);
+    expect(piloted.order[0]).toBe(first);
+    expect(Object.entries(piloted.after).filter(([, a]) => !a).map(([k]) => k)).toEqual([first]);
+    expect(piloted.coverAfter).toBe(first);
+    expect([...piloted.order].sort()).toEqual([...run.order].sort());
+  });
+
+  it('a pilot that is not in the run, or none, leaves the schedule as it was', () => {
+    const doc = loadRamayanaCase();
+    const run = scheduleRun(doc, ids(doc), { chains: true });
+    expect(pilotFirst(run, null)).toBe(run);
+    expect(pilotFirst(run, 'not_a_page')).toBe(run);
+  });
+
+  it('runs: page 1’s image stored is not enough; nothing else starts until its whole job (its check) has settled', async () => {
+    const order = ['p1', 'p2', 'p3'];
+    const run: RunSchedule = pilotFirst({ order, after: { p1: null, p2: null, p3: 'p2' }, coverAfter: null, settle: 'stored' }, 'p1');
+    const started: string[] = [];
+    let releaseP1: () => void = () => undefined;
+    const p1Checked = new Promise<void>((resolve) => (releaseP1 = resolve));
+    const done = runAfter(
+      run.order.map((pid) => ({ id: pid, after: run.after[pid] })),
+      async (item, landed) => {
+        started.push(item.id);
+        landed();
+        if (item.id === 'p1') await p1Checked;
+      },
+      run.settle
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(started).toEqual(['p1']);
+    releaseP1();
+    await done;
+    expect([...started].sort()).toEqual(order);
   });
 });
