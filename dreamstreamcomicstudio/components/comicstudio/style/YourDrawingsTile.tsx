@@ -4,7 +4,8 @@
 //   • "Led by your drawings (3)" or "3 drawings in Style" with [Draw like these] (pages already drawn then read out of
 //     date; nothing is redrawn until the person approves it);
 //   • a scrolling strip: each drawing with Send first (★, one per comic), Hide (kept, not sent) and Remove (Undo toast);
-//   • [Add drawings] (the shared upload queue, its rows under the strip);
+//   • [Add drawings] (the shared upload queue, its rows under the strip) and [Use a look from…] (STY-4: a picture from
+//     another of their comics, their Images or this comic, adopted free with Undo; style/SourceSheet.tsx);
 //   • [Exactly like mine | Inspired by them] (ds Segmented: arrow keys move it; locked at Inspired, with one line why,
 //     when the read saw published art);
 //   • while the drawings lead: the Look card's panel variant (style/LookCard.tsx: what the read learned, [Read my
@@ -13,7 +14,7 @@
 // Phones: full width, the strip scrolls, every target is 44 px. Phones on their side (compact-h): the strip sits beside the
 // controls. Tablets: two columns. The Style tab clamps it as its hero. Hidden when COMIC_STYLE_SAMPLES is off.
 
-import React, { useId, useRef } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { EyeOff, ImagePlus, Images, PenLine, Star, Trash2 } from 'lucide-react';
 import type { RefAsset } from '../../../shared/comic/doc';
 import { effectiveRating } from '../../../shared/comic/safety';
@@ -32,6 +33,7 @@ import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { DRAWINGS_COPY, STRENGTH_OPTIONS, STYLE_OWNER, drawingsView, leadOps, refNoun } from './drawingsModel';
 import { LookCard } from './LookCard';
 import { LOOK_COPY } from './lookModel';
+import { SourceOpener, SourceSheet } from './SourceSheet';
 import '../handmade/handmade.css';
 
 export interface YourDrawingsTileProps {
@@ -107,6 +109,9 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
   const uploads = useRefUpload(studio, transport ? { transport } : {});
   const pick = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  // "Use a look from…" (STY-4): a picture the person already has, adopted for free.
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const sourceBtn = useRef<HTMLButtonElement>(null);
   const doc = studio.doc;
   if (!doc) return null;
   const view = drawingsView(doc, studio.caps);
@@ -194,6 +199,8 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
             </Button>
           )}
           {adds && full && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{DRAWINGS_COPY.full(view.cap)}</p>}
+          <SourceOpener buttonRef={sourceBtn} onOpen={() => setSourceOpen(true)} />
+          <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={sourceBtn} onPickFiles={adds && !full ? () => pick.current?.click() : undefined} />
           {onManage && (
             <Button variant="ghost" onClick={onManage}>
               <Images aria-hidden />

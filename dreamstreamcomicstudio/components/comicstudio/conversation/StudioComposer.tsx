@@ -65,7 +65,7 @@
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
 import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
 import { SHORT_PHONE_PX, actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal, type ComposerFit } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
@@ -79,6 +79,9 @@ import { ACCEPT_ATTR, RASTER_ACCEPT_ATTR, isSvgFile, prepareImageFile, quickReje
 import { UploadQueue } from '../refs/UploadQueue';
 import { HandmadeNudge } from '../handmade/HandmadeNudge';
 import { StyleNudge } from '../style/StyleNudge';
+import { SOURCE_COPY } from '../style/sourceModel';
+import { SourceSheet } from '../style/SourceSheet';
+import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { BLOCKED_COPY, type UploadItem } from '../refs/useRefUpload';
 import { AssignMenu, targetLabel } from './AssignMenu';
 import { DictationButton } from '../../chat/DictationButton';
@@ -572,6 +575,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const [panel, setPanel] = useState<ComposerPanel | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [savedPhotosOpen, setSavedPhotosOpen] = useState(false);
+  // "From my comics and images" (STY-4): the "Use a look from…" sheet, where the drawings flag is on.
+  const [sourceOpen, setSourceOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1821,6 +1826,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         <div role="menu" aria-label="Add to your message" className="flex flex-col p-1.5">
           {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', 'Character photos or style references', () => photoInputRef.current?.click())}
           {savedPhotos.length > 0 && attachRow('saved', <ImageIcon className="h-4 w-4" />, 'Saved images', 'Reuse an image from this comic’s inbox', () => setSavedPhotosOpen(true))}
+          {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, SOURCE_COPY.composerDetail, () => setSourceOpen(true))}
           {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => cameraInputRef.current?.click())}
           {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
           {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
@@ -1856,6 +1862,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           )}
         </div>
       </AdaptiveSheet>
+
+      {doc && styleSamplesOn(studio.caps) && (
+        <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => photoInputRef.current?.click()} />
+      )}
 
       {doc && researchOpen && (
         <AdaptiveSheet

@@ -19,8 +19,8 @@
 // (shared/comic/style/readQuote.ts) and travels with the tap, so a price that grew asks again. Ink only: no hue, no
 // spark, and the palette never sits beside the price.
 
-import React, { useId, useMemo, useState } from 'react';
-import { BookOpenText, Camera, Check, Eye, Palette, ScanSearch } from 'lucide-react';
+import React, { useId, useMemo, useRef, useState } from 'react';
+import { BookOpenText, Camera, Check, Eye, Images, Palette, ScanSearch } from 'lucide-react';
 import { styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
 import type { Card } from '../../../shared/comic/doc';
 import { effectiveRating } from '../../../shared/comic/safety';
@@ -46,6 +46,8 @@ import type { ComicStudioController } from '../useStudio';
 import { useVoice } from '../voice/useVoice';
 import { leadOps, STRENGTH_OPTIONS } from './drawingsModel';
 import { chipOp, customWordsOf, groupLeadOps, kidsSpeech, LOOK_COPY, lookView, tuneOp, type LookCardView, type LookTraitRow } from './lookModel';
+import { fromLineOf, SOURCE_COPY } from './sourceModel';
+import { SourceSheet } from './SourceSheet';
 import '../handmade/handmade.css';
 
 // The read's approval card, loaded when a read waits for one. A static import would close a loop (the refs drawer →
@@ -282,24 +284,56 @@ function TraitRow({ studio, row, kids, rating, act }: { studio: StudioController
   );
 }
 
-/** The card's own strip (chat card): the drawings it learned from, a neutral ink scan line on each while it studies. */
+/**
+ * The card's own strip (chat card): the drawings it learned from, a neutral ink scan line on each while it studies. A
+ * sample adopted from another comic or from Images says where it came from under it ("From: Sky Lanterns"); the last
+ * tile opens "Use a look from…" (STY-4: a picture the person already has, adopted free with Undo).
+ */
 function SampleStrip({ studio, view, studying, rating }: { studio: StudioController; view: LookCardView; studying: boolean; rating: ReturnType<typeof effectiveRating>['rating'] }) {
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   if (!view.samples.length) return null;
   return (
-    <ul className="m-0 flex min-w-0 list-none gap-2 overflow-x-auto p-0 pb-1 [scrollbar-width:thin]" aria-label="The drawings I learn from" data-slot="look-strip">
-      {view.samples.map(({ ref, n }) => {
-        const src = studio.urlFor(ref, { width: 160 });
-        const name = `Drawing ${n}`;
-        return (
-          <li key={ref.path} className={cn('relative size-16 shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE)}>
-            <SafetyVeil asset={ref} rating={rating}>
-              {src ? <img src={src} alt={name} loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" /> : <span className="studio-shimmer block h-full w-full" role="img" aria-label={name} />}
-            </SafetyVeil>
-            {studying && <span className="hm-scan" aria-hidden />}
+    <>
+      <ul className="m-0 flex min-w-0 list-none gap-2 overflow-x-auto p-0 pb-1 [scrollbar-width:thin]" aria-label="The drawings I learn from" data-slot="look-strip">
+        {view.samples.map(({ ref, n }) => {
+          const src = studio.urlFor(ref, { width: 160 });
+          const from = fromLineOf(ref);
+          const name = from ? `Drawing ${n}, ${from.replace(/^From: /, 'from ')}` : `Drawing ${n}`;
+          return (
+            <li key={ref.path} className="flex w-16 shrink-0 flex-col gap-0.5">
+              <div className={cn('relative size-16 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE)}>
+                <SafetyVeil asset={ref} rating={rating}>
+                  {src ? <img src={src} alt={name} loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" /> : <span className="studio-shimmer block h-full w-full" role="img" aria-label={name} />}
+                </SafetyVeil>
+                {studying && <span className="hm-scan" aria-hidden />}
+              </div>
+              {from && (
+                <span className={cn('truncate text-[10.5px] leading-4', MUTED)} title={from} aria-hidden data-slot="look-from">
+                  {from}
+                </span>
+              )}
+            </li>
+          );
+        })}
+        {styleSamplesOn(studio.caps) && (
+          <li className="shrink-0">
+            <button
+              ref={opener}
+              type="button"
+              onClick={() => setSourceOpen(true)}
+              aria-label={SOURCE_COPY.open}
+              title={SOURCE_COPY.open}
+              data-source-open=""
+              className={cn('grid size-16 place-items-center bg-[var(--ds-surface-soft)] hover:bg-[var(--ds-hover)]', MUTED, RADIUS_CONTROL, HAIRLINE, FOCUS_RING)}
+            >
+              <Images className="size-5" aria-hidden />
+            </button>
           </li>
-        );
-      })}
-    </ul>
+        )}
+      </ul>
+      {styleSamplesOn(studio.caps) && <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={opener} />}
+    </>
   );
 }
 
