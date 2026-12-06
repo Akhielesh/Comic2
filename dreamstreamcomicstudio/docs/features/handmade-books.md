@@ -346,8 +346,9 @@ back as a budget stop is its own card, never hidden behind *See what it costs*).
 
 **Page 1 first, then the Style check.** When the run that drew page 1 ends (`offerRestAfterPilot`), the server offers
 the rest on its own card (a quote). The bench shows **"Your cover"** next to **"Page 1"** (side by side on a tablet or
-a desktop; a swipe row on a phone), the automatic check in words (*Thick marker lines and flat crayon fill match the
-cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
+a desktop; on a phone one over the other, a wipe moved by a swipe or a slider whose `aria-valuetext` says how much of
+each shows, a cross-fade under reduced motion), the automatic check in words (*Thick marker lines and flat crayon fill
+match the cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
 
 - **[Looks like the cover: draw the other 14 · ≈7%]**: the family's verdict (`handmade_pilot`, a client op) and the
   rest card's Approve, in that order. When that card is a budget stop, the card's own budget sentence sits beside it and
@@ -361,6 +362,13 @@ cover.*, or the drift: *Drifted from the cover's style: lines too thin*), then:
 The check says *Checking the style…* (with an hourglass) only while it is on its way for a measured book; a look the
 check never reads (another look, nothing measured, or a check that came back without the style reading) says *Compare
 it with the cover yourself.* (`draw.ts pageCheckWords`).
+
+The pictures, the phone's wipe and slider and the check in words are the one shared Style check card
+(`components/comicstudio/style/StyleCheckCard.tsx`, STY-3, `style-from-drawings.md` § 25); `handmade/StyleCheckCard.tsx`
+is its caller and keeps the book's own buttons, look chips and budget sentence. The pass line is shared too:
+`HANDMADE_PASS` is `STYLE_PASS` (`shared/comic/style/thresholds.ts`), and a book's `QcReport.handmade` and
+`handmade.pilot` read through the same `qcStyleOf` / `stylePilotOf` as a comic the drawings lead. A book never gets
+the generic page-1 pause (its own page 1 first and Style check stand).
 
 **While drawing.** Pages fill the storyboard as they finish. A page that drifts says so (a note in the chat with a
 **Redraw closer to the cover** chip, and the same words under the page on the bench); there is never an automatic paid
@@ -807,6 +815,6 @@ nothing ever plans to redraw it.
   `jobs.ts offerHandmadeBook` / `offerRestAfterPilot` / `handmadeDriftNotice` / `paperlessOf`, `vision.ts`
   (`HANDMADE_VISION_ITEM`), `prompts.ts` (`HANDMADE_CRAFT`, `HANDMADE_PAGE_LINES`, `artworkSheetInstruction`),
   `server/scripts/handmadeEval.ts` (dev only); `components/comicstudio/handmade/DrawStep.tsx` (+ DrawBar),
-  `StyleCheckCard.tsx`, `LookChips.tsx`, `ComesAlive.tsx`, `drawModel.ts`; the reader's "Their page"
+  `StyleCheckCard.tsx` (a caller of `style/StyleCheckCard.tsx`), `LookChips.tsx`, `ComesAlive.tsx`, `drawModel.ts`; the reader's "Their page"
   (`handmade/theirPages.ts`, `reader/ComicReaderView.tsx`, `immersive/ImmersiveReader.tsx`, `immersive/ReaderHud.tsx`,
   `board/ReaderTab.tsx`)
