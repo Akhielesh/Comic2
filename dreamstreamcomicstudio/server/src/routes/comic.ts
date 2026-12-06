@@ -79,6 +79,8 @@ import { notAvailableError } from '../comic/extensions.js';
 import { costFormatterFor, governCard, governDollars, standardPageProviderUsd } from '../comic/costText.js';
 import { ADAPT_SOURCE_IDEA, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, draftShapeOf, runDirectorDraft } from '../comic/directorDraft.js';
 import { draftStyleRead } from '../comic/style/readRun.js';
+import { adoptOriginal } from '../comic/style/adopt.js';
+import { ORIGINAL_STYLE_KITS, isKitKey, type PublishableOriginalKey } from '../../../shared/comic/originalStyles.js';
 import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
@@ -1339,12 +1341,25 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         if (kind === 'storybook') kindOps.push({ op: 'book', patch: { titlePage: true, endPage: true } });
         doc = applyOps(doc, kindOps);
       }
-      const { byok } = keysFor(req);
+      const { byok, contextDeps, keys } = keysFor(req);
       // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
       // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.
       if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsFor(req, byok))) {
         doc = applyOps(doc, withLeadDrafted(doc, [{ op: 'style_lead', lead: 'samples' }]));
       }
+      // "Start a comic like this" (STY-5; style-from-drawings.md § Studio Originals as looks): one of the nine published
+      // Studio Originals by its kit key, adopted once the comic exists (below). A held book or an unknown key is a bad
+      // request (the Library only offers the nine).
+      let styleSource: PublishableOriginalKey | undefined;
+      if (body.styleSource !== undefined) {
+        const src = isObject(body.styleSource) ? body.styleSource : {};
+        if (src.kind !== 'original' || !isKitKey(src.key) || importFrom || body.start !== undefined || Object.keys(src).length !== 2) {
+          throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
+        }
+        styleSource = src.key;
+      }
+      /** False when an idempotent retry found the comic already made (nothing is adopted twice). */
+      let fresh = true;
       const created = store()
         .create({ projectId, userId, doc })
         .catch(async (err: unknown) => {
@@ -1352,6 +1367,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             const previous = await store().load(creationId, userId);
             if (previous?.directorDraft?.idea === idea) {
               doc = previous;
+              fresh = false;
               return;
             }
           }
@@ -1359,11 +1375,33 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           throw err;
         });
       const [caps] = await Promise.all([capsFor(req, byok), created]);
+      // The comic exists: its look is adopted now, free and with Undo, before the first message. A refusal (a comic
+      // whose limit is below the book's) or a failure never blocks creation; the answer says what happened.
+      let lookOutcome: { ok: true; title: string } | { ok: false; words: string } | undefined;
+      if (styleSource && fresh && styleSamplesOn(caps)) {
+        try {
+          const session = await getStudioSession(projectId, userId, store());
+          const lookCtx = createStudioContext({
+            req,
+            session,
+            signalFrom: new AbortController().signal,
+            deps: { ...contextDeps, keys, assets: contextDeps.assets || assets() },
+            caps,
+            rating: effectiveRating(session.doc, caps.ratingCeiling).rating
+          });
+          const result = await adoptOriginal(lookCtx, styleSource, `original:${styleSource}`, 'user');
+          doc = session.doc;
+          lookOutcome = result.ok === true ? { ok: true, title: result.title ?? ORIGINAL_STYLE_KITS[styleSource].title } : { ok: false, words: result.words };
+        } catch (err) {
+          logger.warn('comic_create_look_failed', { projectId, key: styleSource, message: (err as Error)?.message });
+          lookOutcome = { ok: false, words: "That Studio Original's look couldn't be added. Try Use this look again." };
+        }
+      }
       // Comic History: the new comic's "Brought into the new studio" moment links its classic project (H6). Never throws.
       if (importFrom) notifyImported({ projectId, userId, doc, fromProjectId: importFrom, ...(fromVersionId ? { fromVersionId } : {}) });
       logger.info('comic_project_created', { projectId, imported: !!importFrom, ...(kind ? { kind } : {}), ...(doc.handmade ? { start: 'handmade' } : {}) });
       res.set('Cache-Control', 'private, no-store');
-      res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps });
+      res.status(201).json({ projectId, doc, urls: await signDisplay(doc, userId), caps, ...(lookOutcome ? { look: lookOutcome } : {}) });
     })
   );
 
