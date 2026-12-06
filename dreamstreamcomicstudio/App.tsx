@@ -1061,15 +1061,37 @@ const App: React.FC = () => {
     if (mode === 'studio') {
       const accountId = user?.id;
       // The Comic Studio API and document normalization are needed only after explicit creation.
-      const { createStudioProject, uploadStudioRef } = await import('./components/comicstudio/studioApi');
+      const { createStudioProject, loadStudioProject, uploadStudioRef } = await import('./components/comicstudio/studioApi');
       const draftStart = directorCreationId ? await import('./components/comicstudio/live/startDirectorDraft') : null;
       if (!accountId || accountRef.current !== accountId) return;
-      const { projectId, doc } = await createStudioProject({
+      // The Full form's drawings (STY-2, style-from-drawings.md § New comic): they go to the new comic's Style and lead
+      // its look (the server keeps `styleLead` only where caps.styleSamples is on, as the form showed the tray).
+      const styleDrawings = start === undefined && drawings?.length ? drawings : undefined;
+      const { projectId, doc: created } = await createStudioProject({
         title: name.trim() || undefined,
         ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {}),
-        ...(start === 'handmade' ? { start } : {})
+        ...(start === 'handmade' ? { start } : {}),
+        ...(styleDrawings ? { styleLead: true as const } : {})
       }, accountId);
       if (accountRef.current !== accountId) return;
+      let doc = created;
+      if (styleDrawings) {
+        // Uploaded before the studio opens (two at a time, nothing spent); one that cannot come along is left out, and
+        // the Style tab shows the ones that came. Draft it for me then starts on the comic as it is now (the read first);
+        // Work step by step opens on the Style tab.
+        const [{ bringDrawingsToStyle }, { requestTaskTarget }] = await Promise.all([
+          import('./components/comicstudio/start/uploadDrawings'),
+          import('./components/comicstudio/home/workspaceTaskTarget')
+        ]);
+        const next = await bringDrawingsToStyle(projectId, created, styleDrawings, !!draftStart, {
+          upload: uploadStudioRef,
+          load: (id) => loadStudioProject(id),
+          openOnStyle: () => requestTaskTarget(accountId, projectId, 'style'),
+          live: () => accountRef.current === accountId
+        });
+        if (!next) return;
+        doc = next;
+      }
       if (draftStart && doc.directorDraft) {
         setFirstIdea(null);
         // Resume opens an already-running or completed plan without starting a second job.

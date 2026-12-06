@@ -15,9 +15,14 @@ import { hasAccountKey } from '../../services/apiKeys';
 import { usePriceBook } from '../../services/priceSheet';
 import { getLastAllowanceStatus, subscribeAllowanceStatus } from '../../services/usageAllowance';
 import { useCostFormat } from './conversation/cost';
-import { planningCostText, planningOnOwnKey, planningQuote } from './conversation/planningQuote';
+import { planningCostText, planningOnOwnKey, planningQuote, styleReadCostText } from './conversation/planningQuote';
 import { draftShape } from '../../shared/comic/bookShape';
+import { styleSamplesOn, type StudioCaps } from '../../shared/comic/capabilities';
 import { createEmptyDoc } from '../../shared/comic/doc';
+import { estimateStyleRead } from '../../shared/comic/priceBook';
+import { STYLE_READ_SAMPLES_MAX } from '../../shared/comic/style/traits';
+import { DrawingTray, MAX_FULL_DRAWINGS, imageFilesOf, useDrawingTray, type DrawingTrayDeps } from './start/DrawingTray';
+import type { PreparedImage } from './refs/downscale';
 import { HOME_START_HELP } from './home/homeModel';
 import { useTypingHelp } from './typing/useTypingHelp';
 import { useTypingHelpOn } from './typing/useTypingHelpOn';
@@ -94,10 +99,25 @@ export function ComicWorkspaceFrame({ children, title, navigation, onHome }: {
 export interface ComicIdeaFormProps {
   name: string; idea: string; pending: boolean; error: string | null;
   onName(value: string): void; onIdea(value: string): void;
-  onStart(): void; onDraft(): void; onStartBlank(): void; onClassic(): void; onLibrary(): void; onImages?(): void;
+  /** Work step by step / Draft it for me; with drawings in the tray (STY-2), the ready ones come along. */
+  onStart(drawings?: readonly PreparedImage[]): void; onDraft(drawings?: readonly PreparedImage[]): void;
+  onStartBlank(): void; onClassic(): void; onLibrary(): void; onImages?(): void;
   /** "From a handmade book": a new private comic that opens on its Book bench (free). */
   onHandmade?(): void;
+  /**
+   * The account's studio caps once read (GET /api/comic/caps). With caps.styleSamples (STY-2,
+   * docs/features/style-from-drawings.md § New comic) the idea box holds up to 8 drawings, the one tray (start/DrawingTray)
+   * with `max: 8`: they lead the look, and the draft studies them first, at the price the line under the box states.
+   */
+  caps?: Pick<StudioCaps, 'styleSamples' | 'byok' | 'admin' | 'usage'> | null;
+  /** Tests only: the tray's preparation. */
+  trayDeps?: DrawingTrayDeps;
 }
+
+/** The help line once drawings are ready (STY-2): what they are for, in one sentence. */
+export const drawingsLeadHelp = (count: number): string =>
+  `We'll learn the style from your ${count === 1 ? 'drawing' : `${count} drawings`} and draw every page that way.`;
+export const DRAWINGS_GETTING_READY = 'Your drawings are getting ready…';
 
 const STORY_STARTERS = [
   { title: 'The night tram', story: 'last-tram', prompt: 'A night tram stops at a platform missing from every map. One passenger recognizes it.' },
@@ -135,17 +155,39 @@ function usePlanningCost(idea: string): string | null {
   return hasIdea ? planningCostText(planningQuote(idea, { byok, prices, shape: draftShape(NEW_COMIC, undefined, idea) }), cost) : null;
 }
 
-export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages, onHandmade }: ComicIdeaFormProps) {
+/**
+ * What studying the tray's drawings first costs (STY-2, style-from-drawings.md § New comic): the one price function
+ * (shared priceBook.ts estimateStyleRead, over the drawings' sizes, as the plan row and the gate price it), in the
+ * person's terms (a share for governed people, never $). Null without drawings that lead.
+ */
+function useStyleReadCost(on: boolean, drawings: readonly PreparedImage[], caps: ComicIdeaFormProps['caps']): string | null {
+  const byok = !!caps?.byok;
+  const cost = useCostFormat({ byok, caps: caps ?? null });
+  if (!on || !drawings.length) return null;
+  const sent = drawings.slice(0, STYLE_READ_SAMPLES_MAX);
+  return styleReadCostText(sent.length, estimateStyleRead(sent.map((d) => ({ w: d.w, h: d.h })), { byok }).usd, cost);
+}
+
+export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onStart, onDraft, onStartBlank, onClassic, onLibrary, onImages, onHandmade, caps, trayDeps }: ComicIdeaFormProps) {
   const id = useId();
   const script = useRef<HTMLTextAreaElement>(null);
   // Typing help (KID-5, voice-dictation.md § Typing help): small typos fixed on the device after a pause, with Undo; a
   // pasted script is left as it came.
   const typingOn = useTypingHelpOn();
   const typing = useTypingHelp({ ref: script, enabled: typingOn && !pending, value: idea });
+  // Your drawings lead (STY-2): the one tray, up to 8 here (Simple start keeps 6). Nothing uploads or spends until a start.
+  const samplesOn = styleSamplesOn(caps);
+  const tray = useDrawingTray({ ...trayDeps, max: MAX_FULL_DRAWINGS });
+  const drawings = samplesOn ? tray.ready : [];
+  const trayBusy = samplesOn && tray.busy;
   const hasScript = Boolean(idea.trim());
   const planningCost = usePlanningCost(idea);
-  const described = planningCost ? `${id}-help ${id}-cost` : `${id}-help`;
-  const canStart = !pending && hasScript;
+  const readCost = useStyleReadCost(samplesOn && hasScript, drawings, caps);
+  const costLine = planningCost ? (readCost ? `${planningCost} ${readCost}` : planningCost) : null;
+  const help = trayBusy ? DRAWINGS_GETTING_READY : drawings.length ? drawingsLeadHelp(drawings.length) : HOME_START_HELP;
+  const described = costLine ? `${id}-help ${id}-cost` : `${id}-help`;
+  const canStart = !pending && hasScript && !trayBusy;
+  const withDrawings = drawings.length ? drawings : undefined;
   const starterPrefix = hasScript ? `${idea}\n\n` : '';
   return <section className="comic-idea-entry" aria-labelledby={`${id}-heading`}>
     <div className="comic-idea-writing">
@@ -154,7 +196,7 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
       {onHandmade && <HandmadeStart className="comic-idea-handmade-phone" disabled={pending} onClick={onHandmade} />}
       <form className="comic-idea-form" onSubmit={event => {
         event.preventDefault();
-        if (canStart) onDraft();
+        if (canStart) onDraft(withDrawings);
       }}>
         <div className="comic-idea-compose">
           <label className="sr-only" htmlFor={`${id}-idea`}>Your comic idea or script</label>
@@ -162,6 +204,13 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
             ref={script} id={`${id}-idea`} value={idea} onChange={event => onIdea(event.target.value)}
             disabled={pending} maxLength={SCRIPT_LIMIT} aria-describedby={described}
             placeholder="A lighthouse keeper receives a letter from a ship that vanished years ago…"
+            onPaste={samplesOn ? (event) => {
+              // A pasted picture goes to the drawings; words paste as words.
+              const images = imageFilesOf(event.clipboardData);
+              if (!images.length) return;
+              event.preventDefault();
+              tray.add(images);
+            } : undefined}
             onKeyDown={event => {
               if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
               event.preventDefault();
@@ -169,11 +218,12 @@ export function ComicIdeaForm({ name, idea, pending, error, onName, onIdea, onSt
             }}
           />
           <TypingHelpRow help={typing} className="px-3" />
-          <p id={`${id}-help`} className="comic-idea-help">{HOME_START_HELP}</p>
-          {planningCost && <p id={`${id}-cost`} className="comic-idea-help comic-idea-cost">{planningCost}</p>}
+          {samplesOn && <DrawingTray tray={tray} disabled={pending} className="comic-idea-drawings" />}
+          <p id={`${id}-help`} className="comic-idea-help">{help}</p>
+          {costLine && <p id={`${id}-cost`} className="comic-idea-help comic-idea-cost">{costLine}</p>}
           <div className="comic-idea-compose-actions">
-            <button type="submit" className="comic-idea-start" disabled={!canStart} aria-describedby={planningCost ? `${id}-cost` : undefined}>{pending ? <><Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />Preparing…</> : <>Draft it for me <ArrowRight aria-hidden /></>}</button>
-            <button type="button" className="comic-idea-hands-on" disabled={!canStart} onClick={onStart}>Work step by step</button>
+            <button type="submit" className="comic-idea-start" disabled={!canStart} aria-describedby={costLine ? `${id}-cost` : undefined}>{pending ? <><Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />Preparing…</> : <>Draft it for me <ArrowRight aria-hidden /></>}</button>
+            <button type="button" className="comic-idea-hands-on" disabled={!canStart} onClick={() => onStart(withDrawings)}>Work step by step</button>
           </div>
         </div>
         {error && <p className="comic-idea-error" role="alert">{error}</p>}

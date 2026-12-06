@@ -429,7 +429,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     }
   };
 
-  const startIdea = async (intent: 'hands-on' | 'director' | 'blank' = 'hands-on') => {
+  // `drawings` (STY-2, style-from-drawings.md § New comic): the Full form's ready drawings, which go to the new comic's
+  // Style and lead its look (only where caps.styleSamples showed the tray).
+  const startIdea = async (intent: 'hands-on' | 'director' | 'blank' = 'hands-on', drawings?: readonly PreparedImage[]) => {
     const blank = intent === 'blank';
     if (createInFlightRef.current || (!blank && !draft.idea.trim())) return;
     createInFlightRef.current = true;
@@ -437,8 +439,11 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     setCreatePending('studio');
     try {
       const title = newProjectName.trim().slice(0, PROJECT_NAME_MAX);
+      const withDrawings = !blank && drawings?.length ? drawings : undefined;
       if (intent === 'director') {
-        await onCreateProject(title, 'studio', draft.idea, draft.directorCreationId());
+        await (withDrawings ? onCreateProject(title, 'studio', draft.idea, draft.directorCreationId(), undefined, withDrawings) : onCreateProject(title, 'studio', draft.idea, draft.directorCreationId()));
+      } else if (withDrawings) {
+        await onCreateProject(title, 'studio', draft.idea, undefined, undefined, withDrawings);
       } else {
         await onCreateProject(title, 'studio', blank ? undefined : draft.idea);
       }
@@ -851,9 +856,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         ways={{ onDraft: () => void startIdea('director'), onStart: () => void startIdea(), onStartBlank: () => void startIdea('blank'), onClassic: () => setClassicForm(true),
           onHandmade: () => void startHandmade(), onImages: onNavigate && (() => onNavigate('images')) }} />
       : <ComicIdeaForm name={newProjectName} idea={draft.idea} pending={!!createPending} error={createError}
-        onName={setNewProjectName} onIdea={draft.setIdea} onStart={() => void startIdea()} onDraft={() => void startIdea('director')} onStartBlank={() => void startIdea('blank')}
+        onName={setNewProjectName} onIdea={draft.setIdea} onStart={(drawings) => void startIdea('hands-on', drawings)} onDraft={(drawings) => void startIdea('director', drawings)} onStartBlank={() => void startIdea('blank')}
         onImages={onNavigate && (() => onNavigate('images'))} onClassic={() => setClassicForm(true)} onLibrary={() => onNavigate?.('gallery')}
-        onHandmade={() => void startHandmade()} />}
+        onHandmade={() => void startHandmade()} caps={simpleStart.caps} />}
     </> : dashboard}
   </ComicWorkspaceFrame>;
 };

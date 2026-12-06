@@ -10,6 +10,15 @@ const studioApi = vi.hoisted(() => ({
 }));
 
 vi.mock('./comicstudio/studioApi', () => ({ streamStudio: studioApi.streamStudio, fetchCaps: studioApi.fetchCaps, peekCaps: studioApi.peekCaps }));
+// The drawings tray's preparation (no canvas in jsdom): a drawing is ready as it came (STY-2's Full form tests).
+vi.mock('./comicstudio/refs/downscale', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./comicstudio/refs/downscale')>();
+  return {
+    ...real,
+    quickReject: async () => null,
+    prepareImageFile: async (f: File) => ({ blob: f, mimeType: f.type, w: 1200, h: 900, hash: `h-${f.name}`, name: f.name, bytes: f.size, sourceBytes: f.size })
+  };
+});
 vi.mock('./DataRescue', () => ({ DataRescue: () => null }));
 vi.mock('./ReadinessChecklist', () => ({ ReadinessChecklist: () => null }));
 vi.mock('./common/SmartImage', () => ({
@@ -339,6 +348,61 @@ describe('Comic Studio new comic: Simple | Full', () => {
     renderDashboard([studioProject()], { comicWorkspace: true, accountId: 'author-a' });
     await flush();
     expect(studioApi.fetchCaps).not.toHaveBeenCalled();
+  });
+});
+
+// STY-2 (docs/features/style-from-drawings.md § New comic): with caps.styleSamples the Full form's idea box holds the one
+// drawings tray (up to 8), and both starts bring the ready drawings to the new comic, which App sends to its Style.
+describe('Comic Studio new comic: drawings on the Full form', () => {
+  const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };
+  const pickDrawings = (names: string[]) => {
+    const input = document.querySelector<HTMLInputElement>('[data-drawing-input="pick"]')!;
+    Object.defineProperty(input, 'files', { value: names.map((n) => new File([n], n, { type: 'image/png' })), configurable: true });
+    fireEvent.change(input);
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    studioApi.peekCaps.mockReturnValue(undefined);
+  });
+
+  it('Draft it for me brings the ready drawings along, after the idea and its draft id', async () => {
+    studioApi.fetchCaps.mockResolvedValue({ simple: false, styleSamples: true });
+    const { props } = renderDashboard([], options);
+    await screen.findByRole('button', { name: 'Add my drawings' });
+    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
+    pickDrawings(['a.png', 'b.png']);
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2));
+    expect(screen.getByText("We'll learn the style from your 2 drawings and draw every page that way.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Draft it for me/ }));
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledOnce());
+    const [name, mode, idea, creationId, start, drawings] = vi.mocked(props.onCreateProject).mock.calls[0] as unknown[];
+    expect([name, mode, idea, start]).toEqual(['', 'studio', 'A lighthouse keeper', undefined]);
+    expect(typeof creationId).toBe('string');
+    expect((drawings as { name: string }[]).map((d) => d.name)).toEqual(['a.png', 'b.png']);
+  });
+
+  it('Work step by step brings them too (no draft id)', async () => {
+    studioApi.fetchCaps.mockResolvedValue({ simple: false, styleSamples: true });
+    const { props } = renderDashboard([], options);
+    await screen.findByRole('button', { name: 'Add my drawings' });
+    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
+    pickDrawings(['a.png']);
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledOnce());
+    const call = vi.mocked(props.onCreateProject).mock.calls[0] as unknown[];
+    expect(call.slice(0, 5)).toEqual(['', 'studio', 'A lighthouse keeper', undefined, undefined]);
+    expect(call[5]).toHaveLength(1);
+  });
+
+  it('without the flag the Full form has no tray, and its starts are as they were', async () => {
+    studioApi.fetchCaps.mockResolvedValue({ simple: false });
+    const { props } = renderDashboard([], options);
+    await flush();
+    expect(screen.queryByRole('button', { name: 'Add my drawings' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A lighthouse keeper'));
   });
 });
 

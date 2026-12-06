@@ -366,6 +366,11 @@ export async function createStudioProject(input: {
   importFromProjectId?: string;
   /** "From a handmade book": the comic starts as a handmade book (private, 3:4, overlay lettering, kids). */
   start?: 'handmade';
+  /**
+   * New comic with drawings (STY-2, style-from-drawings.md § New comic): the drawings uploaded to Style next lead the
+   * look, so nothing picks a preset over them. The server honours it only where caps.styleSamples is on.
+   */
+  styleLead?: true;
 }, expectedAccountId?: string): Promise<StudioProjectResponse & { projectId: string }> {
   try {
     const res = await post<typeof input, { projectId?: unknown; doc?: unknown; urls?: unknown; caps?: unknown }>('/api/comic/projects', input, expectedAccountId ? { expectedAccountId } : undefined);

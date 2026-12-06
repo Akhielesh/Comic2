@@ -86,3 +86,17 @@ export const planningOnOwnKey = (
   if (!status || !hasOpenRouterKey) return false;
   return status.usePlatformAllowance === false || (status.exhausted && status.byokFallbackMode === 'auto');
 };
+
+/**
+ * The read a draft with drawings starts with (STY-2, docs/features/style-from-drawings.md § New comic), in the same
+ * words as the planning line it follows: "Studying your 3 drawings first uses about 0.1% of your usage." The amount is
+ * the one price function's (shared priceBook.ts estimateStyleRead, as the plan row and the gate price it); the person's
+ * terms come from `cost` (a share for governed people, never $). Null without drawings.
+ */
+export const styleReadCostText = (count: number, usd: number, cost: Pick<CostFormat, 'spoken'>): string | null => {
+  if (!(count > 0)) return null;
+  const what = count === 1 ? 'your drawing' : `your ${count} drawings`;
+  const amount = cost.spoken(usd);
+  if (amount === 'free') return `Studying ${what} first is free.`;
+  return `Studying ${what} first uses ${amountInSentence(amount)}.`;
+};
