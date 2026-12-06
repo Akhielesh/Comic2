@@ -1729,6 +1729,8 @@ const StoryboardShowcase = React.lazy(() => import('../comicstudio/confidence/St
 const PremiereShowcase = React.lazy(() => import('../comicstudio/premiere/PremiereGallery'));
 /** Your drawings lead: the Your drawings tile before and while the drawings lead, empty, and the composer's nudge (synthetic doodles only). */
 const StyleSamplesShowcase = React.lazy(() => import('../comicstudio/style/StyleSamplesGallery'));
+/** Use what's already yours: the "Use a look from…" sheet on each tab, a comic opening, no other comics, picture options in the chat, the Look card's "From:" and every reason a picture can't be used (synthetic doodles only). */
+const SourceShowcase = React.lazy(() => import('../comicstudio/style/SourceGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1838,6 +1840,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the your drawings showcase" />}>
         <StyleSamplesShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Use what’s already yours: a picture from the person’s other comics, their Images or this comic becomes the look, a character or a place with one free tap and Undo; when a rule keeps one out, one plain sentence and the closest looks.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the use what’s yours showcase" />}>
+        <SourceShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
