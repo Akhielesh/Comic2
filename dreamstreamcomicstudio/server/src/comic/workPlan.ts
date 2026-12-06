@@ -20,8 +20,14 @@
 // stops are kind-agnostic. 'book' (KID-4) is a Simple start's picture book: its offer also says whether the payer can
 // cover it (and which shorter book would fit), and while it is offered it is re-derived after every free change
 // (refreshOfferedBook), so the Book card's total and Make it!'s quote follow a Look, Length or Friends pick.
+//
+// Your drawings lead (STY-2): a comic led by the person's drawings, whose set has no current read, gets a first row
+// 'read' ("Learn the style from your N drawings"; a book's "Study your drawings") when the flag admits the person and a
+// reading model can run (planOptsFor). It is quoted with the one price function (style/readRun.ts quoteStyleRead), runs
+// the read_style action confirmed by the plan, pays on the text route, and a read that fails (not charged) never stops
+// the plan: the drawings still lead with their measured words.
 
-import { simpleOn, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import {
   newId,
   renderTargetKey,
@@ -57,6 +63,7 @@ import {
   stepLabel,
   stepNoun,
   stopHeadline,
+  type PlanNeedOpts,
   type StepNeed
 } from '../../../shared/comic/workPlan.js';
 import { logger } from '../lib/logger.js';
@@ -91,6 +98,8 @@ import {
 } from './jobs.js';
 import type { StudioContext, StudioSessionApi } from './types.js';
 import { PLAN_WRITER_PASSES } from './writer.js';
+import { resolveTextRoute } from './textModels.js';
+import { quoteStyleRead } from './style/readRun.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const finished = (outcome: ActionOutcome): StartedAction => ({ outcome, done: Promise.resolve() });
@@ -99,7 +108,7 @@ const finished = (outcome: ActionOutcome): StartedAction => ({ outcome, done: Pr
 
 /** What a plan kind needs from the comic as it stands (shared derivation), and which action runs each of its rows. */
 export interface PlanKindSpec {
-  needs(doc: ComicDoc): StepNeed[];
+  needs(doc: ComicDoc, opts?: PlanNeedOpts): StepNeed[];
 }
 
 /** The plan kinds the server can offer and run. A later kind adds its entry here (and its rows' actions in stepAction). */
@@ -108,10 +117,15 @@ export const PLAN_KINDS: Record<WorkPlanKind, PlanKindSpec> = {
   book: { needs: bookPlanFor }
 };
 
-/** The steps a plan of this kind would hold now (empty when there is nothing to do). */
-export const planNeedsFor = (kind: WorkPlanKind, doc: ComicDoc): StepNeed[] => PLAN_KINDS[kind]?.needs(doc) ?? [];
+/** What the server adds to the shared derivation: the drawings can be read (the flag admits this person, a reading model
+ *  can run). */
+export const planOptsFor = (ctx: Pick<StudioContext, 'caps' | 'keys'>): PlanNeedOpts => ({ styleRead: styleSamplesOn(ctx.caps) && !!resolveTextRoute('vision', ctx.keys) });
 
-/** The image spend a row runs, or null for a row that is not an image spend ('plan' runs the writer; 'ready' is free). */
+/** The steps a plan of this kind would hold now (empty when there is nothing to do). */
+export const planNeedsFor = (kind: WorkPlanKind, doc: ComicDoc, opts: PlanNeedOpts = {}): StepNeed[] => PLAN_KINDS[kind]?.needs(doc, opts) ?? [];
+
+/** The image spend a row runs, or null for a row that is not an image spend ('plan' runs the writer, 'read' the style
+ *  read; 'ready' is free). */
 export const stepAction = (step: Pick<WorkStep, 'kind'>): SpendAction | null => {
   switch (step.kind) {
     case 'sheets':
@@ -143,6 +157,9 @@ const isPlanned = (doc: ComicDoc) => doc.planStatus !== 'none' && doc.pages.leng
 async function quoteStep(ctx: StudioContext, kind: WorkStepKind, count: number | undefined, sheetsFirst: boolean): Promise<StepQuote> {
   const doc = ctx.session.doc;
   switch (kind) {
+    case 'read':
+      // The one price function of the read (the Look card's button and the draft's quote use it too).
+      return { usd: quoteStyleRead(ctx).usd };
     case 'plan': {
       const pass = planPagesUsd(doc, spendIsByok(ctx.keys), { text: await textRatesWithin(ctx) });
       return { usd: pass, maxUsd: round4(PLAN_WRITER_PASSES * pass) };
@@ -224,7 +241,7 @@ const rowBound = (step: WorkStep, fresh: Readonly<Record<string, number>>): numb
 
 /** What the payer of this row has left (the writer pays on the text route; the drawing on the page model's key). */
 async function rowBalance(ctx: StudioContext, step: WorkStep, needUsd: number): Promise<CreditBudget> {
-  if (step.kind === 'plan') {
+  if (step.kind === 'plan' || step.kind === 'read') {
     const payer = textPayerOf(ctx.keys);
     if (!payer) return { known: false };
     return creditBudgetFor(ctx, payer, { needUsd, heldUsd: heldUsdFor(ctx.session, payer) });
@@ -321,7 +338,7 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
   const current = doc.workPlan;
   const replacing = !!current && !!opts.replacing && current.id === opts.replacing.id;
   if (current?.status === 'running' && !replacing) return { ok: false, reason: 'A plan of work is already running. It carries on by itself; Stop pauses it.' };
-  const needs = planNeedsFor(kind, doc);
+  const needs = planNeedsFor(kind, doc, planOptsFor(ctx));
   const real = needs.filter((n) => n.kind !== 'ready');
   if (!real.length || real.length < (opts.minSteps ?? 2)) {
     return { ok: false, reason: real.length ? 'One step is left: start it directly (it states its cost), no plan needed.' : 'Nothing is left to do: the comic is drawn and current.' };
@@ -384,7 +401,7 @@ export async function refreshOfferedBook(ctx: StudioContext): Promise<boolean> {
   try {
     const plan = ctx.session.doc.workPlan;
     if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return false;
-    const needs = planNeedsFor('book', ctx.session.doc);
+    const needs = planNeedsFor('book', ctx.session.doc, planOptsFor(ctx));
     if (!needs.length) return false;
     const steps = await priceRunSteps(ctx, needs, 'book');
     const checked = new Set(plan.steps.filter((s) => s.checkpoint).map((s) => s.kind));
@@ -472,7 +489,7 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
 
   // The quote the card showed (a card for an older version of this plan, or a client that sent none, re-quotes).
   const shown = typeof action.quotedUsd === 'number' && Number.isFinite(action.quotedUsd) ? action.quotedUsd : null;
-  const needs = planNeedsFor(plan.kind, ctx.session.doc);
+  const needs = planNeedsFor(plan.kind, ctx.session.doc, planOptsFor(ctx));
   const fresh = await freshQuotes(ctx, plan, needs);
   if (!offeredPlan(ctx, plan.id)) return lateApprove(ctx, opts, plan.id);
   const reason: WorkPlanStopReason | null =
@@ -643,6 +660,8 @@ const patchSteps = (ctx: StudioContext, plan: WorkPlan, patch: (s: WorkStep) => 
 export const rowSpendOf = (doc: ComicDoc, step: Pick<WorkStep, 'kind'>): ((entry: SpendEntry) => boolean) => {
   const sheetKeys = () => new Set(sheetTargets(doc).map((c) => renderTargetKey({ kind: 'sheet', id: c.id })));
   switch (step.kind) {
+    case 'read':
+      return (e) => e.kind === 'style_read';
     case 'plan':
       return (e) => e.kind === 'plan';
     case 'sheets': {
@@ -685,6 +704,22 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
     if (outcome.code === 'BUDGET_EXCEEDED') return { kind: 'stop', reason: 'budget' };
     return { kind: 'stop', reason: signal.aborted ? 'stopped' : 'failed' };
   }
+  if (step.kind === 'read') {
+    const started = await startAction(ctx, { type: 'read_style', quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) }, base);
+    const outcome = started.outcome;
+    if (outcome.status === 'gated') return { kind: 'stop', reason: outcome.gate.reason === 'budget' ? 'budget' : 'price' };
+    if (outcome.status === 'blocked') {
+      if (outcome.code === 'BILLING_DENIED') return { kind: 'stop', reason: 'credit' };
+      if (outcome.code === 'BUDGET_EXCEEDED') return { kind: 'stop', reason: 'budget' };
+      // The read cannot run (no reading model any more, the drawings no longer lead): the plan carries on without it.
+      return { kind: 'done' };
+    }
+    await started.done;
+    if (started.stoppedOnCredit?.()) return { kind: 'stop', reason: 'credit' };
+    if (signal.aborted) return { kind: 'stop', reason: 'stopped' };
+    // A read that failed (not charged) never stops the plan: the drawings still lead, with their measured words.
+    return { kind: 'done' };
+  }
   const action = stepAction(step);
   if (!action) return { kind: 'done' };
   const started = await startAction(ctx, { ...action, quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) } as StudioAction, base);
@@ -700,7 +735,7 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
   if (started.stoppedOnCredit?.()) return { kind: 'stop', reason: 'credit' };
   if (signal.aborted) return { kind: 'stop', reason: 'stopped' };
   // The comic still needs this row's work: some of it did not finish (a failed page, a refused drawing).
-  const still = planNeedsFor(plan.kind, ctx.session.doc).find((n) => n.kind === step.kind);
+  const still = planNeedsFor(plan.kind, ctx.session.doc, planOptsFor(ctx)).find((n) => n.kind === step.kind);
   return still ? { kind: 'stop', reason: 'failed' } : { kind: 'done' };
 }
 
@@ -734,6 +769,8 @@ const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, ste
 const seenWords = (plan: WorkPlan, step: WorkStep): string => {
   const before = plan.steps[plan.steps.indexOf(step) - 1];
   switch (before?.kind) {
+    case 'read':
+      return 'what I learned from your drawings';
     case 'plan':
       return 'the page plan';
     case 'sheets':
@@ -764,7 +801,7 @@ export async function runWorkPlan(ctx: StudioContext, planId: string, run: { cap
       plan = livePlan(ctx, planId);
       if (!plan) return;
       const doc = ctx.session.doc;
-      const needs = planNeedsFor(plan.kind, doc);
+      const needs = planNeedsFor(plan.kind, doc, planOptsFor(ctx));
       // Rows the comic no longer needs (done some other way meanwhile) are done; "Ready to publish" runs when it is next.
       const skip = remainingSteps(plan).filter((s) => s.kind !== 'ready' && s.status !== 'running' && !needs.some((n) => n.kind === s.kind));
       if (skip.length) plan = patchSteps(ctx, plan, (s) => (skip.includes(s) ? { ...s, status: 'done' } : s));
@@ -806,7 +843,7 @@ export async function runWorkPlan(ctx: StudioContext, planId: string, run: { cap
       plan = patchSteps(ctx, now, (s) =>
         s.id === step.id ? { ...s, status: result.kind === 'done' ? 'done' : 'todo', spentUsd: round4((s.spentUsd ?? 0) + spent) } : s
       );
-      if (result.kind === 'stop') return stopPlan(ctx, plan, result.reason, step, { needs: planNeedsFor(plan.kind, ctx.session.doc), fresh: {}, say });
+      if (result.kind === 'stop') return stopPlan(ctx, plan, result.reason, step, { needs: planNeedsFor(plan.kind, ctx.session.doc, planOptsFor(ctx)), fresh: {}, say });
     }
     // A run that went round this many times without finishing is not making progress: pause it honestly.
     const last = livePlan(ctx, planId);
