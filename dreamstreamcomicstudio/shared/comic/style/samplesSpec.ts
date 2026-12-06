@@ -167,6 +167,9 @@ const withRead = (base: SamplesSpec, profile: ReadParts, inspired: boolean, tune
   const lead = inspired ? `In the medium, palette, texture and finish of ${anchor}` : `Drawn in the same hand as ${anchor}`;
   const tw = tuneWords(tune);
   const parts = [`${lead}: ${MEDIUM_WORDS[medium]}, a ${finish} finish`, ...traits.map((t) => `${AXIS_LABEL[t.axis].toLowerCase()}: ${traitValue(t)}`)];
+  // A mixed look (style/mix.ts): the rows that follow a Studio Original say so, when the hand is the person's own.
+  const fromSources = anchor === SOURCES_ANCHOR ? [] : traits.filter((t) => t.from === 'original').map((t) => AXIS_LABEL[t.axis].toLowerCase());
+  if (fromSources.length) parts.push(`the ${fromSources.join(', ')} as in ${SOURCES_ANCHOR}`);
   if (tw) parts.push(tw);
   const lines = traits.find((t) => t.axis === 'lines');
   const linework = [lines ? traitValue(lines) : base.linework, tune?.lines ? tuneWords({ lines: tune.lines }) : ''].filter(Boolean).join('; ');
@@ -182,22 +185,36 @@ const withRead = (base: SamplesSpec, profile: ReadParts, inspired: boolean, tune
  */
 export function samplesSpec(
   profile: (Pick<StyleProfile, 'centre' | 'palette'> & ReadParts) | undefined,
-  opts: { strength?: 'exact' | 'inspired'; tune?: StyleTune } = {}
+  opts: SamplesSpecOptions = {}
 ): SamplesSpec {
   const base = measuredSpec(profile, opts);
   const inspired = opts.strength === 'inspired';
   const tuned = !!opts.tune && Object.values(opts.tune).some((v) => !!v);
   if (!profile || (!hasRead(profile) && !tuned)) return base;
-  return withRead(base, hasRead(profile) ? profile : {}, inspired, opts.tune, inspired ? 'the STYLE SOURCES' : "THE ARTIST'S OWN DRAWINGS");
+  return withRead(base, hasRead(profile) ? profile : {}, inspired, opts.tune, anchorOf(opts));
 }
 
+/**
+ * How the samples are spoken of. `sourcesOnly`: every sample is a Studio Original's crop (style/mix.ts kitOnly), so the
+ * anchor is the STYLE SOURCES at either strength: there are no drawings of the person's own to name.
+ */
+export interface SamplesSpecOptions {
+  strength?: 'exact' | 'inspired';
+  tune?: StyleTune;
+  sourcesOnly?: boolean;
+}
+
+const SOURCES_ANCHOR = 'the STYLE SOURCES';
+const anchorOf = (opts: Pick<SamplesSpecOptions, 'strength' | 'sourcesOnly'>): string =>
+  opts.strength === 'inspired' || opts.sourcesOnly ? SOURCES_ANCHOR : "THE ARTIST'S OWN DRAWINGS";
+
 /** The measured words alone (STY-1's spec). */
-function measuredSpec(profile: Pick<StyleProfile, 'centre' | 'palette'> | undefined, opts: { strength?: 'exact' | 'inspired' }): SamplesSpec {
+function measuredSpec(profile: Pick<StyleProfile, 'centre' | 'palette'> | undefined, opts: Pick<SamplesSpecOptions, 'strength' | 'sourcesOnly'>): SamplesSpec {
   const m = midsOf(profile);
   const medium = mediumOf(m);
   const finish = finishOf(medium, m);
   const inspired = opts.strength === 'inspired';
-  const anchor = inspired ? 'the STYLE SOURCES' : "THE ARTIST'S OWN DRAWINGS";
+  const anchor = anchorOf(opts);
   const avoid = avoidFrom(profile);
   const palette = (profile?.palette ?? []).slice(0, 8);
   const linework = m.strokeW === undefined ? `Lines exactly as drawn in ${anchor}` : lineWords(m, medium);

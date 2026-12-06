@@ -1106,8 +1106,8 @@ describe('v5 §16.5 sets', () => {
     }
     // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick / _pilot / _share;
     // Your drawings lead: + style_lead / style_sample (style_profile is the server's); What I learned: + style_trait /
-    // style_tune / style_look; K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // style_tune / style_look; Studio Originals as looks: + style_mix; K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
     expect(CLIENT_PATCHABLE_OPS.has('style_profile' as never)).toBe(false);
     expect(SERVER_ONLY_OPS).toContain('style_profile');
   });

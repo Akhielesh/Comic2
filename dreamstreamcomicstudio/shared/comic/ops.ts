@@ -2504,6 +2504,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_trait':
     case 'style_tune':
     case 'style_look':
+    case 'style_mix':
       return applyStyleOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {

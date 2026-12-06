@@ -455,11 +455,17 @@ const floorOf = (k: StyleMeasure, m: number): { lo: number; hi: number } => {
   }
 };
 
-/** Each measure's band across the samples: mean ± max(k·sd, the floor), clamped to 0..1. No samples: the whole range. */
-export const bandsOf = (fps: readonly StyleFingerprint[]): FingerprintBands => {
+/**
+ * Each measure's band across the samples: mean ± max(k·sd, the floor), clamped to 0..1. No samples: the whole range.
+ * Mixed with a Studio Original's look (≤ 2 sources, style/mix.ts): the measures in `bySource.measures` take their band
+ * from `bySource.fps` (the Original's crops for colour, fill and texture), the rest from `fps` (the person's drawings),
+ * so each band stays explainable by the source its traits come from.
+ */
+export const bandsOf = (fps: readonly StyleFingerprint[], bySource?: { fps: readonly StyleFingerprint[]; measures: readonly StyleMeasure[] }): FingerprintBands => {
   const out = {} as FingerprintBands;
+  const other = bySource && bySource.fps.length ? new Set(bySource.measures) : undefined;
   for (const k of STYLE_MEASURES) {
-    const vs = fps.map((f) => f[k]).filter((v): v is number => Number.isFinite(v));
+    const vs = (other?.has(k) ? bySource!.fps : fps).map((f) => f[k]).filter((v): v is number => Number.isFinite(v));
     if (!vs.length) {
       out[k] = [0, 1];
       continue;

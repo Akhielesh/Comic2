@@ -2,7 +2,7 @@
 // which drawing is starred, hidden or only an inspiration, and the server's measured hand. Pure appliers and inverses;
 // the server's sanitizer is server/src/comic/sanitize/style.ts.
 
-import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StyleProfile, StyleTrait, StyleTune } from '../doc.js';
+import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StyleProfile, StyleTrait, StyleTune, TraitAxis, TraitSource } from '../doc.js';
 import type { DocOp } from '../ops.js';
 
 export type StyleStrength = 'exact' | 'inspired';
@@ -21,9 +21,22 @@ export type StyleSampleOp =
   /** The Look's measured steps (Lines, Colour, Detail…): each key set to -2..2 (0 or null clears it). */
   | { op: 'style_tune'; tune: { [K in keyof StyleTune]?: number | null } }
   /** The Look's name (null: the read's own) and "Looks right" (false clears it; `at` is stamped by the server). */
-  | { op: 'style_look'; name?: string | null; confirmed?: boolean; at?: number };
+  | { op: 'style_look'; name?: string | null; confirmed?: boolean; at?: number }
+  /** STY-5: the person's drawings and a Studio Original's look both lead. One axis follows the other source (`from`
+   *  null: back to the default, style/mix.ts MIX_DEFAULT), and/or "Mix them" answered (false clears it; `at` is stamped
+   *  by the server). Free, undoable. */
+  | { op: 'style_mix'; axis?: TraitAxis; from?: TraitSource | null; confirmed?: boolean; at?: number };
 
-export const STYLE_CLIENT_OPS = ['style_lead', 'style_sample', 'style_trait', 'style_tune', 'style_look'] as const;
+export const STYLE_CLIENT_OPS = ['style_lead', 'style_sample', 'style_trait', 'style_tune', 'style_look', 'style_mix'] as const;
+
+/** Where a trait id lives: the drawings' read, or a Studio Original's look (STY-5). */
+export const findTrait = (profile: StyleProfile | undefined, id: string): { in: 'read' | 'original'; at: number; trait: StyleTrait } | undefined => {
+  const read = profile?.traits?.findIndex((t) => t.id === id) ?? -1;
+  if (profile?.traits && read >= 0) return { in: 'read', at: read, trait: profile.traits[read] };
+  const kit = profile?.original?.traits.findIndex((t) => t.id === id) ?? -1;
+  if (profile?.original && kit >= 0) return { in: 'original', at: kit, trait: profile.original.traits[kit] };
+  return undefined;
+};
 export const STYLE_SERVER_OPS = ['style_profile'] as const;
 
 const withStyle = (doc: ComicDoc, style: StyleBible): ComicDoc => ({ ...doc, style });
@@ -107,10 +120,9 @@ export const applyStyleOp = (doc: ComicDoc, op: StyleSampleOp): ComicDoc => {
     }
     case 'style_trait': {
       const profile = style.profile;
-      const traits = profile?.traits;
-      const at = traits ? traits.findIndex((t) => t.id === op.id) : -1;
-      if (!profile || !traits || at < 0) return doc;
-      const was = traits[at];
+      const found = findTrait(profile, op.id);
+      if (!profile || !found) return doc;
+      const was = found.trait;
       const t: StyleTrait = { ...was };
       if (op.choice !== undefined) {
         if (op.choice === null || !(Number.isInteger(op.choice) && op.choice >= 0 && op.choice < t.alts.length)) delete t.choice;
@@ -126,9 +138,33 @@ export const applyStyleOp = (doc: ComicDoc, op: StyleSampleOp): ComicDoc => {
         else delete t.off;
       }
       if (JSON.stringify(t) === JSON.stringify(was)) return doc;
-      const nextTraits = traits.slice();
-      nextTraits[at] = t;
+      if (found.in === 'original' && profile.original) {
+        const kitTraits = profile.original.traits.slice();
+        kitTraits[found.at] = t;
+        return withStyle(doc, { ...style, profile: { ...profile, original: { ...profile.original, traits: kitTraits } } });
+      }
+      const nextTraits = (profile.traits ?? []).slice();
+      nextTraits[found.at] = t;
       return withStyle(doc, { ...style, profile: { ...profile, traits: nextTraits } });
+    }
+    case 'style_mix': {
+      const profile = style.profile;
+      const kit = profile?.original;
+      if (!profile || !kit) return doc;
+      const next = { ...kit };
+      if (op.axis) {
+        const mix = { ...(kit.mix ?? {}) };
+        if (op.from === 'samples' || op.from === 'original') mix[op.axis] = op.from;
+        else if (op.from === null) delete mix[op.axis];
+        if (Object.keys(mix).length) next.mix = mix;
+        else delete next.mix;
+      }
+      if (op.confirmed !== undefined) {
+        if (op.confirmed) next.mixedAt = kit.mixedAt ?? op.at ?? profile.at;
+        else delete next.mixedAt;
+      }
+      if (JSON.stringify(next) === JSON.stringify(kit)) return doc;
+      return withStyle(doc, { ...style, profile: { ...profile, original: next } });
     }
     case 'style_tune': {
       const tune: StyleTune = { ...(style.tune ?? {}) };
@@ -183,7 +219,7 @@ export const invertStyleOp = (doc: ComicDoc, op: StyleSampleOp): StyleSampleOp[]
       return out;
     }
     case 'style_trait': {
-      const t = style.profile?.traits?.find((x) => x.id === op.id);
+      const t = findTrait(style.profile, op.id)?.trait;
       if (!t) return [];
       return [{ op: 'style_trait', id: op.id, choice: t.choice ?? null, custom: t.custom ?? null, off: !!t.off }];
     }
@@ -198,6 +234,13 @@ export const invertStyleOp = (doc: ComicDoc, op: StyleSampleOp): StyleSampleOp[]
       // Confirmed again: back to the very stamp it had (`at`), so Undo is exact.
       const confirmed = op.confirmed !== undefined ? (p.confirmedAt !== undefined ? { confirmed: true, at: p.confirmedAt } : { confirmed: false }) : {};
       return [{ op: 'style_look', ...(op.name !== undefined ? { name: p.name ?? null } : {}), ...confirmed }];
+    }
+    case 'style_mix': {
+      const kit = style.profile?.original;
+      if (!kit) return [];
+      const axis = op.axis ? { axis: op.axis, from: kit.mix?.[op.axis] ?? null } : {};
+      const confirmed = op.confirmed !== undefined ? (kit.mixedAt !== undefined ? { confirmed: true, at: kit.mixedAt } : { confirmed: false }) : {};
+      return [{ op: 'style_mix', ...axis, ...confirmed }];
     }
     default:
       return null;

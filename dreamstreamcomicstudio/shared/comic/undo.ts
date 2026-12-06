@@ -511,6 +511,7 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'style_trait':
     case 'style_tune':
     case 'style_look':
+    case 'style_mix':
       return invertStyleOp(doc, op);
     default:
       return null;

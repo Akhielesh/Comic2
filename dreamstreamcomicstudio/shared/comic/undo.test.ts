@@ -8,6 +8,7 @@ import { defaultRecipe, recipeHashOf, type RecipePatch } from './handmade/recipe
 import { HANDMADE_ROLES, LINE_KINDS, ROTATIONS, type Quad } from './handmade/types';
 import { synthRead, SYNTH_MODEL } from './handmade/__fixtures__/synthBook';
 import { readKeyOf } from './handmade/reading';
+import { ORIGINAL_STYLE_KITS, originalLookOf } from './originalStyles';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -119,7 +120,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Your drawings lead (STY-1): the drawings lead the look, a drawing starred, hidden or only an inspiration ---
     'style_lead', 'style_sample',
     // --- What I learned (STY-2): a trait corrected or struck, the Look's steps, its name and "Looks right" ---
-    'style_trait', 'style_tune', 'style_look'
+    'style_trait', 'style_tune', 'style_look',
+    // --- Studio Originals as looks (STY-5): which source a trait follows, "Mix them" ---
+    'style_mix'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -375,6 +378,11 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
         { op: 'style_look', name: chance(0.6) ? `Look ${step}` : null },
         { op: 'style_look', confirmed: chance(0.6), at: 1000 + step }
       ] as const) as never;
+    case 'style_mix':
+      return pick([
+        { op: 'style_mix', axis: pick(['colour', 'lines', 'fill'] as const), from: pick(['samples', 'original', null] as const) },
+        { op: 'style_mix', confirmed: chance(0.6), at: 1000 + step }
+      ] as const) as never;
     case 'handmade_share':
       return {
         op: 'handmade_share',
@@ -473,7 +481,9 @@ describe('inverseOps (contract §6)', () => {
           traits: [
             { id: 't_lines', axis: 'lines', value: 'thick wobbly marker outlines', alts: ['thin neat outlines', 'no outlines'], conf: 0.8 },
             { id: 't_faces', axis: 'faces', value: 'dot eyes and a curve smile', alts: ['big round eyes'], conf: 0.7 }
-          ]
+          ],
+          // A Studio Original's look beside the drawings (STY-5), so style_mix has rows to swap.
+          original: originalLookOf(ORIGINAL_STYLE_KITS.harbor)
         }
       }], 1);
     const fixtures = [withLookSeed(withShip2Seed(sampleV5())), withLookSeed(withShip2Seed(ownerV4()))];

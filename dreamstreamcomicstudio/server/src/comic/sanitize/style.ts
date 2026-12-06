@@ -9,6 +9,8 @@
 //   style_tune    the Look's measured steps (Lines, Colour, Detail…): integers -2..2, null clears one.
 //   style_look    the Look's name (plain words, ≤ 40, the same rules as a trait) and "Looks right"; the confirmation's
 //                 time is the server's (an Undo may put back the exact earlier stamp, never one in the future).
+//   style_mix     STY-5: with a Studio Original's look beside the drawings, one trait axis follows the other source (a
+//                 known axis; null back to the default) and/or "Mix them" answered (its time is the server's, as above).
 //
 // Published art (the read says so) is inspiration only (owner decision 10): style_lead refuses 'exact' while it does.
 //
@@ -18,7 +20,8 @@
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
-import { TUNE_KEYS } from '../../../../shared/comic/style/ops.js';
+import { findTrait, TUNE_KEYS } from '../../../../shared/comic/style/ops.js';
+import { TRAIT_AXES } from '../../../../shared/comic/style/traits.js';
 import { LOOK_NAME_MAX, TRAIT_CUSTOM_MAX } from '../../../../shared/comic/style/traits.js';
 import type { OpSanitizer } from '../extensions.js';
 import { personWords } from '../style/read.js';
@@ -89,7 +92,7 @@ const trait: OpSanitizer<Op<'style_trait'>> = {
   op: 'style_trait',
   sanitize(doc, op) {
     onlyKeys(op as unknown as Record<string, unknown>, ['op', 'id', 'choice', 'custom', 'off'], 'what the drawings do');
-    const t = typeof op.id === 'string' ? doc.style.profile?.traits?.find((x) => x.id === op.id) : undefined;
+    const t = typeof op.id === 'string' ? findTrait(doc.style.profile, op.id)?.trait : undefined;
     if (!t) throw bad('That line of the Look is no longer there.');
     const out: Op<'style_trait'> = { op: 'style_trait', id: t.id };
     if (op.choice !== undefined) {
@@ -149,4 +152,30 @@ const look: OpSanitizer<Op<'style_look'>> = {
   }
 };
 
-export const STYLE_SANITIZERS: OpSanitizer[] = [lead, sample, trait, tune, look] as unknown as OpSanitizer[];
+const mix: OpSanitizer<Op<'style_mix'>> = {
+  op: 'style_mix',
+  sanitize(doc, op, ctx) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'axis', 'from', 'confirmed', 'at'], 'which look each line follows');
+    const profile = doc.style.profile;
+    if (!profile?.original) throw bad('Add a Studio Original’s look first.');
+    const out: Op<'style_mix'> = { op: 'style_mix' };
+    if (op.axis !== undefined) {
+      if (!(TRAIT_AXES as readonly string[]).includes(op.axis as string)) throw bad('Which line of the Look?');
+      if (op.from !== null && op.from !== 'samples' && op.from !== 'original') throw bad('Your drawings, or the Original?');
+      out.axis = op.axis;
+      out.from = op.from;
+    } else if (op.from !== undefined) throw bad('Which line of the Look?');
+    if (op.confirmed !== undefined) {
+      if (typeof op.confirmed !== 'boolean') throw bad('Mix them?');
+      out.confirmed = op.confirmed;
+      if (op.confirmed) {
+        const floor = profile.at ?? 0;
+        out.at = typeof op.at === 'number' && Number.isFinite(op.at) && op.at >= floor && op.at <= ctx.now ? op.at : ctx.now;
+      }
+    }
+    if (out.axis === undefined && out.confirmed === undefined) throw bad('Nothing to change.');
+    return out;
+  }
+};
+
+export const STYLE_SANITIZERS: OpSanitizer[] = [lead, sample, trait, tune, look, mix] as unknown as OpSanitizer[];
