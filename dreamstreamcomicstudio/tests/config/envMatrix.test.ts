@@ -13,7 +13,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
-import { LIVE_FLAG_DEFAULTS, STYLE_SAMPLES_ENV, STYLE_SAMPLES_FLAG_DEFAULT, liveCapsFromEnv, styleSamplesCapsFromEnv } from '../../shared/comic/capabilities';
+import { LIVE_FLAG_DEFAULTS, STYLE_PAUSE_ENV, STYLE_PAUSE_FLAG_DEFAULT, STYLE_SAMPLES_ENV, STYLE_SAMPLES_FLAG_DEFAULT, liveCapsFromEnv, stylePauseCapsFromEnv, styleSamplesCapsFromEnv } from '../../shared/comic/capabilities';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const FILE = 'docs/infrastructure/ENV_MATRIX.md';
@@ -148,6 +148,33 @@ describe('Your drawings lead (STY-1): COMIC_STYLE_SAMPLES', () => {
     expect(row).toContain('**Production: `all`**');
     expect(row).toContain('Kill switch');
     expect(row).toContain('extra references');
+    expect(row).toContain('style-from-drawings.md');
+  });
+});
+
+describe('Same hand (STY-3): COMIC_STYLE_PAUSE, the page-1 pause kill switch', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is on by default and in production vars (owner decision 7), and off turns the pause into a note for everyone', () => {
+    expect(STYLE_PAUSE_ENV).toBe('COMIC_STYLE_PAUSE');
+    expect(STYLE_PAUSE_FLAG_DEFAULT).toBe('all');
+    expect(vars.COMIC_STYLE_PAUSE).toBe('all');
+    for (const admin of [true, false]) {
+      expect(stylePauseCapsFromEnv(vars, admin).stylePause).toBe(true);
+      expect(stylePauseCapsFromEnv({}, admin).stylePause).toBe(true);
+      expect(stylePauseCapsFromEnv({ COMIC_STYLE_PAUSE: 'off' }, admin).stylePause).toBe(false);
+    }
+    expect(stylePauseCapsFromEnv({ COMIC_STYLE_PAUSE: 'admins' }, true).stylePause).toBe(true);
+    expect(stylePauseCapsFromEnv({ COMIC_STYLE_PAUSE: 'admins' }, false).stylePause).toBe(false);
+  });
+
+  it('has exactly one matrix row, which states production all, the kill switch and what off does', () => {
+    expect(firstCells.filter((c) => c.split(/[\s/→,`]+/).includes('COMIC_STYLE_PAUSE'))).toHaveLength(1);
+    const row = rowOf('COMIC_STYLE_PAUSE');
+    expect(row).toContain('**Production: `all`**');
+    expect(row).toContain('Kill switch');
+    expect(row).toContain('a note');
     expect(row).toContain('style-from-drawings.md');
   });
 });

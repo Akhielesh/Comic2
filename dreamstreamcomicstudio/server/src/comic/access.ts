@@ -16,7 +16,7 @@
 import type { Request } from 'express';
 import type { QualityTier } from '../../../shared/comic/doc.js';
 import { ANCHORS_ENV, anchorKindsFromFlag } from '../../../shared/comic/anchors.js';
-import { PAID_PLAN_IDS, liveCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, styleSamplesCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { PAID_PLAN_IDS, liveCapsFromEnv, proCapsFromEnv, resolveStudioCaps, simpleCapsFromEnv, styleSamplesCapsFromEnv, stylePauseCapsFromEnv, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { isContentRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { BILLING_ENABLED } from '../config.js';
 import { TtlCache } from '../lib/cache.js';
@@ -174,7 +174,8 @@ export async function studioCapsFor(req: Request, opts: { byok: boolean }, deps:
     ...proCapsFromEnv(env, caps.admin),
     ...simpleCapsFromEnv(env, caps.admin),
     // COMIC_STYLE_SAMPLES: a comic's own drawings can lead its look (style-from-drawings.md).
-    ...styleSamplesCapsFromEnv(env, caps.admin)
+    ...styleSamplesCapsFromEnv(env, caps.admin),
+    ...stylePauseCapsFromEnv(env, caps.admin)
   };
 }
 

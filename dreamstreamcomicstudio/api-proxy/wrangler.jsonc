@@ -92,7 +92,10 @@
     "COMIC_SIMPLE": "all",
     // Your drawings lead (docs/features/style-from-drawings.md): a comic's own drawings as its look on every page.
     // On for everyone (owner decision #22), kept as a kill switch: "off" = today's behaviour; + deploy.
-    "COMIC_STYLE_SAMPLES": "all"
+    "COMIC_STYLE_SAMPLES": "all",
+    // Same hand (docs/features/style-from-drawings.md § Same hand): page 1 that misses the drawings in Exactly pauses the
+    // run until the person chooses (owner decision 7). A kill switch: "off" = a note instead, the run goes on; + deploy.
+    "COMIC_STYLE_PAUSE": "all"
   },
 
   "d1_databases": [

@@ -72,6 +72,9 @@ export interface StudioCaps {
   // --- Your drawings lead (style-from-drawings.md; STY-1). Optional: absent = off (an older server) ---
   /** A comic's own drawings can lead its look (COMIC_STYLE_SAMPLES, off | admins | all). */
   styleSamples?: boolean;
+  /** Page 1 that missed the drawings in Exactly pauses the run (COMIC_STYLE_PAUSE, off | admins | all; off: a note, the
+   *  run goes on). Absent = off. */
+  stylePause?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -289,3 +292,18 @@ export const styleSamplesCapsFromEnv = (env: Readonly<Record<string, string | un
 
 /** Drawings can lead for these caps (absent = off: an older server compiles as it always did). */
 export const styleSamplesOn = (caps: Pick<StudioCaps, 'styleSamples'> | null | undefined): boolean => caps?.styleSamples === true;
+
+// --- Same hand on every page (style-from-drawings.md § Same hand; STY-3) ---
+
+/** The kill switch of the page-1 pause (owner decision 7): off turns the pause into a note and the run goes on. */
+export const STYLE_PAUSE_ENV = 'COMIC_STYLE_PAUSE';
+/** Unset = everyone (the pause is on by default). */
+export const STYLE_PAUSE_FLAG_DEFAULT: FlagStage = 'all';
+
+/** caps.stylePause for one user, from the server env (access.ts studioCapsFor). */
+export const stylePauseCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'stylePause'>> => ({
+  stylePause: stageAllows(parseFlagStage(env[STYLE_PAUSE_ENV], STYLE_PAUSE_FLAG_DEFAULT), isAdmin)
+});
+
+/** A page-1 miss pauses the run for these caps (absent = off: a note only). */
+export const stylePauseOn = (caps: Pick<StudioCaps, 'stylePause'> | null | undefined): boolean => caps?.stylePause === true;
