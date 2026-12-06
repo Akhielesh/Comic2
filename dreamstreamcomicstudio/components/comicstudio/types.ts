@@ -28,6 +28,8 @@ export interface StreamOutcome {
   aborted: boolean;
   /** Trying the same request again could succeed (network, busy, rate limit, server hiccup). */
   retryable: boolean;
+  /** A one-tap pick or adoption a rule refused (the closing `done`'s `refused`, STY-4): no banner showed its words. */
+  refused?: boolean;
 }
 
 /**

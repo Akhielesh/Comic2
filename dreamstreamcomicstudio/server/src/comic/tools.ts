@@ -2868,8 +2868,16 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   safety: /\b(rating|pg-?13|pg\b|safe|safety|gore|violent|violence|scary|horror|blood)\b/i,
   library: /\b(presets?|styles?|looks?|library)\b/i,
   reader: /\b(reader|page turn|chapters?|dedication|credits|guided)\b/i,
-  // STY-4: the person's own comics or images, another member's comic, or a web link (find_images / use_image).
-  style: /\b(?:(?:from|in|of) my (?:last |other |old |older |previous |first |earlier )?(?:comics?|books?|images?|pictures?|drawings?|stories)|my (?:last|other|old|older|previous|first|earlier) (?:comics?|books?|story)|my (?:comics|images|pictures)\b|image workspace|images? tab|(?:another|other) (?:member|person|user|creator)|someone(?:'s| else's)|somebody(?:'s| else's))|@[\w.-]{2,}|https?:\/\/|\bwww\./i,
+  // STY-4: the person's own comics or images, another member's comic, or a web link (find_images / use_image). A comic
+  // named by its title ("use the dragon from Sky Lanterns") is read case-sensitively by namesAnotherComic beside it;
+  // styleTurnRelevant joins the two (the style group is offered only on such a turn, tools/style.ts).
+  style: new RegExp(
+    String.raw`\b(?:(?:like|from|in|of|as) my\b[^.?!\n]{0,40}?\b(?:comics?|books?|stor(?:y|ies)|images?|pictures?|drawings?|photos?|art(?:work)?)\b` +
+      String.raw`|my (?:last|other|old|older|previous|first|earlier) (?:comics?|books?|story)` +
+      String.raw`|my (?:comics|books)\b|my\b[^.?!\n]{0,30}?\b(?:images?|pictures?|drawings?)\b|(?:another|other|older|earlier) (?:comics?|books?) of mine` +
+      String.raw`|image workspace|images? tab|(?:another|other) (?:member|person|user|creator)|someone(?:'s| else's)|somebody(?:'s| else's))|@[\w.-]{2,}|https?:\/\/|\bwww\.`,
+    'i'
+  ),
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay
@@ -2882,8 +2890,61 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   }
 };
 
-const groupRelevant = (g: ToolGroup, turn: DirectorTurn): boolean => {
+/** A capitalised name after "from" or "like" ("from Sky Lanterns", "like Moon Kite"): case-sensitive on purpose. */
+const NAMED_SOURCE_RE = /(?:^|[^\p{L}\p{N}])(?:[Ff]rom|[Ll]ike)\s+(?:the\s+)?(\p{Lu}[\p{L}\p{N}'’-]*(?:\s+\p{Lu}[\p{L}\p{N}'’-]*){0,4})/gu;
+/** Capitalised words that name no comic: the book's own parts, pronouns and sentence words. */
+const NOT_A_TITLE = new Set(['page', 'pages', 'panel', 'panels', 'chapter', 'cover', 'scene', 'part', 'act', 'step', 'i', 'me', 'my', 'it', 'this', 'that', 'these', 'those', 'here', 'there', 'now', 'then', 'him', 'her', 'them', 'us', 'you', 'we', 'he', 'she', 'they', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+
+/**
+ * The turn names a comic by its title ("use the dragon from Sky Lanterns", "draw it like Moon Kite"): a capitalised name
+ * after "from" or "like" that is not this comic's own title, one of its characters or places, or a preset's name (those
+ * are about THIS comic or the Library). Pure; the person's other titles are never read for it (no request per turn).
+ */
+export const namesAnotherComic = (text: string, doc: Pick<ComicDoc, 'brief' | 'cast' | 'places'>): boolean => {
+  if (!text || !/[Ff]rom|[Ll]ike/.test(text)) return false;
+  const own = new Set<string>(
+    [doc.brief?.title, ...(doc.cast || []).map((c) => c.name), ...(doc.places || []).map((p) => p.name), ...STYLE_PRESETS.map((p) => p.name)]
+      .map((n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().toLowerCase() : ''))
+      .filter(Boolean)
+  );
+  for (const m of text.slice(0, 2000).matchAll(NAMED_SOURCE_RE)) {
+    const phrase = m[1]!.replace(/\s+/g, ' ').trim();
+    const first = phrase.split(' ')[0]!.replace(/['’]s$/, '').toLowerCase();
+    if (NOT_A_TITLE.has(first)) continue;
+    const lower = phrase.toLowerCase().replace(/['’]s$/, '');
+    // Its own names whole, by first word ("from Mira" for Mira Stone) or cut short ("like Noir" for Noir ink).
+    if (own.has(lower) || own.has(first) || [...own].some((n) => n.startsWith(`${lower} `))) continue;
+    return true;
+  }
+  return false;
+};
+
+/** The latest Director message still asks with picture options (find_images'): a typed answer ("the second one") adopts. */
+const answersPictureQuestion = (doc: Pick<ComicDoc, 'conversation'>): boolean => {
+  const conversation = doc.conversation || [];
+  for (let i = conversation.length - 1; i >= Math.max(0, conversation.length - 4); i -= 1) {
+    const m = conversation[i]!;
+    if (m.role !== 'assistant') continue;
+    return (m.cards || []).some(
+      (c) => c.type === 'options' && !c.answered?.length && (c.choices || []).some((o) => o?.visual?.kind === 'image')
+    );
+  }
+  return false;
+};
+
+/**
+ * A turn about the person's own pictures elsewhere (STY-4): their other comics or images (GROUP_HINTS.style), a comic
+ * named by its title, another member's comic or a web link, or a typed answer to a picture question. The style group
+ * (find_images, use_image and the IMAGES rule) is offered only then, so every other turn's tools are exactly today's.
+ */
+export const styleTurnRelevant = (turn: Pick<DirectorTurn, 'userText'>, doc: Pick<ComicDoc, 'brief' | 'cast' | 'places' | 'conversation'>): boolean => {
+  const text = turn.userText || '';
+  return !!GROUP_HINTS.style?.test(text) || namesAnotherComic(text, doc) || answersPictureQuestion(doc);
+};
+
+const groupRelevant = (g: ToolGroup, turn: DirectorTurn, doc: ComicDoc): boolean => {
   const hint = GROUP_HINTS[g.id];
+  if (g.id === 'style') return styleTurnRelevant(turn, doc);
   if (g.id === 'refs' && (turn.attachments.length || turn.images.length)) return true;
   // Selected balloons: "swap these two", "move it up a bit" are about them even with no lettering word, but not when a
   // page is the object ("delete page 4" with a balloon still selected is a timeline ask; lettering would trim it).
@@ -2923,7 +2984,7 @@ export function buildTurnToolset(
   const out: TurnToolset = { tools, groups: [], promptRules: [], summaryLines: [], activity: {} };
   const doc = ctx.session.doc;
   const ordered = groups
-    .map((g, i) => ({ g, i, hot: groupRelevant(g, turn) ? 0 : 1 }))
+    .map((g, i) => ({ g, i, hot: groupRelevant(g, turn, doc) ? 0 : 1 }))
     .sort((a, b) => a.hot - b.hot || a.g.priority - b.g.priority || a.i - b.i);
   for (const { g } of ordered) {
     if (g.activity) Object.assign(out.activity, g.activity);

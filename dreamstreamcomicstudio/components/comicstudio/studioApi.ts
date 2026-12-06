@@ -680,13 +680,20 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
       const before = str(parsed.beforeVersionId);
       // An attach that stopped on its backstop while work still runs says so (fx-sleep): the studio attaches again.
       const live = liveWorkOf(parsed.live);
+      // A refused one-tap pick or adoption (STY-4): calm words only, a code only in its own shape.
+      const refusedRaw = isObject(parsed.refused) ? parsed.refused : undefined;
+      const refusedCode = refusedRaw && str(refusedRaw.code) && CODE_RE.test(str(refusedRaw.code)!) ? str(refusedRaw.code) : undefined;
+      const refused = refusedRaw
+        ? { message: friendlyErrorMessage(refusedCode, str(refusedRaw.message), "That couldn't be used."), ...(refusedCode ? { code: refusedCode } : {}) }
+        : undefined;
       const done: StudioDoneEvent = {
         type: 'done',
         rev: num(parsed.rev) ?? -1,
         spentUsd: num(parsed.spentUsd) ?? 0,
         ...(saved !== undefined && saved > 0 ? { savedUsd: saved } : {}),
         ...(before ? { beforeVersionId: before } : {}),
-        ...(live && hasLiveWork(live) ? { live } : {})
+        ...(live && hasLiveWork(live) ? { live } : {}),
+        ...(refused ? { refused } : {})
       };
       return done;
     }

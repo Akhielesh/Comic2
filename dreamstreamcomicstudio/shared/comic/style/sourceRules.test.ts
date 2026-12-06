@@ -6,7 +6,7 @@ import { adoptedIn, tileHolds } from '../pickedTile';
 import { CARD_SETTLE_RULES, cardSettle, summaryOf } from '../settle';
 import { SAMPLE_LOOKS } from '../sampleLooks';
 import { LOOK_PRINTS } from './looks';
-import { closestLooks, decideSource, isWebLink, itemIdOf, looksFor, looksLikeWriting, paletteDistance, parseItemId, sourceItemsOf, sourceWords, type SourceFacts } from './sourceRules';
+import { closestLooks, decideSource, isWebLink, itemIdOf, labelMidSentence, looksFor, looksLikeWriting, paletteDistance, parseItemId, sourceItemsOf, sourceWords, type SourceFacts } from './sourceRules';
 
 const BANNED = /\b(child|children|kid|kids|toddler|years? old|aged? \d|picasso|disney|pixar|marvel|ghibli)\b/i;
 
@@ -108,6 +108,20 @@ describe('item ids', () => {
     // Only the file name of an image is kept: the server rebuilds the folder from the caller's own id.
     expect(parseItemId(`image:u/someone/standalone/${file}`)).toEqual({ kind: 'image', file });
     for (const bad of ['https://example.test/a.png', 'comic:proj:u/x/p/y/../../z.webp', 'comic::u/a/p/b/c.webp', 'image:../../x.webp', 'preset:noir-ink', 42]) expect(parseItemId(bad)).toBeUndefined();
+  });
+});
+
+describe('a label mid-sentence (the toast and the server say the same)', () => {
+  it('a generic first word reads small; a name keeps its capital', () => {
+    expect(labelMidSentence('Page 2')).toBe('page 2');
+    expect(labelMidSentence('A red lantern')).toBe('a red lantern');
+    expect(labelMidSentence('Cover')).toBe('cover');
+    expect(labelMidSentence('  The harbour  ')).toBe('the harbour');
+    expect(labelMidSentence('Maya’s sheet')).toBe('Maya’s sheet');
+    expect(labelMidSentence('Sky Lanterns cover')).toBe('Sky Lanterns cover');
+    // Only a whole first word: a name that starts like one is left alone.
+    expect(labelMidSentence('Pagey the dog')).toBe('Pagey the dog');
+    expect(labelMidSentence('Anna')).toBe('Anna');
   });
 });
 

@@ -8,7 +8,7 @@ import type { Project } from '../../../types';
 import type { Card, ComicDoc, Msg, RefAsset, RefOwner, SourceNoteCard } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { refsOf } from '../../../shared/comic/refs';
-import { itemIdOf, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
+import { itemIdOf, labelMidSentence, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
 import { isStudioV4Project } from '../../../services/studioDeepLink';
 import { coverCandidates } from '../home/homeModel';
 
@@ -149,7 +149,7 @@ export const targetsOf = (doc: ComicDoc | null | undefined): { characters: Chara
  */
 export const adoptToastWords = (label: string, where: { kind: 'comic'; title: string } | { kind: 'image' } | { kind: 'this' }): string => {
   // Mid-sentence, a generic first word reads small ("Added page 2", "Added a red lantern"); a name keeps its capital.
-  const what = label.trim().replace(/^(A|An|The|Your|Cover|Page|Style|Look)\b/, (w) => w.toLowerCase()) || 'your picture';
+  const what = labelMidSentence(label) || 'your picture';
   const from = where.kind === 'comic' ? ` from “${where.title}”` : where.kind === 'image' ? ' from Images' : '';
   return `Added ${what}${from} · ${SOURCE_COPY.free}`;
 };
@@ -162,22 +162,35 @@ export interface AdoptUndo {
   before: readonly string[];
   /** The drawings led the look before (the look's adoption makes them lead). */
   ledBefore: boolean;
+  /** The look's state before: an empty look the adoption drafted goes back to empty. */
+  statusBefore?: ComicDoc['style']['status'];
+  /** Exactly or Inspired before (absent: none set); the adoption's lead sets one. */
+  strengthBefore?: ComicDoc['style']['strength'];
 }
 
 export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): AdoptUndo => ({
   itemId,
   owner,
   before: (refsOf(doc, owner) ?? []).map((r) => r.path),
-  ledBefore: doc.style.lead === 'samples'
+  ledBefore: doc.style.lead === 'samples',
+  statusBefore: doc.style.status,
+  ...(doc.style.strength ? { strengthBefore: doc.style.strength } : {})
 });
 
-/** The ops that take an adoption back on the doc as it is now (empty when nothing of it is left). */
+/**
+ * The ops that take an adoption back on the doc as it is now (empty when nothing of it is left): its copies, and when it
+ * made the drawings lead the look, the lead with the Exactly / Inspired it set, and the drafted state of a look that was
+ * empty before. A look the person changed since (locked it, picked a preset) keeps that.
+ */
 export const adoptUndoOps = (doc: ComicDoc | null | undefined, undo: AdoptUndo): DocOp[] => {
   if (!doc) return [];
   const before = new Set(undo.before);
   const added = (refsOf(doc, undo.owner) ?? []).filter((r) => !before.has(r.path) && r.provenance && 'item' in r.provenance && r.provenance.item === undo.itemId);
   const ops: DocOp[] = added.map((r) => ({ op: 'ref_remove', owner: undo.owner, path: r.path }));
-  if (undo.owner.kind === 'style' && !undo.ledBefore && doc.style.lead === 'samples' && added.length) ops.push({ op: 'style_lead', lead: null });
+  if (undo.owner.kind === 'style' && !undo.ledBefore && doc.style.lead === 'samples' && added.length) {
+    ops.push({ op: 'style_lead', lead: null, strength: undo.strengthBefore ?? null });
+    if (undo.statusBefore === 'empty' && doc.style.status === 'drafted') ops.push({ op: 'style', patch: { status: 'empty' } });
+  }
   return ops;
 };
 

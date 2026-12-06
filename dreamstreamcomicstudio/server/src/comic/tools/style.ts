@@ -1,7 +1,9 @@
 // Director tool group "style" (STY-4; docs/features/style-from-drawings.md § Reuse and refusals): use what's already
 // the person's own. Offered only while COMIC_STYLE_SAMPLES admits this person (off: not offered, the prompts are
-// today's byte for byte), never on a handmade book, and only on a turn whose words are about their comics, their
-// images, another member's comic or a web link (GROUP_HINTS.style).
+// today's byte for byte), never on a handmade book, and only on a turn about the person's pictures elsewhere
+// (tools.ts styleTurnRelevant: their other comics or images in words, a comic named by its title after "from" or
+// "like", another member's comic, a web link, or a typed answer to a picture question). The `when` gate enforces it:
+// GROUP_HINTS alone only orders groups. Every other turn's tools and prompt are exactly what they were without it.
 //
 //   find_images {query?, from?}     FREE — the caller's own pictures: their other comics (newest first; covers, pages,
 //                                   sheets, style pictures) and their Image workspace (newest first; no prompt is kept
@@ -20,7 +22,7 @@ import { getStylePreset } from '../../../../shared/comic/stylePresets.js';
 import { itemIdOf, sourceItemsOf, type SourceItem } from '../../../../shared/comic/style/sourceRules.js';
 import { logger } from '../../lib/logger.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
-import type { DirectorTurn, FoundImage } from '../tools.js';
+import { styleTurnRelevant, type DirectorTurn, type FoundImage } from '../tools.js';
 import type { StudioContext } from '../types.js';
 import { adoptItem, imageFolderOf, refuseOutright, sourceNoteCardOf, sourcesOf, type AdoptResult } from '../style/adopt.js';
 
@@ -213,7 +215,7 @@ function useImageTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
 export const styleToolGroup: ToolGroup = {
   id: 'style',
   priority: 45,
-  when: (ctx) => styleSamplesOn(ctx.caps) && !ctx.session.doc.handmade,
+  when: (ctx, turn) => styleSamplesOn(ctx.caps) && !ctx.session.doc.handmade && styleTurnRelevant(turn, ctx.session.doc),
   tools: (ctx, turn) => [findImagesTool(ctx, turn), useImageTool(ctx, turn)],
   promptRules: () => IMAGES_RULE,
   activity: { find_images: 'Looking through your comics and pictures', use_image: 'Adding your picture' }

@@ -54,7 +54,9 @@ describe('SourceGallery', () => {
     await waitFor(() => expect(within(sheet(container)).getAllByRole('option')).toHaveLength(3));
     pick('What it shows', 'This comic');
     expect(selectedTab(container)).toBe('This comic');
-    expect(within(sheet(container)).getByRole('option', { name: /The cat drawing/ })).toBeInTheDocument();
+    // This comic offers its drawn pictures (Pip's sheet), not the uploads that already are its references.
+    expect(within(sheet(container)).getByRole('option', { name: /Pip’s sheet/ })).toBeInTheDocument();
+    expect(within(sheet(container)).queryByRole('option', { name: /The cat drawing/ })).toBeNull();
     pick('What it shows', 'Camera');
     expect(selectedTab(container)).toBe('Camera and Files');
     fireEvent.click(within(sheet(container)).getByRole('button', { name: 'Take a photo or choose files' }));

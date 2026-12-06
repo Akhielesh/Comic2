@@ -836,6 +836,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       let retryable = false;
       let reported: string | undefined;
       let reportedCode: string | undefined;
+      let refused = false;
       let aborted = false;
       let lost = false;
       try {
@@ -850,6 +851,13 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
               event = { ...event, message: friendlyErrorMessage(event.code, event.message) };
               reported = event.message;
               reportedCode = event.code;
+            }
+            // A one-tap pick or adoption a rule refused (STY-4): no success for the tap, and no banner (its words are
+            // already in the chat or the sheet).
+            if (event.type === 'done' && event.refused && !reported) {
+              reported = event.refused.message;
+              reportedCode = event.refused.code;
+              refused = true;
             }
             opts.onEvent?.(event);
             // A live stream's events reach whichever studio shows the comic now (this one, a later one, or none).
@@ -881,7 +889,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(error || reported ? { error: error || reported } : {}),
         ...(finalCode ? { code: finalCode } : {}),
         aborted,
-        retryable: aborted || (error ? retryable : reported ? !reportedCode || RETRYABLE_CODES.has(reportedCode) : false)
+        retryable: aborted || (error ? retryable : reported ? !reportedCode || RETRYABLE_CODES.has(reportedCode) : false),
+        ...(refused && !error ? { refused: true } : {})
       };
     },
     [guarded]

@@ -83,7 +83,7 @@ import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/act
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -149,6 +149,8 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 
 /** Every action a client may send (single source: shared/comic/ops.ts). */
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
+/** One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card and adopting a picture (STY-4). */
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -1664,6 +1666,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const requestAt = confirmedAt ?? Date.now();
     // Until this request's last commit (the closing notice below): an attach that watches it ends only after that.
     const tail = session.retain('request');
+    // A refused one-tap action (REFUSAL_REPORTED): carried on the closing `done`.
+    let refused: { message: string; code?: string } | undefined;
     try {
       if (refusal || !ctx) {
         logRefusal(req, 'stream', { code: refusal?.code || 'INTERNAL', ...shape });
@@ -1729,14 +1733,22 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // A `cancel` action is the same Stop as POST /cancel (scoped; see StopScope).
             if (runnable.type === 'cancel') stopSessionWork(session);
             // A click on a spend button IS the confirmation; the budget cap still applies.
-            const run = () =>
-              runAction(turnCtx, runnable, {
+            const run = async () => {
+              const started = await startAction(turnCtx, runnable, {
                 confirmed: isSpendAction(runnable) || runnable.type === 'approve_gate',
                 ...(turnCtx.caps ? { caps: turnCtx.caps } : {}),
                 // A UI click: its edits undo as the user's own (contract §7 ops origin).
                 origin: 'user',
                 ...(confirmedAt !== undefined ? { runAt: confirmedAt } : {})
               });
+              // A one-tap pick or adoption a rule refused (STY-4): the closing `done` says so, so the tap reports no
+              // success (no Undo toast). Its words are already in the chat or the sheet; never an error banner.
+              const outcome = started.outcome;
+              if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
+                refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
+              }
+              await started.done;
+            };
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
@@ -1775,7 +1787,13 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       await session.flush();
       // What software saved this request (free reuse instead of a paid redraw): the "Saved by software" toast.
       const savedUsd = round4(session.doc.spend.entries.reduce((sum, e) => (startEntries.has(e.id) ? sum : sum + (e.savedUsd || 0)), 0));
-      send({ type: 'done', rev: session.doc.rev, spentUsd: round4(Math.max(0, session.doc.spend.totalUsd - startSpend)), ...(savedUsd > 0 ? { savedUsd } : {}) });
+      send({
+        type: 'done',
+        rev: session.doc.rev,
+        spentUsd: round4(Math.max(0, session.doc.spend.totalUsd - startSpend)),
+        ...(savedUsd > 0 ? { savedUsd } : {}),
+        ...(refused ? { refused } : {})
+      });
       unsubscribe();
       clearInterval(heartbeat);
       if (!res.writableEnded) res.end();

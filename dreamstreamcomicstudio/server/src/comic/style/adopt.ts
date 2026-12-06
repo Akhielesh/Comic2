@@ -20,8 +20,9 @@
 import { newId, SOURCE_CODES, type ComicDoc, type RefAsset, type RefOwner, type RefProvenance, type SourceCode, type SourceNoteCard, type SourceOffer } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { adoptedIn } from '../../../../shared/comic/pickedTile.js';
+import { refsOf } from '../../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../../shared/comic/safety.js';
-import { decideSource, isWebLink, itemIdOf, looksFor, parseItemId, sourceItemsOf, type LookTarget, type SourceFacts, type SourceItem, type SourceItemId } from '../../../../shared/comic/style/sourceRules.js';
+import { decideSource, isWebLink, itemIdOf, labelMidSentence, looksFor, parseItemId, sourceItemsOf, type LookTarget, type SourceFacts, type SourceItem, type SourceItemId } from '../../../../shared/comic/style/sourceRules.js';
 import { withLeadDrafted } from '../../../../shared/comic/style/ops.js';
 import { COMIC_PRIVATE_BUCKET } from '../../config.js';
 import { logger } from '../../lib/logger.js';
@@ -198,7 +199,11 @@ export const MISS_WORDS: Record<AdoptMiss, string> = {
   unreadable: "That picture couldn't be opened, so nothing was added. Try again."
 };
 
-const miss = (code: AdoptMiss, words = MISS_WORDS[code]): AdoptResult => ({ ok: false, code, words, looks: [] });
+/** A miss is counted like a refusal (by its code only), so adoption failures show beside the rule refusals. */
+const miss = (code: AdoptMiss, words = MISS_WORDS[code]): AdoptResult => {
+  logSourceRefusal(code);
+  return { ok: false, code, words, looks: [] };
+};
 
 /** Adoptions in flight per session (two taps on the same tile add it once). */
 const inflight = new WeakMap<object, Set<string>>();
@@ -303,10 +308,15 @@ async function adoptLocked(ctx: StudioContext, id: SourceItemId, itemId: string,
     // is looked up too, so it answers the content-check reason (decideSource) rather than "can't find it".
     const item = sourceItemsOf(source, { withBlocked: true }).find((it) => it.path === id.path);
     if (!item || !isOwnedAssetPath(item.path, ctx.userId)) return miss('not_found');
+    // This comic's own picture already in that place (an upload, or one adopted before): nothing to copy.
+    if (same && refsOf(doc, to).some((r) => r.path === item.path)) {
+      return { ok: true, added: [], already: true, from: id.kind, label: labelOf(item), led: false, to, message: 'That picture is already there.' };
+    }
     const facts: SourceFacts = {
       kind: 'comic',
       ...(item.safety ? { safety: item.safety } : {}),
-      rating: effectiveRating(source).rating,
+      // Read under the caller's own ceiling, as their open comic is: a comic stored above it reads at the ceiling.
+      rating: effectiveRating(source, ctx.caps?.ratingCeiling).rating,
       ...(typeof item.photo === 'boolean' ? { photo: item.photo } : {}),
       ...(item.quality ? { quality: item.quality } : {}),
       ...(item.subject ? { subject: item.subject } : {}),
@@ -335,7 +345,8 @@ async function adoptLocked(ctx: StudioContext, id: SourceItemId, itemId: string,
     ref = next;
     label = labelOf(item);
     title = same ? undefined : titleOf(source);
-    provenance = { kind: 'comic', projectId: id.projectId, title: title ?? titleOf(source), item: itemId };
+    // From this comic: no title (the Look card says "From:" only for another comic).
+    provenance = { kind: 'comic', projectId: id.projectId, ...(title ? { title } : {}), item: itemId };
   } else {
     if (roomFor(doc, to).owner < 1 || roomFor(doc, to).project < 1) return { ...miss('full', limitMessage(doc, to, roomFor(doc, to).project < 1 ? 'project' : 'owner')) };
     let bytes: Buffer | null;
@@ -412,7 +423,7 @@ async function adoptLocked(ctx: StudioContext, id: SourceItemId, itemId: string,
     label,
     led: leads,
     to,
-    message: `Added ${label.charAt(0).toLowerCase() + label.slice(1)}${from} to ${where}.`
+    message: `Added ${labelMidSentence(label)}${from} to ${where}.`
   };
 }
 

@@ -504,17 +504,21 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
     setLocal({ id: c.id, over: now.stamped });
     setBusy(true);
     let ok = true;
+    let why: string | undefined;
     try {
       const outcome = actOutcomeOf(await studio.act({ type: 'pick_option', msgId: now.msgId, cardId: card.id, optionId: c.id }));
       ok = !outcome || (outcome.ok && !outcome.skipped);
+      // A refusal the stream's closing `done` carried (no banner shows for it): its one line says why here.
+      if (outcome && !outcome.ok && outcome.refused) why = outcome.error;
     } catch {
       ok = false;
     }
     if (!mounted.current) return;
     setBusy(false);
-    // Refused (the chat moved on, the card was replaced): the check goes back; the studio says why.
+    // Refused (the chat moved on, the card was replaced): the check goes back, and the line says why.
     if (!ok) {
       setLocal(null);
+      if (why) toast({ title: why, tone: 'attention' });
       return;
     }
     if (opts.undo || !before) {

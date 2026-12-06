@@ -38,6 +38,8 @@ const ref = (path: string, extra: Partial<RefAsset> = {}): RefAsset => ({ path, 
 
 const thisComic = (): ComicDoc => {
   const d = createEmptyDoc('this-comic', 'The harbour cat', 1);
+  // Its drawn cover is offered on This comic; its upload is already its own reference, so it is not.
+  d.cover.render = { ...d.cover.render, status: 'ready', asset: { path: lane('this-comic', 'img/cover.webp'), source: 'generated', at: 1, w: 800, h: 1200 } };
   d.style.refs = [ref(lane('this-comic', 'refs/cat.webp'), { caption: 'A yellow cat in marker' })];
   d.cast = [{ id: 'c_pip', name: 'Pip', refs: [] }] as unknown as ComicDoc['cast'];
   d.places = [{ id: 'pl_steps', name: 'Harbour steps', refs: [] }] as unknown as ComicDoc['places'];
@@ -77,7 +79,8 @@ const serverAct = (action: StudioAction, set: React.Dispatch<React.SetStateActio
       cards: [{ type: 'source_note', id: 'card_note', code: 'photo_as_style', offer: 'likeness', itemId: BEACH }]
     };
     set((d) => ({ ...d, conversation: [...d.conversation, msg] }));
-    return { ok: false, error: words, code: 'photo_as_style', gated: false, aborted: false, retryable: false };
+    // The stream's closing `done` carries the refusal (its code is the studio's CONTENT_POLICY; the rule's code is on the note).
+    return { ok: false, error: words, code: 'CONTENT_POLICY', gated: false, aborted: false, retryable: false };
   }
   const owner = action.to ?? { kind: 'style' as const };
   const copy = ref(lane('this-comic', 'refs/adopted-1.webp'), { provenance: { kind: 'comic', projectId: 'sky', title: 'Sky Lanterns', item: action.itemId } });
@@ -248,7 +251,7 @@ describe('SourceSheet: the grid and a picture’s menu', () => {
     await waitFor(() => expect(patch).toHaveBeenCalled());
     expect(patch.mock.calls[0][0]).toEqual([
       { op: 'ref_remove', owner: { kind: 'style' }, path: lane('this-comic', 'refs/adopted-1.webp') },
-      { op: 'style_lead', lead: null }
+      { op: 'style_lead', lead: null, strength: null }
     ]);
     expect(patch.mock.calls[0][1]).toEqual({ label: 'Undo: Added an orange dragon in crayon from “Sky Lanterns” · free' });
   });
@@ -295,10 +298,12 @@ describe('SourceSheet: the other tabs', () => {
     expect(l.loadImages).toHaveBeenCalledTimes(1);
   });
 
-  it("This comic shows the comic's own pictures", () => {
+  it("This comic shows the comic's own drawn pictures, not its uploads (they are already its references)", () => {
     setup(SCREENS.desktop1440, { initialTab: 'this' });
     const grid = screen.getByRole('listbox', { name: 'Pictures' });
-    expect(within(grid).getByAltText('A yellow cat in marker')).toHaveAttribute('src', `https://cdn.test/${lane('this-comic', 'refs/cat.webp')}`);
+    expect(within(grid).getByAltText('Cover')).toHaveAttribute('src', `https://cdn.test/${lane('this-comic', 'img/cover.webp')}`);
+    expect(within(grid).queryByAltText('A yellow cat in marker')).toBeNull();
+    expect(within(grid).getAllByRole('option')).toHaveLength(1);
   });
 
   it("Camera and Files hands over to the caller's picker", () => {

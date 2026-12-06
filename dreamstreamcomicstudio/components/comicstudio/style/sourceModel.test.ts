@@ -121,7 +121,34 @@ describe('the Undo', () => {
     const after = { ...before, style: { ...before.style, lead: 'samples' as const, refs: [...before.style.refs, adoptedCopy, ref('u/owner1/p/this-comic/refs/later.webp')] } };
     expect(adoptUndoOps(after, undo)).toEqual([
       { op: 'ref_remove', owner: { kind: 'style' }, path: adoptedCopy.path },
-      { op: 'style_lead', lead: null }
+      { op: 'style_lead', lead: null, strength: null }
+    ]);
+  });
+
+  it('puts the look back as it was: no Exactly/Inspired it did not have, and an empty look empty again', () => {
+    const before = doc((d) => {
+      d.style.status = 'empty';
+      delete d.style.strength;
+    });
+    const undo = adoptUndoOf(before, item, { kind: 'style' });
+    const after = { ...before, style: { ...before.style, status: 'drafted' as const, lead: 'samples' as const, strength: 'exact' as const, refs: [adoptedCopy] } };
+    expect(adoptUndoOps(after, undo)).toEqual([
+      { op: 'ref_remove', owner: { kind: 'style' }, path: adoptedCopy.path },
+      { op: 'style_lead', lead: null, strength: null },
+      { op: 'style', patch: { status: 'empty' } }
+    ]);
+  });
+
+  it('keeps the strength it had before, and a look locked since', () => {
+    const before = doc((d) => {
+      d.style.status = 'drafted';
+      d.style.strength = 'inspired';
+    });
+    const undo = adoptUndoOf(before, item, { kind: 'style' });
+    const after = { ...before, style: { ...before.style, status: 'locked' as const, lead: 'samples' as const, strength: 'exact' as const, refs: [adoptedCopy] } };
+    expect(adoptUndoOps(after, undo)).toEqual([
+      { op: 'ref_remove', owner: { kind: 'style' }, path: adoptedCopy.path },
+      { op: 'style_lead', lead: null, strength: 'inspired' }
     ]);
   });
 

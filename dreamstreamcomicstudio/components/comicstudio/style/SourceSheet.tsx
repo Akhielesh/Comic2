@@ -360,7 +360,8 @@ export const SourceSheet: React.FC<SourceSheetProps> = ({ open, onClose, studio,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const thisTiles = useMemo(() => (doc ? comicTiles(doc, doc.id) : []), [doc]);
+  // This comic's drawn pictures (pages, sheets, cover, boards): its uploads are already its own references.
+  const thisTiles = useMemo(() => (doc ? comicTiles(doc, doc.id).filter((t) => t.kind !== 'upload') : []), [doc]);
 
   const whereFor = (): AdoptWhere => (tab === 'comics' && comic.status === 'ready' ? { kind: 'comic', title: comic.comic.title } : tab === 'images' ? { kind: 'image' } : { kind: 'this' });
 

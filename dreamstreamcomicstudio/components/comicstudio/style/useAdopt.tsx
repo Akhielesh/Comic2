@@ -6,12 +6,13 @@
 //
 // Also here: the person's comic list the studio shell already holds (SourceProjectsContext, never fetched again), and
 // the signed URL of a picture from another comic or from Images (useSourceImageUrl: once per picture, on mount; never
-// on a timer).
+// on a timer). The tiles of one card ask together: one request per comic, and one Images list for several pictures.
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { OptionVisual, RefOwner, SourceNoteCard } from '../../../shared/comic/doc';
 import type { Project } from '../../../types';
-import { endToastClaim } from '../../ds/Toast';
+import { adoptedIn } from '../../../shared/comic/pickedTile';
+import { endToastClaim, toast as showToast } from '../../ds/Toast';
 import { actOutcomeOf } from '../actOutcome';
 import { signStudioUrls } from '../studioApi';
 import { UndoToast, claimUndoToast, type UndoEntry } from '../timeline/UndoToast';
@@ -34,9 +35,6 @@ export const titleOfProject = (projects: readonly Project[] | null, id: string |
 
 const urlCache = new Map<string, Promise<string | undefined>>();
 
-/** Test seam: forget the signed URLs this page asked for. */
-export const resetSourceUrls = (): void => urlCache.clear();
-
 const once = (key: string, load: () => Promise<string | undefined>): Promise<string | undefined> => {
   const hit = urlCache.get(key);
   if (hit) return hit;
@@ -49,17 +47,81 @@ const once = (key: string, load: () => Promise<string | undefined>): Promise<str
   return p;
 };
 
+/** Pictures asked for in the same tick (one card's tiles mount together), gathered so they go out as one request. */
+interface Batch<T> {
+  keys: Set<string>;
+  run: Promise<T>;
+}
+
+const comicBatches = new Map<string, Batch<Record<string, string>>>();
+
+/** Every path of one comic asked for in this tick, signed in one POST /projects/:id/urls (the owner's own comic only). */
+const signInBatch = (projectId: string, path: string): Promise<string | undefined> => {
+  let batch = comicBatches.get(projectId);
+  if (!batch) {
+    const keys = new Set<string>();
+    const run = Promise.resolve().then(() => {
+      comicBatches.delete(projectId);
+      return signStudioUrls(projectId, [...keys]);
+    });
+    batch = { keys, run };
+    comicBatches.set(projectId, batch);
+  }
+  batch.keys.add(path);
+  return batch.run.then((urls) => urls[path] || undefined);
+};
+
+const fileOf = (path: string): string => path.split('/').pop() || '';
+
+let imageBatch: Batch<Map<string, string>> | null = null;
+
+/**
+ * Every Images picture asked for in this tick: one alone is read by its file; several share one read of the newest
+ * page of the workspace (find_images offers the newest), and any it does not hold is read by its file.
+ */
+const newImageBatch = (): Batch<Map<string, string>> => {
+  const keys = new Set<string>();
+  const run = Promise.resolve().then(async () => {
+    imageBatch = null;
+    const { loadImageHistory, reopenStandalone } = await import('../../../services/standaloneImages');
+    const found = new Map<string, string>();
+    if (keys.size > 1) {
+      const page = await loadImageHistory(0).catch(() => null);
+      for (const img of page?.images ?? []) if (img?.imageUrl) found.set(fileOf(img.imageId), img.imageUrl);
+    }
+    await Promise.all(
+      [...keys]
+        .filter((file) => !found.has(file))
+        .map(async (file) => {
+          const img = await reopenStandalone({ imageId: file, imageUrl: '', createdAt: '' }).catch(() => null);
+          if (img?.imageUrl) found.set(file, img.imageUrl);
+        })
+    );
+    return found;
+  });
+  return { keys, run };
+};
+
+const imageInBatch = (path: string): Promise<string | undefined> => {
+  const batch = imageBatch ?? (imageBatch = newImageBatch());
+  const file = fileOf(path);
+  batch.keys.add(file);
+  return batch.run.then((found) => found.get(file));
+};
+
+/** Test seam: forget the signed URLs this page asked for. */
+export const resetSourceUrls = (): void => {
+  urlCache.clear();
+  comicBatches.clear();
+  imageBatch = null;
+};
+
 /** A signed URL for a path in another of the person's comics (POST /projects/:id/urls: the owner's own comic only). */
 export const signedComicUrl = (projectId: string, path: string): Promise<string | undefined> =>
-  once(`comic:${projectId}:${path}`, async () => (await signStudioUrls(projectId, [path]))[path]);
+  once(`comic:${projectId}:${path}`, () => signInBatch(projectId, path));
 
-/** A signed URL for an Images picture (the workspace's own read of one file). */
-export const signedImageUrl = (path: string): Promise<string | undefined> =>
-  once(`image:${path}`, async () => {
-    const { reopenStandalone } = await import('../../../services/standaloneImages');
-    const img = await reopenStandalone({ imageId: path, imageUrl: '', createdAt: '' });
-    return img?.imageUrl || undefined;
-  });
+/** A signed URL for an Images picture (the workspace's own read). */
+export const signedImageUrl = (path: string): Promise<string | undefined> => once(`image:${path}`, () => imageInBatch(path));
 
 /**
  * The picture of an 'image' option: this comic's own through urlFor; another comic's or an Images one signed once when
@@ -91,7 +153,7 @@ export const useSourceImageUrl = (visual: Extract<OptionVisual, { kind: 'image' 
 export type AdoptWhere = { kind: 'comic'; title: string } | { kind: 'image' } | { kind: 'this' };
 
 export type AdoptOutcome =
-  /** Added (or already there): the Undo toast shows. */
+  /** Added (the Undo toast shows), or already there (a plain line says so; nothing to undo). */
   | { ok: true }
   /** A rule blocked it: the one sentence, and the note the server posted (its closest looks), read from the doc. */
   | { ok: false; words: string; from: number }
@@ -108,6 +170,9 @@ export interface Adopter {
   /** Render once where the hook is used. */
   toast: React.ReactNode;
 }
+
+/** The one line for a picture adopted there before (the server says the same). */
+export const ALREADY_THERE = 'That picture is already there.';
 
 interface Kept extends UndoEntry {
   undo: AdoptUndo;
@@ -133,6 +198,11 @@ export function useAdopt(studio: StudioController): Adopter {
       const live = studioRef.current;
       const before = live.doc;
       if (!before) return { ok: false, skipped: true };
+      // Adopted there before: nothing is copied again, and there is nothing to undo.
+      if (adoptedIn(before, owner, item.itemId)) {
+        showToast({ title: ALREADY_THERE });
+        return { ok: true };
+      }
       const undo = adoptUndoOf(before, item.itemId, owner);
       const from = before.conversation.length;
       const out = actOutcomeOf(await live.act({ type: 'library_use', itemId: item.itemId, ...(owner.kind === 'style' ? {} : { to: owner }) }));
@@ -149,6 +219,7 @@ export function useAdopt(studio: StudioController): Adopter {
       const live = studioRef.current;
       const before = live.doc;
       if (!before) return false;
+      const already = adoptedIn(before, owner, itemId);
       const undo = adoptUndoOf(before, itemId, owner);
       let ok = false;
       try {
@@ -157,7 +228,9 @@ export function useAdopt(studio: StudioController): Adopter {
       } catch {
         ok = false;
       }
-      if (ok) offer(words, undo);
+      // The question is answered either way; a picture that was already there has nothing to undo.
+      if (ok && already) showToast({ title: ALREADY_THERE });
+      else if (ok) offer(words, undo);
       return ok;
     },
     [offer]

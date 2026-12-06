@@ -183,13 +183,14 @@ export interface RefAsset extends AssetRef {
 
 /**
  * Where a reference came from (SERVER-ONLY; never in a publication snapshot). STY-1 files the person's own uploads;
- * STY-4 adds a picture adopted from another of their comics ('comic': that comic's id and title as it was then) or
- * from their Image workspace ('image'). `item` is the library item id it was adopted as (shared/comic/style/sourceRules.ts
- * itemIdOf): the same picture adopted again is already there, and the Look card says "From: <title>".
+ * STY-4 adds a picture adopted from one of their comics ('comic': that comic's id, and its title as it was then when it
+ * is another comic; none for this comic's own page or sheet) or from their Image workspace ('image'). `item` is the
+ * library item id it was adopted as (shared/comic/style/sourceRules.ts itemIdOf): the same picture adopted again is
+ * already there, and the Look card says "From: <title>" only when there is a title.
  */
 export type RefProvenance =
   | { kind: 'upload' }
-  | { kind: 'comic'; projectId: string; title: string; item?: string }
+  | { kind: 'comic'; projectId: string; title?: string; item?: string }
   | { kind: 'image'; item?: string };
 
 /** Who owns a reference list. Defined here (not ops.ts) so doc.ts card types can use it without a cycle. */

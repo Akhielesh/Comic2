@@ -244,6 +244,64 @@ describe('adoptItem: the rights matrix', () => {
   });
 });
 
+describe('adoptItem: review fixes (STY-4)', () => {
+  it('reads the source comic under the caller’s own ceiling: a PG account’s comic stored at PG-13 gives a PG picture', async () => {
+    // A picture with no verdict of its own takes its comic's rating; a PG account's comics are PG wherever it is stored.
+    const kite = lane(ME, SKY, 'ref', 'kite');
+    const sky = w.store.docs.get(SKY)!.doc;
+    sky.style.refs = [...sky.style.refs, { path: kite, source: 'upload', at: 1, w: 900, h: 900, photo: false }];
+    const pg: StudioCaps = { ...ON, ratingCeiling: 'PG' };
+    const { ctx, doc } = setup(hereDoc(), pg);
+    const r = await adoptItem(ctx, { itemId: itemIdOf({ kind: 'comic', projectId: SKY, path: kite }) });
+    expect(r).toMatchObject({ ok: true, already: false });
+    expect(doc().style.refs).toHaveLength(1);
+    // A picture whose own verdict is PG-13 is still above a PG comic.
+    const storm = await adoptItem(ctx, { itemId: itemIdOf({ kind: 'comic', projectId: SKY, path: lane(ME, SKY, 'ref', 'storm') }) });
+    expect(storm).toMatchObject({ ok: false, code: 'over_rating', limit: 'PG' });
+    await ctx.settled();
+  });
+
+  it('this comic’s own reference is already there (nothing copied); its own page gets no "From:" title', async () => {
+    const own = lane(ME, HERE, 'ref', 'cat');
+    const page = lane(ME, HERE, 'img', 'p1');
+    const { ctx, doc } = setup(
+      hereDoc((d) => {
+        d.style.refs = [art(own)];
+        d.pages[0]!.render = { ...d.pages[0]!.render, status: 'ready', asset: { path: page, source: 'generated', at: 1, w: 1024, h: 1536, safety: G } };
+      })
+    );
+    const again = await adoptItem(ctx, { itemId: itemIdOf({ kind: 'comic', projectId: HERE, path: own }) });
+    expect(again).toMatchObject({ ok: true, already: true, added: [], message: 'That picture is already there.' });
+    expect(ctx.assetsFake.crops).toEqual([]);
+    expect(doc().style.refs.map((r) => r.path)).toEqual([own]);
+    const drawn = await adoptItem(ctx, { itemId: itemIdOf({ kind: 'comic', projectId: HERE, path: page }) });
+    expect(drawn).toMatchObject({ ok: true, already: false, message: 'Added page 1 to the look.' });
+    const added = doc().style.refs.find((r) => r.path !== own)!;
+    expect(added.provenance).toEqual({ kind: 'comic', projectId: HERE, item: itemIdOf({ kind: 'comic', projectId: HERE, path: page }) });
+    await ctx.settled();
+  });
+
+  it('a name keeps its capital mid-sentence (“Added Maya’s sheet”)', async () => {
+    const sheet = lane(ME, SKY, 'img', 'maya-sheet');
+    const sky = w.store.docs.get(SKY)!.doc;
+    sky.cast[0]!.sheet = { ...sky.cast[0]!.sheet!, status: 'ready', asset: { path: sheet, source: 'generated', at: 1, w: 1024, h: 1024, safety: G } };
+    const { ctx } = setup();
+    const r = await adoptItem(ctx, { itemId: itemIdOf({ kind: 'comic', projectId: SKY, path: sheet }) });
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok !== true) throw new Error('refused');
+    expect(r.message).toBe(`Added ${sky.cast[0]!.name}’s sheet from Sky Lanterns to the look.`);
+    await ctx.settled();
+  });
+
+  it('a miss is counted by its code, like a rule refusal (enums only)', async () => {
+    const { ctx } = setup();
+    await adoptItem(ctx, { itemId: itemIdOf({ kind: 'comic', projectId: SKY, path: lane(ME, SKY, 'ref', 'nope') }) });
+    await adoptItem(ctx, { itemId: dragonId, to: { kind: 'character', id: 'c_gone' } });
+    const refusals = logged.lines.filter(([e]) => e === 'comic_source_refusal').map(([, p]) => p);
+    expect(refusals).toEqual([{ code: 'not_found' }, { code: 'no_owner' }]);
+  });
+});
+
 describe('adoptItem: an Image workspace picture', () => {
   it('is read from the caller’s own folder, saved into this comic’s ref lane, and says "from Images"', async () => {
     const { ctx, doc } = setup();

@@ -416,13 +416,17 @@ composer's + menu (the row "From my comics and images · A picture you already h
 | Camera and Files | "Take a photo of a drawing, or choose pictures from this device." and [Take a photo or choose files], which opens the opener's own picker (the same file input as Add drawings or the + menu). The sheet uploads nothing itself |
 | My comics | The person's other Comic Studio comics (the app's own project list, v4 only, newest first, this comic left out): "Loading your comics…", "No other comics yet" (one message, on every layout), or the covers. A tap opens one with `loadStudioProject` and signs any picture the load did not (`signStudioUrls`), once per tap, never on a timer: "Opening “Sky Lanterns”…", then its cover, pages, character and place sheets, style boards and uploads, each named by its caption (`sourceItemsOf`). A failed load says "Couldn't open that comic. Try again." with Try again |
 | My images | The Image workspace's first page of pictures ("Loading your images…", "No saved images yet", or the grid), read once when the tab opens |
-| This comic | This comic's own drawn pages, sheets and cover, so a drawn hero can become a sample ("No pictures in this comic yet") |
+| This comic | This comic's own drawn pictures: its cover, pages, character and place sheets and style boards, so a drawn hero can become a sample ("No pictures in this comic yet"). Its uploads are not offered: they already are this comic's own references |
 
 A picture's actions (Enter, Space or a tap): **Use as the look**, **Use for a character ▸** (the cast) and **Use for a
 place ▸** (the places). Adopting runs `library_use` and shows an Undo toast: "Added your dragon from “Sky Lanterns” ·
 free · Undo" ("from Images" for a workspace picture). Undo removes exactly the copies that adoption added
-(`ref_remove`) and hands the lead back if the adoption made the drawings lead (`adoptUndoOps`, worked out when Undo is
-pressed, from the comic as it is then). A picture a rule keeps out shows its note right there instead of the toast.
+(`ref_remove`) and, if the adoption made the drawings lead, puts the look back as it was: the lead, the Exactly /
+Inspired it had (none if it had none) and, for a look nobody had chosen yet, its empty state (`adoptUndoOps`, worked out
+when Undo is pressed, from the comic as it is then; a look locked or changed since keeps that). A picture already
+adopted there says "That picture is already there." with no Undo, since nothing was added (`adoptedIn`, checked before
+the tap goes out; the server says the same if two taps race). A picture a rule keeps out shows its note right there
+instead of the toast.
 
 **Layouts.** Phone: a full-height bottom sheet, 2 columns, every tile and row at least 44 px; on its side (852×393): 3
 columns. Tablet and desktop: My comics is two panes, the covers beside the open comic's pictures; the sheet is a
@@ -443,8 +447,14 @@ from the workspace says "From: Images"; an upload says nothing (`fromLineOf`).
 `image` visual, KID-2's one question card and `OptionsCard` tiles, not a second card). At most 4 on a phone and 6
 elsewhere (a question's usual 5 becomes 6 for pictures on wide screens; the client caps phones at 4). Each tile's
 action is a free `library_use`; one tap runs `pick_option` (no model call, no typing), stamps the question answered with
-that tile and shows the same Undo toast. A picture from this comic shows from its own URL; one from another comic is
-signed through that comic once, and a workspace one through the workspace's own read, when the card first shows.
+that tile and shows the same Undo toast ("That picture is already there." with no Undo when it was). A refused tap
+ends its stream on `done` with `refused: {message, code}` rather than an `error` event (`REFUSAL_REPORTED` in
+`server/src/routes/comic.ts`, for `library_use` and `pick_option` only): the tap reads as not done, so no "Added" toast
+shows and no error banner either; the note card in the chat says why, and an already-answered card's tile says it in one
+line. A picture from this comic shows from its own URL; one from another comic is signed through that comic, and a
+workspace one through the workspace's own read, once each when the card first shows. A card's tiles ask together:
+one `POST /projects/:id/urls` per comic for all its pictures, and one read of the workspace's newest page for several
+workspace pictures (any it does not hold is read by itself).
 
 ### When a picture can't be used (`BlockedImageNote`, card `source_note`)
 
@@ -491,21 +501,31 @@ them and fails on drift).
   the full box for a comic picture (`assertDerivableSource` unchanged), `saveRef` for a workspace picture.
   `isOwnRefLane` is unchanged. The verdict, caption, subject and photo flag ride along; a picture with no verdict is
   filed as an upload with none, so the existing lazy check reads it once before its first use.
+- **The rating is the comic's own limit,** the account's ceiling included (`effectiveRating(doc, ceiling)`): a picture
+  rated PG-13 is `over_rating` in a comic on a PG account.
 - **One change.** `ref_add` with `addedBy:'library'`, the role (the look only; Sample by default) and `provenance`
-  (`{kind:'comic', projectId, title, item}` or `{kind:'image', item}`), and for the look, the drawings lead
-  (`withLeadDrafted`), committed as the person's change (the Director's for `use_image`); a style sample is measured
-  after ($0). The same picture again is "That picture is already there." Two taps at once add it once.
+  (`{kind:'comic', projectId, title?, item}` or `{kind:'image', item}`; no title for a picture of this comic, so its
+  sample shows no "From:"), and for the look, the drawings lead (`withLeadDrafted`), committed as the person's change
+  (the Director's for `use_image`); a style sample is measured after ($0). The same picture again is "That picture is
+  already there.", and so is a picture of this comic already on that owner (its path is there). Two taps at once add it
+  once. The sentence keeps a name's capital ("Added Maya’s sheet from Sky Lanterns to the look.", `labelMidSentence`,
+  the same helper the toast uses).
 - **Free.** No model call, no reservation, no spend line; the outcome carries the words its Undo toast says.
 
 `provenance` is written by the server only (a client's `ref_add` keeps it only from the doc's own copy) and never
 reaches a publication: the public snapshot's style has `refs: []` (§11; `adopt.server.test.ts` pins that no provenance,
 source comic id or ref is in it). Logs carry enums only: `comic_source_adopt {from, to}` and `comic_source_refusal
-{code}` (`server/src/comic/counters.ts`), never a path, id, title or caption.
+{code}` (`server/src/comic/counters.ts`; a picture not found and an owner gone count too), never a path, id, title
+or caption.
 
 ### The Director (`server/src/comic/tools/style.ts`, tool group `style`)
 
-Offered only while the flag admits the person, never on a handmade book, and only on a turn about their comics, their
-images, another member's comic or a web link (`GROUP_HINTS.style`).
+Offered only while the flag admits the person, never on a handmade book, and only on a turn that needs it
+(`styleTurnRelevant`, `server/src/comic/tools.ts`, the group's `when`): one about their comics, their images, a picture
+or drawing to use, another member's comic, a web link, a comic named by its title ("draw it like my Sky Lanterns
+comic", "the dragon from Sky Lanterns"; a capitalised name after "from" or "like" that is not this comic's own title,
+cast or place), or a typed answer to an open picture question. Every other turn gets the toolset it had with the flag
+off, so the group never takes another group's seat under the 30-tool cap. `GROUP_HINTS.style` only orders the groups.
 
 - `find_images {query?, from?}` (free): the caller's other comics (the newest 6, searched by each picture's label and
   caption, the character or place it shows and the comic's title) and their Image workspace (the newest 12; no prompt is kept with a workspace picture, so those
@@ -524,9 +544,12 @@ images, another member's comic or a web link (`GROUP_HINTS.style`).
 - `ChoiceAction` and `StudioAction` gain `{type:'library_use', itemId, to?: RefOwner, role?: 'sample' | 'inspiration'}`
   (`isChoiceAction` checks the id's form and the owner kind). Item ids: `comic:<projectId>:<path>` and
   `image:<uuid>.webp` (`parseItemId`, `itemIdOf`).
-- `RefProvenance` gains `{kind:'comic', projectId, title, item}` and `{kind:'image', item}` (`item` is the item id, so a
-  second adoption of the same picture is "already there").
-- Card `{type:'source_note', id, code, words, looks (≤ 3 preset ids), offer?, limit?, itemId?}` (`normalizeSourceNoteCard`).
+- `RefProvenance` gains `{kind:'comic', projectId, title?, item}` and `{kind:'image', item}` (`item` is the item id, so a
+  second adoption of the same picture is "already there"; `title` only for another comic).
+- Card `{type:'source_note', id, code, looks? (≤ 3 preset ids), offer?, limit?, itemId?}` (`normalizeSourceNoteCard`).
+  It stores no sentence: the card says its code's words (`sourceWords`), with this comic's limit for `over_rating`.
+- The stream's closing `done` event gains `refused?: {message, code?}` (`shared/comic/events.ts`): a refused one-tap
+  `library_use` or `pick_option`. The client keeps only a calm message and a code of its own shape.
 
 ### Key files and tests
 
@@ -547,9 +570,12 @@ images, another member's comic or a web link (`GROUP_HINTS.style`).
   adoptable pictures, cards and choices); `server/src/comic/style/adopt.server.test.ts` (own, forged id, another
   member's public and private comic, the rules, a web link, the workspace folder, the publication, `library_use` on and
   off, `find_images` caller-only and ≤ 12, `use_image` free, the Director's golden turns, the counters);
-  `looks.server.test.ts`; `style/sourceModel.test.ts`, `SourceSheet.test.tsx` (320, 768, 1440 and 852×393: tabs, the
-  listbox keys, the live region, adopt and Undo, a refusal), `BlockedImageNote.test.tsx`, `LookCard.from.test.tsx`,
-  `SourceGallery.test.tsx`, `conversation/cards/OptionsCard.images.test.tsx`.
+  `looks.server.test.ts`; `server/src/routes/comic.adopt.test.ts` (a refused tap ends on `done.refused`, never an
+  `error` event); `tools.hints.test.ts` (the style group on hot turns only, every cold turn's toolset as with the flag
+  off); `style/sourceModel.test.ts` (the Undo puts the look back), `SourceSheet.test.tsx` (320, 768, 1440 and 852×393:
+  tabs, the listbox keys, the live region, adopt and Undo, a refusal), `BlockedImageNote.test.tsx`,
+  `LookCard.from.test.tsx`, `SourceGallery.test.tsx`, `conversation/cards/OptionsCard.images.test.tsx` (one signing
+  request per comic, one workspace read, "already there"), `studioApi.done.test.ts`.
 
 ### Left for later
 

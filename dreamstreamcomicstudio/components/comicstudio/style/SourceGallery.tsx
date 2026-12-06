@@ -70,7 +70,7 @@ const character = (id: string, name: string, sheet?: string): Character =>
   ({ id, name, tier: 'lead', look: { description: '' }, refs: [], sheet: sheet ? ready(sheet) : { status: 'none', history: [] } }) as unknown as Character;
 const place = (id: string, name: string, sheet?: string): Place => ({ id, name, look: '', refs: [], sheet: sheet ? ready(sheet) : { status: 'none', history: [] } }) as Place;
 
-/** The comic the demos work in: two drawings in Style, Pip and the harbour steps. */
+/** The comic the demos work in: two drawings in Style, Pip (with a drawn sheet, the This comic tab's picture) and the harbour steps. */
 const thisComic = (edit?: (d: ComicDoc) => void): ComicDoc => {
   const d = createEmptyDoc(THIS_ID, 'The harbour cat', 1);
   d.style.refs = [asset(lane(THIS_ID, 'refs/cat.webp'), { caption: 'The cat drawing' }), asset(lane(THIS_ID, 'refs/boat.webp'), { caption: 'The boat drawing' })];
@@ -126,6 +126,7 @@ const KNOWN = new Map<string, Known>([
   [itemIdOf({ kind: 'comic', projectId: 'sky-lanterns', path: lane('sky-lanterns', 'refs/list.webp') }), { src: ART.list, label: 'A page of handwriting', title: 'Sky Lanterns', styleRefusal: 'writing' }],
   [itemIdOf({ kind: 'comic', projectId: THIS_ID, path: lane(THIS_ID, 'refs/cat.webp') }), { src: ART.cat, label: 'The cat drawing' }],
   [itemIdOf({ kind: 'comic', projectId: THIS_ID, path: lane(THIS_ID, 'refs/boat.webp') }), { src: ART.boat, label: 'The boat drawing' }],
+  [itemIdOf({ kind: 'comic', projectId: THIS_ID, path: lane(THIS_ID, 'sheets/pip.webp') }), { src: ART.cat, label: 'Pip’s sheet' }],
   [itemIdOf({ kind: 'image', file: `${IMAGE_FILES[0]}.webp` }), { src: ART.kite, label: 'Image 1', title: 'image' }],
   [itemIdOf({ kind: 'image', file: `${IMAGE_FILES[1]}.webp` }), { src: ART.garden, label: 'Image 2', title: 'image' }],
   [itemIdOf({ kind: 'image', file: `${IMAGE_FILES[2]}.webp` }), { src: ART.lantern, label: 'Image 3', title: 'image', styleRefusal: 'too_small' }]

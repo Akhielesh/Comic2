@@ -124,6 +124,14 @@ export const sourceItemsOf = (doc: ComicDoc, opts: { withBlocked?: boolean } = {
   return out;
 };
 
+/**
+ * A picture's label in the middle of a sentence ("Added page 2", "Added a red lantern"): a generic first word reads small,
+ * a name keeps its capital ("Added Mira’s sheet"), and so does a numbered Images tile ("Added Image 2 from Images"). The Undo
+ * toast and the server's own sentence both read it.
+ */
+export const labelMidSentence = (label: string): string =>
+  label.trim().replace(/^(A|An|The|Your|Cover|Page|Style|Look)\b/, (w) => w.toLowerCase());
+
 // ── Deciding ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What is known about a source. `member`: another member's comic (public or private); `link`: a web address. */

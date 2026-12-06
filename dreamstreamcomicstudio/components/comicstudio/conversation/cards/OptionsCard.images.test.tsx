@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { Card, ComicDoc, Msg, OptionChoice, RefAsset } from '../../../../shared/comic/doc';
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops';
 import type { Project } from '../../../../types';
-import { resetToastsForTests } from '../../../ds/Toast';
+import { ToastHost, resetToastsForTests } from '../../../ds/Toast';
 import { FormFactorProvider, formFactorFor } from '../../mobile/useFormFactor';
 import { resetSourceUrls, SourceProjectsContext } from '../../style/useAdopt';
 import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
@@ -19,7 +19,9 @@ const signStudioUrls = vi.hoisted(() => vi.fn(async (_id: string, paths: string[
 vi.mock('../../studioApi', async (orig) => ({ ...(await orig<typeof import('../../studioApi')>()), signStudioUrls }));
 // Like the real read: it takes the stored path and asks for its file name only.
 const reopenStandalone = vi.hoisted(() => vi.fn(async (img: { imageId: string }) => ({ imageId: img.imageId, imageUrl: `https://images.test/${img.imageId.split('/').pop()}`, createdAt: '' })));
-vi.mock('../../../../services/standaloneImages', () => ({ reopenStandalone }));
+// The workspace's newest page (several Images tiles share one read of it); a file not on it is read by itself.
+const loadImageHistory = vi.hoisted(() => vi.fn(async (_offset: number) => ({ images: [] as { imageId: string; imageUrl: string; createdAt: string }[], hasMore: false })));
+vi.mock('../../../../services/standaloneImages', () => ({ reopenStandalone, loadImageHistory }));
 
 type Options = Extract<Card, { type: 'options' }>;
 
@@ -27,6 +29,7 @@ beforeEach(() => {
   resetSourceUrls();
   signStudioUrls.mockClear();
   reopenStandalone.mockClear();
+  loadImageHistory.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -125,6 +128,69 @@ describe('OptionsCard: picture options', () => {
     await waitFor(() => expect(actSpy).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole('button', { name: /A page of writing/ })).not.toBeDisabled());
     expect(screen.queryByText(/· free$/)).toBeNull();
+  });
+
+  it("one card's tiles ask together: one signing request per comic, one Images read for several pictures", async () => {
+    const file2 = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d.webp';
+    const file3 = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e.webp';
+    loadImageHistory.mockResolvedValueOnce({
+      images: [
+        { imageId: `u/owner1/standalone/${IMAGE_FILE}`, imageUrl: `https://images.test/page/${IMAGE_FILE}`, createdAt: '' },
+        { imageId: `u/owner1/standalone/${file2}`, imageUrl: `https://images.test/page/${file2}`, createdAt: '' }
+      ],
+      hasMore: true
+    });
+    const tiles = [
+      THREE[0],
+      choice('o_lantern', 'The lantern', { kind: 'image', path: skyPath('pages/p2.webp'), from: 'comic', projectId: SKY }, `comic:${SKY}:${skyPath('pages/p2.webp')}`),
+      THREE[1],
+      choice('o_boat', 'The boat', { kind: 'image', path: `u/owner1/standalone/${file2}`, from: 'image' }, `image:${file2}`),
+      choice('o_old', 'An old one', { kind: 'image', path: `u/owner1/standalone/${file3}`, from: 'image' }, `image:${file3}`)
+    ];
+    const { container } = setup(card(tiles));
+    const imgs = () => [...container.querySelectorAll<HTMLImageElement>('img[data-visual="image"]')].map((i) => i.getAttribute('src'));
+    await waitFor(() => expect(imgs()).toHaveLength(5));
+    expect(signStudioUrls).toHaveBeenCalledTimes(1);
+    expect(signStudioUrls).toHaveBeenCalledWith(SKY, [skyPath('refs/dragon.webp'), skyPath('pages/p2.webp')]);
+    expect(loadImageHistory).toHaveBeenCalledTimes(1);
+    // Only the one the newest page does not hold is read by itself.
+    expect(reopenStandalone).toHaveBeenCalledTimes(1);
+    expect(reopenStandalone.mock.calls[0][0]).toMatchObject({ imageId: file3 });
+    expect(imgs()).toEqual([
+      'https://signed.test/dragon.webp',
+      'https://signed.test/p2.webp',
+      `https://images.test/page/${IMAGE_FILE}`,
+      `https://images.test/page/${file2}`,
+      `https://images.test/${file3}`
+    ]);
+  });
+
+  it('a picture already there says so, with no Undo (nothing was added)', async () => {
+    const item = `comic:${SKY}:${skyPath('refs/dragon.webp')}`;
+    const actSpy = vi.fn(serverAct);
+    const patch = vi.fn<(ops: DocOp[], opts?: unknown) => void>();
+    const Already: React.FC = () => {
+      const [doc, setDoc] = useState<ComicDoc>(() => {
+        const d = makeSampleDoc();
+        d.style = { ...d.style, refs: [...(d.style.refs ?? []), { path: 'u/owner1/p/proj_1/refs/earlier.webp', source: 'upload', at: 1, provenance: { kind: 'comic', projectId: SKY, title: 'Sky Lanterns', item } }] };
+        d.conversation = [...d.conversation, { id: 'm_find', role: 'assistant', text: 'I found these.', at: 1, cards: [card(THREE)] }];
+        return d;
+      });
+      const studio = useMemo(() => makeFakeStudio({ doc, act: (async (a: StudioAction) => actSpy(a, setDoc)) as never, patch: (async (ops: DocOp[]) => patch(ops)) as never }), [doc]);
+      return (
+        <SourceProjectsContext.Provider value={PROJECTS}>
+          <FormFactorProvider value={DESKTOP}>
+            <OptionsCard card={card(THREE)} studio={studio} message={doc.conversation.find((m) => m.id === 'm_find')} />
+            <ToastHost />
+          </FormFactorProvider>
+        </SourceProjectsContext.Provider>
+      );
+    };
+    render(<Already />);
+    fireEvent.click(screen.getByRole('button', { name: /Your dragon/ }));
+    expect(await screen.findByText('That picture is already there.')).toBeInTheDocument();
+    expect(screen.queryByText(/· free$/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('4 at most on a phone, 6 on a desktop', () => {
