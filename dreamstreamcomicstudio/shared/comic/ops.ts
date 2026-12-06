@@ -499,7 +499,10 @@ export type StudioAction =
   | { type: 'swap_source_language'; lang: string }
   | { type: 'accept_translation_issue'; lang: string; lineId: string; useSuggestion: boolean }
   | { type: 'library_save'; target: { kind: 'character' | 'place'; id: string } | { kind: 'style' }; name?: string } // wave 3
-  | { type: 'library_use'; itemId: string } // wave 3
+  /** STY-4: adopt a picture the person already has (another of their comics `comic:<projectId>:<path>`, their Image
+   *  workspace `image:<file>`) into this comic, free: the look (default; `role` 'sample' or 'inspiration'), a character
+   *  or a place (server/src/comic/style/adopt.ts). */
+  | { type: 'library_use'; itemId: string; to?: RefOwner; role?: 'sample' | 'inspiration' }
   | { type: 'import_classic_cast'; projectId: string; names?: string[] } // wave 3, owner's own data only
   /** models.md §3.4 item 7: the ONLY path that changes doc.imageModel after the lock. `ack: true` is the user's
    *  confirm ("consistency can be affected"); `quotedUsd` is the redraw quote shown (re-gated on drift). Non-spend:

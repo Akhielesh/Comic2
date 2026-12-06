@@ -37,6 +37,7 @@ import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
 import { castPageShown } from './finish.js';
 import { hasRead, lookName } from './style/traits.js';
+import { sourceWords } from './style/sourceWords.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -317,7 +318,8 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
-  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' }
+  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
+  source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -576,6 +578,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'notice':
     case 'research':
     case 'credit':
+    case 'source_note':
       return passed ? settled('passed') : LIVE;
     default: {
       // Every card type the doc can store has a rule above: a new one does not compile until it gets one here (and in
@@ -1188,6 +1191,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
         : '';
       return { text: what ? `History · ${what}` : 'History', tone: 'plain' };
     }
+    case 'source_note':
+      // The reason, as the card said it (the looks it offered are not repeated).
+      return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
     case 'notice': {
       const fixes = Array.isArray(card.fixes) ? card.fixes.length : 0;
       const text = clip(str(card.text), 200) || 'A note';

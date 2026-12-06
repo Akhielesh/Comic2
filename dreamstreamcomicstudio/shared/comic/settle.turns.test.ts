@@ -147,7 +147,14 @@ const KINDS: KindCase[] = [
     tap: { card: { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away'], skipped: true }, expect: { state: 'settled', outcome: 'skipped' } }
   },
   // What I learned from your drawings: a live view of the look; the Style panel keeps the live one once the chat moves on.
-  { type: 'look', card: { type: 'look', id: 'k_look' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } }
+  { type: 'look', card: { type: 'look', id: 'k_look' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
+  // Can't use that picture (STY-4): a status line with its closest looks; the next turn settles it to the reason.
+  {
+    type: 'source_note',
+    card: { type: 'source_note', id: 'k_src', code: 'other_member', looks: ['ligne-claire', 'retro-pop', 'indie-risograph'] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  }
 ];
 
 const docOf = (k: KindCase, conversation: Msg[], extra: Partial<ComicDoc> = {}): ComicDoc => ({ ...base, ...(k.doc || {}), ...extra, conversation });

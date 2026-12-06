@@ -3,7 +3,7 @@
 // holds) and the card (the checked tile is the stamp only while the tile still holds), so an Undo from the reply's
 // receipt, or any other edit that took the pick back, leaves no tile checked and a tap on it applies it again.
 
-import { isChoiceAction, type ChoiceAction, type ComicDoc } from './doc.js';
+import { isChoiceAction, type ChoiceAction, type ComicDoc, type RefAsset, type RefOwner } from './doc.js';
 import { isNoopOn } from './undo.js';
 
 /**
@@ -30,6 +30,19 @@ export const tileOps = (doc: ComicDoc, act: ChoiceAction): ChoiceAction | undefi
 export const tileHolds = (doc: ComicDoc, act: unknown): boolean => {
   if (!act || !isChoiceAction(act)) return true;
   if (act.type === 'use_preset') return doc.style?.presetId === act.presetId && doc.style.status !== 'empty';
+  if (act.type === 'library_use') return adoptedIn(doc, act.to ?? { kind: 'style' }, act.itemId);
   const run = tileOps(doc, act);
   return !run || run.type !== 'patch' || isNoopOn(doc, run.ops);
 };
+
+/** The refs of an owner a picture may be adopted into (the look, a character, a place). */
+const refsOf = (doc: ComicDoc, owner: RefOwner): readonly RefAsset[] => {
+  if (owner.kind === 'style') return doc.style?.refs ?? [];
+  if (owner.kind === 'character') return doc.cast?.find((c) => c.id === owner.id)?.refs ?? [];
+  if (owner.kind === 'place') return doc.places?.find((p) => p.id === owner.id)?.refs ?? [];
+  return [];
+};
+
+/** The picture `itemId` (STY-4 library_use) is already in this owner: adopting it again changes nothing. */
+export const adoptedIn = (doc: ComicDoc, owner: RefOwner, itemId: string): boolean =>
+  refsOf(doc, owner).some((r) => (r.provenance?.kind === 'comic' || r.provenance?.kind === 'image') && r.provenance.item === itemId);

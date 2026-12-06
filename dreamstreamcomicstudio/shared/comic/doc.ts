@@ -181,8 +181,16 @@ export interface RefAsset extends AssetRef {
   provenance?: RefProvenance;
 }
 
-/** Where a style sample came from (SERVER-ONLY). STY-1 files the person's own uploads; later sources add kinds. */
-export type RefProvenance = { kind: 'upload' };
+/**
+ * Where a reference came from (SERVER-ONLY; never in a publication snapshot). STY-1 files the person's own uploads;
+ * STY-4 adds a picture adopted from another of their comics ('comic': that comic's id and title as it was then) or
+ * from their Image workspace ('image'). `item` is the library item id it was adopted as (shared/comic/style/sourceRules.ts
+ * itemIdOf): the same picture adopted again is already there, and the Look card says "From: <title>".
+ */
+export type RefProvenance =
+  | { kind: 'upload' }
+  | { kind: 'comic'; projectId: string; title: string; item?: string }
+  | { kind: 'image'; item?: string };
 
 /** Who owns a reference list. Defined here (not ops.ts) so doc.ts card types can use it without a cycle. */
 export type RefOwner =
@@ -1358,15 +1366,27 @@ export type OptionVisual =
   /** A page thumbnail with one cell highlighted: of panel `panelN` (frame 'panel') or of the whole page (frame 'page'). */
   | { kind: 'spot'; pageId: string; panelN?: number; cell: Pos9; frame: 'panel' | 'page' }
   /** A crop of one of this comic's own images (a child's drawing); the server checks the path belongs to the comic. */
-  | { kind: 'drawing'; path: string };
+  | { kind: 'drawing'; path: string }
+  /** A picture the person already has (STY-4): from another of their comics (`projectId` names it, so the studio signs
+   *  it there), their Image workspace, or this comic's uploads. The server checked it is theirs when it made the card. */
+  | { kind: 'image'; path: string; from: OptionImageFrom; projectId?: string };
+
+/** Where an 'image' option's picture lives. STY-5 adds the Studio Originals and the presets. */
+export type OptionImageFrom = 'comic' | 'image' | 'upload';
+export const OPTION_IMAGE_FROM: readonly OptionImageFrom[] = ['comic', 'image', 'upload'];
 
 /** The doc ops a Picked-for-you choice may carry (free edits only: the format, settings, a cast member the card made or
  *  takes away again, the lettering, and filing a drawing as the look or on a character). */
 // style_lead: a drawings card's tile makes the drawings lead the look (style-from-drawings.md; the sanitizer checks the flag).
 export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'character_remove', 'letter_style', 'ref_add', 'ref_remove', 'style_lead']);
 
-/** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend. */
-export type ChoiceAction = { type: 'use_preset'; presetId: string } | { type: 'patch'; ops: import('./ops.js').DocOp[] };
+/** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend.
+ *  'library_use' (STY-4): a picture the person already has, adopted for free into the look, a character or a place
+ *  (an asking card's picture tile runs it with one tap). */
+export type ChoiceAction =
+  | { type: 'use_preset'; presetId: string }
+  | { type: 'patch'; ops: import('./ops.js').DocOp[] }
+  | { type: 'library_use'; itemId: string; to?: RefOwner; role?: 'sample' | 'inspiration' };
 
 export const OPTION_LIMITS = { consequence: 80, about: 24 } as const;
 
@@ -1453,6 +1473,46 @@ export interface DraftOfferCard {
  * shared/comic/finish.ts titleIdeas (at most 3, at most 60 characters each); `blurb`: its suggested back-cover blurb
  * (at most DOC_LIMITS.bookBlurbChars); `skipped`: stamped by the server when the creator taps Skip.
  */
+/**
+ * Why a picture can't be used as a source (STY-4, shared/comic/style/sourceRules.ts decideSource). One plain sentence
+ * per code (SOURCE_WORDS); the medium, never the maker.
+ */
+export type SourceCode = 'other_member' | 'held_original' | 'over_rating' | 'blocked' | 'photo_as_style' | 'too_small' | 'writing' | 'web_link';
+export const SOURCE_CODES: readonly SourceCode[] = ['other_member', 'held_original', 'over_rating', 'blocked', 'photo_as_style', 'too_small', 'writing', 'web_link'];
+/** The one step a refusal offers instead of looks: the photo on a character, a closer snap, a handmade book. */
+export type SourceOffer = 'likeness' | 'snap' | 'handmade';
+export const SOURCE_OFFERS: readonly SourceOffer[] = ['likeness', 'snap', 'handmade'];
+/** How many closest looks a refusal shows (2-3; other_member always 3 when there are 3). */
+export const SOURCE_NOTE_LOOKS = 3;
+
+/**
+ * "Can't use that one" (STY-4 BlockedImageNote): the code's one sentence (the client says it from the code, with the
+ * comic's rating limit for over_rating), then the closest allowed looks as pictures (`looks`: preset ids, a tap applies
+ * the look for free), or the one offer. `itemId`: the picture it was about, for "Use it for a character". Never a spend.
+ */
+export interface SourceNoteCard {
+  type: 'source_note';
+  id: string;
+  code: SourceCode;
+  looks?: string[];
+  offer?: SourceOffer;
+  /** over_rating: the comic's limit when the note was made. */
+  limit?: ContentRating;
+  itemId?: string;
+}
+
+/** A stored source_note card, or undefined when malformed (dropped): unknown looks, offers and limits are left off. */
+export const normalizeSourceNoteCard = (v: unknown): SourceNoteCard | undefined => {
+  if (!isObject(v) || v.type !== 'source_note' || typeof v.id !== 'string' || !v.id || v.id.length > 80 || !SOURCE_CODES.includes(v.code as SourceCode)) return undefined;
+  const card: SourceNoteCard = { type: 'source_note', id: v.id, code: v.code as SourceCode };
+  const looks = Array.isArray(v.looks) ? [...new Set(v.looks.filter((l): l is string => typeof l === 'string' && !!l && l.length <= 60))].slice(0, SOURCE_NOTE_LOOKS) : [];
+  if (looks.length) card.looks = looks;
+  if (SOURCE_OFFERS.includes(v.offer as SourceOffer)) card.offer = v.offer as SourceOffer;
+  if (v.limit === 'G' || v.limit === 'PG' || v.limit === 'PG-13') card.limit = v.limit;
+  if (typeof v.itemId === 'string' && v.itemId && v.itemId.length <= 600) card.itemId = v.itemId;
+  return card;
+};
+
 export interface FinishingCard {
   type: 'finishing';
   id: string;
@@ -1607,7 +1667,9 @@ export type Card =
   // --- the finish line (fn-premiere): "While it draws", free finishing touches ---
   | FinishingCard
   // --- your drawings lead (STY-2): what the read learned; renders the live doc.style.profile ---
-  | { type: 'look'; id: string };
+  | { type: 'look'; id: string }
+  // --- use what's already yours (STY-4): a picture a rule keeps out, with one sentence and the closest looks ---
+  | SourceNoteCard;
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -3009,15 +3071,27 @@ export const normalizeWorkPlanCard = (v: unknown): WorkPlanCard | undefined => {
   return card;
 };
 
-/** A choice action a Picked card may carry: use_preset, or a patch of CHOICE_PATCH_OPS only. Never a spend. */
+/** The owners a picture may be adopted into (library_use): the look, a character or a place. */
+export const isAdoptOwner = (v: unknown): v is RefOwner =>
+  isObject(v) && (v.kind === 'style' || ((v.kind === 'character' || v.kind === 'place') && typeof v.id === 'string' && !!v.id && v.id.length <= 80));
+
+/** A choice action a Picked card may carry: use_preset, a patch of CHOICE_PATCH_OPS only, or a free library_use. Never a spend. */
 export const isChoiceAction = (v: unknown): v is ChoiceAction => {
   if (!isObject(v) || typeof v.type !== 'string' || SPEND_ACTION_TYPES.has(v.type)) return false;
   if (v.type === 'use_preset') return typeof v.presetId === 'string' && !!v.presetId.trim();
+  if (v.type === 'library_use') {
+    return typeof v.itemId === 'string' && !!v.itemId && v.itemId.length <= 600 && (v.to === undefined || isAdoptOwner(v.to)) && (v.role === undefined || v.role === 'sample' || v.role === 'inspiration');
+  }
   if (v.type !== 'patch' || !Array.isArray(v.ops) || !v.ops.length || v.ops.length > 24) return false;
   return v.ops.every((op) => isObject(op) && typeof op.op === 'string' && CHOICE_PATCH_OPS.has(op.op));
 };
 
 const OPTION_V2_KEYS = ['action', 'consequence', 'recommended'] as const;
+
+/** An 'image' option picture with a path, a known source, and (from another comic) that comic's id. */
+export const isImageVisual = (v: unknown): v is Extract<OptionVisual, { kind: 'image' }> =>
+  isObject(v) && v.kind === 'image' && typeof v.path === 'string' && !!v.path && v.path.length <= 400 && OPTION_IMAGE_FROM.includes(v.from as OptionImageFrom) &&
+  (v.from !== 'comic' || (typeof v.projectId === 'string' && !!v.projectId && v.projectId.length <= 80));
 
 /**
  * An options card with the KID-2 fields checked: a choice's action is dropped unless it is a free ChoiceAction (a spend
@@ -3027,7 +3101,7 @@ const OPTION_V2_KEYS = ['action', 'consequence', 'recommended'] as const;
 export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): Extract<Card, { type: 'options' }> => {
   const raw = card as unknown as Record<string, unknown>;
   const choices = Array.isArray(card.choices) ? card.choices : [];
-  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined));
+  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && (OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined) || (isObject(c.visual) && c.visual.kind === 'image')));
   if (!touched) return card;
   let recommended = false;
   const nextChoices = choices.map((c) => {
@@ -3044,6 +3118,7 @@ export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): 
       else delete out.recommended;
     }
     if (out.visual && (out.visual as { kind?: unknown }).kind === 'drawing' && !(typeof (out.visual as { path?: unknown }).path === 'string' && (out.visual as { path: string }).path)) delete out.visual;
+    if (out.visual && (out.visual as { kind?: unknown }).kind === 'image' && !isImageVisual(out.visual)) delete out.visual;
     return out;
   });
   const next: Extract<Card, { type: 'options' }> = { ...card, choices: nextChoices };
@@ -3110,6 +3185,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'work_plan') {
       const next = normalizeWorkPlanCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'source_note') {
+      const next = normalizeSourceNoteCard(card);
       if (!next) {
         changed = true;
         continue;
