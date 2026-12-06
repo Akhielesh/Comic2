@@ -72,6 +72,11 @@ export interface StudioCaps {
   // --- Your drawings lead (style-from-drawings.md; STY-1). Optional: absent = off (an older server) ---
   /** A comic's own drawings can lead its look (COMIC_STYLE_SAMPLES, off | admins | all). */
   styleSamples?: boolean;
+  /**
+   * A preset look's preview joins the comic as an inspiration sample ("Use this look" in Style; STY-5,
+   * COMIC_LIBRARY_PRESET_BOARD, off | admins | all). Absent = off: presets apply their words only, as before.
+   */
+  presetBoard?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -289,3 +294,18 @@ export const styleSamplesCapsFromEnv = (env: Readonly<Record<string, string | un
 
 /** Drawings can lead for these caps (absent = off: an older server compiles as it always did). */
 export const styleSamplesOn = (caps: Pick<StudioCaps, 'styleSamples'> | null | undefined): boolean => caps?.styleSamples === true;
+
+// --- A preset look's preview as a sample (style-from-drawings.md § Studio Originals as looks; STY-5) ---
+
+/** The server env var behind a preset's preview joining the comic as an inspiration sample. */
+export const PRESET_BOARD_ENV = 'COMIC_LIBRARY_PRESET_BOARD';
+/** Unset = off (the code default); production names `admins` in api-proxy/wrangler.jsonc (owner decision #22). */
+export const PRESET_BOARD_FLAG_DEFAULT: FlagStage = 'off';
+
+/** caps.presetBoard for one user, from the server env (access.ts studioCapsFor). A bare 'true' admits admins only. */
+export const presetBoardCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'presetBoard'>> => ({
+  presetBoard: stageAllows(parseFlagStage(env[PRESET_BOARD_ENV], PRESET_BOARD_FLAG_DEFAULT), isAdmin)
+});
+
+/** A preset's preview may join as a sample for these caps (absent = off). */
+export const presetBoardOn = (caps: Pick<StudioCaps, 'presetBoard'> | null | undefined): boolean => caps?.presetBoard === true;

@@ -16,13 +16,23 @@
 //    with none, so the existing lazy check reads it once before its first use.
 //  - provenance (server-only, never in a publication) says where it came from: the Look card's "From: <title>", and the
 //    same picture adopted again is "already there".
+//
+// A Studio Original's look (STY-5; § Studio Originals as looks), `original:<key>`: never from the web and never from a
+// member. A held book (Tide, Bubble) answers held_original with the closest published one; a comic whose limit is below
+// the books' PG answers over_rating with the closest looks under it. Otherwise each of the kit's 2-3 crops is cut from
+// the bundled page on this machine (originals/kits.ts: the page's sha256 must match the kit, else nothing is added),
+// saved into THIS comic's ref lane as an inspiration sample (its fingerprint the kit's own), and in the same commit the
+// look is led by it: lead 'samples' at Inspired (published art stays Inspired, owner decision 10; Exactly stays a tap
+// away), another kit's crops taken out, and the profile carrying the kit (StyleProfile.original). Free, with Undo.
 
-import { newId, SOURCE_CODES, type ComicDoc, type RefAsset, type RefOwner, type RefProvenance, type SourceCode, type SourceNoteCard, type SourceOffer } from '../../../../shared/comic/doc.js';
-import type { DocOp } from '../../../../shared/comic/ops.js';
+import { newId, SOURCE_CODES, type AssetRef, type ComicDoc, type RefAsset, type RefOwner, type RefProvenance, type SourceCode, type SourceNoteCard, type SourceOffer } from '../../../../shared/comic/doc.js';
+import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
+import { HELD_TITLES, isKitKey, kitOf, originalLookOf, type OriginalKitCrop, type PublishableOriginalKey } from '../../../../shared/comic/originalStyles.js';
+import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
 import { adoptedIn } from '../../../../shared/comic/pickedTile.js';
 import { refsOf } from '../../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../../shared/comic/safety.js';
-import { decideSource, isWebLink, itemIdOf, labelMidSentence, looksFor, parseItemId, sourceItemsOf, type LookTarget, type SourceFacts, type SourceItem, type SourceItemId } from '../../../../shared/comic/style/sourceRules.js';
+import { KIT_RATING, decideSource, heldClosest, isWebLink, itemIdOf, labelMidSentence, looksFor, parseItemId, sourceItemsOf, type LookTarget, type SourceFacts, type SourceItem, type SourceItemId } from '../../../../shared/comic/style/sourceRules.js';
 import { withLeadDrafted } from '../../../../shared/comic/style/ops.js';
 import { COMIC_PRIVATE_BUCKET } from '../../config.js';
 import { logger } from '../../lib/logger.js';
@@ -30,7 +40,9 @@ import { logSourceAdopt, logSourceRefusal } from '../counters.js';
 import { isOwnedAssetPath } from '../assets.js';
 import { limitMessage, ownerName, planRefAdds, roomFor } from '../refs/addRefs.js';
 import { StudioError, type StudioContext } from '../types.js';
-import { measureAfter } from './measure.js';
+import { measureAfter, profileNow, sameMeasure } from './measure.js';
+import { originalsRoot } from '../originals/book.js';
+import { KitPageMismatch, cutKitCrop, readKitPage } from '../originals/kits.js';
 
 
 // ── Where the pictures come from (injectable: tests use the memory store and an in-memory folder) ─────────────────
@@ -155,6 +167,18 @@ export const __setSourcePort = (next: SourcePort | null): SourcePort | null => {
 /** The port, for find_images (tools/style.ts): one place reads the caller's comics and images. */
 export const sourcesOf = (): SourcePort => sourcePort();
 
+/** A Studio Original's page, read from this machine only (never fetched); KitPageMismatch when its hash differs. */
+export type KitPageReader = (key: PublishableOriginalKey, crop: Pick<OriginalKitCrop, 'page' | 'sha256'>) => Promise<Buffer>;
+const defaultKitReader: KitPageReader = (key, crop) => readKitPage(originalsRoot(), key, crop);
+let kitReader: KitPageReader = defaultKitReader;
+
+/** Test hook: replace where a kit's pages are read from (null restores the bundled pages). */
+export const __setKitPageReader = (next: KitPageReader | null): KitPageReader => {
+  const prev = kitReader;
+  kitReader = next ?? defaultKitReader;
+  return prev;
+};
+
 // ── Adopting ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type AdoptMiss = 'not_found' | 'no_owner' | 'full' | 'unreadable';
@@ -171,7 +195,7 @@ export type AdoptResult =
       /** Paths added (empty when it was already there). */
       added: string[];
       already: boolean;
-      from: 'comic' | 'image';
+      from: SourceItemId['kind'];
       /** The source comic's title, for "Added your dragon from *Sky Lanterns*". */
       title?: string;
       /** The picture's short words ("Page 2", "your dragon"). */
@@ -255,10 +279,16 @@ export async function adoptItem(ctx: StudioContext, input: AdoptInput, opts: { o
   if (isWebLink(input.itemId)) return refuseOutright(ctx, 'link');
   const id = parseItemId(input.itemId);
   if (!id) return miss('not_found');
-  const to: RefOwner = input.to ?? { kind: 'style' };
+  // A Studio Original's look is always the look (its crops are content-light: a setting, a prop, a texture).
+  const to: RefOwner = id.kind === 'original' || id.kind === 'preset' ? { kind: 'style' } : (input.to ?? { kind: 'style' });
   if (!ownerName(doc0, to)) return miss('no_owner');
   const itemId = itemIdOf(id);
   if (adoptedIn(doc0, to, itemId)) {
+    const kit = id.kind === 'original' && isKitKey(id.key) ? kitOf(id.key) : undefined;
+    if (kit) {
+      const words = kitLookWords(kit.title);
+      return { ok: true, added: [], already: true, from: 'original', title: kit.title, label: words, led: false, to, message: `${words[0]!.toUpperCase()}${words.slice(1)} is already there.` };
+    }
     return { ok: true, added: [], already: true, from: id.kind, label: 'That picture', led: false, to, message: 'That picture is already there.' };
   }
   const key = `${ownerKey(to)}|${itemId}`;
@@ -267,13 +297,16 @@ export async function adoptItem(ctx: StudioContext, input: AdoptInput, opts: { o
   if (busy.has(key)) return { ok: true, added: [], already: true, from: id.kind, label: 'That picture', led: false, to, message: 'That picture is already on its way.' };
   busy.add(key);
   try {
+    if (id.kind === 'original') return await adoptOriginal(ctx, id.key, itemId, opts.origin ?? 'user');
+    // A preset's art is adopted with its words (actions/library.ts runUsePreset), never alone.
+    if (id.kind === 'preset') return miss('not_found');
     return await adoptLocked(ctx, id, itemId, to, input.role, opts.origin ?? 'user');
   } finally {
     busy.delete(key);
   }
 }
 
-async function adoptLocked(ctx: StudioContext, id: SourceItemId, itemId: string, to: RefOwner, role: AdoptInput['role'], origin: 'user' | 'director'): Promise<AdoptResult> {
+async function adoptLocked(ctx: StudioContext, id: Extract<SourceItemId, { kind: 'comic' | 'image' }>, itemId: string, to: RefOwner, role: AdoptInput['role'], origin: 'user' | 'director'): Promise<AdoptResult> {
   const doc = ctx.session.doc;
   const ceiling = ctx.caps?.ratingCeiling;
   let ref: RefAsset;
@@ -425,6 +458,145 @@ async function adoptLocked(ctx: StudioContext, id: SourceItemId, itemId: string,
     to,
     message: `Added ${labelMidSentence(label)}${from} to ${where}.`
   };
+}
+
+// ── A Studio Original's look (STY-5) ────────────────────────────────────────────────────────────────────────────
+
+/** What makes way for a kit: another kit's crops and a preset's preview. */
+const makeWay = (doc: ComicDoc, key: string): RefAsset[] =>
+  styleSamplesOf(doc).filter((r) => (r.provenance?.kind === 'original' && r.provenance.key !== key) || r.provenance?.kind === 'preset');
+
+/** "the look of West of the Glass Hills" (the Undo toast and the receipt say it the same way). */
+export const kitLookWords = (title: string): string => `the look of ${title}`;
+
+/**
+ * Adopt a Studio Original's look into this comic's Style (see the file comment). Nothing is read from the network: the
+ * pages are this machine's own files, checked against the kit's hashes; a mismatch adds nothing.
+ */
+export async function adoptOriginal(ctx: StudioContext, key: string, itemId: string, origin: 'user' | 'director'): Promise<AdoptResult> {
+  const doc = ctx.session.doc;
+  const to: RefOwner = { kind: 'style' };
+  const ceiling = ctx.caps?.ratingCeiling;
+  if (Object.prototype.hasOwnProperty.call(HELD_TITLES, key)) {
+    const decision = decideSource({ kind: 'original', held: true }, { to, ...(ceiling ? { ceiling } : {}) }, doc);
+    if (decision.ok === false) {
+      logSourceRefusal(decision.code);
+      const limit = effectiveRating(doc, ceiling).rating;
+      return { ok: false, code: decision.code, words: decision.words, looks: heldClosest(key as keyof typeof HELD_TITLES, limit), ...(decision.offer ? { offer: decision.offer } : {}) };
+    }
+  }
+  const kit = isKitKey(key) ? kitOf(key) : undefined;
+  if (!kit) return miss('not_found');
+  const decision = decideSource({ kind: 'original', rating: KIT_RATING }, { to, ...(ceiling ? { ceiling } : {}) }, doc);
+  if (decision.ok === false) return refused(ctx, doc, decision, { fp: kit.fp, palette: kit.profile.palette });
+  // Another kit's crops (or a preset's preview) make way for this one (one look from the Library at a time); the person's
+  // own drawings stay.
+  const others = makeWay(doc, kit.key);
+  const room = roomFor(doc, to);
+  if (room.owner + others.length < kit.crops.length || room.project + others.length < kit.crops.length) {
+    return miss('full', limitMessage(doc, to, room.project + others.length < kit.crops.length ? 'project' : 'owner'));
+  }
+  const saved: RefAsset[] = [];
+  const undoSaved = () => {
+    if (saved.length) void ctx.assets.remove(saved.map((r) => r.path)).catch(() => undefined);
+  };
+  try {
+    for (const crop of kit.crops) {
+      const page = await kitReader(kit.key, crop);
+      const cut = await cutKitCrop(page, crop.box);
+      const measured = await ctx.assets.measureRef(cut.buffer);
+      const ref = await ctx.assets.saveRef({ userId: ctx.userId, projectId: ctx.projectId, encoded: cut });
+      saved.push({
+        ...ref,
+        source: 'upload',
+        dhash: measured.dhash,
+        // The kit's own numbers (measured from these very bytes by the kit script; kits.server.test.ts keeps them true).
+        fp: crop.fp,
+        photo: false,
+        caption: crop.alt,
+        role: 'inspiration',
+        addedBy: 'library',
+        provenance: { kind: 'original', key: kit.key, title: kit.title, item: itemId }
+      });
+    }
+  } catch (err) {
+    undoSaved();
+    if (err instanceof KitPageMismatch) {
+      // Fail closed: a page that is not the one the kit was made from adds nothing.
+      logger.warn('comic_original_kit_mismatch', { key: kit.key });
+      return miss('unreadable', "That Studio Original's look couldn't be checked, so nothing was added.");
+    }
+    logger.warn('comic_original_kit_cut_failed', { key: kit.key, message: (err as Error)?.message });
+    return miss('unreadable');
+  }
+
+  // The doc may have moved on while the crops were cut.
+  const live = ctx.session.doc;
+  if (adoptedIn(live, to, itemId)) {
+    undoSaved();
+    const words = kitLookWords(kit.title);
+    return { ok: true, added: [], already: true, from: 'original', title: kit.title, label: words, led: false, to, message: `${words[0]!.toUpperCase()}${words.slice(1)} is already there.` };
+  }
+  const removeOps: DocOp[] = makeWay(live, kit.key).map((r) => ({ op: 'ref_remove', owner: to, path: r.path }));
+  const plan = planRefAdds(removeOps.length ? applyOps(live, removeOps) : live, to, saved);
+  if (plan.added < saved.length) {
+    undoSaved();
+    return miss('full', plan.message || limitMessage(live, to));
+  }
+  // Led by the look at Inspired (published art), unless the person's own drawings already lead (then the two mix, and
+  // the strength they chose stays).
+  const leads = live.style.lead !== 'samples';
+  const leadOps: DocOp[] = leads ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
+  const ops = withLeadDrafted(live, [...removeOps, ...plan.ops, ...leadOps]);
+  ctx.session.commit(ops, { origin, label: `Added ${kitLookWords(kit.title)}` });
+  // The look itself (server-only) at once: the kit's words and numbers, with what the person did to the same kit kept, and
+  // mixed with the drawings when they are measured already (else the measure that follows mixes it in).
+  const now = profileNow(ctx.session.doc);
+  if (now !== undefined && !sameMeasure(ctx.session.doc.style.profile, now)) {
+    ctx.session.commit([{ op: 'style_profile', fps: [], profile: now }], { origin: 'job', label: 'Measure your drawings' });
+  }
+  void ctx.publishUrls(saved.flatMap((r) => [r.path, ...(r.variants || []).map((v) => v.path)])).catch(() => undefined);
+  measureAfter(ctx, ops);
+  logSourceAdopt('original', 'style');
+  return {
+    ok: true,
+    added: saved.map((r) => r.path),
+    already: false,
+    from: 'original',
+    title: kit.title,
+    label: kitLookWords(kit.title),
+    led: leads,
+    to,
+    message: `Added ${kitLookWords(kit.title)}.`
+  };
+}
+
+/**
+ * A preset's published preview as one inspiration sample in THIS comic's ref lane (COMIC_LIBRARY_PRESET_BOARD; never the
+ * board): read from the app's own storage, encoded like an upload, saved, with provenance preset. Null when it cannot be
+ * read (the words still lead).
+ */
+export async function presetArtRef(ctx: StudioContext, presetId: string, preview: AssetRef): Promise<RefAsset | null> {
+  try {
+    const m = /^data:[^;,]+;base64,(.*)$/s.exec(await ctx.assets.loadDataUrl(preview.path));
+    if (!m) return null;
+    const encoded = await ctx.assets.encodeUploadBuffer(Buffer.from(m[1], 'base64'), 'image/webp');
+    const measured = await ctx.assets.measureRef(encoded.buffer);
+    const saved = await ctx.assets.saveRef({ userId: ctx.userId, projectId: ctx.projectId, encoded });
+    return {
+      ...saved,
+      source: 'upload',
+      dhash: measured.dhash,
+      ...(measured.quality ? { quality: measured.quality } : {}),
+      photo: false,
+      role: 'inspiration',
+      addedBy: 'library',
+      provenance: { kind: 'preset', presetId, item: itemIdOf({ kind: 'preset', presetId }) }
+    };
+  } catch (err) {
+    logger.warn('comic_preset_art_failed', { message: (err as Error)?.message });
+    return null;
+  }
 }
 
 /**

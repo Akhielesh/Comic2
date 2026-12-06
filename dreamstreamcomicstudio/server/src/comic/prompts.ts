@@ -90,6 +90,7 @@ import {
 } from '../../../shared/comic/safety.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { DEFAULT_AVOID, samplesSpec } from '../../../shared/comic/style/samplesSpec.js';
+import { kitOnly, lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import { pickSamples, SAMPLE_LABEL, SOURCE_LABEL, sampleSet, sampleSlots, samplesLed, type SampleItem } from '../../../shared/comic/style/sampleSet.js';
 import { StudioError, type CompiledImageJob } from './types.js';
 
@@ -440,10 +441,13 @@ const safeText = (text: string, opts: CompileOptions): string => (opts.safe ? so
  * doc's effective rating, lowered — never raised — by the given one).
  */
 export const resolveStyle = (doc: ComicDoc, rating?: ContentRating, drawings = false): ResolvedStyle => {
-  // Your drawings lead: the words are written from the drawings' measured hand (never a preset or the default spec).
-  if (drawings) {
+  // Your drawings lead: the words are written from the drawings' measured hand (never a preset or the default spec), or
+  // from a Studio Original's look on its own or mixed with them (style/mix.ts lookProfileOf). A preset's preview alone
+  // (COMIC_LIBRARY_PRESET_BOARD) leaves the preset's words leading: the preview only travels as a STYLE SOURCE.
+  if (drawings && !presetArtLed(doc)) {
     // What the read learned (traits as the person corrected them) and the Look card's tune steps join the measured words.
-    const words = samplesSpec(doc.style.profile, { strength: doc.style.strength, tune: doc.style.tune });
+    const profile = doc.style.profile;
+    const words = samplesSpec(lookProfileOf(profile), { strength: doc.style.strength, tune: doc.style.tune, sourcesOnly: kitOnly(profile) });
     // The palette is the drawings' measured one: a preset picked before they led leaves its colours in style.palette,
     // and those never speak over the drawings. A handmade book's palette is its own measured crayons (handmadeStyle).
     const handmade = doc.style.presetId === HANDMADE_PRESET_ID;

@@ -13,7 +13,17 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
-import { LIVE_FLAG_DEFAULTS, STYLE_SAMPLES_ENV, STYLE_SAMPLES_FLAG_DEFAULT, liveCapsFromEnv, styleSamplesCapsFromEnv } from '../../shared/comic/capabilities';
+import {
+  LIVE_FLAG_DEFAULTS,
+  PRESET_BOARD_ENV,
+  PRESET_BOARD_FLAG_DEFAULT,
+  STYLE_SAMPLES_ENV,
+  STYLE_SAMPLES_FLAG_DEFAULT,
+  liveCapsFromEnv,
+  presetBoardCapsFromEnv,
+  presetBoardOn,
+  styleSamplesCapsFromEnv
+} from '../../shared/comic/capabilities';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const FILE = 'docs/infrastructure/ENV_MATRIX.md';
@@ -54,8 +64,10 @@ describe(`${FILE} renders every variable inside a table`, () => {
     const config = readFileSync(path.join(ROOT, 'server/src/config.ts'), 'utf8');
     const read = [...adminSpend.matchAll(/export const \w+_ENV = '([A-Z0-9_]+)'/g)].map((m) => m[1]);
     expect(read.sort()).toEqual(['COMIC_ADMIN_SPEND_KEY', 'COMIC_LIBRARY_MONTHLY_CAP_USD', 'DREAMSTREAMSTUDIO_MODELTEST']);
-    expect(config).toContain('process.env.COMIC_LIBRARY_PRESET_BOARD');
-    for (const name of [...read, 'COMIC_LIBRARY_PRESET_BOARD']) {
+    // STY-5: the preset board flag is staged (off | admins | all) and read per person with the caps, not at boot.
+    expect(config).not.toContain('COMIC_LIBRARY_PRESET_BOARD');
+    expect(PRESET_BOARD_ENV).toBe('COMIC_LIBRARY_PRESET_BOARD');
+    for (const name of [...read, PRESET_BOARD_ENV]) {
       const rows = firstCells.filter((c) => c.split(/[\s/→,]+/).includes(name));
       expect(rows, name).toHaveLength(1);
     }
@@ -148,6 +160,36 @@ describe('Your drawings lead (STY-1): COMIC_STYLE_SAMPLES', () => {
     expect(row).toContain('**Production: `all`**');
     expect(row).toContain('Kill switch');
     expect(row).toContain('extra references');
+    expect(row).toContain('style-from-drawings.md');
+  });
+});
+
+describe('A preset look\'s preview as an inspiration sample (STY-5): COMIC_LIBRARY_PRESET_BOARD', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is admins in production vars (owner decision #22), off in code; a bare true means admins', () => {
+    expect(PRESET_BOARD_FLAG_DEFAULT).toBe('off');
+    expect(vars.COMIC_LIBRARY_PRESET_BOARD).toBe('admins');
+    expect(presetBoardCapsFromEnv(vars, true).presetBoard).toBe(true);
+    expect(presetBoardCapsFromEnv(vars, false).presetBoard).toBe(false);
+    for (const admin of [true, false]) {
+      expect(presetBoardCapsFromEnv({}, admin).presetBoard).toBe(false);
+      expect(presetBoardCapsFromEnv({ COMIC_LIBRARY_PRESET_BOARD: 'off' }, admin).presetBoard).toBe(false);
+      expect(presetBoardCapsFromEnv({ COMIC_LIBRARY_PRESET_BOARD: 'all' }, admin).presetBoard).toBe(true);
+    }
+    expect(presetBoardCapsFromEnv({ COMIC_LIBRARY_PRESET_BOARD: 'true' }, true).presetBoard).toBe(true);
+    expect(presetBoardCapsFromEnv({ COMIC_LIBRARY_PRESET_BOARD: 'true' }, false).presetBoard).toBe(false);
+    expect(presetBoardOn(undefined)).toBe(false);
+    expect(presetBoardOn({ presetBoard: true })).toBe(true);
+  });
+
+  it('has exactly one matrix row, which names the stages, production admins and the kill switch', () => {
+    const row = rowOf('COMIC_LIBRARY_PRESET_BOARD');
+    for (const stage of ['`off`', '`admins`', '`all`']) expect(row).toContain(stage);
+    expect(row).toContain('**Production: `admins`**');
+    expect(row).toContain('Kill switch');
+    expect(row).toContain('never the board');
     expect(row).toContain('style-from-drawings.md');
   });
 });

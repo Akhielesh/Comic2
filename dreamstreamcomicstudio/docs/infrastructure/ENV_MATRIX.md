@@ -192,14 +192,15 @@ the line) and deploy the API Worker (minutes). `COMIC_RUN_CHAINS` is not set any
 ## Comic Studio: library and admin image spend (Program 3 ST-A, ST-4)
 
 Server only. `server/src/comic/library/adminSpend.ts` reads its two per call, at a Build / Regenerate click or a Model
-Lab run (nothing is checked on page load or on a timer); `COMIC_LIBRARY_PRESET_BOARD` is read once at boot. Admin
+Lab run (nothing is checked on page load or on a timer); `COMIC_LIBRARY_PRESET_BOARD` is a staged flag read per person
+with the studio caps (`shared/comic/capabilities.ts`, STY-5). Admin
 image spend is the Library builds and the Model Lab. The rules are in `docs/features/comic-library.md`.
 
 | Var | Consumer | Req? | Cost | Notes |
 |---|---|---|---|---|
 | `COMIC_ADMIN_SPEND_KEY` | `comic/library/adminSpend.ts` | ⭕ | 💸 | Unset/any other value = `modeltest`; `platform` (any case, trimmed) = escape hatch onto DREAMSTREAMSTUDIO_ALL (OpenRouter only). A run is pinned to this setting, not to the key's value: a run started on one setting refuses to step after a flip. |
 | `COMIC_LIBRARY_MONTHLY_CAP_USD` | `comic/library/adminSpend.ts`, enforced by `comic/library/runner.ts` (startRun) | ⭕ | 💸 | Default 20; refuses a build when this UTC month's library_runs.spent_usd + its budget would pass it; 0 stops all builds. |
-| `COMIC_LIBRARY_PRESET_BOARD` | `config.ts:312` (read by `comic/actions/library.ts`) | ⭕ | — | A boolean, default false (off): applying a library style preset also adopts its preview as the style board. Admins only after the golden A/B for content bleed, once the anchors are seeded. It is a boolean today, so `true` turns it on for everyone: keep it off until the staged form (off \| admins \| all, ST-4 #3, deferred) lands, and this row then names the stages. |
+| `COMIC_LIBRARY_PRESET_BOARD` | `caps.presetBoard` (`shared/comic/capabilities.ts` `presetBoardCapsFromEnv`, read per person with the caps; applied by `comic/actions/library.ts` runUsePreset, `docs/features/style-from-drawings.md` § A preset look's sample picture) | ⭕ | — | Staged, parsed by `parseFlagStage`: `off` (code default, `PRESET_BOARD_FLAG_DEFAULT`), `admins` or `all`; a bare `true` means `admins`. When it allows the person, "Use this look" on one of the six preset looks with sample art also adds that look's published preview to this comic's Style as one inspiration sample (a STYLE SOURCE, provenance `preset`, in the comic's own ref lane), with the preset's words still leading; never the board, and skipped when the person's own drawings are in Style. Off: the preset's words only, as before. Free (a copy of a picture the app already holds; no model call). **Production: `admins`** (a `vars` entry in `api-proxy/wrangler.jsonc`, owner decision #22). Kill switch: set `off` in `wrangler.jsonc` and redeploy the API Worker; a preview already added stays a plain inspiration picture the person can remove |
 
 ## Admin cost centre (optional live Cloudflare usage)
 

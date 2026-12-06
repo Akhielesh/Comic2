@@ -6,22 +6,27 @@
 // (drafted) style exactly like the composer's preset grid does, keeps any "never do this" the
 // user added, clears a board drawn in another look, aligns the colour mode, and marks the
 // `style_presets` card that offered it as picked. Nothing is drawn and nothing is spent.
-// withBoard attaches the library's published preview/anchor as the style board only when the
-// COMIC_LIBRARY_PRESET_BOARD flag is on (off until a golden-set A/B shows no content bleed).
+// withBoard ("Use this look" in the Style panel, STY-5): where COMIC_LIBRARY_PRESET_BOARD admits the person (caps
+// .presetBoard: off | admins | all, admins first), the library's published preview joins the preset's words as ONE
+// inspiration sample in this comic's own ref lane (never the board): the drawings' lead at Inspired, so the pages see it
+// as a STYLE SOURCE while the preset's words lead the prompt. Otherwise the words only, as before.
 
-import { isChoiceAction, newId, type AssetRef, type Card, type ComicDoc, type Msg, type StyleBible } from '../../../../shared/comic/doc.js';
-import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
+import { isChoiceAction, newId, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type StyleBible } from '../../../../shared/comic/doc.js';
+import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
 import { LIBRARY_MANIFEST_VERSION, styleAnchorId, stylePreviewId } from '../../../../shared/comic/library.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
-import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
-import { samplesLed } from '../../../../shared/comic/style/sampleSet.js';
-import { COMIC_LIBRARY_PRESET_BOARD } from '../../config.js';
+import { presetBoardOn, styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { isSampleLook } from '../../../../shared/comic/sampleLooks.js';
+import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
+import { parseItemId } from '../../../../shared/comic/style/sourceRules.js';
+import { planRefAdds } from '../refs/addRefs.js';
+import { measureAfter } from '../style/measure.js';
 import { logger } from '../../lib/logger.js';
 import { notAvailableAction, type ActionHandler } from '../extensions.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import type { StudioContext } from '../types.js';
 import { sayLine } from '../voice.js';
-import { adoptItem, sourceNoteCardOf } from '../style/adopt.js';
+import { adoptItem, presetArtRef, sourceNoteCardOf } from '../style/adopt.js';
 
 type UsePresetAction = Extract<StudioAction, { type: 'use_preset' }>;
 
@@ -138,28 +143,53 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
     return { outcome: { status: 'done', message }, done: Promise.resolve() };
   }
 
-  let board: AssetRef | null = null;
+  // The preset's preview as an inspiration sample (never the board), where the flag admits the person and their own
+  // drawings are not in Style (they would mix with a stranger's sample: the words lead then, as before).
+  let art: RefAsset | null = null;
   let boardNote = '';
-  if (action.withBoard) {
-    if (!COMIC_LIBRARY_PRESET_BOARD) boardNote = ' The preview image is shown for comparison only; your pages follow the written style.';
-    else {
+  const own = handSamplesOf(doc).length > 0;
+  if (action.withBoard && presetBoardOn(ctx.caps) && styleSamplesOn(ctx.caps) && isSampleLook(preset.id) && !own) {
+    const has = styleSamplesOf(doc).some((r) => r.provenance?.kind === 'preset' && r.provenance.presetId === preset.id);
+    if (!has) {
+      let preview: AssetRef | null = null;
       try {
-        board = await boardLookup(preset.id);
-        if (!board) boardNote = " There's no published preview for it yet, so the written style leads.";
+        preview = await boardLookup(preset.id);
       } catch (err) {
         logger.warn('comic_use_preset_board_lookup_failed', { message: (err as Error)?.message });
-        boardNote = " The preview couldn't be loaded, so the written style leads.";
       }
+      art = preview ? await presetArtRef(ctx, preset.id, preview) : null;
+      if (!art) boardNote = preview ? " The preview couldn't be loaded, so the written style leads." : " There's no published preview for it yet, so the written style leads.";
     }
   }
-
+  const board: AssetRef | null = null;
   const drawn = drawnPages(doc);
-  const ops = [...(already ? [] : presetStyleOps(doc, preset, board)), ...(already && board ? [{ op: 'style', patch: { board } } as DocOp] : []), ...unlead, ...cardOps];
+  const live = ctx.session.doc;
+  // Another preset's preview or a Studio Original's crops make way; this one joins as the look's only STYLE SOURCE, at
+  // Inspired.
+  const artOps: DocOp[] = [];
+  if (art) {
+    for (const r of styleSamplesOf(live)) if (r.provenance?.kind === 'preset' || r.provenance?.kind === 'original') artOps.push({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path });
+    const plan = planRefAdds(artOps.length ? applyOps(live, artOps) : live, { kind: 'style' }, [art]);
+    if (plan.added) {
+      artOps.push(...plan.ops, { op: 'style_lead', lead: 'samples', strength: 'inspired' });
+    } else {
+      void ctx.assets.remove([art.path]).catch(() => undefined);
+      boardNote = ' There is no room for its preview in Style, so the written style leads.';
+      artOps.length = 0;
+      art = null;
+    }
+  }
+  const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art ? [] : unlead), ...cardOps, ...artOps];
   ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
+  if (art) {
+    void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
+    measureAfter(ctx, ops);
+  }
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
-  const message = `Style set to “${preset.name}”.${kept} ${FREE_NOTE}${stale}${boardNote}`;
+  const withArt = art ? ' Its sample picture is in Style as a style source.' : '';
+  const message = `Style set to “${preset.name}”.${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`;
   // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
-  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
+  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
   return { outcome: { status: 'done', message }, done: Promise.resolve() };
 }
 
@@ -194,6 +224,9 @@ export async function runLibraryUse(ctx: StudioContext, action: LibraryUseAction
     return { outcome: { status: 'blocked', message, code: 'BAD_REQUEST' }, done: Promise.resolve() };
   }
   const origin = opts?.origin === 'director' || (!opts?.origin && opts?.collectCard) ? 'director' : 'user';
+  // A preset look (a closest-look tile): its words, and its preview where the flag admits the person (runUsePreset).
+  const item = parseItemId(action.itemId);
+  if (item?.kind === 'preset') return runUsePreset(ctx, { type: 'use_preset', presetId: item.presetId, withBoard: true }, { confirmed: false, ...(opts ?? {}), origin });
   const result = await adoptItem(ctx, { itemId: action.itemId, ...(action.to ? { to: action.to } : {}), ...(action.role ? { role: action.role } : {}) }, { origin });
   if (result.ok === true) {
     const message = result.already ? result.message : `${result.message} ${FREE_NOTE}`;

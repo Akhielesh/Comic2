@@ -4,14 +4,21 @@
 // call. Never on a timer: it runs when drawings are added to Style, when the drawings are made to lead, and when the
 // set changes (a star, a hide, a role); a set already measured is skipped by its key.
 //
+// A Studio Original's look (STY-5; § Studio Originals as looks) is kept here too: `original` is recomputed from the kit's
+// crops in Style on every measure (their fingerprints come from the kit's data file, never measured again), so a profile
+// with only the kit is kept (not cleared), a mixed one takes each measure's band from its source (bandsOf's bySource),
+// and taking the crops away (Undo, "Only my drawings") takes the kit away.
+//
 // Privacy: a fingerprint is numbers and colours only. Logs carry counts, never paths or names.
 
 import { bandsOf, centreOf, MEASURE_LONG, measureStyle } from '../../../../shared/comic/style/fingerprint.js';
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
-import type { ComicDoc, RefAsset, StyleFingerprint, StyleProfile } from '../../../../shared/comic/doc.js';
+import type { ComicDoc, RefAsset, StyleFingerprint, StyleOriginalLook, StyleProfile } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { handSamplesOf, profileKeyOf, setPaletteOf } from '../../../../shared/comic/style/sampleSet.js';
 import { carryRead } from '../../../../shared/comic/style/traits.js';
+import { kitFps, kitKeyOfRefs, kitRefsOf, originalMeasures } from '../../../../shared/comic/style/mix.js';
+import { ORIGINAL_STYLE_KITS, originalLookOf } from '../../../../shared/comic/originalStyles.js';
 import { decodeRgba } from '../handmade/flatten.js';
 import { logger } from '../../lib/logger.js';
 import type { StudioContext } from '../types.js';
@@ -22,17 +29,52 @@ export { handSamplesOf, profileKeyOf };
 /** ≤ 8 colours of the set, the most shared first. */
 const paletteOf = setPaletteOf;
 
-/** The profile of a measured set (pure: tests and the server share it). */
-export const profileOf = (refs: readonly RefAsset[], fps: readonly StyleFingerprint[], at: number): StyleProfile => ({
+/** The profile of a measured set (pure: tests and the server share it). With a Studio Original's look, it rides along
+ *  and the measures it leads take their band from its crops. */
+export const profileOf = (refs: readonly RefAsset[], fps: readonly StyleFingerprint[], at: number, original?: StyleOriginalLook): StyleProfile => {
+  const base: StyleProfile = {
+    v: 1,
+    key: profileKeyOf(refs),
+    status: 'measured',
+    at,
+    samples: refs.map((r) => r.path),
+    bands: bandsOf(fps),
+    centre: centreOf(fps),
+    palette: paletteOf(fps)
+  };
+  if (!original) return base;
+  const withKit: StyleProfile = { ...base, original };
+  return { ...withKit, bands: bandsOf(fps, { fps: kitFps(original), measures: originalMeasures(withKit) }) };
+};
+
+/** Only a Studio Original's look (no drawing of the person's own): its crops' bands, centre and palette. */
+export const kitProfileOf = (kitRefs: readonly RefAsset[], original: StyleOriginalLook, at: number): StyleProfile => ({
   v: 1,
-  key: profileKeyOf(refs),
+  key: profileKeyOf(kitRefs),
   status: 'measured',
   at,
-  samples: refs.map((r) => r.path),
-  bands: bandsOf(fps),
-  centre: centreOf(fps),
-  palette: paletteOf(fps)
+  samples: [],
+  bands: bandsOf(kitFps(original)),
+  centre: { ...original.centre },
+  palette: original.palette.slice(0, 8),
+  original
 });
+
+/** The kit the comic's crops are of, as the look it carries (what the person did to the same kit kept). */
+export const originalOf = (doc: Pick<ComicDoc, 'style'>): { refs: RefAsset[]; look?: StyleOriginalLook } => {
+  const refs = kitRefsOf(doc);
+  const key = kitKeyOfRefs(refs);
+  if (!key) return { refs: [] };
+  const mine = refs.filter((r) => r.provenance?.kind === 'original' && r.provenance.key === key);
+  return { refs: mine, look: originalLookOf(ORIGINAL_STYLE_KITS[key], doc.style.profile?.original) };
+};
+
+/** What a re-measure would change (status and stamps aside): nothing → nothing is committed. */
+export const sameMeasure = (a: StyleProfile | undefined, b: StyleProfile | null): boolean => {
+  if (!a || !b) return !a && !b;
+  const pick = (p: StyleProfile) => JSON.stringify([p.key, p.samples, p.bands, p.centre, p.palette, p.original ?? null]);
+  return pick(a) === pick(b);
+};
 
 const bytesOf = (dataUrl: string): Buffer | null => {
   const m = /^data:[^;,]+;base64,(.*)$/s.exec(dataUrl || '');
@@ -54,6 +96,18 @@ const measureOne = async (ctx: Pick<StudioContext, 'assets'>, ref: RefAsset): Pr
   }
 };
 
+/**
+ * The profile Style gives with nothing to measure: only a Studio Original's look (its own numbers), every drawing already
+ * measured (with the kit mixed in), or nothing at all (null). Undefined: a drawing still has to be measured.
+ */
+export const profileNow = (doc: Pick<ComicDoc, 'style'>, at = Date.now()): StyleProfile | null | undefined => {
+  const refs = handSamplesOf(doc);
+  const kit = originalOf(doc);
+  if (!refs.length) return kit.look ? kitProfileOf(kit.refs, kit.look, at) : null;
+  if (!refs.every((r) => r.fp)) return undefined;
+  return carryRead({ ...profileOf(refs, refs.map((r) => r.fp!), at, kit.look), key: profileKeyOf(refs) }, doc.style.profile);
+};
+
 export type MeasureOutcome = { status: 'measured'; measured: number; failed: number } | { status: 'unchanged' } | { status: 'nothing' } | { status: 'again' };
 
 /**
@@ -64,13 +118,15 @@ export type MeasureOutcome = { status: 'measured'; measured: number; failed: num
 export async function measureStyleSamples(ctx: Pick<StudioContext, 'session' | 'assets' | 'projectId'>): Promise<MeasureOutcome> {
   const doc = ctx.session.doc;
   const refs = handSamplesOf(doc);
-  if (!refs.length) {
-    if (!doc.style.profile) return { status: 'nothing' };
-    ctx.session.commit([{ op: 'style_profile', fps: [], profile: null }], { origin: 'job', label: 'Measure your drawings' });
+  const key = profileKeyOf(refs);
+  // Nothing to measure (only a Studio Original's look, or every drawing measured already): the profile is recomputed
+  // for free and committed only when it changed (a kit adopted or taken away, a row swapped to the other source).
+  const now = profileNow(doc);
+  if (now !== undefined) {
+    if (sameMeasure(doc.style.profile, now)) return doc.style.profile ? { status: 'unchanged' } : { status: 'nothing' };
+    ctx.session.commit([{ op: 'style_profile', fps: [], profile: now }], { origin: 'job', label: 'Measure your drawings' });
     return { status: 'measured', measured: 0, failed: 0 };
   }
-  const key = profileKeyOf(refs);
-  if (doc.style.profile?.key === key && refs.every((r) => r.fp)) return { status: 'unchanged' };
   const fresh: { path: string; fp: StyleFingerprint | null }[] = [];
   let failed = 0;
   for (const ref of refs) {
@@ -84,7 +140,12 @@ export async function measureStyleSamples(ctx: Pick<StudioContext, 'session' | '
   if (profileKeyOf(handSamplesOf(live)) !== key) return { status: 'again' };
   const byPath = new Map(fresh.map((f) => [f.path, f.fp]));
   const measured = refs.map((r) => ({ ref: r, fp: r.fp ?? byPath.get(r.path) ?? null })).filter((x): x is { ref: RefAsset; fp: StyleFingerprint } => !!x.fp);
-  const profile = measured.length ? profileOf(measured.map((m) => m.ref), measured.map((m) => m.fp), Date.now()) : null;
+  const liveKit = originalOf(live);
+  const profile = measured.length
+    ? profileOf(measured.map((m) => m.ref), measured.map((m) => m.fp), Date.now(), liveKit.look)
+    : liveKit.look
+      ? kitProfileOf(liveKit.refs, liveKit.look, Date.now())
+      : null;
   // What an earlier read learned stays: the same set again is 'read' at no cost, another set is 'stale' (Read again).
   const op: DocOp = { op: 'style_profile', fps: fresh.filter((f) => f.fp), profile: profile ? carryRead({ ...profile, key }, live.style.profile) : null };
   ctx.session.commit([op], { origin: 'job', label: 'Measure your drawings' });
@@ -92,10 +153,22 @@ export async function measureStyleSamples(ctx: Pick<StudioContext, 'session' | '
   return { status: 'measured', measured: fresh.length - failed, failed };
 }
 
-/** Whether a committed change means the drawings should be measured (adopted, added, starred, hidden, a role). */
+/**
+ * Whether a committed change means the drawings should be measured (adopted, added, starred, hidden, a role; a row of a
+ * mixed look swapped to the other source). A Studio Original's look on the comic is also recomputed when its crops go
+ * or the lead changes (an Undo that gives the lead back), so a look never outlives its crops.
+ */
 export const wantsMeasure = (doc: ComicDoc, ops: readonly DocOp[]): boolean =>
-  doc.style.lead === 'samples' &&
-  ops.some((op) => (op.op === 'style_lead' && op.lead === 'samples') || op.op === 'style_sample' || (op.op === 'ref_add' && op.owner.kind === 'style') || (op.op === 'ref_remove' && op.owner.kind === 'style'));
+  (doc.style.lead === 'samples' &&
+    ops.some(
+      (op) =>
+        (op.op === 'style_lead' && op.lead === 'samples') ||
+        op.op === 'style_sample' ||
+        op.op === 'style_mix' ||
+        (op.op === 'ref_add' && op.owner.kind === 'style') ||
+        (op.op === 'ref_remove' && op.owner.kind === 'style')
+    )) ||
+  (!!doc.style.profile?.original && ops.some((op) => op.op === 'style_lead' || (op.op === 'ref_remove' && op.owner.kind === 'style')));
 
 /** Measure in the background of a request (tracked, so a test or shutdown waits for it); a failure is only logged. */
 export const measureInBackground = (ctx: Pick<StudioContext, 'session' | 'assets' | 'projectId' | 'track'>): void => {

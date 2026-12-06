@@ -311,8 +311,6 @@ export const COMIC_SAFETY_CLASSIFIER: 'on' | 'off' =
   (process.env.COMIC_SAFETY_CLASSIFIER || '').trim().toLowerCase() === 'off' ? 'off' : 'on';
 // Structural intents answered without the director ("move page 3 to the end"): P2.
 export const COMIC_FAST_INTENTS = parseBooleanEnv(process.env.COMIC_FAST_INTENTS, false);
-// Applying a library style preset also adopts its preview as the style board.
-export const COMIC_LIBRARY_PRESET_BOARD = parseBooleanEnv(process.env.COMIC_LIBRARY_PRESET_BOARD, false);
 // Origin used for every public link the server builds (share URLs, OG tags, oEmbed). No trailing slash.
 export const PUBLIC_SITE_ORIGIN = ((process.env.PUBLIC_SITE_ORIGIN || '').trim() || 'https://dreamstreamstudio.ai').replace(/\/+$/, '');
 export const IMAGE_INCLUDE_DATA_URL_LEGACY = (process.env.IMAGE_INCLUDE_DATA_URL_LEGACY || '').toLowerCase() === 'true';

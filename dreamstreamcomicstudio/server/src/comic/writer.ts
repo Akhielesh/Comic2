@@ -45,7 +45,8 @@ import {
 import { ALWAYS_RULE, RATING_RULES, effectiveRating, isKidsAudience, isLittleKidsAudience, softenAction, type ContentRating } from '../../../shared/comic/safety.js';
 import { wordsPerPageFor } from '../../../shared/comic/bookShape.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type StylePreset } from '../../../shared/comic/stylePresets.js';
-import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import { fingerprintWords } from '../../../shared/comic/style/samplesSpec.js';
 import { profileLine } from '../../../shared/comic/style/traits.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
@@ -842,8 +843,14 @@ export const writerUserMessage = (
   // The whole art direction (name and spec), so staging, shots and captions suit the look the pages are drawn in. A
   // comic its drawings lead is drawn in that hand, not in words: the line says so, with what the drawings measured.
   // Once read (style-from-drawings.md § What I learned), the look in words as the person corrected it.
-  const style = opts.styleSamples && samplesLed(doc, true)
-    ? `drawn in the artist's own style (${handDrawings(doc)} drawing${handDrawings(doc) === 1 ? '' : 's'}): ${profileLine(doc.style.profile, doc.style.tune) || fingerprintWords(doc.style.profile)}`
+  // A Studio Original's look (alone or mixed with the drawings) is the merged look (style/mix.ts); a preset's preview
+  // alone leaves the preset's words leading.
+  const look = lookProfileOf(doc.style.profile);
+  const kit = doc.style.profile?.original;
+  const led = opts.styleSamples && samplesLed(doc, true) && !presetArtLed(doc);
+  const ledBy = kit && !handSamplesOf(doc).length ? 'a Studio Original\'s look' : kit ? "the artist's own style mixed with a Studio Original's look" : `the artist's own style (${handDrawings(doc)} drawing${handDrawings(doc) === 1 ? '' : 's'})`;
+  const style = led
+    ? `drawn in ${ledBy}: ${profileLine(look, doc.style.tune) || fingerprintWords(look)}`
     : [clip(clean(doc.style.name), 80), clip(clean(doc.style.spec), WRITER_STYLE_LIMIT)].filter(Boolean).join(' — ');
   if (style) parts.push(`STYLE (keep it consistent on every page): ${style}`);
 

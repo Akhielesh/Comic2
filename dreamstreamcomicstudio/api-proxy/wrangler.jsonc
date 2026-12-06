@@ -92,7 +92,10 @@
     "COMIC_SIMPLE": "all",
     // Your drawings lead (docs/features/style-from-drawings.md): a comic's own drawings as its look on every page.
     // On for everyone (owner decision #22), kept as a kill switch: "off" = today's behaviour; + deploy.
-    "COMIC_STYLE_SAMPLES": "all"
+    "COMIC_STYLE_SAMPLES": "all",
+    // A preset look's published preview joins its words as an inspiration sample (style-from-drawings.md § Studio
+    // Originals as looks; never the board). Admins first (owner decision #22): off | admins | all; + deploy.
+    "COMIC_LIBRARY_PRESET_BOARD": "admins"
   },
 
   "d1_databases": [

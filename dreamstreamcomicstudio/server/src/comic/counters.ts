@@ -107,8 +107,8 @@ export const logPickedChange = (about: PickedAbout): void => {
   }
 };
 
-/** Where an adopted picture came from and what it became (STY-4). Enums only. */
-export const SOURCE_FROM = ['comic', 'image'] as const;
+/** Where an adopted picture came from and what it became (STY-4; STY-5 adds a Studio Original's look and a preset's art). Enums only. */
+export const SOURCE_FROM = ['comic', 'image', 'original', 'preset'] as const;
 export const SOURCE_TO = ['style', 'character', 'place'] as const;
 /** Why a picture was not adopted: the refusal codes (shared/comic/doc.ts SOURCE_CODES) plus the studio's own misses. */
 export const SOURCE_REFUSALS = [...SOURCE_CODES, 'not_found', 'no_owner', 'full', 'unreadable'] as const;

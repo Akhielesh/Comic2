@@ -345,6 +345,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.youngCreator === true) caps.youngCreator = true;
   // Your drawings lead (style-from-drawings.md): only a literal `true` shows the drawings tile, nudge and lines.
   if (v.styleSamples === true) caps.styleSamples = true;
+  // A preset look's preview as a sample (STY-5): only a literal `true` shows "Use this look" under the presets.
+  if (v.presetBoard === true) caps.presetBoard = true;
   return caps;
 };
 

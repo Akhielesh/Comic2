@@ -9,7 +9,9 @@
 //    sources (AXIS_MEASURES), the palette follows colour, the medium and finish follow texture, and "never" is both.
 // The status (measured, read, stale…) is always the raw profile's. Pure.
 
-import type { ComicDoc, StyleFingerprint, StyleMeasure, StyleOriginalLook, StyleProfile, StyleTrait, TraitAxis, TraitSource } from '../doc.js';
+import type { ComicDoc, RefAsset, StyleFingerprint, StyleMeasure, StyleOriginalLook, StyleProfile, StyleTrait, TraitAxis, TraitSource } from '../doc.js';
+import { isKitKey, type PublishableOriginalKey } from '../originalStyles.js';
+import { styleSamplesOf } from './sampleSet.js';
 import { NEVER_MAX, TRAIT_AXES, hasRead } from './traits.js';
 
 /** Where each axis comes from when the drawings and an Original both lead. */
@@ -38,6 +40,26 @@ export const AXIS_MEASURES: Readonly<Partial<Record<TraitAxis, readonly StyleMea
   texture: ['textureHf', 'screentone'],
   detail: ['detail', 'edgeDensity'],
   space: ['whiteSpace']
+};
+
+/** The crops of a Studio Original in Style (servable, not hidden): what the comic's `original` is recomputed from. */
+export const kitRefsOf = (doc: Pick<ComicDoc, 'style'>): RefAsset[] =>
+  styleSamplesOf(doc).filter((r) => !r.hidden && r.provenance?.kind === 'original' && isKitKey(r.provenance.key));
+
+/** The kit those crops are of (one kit at a time: adopting another replaces it). */
+export const kitKeyOfRefs = (refs: readonly Pick<RefAsset, 'provenance'>[]): PublishableOriginalKey | undefined => {
+  for (const r of refs) if (r.provenance?.kind === 'original' && isKitKey(r.provenance.key)) return r.provenance.key;
+  return undefined;
+};
+
+/**
+ * Only a preset's preview leads the look (COMIC_LIBRARY_PRESET_BOARD): no drawing of the person's own and no Original. The
+ * preset's words lead the prompt then, and the preview is sent as a STYLE SOURCE.
+ */
+export const presetArtLed = (doc: Pick<ComicDoc, 'style'>): boolean => {
+  if (doc.style.lead !== 'samples') return false;
+  const refs = styleSamplesOf(doc).filter((r) => !r.hidden);
+  return refs.length > 0 && refs.every((r) => r.provenance?.kind === 'preset');
 };
 
 /** The Original's look on this comic (its kit key), if any. */

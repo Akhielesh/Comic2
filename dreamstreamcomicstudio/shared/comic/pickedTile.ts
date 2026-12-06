@@ -43,6 +43,9 @@ const refsOf = (doc: ComicDoc, owner: RefOwner): readonly RefAsset[] => {
   return [];
 };
 
-/** The picture `itemId` (STY-4 library_use) is already in this owner: adopting it again changes nothing. */
+/**
+ * The picture `itemId` (STY-4 library_use) is already in this owner: adopting it again changes nothing. A Studio
+ * Original's look (STY-5, `original:<key>`) is there while any of its crops is (the look goes with its crops).
+ */
 export const adoptedIn = (doc: ComicDoc, owner: RefOwner, itemId: string): boolean =>
-  refsOf(doc, owner).some((r) => (r.provenance?.kind === 'comic' || r.provenance?.kind === 'image') && r.provenance.item === itemId);
+  refsOf(doc, owner).some((r) => (r.provenance?.kind === 'comic' || r.provenance?.kind === 'image' || r.provenance?.kind === 'original') && r.provenance.item === itemId);

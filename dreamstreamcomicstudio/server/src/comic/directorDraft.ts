@@ -269,7 +269,9 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     format.pageAspect = layout[2].toLowerCase() === 'landscape' ? '3:2' : '2:3';
     format.readingDirection = layout[3].toLowerCase() === 'right to left' ? 'rtl' : 'ltr';
   }
-  const artDirection = lastLine(idea, ART_LINE)?.[1].trim().slice(0, 1200);
+  // A Studio Original's look on the comic ("Start a comic like this", STY-5) is its look: the brief's "Art direction:" line
+  // never becomes a style spec or a colour mode over it.
+  const artDirection = before.style.profile?.original ? undefined : lastLine(idea, ART_LINE)?.[1].trim().slice(0, 1200);
   if (artDirection && /\bblack[- ]and[- ]white\b/i.test(artDirection)) format.colorMode = 'bw';
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
   const storyText = idea.split(/\r?\n/).filter(line => !/^(?:format|art direction):/i.test(line)).join(' ').trim();

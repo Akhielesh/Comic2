@@ -14,6 +14,7 @@ import { isSampleLook } from '../sampleLooks.js';
 import { deltaE2000, fromHex, rgbToLab } from '../handmade/image.js';
 import { STYLE_MEASURES } from './fingerprint.js';
 import { LOOK_PRINTS } from './looks.js';
+import { HELD_TITLES, KIT_KEYS, ORIGINAL_STYLE_KITS, type HeldOriginalKey, type PublishableOriginalKey } from '../originalStyles.js';
 import { SOURCE_OFFER_OF, SOURCE_SHOWS_LOOKS, sourceWords } from './sourceWords.js';
 
 export { sourceWords, SOURCE_OFFER_WORDS, CONTENT_CHECK_WORDS } from './sourceWords.js';
@@ -23,13 +24,33 @@ export type { SourceCode, SourceOffer } from '../doc.js';
 
 /** A picture the person already has, by where it lives. `image` names only the file: the server rebuilds the path
  *  from the caller's own id (u/<caller>/standalone/<file>), so an id can never point into someone else's folder. */
-export type SourceItemId = { kind: 'comic'; projectId: string; path: string } | { kind: 'image'; file: string };
+export type SourceItemId =
+  | { kind: 'comic'; projectId: string; path: string }
+  | { kind: 'image'; file: string }
+  /** STY-5: a Studio Original's look (all its crops; a held book's key is named so it can be refused, never adopted). */
+  | { kind: 'original'; key: string }
+  /** STY-5: a preset look's sample art. */
+  | { kind: 'preset'; presetId: string };
 
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const COMIC_PATH_RE = /^u\/[A-Za-z0-9_-]{1,80}\/p\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_./-]{1,300}$/;
 const IMAGE_FILE_RE = /^[a-f0-9-]{36}\.webp$/;
 
-export const itemIdOf = (item: SourceItemId): string => (item.kind === 'comic' ? `comic:${item.projectId}:${item.path}` : `image:${item.file}`);
+const ORIGINAL_KEY_RE = /^[a-z][a-z-]{1,30}$/;
+const PRESET_ID_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
+
+export const itemIdOf = (item: SourceItemId): string => {
+  switch (item.kind) {
+    case 'comic':
+      return `comic:${item.projectId}:${item.path}`;
+    case 'image':
+      return `image:${item.file}`;
+    case 'original':
+      return `original:${item.key}`;
+    case 'preset':
+      return `preset:${item.presetId}`;
+  }
+};
 
 /** The item an id names, or undefined when it is not one of the two forms (a web link, a stray string, a path with `..`). */
 export const parseItemId = (raw: unknown): SourceItemId | undefined => {
@@ -46,6 +67,16 @@ export const parseItemId = (raw: unknown): SourceItemId | undefined => {
   if (raw.startsWith('image:')) {
     const file = raw.slice(6).split('/').pop() ?? '';
     return IMAGE_FILE_RE.test(file) ? { kind: 'image', file } : undefined;
+  }
+  // The key and id only name a look; whether it may be used (a publishable kit, a preset with sample art) is the
+  // server's to decide (style/adopt.ts).
+  if (raw.startsWith('original:')) {
+    const key = raw.slice(9);
+    return ORIGINAL_KEY_RE.test(key) ? { kind: 'original', key } : undefined;
+  }
+  if (raw.startsWith('preset:')) {
+    const presetId = raw.slice(7);
+    return PRESET_ID_RE.test(presetId) ? { kind: 'preset', presetId } : undefined;
   }
   return undefined;
 };
@@ -138,7 +169,8 @@ export const labelMidSentence = (label: string): string =>
 export type SourceFacts =
   | { kind: 'link' }
   | { kind: 'member' }
-  | { kind: 'original'; held?: boolean }
+  /** A Studio Original's look: held (not out yet), or published and made under `rating` (the books are PG). */
+  | { kind: 'original'; held?: boolean; rating?: ContentRating }
   | {
       kind: 'comic' | 'image' | 'upload';
       safety?: SafetyVerdict;
@@ -182,8 +214,9 @@ const refusal = (code: SourceCode, limit?: ContentRating): SourceDecision => {
 export const decideSource = (source: SourceFacts, viewer: SourceViewer, doc: Pick<ComicDoc, 'brief' | 'format' | 'settings'>): SourceDecision => {
   if (source.kind === 'link') return refusal('web_link');
   if (source.kind === 'member') return refusal('other_member');
-  if (source.kind === 'original') return source.held ? refusal('held_original') : { ok: true };
+  if (source.kind === 'original' && source.held) return refusal('held_original');
   const limit = effectiveRating(doc, viewer.ceiling).rating;
+  if (source.kind === 'original') return source.rating && ratingRank(source.rating) > ratingRank(limit) ? refusal('over_rating', limit) : { ok: true };
   if (safetyStatusOf(source.safety, limit) === 'blocked') return refusal('blocked');
   const rated: AssessedRating | undefined = source.safety?.assessed ?? source.rating;
   if (rated && ratingRank(rated) > ratingRank(limit)) return refusal('over_rating', limit);
@@ -225,23 +258,39 @@ export const paletteDistance = (a: readonly string[], b: readonly string[]): num
 /** L1 distance over the numeric measures (0..11). */
 export const printDistance = (a: StyleFingerprint, b: StyleFingerprint): number => STYLE_MEASURES.reduce((sum, m) => sum + Math.abs((a[m] ?? 0) - (b[m] ?? 0)), 0);
 
+/** A Studio Original's look as closestLooks offers it (`original:<key>`), or its key. */
+export const kitLookId = (key: PublishableOriginalKey): string => `original:${key}`;
+export const kitKeyOfLook = (id: string): PublishableOriginalKey | undefined => {
+  const key = id.startsWith('original:') ? id.slice(9) : '';
+  return (KIT_KEYS as readonly string[]).includes(key) ? (key as PublishableOriginalKey) : undefined;
+};
+
+/** The Studio Originals are rated PG: offered only where PG is allowed. */
+export const KIT_RATING: ContentRating = 'PG';
+
 /**
  * The 2-3 allowed looks closest to `target`: the looks the app ships sample art for, as rankPresets offers them for
- * this comic (withSampleArt), minus the looks too grim for a G comic; ordered by medium (black and white or colour)
- * first, then palette ΔE2000, then measured hand. With nothing known about the target, rankPresets' order stands.
+ * this comic (withSampleArt), minus the looks too grim for a G comic, and (STY-5) the published Studio Originals' looks
+ * where PG is allowed (`original:<key>`; `kits: 'only'` offers nothing else, 'none' leaves them out); ordered by medium
+ * (black and white or colour) first, then palette ΔE2000, then measured hand. With nothing known about the target,
+ * rankPresets' order stands, then the kits in their order.
  */
-export const closestLooks = (target: LookTarget, ceiling: ContentRating, doc: Pick<ComicDoc, 'brief' | 'format'>, n = 3): string[] => {
-  const eligible = rankPresets(doc, { withSampleArt: true }).filter((id) => isSampleLook(id) && !(ceiling === 'G' && isGrimForKids(id)));
+export const closestLooks = (target: LookTarget, ceiling: ContentRating, doc: Pick<ComicDoc, 'brief' | 'format'>, n = 3, opts: { kits?: 'with' | 'only' | 'none' } = {}): string[] => {
+  const kits = opts.kits ?? 'with';
+  const presets = kits === 'only' ? [] : rankPresets(doc, { withSampleArt: true }).filter((id) => isSampleLook(id) && !(ceiling === 'G' && isGrimForKids(id)));
+  const kitIds = kits === 'none' || ratingRank(ceiling) < ratingRank(KIT_RATING) ? [] : KIT_KEYS.map(kitLookId);
+  const eligible = [...presets, ...kitIds];
   const fp = target.fp;
   const palette = target.palette ?? fp?.palette ?? [];
   if (!fp && !palette.length) return eligible.slice(0, n);
   const bw = fp ? isBw(fp) : false;
   const scored = eligible.map((id, i) => {
-    const print = LOOK_PRINTS[id as keyof typeof LOOK_PRINTS];
+    const kit = kitKeyOfLook(id);
+    const print = kit ? ORIGINAL_STYLE_KITS[kit].fp : LOOK_PRINTS[id as keyof typeof LOOK_PRINTS];
     return {
       id,
       i,
-      medium: fp ? Number(lookIsBw(id) !== bw) : 0,
+      medium: fp ? Number((kit ? ORIGINAL_STYLE_KITS[kit].profile.colour === 'bw' : lookIsBw(id)) !== bw) : 0,
       palette: Math.round(paletteDistance(palette, print.palette) / 5),
       hand: fp ? printDistance(fp, print) : 0
     };
@@ -250,8 +299,14 @@ export const closestLooks = (target: LookTarget, ceiling: ContentRating, doc: Pi
   return scored.slice(0, n).map((s) => s.id);
 };
 
-/** The looks a refusal shows (none for the codes that offer one step or nothing). */
+/** The closest published Original to a held one (its look offered in place of the book that isn't out yet). */
+export const heldClosest = (key: HeldOriginalKey, ceiling: ContentRating): string[] =>
+  ratingRank(ceiling) < ratingRank(KIT_RATING) ? [] : [kitLookId(HELD_TITLES[key].closest)];
+
+/** The looks a refusal shows (none for the codes that offer one step or nothing). A held Original offers the closest
+ *  published Original's look only. */
 export const looksFor = (code: SourceCode, target: LookTarget, ceiling: ContentRating, doc: Pick<ComicDoc, 'brief' | 'format'>): string[] => {
   if (!SOURCE_SHOWS_LOOKS.has(code)) return [];
-  return closestLooks(target, ceiling, doc, code === 'held_original' ? 1 : 3);
+  if (code === 'held_original') return closestLooks(target, ceiling, doc, 1, { kits: 'only' });
+  return closestLooks(target, ceiling, doc, 3);
 };

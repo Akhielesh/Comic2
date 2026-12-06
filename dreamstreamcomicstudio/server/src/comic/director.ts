@@ -22,7 +22,8 @@ import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
-import { profileLine, profileStatus } from '../../../shared/comic/style/traits.js';
+import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style/traits.js';
+import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
@@ -169,7 +170,7 @@ export const STYLE_SAMPLES_RULE =
  */
 export function styleLookLine(doc: ComicDoc, readPrice?: string): string {
   const profile = doc.style.profile;
-  const line = profileLine(profile, doc.style.tune);
+  const line = profileLine(hasRead(profile) ? lookProfileOf(profile) : profile, doc.style.tune);
   const status = profileStatus(profile);
   const price = readPrice ? ` ${readPrice}` : '';
   if (line) {
@@ -191,8 +192,18 @@ export function styleSamplesLine(doc: ComicDoc, opts: { readPrice?: string } = {
   const drawings = styleSamplesOf(doc).filter((r) => !r.hidden).length;
   if (samplesLed(doc, true)) {
     const how = doc.style.strength === 'inspired' ? 'inspired by them' : 'exactly like theirs';
-    const look = handSamplesOf(doc).length ? `\n${styleLookLine(doc, opts.readPrice)}` : '';
-    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).${look}`;
+    const own = handSamplesOf(doc).length;
+    const kit = doc.style.profile?.original;
+    // A Studio Original's look (STY-5): named by its title (our own book), its words the kit's, corrected the same way.
+    const kitLine = kit
+      ? own
+        ? `\nORIGINAL LOOK: ${kit.title}, mixed with their drawings (lines, faces, bodies and shapes from the drawings; colour, fill and texture from the Original; they swap a row on the Look card).`
+        : `\nORIGINAL LOOK: ${kit.title}: ${profileLine(lookProfileOf(doc.style.profile), doc.style.tune) || kit.summary} (they correct it with edit_style_trait, free).`
+      : '';
+    if (presetArtLed(doc)) return `STYLE_SAMPLES: the preset's sample picture is in Style as a style source; the preset's words lead.`;
+    if (!own && kit) return `STYLE_SAMPLES: led by a Studio Original's look (${how}). Never set a preset or spec over it; only when they ask for a different look: set_style with switchFrom:"samples".${kitLine}`;
+    const look = own ? `\n${styleLookLine(doc, opts.readPrice)}` : '';
+    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).${look}${kitLine}`;
   }
   return drawings ? `STYLE_SAMPLES: ${drawings} drawing${drawings === 1 ? '' : 's'} in Style, not leading ("like my drawings" → set_style {drawings:true}).` : '';
 }
