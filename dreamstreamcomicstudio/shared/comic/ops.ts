@@ -439,7 +439,11 @@ export type StudioAction =
   | { type: 'pick_style'; optionId: string }
   | { type: 'plan_pages'; instructions?: string }
   | { type: 'approve_plan' }
-  | { type: 'patch'; ops: DocOp[] }
+  /**
+   * `pick`: the save carries a named one-tap edit (a Look, Length or Friends pick, a rename) — the only patch counted
+   * as a picked change while a Book card is offered (comic_picked_change). Typing in a field, a drag, an Undo never are.
+   */
+  | { type: 'patch'; ops: DocOp[]; pick?: true }
   /** Compatibility action: commits `render_use`. */
   | { type: 'restore_render'; target: RenderTarget; path: string }
   /** Always free (stored QC boxes, keep-outs and heads; no AI). `useVision` is a legacy alias of the gated

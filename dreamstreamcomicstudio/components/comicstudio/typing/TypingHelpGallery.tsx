@@ -33,10 +33,10 @@ interface DemoBox {
 export const fixedAfterPause = (typed: string, lexicon: Lexicon = DEMO_LEXICON): DemoBox => {
   const fixes = suggestFixes(typed, typed.length, { lexicon, protect: new Set(), lang: 'en' });
   let shift = 0;
-  const changes = fixes.map((f) => {
+  const changes = fixes.map((f, i) => {
     const at = f.start + shift;
     shift += f.to.length - (f.end - f.start);
-    return { from: f.from, to: f.to, at };
+    return { id: i + 1, from: f.from, to: f.to, at };
   });
   return { value: applyFixes(typed, fixes), changes };
 };
@@ -50,6 +50,7 @@ export const TypingHelpDemo: React.FC<{
   className?: string;
 }> = ({ state = 'row', presentation, typed = DEMO_TYPED, label = 'Your idea', className }) => {
   const id = useId();
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const [box, setBox] = useState<DemoBox>(() => (state === 'off' ? { value: typed, changes: [] } : fixedAfterPause(typed)));
   const help = useMemo<Pick<TypingHelp, 'batch' | 'undo' | 'revert'>>(() => {
     const batch: TypingBatch | null = box.changes.length
@@ -57,16 +58,20 @@ export const TypingHelpDemo: React.FC<{
       : null;
     return {
       batch,
-      undo: () => setBox({ value: typed, changes: [] }),
-      revert: (i: number) =>
-        setBox((b) => {
-          const c = b.changes[i];
-          if (!c || b.value.slice(c.at, c.at + c.to.length) !== c.to) return b;
-          const delta = c.from.length - c.to.length;
-          const value = b.value.slice(0, c.at) + c.from + b.value.slice(c.at + c.to.length);
-          const changes = b.changes.filter((_, j) => j !== i).map((o) => (o.at > c.at ? { ...o, at: o.at + delta } : o));
-          return { value, changes };
-        })
+      undo: () => {
+        setBox({ value: typed, changes: [] });
+        boxRef.current?.focus({ preventScroll: true });
+      },
+      revert: (changeId: number) => {
+        const c = box.changes.find((x) => x.id === changeId);
+        if (!c || box.value.slice(c.at, c.at + c.to.length) !== c.to) return;
+        const delta = c.from.length - c.to.length;
+        const value = box.value.slice(0, c.at) + c.from + box.value.slice(c.at + c.to.length);
+        const changes = box.changes.filter((x) => x.id !== changeId).map((o) => (o.at > c.at ? { ...o, at: o.at + delta } : o));
+        setBox({ value, changes });
+        // The last one changed back: the focus goes to the box, as in the studio.
+        if (!changes.length) boxRef.current?.focus({ preventScroll: true });
+      }
     };
   }, [box, typed]);
   return (
@@ -75,7 +80,7 @@ export const TypingHelpDemo: React.FC<{
         {label}
       </label>
       <div className={cn(FIELD_GROUP, 'flex-col items-stretch gap-0 p-0')}>
-        <textarea id={`${id}-box`} readOnly value={box.value} rows={2} spellCheck={false} className={cn(FIELD_EMBEDDED, 'resize-none px-3 py-2 text-sm text-[var(--ds-ink)]')} />
+        <textarea ref={boxRef} id={`${id}-box`} readOnly value={box.value} rows={2} spellCheck={false} className={cn(FIELD_EMBEDDED, 'resize-none px-3 py-2 text-sm text-[var(--ds-ink)]')} />
         <TypingHelpRow help={help} presentation={presentation} defaultOpen={state === 'list'} className="px-3 pb-1.5" />
       </div>
       {state === 'off' ? (

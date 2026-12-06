@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { prefilterDetail } from '../../../server/src/comic/safety/contentPolicy';
 import { parseLexicon, type Lexicon } from './lexicon';
 import { applyFixes, editCost, protectedWordsOf, suggestFixes, type Fix } from './typingHelp';
 
@@ -26,7 +27,10 @@ describe('suggestFixes: misspellings are fixed', () => {
     ['the wizzard flew away ', ['wizzard→wizard']],
     ['once apon a time ', ['apon→upon']],
     ['the dinasaur roared ', ['dinasaur→dinosaur']],
-    ['a hapy dog ', ['hapy→happy']]
+    ['a hapy dog ', ['hapy→happy']],
+    ['tje dog ran ', ['tje→the']],
+    ['the prinsess and the unicron ', ['prinsess→princess', 'unicron→unicorn']],
+    ['my firend has a spaceshp ', ['firend→friend', 'spaceshp→spaceship']]
   ])('%s', (text, want) => {
     expect(pairs(text)).toEqual(want);
   });
@@ -108,6 +112,55 @@ describe('suggestFixes: what it never touches', () => {
     expect(pairs('i saw a ox ')).toEqual([]);
     expect(pairs('the dragon flew over the castle ')).toEqual([]);
   });
+
+  it('text-speak, words with no vowel, stretched words and laughs', () => {
+    expect(pairs('pls come to the park thx ')).toEqual([]);
+    expect(pairs('plz can we go now sry ')).toEqual([]);
+    expect(pairs('idk if the ppl can come ')).toEqual([]);
+    expect(pairs('the dragon was sooo big ')).toEqual([]);
+    expect(pairs('the dragon said hahaha and flew ')).toEqual([]);
+    expect(pairs('it was a supercalifragilistic day ')).toEqual([]);
+  });
+
+  it('a tie between two words is never decided by how common they are, and a final s is never dropped', () => {
+    expect(pairs('make the lettring bigger ')).toEqual([]);
+    expect(pairs('the dragon flys away ')).toEqual([]);
+    expect(pairs('the superheros flew away ')).toEqual([]);
+  });
+
+  it('text that came some other way (a paste, a dictation) is left as it came, typed words around it are fixed', () => {
+    const text = 'teh dragun flew and teh castle ';
+    const keep: [number, number][] = [[0, 'teh dragun flew'.length]];
+    expect(suggestFixes(text, text.length, { lexicon: LEX, protect: NONE, lang: 'en', keep }).map((f) => f.from)).toEqual([]);
+    const typedAfter = 'a dragun flew and my freind went ';
+    const pasted: [number, number][] = [[0, 'a dragun flew'.length]];
+    expect(suggestFixes(typedAfter, typedAfter.length, { lexicon: LEX, protect: NONE, lang: 'en', keep: pasted }).map((f) => `${f.from}→${f.to}`)).toEqual([
+      'freind→friend'
+    ]);
+  });
+
+  it('never offers a rude word for a slip, near as one may be', () => {
+    for (const text of ['a aurse came ', 'the bustard pie ', 'the dman ran ', 'a prock fell ', 'the aass sat ']) expect(pairs(text)).toEqual([]);
+  });
+});
+
+describe('the slower distance-2 look', () => {
+  /** A list of its own (answers are remembered per list): every test starts with nothing remembered. */
+  const fresh = (): Lexicon => parseLexicon('#SCOWL test list\n@10\n0the\n0and\n0a\n0cat\n0dog\n0tomorrow\n0dinosaur\n0big\n');
+  const fixesIn = (text: string, lexicon: Lexicon) => suggestFixes(text, text.length, { lexicon, protect: NONE, lang: 'en' }).map((f) => `${f.from}→${f.to}`);
+
+  it('runs for one word a pause (the newest), the next pause takes the next, and answers are remembered', () => {
+    const lex = fresh();
+    const text = 'tommorow the big dinasour and a cat ';
+    expect(fixesIn(text, lex)).toEqual(['dinasour→dinosaur']);
+    expect(fixesIn(text, lex)).toEqual(['tommorow→tomorrow', 'dinasour→dinosaur']);
+  });
+
+  it('never for a word too long or too short for it: it is left alone and the look goes to the next word', () => {
+    const lex = fresh();
+    const text = 'the big dinasour and a cat and a bigcatbigdogbigcat ';
+    expect(fixesIn(text, lex)).toEqual(['dinasour→dinosaur']);
+  });
 });
 
 describe('the word list', () => {
@@ -117,5 +170,17 @@ describe('the word list', () => {
     expect(LEX.rank.size).toBeGreaterThan(50_000);
     expect(LEX.known.has('london')).toBe(true);
     expect(LEX.rank.has('london')).toBe(false);
+  });
+
+  it('offers no word the content check reads as rude (they are accepted as typed, never offered)', () => {
+    const RUDE = new Set(['language', 'sexual', 'nudity', 'hate']);
+    const offered = [...LEX.rank.keys()].filter((w) => prefilterDetail(w, 'G').categories.some((c) => RUDE.has(c)));
+    expect(offered).toEqual([]);
+    for (const w of ['arse', 'crap', 'damn', 'bastard', 'prick', 'boob']) {
+      expect(LEX.rank.has(w)).toBe(false);
+      expect(LEX.known.has(w)).toBe(true);
+    }
+    // Everyday words that only look like one stay offered.
+    for (const w of ['knob', 'class', 'assess', 'scrap', 'cocktail']) expect(LEX.rank.has(w)).toBe(true);
   });
 });

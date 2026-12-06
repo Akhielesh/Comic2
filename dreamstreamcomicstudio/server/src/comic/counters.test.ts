@@ -22,6 +22,7 @@ import {
   logPickedChange,
   logSimpleStart,
   pickedAboutOf,
+  pickedWhileBookOffered,
   questionCardsIn,
   simpleStartCounters
 } from './counters.js';
@@ -110,6 +111,18 @@ describe('comic_picked_change {about}', () => {
     expect(bookChangeAbout(ops({ op: 'character_remove', id: 'c1' }))).toBe('friends');
     expect(bookChangeAbout(ops({ op: 'brief', patch: { title: SECRET } }))).toBe('other');
     expect(bookChangeAbout(undefined)).toBe('other');
+  });
+
+  it('only a save marked as a pick counts, and only while a Book card is offered: typing, drags and Undo never', () => {
+    const book = { kind: 'book', status: 'proposed' } as const;
+    const pick = { type: 'patch', ops: ops({ op: 'format', patch: { pageCount: 4 } }), pick: true } as const;
+    const typing = { type: 'patch', ops: ops({ op: 'brief', patch: { title: 'Dra' } }) } as const;
+    expect(pickedWhileBookOffered(pick, book)).toBe(true);
+    expect(pickedWhileBookOffered(typing, book)).toBe(false);
+    expect(pickedWhileBookOffered(pick, { kind: 'book', status: 'approved' } as never)).toBe(false);
+    expect(pickedWhileBookOffered(pick, { kind: 'plan', status: 'proposed' } as never)).toBe(false);
+    expect(pickedWhileBookOffered(pick, undefined)).toBe(false);
+    expect(pickedWhileBookOffered({ type: 'render_cover' }, book)).toBe(false);
   });
 
   it('logs only the enum', () => {

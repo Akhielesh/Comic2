@@ -78,6 +78,19 @@ describe('TypingHelpGallery', () => {
     expect(container.querySelector('[data-typing-help-demo="list"]')).not.toBeNull();
     const list = document.querySelector('[data-typing-help-list]') as HTMLElement;
     expect(within(list).getAllByRole('button', { name: /^Change back/ })).toHaveLength(3);
+    // The popover is portalled out of the dir="rtl" subtree: the list carries the direction itself.
+    expect(list.closest('[dir="rtl"]')).toBe(list);
     expect(list.querySelector('svg')?.getAttribute('class')).toContain('rtl:rotate-180');
+  });
+
+  it('after a Change back the focus moves to the next change, and the last one hands it to the box', () => {
+    render(<TypingHelpDemo presentation="popover" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed 3 words' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change back: scared to scaerd' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change back: the to teh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change back: the to teh' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change back: dragon to dragun' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change back: dragon to dragun' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Your idea'));
   });
 });

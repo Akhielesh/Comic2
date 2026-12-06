@@ -1,6 +1,6 @@
 // Typing help in New comic's Full idea form (KID-5, docs/features/voice-dictation.md § Typing help): small slips are
 // fixed after the pause with "Fixed N words · Undo" under the box, Undo puts back the exact words, and a pasted script
-// is left as it came. A tiny synthetic word list; synthetic sentences.
+// is left as it came, also once typing goes on after it. A tiny synthetic word list; synthetic sentences.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -53,5 +53,17 @@ describe('ComicIdeaForm — typing help', () => {
     pause();
     expect(field().value).toBe('a dragun flew over teh castle ');
     expect(screen.queryByRole('button', { name: /^Fixed/ })).toBeNull();
+  });
+
+  it('a pasted script stays as it came while typing goes on after it; only the typed slip is fixed', () => {
+    render(<Form />);
+    type('a dragun flew', { inputType: 'insertFromPaste' });
+    type('a dragun flew and', { inputType: 'insertText' });
+    pause();
+    expect(field().value).toBe('a dragun flew and');
+    type('a dragun flew and my freind went ', { inputType: 'insertText' });
+    pause();
+    expect(field().value).toBe('a dragun flew and my friend went ');
+    expect(screen.getByRole('button', { name: 'Fixed 1 word' })).toBeInTheDocument();
   });
 });

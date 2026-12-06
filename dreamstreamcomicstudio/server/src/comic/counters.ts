@@ -7,11 +7,11 @@
 //    many question cards (blocking options cards) the Director posted before it.
 //  - comic_simple_taps {voice, n}: the same moment, the taps the studio counted on this visit (the client's tally,
 //    sent with approve_work_plan as `taps`; a reload starts it again).
-//  - comic_picked_change {about}: a Picked-for-you tile changed (pick_option), or a free change while a Book card is
-//    offered (Look, Length, Friends).
+//  - comic_picked_change {about}: a Picked-for-you tile changed (pick_option), or a pick while a Book card is offered
+//    (Look, Length, Friends: a save the studio marks as a named one-tap edit; typing, drags and Undo are not picks).
 
 import type { ComicDoc, Msg } from '../../../shared/comic/doc.js';
-import type { DocOp } from '../../../shared/comic/ops.js';
+import type { DocOp, StudioAction } from '../../../shared/comic/ops.js';
 import { VOICES, type Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
 
@@ -45,6 +45,15 @@ export const bookChangeAbout = (ops: readonly DocOp[] | null | undefined): Picke
   if (list.some((o) => o?.op === 'character' || o?.op === 'character_remove')) return 'friends';
   return 'other';
 };
+
+/**
+ * Whether this action is a pick on an offered Book card: a patch the studio marked as a named one-tap edit (`pick`),
+ * while the comic's work plan is a proposed book.
+ */
+export const pickedWhileBookOffered = (
+  action: StudioAction,
+  plan: Pick<NonNullable<ComicDoc['workPlan']>, 'kind' | 'status'> | null | undefined
+): action is Extract<StudioAction, { type: 'patch' }> => action.type === 'patch' && action.pick === true && plan?.kind === 'book' && plan.status === 'proposed';
 
 /** The question cards the Director posted so far: options cards that wait for an answer (a Picked card does not). */
 export const questionCardsIn = (conversation: readonly Msg[] | null | undefined): number => {

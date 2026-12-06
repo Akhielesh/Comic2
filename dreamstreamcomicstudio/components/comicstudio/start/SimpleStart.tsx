@@ -106,7 +106,8 @@ export const SimpleStart: React.FC<SimpleStartProps> = ({ idea, onIdea, pending,
 
   const make = () => {
     if (!canMake) return;
-    const fixed = typing.takeFixed();
+    // Read, not taken: were the start to fail, the same words (and their fixes) go again with the next Make.
+    const fixed = typing.peekFixed();
     onMake({ text, drawings: tray.ready, ...(fixed ? { fixed } : {}) });
   };
   const onDictationFinal = (spoken: string, info?: { end?: string }) => {

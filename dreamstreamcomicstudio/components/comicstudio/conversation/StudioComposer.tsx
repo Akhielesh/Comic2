@@ -633,6 +633,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     [doc?.cast, doc?.places]
   );
   const typing = useTypingHelp({ ref: textareaRef, enabled: typingOn && !!doc, protect: typingProtect, lang: doc?.format.language, value: text });
+  const typingRef = useRef(typing);
+  typingRef.current = typing;
   // On touch, under ROOMY_PX (400: the voice toggle lives in it), under STACK_PX (420: Research lives in it) or with
   // saved photos to offer, + opens the attach sheet; a mouse on a wider composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
@@ -1292,8 +1294,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       // Aligned with the IMAGE attachments as sent: inline photos first, then inbox photos.
       const targets: AttachmentTarget[] = [...inline.filter((a) => a.kind === 'image'), ...uploaded].map((a) => a.target ?? null);
       const said = saidAloud(rawText, lastSpoken.current);
-      // The fixes still in place go with the words that carry them (then the count starts again for the next message).
-      const fixed = typing.takeFixed();
+      // The fixes still in place go with the words that carry them (the count starts again once they have gone).
+      const fixed = typingRef.current.peekFixed();
       const [sendText, opts] = sendArgs(outgoing, inboxPaths, focusActive, targets, said ? 'voice' : undefined, fixed);
       lastSpoken.current = null;
       // Never lose a draft (plan §3 A1, G20). A free turn: the message goes now, so the box clears at once (and the
@@ -1318,6 +1320,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         });
       };
       if (sentNow) {
+        typingRef.current.takeFixed();
         clearSent();
         onSent?.();
       }
@@ -1342,8 +1345,16 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
             // Every word and photo comes back into the draft, even if this box has gone meanwhile (the next one shows
             // them; a photo keeps its inbox copy or its own data, not this box's preview).
             if (sentNow) {
-              setText((prev) => (prev.trim() ? prev : rawText));
+              // The draft store runs the update at once: `back` says whether the words came back into an empty box.
+              let back = false;
+              setText((prev) => {
+                if (prev.trim()) return prev;
+                back = true;
+                return rawText;
+              });
               setAttachments((prev) => (prev.length ? prev : mountedRef.current ? list : settleLeftAttachments(list).kept));
+              // Their fixes are still in them: the count comes back too, for the send that carries them.
+              if (back && mountedRef.current) typingRef.current.giveBack(fixed);
             }
             return;
           }
@@ -1355,7 +1366,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         });
       return true;
     },
-    [locked, queueMode, queueing, ready, studio, focusActive, onSent, showNotice, inSheet, setText, setAttachments, typing.takeFixed]
+    [locked, queueMode, queueing, ready, studio, focusActive, onSent, showNotice, inSheet, setText, setAttachments]
   );
 
   const submit = () => {

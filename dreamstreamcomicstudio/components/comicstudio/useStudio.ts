@@ -437,6 +437,8 @@ interface QueuedPatch {
   recorded?: boolean;
   /** Undo/redo application: told whether the save failed and whether trying again could work. */
   onFailed?: (retryable: boolean) => void;
+  /** A named one-tap edit (a pick, a rename): its save says so (the comic_picked_change counter's only source). */
+  pick?: boolean;
 }
 
 // What a finished stream reported (StreamOutcome) and what `act()` resolves to (StudioActOutcome: the
@@ -933,8 +935,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       count += next.ops.length;
     }
     const ops = batch.flatMap((b) => b.ops);
+    const pick = batch.some((b) => b.pick);
     patchInFlightRef.current = true;
-    const result = await runStream('patch', { kind: 'action', action: { type: 'patch', ops } }, { actionType: 'patch' });
+    const result = await runStream('patch', { kind: 'action', action: { type: 'patch', ops, ...(pick ? { pick: true as const } : {}) } }, { actionType: 'patch' });
     if (generation !== generationRef.current) {
       // Project switched; the queue was already reset. Still settle these callers' promises.
       batch.forEach((b) => b.resolve());
@@ -983,7 +986,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const enqueuePatch = useCallback(
     (
       ops: DocOp[],
-      opts: { record?: { label?: string; coalesce?: string } | null; onFailed?: (retryable: boolean) => void } = {}
+      opts: { record?: { label?: string; coalesce?: string } | null; onFailed?: (retryable: boolean) => void; pick?: boolean } = {}
     ): Promise<void> => {
       const list = (Array.isArray(ops) ? ops : []).filter((op) => op && typeof op === 'object' && typeof op.op === 'string');
       if (!list.length || !stateRef.current.base) return Promise.resolve();
@@ -1012,7 +1015,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
               ops: chunk,
               resolve,
               ...(recorded ? { recorded: true } : {}),
-              ...(opts.onFailed ? { onFailed: opts.onFailed } : {})
+              ...(opts.onFailed ? { onFailed: opts.onFailed } : {}),
+              ...(opts.pick ? { pick: true } : {})
             });
           })
       );
@@ -1027,10 +1031,12 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const patch = useCallback(
     (ops: DocOp[], opts: PatchOptions = {}): Promise<void> => {
       // A named edit (a Look, Length or Friends pick, a rename) is one tap; typing in a field (coalesced) is not.
-      if (opts?.label && !opts.coalesce) tapsRef.current += 1;
+      const pick = !!opts?.label && !opts.coalesce;
+      if (pick) tapsRef.current += 1;
       return enqueuePatch(ops, {
         record: opts?.undo === false ? null : { label: opts?.label, coalesce: opts?.coalesce },
-        onFailed: opts?.onFailed
+        onFailed: opts?.onFailed,
+        pick
       });
     },
     [enqueuePatch]

@@ -126,6 +126,11 @@ describe('Listen first for the young and simple voices (KID-5)', () => {
       render(<AssistantMessage msg={reply('Page 1 is ready.', { more: 'The cat gets its own panel.', nextSteps: steps })} rating="latest" showSuggestions studio={calmStudio(young)} />);
       const listen = screen.getByRole('button', { name: 'Listen' });
       expect(listen.closest('[data-listen-first]')).not.toBeNull();
+      // A 48 px target on every pointer (not only on touch), ink with a hairline edge.
+      expect(listen.className).toMatch(/(^| )min-h-12( |$)/);
+      expect(listen.className).toMatch(/(^| )min-w-12( |$)/);
+      expect(listen.className).not.toContain('min-h-6');
+      expect(listen.className).toContain('border-[var(--ds-hairline)]');
       expect(order(listen, screen.getByRole('button', { name: /More/ }))).toBeTruthy();
       expect(order(listen, screen.getByRole('group', { name: 'Next steps' }))).toBeTruthy();
       expect(order(listen, screen.getByRole('group', { name: 'Rate this reply' }))).toBeTruthy();
@@ -145,8 +150,11 @@ describe('Listen first for the young and simple voices (KID-5)', () => {
     }
   });
 
-  it('every other voice keeps Listen beside the thumbs, after the reply', () => {
+  it('every other voice keeps Listen beside the thumbs, after the reply (the quiet link size)', () => {
     render(<AssistantMessage msg={reply('Page 1 is ready.')} rating="latest" studio={makeFakeStudio()} />);
-    expect(screen.getByRole('button', { name: 'Listen' }).closest('[data-listen-first]')).toBeNull();
+    const listen = screen.getByRole('button', { name: 'Listen' });
+    expect(listen.closest('[data-listen-first]')).toBeNull();
+    expect(listen.className).toContain('min-h-6');
+    expect(listen.className).not.toMatch(/(^| )min-h-12( |$)/);
   });
 });

@@ -252,6 +252,17 @@ describe('useStudio — actions', () => {
     expect(lastStream().req).toEqual({ kind: 'action', action: { type: 'approve_work_plan', planId: 'wp_2', quotedUsd: 0.4, taps: 1 } });
   });
 
+  it('a named one-tap edit’s save says it is a pick (the Book card counter); typing in a field does not', async () => {
+    const { result } = await setup();
+    act(() => void result.current.patch([{ op: 'brief', patch: { title: 'Dra' } }], { label: 'title', coalesce: 'title' }));
+    await waitFor(() => expect(api.streamStudio).toHaveBeenCalledTimes(1));
+    expect(lastStream().req).toEqual({ kind: 'action', action: { type: 'patch', ops: [{ op: 'brief', patch: { title: 'Dra' } }] } });
+    await finish(lastStream(), 6);
+    act(() => void result.current.patch([{ op: 'format', patch: { pageCount: 4 } }], { label: 'Four pages' }));
+    await waitFor(() => expect(api.streamStudio).toHaveBeenCalledTimes(2));
+    expect(lastStream().req).toEqual({ kind: 'action', action: { type: 'patch', ops: [{ op: 'format', patch: { pageCount: 4 } }], pick: true } });
+  });
+
   it('every stream applies each op batch once', async () => {
     const { result } = await setup();
     act(() => void result.current.act({ type: 'render_cover' }));

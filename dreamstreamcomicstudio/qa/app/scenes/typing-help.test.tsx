@@ -66,10 +66,20 @@ describe('typing-help QA scene', () => {
     expect(screen.getByText(/Fix my typing” is off in Preferences/)).toBeInTheDocument();
   });
 
-  it('dir=rtl: the page mirrors and the list’s arrows turn round', () => {
+  it('dir=rtl: the page mirrors, and so does the list portalled out of it (its arrows turn round)', () => {
     at('&dir=rtl&state=list&as=popover');
     render(<scene.Scene />);
     expect(screen.getByRole('main')).toHaveAttribute('dir', 'rtl');
-    expect(document.querySelector('[data-typing-help-list] svg')?.getAttribute('class')).toContain('rtl:rotate-180');
+    const list = document.querySelector('[data-typing-help-list]') as HTMLElement;
+    // Portalled to the body, outside <main dir="rtl">: the list carries the row's direction itself.
+    expect(list.closest('main')).toBeNull();
+    expect(list).toHaveAttribute('dir', 'rtl');
+    expect(list.querySelector('svg')?.getAttribute('class')).toContain('rtl:rotate-180');
+  });
+
+  it('dir=ltr: the list stays left to right', () => {
+    at('&state=list&as=popover');
+    render(<scene.Scene />);
+    expect(document.querySelector('[data-typing-help-list]')).toHaveAttribute('dir', 'ltr');
   });
 });

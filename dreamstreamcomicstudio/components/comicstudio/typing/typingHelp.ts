@@ -5,13 +5,20 @@
 // - nothing at all for a comic that is not in English, for text with letters outside the Latin script, or for text
 //   that does not read as English (fewer than half its words in the list);
 // - only finished words before the caret: a word the caret touches is still being typed;
-// - never: a protected word (the comic's cast and places, a word the person changed back), a capitalised word in mid
+// - never: a protected word (the comic's cast and places, a word the person changed back), text that was not typed in
+//   the box (`keep`: a paste, a drop, the system's own replacement, a dictation, a prefill), a capitalised word in mid
 //   sentence (a name; it protects the same word everywhere in the box), ALL CAPS, mixed case, words of one or two
 //   letters, a word with a number next to it, anything in a URL, an email, an @handle, a #hashtag or next to an emoji,
-//   anything inside quotes, an unknown word the person typed twice (their own word);
+//   anything inside quotes, an unknown word the person typed twice (their own word), text-speak ("pls", "thx", "idk",
+//   any word with no a, e, i, o or u), a stretched word ("soooo") or a laugh ("hahaha");
 // - a word is fixed only when it is not in the list and its best candidate (Damerau distance at most 2, cheaper for a
-//   key next to the one meant, a swapped pair, a doubled letter or a missed apostrophe; plus how rare the word is)
-//   clearly beats the next one. A tie is left alone.
+//   key next to the one meant, a swapped pair, a doubled letter or a missed apostrophe; a little for how rare the word
+//   is) clearly beats the next one. A tie is left alone: two words as close as each other are never decided by how
+//   common they are alone ("lettring" could be "letting" or "lettering"). A fix never drops a final "s" ("flys" is not
+//   "fly") and a three-letter word takes only a swapped pair or an everyday word one near slip away ("teh" is "the",
+//   "thx" stays). The word list never offers a rude word (the build keeps them in @known: accepted, never offered).
+// - The slower distance-2 look runs only for words of 5 to 12 letters, at most once a pause, and every answer (a miss
+//   too) is remembered per word list, so a word left alone costs nothing at the next pause.
 
 import { isEnglish } from '../../../services/dictation/autoSend';
 import { lexiconHas, type Lexicon } from './lexicon';
@@ -30,15 +37,27 @@ export interface SuggestOptions {
   protect: ReadonlySet<string>;
   /** The comic's language (format.language); anything but English makes no fixes. */
   lang: string;
+  /**
+   * [start, end) spans of the text that did not come from typing in the box (a paste, a drop, the system's own
+   * replacement, a dictation, a prefill): a word that touches one is left as it came.
+   */
+  keep?: ReadonlyArray<readonly [number, number]>;
 }
 
 /** How much better the best candidate must score than the next (lower is better). */
 export const CLEAR_WIN = 0.45;
 /** The worst score a fix may have. */
 export const MAX_SCORE = 2;
-/** At most this many words are looked at per pause (the newest first), and this many need the slower distance-2 look. */
+/** How much a rarer word costs per SCOWL size level (it widens a win; on its own it never makes one: see `choose`). */
+const RANK_WEIGHT = 0.25;
+/** How much closer (edit cost, first letter and everyday words, without rank) the winner must be than the runner-up. */
+const CLOSER = 0.1;
+/** At most this many words are looked at per pause (the newest first), and this many get the slower distance-2 look. */
 const MAX_WORDS = 24;
-const MAX_FAR = 3;
+const MAX_FAR = 1;
+/** The distance-2 look is for words this long (shorter ones have too many neighbours; longer ones cost too much). */
+const FAR_MIN = 5;
+const FAR_MAX = 12;
 
 // ── Words ─────────────────────────────────────────────────────────────────────
 
@@ -155,6 +174,27 @@ const COMMON: ReadonlySet<string> = new Set(
   ).split(/\s+/)
 );
 
+/**
+ * Text-speak young creators type on purpose, never a slip: left as typed ("make it more silly pls" never becomes
+ * "plus"). Words with no a, e, i, o or u ("thx", "ppl", "srsly") are left alone by rule; these are the ones with one.
+ * Our own short list.
+ */
+const TEXT_SPEAK: ReadonlySet<string> = new Set(
+  (
+    'idk tho cuz coz cos bcuz bcoz lol lols omg btw ur ure tmrw tmr tmrrw bday luv wat wut ok okay oki okie ya yah yea ' +
+    'yeh yup yep nope nah naw gonna wanna gotta kinda sorta lemme gimme dunno prolly obvi totes ofc ikr imo irl tbh ' +
+    'ngl jk np ty tysm ily bro bros sis fav fave favs faves pic pics lil kiddo mum mom mommy mummy dad daddy grandma ' +
+    'grandpa nana papa hai hiya heya yay yey wow ooh oooh aww awww ugh oof meh eww uwu owo xoxo lmao lmfao rofl haha ' +
+    'hehe hihi lolz pls plz thx ppl sry'
+  ).split(/\s+/)
+);
+/** No a, e, i, o or u: an abbreviation or text-speak ("thx", "plz", "ppl"), never a slip worth guessing at. */
+const NO_VOWEL = /^[^aeiou]+$/;
+/** A letter three times in a row ("soooo", "nooo"): stretched on purpose. */
+const STRETCHED = /(.)\1\1/;
+/** A laugh or a sound: one or two letters said again and again ("hahaha", "lololol", "brrr"). */
+const REPEATED = /^(.{1,2})\1{2,}.?$/;
+
 /** One edit away (deletes, swaps, replaces, inserts; an inserted apostrophe too). */
 function forEachEdit1(w: string, visit: (e: string) => void): void {
   for (let i = 0; i <= w.length; i += 1) {
@@ -194,31 +234,72 @@ export const editCost = (typed: string, word: string): number => {
 interface Scored {
   word: string;
   cost: number;
+  /** cost + rank + first letter − everyday word: lower is better. */
   score: number;
+  /** The score without rank: how close the word is to what was typed. */
+  near: number;
 }
 
 const scoreOf = (typed: string, word: string, rank: number): Scored => {
   const cost = editCost(typed, word);
-  const score = cost + 0.25 * rank + (typed[0] !== word[0] ? 0.5 : 0) - (COMMON.has(word) ? 0.6 : 0);
-  return { word, cost, score };
+  const near = cost + (typed[0] !== word[0] ? 0.5 : 0) - (COMMON.has(word) ? 0.6 : 0);
+  return { word, cost, score: near + RANK_WEIGHT * rank, near };
 };
 
-/** The best fix for one unknown lower-case word, or null when none clearly wins. */
-export const bestFix = (typed: string, lex: Lexicon, far: boolean): Scored | null => {
+/** "flys" → "fly", "superheros" → "superhero": only the final "s" dropped changes the word's number, never a slip. */
+const dropsFinalS = (typed: string, word: string): boolean => typed.length === word.length + 1 && typed.endsWith('s') && typed.startsWith(word) && !word.endsWith('s');
+
+/** Picks the clear winner among the candidates (null on a tie, or when the best is still too far). */
+const choose = (typed: string, found: ReadonlyMap<string, number>): Scored | null => {
+  const ranked = [...found]
+    .filter(([w]) => !dropsFinalS(typed, w))
+    .map(([w, r]) => scoreOf(typed, w, r))
+    .sort((a, b) => a.score - b.score || a.word.localeCompare(b.word));
+  const [best, next] = ranked;
+  if (!best || best.score > MAX_SCORE) return null;
+  if (next && next.score - best.score < CLEAR_WIN - 1e-9) return null;
+  // How common a word is widens a win but never makes one: "lettring" is as close to "letting" as to "lettering", so
+  // it is left alone even though "letting" is commoner.
+  if (next && next.near - best.near < CLOSER - 1e-9) return null;
+  // Three letters have many neighbours: only a swapped pair ("teh"), or an everyday word one near slip away ("tje").
+  if (typed.length === 3 && !(best.cost <= 0.5 || (COMMON.has(best.word) && best.cost <= 0.8))) return null;
+  return best;
+};
+
+/** Every answer per word list, misses too (a word left alone is never searched twice). */
+const answers = new WeakMap<Lexicon, Map<string, Scored | null>>();
+const MAX_ANSWERS = 4000;
+
+/**
+ * The fix for one unknown lower-case word: `best` (null when none clearly wins), and `far` when this call ran the
+ * slower distance-2 look. With `allowFar` false a word that needs that look gets null now and is not remembered, so a
+ * later pause can look.
+ */
+const lookUp = (typed: string, lex: Lexicon, allowFar: boolean): { best: Scored | null; far: boolean } => {
+  let memo = answers.get(lex);
+  if (!memo) {
+    memo = new Map();
+    answers.set(lex, memo);
+  }
+  const known = memo.get(typed);
+  if (known !== undefined) return { best: known, far: false };
   const found = new Map<string, number>();
   const take = (e: string) => {
     const r = lex.rank.get(e);
     if (r !== undefined) found.set(e, r);
   };
   forEachEdit1(typed, take);
-  if (!found.size && far && typed.length >= 5) forEachEdit1(typed, (e) => forEachEdit1(e, take));
-  if (!found.size) return null;
-  const ranked = [...found].map(([w, r]) => scoreOf(typed, w, r)).sort((a, b) => a.score - b.score || a.word.localeCompare(b.word));
-  const [best, next] = ranked;
-  if (best.score > MAX_SCORE) return null;
-  if (next && next.score - best.score < CLEAR_WIN - 1e-9) return null;
-  return best;
+  const needsFar = !found.size && typed.length >= FAR_MIN && typed.length <= FAR_MAX;
+  if (needsFar && !allowFar) return { best: null, far: false };
+  if (needsFar) forEachEdit1(typed, (e) => forEachEdit1(e, take));
+  const best = found.size ? choose(typed, found) : null;
+  if (memo.size >= MAX_ANSWERS) memo.clear();
+  memo.set(typed, best);
+  return { best, far: needsFar };
 };
+
+/** The best fix for one unknown lower-case word, or null when none clearly wins (`far`: the distance-2 look may run). */
+export const bestFix = (typed: string, lex: Lexicon, far: boolean): Scored | null => lookUp(typed, lex, far).best;
 
 /** The fix in the typed word's own shape: "Teh" → "The", "dont" → "don't" (or "don’t" when the box uses ’). */
 const shaped = (typed: string, word: string, curly: boolean): string => {
@@ -245,7 +326,7 @@ const readsEnglish = (words: readonly string[], lex: Lexicon): boolean => {
  * in order. Empty when there is nothing to fix or the text is not one to fix.
  */
 export function suggestFixes(text: string, caret: number, opts: SuggestOptions): Fix[] {
-  const { lexicon: lex, protect, lang } = opts;
+  const { lexicon: lex, protect, lang, keep = [] } = opts;
   if (!text || !isEnglish(lang) || NON_LATIN.test(text)) return [];
   const tokens = [...text.matchAll(TOKEN)].map((m) => ({ word: m[0], start: m.index ?? 0, end: (m.index ?? 0) + m[0].length }));
   const lowers = tokens.map((t) => normal(t.word));
@@ -271,6 +352,9 @@ export function suggestFixes(text: string, caret: number, opts: SuggestOptions):
     // Finished: the caret is past the word and something (a space, a mark) follows it.
     if (t.end >= caret) continue;
     if (lower.length < 3 || protect.has(lower) || names.has(lower) || lexiconHas(lex, lower)) continue;
+    // Not typed here (a paste, a drop, a dictation, a prefill): left as it came.
+    if (keep.some(([a, b]) => t.start < b && t.end > a)) continue;
+    if (TEXT_SPEAK.has(lower) || NO_VOWEL.test(lower) || STRETCHED.test(lower) || REPEATED.test(lower)) continue;
     const shape = shapeOf(t.word);
     if (shape === 'other') continue;
     const sentenceStart = startsSentence(text, t.start);
@@ -280,9 +364,8 @@ export function suggestFixes(text: string, caret: number, opts: SuggestOptions):
     const chunk = chunkAt(text, t.start, t.end);
     if (DIGIT.test(chunk) || EMOJI.test(chunk) || LINKISH.test(chunk)) continue;
     looked += 1;
-    const far = farLooks < MAX_FAR;
-    const best = bestFix(lower, lex, far);
-    if (lower.length >= 5) farLooks += 1;
+    const { best, far } = lookUp(lower, lex, farLooks < MAX_FAR);
+    if (far) farLooks += 1;
     if (!best) continue;
     // A capitalised first word may be a name: only a one-slip fix.
     if (shape === 'title' && best.cost > 1) continue;

@@ -820,13 +820,16 @@ on their own key.
 
 The whole of it is in `voice-dictation.md` § Typing help: the 900 ms pause, never the word under the caret, the
 "Fixed 3 words · Undo" row with its list and Change back, Ctrl/Cmd+Z, what is never touched (names, capitals, numbers,
-links, emails, emoji, hashtags, quotes, IME input, pastes, a comic not in English), the SCOWL 2020.12.07 word list
-loaded on first focus, and the "Fix my typing" preference (on by default). It runs in the studio's box (and the phone's
-Ask sheet), the Simple start and the Full idea form.
+links, emails, emoji, hashtags, quotes, text-speak, an open IME composition, and text that was pasted, dropped or put
+in by the app for as long as it is there, a comic not in English), the SCOWL 2020.12.07 word list loaded on first
+focus with rude words never offered, and the "Fix my typing" preference (on by default). It runs in the studio's box
+(and the phone's Ask sheet), the Simple start and the Full idea form.
 
-How many words were fixed goes with the message as `hint.fixed` (§8): from the studio's box (the count since the last
-send, `takeFixed()`), and from the Simple start through `onMake({ text, drawings, fixed })` → the dashboard →
-`handleCreateProject` → the seed's first send. The server reads it as one "easy" writing signal for that turn (§3
+How many words were fixed goes with the message as `hint.fixed` (§8): from the studio's box (the fixes still in place
+since the last send, read with `peekFixed()` and taken with `takeFixed()` once the message is sent; a refused send that
+puts the words back puts the count back with `giveBack()`), and from the Simple start through
+`onMake({ text, drawings, fixed })` → the dashboard → `handleCreateProject` → the seed's first send (read with
+`peekFixed()`, so a create that fails keeps it). The server reads it as one "easy" writing signal for that turn (§3
 step 5); it is never stored or logged.
 
 ### Voice first
@@ -835,8 +838,8 @@ For the young and simple voices:
 - **The mic** in the studio's box is the large one (`DictationButton size="large"`: a 56 px target, a 24 px glyph),
   first in the row where KID-3 put it; the Simple start's mic is large too. The chip row is KID-3's, unchanged.
 - **Listen** (fn-readaloud's `ReadReplyAloud`) comes first on the Director's replies: right under the reply's words,
-  before More and the cards, and only when this device has a voice for the reply's language. Every other voice keeps it
-  on the action row beside the thumbs.
+  before More and the cards, and only when this device has a voice for the reply's language, as a 48 px target with a
+  hairline edge (`LISTEN_FIRST_BUTTON`). Every other voice keeps the small one on the action row beside the thumbs.
 - The read-back ("I heard: …") and the hint's `input: 'voice'` are KID-1's, unchanged.
 
 ### KID-5 counters
@@ -849,7 +852,7 @@ the person or the Director wrote, a name, an age, an id or a price. They add no 
 |---|---|---|
 | `comic_simple_questions` | `{voice, n}` | The first Approve that starts a plan on a comic with nothing drawn: how many question cards (blocking options cards) the Director posted before it |
 | `comic_simple_taps` | `{voice, n}` | The same moment: the taps the studio counted on this visit, sent with `approve_work_plan` as `taps` (left out when the client sent none) |
-| `comic_picked_change` | `{about}` | A Picked-for-you tile changed (`pick_option`, once per real change), or a free change while a Book card is offered |
+| `comic_picked_change` | `{about}` | A Picked-for-you tile changed (`pick_option`, once per real change), or a named one-tap change saved while a Book card is offered (`pickedWhileBookOffered`) |
 | Reply ratings | `metadata.voice` | Every rating carries the voice the Director was using (`reply-ratings.md`) |
 
 - `voice` is young, simple, balanced or detailed (anything else reads as balanced). `n` is a whole number 0..99 (more
@@ -863,6 +866,9 @@ the person or the Director wrote, a name, an age, an id or a price. They add no 
 - **`about`**: a Picked card's own word when it is one of style, pages, layout, lettering, idea or drawing; for a Book
   card change, read from the ops' kinds only: `look` (a style change), `pages` (a page count), `friends` (a character
   added, changed or removed), else `other`.
+- **A Book card change** is a save the studio marks as a pick (`pick: true` on the `patch` action): a labelled change
+  the person made with one tap. Typing in a field, the steps of a drag after the first (coalesced) and Undo or Redo
+  send no mark, so they are never counted.
 
 ### The voice eval
 
@@ -910,14 +916,15 @@ reply budgets are §3's profiles.
 - **Typing help:** listed in `voice-dictation.md` § Typing help.
 - **Voice first:** `components/chat/DictationButton.test.tsx` (the large mic),
   `StudioComposer.typingHelp.test.tsx` (the large mic for young and simple only), `start/SimpleStart.test.tsx`,
-  `conversation/MessageItem.listen.test.tsx` (Listen first, and absent without a voice).
+  `conversation/MessageItem.listen.test.tsx` (Listen first as a 48 px target, and absent without a voice).
 - **The hint:** `voice/sendHint.test.ts` (`fixed` on the send, only a positive count, clamped to 200),
   `shared/comic/events.hint.test.ts`,
   `shared/comic/voice.test.ts` and `server/src/comic/voice.test.ts` (the one-turn easy signal).
 - **Counters:** `server/src/comic/counters.test.ts` (every payload is enums and counts, a story, a name or a price put
-  anywhere never reaches a log line), `server/src/comic/simpleStart.test.ts` (the first Approve logs questions and taps;
-  nothing with `COMIC_SIMPLE` off), `server/src/comic/askLess.test.ts` (one change, one line), `useStudio.test.tsx` (the
-  per-visit tally), `conversation/replyRating.test.ts` (the voice in a rating).
+  anywhere never reaches a log line; only a save marked as a pick counts while a Book card is offered),
+  `server/src/comic/simpleStart.test.ts` (the first Approve logs questions and taps; nothing with `COMIC_SIMPLE` off),
+  `server/src/comic/askLess.test.ts` (one change, one line), `useStudio.test.tsx` (the per-visit tally; a named change's
+  save carries the pick mark, a coalesced one does not), `conversation/replyRating.test.ts` (the voice in a rating).
 - **The eval:** `server/scripts/directorVoiceEval.test.ts` (the guard, 36 × 2 × 3 = 216, the thresholds frozen, the kid
   lines clear the pre-filter today).
 - **First load:** the typing code is in the studio's chunk and the word list is a static file fetched on first focus, so

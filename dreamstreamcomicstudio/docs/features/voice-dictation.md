@@ -342,7 +342,8 @@ for the whole app (what to say, plain words, sentence-sized pieces, the language
 - **Listen first for the young and simple voices (KID-5).** On a Director reply in the young or simple voice, Listen
   moves up to sit right under the reply's words, before its More and its cards (many of these creators listen before
   they read), and it is there only when this device has a voice for the reply's language: no "no voice" note for them.
-  Every other voice keeps it on the action row beside the thumbs.
+  There it is a 48 px target with a hairline edge (`LISTEN_FIRST_BUTTON`), like the speaker on their choices. Every
+  other voice keeps the small Listen on the action row beside the thumbs.
 
 Proof: `services/speech.test.ts` (order, one owner, a handle stops only itself, errors, unlock, local voices, one list
 per page), `services/readAloud.test.ts` (no novelty voice for Listen),
@@ -368,18 +369,27 @@ caption fields are left as they are.
   lets a React box take the new value through its own `onChange`.
 - The quiet row under the box (`TypingHelpRow.tsx`) reads **"Fixed 3 words · Undo"**: two CHIP-outline controls, ink on
   paper, no hue and no motion (nothing slides in, so reduced motion needs nothing), 44 px under a coarse pointer, and
-  right after the box in the Tab order (before the toolbar). It mirrors in RTL, and the list's arrows turn round.
-- **Undo** puts back the exact text and caret of the moment before the fixes (after more typing, it changes each word
-  still in place back). **Ctrl/Cmd+Z** right after a fix, with nothing typed since, is the same Undo; otherwise the
-  box's own undo runs.
+  right after the box in the Tab order (before the toolbar). It mirrors in RTL, and the list's arrows turn round: the
+  list is portalled out of the page, so it reads the box's direction (`isRtl`) and carries its own `dir`.
+- **Each fix is followed as the person edits.** The hook diffs every input against the last value (`editOf`: the
+  common start and end, held to the caret) and moves each fix it made by the edit before it. A fix whose word was typed
+  into ("dragon" → "dragons"), or cut, is the person's own word from then on: it leaves the count, the list and Undo.
+- **Undo** puts back the exact text and caret of the moment before the fixes when nothing was typed since; after more
+  typing, it changes back each of that pause's words still in place, at the place each one is now (never a look-alike
+  word nearby, which may be the person's own). **Ctrl/Cmd+Z** right after a fix, with nothing typed since, is the same
+  Undo; otherwise the box's own undo runs. Focus goes back to the box.
 - **"Fixed 3 words"** opens the list: one line a change ("dragun → dragon") with **Change back**, which reverts that one
-  word and keeps it from being fixed again in this box. On a phone the list is the studio's bottom sheet; on a tablet
-  or a desktop it is the Atlas popover (KID-4's `PicturePicker`, the Book card's pickers' presentation).
+  word where it is now and keeps it from being fixed again in this box. Focus moves to the next Change back (else the
+  one before it), and to the box after the last one, never to the page. On a phone the list is the studio's bottom
+  sheet; on a tablet or a desktop it is the Atlas popover (KID-4's `PicturePicker`, the Book card's pickers'
+  presentation).
 - One polite live-region line per pause says "Fixed 3 words" (`announce`).
 - The row steps aside after a send, an Undo, the last Change back, an emptied box, or about 60 characters typed past it.
 - How many fixes are still in place goes with the message as `hint.fixed` (0..200; `simple-creation.md` § 8) from the
-  studio's box and from the Simple start's first message. The idea form fixes but sends no count; a queued note carries
-  none.
+  studio's box and from the Simple start's first message. The count is read when the message is built (`peekFixed`)
+  and taken only once it is sent (`takeFixed`); a refused send that puts the words back in the box puts the count back
+  too (`giveBack`), and while help is paused (the box disabled during a send) the count is kept. The idea form fixes
+  but sends no count; a queued note carries none.
 
 **Never touched:**
 - the comic's own cast and place names (each word of them), and a capitalised word in mid sentence (a name: that word is
@@ -388,22 +398,39 @@ caption fields are left as they are.
   word in the list or in its `@known` names;
 - anything with a digit, a URL, an email, an `@handle`, a `#hashtag`, an emoji, and anything inside quotes ("…", “…”,
   ‘…’, an unclosed quote to the end);
-- an IME composition (`compositionstart` to `compositionend`, `isComposing`, key code 229): no fix and no timer;
-- a paste, a drop, the system's own replacement text (its autocorrect or a picked suggestion) and the box's undo and
-  redo (`inputType` `insertFromPaste|insertFromDrop|insertFromYank|insertReplacementText|history…`);
+- an IME composition while it is open (`compositionstart` to `compositionend`, `isComposing`, key code 229): no fix and
+  no timer. Its finished words are typed words like any other and can be fixed after a later pause: an Android
+  keyboard composes every word, so keeping them would turn typing help off there;
+- **text that did not come from typing in the box, kept as it came for as long as it is there**, with typing before,
+  after or between it: a paste, a drop, the system's own replacement text (its autocorrect or a picked suggestion) and
+  the box's undo and redo (`inputType` `insertFromPaste|insertFromDrop|insertFromYank|insertReplacementText|history…`),
+  and anything the app puts in (a dictation, a prefill, a restored draft, the words a refused send puts back, and what
+  is in the box when help starts). The hook keeps these as spans that move with each edit (`spansAfter`) and hands them
+  to `suggestFixes` as `keep`; a word that touches one is left alone. Typing inside a kept word keeps that word as
+  it came; an emptied box starts with nothing kept;
+- text-speak typed on purpose: our own short list ("pls", "idk", "tho", "lol", "bday", "gonna" …), any word with no
+  a, e, i, o or u ("thx", "ppl"), a letter three times in a row ("sooo") and a sound said again and again ("hahaha");
 - a comic not in English (`format.language`), a box with letters from another script, and text that does not read as
   English (with four words or more: under half in the list, or no everyday English word).
 
 **How a fix is chosen** (`suggestFixes`, pure and tabled in `typingHelp.test.ts`): every list word one edit away (a
-delete, a swap, a replace, an insert, an inserted apostrophe), or two for words of five letters or more when nothing is
-one away (at most three such looks a pause; at most 24 words looked at). Cost: 1 an edit, 0.6 for a key next to it on
-QWERTY, 0.8 for vowel for vowel or a doubled letter, 0.5 for a swap or an apostrophe. Score: the cost, plus a quarter
-for each SCOWL size step above the commonest, plus 0.5 when the first letter changes, minus 0.6 for our own short list
-of everyday words ("teh" is "the", never "ten"). A fix is made only when the best scores 2 or less **and** beats the
-next by 0.45 or more; a tie is left alone. The typed word's shape is kept ("Teh" → "The", "dont" → "don't", curly
-apostrophes when the box uses them).
+delete, a swap, a replace, an insert, an inserted apostrophe), or two for a word of 5 to 12 letters when nothing is one
+away. At most 24 words are looked at a pause, newest first, and only one of them gets the two-edit look; the next
+pause takes the next. Every answer, a miss too, is remembered per word list (up to 4,000 words), so a word left alone
+is never searched again and a long or stretched word costs one quick pass. Cost: 1 an edit, 0.6 for a key next to it
+on QWERTY, 0.8 for vowel for vowel or a doubled letter, 0.5 for a swap or an apostrophe. Score: the cost, plus a
+quarter for each SCOWL size step above the commonest, plus 0.5 when the first letter changes, minus 0.6 for our own
+short list of everyday words ("teh" is "the", never "ten"). A fix is made only when:
+- the best scores 2 or less **and** beats the next by 0.45 or more;
+- the best is also closer than the next without the rank (by 0.1 or more): how common a word is widens a win but never
+  makes one, so "lettring" (as near "letting" as "lettering") is left alone;
+- it does not just drop a final "s" ("flys" is never "fly", "superheros" never "superhero");
+- for a three-letter word, it is a swapped pair ("teh") or an everyday word one near slip away ("tje").
 
-**The word list.** `public/lexicon/en-50.txt.gz` (146,138 bytes gzipped), served by our own origin (`/lexicon/*` is in
+A tie is left alone. The typed word's shape is kept ("Teh" → "The", "dont" → "don't", curly apostrophes when the box
+uses them).
+
+**The word list.** `public/lexicon/en-50.txt.gz` (146,271 bytes gzipped), served by our own origin (`/lexicon/*` is in
 `public/_routes.json`'s exclude, a plain static file), never a third party:
 - **Source:** SCOWL (Spell Checker Oriented Word Lists) release **2020.12.07**, downloaded as `scowl-2020.12.07.tar.gz`
   from `https://downloads.sourceforge.net/wordlist/` (sha256
@@ -412,8 +439,13 @@ apostrophes when the box uses them).
   below (words and contractions); possessive forms (`'s`) dropped (a possessive is spelled right when its stem is);
   grouped by SCOWL size into sections `@10 @20 @35 @40 @50` (the size is the rank: lower is commoner); the `upper`,
   `proper-names` and `abbreviations` lists lower-cased into one `@known` section (accepted as spelled, never offered as
-  a fix); sorted and front-coded (each line is the count of letters shared with the line before, then the rest), with a
-  `#SCOWL` header. No word added.
+  a fix); **rude words moved to `@known` too** (spelled right, so never "fixed", and never offered for a slip); sorted
+  and front-coded (each line is the count of letters shared with the line before, then the rest), with a `#SCOWL`
+  header. No word added.
+- **Never offered:** every word of the list that the app's own content check reads as rude at G (`prefilterDetail` in
+  `server/src/comic/safety/contentPolicy.ts`: its language, sexual, nudity and hate categories), plus a short hand list
+  of rude double meanings and slurs that check lets through on purpose because they are everyday words in a story.
+  Everyday words that only look like one ("class", "assess", "scrap", "cocktail") stay offered.
 - **Licence:** `public/lexicon/LICENSE-SCOWL.txt`, served beside the list: SCOWL's own copyright file unchanged, after a
   header that says what was modified (its Ispell-derived parts ask for marked modifications). The licence gate
   (`scripts/licence-check.mjs`) scans fonts, ICC profiles and model files, not word lists, so the list has no
@@ -425,9 +457,11 @@ apostrophes when the box uses them).
 - To rebuild: unpack the release and read its `final/` lists (ISO-8859-1): for each size 10, 20, 35, 40, 50 and each
   dialect above, `<dialect>-words.<size>` and `<dialect>-contractions.<size>` (a word keeps the lowest size it first
   appears at; only lower-case words with letters and one inner apostrophe; `'s` forms dropped), then
-  `<dialect>-upper|proper-names|abbreviations.<size>` lower-cased into `@known` (less the words already listed); sort
-  each section, front-code it (one digit, 0-9, for the letters shared with the line before, then the rest), write the
-  `#SCOWL` header lines first, and gzip at level 9. `lexicon.test.ts` holds the shipped file to 150 KB gzipped.
+  `<dialect>-upper|proper-names|abbreviations.<size>` lower-cased into `@known` (less the words already listed); move
+  the never-offered words above from their size section to `@known`; sort each section, front-code it (one digit, 0-9,
+  for the letters shared with the line before, then the rest), write the `#SCOWL` header lines first, and gzip at level
+  9. `lexicon.test.ts` holds the shipped file to 150 KB gzipped, and `typingHelp.test.ts` fails when a word the content
+  check reads as rude can be offered.
 
 **Preference.** Preferences → "How the Director talks" → **Fix my typing** (`DirectorVoiceCard`), for everyone and on
 by default: "Fixes small typos after you pause, with Undo. It works on this device; your words are not sent anywhere
@@ -441,22 +475,27 @@ or logs it.
 
 **Voice first.** For the young and simple voices the mic in Comic Studio's box is a large one (`DictationButton
 size="large"`: a 56 px target, a 24 px glyph, its caret as tall), first in the row as KID-3 placed it; the chip row is
-KID-3's and unchanged. Listen comes first on replies (above).
+KID-3's and unchanged. Listen comes first on replies (above), as a 48 px target.
 
 Where to see it: Settings → Gallery → Comic Studio, "Typing help" (`typing/TypingHelpGallery.tsx`: the row after a
 pause, the list as a sheet and a popover, right to left, turned off, and a Try it box that runs the real thing on the
 real list), and the QA scene `typing-help` (`?surface=app&scene=typing-help`, `&state=row|list|off`,
 `&as=sheet|popover`, `&dir=rtl`; a synthetic word list, no timer, no network; Undo and Change back are recorded ops).
 
-Proof: `typing/typingHelp.test.ts` (the tables: what is fixed, what is never touched, scoring),
-`typing/lexicon.test.ts` (front-coded sections, one fetch from our own origin, a 404, an HTML page or a broken gzip is
-no list and no second try, the shipped file at or under 150 KB), `typing/useTypingHelp.test.tsx` (the
-pause, the word under the caret, Undo exact, Change back, Ctrl/Cmd+Z, IME, paste and drop, no fetch before focus, no
-timer after unmount), `typing/TypingHelpGallery.test.tsx`, `conversation/StudioComposer.typingHelp.test.tsx` (320 and
-1024 px, LTR and RTL, IME, the count on the send, the cast, a French comic, the preference off, the large mic),
-`start/SimpleStart.test.tsx` (the Simple start's fixes and count), `ComicIdeaForm.typingHelp.test.tsx` (the idea
-form's fixes, Undo, a pasted script left alone),
-`components/chat/DictationButton.test.tsx` (the large mic), `qa/app/scenes/typing-help.test.tsx`.
+Proof: `typing/typingHelp.test.ts` (the tables: what is fixed, what is never touched, text-speak and laughs, ties and
+a final s, kept spans, no rude word offered for a slip, the one two-edit look a pause and its memory, and the shipped
+list offering no word the content check reads as rude), `typing/lexicon.test.ts` (front-coded sections, one fetch from
+our own origin, a 404, an HTML page or a broken gzip is no list and no second try, the shipped file at or under
+150 KB), `typing/useTypingHelp.test.tsx` (the pause, the word under the caret, Undo exact, Change back, Ctrl/Cmd+Z,
+IME, a paste or a drop left as it came with typing after and before it, words the app puts in kept, Undo and Change
+back at the fix's own place after an earlier edit, a fixed word typed into no longer counted, focus after Change back,
+the count kept while paused and given back, no fetch before focus, no timer after unmount),
+`typing/TypingHelpGallery.test.tsx` (the list's own `dir`, focus), `conversation/StudioComposer.typingHelp.test.tsx`
+(320 and 1024 px, LTR and RTL, IME, the count on the send and again after a refused send, the cast, a French comic,
+the preference off, the large mic), `start/SimpleStart.test.tsx` (the Simple start's fixes and count),
+`ComicIdeaForm.typingHelp.test.tsx` (the idea form's fixes, Undo, a pasted script left alone after more typing),
+`components/chat/DictationButton.test.tsx` (the large mic), `qa/app/scenes/typing-help.test.tsx` (the portalled list
+mirrors in RTL).
 
 ## Failure modes
 

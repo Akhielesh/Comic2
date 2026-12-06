@@ -118,6 +118,24 @@ describe('StudioComposer — typing help', () => {
     });
   }
 
+  it('a refused send puts the words back with their count: sent again, they carry it again', async () => {
+    const studio = makeFakeStudio();
+    studio.send.mockResolvedValueOnce('refused');
+    renderAt(WIDE_1024, studio);
+    type('a dragun flew over teh castle ');
+    pause();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    for (let i = 0; i < 5; i += 1) await act(async () => undefined);
+    expect(studio.send).toHaveBeenLastCalledWith('a dragon flew over the castle', { attachments: [], fixed: 2 });
+    expect(box().value).toBe('a dragon flew over the castle ');
+    // The words came back already fixed: they are not fixed again, and no row comes back.
+    expect(screen.queryByRole('button', { name: /^Fixed/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    for (let i = 0; i < 5; i += 1) await act(async () => undefined);
+    expect(studio.send).toHaveBeenCalledTimes(2);
+    expect(studio.send).toHaveBeenLastCalledWith('a dragon flew over the castle', { attachments: [], fixed: 2 });
+  });
+
   it('Undo puts back the exact words and the next send carries no count', async () => {
     const studio = makeFakeStudio();
     renderAt(WIDE_1024, studio);

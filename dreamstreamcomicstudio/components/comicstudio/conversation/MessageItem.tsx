@@ -565,6 +565,15 @@ const LISTEN_BUTTON = cx(
   DENSITY.coarse,
   FOCUS_RING
 );
+/**
+ * The young and simple voices' Listen (KID-5): first under the reply, and big for small fingers — a 48 px target on
+ * every pointer, 14 px words and 16 px icons, ink with a hairline edge (no hue: it spends nothing).
+ */
+const LISTEN_FIRST_BUTTON = cx(
+  'inline-flex min-h-12 min-w-12 items-center justify-center gap-1.5 border border-[var(--ds-hairline)] px-4 text-[14px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] data-[reading]:bg-[var(--ds-hover)] [&_svg]:size-4',
+  RADIUS_CONTROL,
+  FOCUS_RING
+);
 /** An older reply's actions wait for hover or focus where a pointer can hover (ReplyRating's quiet state). */
 const REPLY_QUIET =
   'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100';
@@ -613,7 +622,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
       className={cx('inline-flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}
       {...(calm ? { 'data-listen-first': '' } : {})}
     >
-      <ReadReplyAloud text={listenText} resetKey={msg.id} className={LISTEN_BUTTON} />
+      <ReadReplyAloud text={listenText} resetKey={msg.id} className={calm ? LISTEN_FIRST_BUTTON : LISTEN_BUTTON} />
     </span>
   ) : null;
   const listenFirst = calm ? listenNode : null;

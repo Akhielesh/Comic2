@@ -1,6 +1,8 @@
 // Typing help in a box (docs/features/voice-dictation.md § Typing help): the 900 ms pause, the exact Undo, Change back
-// per word, the word list fetched only on first focus (never /api), IME left alone, Ctrl/Cmd+Z, and no timer after
-// unmount. A tiny synthetic word list; synthetic sentences.
+// per word, the word list fetched only on first focus (never /api), IME left alone, Ctrl/Cmd+Z, no timer after unmount,
+// text that came some other way kept as it came while typing goes on around it, every fix followed through the edits
+// around it, the focus after Change back, and the count kept through a pause and a refused send. A tiny synthetic word
+// list; synthetic sentences.
 import React, { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -15,10 +17,13 @@ const lexOf = (words: string): Lexicon => parseLexicon(`#SCOWL test list\n@10\n$
 const LEX = lexOf(WORDS);
 
 let help: TypingHelp | null = null;
+/** The app putting words in (a dictation, a prefill): no input event, only the controlled value. */
+let putIn: ((text: string) => void) | null = null;
 
 const Box: React.FC<{ enabled?: boolean; protect?: Set<string>; lang?: string; load?: () => Promise<unknown> }> = ({ enabled = true, protect, lang, load }) => {
   const [value, setValue] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
+  putIn = setValue;
   help = useTypingHelp({ ref, enabled, protect, lang, value, load });
   return (
     <div>
@@ -43,6 +48,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   __resetLexiconForTests();
   help = null;
+  putIn = null;
 });
 
 describe('useTypingHelp', () => {
@@ -140,14 +146,91 @@ describe('useTypingHelp', () => {
   it('a paste, a drop, the system’s own replacement and the box’s own undo are not typing: no timer, no fix', () => {
     render(<Box />);
     for (const inputType of ['insertFromPaste', 'insertFromDrop', 'insertReplacementText', 'historyUndo', 'historyRedo']) {
+      type('');
       type(`teh dog ${inputType} `, { inputType });
       pause(TYPING_IDLE_MS * 2);
       expect(box().value).toBe(`teh dog ${inputType} `);
     }
-    // Typing after it is typing again.
+    // Typing after it is typing again: the typed slip is fixed, the words that came in stay as they came.
+    type('teh dog historyRedo and my dragun ', { inputType: 'insertText' });
+    pause();
+    expect(box().value).toBe('teh dog historyRedo and my dragon ');
+    // An emptied box starts again: typed words are typed words.
+    type('');
     type('teh dog ran ', { inputType: 'insertText' });
     pause();
     expect(box().value).toBe('the dog ran ');
+  });
+
+  it('pasted words stay as they came while typing goes on after them, and before them', () => {
+    render(<Box />);
+    type('a dragun flew', { inputType: 'insertFromPaste' });
+    type('a dragun flew and', { inputType: 'insertText' });
+    pause();
+    type('a dragun flew and ');
+    pause();
+    expect(box().value).toBe('a dragun flew and ');
+    expect(help?.peekFixed()).toBe(0);
+    // Typed before the pasted words: they move, and stay kept where they went.
+    type('so a dragun flew and ');
+    pause();
+    expect(box().value).toBe('so a dragun flew and ');
+    type('so a dragun flew and teh castle ');
+    pause();
+    expect(box().value).toBe('so a dragun flew and the castle ');
+  });
+
+  it('words the app puts in (a dictation, a prefill, a restored draft) are kept as they came', () => {
+    render(<Box />);
+    act(() => putIn?.('my freind and a dragun '));
+    type('my freind and a dragun went to teh park ');
+    pause();
+    expect(box().value).toBe('my freind and a dragun went to the park ');
+  });
+
+  it('Undo and Change back follow each fix through the edits before it, never the same word elsewhere', () => {
+    render(<Box />);
+    type('the cat and teh dog ');
+    pause();
+    expect(box().value).toBe('the cat and the dog ');
+    // Typed at the start: the person's own "the" is now nearer the fix's old place than the fix itself.
+    type('look at the cat and the dog ');
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(box().value).toBe('look at the cat and teh dog ');
+    cleanup();
+    render(<Box />);
+    type('the cat and teh dog with my dragun ');
+    pause();
+    expect(box().value).toBe('the cat and the dog with my dragon ');
+    type('look at the cat and the dog with my dragon ');
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed 2 words' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change back: the to teh' }));
+    expect(box().value).toBe('look at the cat and teh dog with my dragon ');
+    expect(help?.peekFixed()).toBe(1);
+  });
+
+  it('a fixed word typed into is the person’s own: no longer counted, and Undo leaves it be', () => {
+    render(<Box />);
+    type('my dragun flew over teh castle ');
+    pause();
+    expect(box().value).toBe('my dragon flew over the castle ');
+    type('my dragons flew over the castle ');
+    expect(screen.getByRole('button', { name: 'Fixed 1 word' })).toBeTruthy();
+    expect(help?.peekFixed()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(box().value).toBe('my dragons flew over teh castle ');
+  });
+
+  it('after a Change back the focus goes to the next change, and the last one hands it back to the box', () => {
+    render(<Box />);
+    type('a dragun flew over teh castle ');
+    pause();
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed 2 words' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change back: dragon to dragun' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change back: the to teh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change back: the to teh' }));
+    expect(screen.queryByRole('button', { name: /^Fixed/ })).toBeNull();
+    expect(document.activeElement).toBe(box());
   });
 
   it('nothing is fetched before the box gets focus, then the list once, from our own /lexicon/ (never /api)', async () => {
@@ -205,5 +288,21 @@ describe('useTypingHelp', () => {
     expect(screen.getByRole('button', { name: 'Fixed 1 word' })).toBeTruthy();
     type('');
     expect(screen.queryByRole('button', { name: 'Fixed 1 word' })).toBeNull();
+  });
+
+  it('the count stays through a pause in typing help (a start on its way), and a refused send gives it back', () => {
+    const { rerender } = render(<Box />);
+    type('teh dog and my dragun ');
+    pause();
+    rerender(<Box enabled={false} />);
+    expect(screen.queryByRole('button', { name: /^Fixed/ })).toBeNull();
+    expect(help?.peekFixed()).toBe(2);
+    rerender(<Box />);
+    expect(help?.peekFixed()).toBe(2);
+    expect(help?.takeFixed()).toBe(2);
+    help?.giveBack(2);
+    expect(help?.peekFixed()).toBe(2);
+    expect(help?.takeFixed()).toBe(2);
+    expect(help?.peekFixed()).toBe(0);
   });
 });
