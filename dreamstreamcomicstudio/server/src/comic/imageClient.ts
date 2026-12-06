@@ -523,6 +523,36 @@ const isUsableReference = (url: string): boolean => {
   return /^https:\/\/\S+$/i.test(url);
 };
 
+/**
+ * A route's reference cap would cut one of the person's drawings (style-from-drawings.md). Thrown before anything is
+ * submitted, so nothing is spent: the job runner compiles the job again at `cap` (fewer characters or places, the
+ * drawings kept) and sends that instead.
+ */
+export class ReferenceCapError extends StudioError {
+  readonly cap: number;
+  constructor(cap: number) {
+    super('BAD_REQUEST', "This model's route takes fewer reference images, so the page is being prepared again to keep your drawings in view.", { status: 400 });
+    this.name = 'ReferenceCapError';
+    this.cap = cap;
+  }
+}
+export const isReferenceCapError = (err: unknown): err is ReferenceCapError => err instanceof ReferenceCapError;
+
+/** The cap cuts a drawing: throw before submitting. */
+const keepSamples = (references: readonly ImageReference[], cap: number): void => {
+  if (references.slice(cap).some((r) => r.sample)) throw new ReferenceCapError(cap);
+};
+
+/**
+ * The chat transport's content: the prompt, then the images. When the person's drawings ride along, each image is
+ * preceded by its label ("Image 2: THE ARTIST'S OWN DRAWING 1") so the model binds the label to the picture; other
+ * requests keep today's body byte for byte.
+ */
+export const chatContentOf = (prompt: string, references: readonly ImageReference[]): Record<string, unknown>[] =>
+  references.some((r) => r.sample)
+    ? [{ type: 'text', text: prompt }, ...references.flatMap((ref, i) => [{ type: 'text', text: `Image ${i + 1}: ${ref.label}` }, { type: 'image_url', image_url: { url: ref.dataUrl } }])]
+    : [{ type: 'text', text: prompt }, ...references.map((ref) => ({ type: 'image_url', image_url: { url: ref.dataUrl } }))];
+
 /** Validate a request against the model's registry capabilities. */
 export const prepareImageRequest = (req: ImageRequest): PreparedImageRequest => {
   const { spec } = req;
@@ -532,6 +562,7 @@ export const prepareImageRequest = (req: ImageRequest): PreparedImageRequest => 
   const aspect = spec.aspects.includes(req.aspect) ? req.aspect : nearestAspect(spec, req.aspect);
   const resolution = !spec.fixedResolution && spec.resolutions.includes(req.resolution) ? req.resolution : undefined;
   const cap = Math.max(0, spec.refs.total);
+  keepSamples(req.references || [], cap);
   const references = (req.references || []).slice(0, cap);
   references.forEach((ref, i) => {
     const url = typeof ref?.dataUrl === 'string' ? ref.dataUrl : '';
@@ -931,6 +962,7 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
       logger.warn('comic_image_images_api_refused', { model: picked.model, resolution: prepared.resolution, reason: plan.refuse });
       throw modelUnavailableError(picked.route, req.spec.nickname, plan.refuse);
     }
+    if (plan) keepSamples(prepared.references, plan.referenceCap);
     const references = plan ? prepared.references.slice(0, plan.referenceCap) : prepared.references;
     const resolution = plan ? plan.resolution : prepared.resolution;
     const body = stripUnsupported(
@@ -989,10 +1021,7 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
         messages: [
           {
             role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              ...prepared.references.map((ref) => ({ type: 'image_url', image_url: { url: ref.dataUrl } }))
-            ]
+            content: chatContentOf(prompt, prepared.references)
           }
         ],
         image_config: imageConfig,

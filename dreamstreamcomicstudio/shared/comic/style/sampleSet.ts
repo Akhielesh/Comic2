@@ -10,6 +10,10 @@ import { STYLE_MEASURES } from './fingerprint.js';
 /** At most this many samples ride on one image job. */
 export const SAMPLES_MAX = 3;
 
+/** How a sample is named in a job's legend and the anchor card: the person's own drawing, or (Inspired by them) a source. */
+export const SAMPLE_LABEL = "THE ARTIST'S OWN DRAWING";
+export const SOURCE_LABEL = 'STYLE SOURCE';
+
 /** One sample as a job sends it. `board`: a handmade book's own cleaned drawing (its board), always first. */
 export interface SampleItem {
   path: string;

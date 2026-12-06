@@ -132,6 +132,13 @@ describe('studioCapsFor', () => {
     expect((await studioCapsFor(req('s4'), { byok: false }, deps({ env: { COMIC_SIMPLE: 'admins' }, isAdminFor: async () => true }))).simple).toBe(true);
   });
 
+  it('lets the drawings lead from COMIC_STYLE_SAMPLES (unset: everyone; off: no one; admins: admins only)', async () => {
+    expect((await studioCapsFor(req('y1'), { byok: false }, deps({ env: {} }))).styleSamples).toBe(true);
+    expect((await studioCapsFor(req('y2'), { byok: false }, deps({ env: { COMIC_STYLE_SAMPLES: 'off' } }))).styleSamples).toBe(false);
+    expect((await studioCapsFor(req('y3'), { byok: false }, deps({ env: { COMIC_STYLE_SAMPLES: 'admins' } }))).styleSamples).toBe(false);
+    expect((await studioCapsFor(req('y4'), { byok: false }, deps({ env: { COMIC_STYLE_SAMPLES: 'admins' }, isAdminFor: async () => true }))).styleSamples).toBe(true);
+  });
+
   it('billing off: governed users keep Easy AND Pro editors but render Draft/Standard; Pro for admin/own key/exempt/allow_pro', async () => {
     const off = (over: Partial<Parameters<typeof studioCapsFor>[2]> = {}) =>
       deps({ billingEnabled: false, meteringEnabled: true, budgetFlagsFor: async () => ({ governed: true, allowPro: false }), ...over });

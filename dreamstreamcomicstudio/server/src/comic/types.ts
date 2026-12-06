@@ -154,6 +154,8 @@ export interface ImageReference {
   label: string;
   /** data: URL (the transport never fetches storage itself). */
   dataUrl: string;
+  /** One of the person's own drawings sent as a style sample (style-from-drawings.md): never cut by a route's cap. */
+  sample?: true;
 }
 
 export interface ImageRequest {
@@ -205,7 +207,7 @@ export interface CompiledImageJob {
   resolution: Resolution;
   aspect: AspectRatio;
   prompt: string;
-  references: { label: string; path: string }[];
+  references: { label: string; path: string; sample?: true }[];
   /**
    * USER reference paths the compiler attached (author photos, place photos, user style refs — never
    * generated sheets/boards/pages), in attachment order; for a character sheet exactly that character's

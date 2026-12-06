@@ -89,6 +89,8 @@ import {
   type ContentRating
 } from '../../../shared/comic/safety.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
+import { DEFAULT_AVOID, samplesSpec } from '../../../shared/comic/style/samplesSpec.js';
+import { pickSamples, SAMPLE_LABEL, SOURCE_LABEL, sampleSet, sampleSlots, samplesLed, type SampleItem } from '../../../shared/comic/style/sampleSet.js';
 import { StudioError, type CompiledImageJob } from './types.js';
 
 /**
@@ -117,6 +119,17 @@ export interface CompileOptions {
    * medium. Absent = today's prompts, byte for byte.
    */
   storyFixes?: boolean;
+  /**
+   * COMIC_STYLE_SAMPLES for this person (caps.styleSamples; style-from-drawings.md). With it, a comic whose drawings
+   * lead (style.lead 'samples') is drawn from up to 3 of them on every page, sheet, cover and edit, in their words.
+   * Absent, or a comic its drawings don't lead = today's prompts, byte for byte.
+   */
+  styleSamples?: boolean;
+  /**
+   * A route's reference cap, lower than the model's (the job runner recompiles at it when a route would cut a drawing).
+   * Absent = the model's own caps.
+   */
+  refCap?: number;
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -127,7 +140,6 @@ export const DEFAULT_STYLE_SPEC =
   'expressive acting, clear readable staging, cel-shaded digital coloring with soft gradients and controlled ' +
   'saturation, consistent lighting within each scene, detailed but uncluttered backgrounds.';
 
-const DEFAULT_AVOID = ['photorealism', 'muddy or blurry rendering', 'warped anatomy or extra fingers', 'watermarks or signatures'];
 
 /** Path placeholder for the red-outlined copy of the page; the job runner substitutes the real image. */
 export const REGION_REFERENCE_PATH = '__region__';
@@ -427,7 +439,18 @@ const safeText = (text: string, opts: CompileOptions): string => (opts.safe ? so
  * `avoid` always ends with the rating negatives (SAFETY_AVOID), verbatim, for `rating` (the
  * doc's effective rating, lowered — never raised — by the given one).
  */
-export const resolveStyle = (doc: ComicDoc, rating?: ContentRating): ResolvedStyle => {
+export const resolveStyle = (doc: ComicDoc, rating?: ContentRating, drawings = false): ResolvedStyle => {
+  // Your drawings lead: the words are written from the drawings' measured hand (never a preset or the default spec).
+  if (drawings) {
+    const words = samplesSpec(doc.style.profile, { strength: doc.style.strength });
+    return {
+      spec: words.spec,
+      palette: doc.style.palette?.length ? doc.style.palette : words.palette,
+      linework: words.linework,
+      avoid: withSafetyAvoid(words.avoid, SAFETY_AVOID[ceilingRating(doc, rating)]),
+      ...(doc.style.presetId === HANDMADE_PRESET_ID ? { presetId: doc.style.presetId } : {})
+    };
+  }
   const preset = getStylePreset(doc.style.presetId);
   const kindPreset =
     !clean(doc.style.spec) && !preset
@@ -460,7 +483,7 @@ export const colorSentence = (doc: ComicDoc, opts: { storyFixes?: boolean } = {}
 };
 
 /** How a style's pages are made, read from its words ($0): what the page header and the Linework line may claim. */
-export type StyleMedium = 'drawn' | 'painted' | 'rendered' | 'photographed' | 'handmade';
+export type StyleMedium = 'drawn' | 'painted' | 'rendered' | 'photographed' | 'handmade' | 'sampled';
 
 // "photorealism" is not a medium (it is in most avoid lists), and "rendered"/"rendering" are common words for ink and
 // paint, so neither is read.
@@ -488,6 +511,9 @@ const craftSentence = (medium: StyleMedium, bw: boolean): string => {
     // Handmade Books: the medium, never who made it (no age words: they invite refusals and say nothing to draw).
     case 'handmade':
       return HANDMADE_CRAFT;
+    // Your drawings lead: the same hand as the drawings, never a more finished one.
+    case 'sampled':
+      return SAMPLES_CRAFT;
     case 'photographed':
       return 'It must look like a professionally photographed published page: a lit miniature set shot through a real lens, not a drawing.';
     case 'rendered':
@@ -498,6 +524,12 @@ const craftSentence = (medium: StyleMedium, bw: boolean): string => {
       return `It must look like a professionally drawn and ${bw ? 'inked' : 'colored'} published page.`;
   }
 };
+
+/** The page header's craft sentence when the person's drawings lead (Exactly like mine). */
+export const SAMPLES_CRAFT = "It must look like a page from the same hand as THE ARTIST'S OWN DRAWINGS: the same tools, line and colour at the same level of finish, never more polished.";
+/** Inspired by them: their medium and finish, not their hand. */
+export const SOURCES_CRAFT = 'It must look like a page made in the medium, palette and finish of the STYLE SOURCES, never more polished.';
+const samplesCraft = (doc: Pick<ComicDoc, 'style'>): string => (doc.style.strength === 'inspired' ? SOURCES_CRAFT : SAMPLES_CRAFT);
 
 /** The page header's craft sentence for a handmade book (with or without COMIC_STORY_FIXES). */
 export const HANDMADE_CRAFT = 'It must look like a page from the same hand as the STYLE BOARD: a naive marker-and-crayon drawing, never a professional illustration.';
@@ -524,9 +556,9 @@ const ACCENT_PREFIX = {
 /** The ART STYLE paragraph body (spec + palette + linework + avoid list incl. rating negatives). */
 const styleParagraph = (
   doc: ComicDoc,
-  opts: { avoid?: boolean; rating?: ContentRating; storyFixes?: boolean; accents?: keyof typeof ACCENT_PREFIX } = {}
+  opts: { avoid?: boolean; rating?: ContentRating; storyFixes?: boolean; accents?: keyof typeof ACCENT_PREFIX; drawings?: boolean } = {}
 ): string => {
-  const style = resolveStyle(doc, opts.rating);
+  const style = resolveStyle(doc, opts.rating, opts.drawings === true);
   const fixes = opts.storyFixes === true;
   const parts = [style.spec];
   // Palette is stated once: in the color sentence for limited mode, never for b/w.
@@ -903,6 +935,8 @@ export interface PlannedReference {
   placeId?: string;
   /** A reference image the AUTHOR added (photo, drawing) — reported back as refPaths. */
   userRef?: boolean;
+  /** One of the person's own drawings sent as a style sample (style-from-drawings.md). */
+  sample?: true;
 }
 
 const STYLE_BOARD_INSTRUCTION = 'Match its rendering style, line quality and color treatment (not its content).';
@@ -1034,10 +1068,10 @@ const characterReference = (c: Character, ctx: RefContext = {}, purpose: 'page' 
 };
 
 /** Sheet + main photo on pages/covers (refs.md §5.1 pass 2): explicit choice, or a photo-based lead/support with room. */
-const likenessWanted = (c: Character, spare: number): boolean => {
+const likenessWanted = (c: Character, spare: number, drawings = false): boolean => {
   if (c.likeness === 'sheet_only') return false;
   if (c.likeness === 'sheet_and_photo') return true;
-  return isPhotoLikeness(c) && (c.tier === 'lead' || spare >= 2);
+  return isPhotoLikeness(c, drawings) && (c.tier === 'lead' || spare >= 2);
 };
 
 /**
@@ -1056,7 +1090,8 @@ const castReferences = (
   budget: { total: number },
   purpose: 'page' | 'cover',
   ctxFor: (c: Character) => RefContext,
-  fixes = false
+  fixes = false,
+  drawings = false
 ): PlannedReference[] => {
   let slots = Math.min(Math.max(0, spec.refs.characters), budget.total);
   const groups: { c: Character; refs: PlannedReference[] }[] = [];
@@ -1074,7 +1109,7 @@ const castReferences = (
   }
   for (const g of groups) {
     if (slots <= 0) break;
-    if (g.refs[0].kind !== 'character' || !likenessWanted(g.c, slots)) continue;
+    if (g.refs[0].kind !== 'character' || !likenessWanted(g.c, slots, drawings)) continue;
     const photo = pickRefs(g.c.refs, 1, purpose, ctxFor(g.c))[0];
     if (!photo) continue;
     g.refs.push({
@@ -1126,12 +1161,49 @@ const placeReference = (p: Place, ctx: RefContext = {}): PlannedReference | unde
   };
 };
 
+/** The legend of a drawing sent as a sample: copy its hand (Exactly), or take its medium (Inspired). */
+export const SAMPLE_INSTRUCTION = 'Copy exactly how this is drawn: the same tools, line weight and wobble, colour fill, shapes, proportions and level of finish (not its content).';
+export const SOURCE_INSTRUCTION = 'Take its medium, palette, texture and level of finish only (not its content, characters or composition).';
+export { SAMPLE_LABEL, SOURCE_LABEL };
+
+/** Your drawings lead this comic for this compile (COMIC_STYLE_SAMPLES and style.lead 'samples', a drawing to send). */
+export const drawingsLead = (doc: ComicDoc, opts: Pick<CompileOptions, 'styleSamples'> = {}): boolean => samplesLed(doc, opts.styleSamples);
+
+/**
+ * Up to 3 of the person's drawings (best first, hidden ones never) within the budget: style slots on a model that has
+ * them, object slots otherwise. Numbered per kind: THE ARTIST'S OWN DRAWING n, or STYLE SOURCE n when only inspiring.
+ */
+const sampleReferences = (doc: ComicDoc, spec: ImageModelSpec, budget: { total: number; objects: number }): PlannedReference[] => {
+  const slot: 'style' | 'object' = spec.refs.style > 0 ? 'style' : 'object';
+  const picked = pickSamples(sampleSet(doc), sampleSlots(spec, budget));
+  return labelSamples(picked, slot, budget);
+};
+
+const labelSamples = (picked: SampleItem[], slot: 'style' | 'object', budget: { total: number; objects: number }): PlannedReference[] => {
+  let own = 0;
+  let source = 0;
+  const out = picked.map((s): PlannedReference => ({
+    kind: 'style',
+    slot,
+    label: s.inspiration ? `${SOURCE_LABEL} ${(source += 1)}` : `${SAMPLE_LABEL} ${(own += 1)}`,
+    path: s.path,
+    instruction: s.inspiration ? SOURCE_INSTRUCTION : SAMPLE_INSTRUCTION,
+    userRef: true,
+    sample: true
+  }));
+  budget.total -= out.length;
+  if (slot === 'object') budget.objects -= out.length;
+  return out;
+};
+
 /**
  * Style anchors within caps. Models with a distinct style class (Pro) get the board plus
  * up to 2 ranked user style refs as STYLE refs; others get the board (or, without one, the
- * best user style ref) as a single OBJECT ref.
+ * best user style ref) as a single OBJECT ref. When the person's drawings lead (`drawings`), up to 3 of them instead,
+ * and never the board.
  */
-const styleReferences = (doc: ComicDoc, spec: ImageModelSpec, budget: { total: number; objects: number }, ctx: RefContext = {}): PlannedReference[] => {
+const styleReferences = (doc: ComicDoc, spec: ImageModelSpec, budget: { total: number; objects: number }, ctx: RefContext = {}, drawings = false): PlannedReference[] => {
+  if (drawings) return sampleReferences(doc, spec, budget);
   const out: PlannedReference[] = [];
   const board = servable(doc.style.board) ? doc.style.board.path : undefined;
   const styleRef = (ref: RefAsset, n: number, slot: 'style' | 'object'): PlannedReference => ({
@@ -1219,7 +1291,7 @@ export const planPageReferences = (
   opts: PageCompileOptions = {},
   appearances = pageAppearances(rankPageCast(doc, page), resolveContinuity(doc, page), opts)
 ): PlannedReference[] => {
-  const budget = { total: Math.max(0, Math.min(spec.refs.total, doc.consistency?.maxRefs ?? spec.refs.total)), objects: Math.max(0, spec.refs.objects) };
+  const budget = { total: Math.max(0, Math.min(spec.refs.total, doc.consistency?.maxRefs ?? spec.refs.total, opts.refCap ?? spec.refs.total)), objects: Math.max(0, spec.refs.objects) };
   const guide: PlannedReference[] = [];
   // One object slot, first in the legend (C19) — never a model's ONLY object slot (a legacy-locked
   // comic keeps its style anchor; the layout is still stated in words).
@@ -1230,12 +1302,21 @@ export const planPageReferences = (
   }
   const effective = artRatingFor(doc, opts);
   const shotsOf = (id: string) => page.panels.filter((p) => p.castIds.includes(id)).map((p) => p.shot);
-  const characters = castReferences(rankPageCast(doc, page), spec, budget, 'page', (c) => ({ shots: shotsOf(c.id), effectiveRating: effective }), opts.storyFixes === true).map(ref => {
+  // Your drawings lead: one drawing is kept in view on every model, so one slot (an object slot on a model without
+  // style slots) is held back from the characters; the drawings follow the characters, before places.
+  const drawings = drawingsLead(doc, opts);
+  const hold = drawings && budget.total > 0 && (spec.refs.style > 0 || budget.objects > 0) ? 1 : 0;
+  const holdObject = hold && spec.refs.style <= 0 ? 1 : 0;
+  budget.total -= hold;
+  budget.objects -= holdObject;
+  const characters = castReferences(rankPageCast(doc, page), spec, budget, 'page', (c) => ({ shots: shotsOf(c.id), effectiveRating: effective }), opts.storyFixes === true, drawings).map(ref => {
     const current = ref.characterId && appearances.get(ref.characterId);
     return current ? currentIdentityReference(ref, current) : ref;
   });
+  budget.total += hold;
+  budget.objects += holdObject;
 
-  const style = styleReferences(doc, spec, budget, { effectiveRating: effective });
+  const style = styleReferences(doc, spec, budget, { effectiveRating: effective }, drawings);
   const changedSubjects = [...appearances.values()].map(c => upperName(c.name)).join(', ');
   const earlierIdentity = changedSubjects ? ` For ${changedSubjects}, use earlier art for stable identity only. Follow the current wardrobe, markings and carried items on this page.` : '';
 
@@ -1310,10 +1391,12 @@ export const planPageReferences = (
     // Live jobs use canonical sheets and script when no matching art qualifies.
     addPrevious();
   }
+  // Your drawings lead: guide → characters → drawings → places → previous page → earlier art.
+  if (drawings) return [...guide, ...characters, ...style, ...places, ...previous];
   return [...guide, ...characters, ...places, ...style, ...previous];
 };
 
-const toJobReferences = (refs: PlannedReference[]) => refs.map((r) => ({ label: r.label, path: r.path }));
+const toJobReferences = (refs: PlannedReference[]) => refs.map((r) => (r.sample ? { label: r.label, path: r.path, sample: true as const } : { label: r.label, path: r.path }));
 
 /** User reference paths actually attached, in attachment order (VersionMeta.refPaths). */
 const userRefPathsOf = (refs: PlannedReference[]): string[] => [...new Set(refs.filter((r) => r.userRef).map((r) => r.path))];
@@ -1937,9 +2020,18 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
   const fixes = opts.storyFixes === true;
   // COMIC_STORY_FIXES: the craft sentence fits the style's medium (a photographed toy diorama is not "drawn and colored").
   // A handmade book's medium holds with or without the fixes: its page is never a "professionally drawn" one.
-  const medium = mediumOf(resolveStyle(doc, rating));
-  const craft = fixes || medium === 'handmade' ? craftSentence(medium, bw) : `It must look like a professionally drawn and ${bw ? 'inked' : 'colored'} published page.`;
-  const handmadeBlock = medium === 'handmade' ? `HANDMADE PAGE:\n${HANDMADE_PAGE_LINES.join('\n')}` : '';
+  // Your drawings lead: the page is made in the same hand as the drawings (Exactly) or their medium (Inspired).
+  const drawings = drawingsLead(doc, opts);
+  const medium: StyleMedium = drawings ? 'sampled' : mediumOf(resolveStyle(doc, rating));
+  const craft = drawings
+    ? samplesCraft(doc)
+    : fixes || medium === 'handmade' ? craftSentence(medium, bw) : `It must look like a professionally drawn and ${bw ? 'inked' : 'colored'} published page.`;
+  const handmadeBlock = medium === 'handmade' || (drawings && isHandmadeLook(doc)) ? `HANDMADE PAGE:\n${HANDMADE_PAGE_LINES.join('\n')}` : '';
+  const styleHead = drawings
+    ? doc.style.strength === 'inspired'
+      ? 'ART STYLE — taken from the STYLE SOURCES; apply identically in every panel:'
+      : "ART STYLE — THE ARTIST'S OWN DRAWINGS lead; apply identically in every panel:"
+    : 'ART STYLE — apply identically in every panel:';
   const header =
     `Create one finished comic page as a single image: ${withArticle(KIND_TEXT[doc.format.kind] || 'comic book')} page, ` +
     `${colorSentence(doc, { storyFixes: fixes })}. ${craft}\n` +
@@ -1966,7 +2058,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
     const panelsBlock = ['PANELS:', ...page.panels.map((panel, i) => panelBlock(doc, page, panel, i, ctx, opts))].join('\n');
     return [
       header,
-      `ART STYLE — apply identically in every panel:\n${styleParagraph(doc, { rating, storyFixes: fixes })}`,
+      `${styleHead}\n${styleParagraph(doc, { rating, storyFixes: fixes, drawings })}`,
       handmadeBlock,
       contentParagraph(doc, opts),
       referenceLegend(refs),
@@ -1997,6 +2089,8 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
 // ── Character sheet (§6.3) ───────────────────────────────────────────────────
 
 const AUTHOR_REF_INSTRUCTION = "Match face, hair and features; redraw in the art style below (not the photo's lighting, realism or background).";
+/** Your drawings lead and this character's reference is a drawing: its design, drawn as drawn. */
+const AUTHOR_DRAWING_INSTRUCTION = 'Match this design: its shapes, colours and features, drawn the way it is drawn here.';
 
 /** Model sheet (turnaround + expressions) — the identity anchor for every page. */
 export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts: CompileOptions = {}): CompiledRenderJob => {
@@ -2011,13 +2105,16 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   const rating = artRatingFor(doc, opts);
   const kind = castKindOf(character);
   const n = groupSize(character);
-  const budget = { total: Math.max(0, spec.refs.total), objects: Math.max(0, spec.refs.objects) };
+  const budget = { total: Math.max(0, Math.min(spec.refs.total, opts.refCap ?? spec.refs.total)), objects: Math.max(0, spec.refs.objects) };
 
   const refs: PlannedReference[] = [];
+  const drawings = drawingsLead(doc, opts);
+  // The style anchor's slot is held back: the board, or (your drawings lead) one drawing.
+  const anchorHold = drawings ? 1 : servable(doc.style.board) ? 1 : 0;
   const authorCap = Math.min(
     REF_LIMITS.sheetAuthorRefs,
-    spec.refs.characters > 0 ? spec.refs.characters : budget.objects,
-    Math.max(0, budget.total - (servable(doc.style.board) ? 1 : 0))
+    spec.refs.characters > 0 ? spec.refs.characters : budget.objects - (drawings && spec.refs.style <= 0 ? 1 : 0),
+    Math.max(0, budget.total - anchorHold)
   );
   // Ranked, diverse author photos (refs.md §5.2) — the same pick sheetRefs() reports to the UI.
   pickRefs(character.refs, Math.max(0, authorCap), 'sheet').forEach((r, k) => {
@@ -2026,7 +2123,7 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
       slot: spec.refs.characters > 0 ? 'character' : 'object',
       label: `AUTHOR REFERENCE ${k + 1} FOR ${name}${refDetail(r)}`,
       path: r.path,
-      instruction: AUTHOR_REF_INSTRUCTION,
+      instruction: drawings && r.photo === false ? AUTHOR_DRAWING_INSTRUCTION : AUTHOR_REF_INSTRUCTION,
       characterId: character.id,
       userRef: true
     });
@@ -2034,7 +2131,7 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   const authorPaths = refs.map((r) => r.path);
   budget.total -= refs.length;
   if (spec.refs.characters <= 0) budget.objects -= refs.length;
-  refs.push(...styleReferences(doc, spec, budget, { effectiveRating: rating }));
+  refs.push(...styleReferences(doc, spec, budget, { effectiveRating: rating }, drawings));
   // Handmade Books (only people who appear only in the words get a drawn sheet): the artist's own figures show how
   // they draw people, never who this one is.
   const handmade = isHandmadeLook(doc);
@@ -2074,7 +2171,9 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
     .join(' ');
   const personality = clean(character.personality) ? `Let the expressions show the personality: ${sentence(clip(character.personality!, 140))}` : '';
   const propSheet = kind === 'object' || kind === 'vehicle';
-  const tone = `Even studio lighting, clean edges${bw ? ', black and white with grey tones only' : ''}.`;
+  const tone = drawings
+    ? `Drawn as in the drawings, at their level of finish${bw ? ', black and white with grey tones only' : ''}.`
+    : `Even studio lighting, clean edges${bw ? ', black and white with grey tones only' : ''}.`;
   const opening = handmade
     ? propSheet
       ? `Drawing of a thing for a hand-drawn picture book, one image on plain white, no text, no labels: ${name}. ` +
@@ -2095,7 +2194,7 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
     group,
     description || `No description given — design one clear, memorable look for ${name} that fits the story (${clean(doc.brief.genre) || 'comic'}).`,
     personality,
-    `Art style: ${styleParagraph(doc, { avoid: true, rating, ...(fixes ? { storyFixes: true, accents: 'character' as const } : {}) })}`,
+    `Art style: ${styleParagraph(doc, { avoid: true, rating, ...(fixes ? { storyFixes: true, accents: 'character' as const } : {}), ...(drawings ? { drawings } : {}) })}`,
     contentParagraph(doc, opts),
     combine,
     referenceLegend(refs)
@@ -2116,9 +2215,12 @@ export const compilePlaceSheet = (doc: ComicDoc, place: Place, opts: CompileOpti
   const aspect = nearestAspect(spec, '3:2');
   const name = upperName(place.name);
   const rating = artRatingFor(doc, opts);
-  const budget = { total: Math.max(0, spec.refs.total), objects: Math.max(0, spec.refs.objects) };
+  const budget = { total: Math.max(0, Math.min(spec.refs.total, opts.refCap ?? spec.refs.total)), objects: Math.max(0, spec.refs.objects) };
   const refs: PlannedReference[] = [];
-  const photoCap = Math.min(3, budget.objects, Math.max(0, budget.total - (servable(doc.style.board) ? 1 : 0)));
+  const drawings = drawingsLead(doc, opts);
+  const photoCap = drawings
+    ? Math.min(3, budget.objects - (spec.refs.style <= 0 ? 1 : 0), Math.max(0, budget.total - 1))
+    : Math.min(3, budget.objects, Math.max(0, budget.total - (servable(doc.style.board) ? 1 : 0)));
   pickRefs(place.refs, Math.max(0, photoCap), 'place_sheet', { effectiveRating: rating }).forEach((r, k) => {
     refs.push({
       kind: 'place',
@@ -2132,7 +2234,7 @@ export const compilePlaceSheet = (doc: ComicDoc, place: Place, opts: CompileOpti
   });
   budget.total -= refs.length;
   budget.objects -= refs.length;
-  refs.push(...styleReferences(doc, spec, budget, { effectiveRating: rating }));
+  refs.push(...styleReferences(doc, spec, budget, { effectiveRating: rating }, drawings));
 
   const setting = clean(doc.brief.setting);
   const prompt = [
@@ -2141,7 +2243,7 @@ export const compilePlaceSheet = (doc: ComicDoc, place: Place, opts: CompileOpti
       'showing its key props and textures. Same time of day and lighting in all three views, clean separations between them' +
       `${doc.format.colorMode === 'bw' ? ', black and white with grey tones only' : ''}.`,
     sentence(place.look) || `A location that fits the story${setting ? ` (${setting})` : ''}.`,
-    `Art style: ${styleParagraph(doc, { rating, ...(opts.storyFixes ? { storyFixes: true, accents: 'place' as const } : {}) })}`,
+    `Art style: ${styleParagraph(doc, { rating, ...(opts.storyFixes ? { storyFixes: true, accents: 'place' as const } : {}), ...(drawings ? { drawings } : {}) })}`,
     contentParagraph(doc, opts),
     referenceLegend(refs)
   ]
@@ -2218,7 +2320,7 @@ export const compileStyleOption = (doc: ComicDoc, option: StyleOption, opts: Com
   const { spec } = resolved;
   const aspect = nearestAspect(spec, '4:5');
   const rating = artRatingFor(doc, opts);
-  const budget = { total: Math.max(0, spec.refs.total), objects: Math.max(0, spec.refs.objects) };
+  const budget = { total: Math.max(0, Math.min(spec.refs.total, opts.refCap ?? spec.refs.total)), objects: Math.max(0, spec.refs.objects) };
   const refs: PlannedReference[] = pickRefs(doc.style.refs, Math.min(3, budget.objects, budget.total), 'style', { effectiveRating: rating }).map((r, k) => ({
     kind: 'style' as const,
     slot: 'object' as const,
@@ -2295,6 +2397,10 @@ export const compileEdit = (
     });
   }
   let total = Math.max(0, spec.refs.total) - refs.length;
+  // Your drawings lead: the best drawing rides with every edit (its slot is held back from the characters).
+  const drawings = drawingsLead(doc, args);
+  const sampleHold = drawings && total > 0 ? 1 : 0;
+  total -= sampleHold;
   let characterSlots = Math.min(Math.max(0, spec.refs.characters), total);
   const panel = typeof args.panelN === 'number' ? page.panels.find((p) => p.n === args.panelN) : undefined;
   // Characters involved: the targeted panel's cast (or the page's), plus anyone the
@@ -2318,6 +2424,7 @@ export const compileEdit = (
     characterSlots -= 1;
     total -= 1;
   }
+  if (sampleHold) refs.push(...labelSamples(pickSamples(sampleSet(doc), 1), spec.refs.style > 0 ? 'style' : 'object', { total: 1, objects: 1 }));
 
   const where = args.hasRegion
     ? `The area to change is outlined in red in Image 2${panel ? ` (in panel ${panel.n})` : ''}.`
@@ -2349,6 +2456,7 @@ export const compileEdit = (
     ).join('\n'),
     editContinuity && `For the edited area only, keep the following story state except where this specific change overrides it.\n${editContinuity}`,
     isHandmadeLook(doc) ? `${HANDMADE_CRAFT} ${HANDMADE_PAGE_LINES[1]}` : '',
+    drawings ? samplesCraft(doc).replace(/\ba page\b/, 'the edit') : '',
     contentParagraph(doc, args),
     referenceLegend(refs)
   ]
@@ -2418,12 +2526,20 @@ export const compileCover = (doc: ComicDoc, opts: CompileOptions & Pick<PageComp
   const aspect = coverAspectFor(doc, spec);
   const rating = artRatingFor(doc, opts);
   const textless = !!opts.textless || (doc.cover.lettering ?? 'in_art') === 'overlay';
-  const budget = { total: Math.max(0, spec.refs.total), objects: Math.max(0, spec.refs.objects) };
+  const budget = { total: Math.max(0, Math.min(spec.refs.total, opts.refCap ?? spec.refs.total)), objects: Math.max(0, spec.refs.objects) };
   // contract §4.12: prompts take .slice(0, refs.characters); a model without character slots still names up to 4.
   const featured = coverCastOf(doc).slice(0, spec.refs.characters > 0 ? spec.refs.characters : 4);
   const fixes = opts.storyFixes === true;
-  const characters = castReferences(featured, spec, budget, 'cover', () => ({ effectiveRating: rating }), fixes);
-  const style = styleReferences(doc, spec, budget, { effectiveRating: rating });
+  // Your drawings lead: one drawing's slot is held back from the cast, as on pages.
+  const drawings = drawingsLead(doc, opts);
+  const hold = drawings && budget.total > 0 && (spec.refs.style > 0 || budget.objects > 0) ? 1 : 0;
+  const holdObject = hold && spec.refs.style <= 0 ? 1 : 0;
+  budget.total -= hold;
+  budget.objects -= holdObject;
+  const characters = castReferences(featured, spec, budget, 'cover', () => ({ effectiveRating: rating }), fixes, drawings);
+  budget.total += hold;
+  budget.objects += holdObject;
+  const style = styleReferences(doc, spec, budget, { effectiveRating: rating }, drawings);
   const refs = [...characters, ...style, ...storyPageReference(doc, budget, rating, opts.ownsPageArt)];
   const index = indexReferences(refs);
   const bw = doc.format.colorMode === 'bw';
@@ -2443,7 +2559,10 @@ export const compileCover = (doc: ComicDoc, opts: CompileOptions & Pick<PageComp
   const groups = featured.some((c) => groupSize(c) > 1);
   const band = coverTitleBand(doc);
 
-  const opening = `${COVER_TEXT[doc.format.kind] || COVER_TEXT.comic}, published-quality, ${colorSentence(doc, { storyFixes: fixes })}. `;
+  // Your drawings lead: the cover is as finished as the drawings, never "published-quality".
+  const opening = drawings
+    ? `${COVER_TEXT[doc.format.kind] || COVER_TEXT.comic}, ${colorSentence(doc, { storyFixes: fixes })}. ${samplesCraft(doc).replace(/\bpage\b/, 'cover')} `
+    : `${COVER_TEXT[doc.format.kind] || COVER_TEXT.comic}, published-quality, ${colorSentence(doc, { storyFixes: fixes })}. `;
   const titleLine = textless
     ? `${opening}TEXTLESS COVER: the title is added later as editable text, so keep the ${band.side} ${band.pct}% of the image calm and uncluttered ` +
       `(sky, wall, soft shadow or gradient) with faces and the key action ${band.side === 'top' ? 'below' : 'above'} it.`
@@ -2456,7 +2575,7 @@ export const compileCover = (doc: ComicDoc, opts: CompileOptions & Pick<PageComp
     castLines.length
       ? [`CAST — keep each identity exact and distinct${groups ? ' (a group "×N" is exactly N look-alike members)' : ''}:`, ...castLines].join('\n')
       : '',
-    `Art style: ${styleParagraph(doc, { rating, storyFixes: fixes })}`,
+    `Art style: ${styleParagraph(doc, { rating, storyFixes: fixes, ...(drawings ? { drawings } : {}) })}`,
     contentParagraph(doc, opts),
     textless
       ? 'No text anywhere: no title, no lettering, no logos, no signatures, no issue number.'

@@ -24,13 +24,14 @@
 // Also here: partsStale / staleReasons (what changed since a page version was drawn, from VersionMeta.parts).
 
 import { visualReferenceQcAllows } from './visualReferenceQc.js';
-import { continuityAnchorFor } from './continuity.js';
+import { continuityAnchorFor, crossesPageScene, sceneIndex } from './continuity.js';
 import { castKindOf, consistencyOf, type AssetRef, type Character, type ComicDoc, type ImageModelLock, type Page, type PanelParts, type Place, type RefAsset, type RenderState, type Resolution, type VersionMeta } from './doc.js';
 import { CONSISTENCY_LIMITS } from './limits.js';
 import { lockOf } from './modelLock.js';
 import { getImageModel, resolveImageJob, type ImageModelSpec } from './models.js';
 import { partsOf } from './parts.js';
 import { isPhotoLikeness, pickRefs, type RefContext } from './refRanking.js';
+import { pickSamples, SAMPLE_LABEL, sampleSet, sampleSlots, samplesLed, SOURCE_LABEL } from './style/sampleSet.js';
 import { REF_LIMITS } from './refs.js';
 import { canServeToOwner, effectiveRating, type ContentRating } from './safety.js';
 
@@ -162,7 +163,7 @@ export interface PlannedAnchor {
   role: AnchorRole;
   slot: AnchorSlot;
   /** What is attached: a sheet, a user photo, the style board, a user style reference, a page drawing, the guide. */
-  source: 'sheet' | 'photo' | 'board' | 'style_ref' | 'page' | 'guide';
+  source: 'sheet' | 'photo' | 'board' | 'style_ref' | 'page' | 'guide' | 'sample';
   /** The image path; absent for the layout guide (rendered by the runner) and for pending anchors. */
   path?: string;
   /** The character, place or page id. */
@@ -227,6 +228,8 @@ export interface AnchorOptions {
   assumeReady?: ReadonlySet<string>;
   /** Page ids the run draws before this page (continuity and style key anchors may be pending). */
   assumeDrawn?: ReadonlySet<string>;
+  /** COMIC_STYLE_SAMPLES for this person: a comic its drawings lead keeps them in view (prompts.ts drawingsLead). */
+  samples?: boolean;
 }
 
 const servable = (a?: AssetRef): a is AssetRef => !!a?.path && canServeToOwner(a);
@@ -360,6 +363,14 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
     budget.total -= guideSlots;
   }
 
+  // Your drawings lead (style-from-drawings.md): one slot (an object slot on a model without style slots) is held back
+  // from the characters so a drawing always rides; the drawings follow the characters (prompts.ts planPageReferences).
+  const drawings = samplesLed(doc, opts.samples);
+  const hold = drawings && budget.total > 0 && (caps.style > 0 || budget.objects > 0) ? 1 : 0;
+  const holdObject = hold && caps.style <= 0 ? 1 : 0;
+  budget.total -= hold;
+  budget.objects -= holdObject;
+
   // 2. Beings (pass 1): one reference each, in the page's rank order, within the character slots.
   const shotsOf = (id: string) => page.panels.filter((p) => p.castIds.includes(id)).map((p) => p.shot);
   const ctxFor = (c: Character): RefContext => ({ shots: shotsOf(c.id), effectiveRating: rating });
@@ -408,7 +419,7 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
   const likenessWanted = (c: Character, spare: number): boolean => {
     if (c.likeness === 'sheet_only') return false;
     if (c.likeness === 'sheet_and_photo') return true;
-    return isPhotoLikeness(c) && (c.tier === 'lead' || spare >= 2);
+    return isPhotoLikeness(c, drawings) && (c.tier === 'lead' || spare >= 2);
   };
   const extraPhotos = () => {
     for (const g of groups) {
@@ -431,6 +442,8 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
     }
   };
   if (!anchors) extraPhotos(); // ship1: right after pass 1, exactly as today
+  budget.total += hold;
+  budget.objects += holdObject;
 
   // The previous page (same scene with ledger scenes; else the nearest earlier drawn page).
   const previous: PlannedAnchor[] = [];
@@ -455,7 +468,7 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
   // rides once, as the previous page (that role carries the continuity instruction); the style slot falls back to a
   // user style reference. Only when the previous page really gets a slot: if the budget left after the style block
   // cannot hold it, page 1 keeps riding as the style key, exactly as before, so it is never dropped.
-  const keyCandidate = anchors && kinds.styleKey && !board ? styleKeyPageFor(doc, page, opts.assumeDrawn) : undefined;
+  const keyCandidate = anchors && kinds.styleKey && !board && !drawings ? styleKeyPageFor(doc, page, opts.assumeDrawn) : undefined;
   const keyAnchor = (kp: NonNullable<typeof keyCandidate>, slot: AnchorSlot): PlannedAnchor => ({
     key: anchorKeys.styleKey(kp.page.id),
     role: 'style_key',
@@ -489,8 +502,18 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
     }
     return { out, objects: out.length };
   };
+  /** Your drawings lead: up to 3 of them instead of the board and style references (best first, hidden never). */
+  const planSamples = (): { out: PlannedAnchor[]; objects: number } => {
+    const slot: AnchorSlot = caps.style > 0 ? 'style' : 'object';
+    let own = 0;
+    let source = 0;
+    const out = pickSamples(sampleSet(doc), sampleSlots(model, budget)).map(
+      (s, i): PlannedAnchor => ({ key: `${anchorKeys.style}:sample:${i + 1}`, role: 'style', slot, source: 'sample', path: s.path, name: s.inspiration ? `${SOURCE_LABEL} ${(source += 1)}` : `${SAMPLE_LABEL} ${(own += 1)}` })
+    );
+    return { out, objects: slot === 'object' ? out.length : 0 };
+  };
   const shared = !!keyCandidate && prevUsable && prev!.page.id === keyCandidate.page.id;
-  let planned = planStyle(shared ? undefined : keyCandidate);
+  let planned = drawings ? planSamples() : planStyle(shared ? undefined : keyCandidate);
   // The previous page is attached right after the style block (anchors mode): it needs one object slot and one total.
   if (shared && !(budget.objects - planned.objects > 0 && budget.total - planned.out.length > 0)) planned = planStyle(keyCandidate);
   style.push(...planned.out);
@@ -571,12 +594,20 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
     attachPlaces();
     attachProps();
     extraPhotos();
+  } else if (drawings && prev && !prev.pending && prev.page.n === page.n - 1 && !crossesPageScene(sceneIndex(doc), prev.page, page)) {
+    // Your drawings lead (the server's samples order): a previous page that continues this one takes its slot before
+    // the places, as prompts.ts planPageReferences budgets it.
+    attachPrevious();
+    attachPlaces();
   } else {
     attachPlaces();
     attachPrevious();
   }
 
-  const attached = [...guide, ...groups.flatMap((g) => g.refs), ...places, ...props, ...style, ...previous];
+  // Your drawings lead: they ride right after the characters (prompts.ts order).
+  const attached = drawings
+    ? [...guide, ...groups.flatMap((g) => g.refs), ...style, ...places, ...props, ...previous]
+    : [...guide, ...groups.flatMap((g) => g.refs), ...places, ...props, ...style, ...previous];
   const textOnly = [...new Set(overflow.filter((o) => o.role === 'character' || o.role === 'prop' || o.role === 'place').map((o) => o.id))];
   return {
     mode,

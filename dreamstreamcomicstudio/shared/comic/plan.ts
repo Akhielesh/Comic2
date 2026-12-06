@@ -29,6 +29,8 @@ import {
   type ShotType
 } from './doc.js';
 import { needMeter, type FitState, type NeedMeter } from './density.js';
+import { samplesLed, samplesSent } from './style/sampleSet.js';
+import { canServeToOwner } from './safety.js';
 import { handmadeCheckReadsCover } from './handmade/measured.js';
 import { letteringAspect } from './lettering/layout.js';
 import {
@@ -159,7 +161,20 @@ export interface RenderQuote extends SpendEstimate {
    *  user unticked (consistency.skip: not drawn, not quoted), the ones no page could attach (not drawn, not quoted),
    *  the extra reference images the anchors add, and the anchor lines by kind. */
   anchors?: RenderQuoteAnchors;
+  /** Your drawings lead (style-from-drawings.md): the extra reference images the drawings add over today's plan, priced
+   *  at the reference allowance (extraRefsUsd) and appended to `lines` as one line. Absent for any other comic. */
+  samples?: RenderQuoteSamples;
 }
+
+export interface RenderQuoteSamples {
+  /** Reference images the drawings add over today's plan (pages, the sheets the run draws, the cover). */
+  extraRefs: number;
+  /** The line appended to `lines` (taken as is by the server's re-priced estimate). */
+  line: { label: string; count: number; usd: number };
+}
+
+/** The quote line of the drawings' extra reference images. */
+export const SAMPLES_REFS_LABEL = 'extra references (your drawings)';
 
 /**
  * One anchor line of a quote, tagged with how the server prices it: 'sheet' = a character sheet job (jobs.ts
@@ -248,9 +263,51 @@ export function quoteRenderPages(
     nothing: !pages.length && !sheets.length && !cover,
     ...(heldBackIds ? { heldBackIds } : {})
   };
-  if (opts.anchors?.mode !== 'auto') return base;
-  return withAnchorLines(doc, base, pages, sheets, { ...opts, anchors: opts.anchors, lock });
+  const quoted = opts.anchors?.mode !== 'auto' ? base : withAnchorLines(doc, base, pages, sheets, { ...opts, anchors: opts.anchors, lock });
+  // Your drawings lead: the extra reference images they add, as one allowance line (any other comic: today's quote).
+  return samplesLed(doc, true) ? withSampleLines(doc, quoted, pages, sheets, cover, { byok: opts.byok, tier: opts.tier, modelOverride: opts.modelOverride, lock }) : quoted;
 }
+
+/** The style images today's sheet or cover sends on `spec` (prompts.ts styleReferences, without the drawings). */
+const todayStyleRefs = (spec: ImageModelSpec, doc: ComicDoc): number => {
+  const servable = (a?: Pick<NonNullable<ComicDoc['style']['board']>, 'path' | 'safety'>): boolean => !!a?.path && canServeToOwner(a);
+  const board = servable(doc.style.board) ? 1 : 0;
+  const refs = (doc.style.refs ?? []).filter(servable).length;
+  if (spec.refs.style > 0) return Math.min(spec.refs.style, board + Math.min(2, refs));
+  return board || refs ? 1 : 0;
+};
+
+/**
+ * quoteRenderPages for a comic its drawings lead: each page's extra references (planAnchors with the drawings minus
+ * today's plan; the drawings take a slot from a character or place, so a page often adds none), plus each sheet's and
+ * the cover's drawings over today's style images, at the reference allowance. The run settles to what was sent.
+ */
+const withSampleLines = (
+  doc: ComicDoc,
+  q: RenderQuote,
+  pages: Page[],
+  sheets: Character[],
+  cover: boolean,
+  o: { byok: boolean; tier: QualityTier; modelOverride?: string; lock?: ImageModelLock }
+): RenderQuote => {
+  const pageSpec = resolveImageJob('page', o.tier, o.modelOverride, o.lock).spec;
+  let extra = 0;
+  for (const page of pages) {
+    const led = planAnchors(doc, page, pageSpec, o.lock ?? null, { samples: true }).attached.length;
+    const today = planAnchors(doc, page, pageSpec, o.lock ?? null).attached.length;
+    extra += Math.max(0, led - today);
+  }
+  const sheetSpec = resolveImageJob('sheet', o.tier, o.modelOverride, o.lock).spec;
+  extra += sheets.length * Math.max(0, samplesSent(sheetSpec, doc) - todayStyleRefs(sheetSpec, doc));
+  if (cover) {
+    const coverSpec = resolveImageJob('cover', o.tier, o.modelOverride, o.lock).spec;
+    extra += Math.max(0, samplesSent(coverSpec, doc) - todayStyleRefs(coverSpec, doc));
+  }
+  if (extra <= 0) return q;
+  const line = { label: SAMPLES_REFS_LABEL, count: extra, usd: extraRefsUsd(pageSpec, extra, o.byok) };
+  const lines = [...q.lines, line];
+  return { ...q, lines, usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), samples: { extraRefs: extra, line } };
+};
 
 // ── Ship 2 (B4): consistency anchors in the run and its quote ──────────────────
 

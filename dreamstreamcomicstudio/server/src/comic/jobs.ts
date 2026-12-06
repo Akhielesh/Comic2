@@ -108,7 +108,8 @@ import {
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
-import { DEFAULT_CAPS, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -169,7 +170,7 @@ import { castOpsForUncast, findUncastBeings } from './castScan.js';
 import type { OrchestratorContext } from './context.js';
 import { costFormatterFor, governCard, governDollars, costViewFor, type CostFormatter } from './costText.js';
 import { notAvailableAction, type ActionHandler, type SanitizeCtx } from './extensions.js';
-import { creditRefusalOf, fallbackRefusalOf, imageFailureDetail, imageFailureInfo, modelUnavailableReason, pickAlternateRoute, pickImageRoute } from './imageClient.js';
+import { creditRefusalOf, fallbackRefusalOf, imageFailureDetail, imageFailureInfo, isReferenceCapError, modelUnavailableReason, pickAlternateRoute, pickImageRoute } from './imageClient.js';
 import {
   continuedText,
   creditBudgetFor,
@@ -1200,8 +1201,10 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
     // Anchors (Ship 2, B4): the quote's anchor lines, re-priced by kind — never a fixed slice of `lines` (the base has
     // 0–3 lines). Absent until the run draws anchors (runDrawsAnchors), so today's quote is byte for byte unchanged.
     const anchorLines = q.anchors?.lines.length ? repriceAnchorLines(doc, q.anchors.lines, byok, prices, pin) : [];
-    if (!anchorLines.length) return { usd: priced.usd, imageCount: q.imageCount, model: q.model, lines: priced.lines };
-    const lines = [...priced.lines, ...anchorLines];
+    // Your drawings lead: their extra reference images, taken as quoted (the reference allowance; style-from-drawings.md).
+    const sampleLines = q.samples ? [q.samples.line] : [];
+    if (!anchorLines.length && !sampleLines.length) return { usd: priced.usd, imageCount: q.imageCount, model: q.model, lines: priced.lines };
+    const lines = [...priced.lines, ...anchorLines, ...sampleLines];
     return { usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), imageCount: q.imageCount, model: q.model, lines };
   }
   if (action.type === 'recheck_page') {
@@ -2739,6 +2742,10 @@ interface CompileOpts {
   board?: false;
   /** P5-TRUTH (COMIC_STORY_FIXES for this user): the compilers' truth fixes. */
   storyFixes?: boolean;
+  /** COMIC_STYLE_SAMPLES for this user: a comic its drawings lead is drawn from them (style-from-drawings.md). */
+  styleSamples?: boolean;
+  /** A route's reference cap that would have cut a drawing: compile again within it (imageClient ReferenceCapError). */
+  refCap?: number;
 }
 
 // ── Generated references (pro plan §4.4; prepare() makes them, never stored) ──
@@ -3050,7 +3057,9 @@ class RenderRun {
       ...(opts.safe ? { safe: true } : {}),
       ...(rating ? { rating } : {}),
       ...(opts.board === false ? { board: false as const } : {}),
-      ...(this.p5.storyFixes ? { storyFixes: true } : {})
+      ...(this.p5.storyFixes ? { storyFixes: true } : {}),
+      ...(styleSamplesOn(this.ctx.caps) ? { styleSamples: true } : {}),
+      ...(opts.refCap !== undefined ? { refCap: opts.refCap } : {})
     };
   }
 
@@ -3841,6 +3850,8 @@ class RenderRun {
 
   private ensureStyle() {
     const doc = this.session.doc;
+    // Your drawings lead: the look is the drawings', never a default preset.
+    if (samplesLed(doc, styleSamplesOn(this.ctx.caps))) return;
     if (clean(doc.style.spec)) return;
     const preset = pickDefaultPreset(doc);
     const patch = presetStylePatch(preset, doc.style.status === 'locked' ? 'locked' : 'drafted');
@@ -4301,6 +4312,8 @@ class RenderRun {
     // stopped while this job waited to retry. Either way nothing more is sent from here.
     let keyRefused = false;
     let stoppedBeforeRetry = false;
+    // A route's reference cap that would cut one of the person's drawings: prepared again within it, once.
+    let refCap: number | undefined;
     while (attempts < (job.singleRequest ? 1 : MAX_IMAGE_ATTEMPTS)) {
       if (this.refusedRoutes.has(picked.route)) {
         keyRefused = true;
@@ -4332,6 +4345,21 @@ class RenderRun {
         if (safe && safeRetried) saferTake = true;
         break;
       } catch (err) {
+        // Nothing was sent: compile again at the route's cap (the drawings kept, a character or place fewer) and send
+        // that within the same reservation. Not an attempt.
+        if (isReferenceCapError(err) && refCap === undefined) {
+          refCap = err.cap;
+          attempts -= 1;
+          try {
+            prepared = await this.prepare(job, { safe, refCap });
+          } catch (prepareErr) {
+            lastRaw = prepareErr;
+            lastError = asStudioError(prepareErr, 'The image could not be drawn. Please try again.');
+            break;
+          }
+          logger.warn('comic_image_reference_cap', { projectId: ctx.projectId, target: renderTargetKey(job.target), cap: refCap });
+          continue;
+        }
         lastRaw = err;
         lastError = asStudioError(err, 'The image could not be drawn. Please try again.');
         const spentRaw = (err as { spentUsd?: unknown })?.spentUsd;
@@ -4384,7 +4412,7 @@ class RenderRun {
           safeRetried = true;
           safe = true;
           try {
-            prepared = await this.prepare(job, { safe: true });
+            prepared = await this.prepare(job, { safe: true, ...(refCap !== undefined ? { refCap } : {}) });
           } catch {
             break;
           }
@@ -4814,8 +4842,12 @@ class RenderRun {
     let regionDataUrl: string | undefined;
     let result: { compiled: CompiledImageJob; references: ImageReference[]; attached: string[] } | null = null;
     let lazyChecked = false;
+    // Your drawings lead: how many of the person's drawings this job meant to send, and how many could not be loaded.
+    let samplesWanted = -1;
+    let samplesLost = 0;
     for (let pass = 0; pass < 4 && !result; pass += 1) {
       let compiled = compileWith(missing.size ? withoutAssets(docAtCompile, missing) : docAtCompile);
+      if (samplesWanted < 0) samplesWanted = compiled.references.filter((r) => r.sample).length;
       if (guideOn && !guide && compiled.references.some((r) => r.path === LAYOUT_REFERENCE_PATH)) {
         const pg = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
         guide = !pg
@@ -4899,7 +4931,7 @@ class RenderRun {
           continue;
         }
         try {
-          references.push({ label: ref.label, dataUrl: await this.ctx.assets.loadDataUrl(ref.path) });
+          references.push({ label: ref.label, dataUrl: await this.ctx.assets.loadDataUrl(ref.path), ...(ref.sample ? { sample: true as const } : {}) });
           attached.push(ref.path);
         } catch (err) {
           // A lookup or download hiccup is never a missing reference: the job stops, nothing spent, rather than draw
@@ -4911,6 +4943,7 @@ class RenderRun {
             throw new StudioError('NOT_FOUND', "Couldn't load the current page image to edit. Try redrawing the page.", { status: 404, cause: err });
           }
           logger.warn('comic_reference_missing', { projectId: this.ctx.projectId, path: ref.path, label: ref.label, message: (err as Error)?.message });
+          if (ref.sample && !missing.has(ref.path)) samplesLost += 1;
           missing.add(ref.path);
           dropped = true;
         }
@@ -4928,6 +4961,17 @@ class RenderRun {
       result = { compiled: compileWith(withoutAssets(docAtCompile, new Set(collectAssetPaths(docAtCompile)))), references: [], attached: [] };
     }
     const { compiled, references, attached } = result;
+    if (samplesWanted > 0) {
+      const sent = compiled.references.filter((r) => r.sample).length;
+      const what = job.label.charAt(0).toLowerCase() + job.label.slice(1);
+      // Every drawing failed to load: stop before anything is reserved, rather than draw in another hand.
+      if (!sent || !references.some((r) => r.sample)) {
+        throw new StudioError('NOT_FOUND', `Your drawings couldn't be loaded, so ${what} wasn't drawn. Nothing was charged.`, { status: 404, retryable: true });
+      }
+      if (samplesLost > 0) {
+        this.notices.push(noticeCard('warn', `Couldn't send ${samplesLost} of your drawings: ${what} was drawn from the other ${sent}.`));
+      }
+    }
     const jobHash = jobHashOf({ specId: compiled.spec.id, resolution: compiled.resolution, aspect: compiled.aspect, prompt: compiled.prompt, referencePaths: attached });
     return { compiled, references, docAtCompile, jobHash, meta: this.versionMeta(job, compiled, docAtCompile, attached, jobHash) };
   }
