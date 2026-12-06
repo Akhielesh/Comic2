@@ -250,7 +250,8 @@ export async function runStyleRead(ctx: StudioContext, _action: ReadStyleAction,
       counts.traits = found.traits.length;
       counts.dropped = found.dropped;
       const live = ctx.session.doc.style.profile;
-      if (!live) {
+      // Nothing usable in words (every line dropped, even after the one repair): the measured words stay, said honestly.
+      if (!live || !found.traits.length) {
         ended = 'failed';
         end(false);
         return;
