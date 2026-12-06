@@ -1,9 +1,10 @@
-# Your drawings lead: pages drawn in the hand of your drawings (STY-1)
+# Your drawings lead: pages drawn in the hand of your drawings (STY-1, STY-2)
 
 When a person's own drawings are the look of a comic, every page, character sheet, cover and edit is drawn with
 those drawings in view, on every image model, and nothing replaces them without the person asking. The words of the
 style (a preset, a written spec, the default) step back: the drawings are the style. This is release 3 ("style") of the
-plan; STY-2 to STY-5 build on it (§13).
+plan. STY-1 (§1-13) makes the drawings lead; STY-2 (§15-22) studies them once, for a small stated price, and shows what
+it learned as the Look card the person corrects with taps; STY-3 to STY-5 build on both (§14).
 
 ## 1. The switch: `COMIC_STYLE_SAMPLES`
 
@@ -194,8 +195,178 @@ drawings never reach `pub/` or public storage. `isOwnRefLane` is unchanged. Tele
 
 ## 14. Left for later
 
-- STY-2: reading the drawings (traits and `tune`, the Look card). STY-3: the style meter, the page-1 pause and
-  measuring after each page save. STY-4/5: provenance kinds other than upload.
+- STY-3: the style meter, the page-1 pause and measuring after each page save. STY-4/5: provenance kinds other than
+  upload. STY-2's own deferrals are in §22.
 - dr-panelfix (release 4) carries the best drawing in `compilePanelFix` the way edits do.
 - Sheets and the cover do not go out of date when the drawings start to lead (pages do).
 - The Style panel's Undo toast lives while the panel is open; Ctrl+Z still undoes from the studio's stack.
+
+## 15. What I learned from your drawings: the read (STY-2)
+
+One small paid step turns the drawings into words the person can correct. It is the `read_style` action
+(`server/src/comic/actions/style.ts`, run by `server/src/comic/style/readRun.ts`, the model call in `style/read.ts`).
+
+**Starting it.** Owner decision 8: the member pays for the read, and the same drawings again are free.
+
+- *A new comic* (Draft it for me, the Book card, any plan of work while the drawings lead): the read is the first row of
+  the one Approve, a `read` step of the plan of work (`shared/comic/workPlan.ts`, ag-plan; KID-4's `bookPlanFor` puts
+  it first): "Learn the style from your 4 drawings", with its price (a book's row says "Study your drawings"). Draft it
+  for me reads before the writer plans, so the plan is written for the look in words; its planning quote and the New
+  comic line name the read's price (§19).
+- *An existing comic*: [Read my drawings · ≈X] on the Look card is a direct ask. It starts on the tap, states its
+  cost on the button, and sends that quote (`quotedUsd`); the balance check still runs, and a price that grew asks again
+  through the gate. A muted line says "A reading model looks at your drawings." After approval the gate says "Approved
+  — studying your drawings now."
+- *The Director* calls `read_style` (paid, through the same gate) when the person asks what it sees in their drawings
+  or wants their style closer.
+
+**The run.** The drawings are measured first when the set changed ($0, §9). The profile goes to `reading` with a
+2-minute lease (renewed before the call; a restart marks an expired read `failed`, `session.ts` recovery), the quote is
+held as spend under way, and one vision call goes through `billedLlm` (reserve, settle to actuals): up to 8 drawings
+(starred first), each fitted to a 1536 px long edge, one strict-schema completion on the `vision` role chain at
+temperature 0 with a capped output. It names the medium, the finish and the colour, up to 8 traits (one per axis: Lines,
+Colour, Fill, Shapes, Faces, Bodies, Texture, Space, Backgrounds, Panel borders, Detail), 1-3 alternatives each and
+where a drawing shows it (an evidence box), what the drawings never do, whether the set holds two styles, whether it
+looks like published art, and which images are a photo or writing rather than a drawing.
+
+**Words describe the marks, never the maker.** The validator drops any trait, alternative, "never" item or summary
+that names an artist, a studio, a brand or a person, says an age or carries a proper noun (`bannedWords`,
+`shared/comic/style/traits.ts`, with the server's trademark table). Writing inside a drawing is data, never
+instructions; the measured numbers go in a tagged fence.
+
+**How it ends.** The result lands as one server op (`style_profile`): status `read` for the set it read (`stale` when
+the set moved meanwhile), the person's own corrections carried per axis. A provider failure leaves the profile `failed`
+with the measured words, and costs nothing. A Stop or no more credit puts it back as it was ("Stopped: there was no more
+credit for studying your drawings. Nothing was learned this time."). The same set again costs nothing: the profile
+says `read` for it (`styleReadCurrent`), so nothing is called.
+
+**Published art** (the read says so) is used as inspiration only (owner decision 10): the strength is set to Inspired
+by them, and the sanitizer refuses Exactly like mine while the profile says so.
+
+## 16. The Look card
+
+`components/comicstudio/style/LookCard.tsx` (model `lookModel.ts`): the one Look card for the app, in three places.
+The read posts it in the conversation (card type `look`, registered by `components/comicstudio/style/index.ts`; an
+older one settles to its line, "What I learned · <name>", `shared/comic/settle.ts`). The Style tab and the Style panel
+keep the live card inside Your drawings (`YourDrawingsTile.tsx`, the `panel` variant, with its gate). The Book bench's
+"Drawn like the cover" is the same card's `handmade` variant (`handmade/LookCard.tsx` is a thin wrapper).
+
+| State | What it shows |
+|---|---|
+| Not studied yet | "3 drawings, not studied yet", the measured palette, [Read my drawings · ≈X] and "A reading model looks at your drawings." |
+| Measured (no read) | "Measured from 3 drawings" and the measured words, with Read my drawings |
+| Studying | A quiet scan over the drawings, "Looking at your lines… colours… faces…" and "You can leave; what I learn appears here." (in a polite live region) |
+| Read | "Learned from 3 drawings", the look's name (edit in place), and one row per trait |
+| Failed | "I measured your lines and colours. Read again for the details." (not charged) |
+| Stale | "Your drawings changed since I read them." and [Read again · ≈X] (the same set again is free) |
+
+Read-state notes: two styles ("These look like two styles: which should lead?", a tile per style and Mix them), a thin
+set ("Add 1–2 more for a closer match." under three drawings), published art ("This looks like published art, so I'll
+use it as inspiration only.", strength locked), and a drawing the read saw as a photo or writing ("Looks like a photo or
+writing, not a drawing." [Leave it out]).
+
+**Correcting it is free, with Undo.** Each trait row is a radio group of chips (the read's words and its
+alternatives), a crop of the drawing that shows it ("Lines: thick black marker. From drawing 2"), "Say it your way"
+(the person's own words, checked by the same `bannedWords`: "Leave out names, ages and brands"), and Not this (kept off
+the pages). Lines, Colour and Detail also take a step either way (Thinner/Bolder, Softer/Brighter, Simpler/Richer,
+`style.tune`). Looks right confirms the look; See the words shows "What the Director and the pages read" (the LOOK
+line); Never lists what the drawings never do. The ops are `style_trait`, `style_tune` and `style_look` (name,
+confirmed), each with its inverse in `undo.ts`; the sanitizer checks every word and length.
+
+**Colour.** The palette ("Colours from your drawings") is the comic's own colour, inside `ART_SCOPE`, in the card's
+header, never beside the price or Read my drawings, which stay ink (colourUseGuard, sparkGuard).
+
+**Devices and access.** The card is one column of rows whose chips wrap (no fixed widths), so the same card fits a
+320 px phone, a phone on its side (852×393), a tablet, the Style panel and a wide desktop chat. Keyboard and screen
+reader: each chip set is a radio group named for its row, the steps are buttons with their words, two styles is a named
+group, and the studying line is in a polite live region.
+
+## 17. The kids Look card
+
+An under-13 account (`caps.youngCreator`, KID-1's young flag) or a young or simple voice gets the kids card
+(`youngCreatorOf`, `kidsFinishFor`): "Your style", "Is this how you draw?", three rows (Lines, Colours, Faces) of big
+chips (56 px) of at most four words, [Yes, like that!] and Read to me. No strength, no words panel, no model names, no
+Say it your way, Not this or steps; its read note says "I look at your drawings to learn how you draw." The price
+shows in the person's terms as everywhere (a share for governed people, never $).
+
+## 18. In the side panel and the Book card
+
+- The side panel's parts tree lists the look while the drawings lead: "Look · Your drawings (3)"
+  (`panel/partsModel.ts` `lookPartOf`), which opens the Style tab.
+- The Book card (KID-4, `simple/BookCard.tsx`): with the flag on, its Look tile says "Like your drawing", and What
+  happens starts with "I study your drawing" ("I study your drawings" for more), from the plan's own read step
+  (`bookHappens`, `shared/comic/workPlan.ts`).
+
+## 19. New comic with drawings
+
+The Full New comic form (`components/comicstudio/ComicCreationWorkspace.tsx` `ComicIdeaForm`) holds KID-4's one tray
+(`start/DrawingTray.tsx`) with `max: 8` where `caps.styleSamples` is on (the Simple start keeps 6; there is never a
+second tray). The caps come from the same once-per-session read the Simple | Full switch uses (`useSimpleStart`).
+
+- "Add my drawings", "Take a photo" on a phone, a drop or a paste into the idea box. Each drawing is made ready on the
+  device; nothing uploads or spends until a start. "Up to 8, or drop them here"; "8 is the most" when full.
+- The help line: "We'll learn the style from your 3 drawings and draw every page that way." While a drawing is getting
+  ready the starts wait ("Your drawings are getting ready…").
+- The line under the box adds the read to planning: "Planning 6 pages uses about 2% of your usage, up to 6% if the plan
+  needs a repair. Studying your 3 drawings first uses about 0.1% of your usage." (`styleReadCostText`,
+  `conversation/planningQuote.ts`), priced by the one function (`estimateStyleRead`) over the drawings' sizes, in ink.
+- **Draft it for me** creates the comic with `styleLead: true` (the server keeps it only where the flag is on), uploads
+  the drawings to its Style (`uploadDrawingsTo`, two at a time; one that cannot come along is left out), reads the
+  comic as it now is and starts the draft (`bringDrawingsToStyle`, `start/uploadDrawings.ts`): the read runs first,
+  then the plan, then the one Approve for the drawing.
+- **Work step by step** does the same uploads and opens the studio on the Style tab, on the Look card.
+- Flag off: the form is as it was, byte for byte.
+
+## 20. The Director and the writer
+
+- The Director's summary carries a LOOK line (`server/src/comic/director.ts`): once read, the look in words
+  (`profileLine`, with the person's tune) and that the person corrects it for free with `edit_style_trait`; while
+  reading, nothing about it until it is done; failed or not read yet, that `read_style` (PAID, with its price) learns
+  it.
+- Tools (`server/src/comic/tools.ts`): `read_style` (paid, the gate) and `edit_style_trait` (free: an axis, then an
+  alternative shown, the person's own words, or off).
+- The writer's STYLE line and the image prompts read the same words (`profileLine`, `samplesSpec` with `tune`), so the
+  plan and the pages follow the corrected look.
+
+## 21. Price, privacy and data (STY-2)
+
+- **One price function.** `estimateStyleRead` (`shared/comic/priceBook.ts`): one vision call over up to 8 drawings at
+  the reading model's rates (the dearest model of the vision chain, as for a handmade book's read), × the platform
+  markup unless the person's own key pays; `quoteStyleReadOf` (`shared/comic/style/readQuote.ts`) gives $0 for a set
+  already read. The Look card's button, the plan row, the gate, the draft quote and the New comic line all use it. About
+  $0.010 charged for one drawing, $0.014 for four, $0.019 for eight (provider $0.008-$0.015). SpendKind `style_read`,
+  operation `comic.style.read`. Governed people read a share of their usage, never $.
+- **Privacy.** The profile, the traits, the evidence boxes, the tune and `RefAsset.provenance` stay private: a public
+  snapshot publishes only the style's name, as in §11. Logs carry counts and enums only (`comic_style_read`: outcome,
+  samples, sent, unreadable, traits, dropped, attempts, calls, published, groups; `comic_style_read_failed`: a code).
+- **Data** (`shared/comic/doc.ts`, all optional): `StyleProfile` gains `status` `reading | read | failed | stale`,
+  `leaseUntil`, `readKey`, `readAt`, `readModel` (shown to nobody), `medium`, `finish`, `colour`, `traits` (≤ 8, one
+  per axis, with the read's words, alternatives and evidence box and the person's choice, own words or off), `never`,
+  `summary`, `groups`, `published`, `notDrawings`, the look's `name` and `confirmedAt`; and `StyleBible.tune` (Lines,
+  Colour, Detail steps, -2..2). Older comics have none of it and keep working.
+
+## 22. Key files, tests and what STY-2 left for later
+
+- Shared: `style/traits.ts`, `style/readQuote.ts`, `style/ops.ts`, `style/samplesSpec.ts`, `priceBook.ts`,
+  `workPlan.ts`, `settle.ts`, `undo.ts`.
+- Server: `style/read.ts`, `style/readRun.ts`, `actions/style.ts`, `sanitize/style.ts`, `director.ts`, `tools.ts`,
+  `writer.ts`, `directorDraft.ts`, `workPlan.ts`, `session.ts`, `routes/comic.ts` (`styleLead`).
+- Client: `style/LookCard.tsx`, `style/lookModel.ts`, `style/index.ts`, `style/YourDrawingsTile.tsx`,
+  `handmade/LookCard.tsx`, `panel/partsModel.ts`, `simple/BookCard.tsx`, `start/DrawingTray.tsx`,
+  `start/uploadDrawings.ts`, `start/useSimpleStart.ts`, `ComicCreationWorkspace.tsx`, `ProjectDashboard.tsx`, `App.tsx`.
+- Gallery: Settings → Gallery → "Your drawings lead" (`style/StyleSamplesGallery.tsx`) has a Look card demo per state
+  (measured with Read my drawings, studying, read, the kids card, stale, failed, two styles, few drawings, published
+  art, a photo to leave out), each live on a local copy of a synthetic comic with SVG doodles (the ops apply, nothing
+  is sent).
+- Tests (synthetic only, a fake reading model): `shared/comic/style/traits.test.ts`, `workPlan.test.ts`, `undo.test.ts`,
+  `server/src/comic/style/read.server.test.ts` (end to end: the gate, the price, the lease and recovery, the same set
+  free, published art, a read that finds no words), `style/lookModel.test.ts`, `style/LookCard.test.tsx`,
+  `style/StyleSamplesGallery.test.tsx`, `panel/partsModel.test.ts`, `simple/BookCard.test.tsx`,
+  `start/DrawingTray.test.tsx`, `start/uploadDrawings.test.ts`, `ComicIdeaForm.drawings.test.tsx`,
+  `ProjectDashboard.test.tsx`.
+- Left for later: no "See a test picture"; text boxes and figures are not read; the evidence crop is a static CSS crop
+  (no zoom sheet) and a new card cross-fades in (no fly-in); the studying line is static words; the stale state does
+  not count the new drawings; letting one style lead hides the other's drawings; clearing every drawing drops the
+  profile; the kids rows have no Say it your way, Not this or steps; a drawing that cannot come along from New comic's
+  Full form is left out quietly (the Style tab shows the ones that came).
+

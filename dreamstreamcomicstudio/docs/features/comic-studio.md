@@ -393,4 +393,31 @@ the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a p
   picture is saved ("Couldn't send 1 of your drawings: Maya's sheet was drawn from the other 2."), and when none can
   be loaded the job stops before anything is reserved ("Nothing was charged.").
 
+## What I learned from your drawings (STY-2)
+
+Under the same flag, one small paid read turns the drawings into words the person corrects with taps.
+
+- **The read** (`read_style`, `server/src/comic/style/readRun.ts`): one vision call over up to 8 drawings (starred
+  first, 1536 px), priced by the one function `estimateStyleRead` (about $0.010 charged for one drawing, $0.019 for
+  eight; governed people see a share of their usage, never $). It is the first
+  row of the one Approve for a new comic ("Learn the style from your 4 drawings"; a book's What happens starts "I study
+  your drawing"), or a direct ask on the Look card ([Read my drawings · ≈X], which states its cost and starts on the
+  tap). The same drawings again cost nothing; a failed read is not charged; published art is followed as inspiration
+  only. Spend kind `style_read`; the log `comic_style_read` carries counts and enums only.
+- **The Look card** (`components/comicstudio/style/LookCard.tsx`, one card in three variants: the chat card the read
+  posts, inside Your drawings on the Style tab and panel, and the Book bench's "Drawn like the cover"): "What I learned
+  from your drawings", a row per trait with chips (the read's words and alternatives), the crop of the drawing it was
+  seen in, "Say it your way", Not this, and Thinner/Bolder, Softer/Brighter, Simpler/Richer steps; Looks right and See
+  the words. Every correction is a free op with Undo (`style_trait`, `style_tune`, `style_look`). Two styles, a thin
+  set, published art and a photo or writing each get one plain note.
+- **The kids card** (an under-13 account or a young or simple voice): "Your style", "Is this how you draw?", Lines,
+  Colours and Faces as big chips, and [Yes, like that!].
+- **The side panel** lists "Look · Your drawings (3)"; the Book card's Look tile says "Like your drawing".
+- **New comic** (the Full form): the one drawings tray holds up to 8 (the Simple start keeps 6). "We'll learn the style
+  from your 3 drawings and draw every page that way."; the line under the box adds "Studying your 3 drawings first
+  uses …". Draft it for me sends them to the new comic's Style (`styleLead`), and the draft reads them before it plans;
+  Work step by step opens on the Style tab's Look card.
+- **The Director** sees a LOOK line (the look in words once read, with its corrections) and has `read_style` (paid) and
+  `edit_style_trait` (free); the writer and the image prompts read the same corrected words.
+
 The whole feature: [`style-from-drawings.md`](style-from-drawings.md).
