@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+// Picture options (STY-4; style-from-drawings.md § Reuse and refusals): an `image` visual is a picture the person already
+// has. This comic's own comes through urlFor; another comic's is signed through that comic once (never on a timer);
+// an Images one through the workspace's own read. One tap adopts it (pick_option: free, no model call) and the Undo toast
+// says what was added and from where; Undo takes the copy back. A phone shows 4 at most, a desktop 6. Synthetic only.
+import React, { useMemo, useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { Card, ComicDoc, Msg, OptionChoice, RefAsset } from '../../../../shared/comic/doc';
+import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops';
+import type { Project } from '../../../../types';
+import { resetToastsForTests } from '../../../ds/Toast';
+import { FormFactorProvider, formFactorFor } from '../../mobile/useFormFactor';
+import { resetSourceUrls, SourceProjectsContext } from '../../style/useAdopt';
+import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
+import { OptionsCard } from './OptionsCard';
+
+const signStudioUrls = vi.hoisted(() => vi.fn(async (_id: string, paths: string[]) => Object.fromEntries(paths.map((p) => [p, `https://signed.test/${p.split('/').pop()}`]))));
+vi.mock('../../studioApi', async (orig) => ({ ...(await orig<typeof import('../../studioApi')>()), signStudioUrls }));
+// Like the real read: it takes the stored path and asks for its file name only.
+const reopenStandalone = vi.hoisted(() => vi.fn(async (img: { imageId: string }) => ({ imageId: img.imageId, imageUrl: `https://images.test/${img.imageId.split('/').pop()}`, createdAt: '' })));
+vi.mock('../../../../services/standaloneImages', () => ({ reopenStandalone }));
+
+type Options = Extract<Card, { type: 'options' }>;
+
+beforeEach(() => {
+  resetSourceUrls();
+  signStudioUrls.mockClear();
+  reopenStandalone.mockClear();
+});
+afterEach(() => {
+  cleanup();
+  act(() => resetToastsForTests());
+});
+
+const PHONE = formFactorFor({ w: 320, h: 640, coarse: true });
+const DESKTOP = formFactorFor({ w: 1440, h: 900 });
+const SKY = 'sky';
+const skyPath = (f: string) => `u/owner1/p/${SKY}/${f}`;
+const IMAGE_FILE = '0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e.webp';
+
+const choice = (id: string, label: string, visual: OptionChoice['visual'], itemId: string): OptionChoice => ({ id, label, visual, action: { type: 'library_use', itemId } });
+
+const card = (choices: OptionChoice[]): Options => ({ type: 'options', id: 'q_pics', question: 'Which picture should lead the look?', choices });
+
+const THREE = [
+  choice('o_dragon', 'Your dragon', { kind: 'image', path: skyPath('refs/dragon.webp'), from: 'comic', projectId: SKY }, `comic:${SKY}:${skyPath('refs/dragon.webp')}`),
+  choice('o_kite', 'The kite', { kind: 'image', path: `u/owner1/standalone/${IMAGE_FILE}`, from: 'image' }, `image:${IMAGE_FILE}`),
+  choice('o_mine', 'My drawing', { kind: 'image', path: 'u/owner1/p/proj_1/refs/mine.webp', from: 'upload' }, 'comic:proj_1:u/owner1/p/proj_1/refs/mine.webp')
+];
+
+const PROJECTS = [{ id: SKY, name: 'Sky Lanterns', updatedAt: 1, state: { studioVersion: 4 } }] as unknown as Project[];
+
+/** The studio's answer to pick_option, done locally: the picture's copy lands in Style with where it came from. */
+const serverAct = (action: StudioAction, set: React.Dispatch<React.SetStateAction<ComicDoc>>) => {
+  if (action.type !== 'pick_option') return undefined;
+  if (action.optionId === 'o_refused') return { ok: false, error: "That's mostly writing.", gated: false, aborted: false, retryable: false };
+  const copy: RefAsset = { path: 'u/owner1/p/proj_1/refs/adopted.webp', source: 'upload', at: 2, provenance: { kind: 'comic', projectId: SKY, title: 'Sky Lanterns', item: `comic:${SKY}:${skyPath('refs/dragon.webp')}` } };
+  set((d) => applyOps(d, [{ op: 'ref_add', owner: { kind: 'style' }, ref: copy }]));
+  return { ok: true, gated: false, aborted: false, retryable: false };
+};
+
+const Harness: React.FC<{ card: Options; ff: ReturnType<typeof formFactorFor>; act: Mock<typeof serverAct>; patch: Mock<(ops: DocOp[], opts?: unknown) => void> }> = ({ card: c, ff, act: actSpy, patch }) => {
+  const [doc, setDoc] = useState<ComicDoc>(() => {
+    const d = makeSampleDoc();
+    const msg: Msg = { id: 'm_find', role: 'assistant', text: 'I found these.', at: 1, cards: [c] };
+    d.conversation = [...d.conversation, msg];
+    return d;
+  });
+  const studio = useMemo(
+    () =>
+      makeFakeStudio({
+        doc,
+        act: (async (a: StudioAction) => actSpy(a, setDoc)) as never,
+        patch: (async (ops: DocOp[], o?: unknown) => {
+          patch(ops, o);
+          setDoc((d) => applyOps(d, ops));
+        }) as never
+      }),
+    [doc, actSpy, patch]
+  );
+  const message = doc.conversation.find((m) => m.id === 'm_find');
+  return (
+    <SourceProjectsContext.Provider value={PROJECTS}>
+      <FormFactorProvider value={ff}>
+        <OptionsCard card={c} studio={studio} message={message} />
+      </FormFactorProvider>
+    </SourceProjectsContext.Provider>
+  );
+};
+
+const setup = (c: Options, ff = DESKTOP) => {
+  const actSpy = vi.fn(serverAct);
+  const patch = vi.fn<(ops: DocOp[], opts?: unknown) => void>();
+  const utils = render(<Harness card={c} ff={ff} act={actSpy} patch={patch} />);
+  return { ...utils, act: actSpy, patch };
+};
+
+describe('OptionsCard: picture options', () => {
+  it("shows this comic's picture at once, signs another comic's and an Images one once each", async () => {
+    const { container } = setup(card(THREE));
+    const imgs = () => [...container.querySelectorAll<HTMLImageElement>('img[data-visual="image"]')].map((i) => i.getAttribute('src'));
+    await waitFor(() => expect(imgs()).toHaveLength(3));
+    expect(imgs()).toEqual(['https://signed.test/dragon.webp', `https://images.test/${IMAGE_FILE}`, 'https://cdn.test/u/owner1/p/proj_1/refs/mine.webp']);
+    expect(signStudioUrls).toHaveBeenCalledTimes(1);
+    expect(signStudioUrls).toHaveBeenCalledWith(SKY, [skyPath('refs/dragon.webp')]);
+    expect(reopenStandalone).toHaveBeenCalledTimes(1);
+  });
+
+  it('one tap adopts it (pick_option), with a free Undo naming where it came from', async () => {
+    const { act: actSpy, patch } = setup(card(THREE));
+    fireEvent.click(screen.getByRole('button', { name: /Your dragon/ }));
+    await waitFor(() => expect(actSpy).toHaveBeenCalled());
+    expect(actSpy.mock.calls[0][0]).toEqual({ type: 'pick_option', msgId: 'm_find', cardId: 'q_pics', optionId: 'o_dragon' });
+    expect(await screen.findByText('Added your dragon from “Sky Lanterns” · free')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(patch.mock.calls[0][0]).toEqual([{ op: 'ref_remove', owner: { kind: 'style' }, path: 'u/owner1/p/proj_1/refs/adopted.webp' }]);
+  });
+
+  it('a refused pick shows no toast and leaves the question open', async () => {
+    const refused = choice('o_refused', 'A page of writing', { kind: 'image', path: 'u/owner1/p/proj_1/refs/list.webp', from: 'upload' }, 'comic:proj_1:u/owner1/p/proj_1/refs/list.webp');
+    const { act: actSpy } = setup(card([refused, THREE[2]]));
+    fireEvent.click(screen.getByRole('button', { name: /A page of writing/ }));
+    await waitFor(() => expect(actSpy).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /A page of writing/ })).not.toBeDisabled());
+    expect(screen.queryByText(/· free$/)).toBeNull();
+  });
+
+  it('4 at most on a phone, 6 on a desktop', () => {
+    const six = Array.from({ length: 6 }, (_, i) =>
+      choice(`o_${i}`, `Picture ${i + 1}`, { kind: 'image', path: `u/owner1/p/proj_1/refs/p${i}.webp`, from: 'upload' }, `comic:proj_1:u/owner1/p/proj_1/refs/p${i}.webp`)
+    );
+    const phone = setup(card(six), PHONE);
+    expect(within(phone.container).getAllByRole('button', { name: /^Picture \d/ })).toHaveLength(4);
+    phone.unmount();
+    const desk = setup(card(six), DESKTOP);
+    expect(within(desk.container).getAllByRole('button', { name: /^Picture \d/ })).toHaveLength(6);
+  });
+});

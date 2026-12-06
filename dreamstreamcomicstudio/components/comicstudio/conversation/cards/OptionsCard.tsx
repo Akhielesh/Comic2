@@ -27,6 +27,9 @@
 //  - An open question offers "You decide" (the Director picks, says what in one clause and carries on), except a
 //    must-ask (who is in a photo, which edit wins, who says a line). On a phone the own-answer box waits behind
 //    "Something else" until it is wanted (or already holds a draft).
+//  - Picture options (STY-4; style-from-drawings.md § Reuse and refusals): an `image` visual is a picture the person
+//    already has (another of their comics, their Images, this comic). On a question card one tap adopts it (pick_option,
+//    free, no model call) and the toast says "Added … from “…” · free · Undo". A phone shows 4 at most, as above.
 
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CornerDownLeft } from 'lucide-react';
@@ -55,6 +58,8 @@ import { CastAvatar, KindIcon } from './castVisual';
 import { SpeakChoices } from './SpeakChoices';
 import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
+import { adoptToastWords } from '../../style/sourceModel';
+import { titleOfProject, useAdopt, useSourceImageUrl, useSourceProjects } from '../../style/useAdopt';
 
 import { FOCUS_RING, MUTED, SHADOW_SOFT } from '../../../chat/studioDesign';
 
@@ -199,6 +204,16 @@ export const SpotVisual: React.FC<{ visual: Extract<OptionVisual, { kind: 'spot'
   );
 };
 
+/**
+ * An `image` visual (STY-4): a picture the person already has (another of their comics, their Images, this comic). This
+ * comic's own through urlFor; another one's signed once when the tile mounts. Alt text is the option's own words.
+ */
+const ImageVisual: React.FC<{ visual: Extract<OptionVisual, { kind: 'image' }>; doc: ComicDoc | null; urlFor: ComicStudioController['urlFor'] }> = ({ visual, doc, urlFor }) => {
+  const src = useSourceImageUrl(visual, { doc, urlFor });
+  if (!src) return <KindIcon className="h-5 w-5 text-[var(--ds-muted)]" />;
+  return <img src={src} alt="" draggable={false} loading="lazy" decoding="async" className="block h-full w-full select-none object-cover" data-visual="image" />;
+};
+
 /** The picture for one option visual (null when it can't be drawn; the tile still works). */
 export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | null; urlFor: ComicStudioController['urlFor'] }> = ({ visual, doc, urlFor }) => {
   switch (visual.kind) {
@@ -244,6 +259,8 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
       if (!src) return <KindIcon className="h-5 w-5 text-[var(--ds-muted)]" />;
       return <img src={src} alt="" draggable={false} loading="lazy" decoding="async" className="block h-full w-full select-none object-cover" data-visual="drawing" />;
     }
+    case 'image':
+      return typeof visual.path === 'string' && visual.path ? <ImageVisual visual={visual} doc={doc} urlFor={urlFor} /> : null;
     default:
       return null;
   }
@@ -337,7 +354,7 @@ export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
 export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
 
 /** Pictures of the comic itself (a style preview, a balloon crop, a page spot, a drawing) fill the tile edge to edge. */
-const fillsTile = (v: OptionVisual | undefined): boolean => !!v && (v.kind === 'preset' || v.kind === 'balloon' || v.kind === 'spot' || v.kind === 'drawing');
+const fillsTile = (v: OptionVisual | undefined): boolean => !!v && (v.kind === 'preset' || v.kind === 'balloon' || v.kind === 'spot' || v.kind === 'drawing' || v.kind === 'image');
 
 interface TileProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   choice: OptionChoice;
@@ -620,6 +637,8 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
   // On a phone the own-answer box waits behind "Something else" (it opens on its own when it already holds words).
   const [customOpen, setCustomOpen] = useState(false);
   const customRef = useRef<HTMLInputElement>(null);
+  const adopter = useAdopt(studio);
+  const projects = useSourceProjects();
   const all = Array.isArray(card.choices) ? card.choices.filter((c) => c && typeof c.label === 'string') : [];
 
   const serverAnswered = (card.answered || []).filter(Boolean);
@@ -664,7 +683,24 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
   };
 
   const toggle = (c: OptionChoice) => setPicked((prev) => (prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]));
-  const onPick = (c: OptionChoice) => (card.multi ? toggle(c) : answer([c.id], replyFor(c)));
+  // A picture the person already has (find_images' options, STY-4): one tap adopts it (pick_option: free, no model call,
+  // the question answered with it) and the Undo toast says what was added and from where.
+  const adoptPicture = (c: OptionChoice) => {
+    const act = c.action;
+    const msgId = (message ?? messageOf(studio.doc, card.id))?.id;
+    if (!act || act.type !== 'library_use' || !msgId || disabled) return false;
+    const v = isVisual(c.visual) && c.visual.kind === 'image' ? c.visual : undefined;
+    const title = v?.from === 'comic' && v.projectId && v.projectId !== studio.doc?.id ? titleOfProject(projects, v.projectId) : undefined;
+    const where = v?.from === 'image' ? ({ kind: 'image' } as const) : title ? ({ kind: 'comic', title } as const) : ({ kind: 'this' } as const);
+    setLocalAnswer([c.id]);
+    void adopter
+      .pick({ msgId, cardId: card.id, optionId: c.id, itemId: act.itemId, owner: act.to ?? { kind: 'style' }, words: adoptToastWords(c.label, where) })
+      .then((ok) => {
+        if (!ok) setLocalAnswer(null);
+      });
+    return true;
+  };
+  const onPick = (c: OptionChoice) => (card.multi ? toggle(c) : adoptPicture(c) ? undefined : answer([c.id], replyFor(c)));
   const youDecide = offersYouDecide(card) && choices.length > 1;
   const phone = layout.surface === 'phone';
   const showCustom = !!card.allowCustom && !isAnswered && (!phone || customOpen || !!custom.trim());
@@ -777,6 +813,7 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
         </form>
       )}
 
+      {adopter.toast}
       {decided && <p className="mt-2.5 text-[12px] text-[var(--ds-muted)]">You let the Director pick.</p>}
       {isAnswered && !decided && !choices.some(wasChosen) && answered[0] && (
         <p className="mt-2.5 text-[12px] text-[var(--ds-muted)] [overflow-wrap:anywhere]">
