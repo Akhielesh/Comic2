@@ -1,7 +1,7 @@
 // The six looks the app ships sample art for (shared/comic/sampleLooks.ts), measured once with the one fingerprint
 // module (shared/comic/style/fingerprint.ts measureStyle at MEASURE_LONG) from public/assets/comic-sample/<id>-thumb.webp.
 // closestLooks (sourceRules.ts) ranks them against a picture a rule keeps out; nothing measures them at run time.
-// server/src/comic/style/looks.test.ts re-measures the files and fails when a print drifts from its picture.
+// server/src/comic/style/looks.server.test.ts re-measures the files and fails when a print drifts from its picture.
 
 import type { StyleFingerprint } from '../doc.js';
 import type { SampleLook } from '../sampleLooks.js';
