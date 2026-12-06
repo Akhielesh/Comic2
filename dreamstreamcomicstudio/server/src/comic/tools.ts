@@ -75,6 +75,8 @@ import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { LIBRARY_IP_BLOCKLIST } from '../../../shared/comic/library.js';
 import { AXIS_LABEL, foldAccents, hasRead, STYLE_NAME_RE, TRAIT_AXES, TRAIT_CUSTOM_MAX, traitValue } from '../../../shared/comic/style/traits.js';
+import { HELD_TITLES, KIT_KEYS, ORIGINAL_STYLE_KITS, isKitKey, kitTitleIn, withoutKitTitles } from '../../../shared/comic/originalStyles.js';
+import { lookProfileOf } from '../../../shared/comic/style/mix.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, describeUncast, findUncastBeings } from './castScan.js';
 import { costFormatterFor, governDollars, type CostFormatter } from './costText.js';
@@ -119,7 +121,7 @@ import { MODEL_ASK_RE } from './tools/models.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
-import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { measureInBackground } from './style/measure.js';
 import { personWords } from './style/read.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
@@ -949,11 +951,33 @@ const AFTER_NAME_RE = /\b(?:[Ii]n the style of|[Ii]n the manner of|[Ii]nspired b
 const GENERIC_STYLE_WORD_RE =
   /^(?:Japanese|Chinese|Korean|Indian|Persian|Mughal|Arabic|French|Franco|Belgian|Italian|Spanish|Mexican|German|Dutch|Swiss|Nordic|Scandinavian|Celtic|Russian|Soviet|American|British|European|Asian|African|Western|Eastern|Art|Ukiyo|Renaissance|Baroque|Rococo|Victorian|Edwardian|Gothic|Medieval|Golden|Silver|Bronze|Modern|Classic|Classical|Vintage|Retro|Pop|Noir|Manga|Anime|Old|Early|Late|Mid|Bauhaus|Impressionist|Expressionist|Cubist|Futurist|Risograph|Riso|Woodblock|Watercolou?r|Ink|Sunday|Saturday)$/;
 
-/** Whether a style direction names an artist, studio or brand (assets.md §13): never sent to the image model. */
-const namesArtistOrBrand = (name: string, spec: string): boolean => {
-  const text = foldAccents(`${name}. ${spec}`);
+/**
+ * Whether a style direction names an artist, studio or brand (assets.md §13): never sent to the image model. A Studio
+ * Original's title is the one exemption (OWNER-DECISIONS #11; style-from-drawings.md § Studio Originals as looks): it is
+ * taken out first, so "in the style of West of the Glass Hills" passes while "…, drawn like <a real artist>" does not.
+ * One rule; LAY-5 reuses it.
+ */
+export const namesArtistOrBrand = (name: string, spec: string): boolean => {
+  const text = foldAccents(withoutKitTitles(`${name}. ${spec}`));
   if (LIBRARY_IP_BLOCKLIST.test(text) || STYLE_NAME_RE.test(text) || detectNamedIp(text).length) return true;
   return [...text.matchAll(AFTER_NAME_RE)].some((m) => !GENERIC_STYLE_WORD_RE.test(m[1]));
+};
+
+/**
+ * Style words that name a Studio Original are its look, not a spec (style-from-drawings.md § Studio Originals as looks):
+ * the image model never reads a title, so set_style and propose_styles send the Director to use_image {original}, which
+ * adopts the real kit (or, for a book that isn't out yet, says so with the closest published one). With style samples
+ * off there is no kit to adopt, so the Director describes the technique instead.
+ */
+export const kitTitleRedirect = (words: string, samplesOn: boolean): string | undefined => {
+  const hit = kitTitleIn(words);
+  if (!hit) return undefined;
+  if (!samplesOn) return 'Describe the technique in plain words (medium, linework, colour, shading), not a book title, and call again.';
+  if (hit.held) {
+    const closest = HELD_TITLES[hit.key].closest;
+    return `That Studio Original isn't out yet. Call use_image {original:"${hit.key}"}: it says so and offers the closest published look (${ORIGINAL_STYLE_KITS[closest].title}).`;
+  }
+  return `That names a Studio Original: call use_image {original:"${hit.key}"} to give this comic its real look (free, with Undo), not a written spec.`;
 };
 
 export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): DirectorTool[] {
@@ -1329,6 +1353,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           label = preset.name;
         } else if (text(args.spec)) {
           const spec = text(args.spec, 2000);
+          const toKit = kitTitleRedirect(`${text(args.name, 80)}. ${spec}`, samplesOn);
+          if (toKit) throw argError(toKit);
           patch.spec = spec;
           patch.name = text(args.name, 80) || 'Custom style';
           patch.presetId = undefined;
@@ -1365,13 +1391,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     // other comic's tools are today's byte for byte.
     ...(samplesOn && samplesLed(doc(), true) && !doc().handmade
       ? [
-          define(
-            'read_style',
-            'paid',
-            'Study their drawings once and learn the look in words they can correct (states its price; the same drawings again cost nothing). Only when they ask what you see, or want the pages closer to their style.',
-            schema({}),
-            () => spend(ctx, state, { type: 'read_style' })
-          ),
+          // A Studio Original's look alone (STY-5) has no drawings of theirs to read: its words come with the kit.
+          ...(handSamplesOf(doc()).length
+            ? [
+                define(
+                  'read_style',
+                  'paid',
+                  'Study their drawings once and learn the look in words they can correct (states its price; the same drawings again cost nothing). Only when they ask what you see, or want the pages closer to their style.',
+                  schema({}),
+                  () => spend(ctx, state, { type: 'read_style' })
+                )
+              ]
+            : []),
           define(
             'edit_style_trait',
             'free',
@@ -1383,10 +1414,12 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
               off: B('true = keep it off the pages; false = back on.')
             }),
             (args) => {
-              const profile = doc().style.profile;
-              if (!hasRead(profile)) throw argError('Nothing has been learned from their drawings yet: read_style first (it states its price).');
-              const t = profile!.traits.find((x) => x.axis === args.axis);
-              if (!t) throw argError(`No such line. Lines: ${profile!.traits.map((x) => x.axis).join(', ')}.`);
+              // The lines the pages follow: the read's, a Studio Original's, or the mix of both (one merged view).
+              const raw = doc().style.profile;
+              if (!hasRead(raw) && !raw?.original) throw argError('Nothing has been learned from their drawings yet: read_style first (it states its price).');
+              const profile = lookProfileOf(raw)!;
+              const t = profile.traits.find((x) => x.axis === args.axis);
+              if (!t) throw argError(`No such line. Lines: ${profile.traits.map((x) => x.axis).join(', ')}.`);
               const op: Extract<DocOp, { op: 'style_trait' }> = { op: 'style_trait', id: t.id };
               if (typeof args.choice === 'number') {
                 if (args.choice === -1) op.choice = null;
@@ -1401,7 +1434,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
               if (typeof args.off === 'boolean') op.off = args.off;
               if (op.choice === undefined && op.custom === undefined && op.off === undefined) throw argError('Pass choice, words or off.');
               commit([op], `${AXIS_LABEL[t.axis]}`);
-              const now = doc().style.profile?.traits.find((x) => x.id === t.id);
+              const now = lookProfileOf(doc().style.profile)?.traits.find((x) => x.id === t.id);
               captured(`${AXIS_LABEL[t.axis].toLowerCase()} corrected`);
               return now?.off ? `${AXIS_LABEL[t.axis]}: kept off the pages (free).` : `${AXIS_LABEL[t.axis]}: ${now ? traitValue(now) : t.value} (free; the next drawings follow it).`;
             }
@@ -1434,7 +1467,10 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           .map((x) => ({ name: text(x.name, 60), spec: text(x.spec, 1500) }))
           .filter((x) => x.name && x.spec);
         // An artist, studio or brand is never sent to the image model (assets.md §13; decisions-final #5): the
-        // Director's own words reach no screening, so they are checked here before anything is quoted.
+        // Director's own words reach no screening, so they are checked here before anything is quoted. A Studio
+        // Original's title is its real look, adopted for free (never a paid drawn look of words).
+        const toKit = directions.map((x) => kitTitleRedirect(`${x.name}. ${x.spec}`, samplesOn)).find(Boolean);
+        if (toKit) throw argError(toKit);
         if (directions.some((x) => namesArtistOrBrand(x.name, x.spec))) {
           throw argError('Describe the technique, not the artist, studio or brand (for example "soft watercolour washes, loose ink lines") and call propose_styles again.');
         }
@@ -2100,9 +2136,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const choices: OptionChoice[] = raw
           .map((o) => ({ o, label: text(o.label, 60) }))
           .filter(({ label }) => label && !seen.has(label.toLowerCase()) && seen.add(label.toLowerCase()))
-          .slice(0, raw.some((o) => isObject(o.visual) && o.visual.kind === 'image') && state.foundImages?.length ? maxPictureOptionsOf(tv) : maxOptionsOf(tv))
+          .slice(0, raw.some((o) => isObject(o.visual) && ((o.visual.kind === 'image' && state.foundImages?.length) || o.visual.kind === 'original')) ? maxPictureOptionsOf(tv) : maxOptionsOf(tv))
           .map(({ o, label }) => {
-            const choice = choiceOf(d, o, label, cost, turnImages(state), styleSamplesOn(ctx.caps) ? state.foundImages : undefined);
+            const choice = choiceOf(d, o, label, cost, turnImages(state), styleSamplesOn(ctx.caps) ? (state.foundImages ?? []) : undefined);
             if (o.recommended === true && !recommended) {
               recommended = true;
               choice.recommended = true;
@@ -2255,12 +2291,30 @@ const visualSchemaFor = (d: ComicDoc, pictures = false) => {
       };
   if (!pictures) return schema;
   // STY-4 (COMIC_STYLE_SAMPLES on): one of find_images' pictures, adopted by one tap ({kind:'image', n, use?, id?}).
+  // STY-5: a Studio Original's look by its key ({kind:'original', key}), adopted the same way.
   const kind = schema.properties.kind as { type: string; enum: string[] };
   return {
     ...schema,
-    description: `${schema.description} image {n: find_images no., use: look|character|place, id: who/where}.`,
-    properties: { ...schema.properties, kind: { ...kind, enum: [...kind.enum, 'image'] }, n: { type: 'integer' }, use: { type: 'string', enum: ['look', 'character', 'place'] } }
+    description: `${schema.description} image {n: find_images no., use: look|character|place, id: who/where}; original {key}.`,
+    properties: {
+      ...schema.properties,
+      kind: { ...kind, enum: [...kind.enum, 'image', 'original'] },
+      n: { type: 'integer' },
+      use: { type: 'string', enum: ['look', 'character', 'place'] },
+      key: { type: 'string', enum: [...KIT_KEYS] }
+    }
   };
+};
+
+/**
+ * A Studio Original option (STY-5; style-from-drawings.md § Studio Originals as looks): its kit as an `original` visual
+ * (the client draws the kit's crops) and the tile's one-tap action, a free library_use of `original:<key>` into the look.
+ * Only the nine published books: a held title or an unknown key is no option.
+ */
+export const originalChoiceOf = (raw: unknown): { visual: OptionVisual; action: ChoiceAction } | undefined => {
+  if (!isObject(raw) || raw.kind !== 'original' || !isKitKey(raw.key)) return undefined;
+  const action: ChoiceAction = { type: 'library_use', itemId: `original:${raw.key}` };
+  return isChoiceAction(action) ? { visual: { kind: 'original', key: raw.key }, action } : undefined;
 };
 
 /**
@@ -2305,8 +2359,8 @@ export const mustAskOf = (d: ComicDoc, turn: Pick<DirectorTurn, 'userText' | 'fo
 /** One option from the model's arguments: label, a consequence line (with the price in the person's terms when it
  *  spends), the reply it sends, and a picture the comic can show (dropped when it can't; the option stays). */
 const choiceOf = (d: ComicDoc, o: Record<string, unknown>, label: string, cost: CostFormatter, images: readonly RefAsset[], found?: readonly FoundImage[]): OptionChoice => {
-  // A picture of the person's own (STY-4): free, one tap adopts it; never a price.
-  const picture = pictureChoiceOf(d, o.visual, found);
+  // A picture of the person's own (STY-4), or a Studio Original's look (STY-5): free, one tap adopts it; never a price.
+  const picture = found ? (originalChoiceOf(o.visual) ?? pictureChoiceOf(d, o.visual, found)) : undefined;
   if (picture) {
     const said = (text(o.description, OPTION_LIMITS.consequence) || text(o.consequence, OPTION_LIMITS.consequence)).trim();
     const reply = text(o.reply, 600);
@@ -2926,7 +2980,7 @@ const answersPictureQuestion = (doc: Pick<ComicDoc, 'conversation'>): boolean =>
     const m = conversation[i]!;
     if (m.role !== 'assistant') continue;
     return (m.cards || []).some(
-      (c) => c.type === 'options' && !c.answered?.length && (c.choices || []).some((o) => o?.visual?.kind === 'image')
+      (c) => c.type === 'options' && !c.answered?.length && (c.choices || []).some((o) => o?.visual?.kind === 'image' || o?.visual?.kind === 'original')
     );
   }
   return false;
@@ -2939,7 +2993,8 @@ const answersPictureQuestion = (doc: Pick<ComicDoc, 'conversation'>): boolean =>
  */
 export const styleTurnRelevant = (turn: Pick<DirectorTurn, 'userText'>, doc: Pick<ComicDoc, 'brief' | 'cast' | 'places' | 'conversation'>): boolean => {
   const text = turn.userText || '';
-  return !!GROUP_HINTS.style?.test(text) || namesAnotherComic(text, doc) || answersPictureQuestion(doc);
+  // A Studio Original named ("like Harbor", "in the style of The Night Garden Atlas"): use_image {original} adopts it.
+  return !!GROUP_HINTS.style?.test(text) || namesAnotherComic(text, doc) || answersPictureQuestion(doc) || !!kitTitleIn(text);
 };
 
 const groupRelevant = (g: ToolGroup, turn: DirectorTurn, doc: ComicDoc): boolean => {

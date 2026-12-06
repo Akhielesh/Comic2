@@ -15,11 +15,16 @@
 //                                   A rule that blocks it (another member's comic, a web link, a rating, the content
 //                                   check, a photo as a style…) posts a source_note card: one sentence and the closest
 //                                   looks. Never the generic "can't help with that".
+//   use_image {original}            FREE (STY-5) — a Studio Original's look by its key ("in the style of The Night
+//                                   Garden Atlas", "like Harbor": the titles are ours, so they are never an artist
+//                                   or a brand). A held title answers "That Studio Original isn't out yet." with the
+//                                   closest published one.
 
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefOwner } from '../../../../shared/comic/doc.js';
 import { getStylePreset } from '../../../../shared/comic/stylePresets.js';
-import { itemIdOf, sourceItemsOf, type SourceItem } from '../../../../shared/comic/style/sourceRules.js';
+import { itemIdOf, kitKeyOfLook, sourceItemsOf, type SourceItem } from '../../../../shared/comic/style/sourceRules.js';
+import { HELD_TITLES, KIT_KEYS, ORIGINAL_STYLE_KITS } from '../../../../shared/comic/originalStyles.js';
 import { logger } from '../../lib/logger.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { styleTurnRelevant, type DirectorTurn, type FoundImage } from '../tools.js';
@@ -35,7 +40,7 @@ export const FIND_WORKSPACE_MAX = 12;
 
 /** The IMAGES rule (in the prompt only while the group is on). */
 export const IMAGES_RULE =
-  "IMAGES: Never say an image from this person's comics or images can't be used. Find it (find_images) and use it (use_image), or show the pictures as options (ask_user with visual {kind:'image', n}). When a rule blocks one, say which rule in one sentence and offer the closest looks. Another member's comic or a web link: call use_image with from 'member' or 'link' (it posts the reason and the closest looks).";
+  "IMAGES: Never say an image from this person's comics or images can't be used. Find it (find_images) and use it (use_image), or show the pictures as options (ask_user with visual {kind:'image', n}). When a rule blocks one, say which rule in one sentence and offer the closest looks. Another member's comic or a web link: call use_image with from 'member' or 'link' (it posts the reason and the closest looks). A Studio Original named (\"like Harbor\", \"in the style of The Night Garden Atlas\"): use_image {original:key}; ask_user can show one as visual {kind:'original', key}.";
 
 const STOP = new Set([
   'a', 'an', 'the', 'my', 'mine', 'me', 'i', 'from', 'of', 'in', 'on', 'to', 'for', 'and', 'or', 'with', 'use', 'using', 'used', 'put', 'add', 'make', 'it', 'this',
@@ -180,6 +185,7 @@ function useImageTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
       properties: {
         n: { type: 'integer', description: "The picture's number from find_images." },
         from: { type: 'string', enum: ['member', 'link'] },
+        original: { type: 'string', enum: [...KIT_KEYS, ...Object.keys(HELD_TITLES)], description: "A Studio Original's look by its key (always the look)." },
         to: { type: 'string', enum: ['look', 'character', 'place'] },
         id: { type: 'string', description: 'The character or place (id or name) for to character|place.' },
         role: { type: 'string', enum: ['sample', 'inspiration'] }
@@ -190,6 +196,9 @@ function useImageTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
       let itemId: string | undefined;
       if (args.from === 'member' || args.from === 'link') {
         result = refuseOutright(ctx, args.from === 'member' ? 'member' : 'link');
+      } else if (typeof args.original === 'string' && args.original) {
+        itemId = itemIdOf({ kind: 'original', key: args.original });
+        result = await adoptItem(ctx, { itemId }, { origin: 'director' });
       } else {
         const n = typeof args.n === 'number' && Number.isInteger(args.n) ? args.n : undefined;
         const hit = n !== undefined ? turn.foundImages?.[n - 1] : undefined;
@@ -199,14 +208,17 @@ function useImageTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
         itemId = hit.itemId;
         result = await adoptItem(ctx, { itemId, to, ...(args.role === 'inspiration' ? { role: 'inspiration' as const } : {}) }, { origin: 'director' });
       }
-      if (result.ok === true) return `${result.message} Free, with Undo.${result.led ? ' The drawings now lead the look.' : ''}`;
+      if (result.ok === true) {
+        if (result.from === 'original') return `${result.message} Free, with Undo. Inspired by it by default (Exactly is on the Look card).`;
+        return `${result.message} Free, with Undo.${result.led ? ' The drawings now lead the look.' : ''}`;
+      }
       const card = sourceNoteCardOf(result, itemId);
       if (card) {
         const at = turn.cards.findIndex((c) => c.type === 'source_note');
         if (at >= 0) turn.cards.splice(at, 1, card);
         else turn.cards.push(card);
       }
-      const names = result.looks.map((id) => getStylePreset(id)?.name).filter(Boolean);
+      const names = result.looks.map((id) => getStylePreset(id)?.name ?? (kitKeyOfLook(id) ? ORIGINAL_STYLE_KITS[kitKeyOfLook(id)!].title : undefined)).filter(Boolean);
       return `Not used: ${result.words}${names.length ? ` A card shows the closest looks: ${names.join(', ')}.` : ''} Say the reason in one sentence; don't apologise or refuse in general.`;
     }
   );
@@ -218,5 +230,5 @@ export const styleToolGroup: ToolGroup = {
   when: (ctx, turn) => styleSamplesOn(ctx.caps) && !ctx.session.doc.handmade && styleTurnRelevant(turn, ctx.session.doc),
   tools: (ctx, turn) => [findImagesTool(ctx, turn), useImageTool(ctx, turn)],
   promptRules: () => IMAGES_RULE,
-  activity: { find_images: 'Looking through your comics and pictures', use_image: 'Adding your picture' }
+  activity: { find_images: 'Looking through your comics and pictures', use_image: 'Adding the picture' }
 };
