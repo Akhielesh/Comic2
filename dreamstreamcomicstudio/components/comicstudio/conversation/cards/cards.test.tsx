@@ -822,6 +822,8 @@ describe('RecapCard', () => {
     const rows = recapRows(doc);
     expect(rows.find((r) => r.key === 'style')).toMatchObject({ open: true });
     expect(rows.find((r) => r.key === 'format')?.value).toBe('Storybook · 1 page · 4:5');
+    // The drawings lead the look (COMIC_STYLE_SAMPLES): chosen, and named for what it is.
+    expect(recapRows(doc, { drawingsLead: true }).find((r) => r.key === 'style')).toEqual({ key: 'style', label: 'Look', value: 'Your drawings' });
   });
 });
 

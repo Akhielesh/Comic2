@@ -173,8 +173,21 @@ export interface RenderQuoteSamples {
   line: { label: string; count: number; usd: number };
 }
 
-/** The quote line of the drawings' extra reference images. */
-export const SAMPLES_REFS_LABEL = 'extra references (your drawings)';
+/** The quote's one line for extra reference images: the anchors' and the drawings' ride it together. */
+export const EXTRA_REFS_LABEL = 'extra references';
+/** The drawings' extra reference images ride the existing "extra references" line (one line, never a second). */
+export const SAMPLES_REFS_LABEL = EXTRA_REFS_LABEL;
+
+/**
+ * Every "extra references" line of a quote folded into the first one (counts and dollars summed), so a run with
+ * anchors and drawings shows one line. A quote with at most one such line comes back as it was.
+ */
+export const foldExtraRefs = <L extends { label: string; count: number; usd: number }>(lines: readonly L[]): L[] => {
+  const refs = lines.filter((l) => l.label === EXTRA_REFS_LABEL);
+  if (refs.length < 2) return [...lines];
+  const one = { ...refs[0], count: refs.reduce((n, l) => n + l.count, 0), usd: round4(refs.reduce((n, l) => n + l.usd, 0)) };
+  return lines.filter((l) => l === refs[0] || l.label !== EXTRA_REFS_LABEL).map((l) => (l === refs[0] ? one : l));
+};
 
 /**
  * One anchor line of a quote, tagged with how the server prices it: 'sheet' = a character sheet job (jobs.ts
@@ -264,9 +277,31 @@ export function quoteRenderPages(
     ...(heldBackIds ? { heldBackIds } : {})
   };
   const quoted = opts.anchors?.mode !== 'auto' ? base : withAnchorLines(doc, base, pages, sheets, { ...opts, anchors: opts.anchors, lock });
-  // Your drawings lead: the extra reference images they add, as one allowance line (any other comic: today's quote).
+  // Your drawings lead: the extra reference images they add, on the "extra references" line (any other comic: today's quote).
   return samplesLed(doc, true) ? withSampleLines(doc, quoted, pages, sheets, cover, { byok: opts.byok, tier: opts.tier, modelOverride: opts.modelOverride, lock }) : quoted;
 }
+
+/**
+ * Your drawings lead (style-from-drawings.md): an estimate of drawing `pages` (and the `sheets` they need, and the cover)
+ * with the extra reference images the drawings add, exactly as quoteRenderPages adds them, so the board's page card,
+ * "Draw selected", the timeline and the page editor price what the gate will (boardModel.ts estimateDraw). Tier and
+ * override default to the doc's settings, the lock to the doc's own. Any comic the drawings do not lead: `q` as it is.
+ */
+export const withDrawingsRefs = <Q extends SpendEstimate>(
+  doc: ComicDoc,
+  q: Q,
+  pages: Page[],
+  sheets: Character[],
+  o: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; cover?: boolean }
+): Q & { samples?: RenderQuoteSamples } =>
+  samplesLed(doc, true)
+    ? withSampleLines(doc, q, pages, sheets, !!o.cover, {
+        byok: o.byok,
+        tier: o.tier ?? doc.settings.quality,
+        modelOverride: o.modelOverride ?? doc.settings.imageModelOverride,
+        lock: lockFor(doc, o.lock)
+      })
+    : q;
 
 /** The style images today's sheet or cover sends on `spec` (prompts.ts styleReferences, without the drawings). */
 const todayStyleRefs = (spec: ImageModelSpec, doc: ComicDoc): number => {
@@ -282,14 +317,14 @@ const todayStyleRefs = (spec: ImageModelSpec, doc: ComicDoc): number => {
  * today's plan; the drawings take a slot from a character or place, so a page often adds none), plus each sheet's and
  * the cover's drawings over today's style images, at the reference allowance. The run settles to what was sent.
  */
-const withSampleLines = (
+const withSampleLines = <Q extends SpendEstimate>(
   doc: ComicDoc,
-  q: RenderQuote,
+  q: Q,
   pages: Page[],
   sheets: Character[],
   cover: boolean,
   o: { byok: boolean; tier: QualityTier; modelOverride?: string; lock?: ImageModelLock }
-): RenderQuote => {
+): Q & { samples?: RenderQuoteSamples } => {
   const pageSpec = resolveImageJob('page', o.tier, o.modelOverride, o.lock).spec;
   let extra = 0;
   for (const page of pages) {
@@ -305,7 +340,8 @@ const withSampleLines = (
   }
   if (extra <= 0) return q;
   const line = { label: SAMPLES_REFS_LABEL, count: extra, usd: extraRefsUsd(pageSpec, extra, o.byok) };
-  const lines = [...q.lines, line];
+  // One "extra references" line: the anchors' (when the run has them) and the drawings', together.
+  const lines = foldExtraRefs([...q.lines, line]);
   return { ...q, lines, usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), samples: { extraRefs: extra, line } };
 };
 
@@ -497,7 +533,7 @@ const withAnchorLines = (
   const at1k = (label: string, kind: 'place' | 'prop', n: number): AnchorQuoteLine[] => (n > 0 ? [{ label, count: n, usd: round4(sheetUnit * n * markup), kind }] : []);
   const perPage = extraRefsByPage(doc, pages, run, { spec: pageSpec, lock: o.lock, layoutGuide: o.anchors.layoutGuide });
   const extraRefs = [...perPage.values()].reduce((n, v) => n + v, 0);
-  const refLine: AnchorQuoteLine[] = extraRefs > 0 ? [{ label: 'extra references', count: extraRefs, usd: extraRefsUsd(pageSpec, extraRefs, o.byok), kind: 'refs' }] : [];
+  const refLine: AnchorQuoteLine[] = extraRefs > 0 ? [{ label: EXTRA_REFS_LABEL, count: extraRefs, usd: extraRefsUsd(pageSpec, extraRefs, o.byok), kind: 'refs' }] : [];
   const anchorLines = [...charLines, ...at1k('place sheets', 'place', count('place')), ...at1k('prop sheets', 'prop', count('prop')), ...refLine];
   const lines = [...base.lines, ...anchorLines.map(({ kind: _kind, ...line }) => line)];
   const images = run.drawn.length;

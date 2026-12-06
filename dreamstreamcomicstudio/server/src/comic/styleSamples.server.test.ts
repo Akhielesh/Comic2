@@ -17,6 +17,7 @@ import { STYLE_SAMPLES_RULE, runDirectorTurn, styleSamplesLine } from './directo
 import { JOB_TIMINGS, nextStepsFor, sanitizePatchOps, startAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
 import { drawingsAsk, drawingsPicked } from './refs/carried.js';
+import { applySimpleDefaults } from './simpleStart.js';
 import { handSamplesOf, measureStyleSamples, profileKeyOf, wantsMeasure } from './style/measure.js';
 import { buildDirectorTools, createDirectorTurn, type DirectorTool } from './tools.js';
 import { libraryToolGroup } from './tools/library.js';
@@ -256,6 +257,39 @@ describe('the drawings card', () => {
   it('flag off: KID-2\'s card, op for op (no lead anywhere)', () => {
     const picked = drawingsPicked(doc(), [drawing(NEW)], 'young')!;
     expect(JSON.stringify(picked)).not.toContain('style_lead');
+    expect(picked.ops.some((o) => o.op === 'style')).toBe(false);
+  });
+
+  it('a look nobody chose yet counts as chosen once the drawings lead: the default, a tile and a patch all draft it', async () => {
+    const picked = drawingsPicked(doc(), [drawing(NEW)], 'young', { samples: true })!;
+    expect(picked.ops[0]).toEqual({ op: 'style', patch: { status: 'drafted' } });
+    // A tile's patch (and any client patch that makes them lead) is drafted by the server in the same commit.
+    const session = newSession(doc());
+    const ctx = withFiles(testContext(session, { caps: ON }));
+    const both = picked.card.type === 'options' ? picked.card.choices[0] : undefined;
+    const started = await startAction(ctx, { type: 'patch', ops: both?.action?.type === 'patch' ? both.action.ops : [] }, { confirmed: true });
+    expect(started.outcome.status).toBe('done');
+    expect(session.doc.style).toMatchObject({ lead: 'samples', status: 'drafted' });
+    await ctx.settled();
+    // ...and the drawing the tile filed is measured, as on every way the drawings come to lead.
+    expect(session.doc.style.profile?.samples).toEqual([NEW]);
+  });
+
+  it('the Simple start: the drawings lead, the look counts as chosen, and the hand is measured for free', async () => {
+    const session = newSession(doc());
+    const ctx = withFiles(testContext(session, { caps: { ...ON, simple: true } }));
+    const set = applySimpleDefaults(ctx, { voice: 'simple', young: false }, 'a dragon who is scared of the dark', [drawing(NEW)], (commit) => commit());
+    expect(set?.card).toBeDefined();
+    expect(session.doc.style).toMatchObject({ lead: 'samples', strength: 'exact', status: 'drafted' });
+    await ctx.settled();
+    expect(session.doc.style.profile?.samples).toEqual([NEW]);
+    // Flag off: filed as today, nothing leads and nothing is measured.
+    const offSession = newSession(doc());
+    const off = withFiles(testContext(offSession, { caps: { ...OFF, simple: true } }));
+    applySimpleDefaults(off, { voice: 'simple', young: false }, 'a dragon who is scared of the dark', [drawing(NEW)], (commit) => commit());
+    await off.settled();
+    expect(offSession.doc.style.lead).toBeUndefined();
+    expect(offSession.doc.style.profile).toBeUndefined();
   });
 
   it('a tile\'s patch (file to Style and lead, one batch) passes the sanitizer with the flag on, and is refused with it off', () => {
@@ -327,6 +361,20 @@ describe('the Director and the writer', () => {
         expect(session.doc.style.lead).toBeUndefined();
       }
     }
+  });
+
+  it('a young voice\'s drawing at the end of a turn (flag on): the Picked card makes it lead, drafted, and measures it', async () => {
+    const llm = scriptedLlm({ director: [{ text: 'Lovely.' }] });
+    const d = plannedDoc();
+    d.style = { status: 'empty', refs: [], options: [] };
+    const session = newSession(d);
+    const ctx = withFiles(testContext(session, { llm, caps: { ...ON, simple: true, youngCreator: true } }));
+    await runDirectorTurn(ctx, { text: 'here', attachments: [drawing(NEW)] });
+    await ctx.settled();
+    const card = session.doc.conversation.at(-1)!.cards?.find((c) => c.type === 'options' && c.about === 'drawing');
+    expect(card).toMatchObject({ blocking: false });
+    expect(session.doc.style).toMatchObject({ lead: 'samples', status: 'drafted' });
+    expect(session.doc.style.profile?.samples).toEqual([NEW]);
   });
 
   it('the writer: "drawn in the artist\'s own style (2 drawings)" when they lead; today\'s line otherwise', () => {

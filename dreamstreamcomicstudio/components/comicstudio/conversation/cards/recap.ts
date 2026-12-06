@@ -47,8 +47,11 @@ export const hasRecap = (doc: ComicDoc): boolean => {
   );
 };
 
-/** Rows for the recap card, in reading order. Undecided essentials show as open prompts. */
-export const recapRows = (doc: ComicDoc): RecapRow[] => {
+/**
+ * Rows for the recap card, in reading order. Undecided essentials show as open prompts. `drawingsLead` (the comic's
+ * drawings lead its look under COMIC_STYLE_SAMPLES, style-from-drawings.md): the look is chosen, "Your drawings".
+ */
+export const recapRows = (doc: ComicDoc, opts: { drawingsLead?: boolean } = {}): RecapRow[] => {
   const b = doc.brief;
   const f = doc.format;
   const rows: RecapRow[] = [];
@@ -79,7 +82,9 @@ export const recapRows = (doc: ComicDoc): RecapRow[] => {
   if (setting) rows.push({ key: 'setting', label: 'Setting', value: cap(clip(setting, 120)) });
 
   const styleName = clean(doc.style.name);
-  if (doc.style.status === 'empty' || !styleName) {
+  if (opts.drawingsLead) {
+    rows.push({ key: 'style', label: 'Look', value: `Your drawings${doc.style.status === 'locked' ? ' · locked' : ''}` });
+  } else if (doc.style.status === 'empty' || !styleName) {
     rows.push({ key: 'style', label: 'Look', value: 'Not chosen yet — pick a preset (free), or I can draw a few options to compare.', open: true });
   } else {
     rows.push({ key: 'style', label: 'Look', value: `${clip(styleName, 60)}${doc.style.status === 'locked' ? ' · locked' : ''}` });

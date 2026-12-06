@@ -15,7 +15,9 @@ a kill switch). `docs/infrastructure/ENV_MATRIX.md` has the row.
 **Off is today, byte for byte.** No nudge, no tile, no Drawing/Photo words, no Director rule or `set_style` fields,
 `style_lead` and `style_sample` refused by the sanitizer, the compile and the quote ignore `style.lead`. Golden tests
 pin the prompts and request bodies of a comic that is not led, with the flag on and off. A comic left led when the
-flag is later turned off compiles as it did before it was led.
+flag is later turned off compiles as it did before it was led. Its pages keep the spec hash they were drawn with (the
+lead and strength are in it, flag or not), so pages drawn while the drawings led stay current; only pages drawn before
+the lead read out of date, as they already did once the lead was set.
 
 ## 2. When a comic is led
 
@@ -35,6 +37,12 @@ shown. Older comics have no `lead` and keep today's behaviour.
 | Chat | "like my drawings", "my style", "how I draw" → the Director calls `set_style {drawings:true}` with those attachments, with no question and no style words (`STYLE_SAMPLES_RULE`, `server/src/comic/director.ts`; `server/src/comic/tools.ts`). The summary line `STYLE_SAMPLES` tells it whether the drawings lead and that only `switchFrom:"samples"` replaces them |
 | Drawings sent with no purpose | Adult voices get one card, "What should I do with this drawing?", leading with "This is how I draw" (`drawingsAsk`, `server/src/comic/refs/carried.ts`). Young and simple voices keep KID-2's Picked card; its "Draw like this" and "Just the look" now make the drawings lead (as `set_style {drawings:true}` does); "Just the hero" does not |
 | The Your drawings tile | "Draw like these" on a comic that has style images but is not led (older comics included) |
+| Simple start and the Book card | A simple or young voice's drawings lead from the start (`applySimpleDefaults`, `server/src/comic/simpleStart.ts`). On the Book card, picking another look hands the lead back; picking "Your drawing" again makes the drawings lead again, Exactly like mine (`drawingLookOps`, `components/comicstudio/simple/BookCard.tsx`) |
+
+**The look counts as chosen.** Making the drawings lead on a comic with no look yet sets the style to drafted in the
+same change (`withLeadDrafted`, `shared/comic/style/ops.ts`; the server's patch, the Picked card and `set_style` all
+do it), so the Director does not ask for a style, "Draw the character sheets" is offered, and the recap reads
+"Look: Your drawings" (`components/comicstudio/conversation/cards/recap.ts`). A look already chosen keeps its status.
 
 ## 4. The Your drawings tile
 
@@ -87,6 +95,11 @@ the nudge, and `refRanking.isPhotoLikeness` no longer counts a drawing as a like
 - **Style words:** `samplesSpec(profile)` (`shared/comic/style/samplesSpec.ts`) from the measured hand, never
   `DEFAULT_STYLE_SPEC` or a kind preset; `avoidFrom` drops the default avoid items the drawings contradict. No age,
   "child", name, artist or brand is ever written.
+- **Colours:** the drawings' measured palette, never the colours of a preset picked before they led (the Palette line
+  and limited colour mode's "limited palette" both; `resolveStyle` / `colorSentence` in `prompts.ts`). Only a handmade
+  book keeps its own palette. An edit keeps the page's own colours, as before.
+- **Edits** are compiled within a route's reference cap like every other job: the current page stays first, the
+  drawing last, and the characters give way (`compileEdit` with `refCap`).
 - `ensureStyle` and the Director's draft never pick a default preset while the drawings lead (the draft also not when
   the comic has style images). The writer's STYLE line says "drawn in the artist's own style (3 drawings): …".
 - `VersionMeta.refPaths` keeps what a version carried. The Pages tab says "Drawn from 3 of your drawings" (drawings
@@ -98,8 +111,11 @@ the nudge, and `refRanking.isPhotoLikeness` no longer counts a drawing as a like
 | Case | What happens |
 |---|---|
 | A route's reference cap would cut a drawing | `ReferenceCapError` before anything is submitted; the job compiles again within that cap (no provider call, the reservation kept) |
-| One drawing fails to load | The page is drawn from the rest, with a notice: "Couldn't send 1 of your drawings: page 4 was drawn from the other 2." |
-| Every drawing fails (page, sheet, cover) | The job stops before anything is reserved: "Your drawings couldn't be loaded, so page 3 wasn't drawn. Nothing was charged." (retryable) |
+| One drawing fails to load | The job is drawn from the rest. Once the picture is saved, a notice: "Couldn't send 1 of your drawings: page 4 was drawn from the other 2." A draw that then fails, or is cancelled, says nothing of the kind |
+| Every drawing fails (page, sheet, cover, edit) | The job stops before anything is reserved: "Your drawings couldn't be loaded, so page 3 wasn't drawn. Nothing was charged." (retryable) |
+
+The job is named in words (`jobWords`, `server/src/comic/jobs.ts`): "Maya's sheet", "the Harbour sheet", "the cover",
+"page 3", "panel 2 on page 3", and "the edit to page 3", which is made, not drawn.
 
 ## 8. Nothing replaces them unasked
 
@@ -122,8 +138,9 @@ stroke width and variance, line darkness, texture, shading, edge density, detail
 screentone, palette). sharp under the shared slot, content trimmed, 1024 px. Numbers only: no model call.
 
 It runs when the drawings start to lead or change (a drawing added, removed, starred, hidden, `set_style
-{drawings:true}`), and when a drawing is uploaded to Style while they lead (flag at `all`; at `admins` the next
-change measures). Never on a timer, never on page load. The set's bands, centre and palette are committed as the
+{drawings:true}`, the Picked card's "Draw like this" or "Just the look", the Simple start), and when a drawing is
+uploaded to Style while they lead (flag at `all`; at `admins` the next change measures). One helper decides
+(`measureAfter`): the patch, the Director's turn and the Simple start all call it after their commit. Never on a timer, never on page load. The set's bands, centre and palette are committed as the
 server-only op `style_profile`; a drawing's `fp` and `provenance` are server-only (`server/src/comic/sanitize/style.ts`
 strips them from client patches).
 
@@ -132,7 +149,10 @@ strips them from client patches).
 No new price function. The samples beyond today's one style slot go on the plan quote's existing "extra references"
 line (`shared/comic/plan.ts` `extraRefsUsd`: a model's published per-reference price, otherwise `REF_ALLOWANCE_USD`,
 with the platform markup), counted by the same planner that sends them, so the quote and the send agree (parity
-test). People on DreamStream's allowance see words, never `$`. Measuring, the tile, the nudge and every lead change
+test). A run that also draws consistency anchors shows one "extra references" line with both counts (`foldExtraRefs`,
+in the client's quote and the gate's alike). Every surface names the gate's price: the plan card and Draw all
+(`quoteRenderPages`), and the board's page card, Draw selected, the timeline and the page editor (`estimateDraw` and
+`pageDrawUsd` add the same line through `withDrawingsRefs`), so the price sent with Approve is the one the gate checks. People on DreamStream's allowance see words, never `$`. Measuring, the tile, the nudge and every lead change
 are free; drawn pages that go out of date are redrawn only after Approve.
 
 ## 11. Privacy
@@ -167,8 +187,9 @@ drawings never reach `pub/` or public storage. `isOwnRefLane` is unchanged. Tele
   drawings lead, empty, and the nudge, each live on a local copy (no network).
 - Tests (synthetic only): six synthetic media (`shared/comic/style/__fixtures__/synthStyles.ts`) for fingerprint
   stability; `samples.test.ts`; `prompts.samples.test.ts` (legend, craft line, golden off/not-led identity);
-  `imageClient.samples.test.ts`; `jobs.samples.test.ts`; `samples.parity.test.ts` (every model's plan, quote = send);
-  `styleSamples.server.test.ts`; the tile at 320, 768, 1440 and 852×393 and every surface in
+  `imageClient.samples.test.ts`; `jobs.samples.test.ts` (the notices' words and timing); `samples.parity.test.ts`
+  (every model's plan, quote = send); `styleSamples.server.test.ts` (the look counts as chosen, measured on the Picked
+  card and the Simple start); `boardModel.test.ts` (the board's prices = the gate's); `BookCard.test.tsx`; the tile at 320, 768, 1440 and 852×393 and every surface in
   `components/comicstudio/style/*.test.tsx`.
 
 ## 14. Left for later

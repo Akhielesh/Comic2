@@ -3,6 +3,7 @@
 // the server's sanitizer is server/src/comic/sanitize/style.ts.
 
 import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StyleProfile } from '../doc.js';
+import type { DocOp } from '../ops.js';
 
 export type StyleStrength = 'exact' | 'inspired';
 export type SampleRole = 'sample' | 'inspiration';
@@ -19,6 +20,18 @@ export const STYLE_CLIENT_OPS = ['style_lead', 'style_sample'] as const;
 export const STYLE_SERVER_OPS = ['style_profile'] as const;
 
 const withStyle = (doc: ComicDoc, style: StyleBible): ComicDoc => ({ ...doc, style });
+
+/**
+ * The drawings made to lead a look nobody chose yet: the look counts as chosen (drafted) in the same change, as
+ * set_style {drawings:true} does, so the Director does not ask for a style, the sheets step shows and the recap does not
+ * read "Not chosen yet". A change that sets a status itself, or a look already chosen, is left as it is.
+ */
+export const withLeadDrafted = (doc: Pick<ComicDoc, 'style'>, ops: readonly DocOp[]): DocOp[] => {
+  if (doc.style.status !== 'empty') return [...ops];
+  if (!ops.some((op) => op.op === 'style_lead' && op.lead === 'samples')) return [...ops];
+  if (ops.some((op) => op.op === 'style' && op.patch.status !== undefined)) return [...ops];
+  return [{ op: 'style', patch: { status: 'drafted' } }, ...ops];
+};
 
 const mapRefs = (style: StyleBible, fn: (r: RefAsset) => RefAsset): RefAsset[] | undefined => {
   if (!style.refs) return style.refs;

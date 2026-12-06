@@ -23,6 +23,8 @@ import { newId, type Character, type ComicDoc, type WorkPlan } from '../../../sh
 import type { DocOp } from '../../../shared/comic/ops';
 import { sheetTargets } from '../../../shared/comic/plan';
 import { isSampleLook } from '../../../shared/comic/sampleLooks';
+import { styleSamplesOn } from '../../../shared/comic/capabilities';
+import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets';
 import { plainCopy } from '../../../shared/comic/voice';
 import { bookHappens, planMaxUsd, planTotalUsd, scaledBookTotal, stopHeadline } from '../../../shared/comic/workPlan';
@@ -70,26 +72,36 @@ const sampleLook = (id: string | undefined): boolean => !!id && isSampleLook(id)
 
 /**
  * "Your drawing": the sample look's written style taken away again, so the drawings (style.refs, kept) guide the look
- * as they did after the Simple start. One style patch with its own Undo; nothing when no sample look is set.
+ * as they did after the Simple start. One patch with its own Undo; nothing when it would change nothing.
+ *
+ * `samplesOn` (COMIC_STYLE_SAMPLES for this person; style-from-drawings.md): the drawings in Style LEAD the look again,
+ * exactly as the Simple start set it (a picked look handed the lead back to the words), and the look counts as chosen.
  */
-export const drawingLookOps = (doc: Pick<ComicDoc, 'style'>): DocOp[] =>
-  doc.style.presetId
-    ? [
-        {
-          op: 'style',
-          patch: {
-            status: 'empty',
-            presetId: CLEAR,
-            name: CLEAR,
-            spec: CLEAR,
-            palette: CLEAR,
-            linework: CLEAR,
-            avoid: CLEAR,
-            ...(doc.style.board ? { board: CLEAR } : {})
-          }
-        }
-      ]
-    : [];
+export const drawingLookOps = (doc: Pick<ComicDoc, 'style'>, samplesOn = false): DocOp[] => {
+  const lead = samplesOn && styleSamplesOf(doc).length > 0 && doc.style.lead !== 'samples';
+  if (!doc.style.presetId && !lead) return [];
+  const ops: DocOp[] = [];
+  if (doc.style.presetId) {
+    ops.push({
+      op: 'style',
+      patch: {
+        // Flag off: today's patch exactly (the written look taken away, nothing chosen).
+        status: lead || (samplesOn && doc.style.lead === 'samples') ? 'drafted' : 'empty',
+        presetId: CLEAR,
+        name: CLEAR,
+        spec: CLEAR,
+        palette: CLEAR,
+        linework: CLEAR,
+        avoid: CLEAR,
+        ...(doc.style.board ? { board: CLEAR } : {})
+      }
+    });
+  } else if (doc.style.status === 'empty') {
+    ops.push({ op: 'style', patch: { status: 'drafted' } });
+  }
+  if (lead) ops.push({ op: 'style_lead', lead: 'samples', strength: doc.style.strength ?? 'exact' });
+  return ops;
+};
 
 // The tiles sit three in a row once their row is 19rem wide (each tile's words then have about 78 px: "watercolor",
 // "FRIENDS" and its chevron fit). Narrower (a phone's conversation column) each tile is a row of its own, the picture at
@@ -315,7 +327,10 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const drawingUrl = drawing ? studio.urlFor(drawing.path, { width: 320 }) : undefined;
   const presetId = sampleLook(doc.style.presetId) ? doc.style.presetId : undefined;
   const preset = presetId ? getStylePreset(presetId) : undefined;
-  const drawingLook = !presetId && !!drawing;
+  // Your drawings lead (flag on): "Your drawing" is the look exactly while they lead what is drawn; flag off, while no
+  // sample look is set (today's card).
+  const samplesOn = styleSamplesOn(studio.caps);
+  const drawingLook = samplesOn ? samplesLed(doc, true) : !presetId && !!drawing;
   const story = (doc.brief.logline || doc.brief.premise || '').trim();
   const named = (doc.brief.title || '').trim();
   const title = named && named !== 'Untitled comic' ? named : 'Your book';
@@ -351,7 +366,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
     pick(`Changed the look to ${next.name}`, () => studio.patch(presetOps(doc, next), { label: `look: ${next.name}` }));
   };
   const pickDrawingLook = () => {
-    const ops = drawingLookOps(doc);
+    const ops = drawingLookOps(doc, samplesOn);
     if (drawingLook || !ops.length) return setPicker(null);
     pick('Changed the look to your drawing', () => studio.patch(ops, { label: 'look: your drawing' }));
   };

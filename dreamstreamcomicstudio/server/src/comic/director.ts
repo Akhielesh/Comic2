@@ -27,6 +27,7 @@ import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
 import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
+import { measureAfter } from './style/measure.js';
 import {
   composeTurnReply,
   detectNamedIp,
@@ -1224,6 +1225,8 @@ async function directorTurnBody(
         if (ask) cards.push(ask);
         if (drawn) {
           receiptWatch.record(() => ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' }));
+          // Drawings that now lead are measured for free, as on every other way they come to lead.
+          measureAfter(ctx, drawn.ops);
           cards.push(drawn.card);
         }
         const who = whoIsInTheseCard(ctx.session.doc, images);

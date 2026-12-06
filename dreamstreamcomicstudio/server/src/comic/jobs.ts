@@ -110,7 +110,8 @@ import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHeal
 import type { OpsOrigin } from '../../../shared/comic/events.js';
 import { DEFAULT_CAPS, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
-import { measureInBackground, wantsMeasure } from './style/measure.js';
+import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
+import { measureAfter } from './style/measure.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -121,6 +122,7 @@ import { languageSpec } from '../../../shared/comic/languages.js';
 import {
   LOW_QC_SCORE as PLAN_LOW_QC_SCORE,
   coverNeedsDraw,
+  foldExtraRefs,
   handmadeQcExtraUsd,
   missingSheetsFor as planMissingSheets,
   pageTargets as planPageTargets,
@@ -1202,10 +1204,11 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
     // Anchors (Ship 2, B4): the quote's anchor lines, re-priced by kind — never a fixed slice of `lines` (the base has
     // 0–3 lines). Absent until the run draws anchors (runDrawsAnchors), so today's quote is byte for byte unchanged.
     const anchorLines = q.anchors?.lines.length ? repriceAnchorLines(doc, q.anchors.lines, byok, prices, pin) : [];
-    // Your drawings lead: their extra reference images, taken as quoted (the reference allowance; style-from-drawings.md).
+    // Your drawings lead: their extra reference images, taken as quoted (the reference allowance; style-from-drawings.md),
+    // ride the one "extra references" line with the anchors' (foldExtraRefs, as the client's quote does).
     const sampleLines = q.samples ? [q.samples.line] : [];
     if (!anchorLines.length && !sampleLines.length) return { usd: priced.usd, imageCount: q.imageCount, model: q.model, lines: priced.lines };
-    const lines = [...priced.lines, ...anchorLines, ...sampleLines];
+    const lines = foldExtraRefs([...priced.lines, ...anchorLines, ...sampleLines]);
     return { usd: round4(lines.reduce((sum, l) => sum + l.usd, 0)), imageCount: q.imageCount, model: q.model, lines };
   }
   if (action.type === 'recheck_page') {
@@ -4223,6 +4226,7 @@ class RenderRun {
       ],
       'Reuse drawing'
     );
+    if (prepared.samplesNote) this.notices.push(noticeCard('warn', prepared.samplesNote));
     this.releaseShare(saved);
     this.savedUsd = round4(this.savedUsd + saved);
     this.results.push({ job, ok: true, savedUsd: saved, reuse: rule, ...(aspect ? { aspect } : {}) });
@@ -4599,6 +4603,7 @@ class RenderRun {
     );
     // A scheduled run's next page may start now (settle 'stored'; B7).
     job.onStored?.();
+    if (prepared.samplesNote) this.notices.push(noticeCard('warn', prepared.samplesNote));
     this.results.push({ job, ok: true, ...(aspect ? { aspect } : {}), ...(rateLimited ? { rateLimited } : {}), ...(saferTake ? { saferTake } : {}) });
     if (saferTake) logger.info('comic_image_safe_take_ok', { projectId: ctx.projectId, target: renderTargetKey(job.target) });
     end(true);
@@ -4813,7 +4818,7 @@ class RenderRun {
   private async prepare(
     job: ImageJob,
     opts: CompileOpts
-  ): Promise<{ compiled: CompiledImageJob; references: ImageReference[]; docAtCompile: ComicDoc; jobHash: string; meta: VersionMeta }> {
+  ): Promise<{ compiled: CompiledImageJob; references: ImageReference[]; docAtCompile: ComicDoc; jobHash: string; meta: VersionMeta; samplesNote?: string }> {
     // Use the live doc (freshly drawn sheets/pages) but pin the model/quality to what was
     // quoted and authorised, so a mid-run settings change can't pick a pricier/gated model.
     const live = this.session.doc;
@@ -4962,19 +4967,16 @@ class RenderRun {
       result = { compiled: compileWith(withoutAssets(docAtCompile, new Set(collectAssetPaths(docAtCompile)))), references: [], attached: [] };
     }
     const { compiled, references, attached } = result;
+    let samplesNote: string | undefined;
     if (samplesWanted > 0) {
       const sent = compiled.references.filter((r) => r.sample).length;
-      const what = job.label.charAt(0).toLowerCase() + job.label.slice(1);
       // Every drawing failed to load: stop before anything is reserved, rather than draw in another hand.
-      if (!sent || !references.some((r) => r.sample)) {
-        throw new StudioError('NOT_FOUND', `Your drawings couldn't be loaded, so ${what} wasn't drawn. Nothing was charged.`, { status: 404, retryable: true });
-      }
-      if (samplesLost > 0) {
-        this.notices.push(noticeCard('warn', `Couldn't send ${samplesLost} of your drawings: ${what} was drawn from the other ${sent}.`));
-      }
+      if (!sent || !references.some((r) => r.sample)) throw drawingsUnloaded(job.label);
+      // Said once the picture is saved (drawPrepared, adopt): a draw that then fails never claims it was drawn.
+      if (samplesLost > 0) samplesNote = drawingsLostLine(job.label, samplesLost, sent);
     }
     const jobHash = jobHashOf({ specId: compiled.spec.id, resolution: compiled.resolution, aspect: compiled.aspect, prompt: compiled.prompt, referencePaths: attached });
-    return { compiled, references, docAtCompile, jobHash, meta: this.versionMeta(job, compiled, docAtCompile, attached, jobHash) };
+    return { compiled, references, docAtCompile, jobHash, meta: this.versionMeta(job, compiled, docAtCompile, attached, jobHash), ...(samplesNote ? { samplesNote } : {}) };
   }
 
   /**
@@ -6668,11 +6670,36 @@ const restoredSheet = (v: unknown, known: Map<string, AssetRef>, restore?: Resto
   return { status, history, ...(asset ? { asset } : {}), ...(specHash && asset ? { specHash } : {}), updatedAt: Date.now() } as RenderState;
 };
 
+/**
+ * A job's name inside a sentence, from its label: "Maya's sheet", "the Harbour sheet", "the cover", "page 3", "the edit
+ * to page 3", "panel 2 on page 3". Used by the "Your drawings lead" lines (style-from-drawings.md).
+ */
+export const jobWords = (label: string): string => {
+  const sheet = /^Sheet: (.+)$/.exec(label);
+  if (sheet) return `${sheet[1].trim()}'s sheet`;
+  const place = /^Location: (.+)$/.exec(label);
+  if (place) return `the ${place[1].trim().replace(/^the\s+/i, '')} sheet`;
+  if (label === 'Cover') return 'the cover';
+  const edit = /^Edit page (\d+)$/.exec(label);
+  if (edit) return `the edit to page ${edit[1]}`;
+  return label.charAt(0).toLowerCase() + label.slice(1);
+};
+
+/** Every drawing this job meant to send failed to load: it stops before anything is reserved. */
+export const drawingsUnloaded = (label: string): StudioError =>
+  new StudioError('NOT_FOUND', `Your drawings couldn't be loaded, so ${jobWords(label)} wasn't ${/^Edit page /.test(label) ? 'made' : 'drawn'}. Nothing was charged.`, { status: 404, retryable: true });
+
+/** Some of the drawings could not be sent: the line said once the picture is saved. */
+export const drawingsLostLine = (label: string, lost: number, sent: number): string =>
+  `Couldn't send ${lost} of your drawings: ${jobWords(label)} was ${/^Edit page /.test(label) ? 'made' : 'drawn'} from the other ${sent}.`;
+
 function applyPatch(ctx: StudioContext, ops: unknown, opts: RunActionOptions): ActionOutcome {
   const sanitized = sanitizePatchOps(ctx.session.doc, ops, sanitizeCtxFor(ctx, opts));
-  commitAs(ctx, sanitized, originOf(opts));
-  // Your drawings lead: drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
-  if (styleSamplesOn(ctx.caps) && wantsMeasure(ctx.session.doc, sanitized)) measureInBackground(ctx);
+  // Your drawings lead: made to lead a look nobody chose yet, the look counts as chosen in the same change (a tile, a
+  // nudge or the Style tab, as set_style does).
+  commitAs(ctx, withLeadDrafted(ctx.session.doc, sanitized), originOf(opts));
+  // Drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
+  measureAfter(ctx, sanitized);
   return { status: 'done', message: `Saved ${plural(sanitized.length, 'change')}.` };
 }
 

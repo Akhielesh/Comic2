@@ -443,9 +443,12 @@ export const resolveStyle = (doc: ComicDoc, rating?: ContentRating, drawings = f
   // Your drawings lead: the words are written from the drawings' measured hand (never a preset or the default spec).
   if (drawings) {
     const words = samplesSpec(doc.style.profile, { strength: doc.style.strength });
+    // The palette is the drawings' measured one: a preset picked before they led leaves its colours in style.palette,
+    // and those never speak over the drawings. A handmade book's palette is its own measured crayons (handmadeStyle).
+    const handmade = doc.style.presetId === HANDMADE_PRESET_ID;
     return {
       spec: words.spec,
-      palette: doc.style.palette?.length ? doc.style.palette : words.palette,
+      palette: handmade && doc.style.palette?.length ? doc.style.palette : words.palette,
       linework: words.linework,
       avoid: withSafetyAvoid(words.avoid, SAFETY_AVOID[ceilingRating(doc, rating)]),
       ...(doc.style.presetId === HANDMADE_PRESET_ID ? { presetId: doc.style.presetId } : {})
@@ -469,12 +472,13 @@ export const resolveStyle = (doc: ComicDoc, rating?: ContentRating, drawings = f
 };
 
 /** "full color" / "black and white with grey tones only" / "limited palette: …". */
-export const colorSentence = (doc: ComicDoc, opts: { storyFixes?: boolean } = {}): string => {
+export const colorSentence = (doc: ComicDoc, opts: { storyFixes?: boolean; drawings?: boolean } = {}): string => {
   switch (doc.format.colorMode) {
     case 'bw':
       return 'black and white with grey tones only';
     case 'limited': {
-      const words = paletteWords(resolveStyle(doc).palette, opts);
+      // Your drawings lead: the limited palette is theirs too (resolveStyle's samples branch).
+      const words = paletteWords(resolveStyle(doc, undefined, opts.drawings === true).palette, { storyFixes: opts.storyFixes });
       return `limited palette: ${words || 'two or three flat ink colors plus black and paper white'}`;
     }
     default:
@@ -2034,7 +2038,7 @@ export const compilePage = (doc: ComicDoc, page: Page, opts: { previousPage?: Pa
     : 'ART STYLE — apply identically in every panel:';
   const header =
     `Create one finished comic page as a single image: ${withArticle(KIND_TEXT[doc.format.kind] || 'comic book')} page, ` +
-    `${colorSentence(doc, { storyFixes: fixes })}. ${craft}\n` +
+    `${colorSentence(doc, { storyFixes: fixes, drawings })}. ${craft}\n` +
     frameSentence(aspect, 'page');
 
   const placeIds = [...new Set(page.panels.map((p) => p.placeId).filter((id): id is string => !!id))];
@@ -2396,7 +2400,8 @@ export const compileEdit = (
       instruction: 'Shows only where to make the change.'
     });
   }
-  let total = Math.max(0, spec.refs.total) - refs.length;
+  // A route's reference cap (refCap) clamps the budget as on every other job, so the recompile it asks for fits.
+  let total = Math.max(0, Math.min(spec.refs.total, args.refCap ?? spec.refs.total)) - refs.length;
   // Your drawings lead: the best drawing rides with every edit (its slot is held back from the characters).
   const drawings = drawingsLead(doc, args);
   const sampleHold = drawings && total > 0 ? 1 : 0;
@@ -2561,7 +2566,7 @@ export const compileCover = (doc: ComicDoc, opts: CompileOptions & Pick<PageComp
 
   // Your drawings lead: the cover is as finished as the drawings, never "published-quality".
   const opening = drawings
-    ? `${COVER_TEXT[doc.format.kind] || COVER_TEXT.comic}, ${colorSentence(doc, { storyFixes: fixes })}. ${samplesCraft(doc).replace(/\bpage\b/, 'cover')} `
+    ? `${COVER_TEXT[doc.format.kind] || COVER_TEXT.comic}, ${colorSentence(doc, { storyFixes: fixes, drawings })}. ${samplesCraft(doc).replace(/\bpage\b/, 'cover')} `
     : `${COVER_TEXT[doc.format.kind] || COVER_TEXT.comic}, published-quality, ${colorSentence(doc, { storyFixes: fixes })}. `;
   const titleLine = textless
     ? `${opening}TEXTLESS COVER: the title is added later as editable text, so keep the ${band.side} ${band.pct}% of the image calm and uncluttered ` +

@@ -386,7 +386,11 @@ the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a p
 - Nothing replaces them unasked: `pick_style`, `use_preset` and `set_style` need `switchFrom:'samples'`, which the
   studio's style controls send on a tap. A look picked there applies with "Now using “X”. Your drawings are kept in
   Style. [Undo]".
-- The extra references go on the plan quote's existing "extra references" line; a lost drawing is said in a notice,
-  and when none can be loaded the job stops before anything is reserved ("Nothing was charged.").
+- Leading with the drawings counts as choosing a look (the recap says "Look: Your drawings"), and they are measured
+  however they came to lead, the Picked card and the Simple start included.
+- The extra references go on the plan quote's one "extra references" line, and the board's page card, Draw selected,
+  the timeline and the page editor name the same price as the gate. A lost drawing is said in a notice once the
+  picture is saved ("Couldn't send 1 of your drawings: Maya's sheet was drawn from the other 2."), and when none can
+  be loaded the job stops before anything is reserved ("Nothing was charged.").
 
 The whole feature: [`style-from-drawings.md`](style-from-drawings.md).

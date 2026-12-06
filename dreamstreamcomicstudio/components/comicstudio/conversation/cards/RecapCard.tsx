@@ -16,6 +16,8 @@ import { FormatPanel } from '../panels/FormatPanel';
 import { StylePanel } from '../panels/StylePanel';
 import { CastAvatar, castAriaLabel, castRoleLabel, groupCount } from './castVisual';
 import { hasRecap, recapRows, type RecapKey } from './recap';
+import { styleSamplesOn } from '../../../../shared/comic/capabilities';
+import { samplesLed } from '../../../../shared/comic/style/sampleSet';
 import { useVoice } from '../../voice/useVoice';
 
 type RecapCardData = Extract<Card, { type: 'recap' }>;
@@ -67,7 +69,7 @@ export const RecapCard: React.FC<{ card: RecapCardData; studio: ComicStudioContr
     );
   }
 
-  const rows = recapRows(doc);
+  const rows = recapRows(doc, { drawingsLead: samplesLed(doc, styleSamplesOn(studio.caps)) });
   const cast = doc.cast.slice(0, MAX_CAST_CHIPS);
   const moreCast = doc.cast.length - cast.length;
   const drawnAny = doc.pages.some((p) => p.render.status === 'ready');

@@ -10,6 +10,7 @@ import { STYLE_MEASURES } from './fingerprint';
 import { avoidFrom, DEFAULT_AVOID, fingerprintWords, markerCrayonSpec, samplesSpec, strokePercentOf, type MeasureMids } from './samplesSpec';
 import { isDrawingRef, pickSamples, SAMPLES_MAX, sampleSet, samplesLed, samplesSent, sampleSlots } from './sampleSet';
 import { styleSamplesCapsFromEnv, styleSamplesOn } from '../capabilities';
+import { EXTRA_REFS_LABEL, foldExtraRefs, quoteRenderPages } from '../plan';
 
 const BANNED = /\b(child|children|kid|kids|toddler|years? old|aged? \d|\d+-year|professional(ly)?|published-quality|picasso|disney|pixar|marvel|ghibli)\b/i;
 
@@ -196,6 +197,32 @@ describe('COMIC_STYLE_SAMPLES', () => {
     expect(styleSamplesOn(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'off' }, true))).toBe(false);
     expect(styleSamplesOn(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'admins' }, false))).toBe(false);
     expect(styleSamplesOn(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'admins' }, true))).toBe(true);
+  });
+});
+
+describe('the quote: one "extra references" line', () => {
+  it('folds every extra-references line into the first, summing counts and dollars; one or none comes back as it was', () => {
+    const pages = { label: 'pages', count: 6, usd: 1.2 };
+    const sheets = { label: 'place sheets', count: 3, usd: 0.3 };
+    expect(foldExtraRefs([pages, sheets])).toEqual([pages, sheets]);
+    const one = { label: EXTRA_REFS_LABEL, count: 8, usd: 0.0816 };
+    expect(foldExtraRefs([pages, one, sheets])).toEqual([pages, one, sheets]);
+    expect(foldExtraRefs([pages, one, sheets, { label: EXTRA_REFS_LABEL, count: 4, usd: 0.0408 }])).toEqual([pages, { label: EXTRA_REFS_LABEL, count: 12, usd: 0.1224 }, sheets]);
+  });
+
+  it('a run with anchors and drawings leading shows one line, the anchors\' references and the drawings\' together', () => {
+    const led = withDrawings([drawing('u/x/p/c/img/a.png'), drawing('u/x/p/c/img/b.png', { best: true }), drawing('u/x/p/c/img/c.png')], { lead: 'samples', strength: 'exact', presetId: undefined });
+    for (const byok of [false, true]) {
+      const q = quoteRenderPages(led, { byok, tier: 'standard', anchors: { mode: 'auto', kinds: { places: true } } });
+      expect(q.anchors?.extraRefs, `byok ${byok}`).toBeGreaterThan(0);
+      expect(q.samples?.extraRefs, `byok ${byok}`).toBeGreaterThan(0);
+      const refs = q.lines.filter((l) => l.label === EXTRA_REFS_LABEL);
+      expect(refs, `byok ${byok}`).toHaveLength(1);
+      expect(refs[0].count, `byok ${byok}`).toBe(q.anchors!.extraRefs + q.samples!.extraRefs);
+      const anchorRefs = q.anchors!.lines.find((l) => l.kind === 'refs')!;
+      expect(refs[0].usd, `byok ${byok}`).toBeCloseTo(anchorRefs.usd + q.samples!.line.usd, 4);
+      expect(q.usd, `byok ${byok}`).toBe(Math.round(q.lines.reduce((s, l) => s + l.usd, 0) * 10000) / 10000);
+    }
   });
 });
 

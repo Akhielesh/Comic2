@@ -8,6 +8,7 @@
 
 import { bandsOf, centreOf, MEASURE_LONG, measureStyle } from '../../../../shared/comic/style/fingerprint.js';
 import { hashString } from '../../../../shared/comic/hash.js';
+import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefAsset, StyleFingerprint, StyleProfile } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
@@ -110,4 +111,13 @@ export const measureInBackground = (ctx: Pick<StudioContext, 'session' | 'assets
       return { status: 'nothing' } as MeasureOutcome;
     })
   );
+};
+
+/**
+ * After a commit: measure when the flag admits this person and the change made the drawings lead, or changed the set
+ * they lead with (wantsMeasure). Every path that commits a lead goes through here: a patch, the Picked card, the Simple
+ * start and set_style.
+ */
+export const measureAfter = (ctx: Pick<StudioContext, 'caps' | 'session' | 'assets' | 'projectId' | 'track'>, ops: readonly DocOp[]): void => {
+  if (styleSamplesOn(ctx.caps) && wantsMeasure(ctx.session.doc, ops)) measureInBackground(ctx);
 };

@@ -9,7 +9,7 @@ import { asset } from '../../../shared/comic/__fixtures__/consistencyBooks.js';
 import type { ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
 import { quoteRenderPages, SAMPLES_REFS_LABEL } from '../../../shared/comic/plan.js';
 import { ReferenceCapError } from './imageClient.js';
-import { JOB_TIMINGS, estimateSpendAction, runAction } from './jobs.js';
+import { JOB_TIMINGS, drawingsLostLine, drawingsUnloaded, estimateSpendAction, jobWords, runAction } from './jobs.js';
 import { fakeImages, newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
 import { checkRenderSafety, onRenderVerdict } from './safety/index.js';
 import { StudioError } from './types.js';
@@ -94,6 +94,18 @@ describe('a render run its drawings lead (flag on)', () => {
     expect(errorTexts(ctx)).toContain("Your drawings couldn't be loaded, so page 1 wasn't drawn. Nothing was charged.");
   });
 
+  it('one drawing lost and the draw then fails: no line says the page was drawn', async () => {
+    const session = newSession(ledDoc());
+    const images = fakeImages(() => new StudioError('PROVIDER_ERROR', 'The image service is down.', { status: 502, retryable: false }));
+    const ctx = testContext(session, { caps: ON, images });
+    ctx.assetsFake.missing.add(SAMPLES[0]);
+    await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, { confirmed: true }).catch(() => undefined);
+    await ctx.settled();
+    expect(images.calls.length).toBeGreaterThan(0);
+    expect(session.doc.pages[0].render.status).not.toBe('ready');
+    expect(errorTexts(ctx)).not.toContain('was drawn from the other');
+  });
+
   it('a route cap that would cut a drawing: compiled again within it and sent once, inside the same reservation', async () => {
     const session = newSession(ledDoc());
     const images = fakeImages((req, i) => (i === 0 ? new ReferenceCapError(1) : req.references.length <= 1 && req.references[0]?.sample ? undefined : new Error('not recompiled within the cap')));
@@ -105,6 +117,28 @@ describe('a render run its drawings lead (flag on)', () => {
     expect(images.calls[1].references[0].sample).toBe(true);
     expect(session.doc.pages[0].render.status).toBe('ready');
     expect(ctx.billingFake.reserves.filter((r) => r.operation !== 'text')).toHaveLength(1);
+  });
+});
+
+describe('the lines name the job in words', () => {
+  it('a sheet, a place, the cover, a page, an edit and a panel each read as part of a sentence', () => {
+    expect(jobWords('Sheet: Maya')).toBe("Maya's sheet");
+    expect(jobWords('Location: The Harbour')).toBe('the Harbour sheet');
+    expect(jobWords('Location: Night Market')).toBe('the Night Market sheet');
+    expect(jobWords('Cover')).toBe('the cover');
+    expect(jobWords('Page 4')).toBe('page 4');
+    expect(jobWords('Edit page 3')).toBe('the edit to page 3');
+    expect(jobWords('Panel 2 on page 3')).toBe('panel 2 on page 3');
+  });
+
+  it('what a lost drawing says, and what all of them lost says (an edit is made, not drawn)', () => {
+    expect(drawingsLostLine('Sheet: Maya', 1, 2)).toBe("Couldn't send 1 of your drawings: Maya's sheet was drawn from the other 2.");
+    expect(drawingsLostLine('Edit page 3', 2, 1)).toBe("Couldn't send 2 of your drawings: the edit to page 3 was made from the other 1.");
+    const cover = drawingsUnloaded('Cover');
+    expect(cover.userMessage).toBe("Your drawings couldn't be loaded, so the cover wasn't drawn. Nothing was charged.");
+    expect([cover.code, cover.status, cover.retryable]).toEqual(['NOT_FOUND', 404, true]);
+    expect(drawingsUnloaded('Location: The Harbour').userMessage).toBe("Your drawings couldn't be loaded, so the Harbour sheet wasn't drawn. Nothing was charged.");
+    expect(drawingsUnloaded('Edit page 2').userMessage).toBe("Your drawings couldn't be loaded, so the edit to page 2 wasn't made. Nothing was charged.");
   });
 });
 

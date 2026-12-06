@@ -30,7 +30,7 @@ import {
   type SpendEstimate
 } from '../../../shared/comic/models';
 import type { PriceBook } from '../../../shared/comic/modelLock';
-import { estimateDocJobs, missingSheetsFor, pageTargets, quoteLockOf } from '../../../shared/comic/plan';
+import { estimateDocJobs, missingSheetsFor, pageTargets, quoteLockOf, withDrawingsRefs } from '../../../shared/comic/plan';
 import { styleDirectionsQuoteUsd } from '../../../shared/comic/priceBook';
 import type { StylePreset } from '../../../shared/comic/stylePresets';
 import type { StudioController } from '../types';
@@ -126,11 +126,12 @@ export interface DrawPlan {
 /**
  * What drawing these pages costs (and the sheets they need first). Lock-aware (plan.ts estimateDocJobs): a locked comic
  * prices on its locked model, as the server draws it; `prices` is the person's PriceBook (the studio's price sheet), so
- * the button names the price its approval will.
+ * the button names the price its approval will. A comic its drawings lead adds their extra references on the
+ * "extra references" line, as the gate's quote does (plan.ts withDrawingsRefs).
  */
 export const estimateDraw = (doc: ComicDoc, pages: Page[], byok: boolean, prices?: PriceBook): DrawPlan => {
   const sheets = sheetsNeededFor(doc, pages);
-  const estimate = estimateDocJobs(
+  const jobs = estimateDocJobs(
     doc,
     [
       { kind: 'page', count: pages.length, label: 'pages' },
@@ -138,7 +139,7 @@ export const estimateDraw = (doc: ComicDoc, pages: Page[], byok: boolean, prices
     ],
     { byok, ...(prices ? { prices } : {}) }
   );
-  return { pages, sheets, estimate };
+  return { pages, sheets, estimate: withDrawingsRefs(doc, jobs, pages, sheets, { byok }) };
 };
 
 /**

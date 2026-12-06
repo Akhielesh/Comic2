@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { asset, harbourComic, readyRender } from '../../../shared/comic/__fixtures__/consistencyBooks.js';
 import type { ComicDoc, RefAsset, StyleProfile } from '../../../shared/comic/doc.js';
 import { SAMPLE_LABEL, SOURCE_LABEL } from '../../../shared/comic/style/sampleSet.js';
+import { getStylePreset } from '../../../shared/comic/stylePresets.js';
 import {
   compileCharacterSheet,
   compileCover,
@@ -12,6 +13,7 @@ import {
   compilePage,
   compilePlaceSheet,
   DEFAULT_STYLE_SPEC,
+  paletteWords,
   SAMPLES_CRAFT,
   SOURCES_CRAFT,
   type CompiledRenderJob,
@@ -104,12 +106,54 @@ describe('a comic its drawings lead (flag on)', () => {
     expect(page.prompt).toMatch(/Linework: bold, uneven, hand-wobbly, dark marker about 1\.1% of the page width/);
   });
 
+  it('a preset picked before the drawings led leaves no colour in their prompts: the measured palette speaks', () => {
+    const preset = getStylePreset('modern-heroic')!;
+    const presetFirst = (colorMode: 'color' | 'limited') => {
+      const d = ledComic({ strength: 'exact', profile: true });
+      d.style = { ...d.style, presetId: preset.id, name: preset.name, palette: [...preset.palette!], linework: preset.linework, avoid: [...preset.avoid] };
+      d.format = { ...d.format, colorMode };
+      return d;
+    };
+    const theirs = paletteWords(PROFILE.palette);
+    const presets = paletteWords(preset.palette);
+    expect(theirs).not.toBe(presets);
+    const color = presetFirst('color');
+    for (const [kind, job] of Object.entries(jobsOf(color, { styleSamples: true }))) {
+      if (kind === 'edit') continue; // an edit keeps the page's own colours (no Palette line)
+      expect(job.prompt, kind).toContain(`Palette: ${theirs}.`);
+      expect(job.prompt, kind).not.toContain(`Palette: ${presets}.`);
+    }
+    const limited = presetFirst('limited');
+    const page = compilePage(limited, limited.pages[1], { styleSamples: true });
+    const cover = compileCover(limited, { styleSamples: true });
+    for (const job of [page, cover]) {
+      expect(job.prompt).toContain(`limited palette: ${theirs}`);
+      expect(job.prompt).not.toContain(`limited palette: ${presets}`);
+    }
+    // Not led: the preset's colours, exactly as today.
+    expect(compilePage(limited, limited.pages[1], {}).prompt).toContain(`limited palette: ${presets}`);
+  });
+
   it('a route cap lower than the model keeps a drawing in view (refCap)', () => {
     const doc = ledComic({ strength: 'exact' });
     for (const refCap of [1, 2, 3]) {
       const job = compilePage(doc, doc.pages[1], { styleSamples: true, refCap, previousPage: doc.pages[0] });
       expect(job.references.length).toBeLessThanOrEqual(refCap);
       expect(job.references.some((r) => r.sample)).toBe(true);
+    }
+  });
+
+  it('an edit recompiled at a route cap keeps the page and the drawing: the characters give way (refCap)', () => {
+    const doc = ledComic({ strength: 'exact' });
+    const edit = (refCap?: number) =>
+      compileEdit(doc, doc.pages[1], { instruction: 'Make the sky orange', hasRegion: false, styleSamples: true, ...(refCap !== undefined ? { refCap } : {}) });
+    const uncapped = edit();
+    expect(uncapped.references.length).toBeGreaterThan(2);
+    for (const refCap of [2, 3]) {
+      const job = edit(refCap);
+      expect(job.references.length, `cap ${refCap}`).toBeLessThanOrEqual(refCap);
+      expect(job.references[0].label, `cap ${refCap}`).toBe('CURRENT PAGE');
+      expect(job.references.at(-1)?.sample, `cap ${refCap}`).toBe(true);
     }
   });
 });

@@ -11,6 +11,7 @@ import { REF_LIMITS, findRefOwners } from '../../../../shared/comic/refs.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
+import { withLeadDrafted } from '../../../../shared/comic/style/ops.js';
 import type { Voice } from '../../../../shared/comic/voice.js';
 import { numberRanges, planRefAdds, upperName } from './addRefs.js';
 
@@ -170,6 +171,8 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice, 
   const ops = [...createOps, ...toStyle.ops, ...toHero.ops];
   if (!ops.length) return null;
   if (!wasLed) ops.push(...leadOps);
+  // The default is committed as it is: a look nobody chose yet counts as chosen with the lead (withLeadDrafted).
+  const committed = withLeadDrafted(doc, ops);
   const add = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_add', owner, ref: { path: r.path } as RefAsset }));
   const remove = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_remove', owner, path: r.path }));
   // A hero this card made ("Hero") lives only as long as a tile uses it: "Just the look" takes it away again (the cast is
@@ -212,7 +215,7 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice, 
     blocking: false,
     about: 'drawing'
   };
-  return { ops, card };
+  return { ops: committed, card };
 }
 
 /**

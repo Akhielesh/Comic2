@@ -16,6 +16,7 @@ import { isPlanLive } from '../../../shared/comic/workPlan.js';
 import { presetStyleOps } from './actions/library.js';
 import { turnBookShape } from './bookShapeTurn.js';
 import { drawingsPicked, isDrawing } from './refs/carried.js';
+import { measureAfter } from './style/measure.js';
 import type { StudioContext } from './types.js';
 import { turnVoiceOf, type TurnVoice } from './voice.js';
 
@@ -118,7 +119,7 @@ export const simpleDefaultsFor = (
  * with its Undo. The caller puts `card` (drawings) on the reply. A failed set-up leaves the comic as it was.
  */
 export const applySimpleDefaults = (
-  ctx: Pick<StudioContext, 'caps' | 'session' | 'projectId'>,
+  ctx: Pick<StudioContext, 'caps' | 'session' | 'projectId' | 'assets' | 'track'>,
   tv: Pick<TurnVoice, 'voice' | 'young'>,
   text: string,
   images: readonly RefAsset[],
@@ -127,5 +128,7 @@ export const applySimpleDefaults = (
   const defaults = simpleDefaultsFor(ctx, ctx.session.doc, tv, text, images);
   if (!defaults.ops.length) return null;
   record(() => ctx.session.commit(defaults.ops, { origin: 'director', label: SIMPLE_SET_UP_LABEL }));
+  // Your drawings lead: the drawings the set-up made lead are measured for free (style/measure.ts).
+  measureAfter(ctx, defaults.ops);
   return defaults;
 };

@@ -375,6 +375,44 @@ describe('Book card', () => {
     expect(drawingLookOps({ style: { ...start.style, presetId: undefined } })).toEqual([]);
   });
 
+  it('with the drawings leading (COMIC_STYLE_SAMPLES), a look and then "Your drawing" hands the look back to the drawings', async () => {
+    const seen: { doc?: ComicDoc } = {};
+    const ON = { ...SIMPLE, styleSamples: true } as StudioCaps;
+    // As the Simple start leaves it: the drawing in Style, leading, the look drafted (no preset).
+    const start = docWith(bookOf(), {
+      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
+    });
+    render(<LiveBook start={start} caps={ON} seen={seen} />);
+    expect(screen.getByRole('button', { name: 'Look: Your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    // A sample look: the words lead again (the drawing stays in Style).
+    fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    let dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
+    expect(within(dialog).getByRole('radio', { name: /Your drawing/ })).toHaveAttribute('aria-checked', 'true');
+    const other = within(dialog)
+      .getAllByRole('radio')
+      .find((r) => r.getAttribute('data-picker-tile') !== 'drawing')!;
+    fireEvent.click(other);
+    await waitFor(() => expect(seen.doc?.style.presetId).toBe(other.getAttribute('data-picker-tile')));
+    expect(seen.doc?.style.lead).toBeUndefined();
+    expect(seen.doc?.style.refs).toHaveLength(1);
+    // Back to "Your drawing": the drawings lead again, the look still counts as chosen.
+    fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
+    const mine = within(dialog).getByRole('radio', { name: /Your drawing/ });
+    expect(mine).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(mine);
+    await waitFor(() => expect(seen.doc?.style.lead).toBe('samples'));
+    expect(seen.doc?.style.strength).toBe('exact');
+    expect(seen.doc?.style.presetId ?? undefined).toBeUndefined();
+    expect(seen.doc?.style.status).toBe('drafted');
+    expect(screen.getByRole('button', { name: 'Look: Your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    // Flag off: today's patch, op for op (no lead).
+    expect(drawingLookOps({ style: { ...start.style, lead: undefined, presetId: 'watercolor-storybook' } }).map((op) => op.op)).toEqual(['style']);
+    // Even on a comic left led when the switch went off: nothing chosen, as today.
+    const leftLed = drawingLookOps({ style: { ...start.style, presetId: 'watercolor-storybook' } });
+    expect(leftLed.map((op) => (op.op === 'style' ? op.patch.status : op.op))).toEqual(['empty']);
+  });
+
   it('Friends: rename, add and take out a friend, each a free patch', async () => {
     const studio = makeFakeStudio({
       doc: docWith(bookOf()),
