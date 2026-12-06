@@ -5,11 +5,11 @@
 // "Replay premiere" shows it again.
 //
 // Motion is the ds recipes only: the layer fades in (FADE_IN) and its content rises (RISE_IN). Under reduced motion
-// both are still (styles/ds-motion.css), so the layer comes in with a short opacity fade instead (--ds-motion-fast).
+// nothing moves or fades: the layer is a still frame that is simply there (the layout smoke's reduced-motion rule).
 // A dialog: focus starts on Read it and stays inside, Escape (or the system Back) closes it, and focus goes back to
 // where it was.
 
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
@@ -49,17 +49,6 @@ export const PremiereLayer: React.FC<PremiereLayerProps> = ({ doc, urlFor, onRea
   const rootRef = useRef<HTMLDivElement>(null);
   const readRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  // Reduced motion: drawn at opacity 0, then faded in over --ds-motion-fast on the next frame (a local UI frame only).
-  const [shown, setShown] = useState(!reduced);
-  useEffect(() => {
-    if (!reduced || shown) return;
-    const raf = typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame(() => setShown(true)) : null;
-    if (raf === null) setShown(true);
-    return () => {
-      if (raf !== null) window.cancelAnimationFrame(raf);
-    };
-  }, [reduced, shown]);
-
   useBackLayer(!inline, onClose, 'premiere');
 
   useLayoutEffect(() => {
@@ -113,7 +102,7 @@ export const PremiereLayer: React.FC<PremiereLayerProps> = ({ doc, urlFor, onRea
       className={cn(
         'flex flex-col items-center overflow-y-auto overscroll-contain bg-[var(--ds-canvas)] px-4 py-8 text-[var(--ds-ink)]',
         inline ? 'relative min-h-[28rem] w-full' : cn('fixed inset-0', Z.reader),
-        reduced ? cn('transition-opacity duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)]', shown ? 'opacity-100' : 'opacity-0') : FADE_IN
+        reduced ? undefined : FADE_IN
       )}
       style={inline ? undefined : { paddingTop: 'max(2rem, var(--sa-top, 0px))', paddingBottom: 'max(2rem, var(--sa-bottom-eff, 0px))' }}
     >

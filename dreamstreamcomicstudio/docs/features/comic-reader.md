@@ -492,8 +492,8 @@ The first time every planned page of a studio comic is drawn, the board shows "Y
   **Not now**. A dialog: focus starts on Read it and stays inside; Escape and the system Back close it; focus goes back
   where it was.
 - **Motion.** The ds recipes only: the layer fades in (`FADE_IN`) and its content rises (`RISE_IN`). Under reduced
-  motion both are still, so the layer is a still frame that comes in with a short opacity fade
-  (`--ds-motion-fast`, one local animation frame).
+  motion nothing moves or fades: the layer is a still frame that is simply there (the layout smoke allows no
+  animation or transition under reduced motion, an opacity fade included).
 - **Read it** sends `open_reader {immersive, intro, premiere}`. Only the owner's Read tab answers it: the immersive
   reader plays the cover intro once more (even in a session that already saw it) in the comic's own page turn, and
   ends on the owner's next steps. A reader already open (the comic finished while the owner was reading) starts over

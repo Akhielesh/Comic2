@@ -1,7 +1,7 @@
 // The premiere (fn-premiere): "Your comic is ready" plays once per comic. The host writes book.premieredAt once (off
 // the undo stack) the first time every planned page is drawn, never again (not on a re-render, a replay, or a comic
 // that already premiered), and waits while an approval or the page editor is open. One ink Read it (no spark, no
-// price), a quiet Not now, Escape closes; reduced motion is a still frame with a short fade. The owner's next steps at
+// price), a quiet Not now, Escape closes; reduced motion is a still frame with no fade. The owner's next steps at
 // The End: grown-ups share, publish and (while the cover is undrawn) make a cover with its price; kids read again,
 // hear it read and make another, with no Library and no price. Synthetic docs only.
 import React from 'react';
@@ -148,7 +148,7 @@ describe('the layer', () => {
     expect(within(dialog).getByText(doc.cover.title || doc.brief.title)).toBeInTheDocument();
   });
 
-  it('moves with the ds recipes; under reduced motion it is a still frame with a short fade', () => {
+  it('moves with the ds recipes; under reduced motion it is a still frame, with no fade or rise', () => {
     const doc = finished();
     render(<PremiereLayer doc={doc} urlFor={() => undefined} onRead={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByRole('dialog').className).toContain('ds-fade-in');
@@ -158,8 +158,9 @@ describe('the layer', () => {
     const still = screen.getByRole('dialog');
     expect(still).toHaveAttribute('data-reduced-motion');
     expect(still.className).not.toContain('ds-fade-in');
-    expect(still.className).toContain('transition-opacity');
-    expect(still.className).toContain('duration-[var(--ds-motion-fast)]');
+    // Nothing moves or fades under reduced motion (the layout smoke records an opacity transition as motion too):
+    // drawn at full opacity from the first frame.
+    expect(still.className).not.toMatch(/transition|animate-|opacity-0/);
     expect(still.querySelector('.ds-rise-in')).toBeNull();
   });
 
