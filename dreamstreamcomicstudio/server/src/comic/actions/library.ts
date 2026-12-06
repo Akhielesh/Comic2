@@ -1,5 +1,6 @@
-// Feature actions "library" (contract §12.1): use_preset (P1-LIBRARY, wave 1); library_save,
-// library_use and import_classic_cast stay honest "not yet" answers until wave 3.
+// Feature actions "library" (contract §12.1): use_preset (P1-LIBRARY, wave 1); library_use (STY-4: a picture from
+// the person's own comics or Image workspace, behind COMIC_STYLE_SAMPLES); library_save and import_classic_cast stay
+// honest "not yet" answers until wave 3.
 //
 // use_preset { presetId, withBoard? } — FREE, software only. Makes a curated preset the comic's
 // (drafted) style exactly like the composer's preset grid does, keeps any "never do this" the
@@ -8,7 +9,7 @@
 // withBoard attaches the library's published preview/anchor as the style board only when the
 // COMIC_LIBRARY_PRESET_BOARD flag is on (off until a golden-set A/B shows no content bleed).
 
-import { newId, type AssetRef, type Card, type ComicDoc, type Msg, type StyleBible } from '../../../../shared/comic/doc.js';
+import { isChoiceAction, newId, type AssetRef, type Card, type ComicDoc, type Msg, type StyleBible } from '../../../../shared/comic/doc.js';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
 import { LIBRARY_MANIFEST_VERSION, styleAnchorId, stylePreviewId } from '../../../../shared/comic/library.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
@@ -20,6 +21,7 @@ import { notAvailableAction, type ActionHandler } from '../extensions.js';
 import type { RunActionOptions, StartedAction } from '../jobs.js';
 import type { StudioContext } from '../types.js';
 import { sayLine } from '../voice.js';
+import { adoptItem, sourceNoteCardOf } from '../style/adopt.js';
 
 type UsePresetAction = Extract<StudioAction, { type: 'use_preset' }>;
 
@@ -176,9 +178,53 @@ const libraryNotYet = <A extends StudioAction>(type: A['type'], fallback: string
   };
 };
 
+type LibraryUseAction = Extract<StudioAction, { type: 'library_use' }>;
+
+/**
+ * library_use { itemId, to?, role? } (STY-4, style-from-drawings.md § Reuse and refusals) — FREE, software only: a
+ * picture from another of the person's own comics or from their Image workspace becomes the look (a sample the drawings
+ * lead with), a character's picture or a place's picture in this comic (style/adopt.ts reads only the caller's own and
+ * writes only into this comic's ref lane). A tap's outcome carries the words for its Undo toast; a picture a rule
+ * blocks says which rule in one sentence and offers the closest looks, as a source_note card. Off (COMIC_STYLE_SAMPLES):
+ * today's "not yet" line, before anything runs.
+ */
+export async function runLibraryUse(ctx: StudioContext, action: LibraryUseAction, opts?: RunActionOptions): Promise<StartedAction> {
+  if (!isChoiceAction(action) || action.type !== 'library_use') {
+    const message = "I can't find that picture in your comics or images.";
+    return { outcome: { status: 'blocked', message, code: 'BAD_REQUEST' }, done: Promise.resolve() };
+  }
+  const origin = opts?.origin === 'director' || (!opts?.origin && opts?.collectCard) ? 'director' : 'user';
+  const result = await adoptItem(ctx, { itemId: action.itemId, ...(action.to ? { to: action.to } : {}), ...(action.role ? { role: action.role } : {}) }, { origin });
+  if (result.ok === true) {
+    const message = result.already ? result.message : `${result.message} ${FREE_NOTE}`;
+    return { outcome: { status: 'done', message }, done: Promise.resolve() };
+  }
+  // A refusal: one sentence and the closest looks (or the one offered step), as a card in the conversation.
+  const card = sourceNoteCardOf(result, action.itemId);
+  if (opts?.collectCard) {
+    if (card) opts.collectCard(card);
+  } else {
+    const msg: Msg = { id: newId('msg'), role: 'assistant', text: result.words, at: Date.now(), ...(card ? { cards: [card] } : {}) };
+    ctx.session.commit([{ op: 'message', msg }], { origin: 'job' });
+  }
+  const code = result.code === 'not_found' || result.code === 'no_owner' ? 'NOT_FOUND' : result.code === 'full' ? 'LIMIT' : result.code === 'unreadable' ? 'INTERNAL' : 'CONTENT_POLICY';
+  return { outcome: { status: 'blocked', message: result.words, code }, done: Promise.resolve() };
+}
+
+/** Real when the flag admits this person; otherwise the honest "not yet" line, exactly as before. */
+const libraryUse = (): ActionHandler<LibraryUseAction> => {
+  const notYet = libraryNotYet<LibraryUseAction>('library_use', "Your library isn't available yet.");
+  return {
+    type: 'library_use',
+    spend: false,
+    unavailable: (ctx, action) => (styleSamplesOn(ctx.caps) ? undefined : notYet.unavailable?.(ctx, action)),
+    run: (ctx, action, opts) => (styleSamplesOn(ctx.caps) ? runLibraryUse(ctx, action, opts) : notYet.run(ctx, action, opts))
+  };
+};
+
 export const LIBRARY_ACTIONS: ActionHandler[] = [
   { type: 'use_preset', spend: false, run: (ctx, action, opts) => runUsePreset(ctx, action as UsePresetAction, opts) } as ActionHandler,
   libraryNotYet<Extract<StudioAction, { type: 'library_save' }>>('library_save', "Saving to your library isn't available yet."),
-  libraryNotYet<Extract<StudioAction, { type: 'library_use' }>>('library_use', "Your library isn't available yet."),
+  libraryUse() as unknown as ActionHandler,
   libraryNotYet<Extract<StudioAction, { type: 'import_classic_cast' }>>('import_classic_cast', "Importing a classic comic's cast isn't available yet.")
 ];

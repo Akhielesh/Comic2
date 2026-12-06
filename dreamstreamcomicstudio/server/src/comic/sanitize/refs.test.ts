@@ -93,6 +93,21 @@ describe('ref_add', () => {
     }
   });
 
+  it('where an adopted picture came from is the server’s: a client’s provenance is dropped, the doc’s own copy rides along (STY-4)', () => {
+    const own = 'u/user-1/p/proj-1/ref/abc_123.webp';
+    const forged = { kind: 'comic', projectId: 'someone-else', title: 'Not mine', item: 'comic:someone-else:u/user-2/p/x/img/a.webp' };
+    const [op] = run(plannedDoc(), [{ op: 'ref_add', owner: MAYA, ref: { path: own, provenance: forged } }]);
+    expect((op as { ref: RefAsset }).ref.provenance).toBeUndefined();
+    // The same picture already on another owner (adopted from the person's own comic) keeps where it came from.
+    const doc = plannedDoc();
+    const provenance = { kind: 'comic' as const, projectId: 'sky-1', title: 'Sky Lanterns', item: 'comic:sky-1:u/user-1/p/sky-1/img/a.webp' };
+    doc.style.refs = [{ path: own, source: 'upload', at: 1, addedBy: 'library', provenance }];
+    const [moved] = run(doc, [{ op: 'ref_add', owner: MAYA, ref: { path: own, provenance: forged } }]);
+    expect((moved as { ref: RefAsset }).ref.provenance).toEqual(provenance);
+    // The source comic's own lane is never a path this comic may name: adoption copies the bytes server-side.
+    expect(() => run(plannedDoc(), [{ op: 'ref_add', owner: MAYA, ref: { path: 'u/user-1/p/sky-1/img/a.webp' } }])).toThrow(/isn't part of this comic/);
+  });
+
   it('an Undo re-add of a photo the client itself knew as blocked is refused (the claim can only keep it out)', () => {
     const own = 'u/user-1/p/proj-1/ref/was-blocked.webp';
     for (const safety of [{ assessed: 'X', at: 1 }, { assessed: 'G', at: 1, quarantined: true }]) {

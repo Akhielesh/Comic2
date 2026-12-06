@@ -9,8 +9,11 @@
 //    sent with approve_work_plan as `taps`; a reload starts it again).
 //  - comic_picked_change {about}: a Picked-for-you tile changed (pick_option), or a pick while a Book card is offered
 //    (Look, Length, Friends: a save the studio marks as a named one-tap edit; typing, drags and Undo are not picks).
+//  - comic_source_adopt {from, to} and comic_source_refusal {code} (STY-4, style-from-drawings.md § Reuse and refusals):
+//    a picture adopted from the person's own comics or Image workspace, or refused, as enums only (never a path, an id,
+//    a title or a caption).
 
-import type { ComicDoc, Msg } from '../../../shared/comic/doc.js';
+import { SOURCE_CODES, type ComicDoc, type Msg } from '../../../shared/comic/doc.js';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops.js';
 import { VOICES, type Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
@@ -99,6 +102,39 @@ export const logSimpleStart = (voice: unknown, questions: number, taps: unknown)
 export const logPickedChange = (about: PickedAbout): void => {
   try {
     logger.info('comic_picked_change', { about: pickedAboutOf(about) });
+  } catch {
+    /* as above */
+  }
+};
+
+/** Where an adopted picture came from and what it became (STY-4). Enums only. */
+export const SOURCE_FROM = ['comic', 'image'] as const;
+export const SOURCE_TO = ['style', 'character', 'place'] as const;
+/** Why a picture was not adopted: the refusal codes (shared/comic/doc.ts SOURCE_CODES) plus the studio's own misses. */
+export const SOURCE_REFUSALS = [...SOURCE_CODES, 'not_found', 'no_owner', 'full', 'unreadable'] as const;
+export type SourceRefusal = (typeof SOURCE_REFUSALS)[number];
+
+const oneOf = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => (list.includes(v as T) ? (v as T) : fallback);
+
+/** The adoption counter's payload (pure: the tests read exactly what is logged). */
+export const sourceAdoptPayload = (from: unknown, to: unknown): { from: (typeof SOURCE_FROM)[number]; to: (typeof SOURCE_TO)[number] } => ({
+  from: oneOf(SOURCE_FROM, from, 'comic'),
+  to: oneOf(SOURCE_TO, to, 'style')
+});
+
+/** Logs one adopted picture. Never throws. */
+export const logSourceAdopt = (from: unknown, to: unknown): void => {
+  try {
+    logger.info('comic_source_adopt', sourceAdoptPayload(from, to));
+  } catch {
+    /* a counter is never worth a failed adoption */
+  }
+};
+
+/** Logs one refused picture by its code (anything unknown reads as not_found). Never throws. */
+export const logSourceRefusal = (code: unknown): void => {
+  try {
+    logger.info('comic_source_refusal', { code: oneOf<SourceRefusal>(SOURCE_REFUSALS, code, 'not_found') });
   } catch {
     /* as above */
   }

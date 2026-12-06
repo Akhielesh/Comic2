@@ -178,6 +178,8 @@ const refAdd: OpSanitizer<Op<'ref_add'>> = {
       for (const k of SERVER_KEYS) if (source[k] !== undefined) (ref as unknown as Record<string, unknown>)[k] = source[k];
       const asRef = source as RefAsset;
       for (const k of REF_META_KEYS) if (asRef[k] !== undefined) (ref as unknown as Record<string, unknown>)[k] = asRef[k];
+      // Where an adopted picture came from (STY-4) rides along from the doc's own copy only, never from a client.
+      if (asRef.provenance) ref.provenance = asRef.provenance;
       ref.at = now;
     }
     // The client may name the view and add a note; everything else it sent is ignored.

@@ -210,6 +210,20 @@ export interface DirectorTurn {
   /** A Simple start (KID-4, simple-creation.md § Make my comic): the comic's first turn from New comic's Simple start, or
    *  a young or simple voice's first ask. Its plan of work is the Book card ('book'), offered without a draw word. */
   simpleStart?: boolean;
+  /** find_images (STY-4, tools/style.ts): the person's own pictures found this turn, numbered from 1. ask_user's
+   *  `image` visual and use_image name them by that number; nothing here is ever another member's. */
+  foundImages?: FoundImage[];
+}
+
+/** One picture find_images found: its library item id (shared/comic/style/sourceRules.ts), where it lives, its words. */
+export interface FoundImage {
+  itemId: string;
+  path: string;
+  from: 'comic' | 'image';
+  projectId?: string;
+  label: string;
+  /** The comic's title, or "Images". */
+  where: string;
 }
 
 /** Source material shorter than this is stored without a (paid) writer analysis. */
@@ -2046,7 +2060,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
                 recommended: { type: 'boolean' },
                 usd: { type: 'number' },
                 reply: { type: 'string' },
-                visual: visualSchemaFor(doc())
+                visual: visualSchemaFor(doc(), styleSamplesOn(ctx.caps))
               },
               required: ['label']
             }
@@ -2086,9 +2100,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const choices: OptionChoice[] = raw
           .map((o) => ({ o, label: text(o.label, 60) }))
           .filter(({ label }) => label && !seen.has(label.toLowerCase()) && seen.add(label.toLowerCase()))
-          .slice(0, maxOptionsOf(tv))
+          .slice(0, raw.some((o) => isObject(o.visual) && o.visual.kind === 'image') && state.foundImages?.length ? maxPictureOptionsOf(tv) : maxOptionsOf(tv))
           .map(({ o, label }) => {
-            const choice = choiceOf(d, o, label, cost, turnImages(state));
+            const choice = choiceOf(d, o, label, cost, turnImages(state), styleSamplesOn(ctx.caps) ? state.foundImages : undefined);
             if (o.recommended === true && !recommended) {
               recommended = true;
               choice.recommended = true;
@@ -2208,14 +2222,16 @@ const hasStoryYet = (d: ComicDoc): boolean => !!(d.brief.premise?.trim() || d.br
 
 /** How many options a question or a Picked card shows for this voice on this surface (3, or 4 on phones, 5 elsewhere). */
 const maxOptionsOf = (tv: TurnVoice): number => Math.max(2, Math.min(5, tv.profile.options || 5));
+/** Picture options (find_images' pictures, STY-4): the same caps, but 6 where a question shows 5 (wide screens). */
+const maxPictureOptionsOf = (tv: TurnVoice): number => (maxOptionsOf(tv) >= 5 ? 6 : maxOptionsOf(tv));
 
 /**
  * An option's picture, as the model may name it. Before a plan the setup kinds (a style, a page count, a layout, a
  * lettering, a cast member, an attached drawing); once there are pages, a balloon or a spot on a page too. A kind the
  * phase does not offer is still read if sent (optionVisualOf checks every one against the doc).
  */
-const visualSchemaFor = (d: ComicDoc) =>
-  d.pages.length
+const visualSchemaFor = (d: ComicDoc, pictures = false) => {
+  const schema = d.pages.length
     ? {
         type: 'object',
         description: 'A picture.',
@@ -2226,7 +2242,7 @@ const visualSchemaFor = (d: ComicDoc) =>
           page: { type: 'integer' },
           panel: { type: 'integer' },
           cell: { type: 'string' }
-        }
+        } as Record<string, unknown>
       }
     : {
         type: 'object',
@@ -2235,8 +2251,44 @@ const visualSchemaFor = (d: ComicDoc) =>
           kind: { type: 'string', enum: ['preset', 'lettering', 'cast', 'pages', 'layout', 'drawing'] },
           id: { type: 'string' },
           count: { type: 'integer' }
-        }
+        } as Record<string, unknown>
       };
+  if (!pictures) return schema;
+  // STY-4 (COMIC_STYLE_SAMPLES on): one of find_images' pictures, adopted by one tap ({kind:'image', n, use?, id?}).
+  const kind = schema.properties.kind as { type: string; enum: string[] };
+  return {
+    ...schema,
+    description: `${schema.description} image {n: find_images no., use: look|character|place, id: who/where}.`,
+    properties: { ...schema.properties, kind: { ...kind, enum: [...kind.enum, 'image'] }, n: { type: 'integer' }, use: { type: 'string', enum: ['look', 'character', 'place'] } }
+  };
+};
+
+/**
+ * A picture option (STY-4): one of find_images' pictures as an `image` visual, and its tile's one-tap action, a free
+ * library_use into the look, a character or a place of this comic. Undefined when the number is not one found this
+ * turn, or the character or place is not in the comic.
+ */
+export const pictureChoiceOf = (d: ComicDoc, raw: unknown, found: readonly FoundImage[] | undefined): { visual: OptionVisual; action: ChoiceAction } | undefined => {
+  if (!isObject(raw) || raw.kind !== 'image' || !found?.length) return undefined;
+  const n = int(raw.n ?? raw.count);
+  const hit = n !== undefined ? found[n - 1] : undefined;
+  if (!hit) return undefined;
+  const use = raw.use === 'character' || raw.use === 'place' ? raw.use : 'look';
+  const id = typeof raw.id === 'string' ? raw.id : '';
+  let to: RefOwner = { kind: 'style' };
+  if (use === 'character') {
+    const c = resolveCharacter(d, id);
+    if (!c) return undefined;
+    to = { kind: 'character', id: c.id };
+  } else if (use === 'place') {
+    const p = d.places.find((x) => x.id === id || x.name.trim().toLowerCase() === id.trim().toLowerCase());
+    if (!p) return undefined;
+    to = { kind: 'place', id: p.id };
+  }
+  const visual: OptionVisual = { kind: 'image', path: hit.path, from: hit.from, ...(hit.projectId ? { projectId: hit.projectId } : {}) };
+  const action: ChoiceAction = { type: 'library_use', itemId: hit.itemId, ...(to.kind === 'style' ? {} : { to }) };
+  return isChoiceAction(action) ? { visual, action } : undefined;
+};
 
 /**
  * The one question a young or simple turn may ask before Approve (and any turn after "you decide"), read by the studio:
@@ -2252,7 +2304,14 @@ export const mustAskOf = (d: ComicDoc, turn: Pick<DirectorTurn, 'userText' | 'fo
 
 /** One option from the model's arguments: label, a consequence line (with the price in the person's terms when it
  *  spends), the reply it sends, and a picture the comic can show (dropped when it can't; the option stays). */
-const choiceOf = (d: ComicDoc, o: Record<string, unknown>, label: string, cost: CostFormatter, images: readonly RefAsset[]): OptionChoice => {
+const choiceOf = (d: ComicDoc, o: Record<string, unknown>, label: string, cost: CostFormatter, images: readonly RefAsset[], found?: readonly FoundImage[]): OptionChoice => {
+  // A picture of the person's own (STY-4): free, one tap adopts it; never a price.
+  const picture = pictureChoiceOf(d, o.visual, found);
+  if (picture) {
+    const said = (text(o.description, OPTION_LIMITS.consequence) || text(o.consequence, OPTION_LIMITS.consequence)).trim();
+    const reply = text(o.reply, 600);
+    return { id: newId('opt'), label, ...(said ? { consequence: said } : {}), ...(reply ? { reply } : {}), visual: picture.visual, action: picture.action };
+  }
   const usd = typeof o.usd === 'number' && Number.isFinite(o.usd) && o.usd > 0 ? o.usd : undefined;
   // A paid option's price always shows whole: the words give way, so the line fits what a stored card keeps
   // (normalizeOptionsCard clips every consequence to OPTION_LIMITS.consequence on each load).
@@ -2809,6 +2868,8 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   safety: /\b(rating|pg-?13|pg\b|safe|safety|gore|violent|violence|scary|horror|blood)\b/i,
   library: /\b(presets?|styles?|looks?|library)\b/i,
   reader: /\b(reader|page turn|chapters?|dedication|credits|guided)\b/i,
+  // STY-4: the person's own comics or images, another member's comic, or a web link (find_images / use_image).
+  style: /\b(?:(?:from|in|of) my (?:last |other |old |older |previous |first |earlier )?(?:comics?|books?|images?|pictures?|drawings?|stories)|my (?:last|other|old|older|previous|first|earlier) (?:comics?|books?|story)|my (?:comics|images|pictures)\b|image workspace|images? tab|(?:another|other) (?:member|person|user|creator)|someone(?:'s| else's)|somebody(?:'s| else's))|@[\w.-]{2,}|https?:\/\/|\bwww\./i,
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay

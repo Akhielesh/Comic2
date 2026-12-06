@@ -130,6 +130,19 @@ describe("a comic's adoptable pictures", () => {
     expect(items.find((i) => i.path.endsWith('pip.webp') && i.kind === 'upload')).toMatchObject({ caption: 'A small dragon with lantern wings', owner: 'Pip', photo: false });
     expect(items.some((i) => i.path.endsWith('bad.webp'))).toBe(false);
   });
+
+  it('the adoption lookup alone keeps a blocked one in, so it answers the content check reason', () => {
+    const bad = sourceItemsOf(doc, { withBlocked: true }).find((i) => i.path.endsWith('bad.webp'));
+    expect(bad?.safety?.quarantined).toBe(true);
+    expect(decideSource({ kind: 'comic', ...(bad?.safety ? { safety: bad.safety } : {}) }, { to: { kind: 'style' } }, doc)).toMatchObject({ ok: false, code: 'blocked' });
+  });
+
+  it('leaves out a platform library picture (not the person’s own lane)', () => {
+    const d = docOf((x) => {
+      x.style.refs = [ref('lib/looks/noir.webp'), ref('u/u1/p/doc_1/ref/mine.webp')];
+    });
+    expect(sourceItemsOf(d).map((i) => i.path)).toEqual(['u/u1/p/doc_1/ref/mine.webp']);
+  });
 });
 
 describe('cards and choices', () => {

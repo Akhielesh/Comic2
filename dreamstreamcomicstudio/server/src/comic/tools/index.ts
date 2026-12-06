@@ -15,6 +15,7 @@ import { readerToolGroup } from './reader.js';
 import { refsToolGroup } from './refs.js';
 import { researchToolGroup } from './research.js';
 import { safetyToolGroup } from './safety.js';
+import { styleToolGroup } from './style.js';
 import { timelineToolGroup } from './timeline.js';
 // --- history (versions plan §9; H0 stub, H4 replaces it). Listed only while COMIC_HISTORY is on. ---
 import { historyToolGroup, historyToolGroupEnabled } from './history.js';
@@ -39,6 +40,7 @@ const registry = createKeyedRegistry<ToolGroup>({
       readerToolGroup,
       modelsToolGroup,
       researchToolGroup,
+      styleToolGroup,
       ...(historyToolGroupEnabled() ? [historyToolGroup] : []),
       ...(layoutToolGroupEnabled() ? [layoutToolGroup] : []),
       ...(consistencyToolGroupEnabled() ? [consistencyToolGroup] : [])

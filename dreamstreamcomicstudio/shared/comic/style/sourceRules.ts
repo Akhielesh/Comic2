@@ -7,7 +7,7 @@
 // upload check's photo/quality words) and passes them in. closestLooks is a distance ranker over the looks the app
 // ships sample art for: which looks are eligible is rankPresets' rule (withSampleArt), it only orders them.
 
-import type { ComicDoc, RefAsset, RefOwner, RefQuality, RefSubject, SourceCode, SourceOffer, StyleFingerprint } from '../doc.js';
+import { paperlessPaths, type ComicDoc, type RefAsset, type RefOwner, type RefQuality, type RefSubject, type SourceCode, type SourceOffer, type StyleFingerprint } from '../doc.js';
 import { canServeToOwner, effectiveRating, ratingRank, safetyStatusOf, type AssessedRating, type ContentRating, type SafetyVerdict } from '../safety.js';
 import { getStylePreset, isGrimForKids, rankPresets } from '../stylePresets.js';
 import { isSampleLook } from '../sampleLooks.js';
@@ -81,14 +81,19 @@ const clip = (s: unknown, n: number): string => (typeof s === 'string' ? s.repla
 /**
  * The pictures of a comic that can be adopted elsewhere, newest kinds first: the cover, the drawn pages, character and
  * place sheets, the style board and drawn looks, then the uploads in Style, on characters and on places. Left out:
- * anything blocked or quarantined, history, the archive and trash, and every handmade-book photo (those stay private
- * to their book, exactly as today).
+ * anything blocked or quarantined, history, the archive and trash, every handmade-book photo (those stay private
+ * to their book, exactly as today) and a handmade page's paper-free working copy, and anything outside the person's own
+ * lane (u/…: a platform library preview is not theirs to adopt).
+ *
+ * `withBlocked` (the server's adoption lookup only) keeps the blocked and quarantined pictures in, so naming one answers
+ * the content-check reason instead of "can't find it"; nothing that lists pictures passes it.
  */
-export const sourceItemsOf = (doc: ComicDoc): SourceItem[] => {
+export const sourceItemsOf = (doc: ComicDoc, opts: { withBlocked?: boolean } = {}): SourceItem[] => {
   const out: SourceItem[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(paperlessPaths(doc));
   const push = (a: (RefAsset | { path?: string; w?: number; h?: number; safety?: SafetyVerdict }) | undefined, kind: SourceItemKind, label: string, owner?: string) => {
-    if (!a?.path || seen.has(a.path) || !canServeToOwner(a) || a.safety?.quarantined) return;
+    if (!a?.path || !a.path.startsWith('u/') || seen.has(a.path)) return;
+    if (!opts.withBlocked && (!canServeToOwner(a) || a.safety?.quarantined)) return;
     seen.add(a.path);
     const r = a as RefAsset;
     const caption = clip(r.caption, 160);
