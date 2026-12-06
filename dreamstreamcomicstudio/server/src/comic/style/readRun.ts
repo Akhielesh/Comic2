@@ -20,10 +20,10 @@
 import { newId, type Card, type ComicDoc, type Msg, type StyleProfile, type StyleTrait } from '../../../../shared/comic/doc.js';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
 import type { SpendEstimate } from '../../../../shared/comic/models.js';
-import { estimateStyleRead } from '../../../../shared/comic/priceBook.js';
+import { quoteStyleReadOf, styleReadCurrent } from '../../../../shared/comic/style/readQuote.js';
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import { handSamplesOf, profileKeyOf } from '../../../../shared/comic/style/sampleSet.js';
-import { hasRead, lookName, profileStatus, readSamplesOf } from '../../../../shared/comic/style/traits.js';
+import { lookName, profileStatus, readSamplesOf } from '../../../../shared/comic/style/traits.js';
 import { plainCopy } from '../../../../shared/comic/voice.js';
 import { logger } from '../../lib/logger.js';
 import { costFormatter, costViewFor, governCard, governDollars } from '../costText.js';
@@ -49,11 +49,8 @@ const reading = new WeakMap<object, true>();
 /** True while this session reads its drawings (tests, the Director's honesty). */
 export const styleReadRunning = (ctx: Pick<StudioContext, 'session'>): boolean => reading.has(ctx.session);
 
-/** The set as it is now has a read (the same drawings again cost nothing). */
-export const styleReadCurrent = (doc: Pick<ComicDoc, 'style'>): boolean => {
-  const profile = doc.style.profile;
-  return hasRead(profile) && profile!.readKey === profileKeyOf(handSamplesOf(doc));
-};
+/** The set as it is now has a read (the same drawings again cost nothing): shared/comic/style/readQuote.ts. */
+export { styleReadCurrent };
 
 /** Why the drawings cannot be read at all (checked before any quote, gate or spend), or null. */
 export const styleReadUnavailable = (ctx: Pick<StudioContext, 'session' | 'caps' | 'keys'>): string | null => {
@@ -67,22 +64,22 @@ export const styleReadUnavailable = (ctx: Pick<StudioContext, 'session' | 'caps'
 };
 
 /**
- * The read as the server prices it: the one price function (shared estimateStyleRead) on the drawings the read would send,
- * with the route's own model and key. $0 when the set as it is now is read already.
- */
-export const quoteStyleRead = (ctx: Pick<StudioContext, 'session' | 'keys'>, doc: ComicDoc = ctx.session.doc): SpendEstimate => {
-  if (styleReadCurrent(doc)) return estimateStyleRead([]);
-  const route = resolveTextRoute('vision', ctx.keys);
-  return estimateStyleRead(readSamplesOf(doc), { byok: route?.key.byok ?? spendIsByok(ctx.keys), ...(route ? { model: readModelOf(route.model) } : {}) });
-};
-
-/**
  * Drawings in Style and no look chosen yet (no preset, spec, name or drawn looks): a draft lets the drawings lead
  * (directorDraft.ts), so it never picks a preset over them. Flag checks are the caller's.
  */
 export const drawingsWouldLead = (doc: Pick<ComicDoc, 'style' | 'handmade'>): boolean => {
   const s = doc.style;
   return !doc.handmade && s.lead !== 'samples' && !s.spec?.trim() && !s.name?.trim() && !s.presetId && !s.options.length && handSamplesOf(doc).length > 0;
+};
+
+/**
+ * The read as the server prices it: the one price function (shared readQuote.ts quoteStyleReadOf, over estimateStyleRead)
+ * on the drawings the read would send, with the reading route's own model and key. $0 when the set as it is now is read
+ * already. The Look card quotes the same function with the default reading model, so a price that grew asks again.
+ */
+export const quoteStyleRead = (ctx: Pick<StudioContext, 'session' | 'keys'>, doc: ComicDoc = ctx.session.doc): SpendEstimate => {
+  const route = resolveTextRoute('vision', ctx.keys);
+  return quoteStyleReadOf(doc, { byok: route?.key.byok ?? spendIsByok(ctx.keys), ...(route ? { model: readModelOf(route.model) } : {}) });
 };
 
 /**

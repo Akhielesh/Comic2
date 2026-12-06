@@ -8,6 +8,7 @@ import { inverseOps } from '../undo';
 import { PLATFORM_MARKUP } from '../models';
 import { estimateStyleRead, STYLE_READ_DEFAULT_SIZE, STYLE_READ_LONG_EDGE, styleReadSizeOf } from '../priceBook';
 import { STYLE_MEASURES } from './fingerprint';
+import { quoteStyleReadOf, styleReadCurrent } from './readQuote';
 import { samplesSpec } from './samplesSpec';
 import { profileKeyOf } from './sampleSet';
 import {
@@ -210,6 +211,21 @@ describe('the quote (one price function: the button, the plan row and the server
     expect(styleReadSizeOf(400, 300)).toEqual({ w: 400, h: 300 });
     expect(styleReadSizeOf(undefined, 300)).toEqual(STYLE_READ_DEFAULT_SIZE);
     expect(estimateStyleRead([{}]).usd).toBe(estimateStyleRead([{ w: 3000, h: 4000 }]).usd);
+  });
+
+  it('quotes this comic\'s drawings as they are now: the same set read before is free, a changed set costs again', () => {
+    const refs = [drawing('a.png'), drawing('b.png'), drawing('c.png', { hidden: true })];
+    const key = profileKeyOf([refs[0], refs[1]]);
+    const fresh = comic(refs, { lead: 'samples' });
+    expect(styleReadCurrent(fresh)).toBe(false);
+    expect(quoteStyleReadOf(fresh)).toEqual(estimateStyleRead([refs[0], refs[1]]));
+    const same = comic(refs, { lead: 'samples', profile: read(key) });
+    expect(styleReadCurrent(same)).toBe(true);
+    expect(quoteStyleReadOf(same).usd).toBe(0);
+    const changed = comic([...refs, drawing('d.png')], { lead: 'samples', profile: read(key) });
+    expect(styleReadCurrent(changed)).toBe(false);
+    expect(quoteStyleReadOf(changed).usd).toBe(estimateStyleRead([refs[0], refs[1], drawing('d.png')]).usd);
+    expect(quoteStyleReadOf(fresh, { byok: true }).usd).toBeLessThan(quoteStyleReadOf(fresh).usd);
   });
 });
 
