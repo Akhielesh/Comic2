@@ -20,7 +20,7 @@ export interface SlotRenderers {
   /** Legacy override for the cover (drawn as a plain image). */
   renderImage?: (url: string, opts: RasterOptions) => Promise<Blob>;
   renderCover?: (doc: ComicDoc, url: string, opts: RasterOptions) => Promise<Blob>;
-  renderPlate?: (doc: ComicDoc, kind: PlateKind, opts: RasterOptions & { artUrl?: string }) => Promise<Blob>;
+  renderPlate?: (doc: ComicDoc, kind: PlateKind, opts: RasterOptions & { artUrl?: string; figureUrls?: Record<string, string> }) => Promise<Blob>;
 }
 
 export interface FailedSlot {
@@ -30,7 +30,7 @@ export interface FailedSlot {
 
 /** Render one slot of a (localized) doc through the overrides or the real canvas pipeline. */
 export function renderSlotWith(doc: ComicDoc, slot: ExportSlot, raster: RasterOptions, r: SlotRenderers & { coverUrl?: string } = {}): Promise<Blob> {
-  if (slot.plate) return (r.renderPlate ?? renderPlateToBlob)(doc, slot.plate, { ...raster, artUrl: r.coverUrl });
+  if (slot.plate) return (r.renderPlate ?? renderPlateToBlob)(doc, slot.plate, { ...raster, artUrl: r.coverUrl, figureUrls: slot.figureUrls });
   if (!slot.url) return Promise.reject(new ExportError(`${slot.label} has no image to export.`));
   if (slot.kind === 'cover') {
     if (r.renderCover) return r.renderCover(doc, slot.url, raster);

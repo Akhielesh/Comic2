@@ -1135,7 +1135,9 @@ describe('v5 §16.5 sets', () => {
       // Plan of work: approving, declining and resuming are free themselves (every paid step inside goes through the gate)
       approve_work_plan: true, decline_work_plan: true, resume_work_plan: true,
       // Picked for you: another tile on a Picked card runs its free action (no model call)
-      pick_option: true
+      pick_option: true,
+      // The finish line: Skip on the "While it draws" card only stamps it
+      skip_finishing: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);

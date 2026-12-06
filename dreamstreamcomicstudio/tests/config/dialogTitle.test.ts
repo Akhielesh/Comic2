@@ -73,6 +73,7 @@ const NOT_CENTRED: Record<string, string> = {
   'components/comicstudio/ComicCreationWorkspace.tsx': 'left navigation drawer with the product brand and project links, not a centred dialog',
   'components/comicstudio/board/PageEditor.tsx': 'the full-screen page editor: its header is a toolbar, not a dialog title',
   'components/comicstudio/immersive/ImmersiveReader.tsx': 'the full-screen reader itself',
+  'components/comicstudio/premiere/PremiereLayer.tsx': '"Your comic is ready": a full-bleed moment over the cover still, its hero heading (HEADING, TEXT_3XL) and one Read it, not a centred dialog card',
   'components/comicstudio/immersive/ReaderSettingsSheet.tsx': 'a non-modal settings sheet in the reader (aria-modal="false")',
   'components/comicstudio/confidence/StoryboardReader.tsx': 'the storyboard\'s panel sheet: a non-modal sheet in the reader (aria-modal="false"), its 15 px sheet header',
   'components/comicstudio/conversation/PopSheet.tsx': 'popover / side sheet (15 px header)',

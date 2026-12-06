@@ -32,7 +32,8 @@ export const storyboardOffered = (doc: Pick<ComicDoc, 'pages'> | null | undefine
 export const storyboardItems = (doc: ComicDoc): ReaderItem[] => {
   const drawn = readerItems(doc);
   const byPage = new Map(drawn.filter((it) => it.kind === 'page' && it.page).map((it) => [it.page!.id, it]));
-  const out: ReaderItem[] = drawn.filter((it) => it.kind === 'cover');
+  // The cover and the software pages that open the book (Meet the cast) stay where the reader has them.
+  const out: ReaderItem[] = drawn.filter((it) => it.kind === 'cover' || it.kind === 'plate');
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     const item = byPage.get(page.id);
     out.push(item ?? { key: page.id, kind: 'page', label: `Page ${page.n}`, page: blueprintPage(doc, page), storyboard: true });

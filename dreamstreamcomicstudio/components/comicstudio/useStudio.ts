@@ -1757,7 +1757,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             ...(action.intro ? { intro: true } : {}),
             ...(action.readAloud ? { readAloud: true } : {}),
             // "Read the plan" (dr-storyboard): the Read tab opens the owner's Storyboard reader.
-            ...(action.storyboard ? { storyboard: true } : {})
+            ...(action.storyboard ? { storyboard: true } : {}),
+            // The premiere's Read it (fn-premiere): the cover intro, then the owner's next steps at The End.
+            ...(action.premiere ? { premiere: true } : {})
           }));
           return;
         case 'open_page':

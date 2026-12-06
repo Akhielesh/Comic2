@@ -436,7 +436,13 @@ export const useQaController = (init: QaSceneInit): ComicStudioController => {
       recordQaOp('client', action);
       switch (action.type) {
         case 'open_reader':
-          setReaderRequest((r) => ({ seq: (r?.seq || 0) + 1, immersive: action.immersive !== false, guided: !!action.guided, ...(action.readAloud ? { readAloud: true } : {}) }));
+          setReaderRequest((r) => ({
+            seq: (r?.seq || 0) + 1,
+            immersive: action.immersive !== false,
+            guided: !!action.guided,
+            ...(action.readAloud ? { readAloud: true } : {}),
+            ...(action.premiere ? { premiere: true } : {})
+          }));
           break;
         case 'open_page':
           setFocused(action.pageId);

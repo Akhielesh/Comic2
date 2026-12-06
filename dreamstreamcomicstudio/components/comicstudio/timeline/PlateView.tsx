@@ -1,4 +1,4 @@
-// A software page (title, "The End", back cover) drawn from plates.ts as an SVG: crisp at any size,
+// A software page (title, Meet the cast, "The End", back cover) drawn from plates.ts as an SVG: crisp at any size,
 // no layout shift, no overflow, React-escaped text. Used by the timeline clips, the plate editor and
 // the studio reader (P2-READER-PUBLIC renders plate slots with it); exports use the same layout.
 
@@ -10,7 +10,7 @@ import { PLATE_COLORS, PLATE_FONTS, plateLayout, type PlateKind, type PlateLayou
 export interface PlateViewProps {
   doc: ComicDoc;
   kind: PlateKind;
-  /** Signed URL for a storage path (the back cover's art vignette). */
+  /** Signed URL for a storage path (the back cover's art vignette, the Meet the cast figures). */
   urlFor?: (path: string) => string | undefined;
   className?: string;
   /** Hide from assistive tech when a parent already labels it (timeline clips). */
@@ -53,6 +53,20 @@ export const PlateView: React.FC<PlateViewProps> = ({ doc, kind, urlFor, classNa
           )}
         </g>
       )}
+      {(layout.figures ?? []).map((f, i) => {
+        const url = urlFor?.(f.path);
+        return (
+          <g key={f.id} data-figure={f.id}>
+            <clipPath id={`plate-fig-${clipId}-${i}`}>
+              <rect x={f.frame.x} y={f.frame.y} width={f.frame.w} height={f.frame.h} rx={14} />
+            </clipPath>
+            <rect x={f.frame.x} y={f.frame.y} width={f.frame.w} height={f.frame.h} rx={14} fill="#e9e2d4" />
+            {url && (
+              <image href={url} x={f.image.x} y={f.image.y} width={f.image.w} height={f.image.h} preserveAspectRatio="none" clipPath={`url(#plate-fig-${clipId}-${i})`} />
+            )}
+          </g>
+        );
+      })}
       {layout.rules.map((r, i) => (
         <line key={i} x1={r.x1} y1={r.y1} x2={r.x2} y2={r.y2} stroke={PLATE_COLORS.accent} strokeWidth={3} strokeLinecap="round" />
       ))}
@@ -119,6 +133,16 @@ export const PlateEditor: React.FC<{
             </button>
           </>
         )}
+        {kind === 'cast' && (
+          <>
+            <p className="text-[var(--ds-muted)]">
+              Up to six of your cast with a drawn sheet, leads first, each with their name and part in the story. Change a picture by redrawing that sheet in Cast; this page itself is free.
+            </p>
+            <button type="button" onClick={onClose} className={`tap-target h-9 rounded-xl border border-[var(--ds-hairline)] px-3 font-medium hover:bg-[var(--ds-hover)] ${FOCUS_RING}`}>
+              Done
+            </button>
+          </>
+        )}
         {kind === 'end' && (
           <label className="block">
             <span className="font-medium">Credits</span>
@@ -134,7 +158,7 @@ export const PlateEditor: React.FC<{
             <textarea rows={5} value={blurb} onChange={(e) => setBlurb(e.target.value)} className={field} aria-invalid={tooLong || undefined} />
           </label>
         )}
-        {kind !== 'title' && (
+        {(kind === 'end' || kind === 'back_cover') && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"

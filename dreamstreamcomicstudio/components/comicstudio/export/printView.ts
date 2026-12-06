@@ -223,7 +223,9 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
       if (s.kind === 'plate' && s.plate) {
         const layout = plateLayout(doc, s.plate);
         const artUrl = layout.art ? safeImageUrl(opts.urlFor?.(layout.art.path)) : undefined;
-        return `<section class="sheet" data-kind="plate" data-label="${label}"><div class="frame plate">${plateSvgMarkup(layout, artUrl, `pl${i}`)}</div></section>`;
+        // Meet the cast: each figure's sheet through the same url resolver (a missing link keeps the calm frame).
+        const figureUrl = (path: string) => safeImageUrl(opts.urlFor?.(path));
+        return `<section class="sheet" data-kind="plate" data-label="${label}"><div class="frame plate">${plateSvgMarkup(layout, artUrl, `pl${i}`, figureUrl)}</div></section>`;
       }
       const box = fitBox(widthIn, heightIn, s.aspect);
       const url = safeImageUrl(s.imageUrl);

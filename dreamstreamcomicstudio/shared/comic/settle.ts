@@ -35,6 +35,7 @@ import { languageSpec } from './languages.js';
 import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
+import { castPageShown } from './finish.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -246,6 +247,7 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
     case 'style_presets':
     case 'share':
     case 'renders':
+    case 'finishing':
       return card.type;
     case 'refs':
       return `refs:${ownerKey(card.owner)}`;
@@ -311,7 +313,8 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   notice: { kind: 'status', settles: 'moved past; a taken fix retires its alternatives (NoticeCard)' },
   model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “wait and retry” is waiting in this tab' },
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
-  handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' }
+  handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
+  finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -536,6 +539,11 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     }
     case 'style_presets':
       if (typeof card.picked === 'string' && card.picked) return settled('picked');
+      return view();
+    case 'finishing':
+      // "While it draws": Skip settles it at once; so does the premiere (the book is finished). Otherwise a live view.
+      if (card.skipped === true) return settled('skipped');
+      if (typeof doc.book?.premieredAt === 'number') return settled('done');
       return view();
     case 'translation':
       // Only the latest card for these languages stays live while the director writes an edition; an older card for
@@ -966,6 +974,26 @@ export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>)
   return 'replaced';
 };
 
+/**
+ * What the book has now from the "While it draws" card, in its words: the title when it is one of the card's ideas,
+ * then the title page, Meet the cast, The End, the back cover and the inside-cover line. Read from the doc, so an Undo
+ * or a change on the Pages tab shows here too.
+ */
+export const finishingPicks = (card: { titles?: unknown }, doc: Pick<ComicDoc, 'book' | 'reader' | 'brief' | 'cover' | 'cast'>): string[] => {
+  const book = doc.book;
+  const title = str(doc.cover?.title) || str(doc.brief?.title);
+  const ideas = Array.isArray(card.titles) ? card.titles.filter((t): t is string => typeof t === 'string') : [];
+  return [
+    title && ideas.some((t) => normalizeAnswer(t) === normalizeAnswer(title)) ? `“${clip(title, 40)}”` : '',
+    book?.titlePage ? 'title page' : '',
+    // Only when the page is in the book: switched on AND someone has a sheet to show (what the reader and exports draw).
+    castPageShown(doc) ? 'Meet the cast' : '',
+    book?.endPage ? 'The End' : '',
+    book?.backCover === 'auto' ? 'back cover' : '',
+    str(doc.reader?.dedication) ? 'a dedication' : ''
+  ].filter(Boolean);
+};
+
 /** "Plan of work · done · 5 steps" / "Plan of work · not now" / "Plan of work · ended" / "Plan of work · replaced by a fresh one". */
 const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   const steps = Array.isArray(card.steps) ? card.steps.length : 0;
@@ -1125,6 +1153,13 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'share':
       return { text: 'Share link', tone: 'plain' };
+    case 'finishing': {
+      // Words only (it is all free): what the book has now, or that it was skipped (the card's Skip, or its Done once
+      // something was picked: the same stamp, so the line lists what the book has). One link to where the toggles live.
+      const picks = finishingPicks(card, doc);
+      if (picks.length) return { text: `Finishing touches · ${picks.join(' · ')}`, tone: 'done', link: BOARD_LINK };
+      return { text: settle.outcome === 'skipped' ? 'Finishing touches · skipped' : 'Finishing touches · none yet', tone: 'quiet', link: BOARD_LINK };
+    }
     case 'model_outage': {
       const name = getImageModel(card.modelId)?.nickname ?? 'The image model';
       const blocked = card.blockedAction as { type?: unknown; pageIds?: unknown } | undefined;
@@ -1170,6 +1205,15 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
       return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
+    case 'finishing': {
+      // The Director never offers the finishing touches again once the card is closed (offer_finishing is offered
+      // once). Closed with picks (Done) is not a skip: the model reads what the book has now, so it never re-offers
+      // titles the creator already chose or contradicts them.
+      if (settle.outcome === 'done') return 'the book premiered';
+      if (settle.outcome !== 'skipped') return '';
+      const picks = finishingPicks(card, doc);
+      return picks.length ? `done: ${picks.join(', ')}` : 'skipped: no finishing touches now';
+    }
     case 'work_plan': {
       const end = workPlanEnd(card, doc);
       return end === 'done'

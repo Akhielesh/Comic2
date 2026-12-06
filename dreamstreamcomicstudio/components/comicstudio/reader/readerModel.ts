@@ -11,13 +11,17 @@
 
 import { artModeOf, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { canServeToOwner } from '../../../shared/comic/safety';
+import { castPageShown } from '../../../shared/comic/finish';
 
 export type ReaderMode = 'scroll' | 'page' | 'spread';
 
 export interface ReaderItem {
   key: string;
-  kind: 'cover' | 'page';
+  /** 'plate': a page of the book drawn by software (fn-premiere's Meet the cast), never numbered. */
+  kind: 'cover' | 'plate' | 'page';
   label: string;
+  /** Which software page a 'plate' item is (timeline/plates.ts). */
+  plate?: 'cast';
   /** A flattened drawing, when present. Fully composed pages render their own frame sources. */
   asset?: AssetRef;
   page?: Page;
@@ -30,6 +34,9 @@ export interface ReaderItem {
    */
   storyboard?: true;
 }
+
+/** The Meet the cast page as a reader item (no art of its own: PlateView draws it from the doc). */
+export const CAST_PLATE_ITEM: ReaderItem = { key: 'cast', kind: 'plate', plate: 'cast', label: 'Meet the cast' };
 
 /** The placeholder a withheld item carries: no path (nothing to fetch, sign or preload) and a blocked verdict. */
 const withheldAsset = (): AssetRef => ({ path: '', source: 'generated', at: 0, safety: { quarantined: true, by: 'check', at: 0 } });
@@ -48,6 +55,8 @@ export const readerItems = (doc: ComicDoc): ReaderItem[] => {
   const items: ReaderItem[] = [];
   const cover = artOf(doc.cover.render);
   if (cover) items.push({ key: 'cover', kind: 'cover', label: 'Cover', ...cover });
+  // Meet the cast (fn-premiere) opens the book, after the cover; in a public snapshot its pictures are the published crops.
+  if (castPageShown(doc)) items.push(CAST_PLATE_ITEM);
   [...doc.pages]
     .sort((a, b) => a.n - b.n)
     .forEach((page) => {
@@ -146,10 +155,11 @@ export const chapterStarts = (items: ReaderItem[]): { index: number; title: stri
 
 /**
  * A blocked or withheld image is never shown or fetched: the reader draws a neutral "withheld" tile instead. A
- * storyboard item has no image at all: it is drawn from its plan, never withheld.
+ * storyboard item has no image at all: it is drawn from its plan, never withheld; a plate is drawn by software.
  */
 export const isWithheld = (item: ReaderItem): boolean =>
   !item.storyboard &&
+  item.kind !== 'plate' &&
   (!!item.withheld || (item.asset ? !item.asset.path || !canServeToOwner(item.asset) : artModeOf(item.page) !== 'panels'));
 
 /**

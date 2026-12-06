@@ -18,6 +18,18 @@ describe('reading order', () => {
     expect(readerItems(withCover()).map((i) => i.key)).toEqual(['cover', 'pg_1', 'pg_2', 'pg_3', 'pg_4', 'pg_5', 'pg_6']);
   });
 
+  it('Meet the cast follows the cover when switched on and someone has a sheet; it is never withheld and never a page', () => {
+    const on = withCover();
+    on.book = { ...(on.book || { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true }), castPage: true };
+    const items = readerItems(on);
+    expect(items.map((i) => i.key)).toEqual(['cover', 'cast', 'pg_1', 'pg_2', 'pg_3', 'pg_4', 'pg_5', 'pg_6']);
+    expect(items[1]).toMatchObject({ kind: 'plate', plate: 'cast', label: 'Meet the cast' });
+    expect(items[1].page).toBeUndefined();
+    expect(isWithheld(items[1])).toBe(false);
+    const noSheets = { ...on, cast: on.cast.map((c) => ({ ...c, sheet: { status: 'none' as const, history: [] } })) };
+    expect(readerItems(noSheets).some((i) => i.kind === 'plate')).toBe(false);
+  });
+
   it('keeps the same page when switching modes', () => {
     const spreads = [[0], [1, 2], [3, 4], [5, 6]];
     expect(viewOfItem(spreads, 4)).toBe(2);

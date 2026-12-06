@@ -17,6 +17,7 @@ import { availableCachedPath, pageImageCache, pickVariant, standInVariant, useCa
 import type { Palette } from './ambient';
 import { sanitizeImagePath } from '../../../shared/comic/imagePaths';
 import { StoryboardContext } from '../confidence/storyboardContext';
+import { PlateView } from '../timeline/PlateView';
 
 export const CURL_GRADIENT =
   'linear-gradient(to right, rgba(0,0,0,0.20) 0%, rgba(0,0,0,0.10) 3%, rgba(255,255,255,0.16) 7%, rgba(0,0,0,0.06) 14%, rgba(0,0,0,0) 32%)';
@@ -295,12 +296,29 @@ const StoryboardContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ 
   );
 };
 
+/**
+ * A page drawn by software (fn-premiere's Meet the cast), letterboxed on the paper like a drawn page: PlateView draws it
+ * from the doc, its figures through the host's own url resolver (a public reader's resolves only published crops).
+ */
+const PlateContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, img }) => {
+  const box = letterbox(width, height, contentAspect);
+  const urlFor = img.urlFor;
+  const figureUrl = React.useCallback((path: string) => urlFor(path, { width: 480 }), [urlFor]);
+  if (item.plate !== 'cast') return null;
+  return (
+    <div className="absolute overflow-hidden" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-plate={item.plate}>
+      <PlateView doc={doc} kind="cast" urlFor={figureUrl} className="block h-full w-full" />
+    </div>
+  );
+};
+
 /** What a slot shows (memoized: it only re-renders when its own inputs change). */
 export const SlotContentView = memo<SlotContentProps>((props) => {
   const { content, items, dedication, endCard } = props;
   if (content.kind === 'item') {
     const item = items[content.index];
     if (!item) return null;
+    if (item.kind === 'plate') return <PlateContent {...props} item={item} />;
     return item.storyboard ? <StoryboardContent {...props} item={item} /> : <PageContent {...props} item={item} />;
   }
   if (content.kind === 'endpaper') {

@@ -29,7 +29,9 @@
 // duplicate homes (docs/design/clean-and-smooth.md, C2).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, PartyPopper, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
+import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
@@ -62,12 +64,16 @@ import { useShareCapabilities } from '../share/useShareCapabilities';
 import { FOCUS_ITEM, FOCUS_RING, OVERLINE, RADIUS_CONTROL, SHADOW_SOFT, STATUS_SURFACE } from '../../chat/studioDesign';
 import { hasReadablePage } from '../reader/readerModel';
 import { storyboardOffered } from '../confidence/storyboardModel';
+import { OwnerPremiereSteps } from '../premiere/OwnerPremiereSteps';
+import { useVoice } from '../voice/useVoice';
 import { CLEAR } from './boardModel';
 import { GhostButton, InlineField, PrimaryButton, Segmented, Surface, SwitchRow, cx } from './ui';
 
 // "Read the plan" (dr-storyboard): the owner's Storyboard reader loads on first use (its wireframes, panel sheet and
 // Approve page are nobody else's download).
 const StoryboardReader = React.lazy(() => import('../confidence/StoryboardReader'));
+// "Replay premiere" (fn-premiere): "Your comic is ready" again, loaded only when asked for.
+const PremiereLayer = React.lazy(() => import('../premiere/PremiereLayer'));
 
 const LARGE_PNG_EDGE = 3840;
 
@@ -229,7 +235,13 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [shareOpen, setShareOpen] = useState(false);
   const [lookOpen, setLookOpen] = useState(false);
   // `readAloud`: open reading aloud (a Read to me chip, Table read). `tableRead`: the owner's Table read ("Flag this line").
-  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean; tableRead?: boolean } | null>(null);
+  // `premiere` (fn-premiere): the cover intro once more, ending on the owner's next steps.
+  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean; tableRead?: boolean; premiere?: boolean } | null>(null);
+  // A reader that starts over in place (the premiere's Read to me) gets a fresh instance: it reads its opening props once.
+  const [readerRun, setReaderRun] = useState(0);
+  // "Replay premiere": the layer again (nothing is written).
+  const [replay, setReplay] = useState(false);
+  const voice = useVoice(studio);
   // "Read the plan": the owner's Storyboard reader (every planned page, drawn or not, in the real reader).
   const [storyboard, setStoryboard] = useState(false);
   const sheetAnchor = useRef<HTMLSpanElement>(null);
@@ -280,6 +292,15 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     };
   }, []);
 
+  // The premiere's Read it (and Replay's): the reader from its cover intro, ending on the owner's next steps. A fresh
+  // instance (readerRun), so a reader already open (the owner reading while the last page drew) starts over on the
+  // cover instead of taking the premiere as a prop change on the page it was on; the plan reader gives way to it.
+  const openPremiere = () => {
+    setStoryboard(false);
+    setImmersive({ intro: true, premiere: true });
+    setReaderRun((n) => n + 1);
+  };
+
   // Older action cards with guided=true still open the full-screen reader; "Publish…", the stage strip's and My comics'
   // "Publish your changes" open the Share sheet.
   const request = studio.readerRequest;
@@ -292,7 +313,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     // every page is drawn, the tab itself shows the finished book).
     if (request.storyboard) {
       if (storyboardOffered(doc)) setStoryboard(true);
-    } else if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
+    } else if (request.premiere) openPremiere();
+    else if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
     else if (request.share) setShareOpen(true);
     // The doc is read once, for this request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -438,6 +460,15 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     setSheetOpen(false);
     setImmersive({ intro });
   };
+  // The premiere (fn-premiere): its End card offers the owner's next steps, the kids' three for a young creator or the
+  // simple voice. Never a shared or public reader: only this tab passes them.
+  const premiereKids = kidsFinishFor(youngCreatorOf(studio.caps), doc, voice.voice);
+  const premiered = typeof doc.book?.premieredAt === 'number';
+  const readPremiere = () => {
+    setReplay(false);
+    setSheetOpen(false);
+    openPremiere();
+  };
   // Table read (fn-readaloud): the owner hears the comic read aloud by this device (free) and flags lines that do not
   // sound right. Offered only when the device has a voice for the edition on screen.
   const canTableRead = useHasVoice(L.lang);
@@ -508,6 +539,11 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       {canTableRead && (
         <GhostButton size="sm" onClick={openTableRead} aria-label="Table read" title="Hear it read aloud on this device and flag lines to fix" data-action="table-read">
           <AudioLines className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden md:inline'}>Table read</span>
+        </GhostButton>
+      )}
+      {premiered && (
+        <GhostButton size="sm" onClick={() => setReplay(true)} aria-label="Replay premiere" title="See “Your comic is ready” again" data-action="replay-premiere">
+          <PartyPopper className="h-3.5 w-3.5" aria-hidden /> <span className={dense ? 'sr-only' : 'hidden lg:inline'}>Replay premiere</span>
         </GhostButton>
       )}
       <span ref={sheetAnchor} className="inline-flex shrink-0">
@@ -736,6 +772,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       <ShareSheet studio={studio} open={shareOpen} onClose={() => setShareOpen(false)} />
       {immersive && (
         <ImmersiveReader
+          key={readerRun}
           doc={doc}
           urlFor={studio.urlFor}
           {...(theirPages ? { theirPages } : {})}
@@ -745,8 +782,42 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           readAloudOnOpen={!!immersive.readAloud}
           // The owner's Table read only: shared and public readers never get "Flag this line" (they only read).
           tableRead={immersive.tableRead ? { flagged: tableFlags.flagged, onFlag: flagHeard } : undefined}
+          premiere={
+            immersive.premiere
+              ? {
+                  steps: ({ readAgain }) => (
+                    <OwnerPremiereSteps
+                      studio={studio}
+                      doc={doc}
+                      kids={premiereKids}
+                      readAgain={readAgain}
+                      onShare={() => {
+                        setImmersive(null);
+                        setShareOpen(true);
+                      }}
+                      onReadToMe={
+                        canTableRead
+                          ? () => {
+                              // Inside this tap (iOS lets only a gesture start speech), then the book again, read aloud.
+                              unlockSpeech();
+                              setImmersive({ intro: false, readAloud: true });
+                              setReaderRun((n) => n + 1);
+                            }
+                          : undefined
+                      }
+                      onLeave={() => setImmersive(null)}
+                    />
+                  )
+                }
+              : undefined
+          }
           onExit={() => setImmersive(null)}
         />
+      )}
+      {replay && (
+        <React.Suspense fallback={null}>
+          <PremiereLayer doc={doc} urlFor={studio.urlFor} onRead={readPremiere} onClose={() => setReplay(false)} />
+        </React.Suspense>
       )}
       {storyboard && (
         <React.Suspense fallback={null}>

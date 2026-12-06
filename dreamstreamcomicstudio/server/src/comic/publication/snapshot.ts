@@ -24,6 +24,7 @@ import {
   type Balloon,
   type ComicDoc,
   type ComicKind,
+  type Character,
   type Cover,
   type I18nState,
   type Line,
@@ -50,7 +51,8 @@ import { PUBLIC_KIDS_AUDIENCE, PUBLIC_QC_CHECKED_AT, type ShareCard } from '../.
 import { canServeToPublic, effectiveRating, isKidsAudience, type ContentRating } from '../../../../shared/comic/safety.js';
 import { isSafeStoragePath, variantPathFor } from '../assets.js';
 import { isLibraryPath, pubPath } from '../storagePaths.js';
-import type { SnapshotPlan } from './index.js';
+import type { CastCropPlan, SnapshotPlan } from './index.js';
+import { castPageShown, castPlateMembers } from '../../../../shared/comic/finish.js';
 
 // ── Text hygiene ─────────────────────────────────────────────────────────────
 
@@ -199,14 +201,35 @@ export function planSnapshot(
   const cover = hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc) : undefined;
   const includeCover = opts.includeCover && !!cover;
   if (includeCover) Object.assign(paths, copiesFor(opts.assetKey, 'cover', withServerVariants(cover!)));
+  const castCrops = planCastCrops(doc, opts.assetKey, rating);
   return {
     assetKey: opts.assetKey,
     pageIds,
     includeCover,
     languages: [...opts.languages],
     ...(opts.defaultLang ? { defaultLang: opts.defaultLang } : {}),
-    paths
+    paths,
+    ...(castCrops ? { castCrops } : {})
   };
+}
+
+/**
+ * fn-premiere: the Meet the cast crops this publish makes. Only when the creator switched the page on, and only for a
+ * sheet the studio DREW (a generated image in the comic's own lane: never an uploaded or adopted photo, never a
+ * handmade book's own drawing) that passes the rating the gate verified. Everyone else stays off the public page:
+ * a sheet that is not published this way never becomes public.
+ */
+export function planCastCrops(doc: ComicDoc, assetKey: string, rating: ContentRating): Record<string, CastCropPlan> | undefined {
+  if (!doc.book?.castPage) return undefined;
+  const byId = new Map((doc.cast || []).map((c) => [c.id, c]));
+  const out: Record<string, CastCropPlan> = {};
+  for (const m of castPlateMembers(doc)) {
+    const c = byId.get(m.id);
+    if (!c || c.artSource === 'artwork' || m.asset.source !== 'generated') continue;
+    if (!isServerArt(m.asset) || !canServeToPublic(m.asset, rating)) continue;
+    out[m.id] = { src: m.asset.path, dst: pubPath(assetKey, 'cast', sha12(m.asset.path)), box: { ...m.crop } };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 // ── Snapshot builder ─────────────────────────────────────────────────────────
@@ -526,14 +549,24 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
     },
     source: {},
     style,
-    cast: (doc.cast || []).map((c) => ({
-      id: String(c.id),
-      name: String(c.name ?? ''),
-      tier: c.tier,
-      look: { summary: '' },
-      refs: [],
-      sheet: { status: 'none', history: [] }
-    })),
+    cast: (doc.cast || []).map((c) => {
+      // Meet the cast (fn-premiere): a member whose crop was published carries it as their sheet (the whole crop is the
+      // figure) and their kind (an enum: the plate's role word). Everyone else keeps no sheet at all.
+      const crop = doc.book?.castPage ? plan.castCrops?.[c.id] : undefined;
+      const sheet: Character['sheet'] =
+        crop && num(crop.w) && num(crop.h) && crop.w > 0 && crop.h > 0
+          ? { status: 'ready', history: [], asset: { path: crop.dst, source: 'generated', at: 0, w: crop.w, h: crop.h } }
+          : { status: 'none', history: [] };
+      return {
+        id: String(c.id),
+        name: String(c.name ?? ''),
+        tier: c.tier,
+        ...(sheet.status === 'ready' && c.kind ? { kind: c.kind } : {}),
+        look: { summary: '' },
+        refs: [],
+        sheet
+      };
+    }),
     places: [],
     pages,
     cover: publicCover(doc.cover, plan, publicCoverOf(doc)),
@@ -544,7 +577,7 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
     conversation: []
   };
   if (doc.letterStyle) snapshot.letterStyle = plain(doc.letterStyle);
-  if (doc.book) snapshot.book = plain(doc.book);
+  if (doc.book) snapshot.book = plain(publicBook(doc.book));
   if (doc.reader) snapshot.reader = plain(doc.reader);
   snapshot.i18n = onlyPublishedLines(publicI18n(i18nOf(doc), editions), pages, i18nOf(doc));
   return snapshot;
@@ -579,6 +612,13 @@ function onlyPublishedLines(i18n: NonNullable<ComicDoc['i18n']>, pages: Page[], 
   return { ...i18n, editions };
 }
 
+/** The book settings readers get: everything but the owner's premiere mark (fn-premiere). */
+function publicBook(book: ComicDoc['book']): ComicDoc['book'] {
+  if (!book || book.premieredAt === undefined) return book;
+  const { premieredAt: _premiered, ...rest } = book;
+  return rest;
+}
+
 /** Every storage path inside a snapshot (assets + variants), for the reader's url map. */
 export function snapshotPaths(snapshot: ComicDoc): string[] {
   const out = new Set<string>();
@@ -588,6 +628,8 @@ export function snapshotPaths(snapshot: ComicDoc): string[] {
     for (const v of a.variants || []) if (v?.path) out.add(v.path);
   };
   add(snapshot.cover?.render?.asset);
+  // Meet the cast: the published crops (only ever pub/ copies: buildSnapshot sets nothing else on a public sheet).
+  for (const c of snapshot.cast || []) if (c.sheet?.status === 'ready') add(c.sheet.asset);
   for (const p of snapshot.pages || []) {
     add(p.render?.asset);
     // Ship 2: the pictures published frames and printed overlays show (their opaque copies).
@@ -625,8 +667,13 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
       return tuple;
     }),
     cast: (doc.cast || []).map((c) => [c.id, c.name]),
+    // Meet the cast (fn-premiere): who is on the page, which sheet their crop comes from and their role word. Only
+    // while the page is in the book, so every comic without it keeps the fingerprint it was published with; a redrawn
+    // or newly drawn sheet then reads as a change since publishing (the public page shows the published crops).
+    ...(castPageShown(doc) ? { castPlate: castPlateMembers(doc).map((m) => [m.id, m.asset.path, m.role]) } : {}),
     letterStyle: doc.letterStyle,
-    book: doc.book,
+    // When the owner's premiere played is the owner's own business: never a change since publishing.
+    book: publicBook(doc.book),
     reader: doc.reader,
     i18n: publicI18n(i18nOf(doc), editions)
   };

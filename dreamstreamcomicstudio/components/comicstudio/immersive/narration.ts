@@ -11,6 +11,7 @@
 // Everything here runs on the device: the script is built from the localized doc already in the reader, and voices
 // are the device's own local ones (services/speech.ts). Nothing is sent anywhere.
 
+import { castPlateMembers } from '../../../shared/comic/finish';
 import { hashString } from '../../../shared/comic/hash';
 import type { ComicDoc, Line } from '../../../shared/comic/doc';
 import { langBase, langKey, localVoicesFor } from '../../../services/readAloud';
@@ -56,6 +57,12 @@ export function narrationScript(doc: ComicDoc, items: readonly ReaderItem[], opt
   };
   items.forEach((item, itemIndex) => {
     if (item.withheld) return;
+    if (item.kind === 'plate') {
+      // Meet the cast (fn-premiere): one caption naming who is in the book.
+      const names = castPlateMembers(doc).map((m) => m.name);
+      if (names.length) out.push(withLang({ id: `${itemIndex}:cast`, itemIndex, kind: 'caption', text: `Meet the cast: ${names.join(', ')}.` }, lang === 'en' ? undefined : 'en'));
+      return;
+    }
     if (item.kind === 'cover' || !item.page) {
       const title = clean(doc.cover.title) || clean(doc.brief.title);
       const tagline = clean(doc.cover.tagline) || clean(doc.brief.logline);

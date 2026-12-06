@@ -1,6 +1,6 @@
 // What an export contains, in what order (timeline.md §4.1, contract §11.3): ONE collector for the
 // PDF, the PNG ZIP, the print view and the motion comic, built on `bookSequence` — cover → title
-// plate → pages by number → "The End" → back cover. It replaces the five copies that used to drift.
+// plate → Meet the cast → pages by number → "The End" → back cover. It replaces the five copies that used to drift.
 //
 // Honest by construction: every page that is planned but not drawn, every image whose link isn't
 // signed yet and every image the safety check withheld is reported in `skipped` with the reason —
@@ -10,6 +10,7 @@ import { bookSequence, type BookSlotKind } from '../../../shared/comic/book';
 import { i18nOf, localizeDoc } from '../../../shared/comic/i18n';
 import { languageSpec, sameLanguage } from '../../../shared/comic/languages';
 import { canServeToOwner } from '../../../shared/comic/safety';
+import { castPlateMembers } from '../../../shared/comic/finish';
 import { aspectRatioOf } from '../../../shared/comic/models';
 import { bookOf, type AssetRef, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import { letteringAspect } from '../../../shared/comic/lettering/layout';
@@ -24,7 +25,7 @@ export const hasFinishedPageArt = (page: Pick<Page, 'render'>): boolean =>
   (page.render.status === 'ready' || page.render.status === 'stale') && !!page.render.asset?.path && canServeToOwner(page.render.asset);
 
 export interface ExportSlot {
-  /** 'cover' | 'title' | page.id | 'end' | 'back_cover' */
+  /** 'cover' | 'title' | 'cast' | page.id | 'end' | 'back_cover' */
   key: string;
   kind: BookSlotKind;
   label: string;
@@ -36,6 +37,8 @@ export interface ExportSlot {
   url?: string;
   /** Software plate (free). */
   plate?: PlateKind;
+  /** Meet the cast: each figure's sheet path → its URL (loaded when the plate is drawn; a missing one keeps its frame). */
+  figureUrls?: Record<string, string>;
   /** Width / height of the art (asset size, else the book's page aspect). */
   aspect: number;
 }
@@ -59,7 +62,7 @@ export const trimAspectOf = (doc: Pick<ComicDoc, 'format'>): number => {
 const assetAspect = (doc: ComicDoc, asset?: AssetRef): number =>
   asset?.w && asset?.h && asset.w > 0 && asset.h > 0 ? asset.w / asset.h : trimAspectOf(doc);
 
-const plateFile: Record<PlateKind, string> = { title: 'title', end: 'end', back_cover: 'back-cover' };
+const plateFile: Record<PlateKind, string> = { title: 'title', cast: 'meet-the-cast', end: 'end', back_cover: 'back-cover' };
 
 /** Cover, plates and drawn pages in reading order, plus what was left out and why. */
 export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectOptions = {}): { slots: ExportSlot[]; skipped: string[] } {
@@ -68,8 +71,16 @@ export function collectExportSlots(doc: ComicDoc, urlFor: UrlFor, opts: CollectO
   const skipped: string[] = [];
   for (const s of bookSequence(doc, { audience: 'studio' })) {
     if (opts.finishedPagesOnly && s.kind !== 'page') continue;
-    if (s.kind === 'title' || s.kind === 'end' || s.kind === 'back_cover') {
-      if (withPlates) picked.push({ key: s.key, kind: s.kind, label: s.label, plate: s.kind, aspect: trimAspectOf(doc) });
+    if (s.kind === 'title' || s.kind === 'cast' || s.kind === 'end' || s.kind === 'back_cover') {
+      if (!withPlates) continue;
+      const figureUrls: Record<string, string> = {};
+      if (s.kind === 'cast') {
+        for (const m of castPlateMembers(doc)) {
+          const url = urlFor(m.asset);
+          if (url) figureUrls[m.asset.path] = url;
+        }
+      }
+      picked.push({ key: s.key, kind: s.kind, label: s.label, plate: s.kind, aspect: trimAspectOf(doc), ...(s.kind === 'cast' ? { figureUrls } : {}) });
       continue;
     }
     const asset = s.kind === 'cover' ? doc.cover.render.asset : s.page?.render.asset;

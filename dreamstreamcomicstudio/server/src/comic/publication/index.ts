@@ -77,12 +77,27 @@ export interface SnapshotPlan {
   defaultLang?: string;
   /** Live asset path → its opaque copy under pub/<assetKey>/ (variants included). */
   paths: Record<string, string>;
+  /**
+   * fn-premiere: the Meet the cast crops, by character id: the live sheet, its published crop under pub/<assetKey>/ and
+   * the part of the sheet cut (0..1). Planned only for a comic with the page on, and only for drawn sheets that pass the
+   * gate's rating; publish() cuts them (w/h are the crop's size once cut) and drops any it couldn't.
+   */
+  castCrops?: Record<string, CastCropPlan>;
   /** Snapshot `id` (the publication id — never the project id). */
   publicationId?: string;
   /** Snapshot createdAt/updatedAt (published_at, epoch ms). */
   publishedAt?: number;
   /** Snapshot `rev` (published_rev). */
   rev?: number;
+}
+
+/** One Meet the cast crop of a publish plan (SnapshotPlan.castCrops). */
+export interface CastCropPlan {
+  src: string;
+  dst: string;
+  box: { x: number; y: number; w: number; h: number };
+  w?: number;
+  h?: number;
 }
 
 /** OG image input (sharing.md §6). */

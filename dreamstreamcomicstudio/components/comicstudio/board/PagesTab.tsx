@@ -32,6 +32,7 @@ import { SafetyVeil } from '../safety/SafetyVeil';
 import { ClipMenu, clipMenuItems, type ClipAction, type ClipMenuItem } from '../timeline/ClipMenu';
 import { PlateEditor, PlateView } from '../timeline/PlateView';
 import { PLATE_LABEL, type PlateKind } from '../timeline/plates';
+import { castPlateMembers } from '../../../shared/comic/finish';
 import { UndoToast, useTimelineEdit, type TimelineEdit } from '../timeline/UndoToast';
 import { VersionStack } from '../timeline/VersionStack';
 import { TimelineDialog } from '../timeline/ui';
@@ -754,6 +755,8 @@ const PlanHeader: React.FC<{
 export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; edit: TimelineEdit }> = ({ studio, doc, edit }) => {
   const book = bookOf(doc);
   const [plate, setPlate] = useState<PlateKind | null>(null);
+  const castReady = castPlateMembers(doc).length > 0;
+  const castShown = !!book.castPage && castReady;
   const set = (patch: Partial<BookSettings>, message: string) => edit.commit([{ op: 'book', patch }], message, { label: 'Change book pages' });
   const thumb = (kind: PlateKind) => (
     <span className="block w-9 shrink-0 overflow-hidden rounded-md border border-[var(--ds-hairline)]" aria-hidden>
@@ -780,6 +783,18 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
             checked={book.titlePage}
             onChange={(on) => set({ titlePage: on }, on ? 'Title page added — made by software' : 'Title page hidden')}
             after={book.titlePage ? editBtn('title', 'Preview') : undefined}
+          />
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          {castShown && thumb('cast')}
+          <SwitchRow
+            className="min-w-0 flex-1"
+            label="Meet the cast page"
+            description={castReady ? 'Your cast’s sheet pictures with their names, after the title page' : 'Shows once a cast member has a drawn sheet'}
+            checked={!!book.castPage}
+            disabled={!castReady && !book.castPage}
+            onChange={(on) => set({ castPage: on }, on ? 'Meet the cast added — made by software' : 'Meet the cast hidden')}
+            after={castShown ? editBtn('cast', 'Preview') : undefined}
           />
         </div>
         <div className="flex min-w-0 items-center gap-2">

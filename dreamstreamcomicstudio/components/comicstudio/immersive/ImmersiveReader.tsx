@@ -126,6 +126,12 @@ export interface ImmersiveReaderProps {
    * focus trap and its modal reach it. Read to me reads the planned lines too. No cover intro.
    */
   storyboard?: StoryboardMode;
+  /**
+   * The premiere (fn-premiere): passed ONLY by the owner's studio Read tab, right after "Your comic is ready" (never by a
+   * shared, public or embedded reader). The cover intro plays even when this session already saw it, and the End card
+   * shows the owner's next steps (immersive/PremiereNextSteps) in place of its usual actions.
+   */
+  premiere?: { steps(ctx: { readAgain(): void }): React.ReactNode };
 }
 
 /** The reader's Storyboard mode (see ImmersiveReaderProps.storyboard). */
@@ -362,7 +368,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         note = r.shownN ? t('notDrawnYet', { n: props.initialPage, shown: r.shownN }) : t('notDrawnYetCover', { n: props.initialPage });
       }
     }
-    const playIntro = props.intro && !props.storyboard && props.initialPage === undefined && !introPlayed(doc.id) && items[0]?.kind === 'cover';
+    // The premiere plays its cover intro once more, even in a session that already saw it.
+    const playIntro = props.intro && !props.storyboard && props.initialPage === undefined && (!introPlayed(doc.id) || !!props.premiere) && items[0]?.kind === 'cover';
     return { layout0, view, note, playIntro };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -722,7 +729,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       if (!vv) return '';
       const pages = vv.items.map((i) => items[i]).filter((it): it is ReaderItem => !!it?.page);
       if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? withoutFullStop(t('theEnd')) : t('insideCover');
-      if (!pages.length) return t('cover');
+      // A software page (Meet the cast) says its own name, like its heading (English, as the plate is lettered).
+      if (!pages.length) return vv.items.map((i) => items[i]).find((it) => it?.kind === 'plate')?.label ?? t('cover');
       return pages.length > 1
         ? t('pagesOf', { from: pages[0].page!.n, to: pages[pages.length - 1].page!.n, total: totalPages })
         : t('pageOf', { n: pages[0].page!.n, total: totalPages });
@@ -737,6 +745,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       if (!it) return '';
       // A storyboard page says it is a plan (the storyboard's words are English, like the rest of its chrome).
       if (it.storyboard && it.page) return `${t('pageOf', { n: it.page.n, total: totalPages })} (${STORYBOARD_NOT_DRAWN.toLowerCase()})`;
+      if (it.kind === 'plate') return it.label;
       return it.page ? t('pageOf', { n: it.page.n, total: totalPages }) : t('cover');
     },
     [items, t, totalPages]
@@ -993,6 +1002,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       onShare={share}
       onDownload={download}
       downloadBusy={downloading}
+      ownerSteps={props.premiere?.steps({ readAgain: () => dispatch({ type: 'GOTO', view: 0 }) })}
     />
   );
   const canTurnPages = kind !== 'webtoon' || storyPages > 1;

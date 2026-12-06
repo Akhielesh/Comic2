@@ -74,6 +74,13 @@ export const statedYoungIn = (doc: Pick<ComicDoc, 'conversation'> | null | undef
 export const youngPersonIn = (youngCreator: boolean, doc: Pick<ComicDoc, 'conversation'> | null | undefined, text = ''): boolean =>
   youngCreator || statedYoungIn(doc, text);
 
+/**
+ * The kids' finishing touches and next steps (fn-premiere: the "While it draws" kids card, the premiere's Read it again ·
+ * Read to me · Make another): a young person (above), or anyone writing in the young or simple voice.
+ */
+export const kidsFinishFor = (youngCreator: boolean, doc: Pick<ComicDoc, 'conversation'> | null | undefined, voice: string): boolean =>
+  youngPersonIn(youngCreator, doc) || voice === 'young' || voice === 'simple';
+
 export interface DocVoiceInputs {
   /** COMIC_SIMPLE admits this person (caps.simple). */
   simpleOn: boolean;

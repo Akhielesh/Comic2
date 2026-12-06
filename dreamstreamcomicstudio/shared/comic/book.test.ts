@@ -22,6 +22,18 @@ describe('bookSequence', () => {
     expect(slots.find((s) => s.key === 'pg_2')).toMatchObject({ drawn: false, status: 'planned', label: 'Page 2' });
   });
 
+  it('Meet the cast sits after the title page and before page 1, only with a sheet to show (free software page)', () => {
+    let doc = applyOps(sample(), [{ op: 'book', patch: { titlePage: true, castPage: true } }]);
+    expect(doc.book?.castPage).toBe(true);
+    const slots = bookSequence(doc);
+    expect(slots.map((s) => s.kind).slice(0, 4)).toEqual(['cover', 'title', 'cast', 'page']);
+    expect(slots.find((s) => s.kind === 'cast')).toMatchObject({ key: 'cast', label: 'Meet the cast', plate: true, drawn: true, status: 'ready' });
+    doc = { ...doc, cast: doc.cast.map((c) => ({ ...c, sheet: { status: 'none', history: [] } })) };
+    expect(bookSequence(doc).some((s) => s.kind === 'cast')).toBe(false);
+    doc = applyOps(doc, [{ op: 'book', patch: { castPage: false } }]);
+    expect(doc.book?.castPage).toBeUndefined();
+  });
+
   it('public: only drawn pages and switched-on plates; an undrawn cover is left out', () => {
     let doc = sample();
     expect(bookSequence(doc, { audience: 'public' }).map((s) => s.key)).toEqual(['pg_1', 'pg_5']);

@@ -1,8 +1,10 @@
-// Software plates (title page, The End, back cover): deterministic, free, never overflowing.
+// Software plates (title page, Meet the cast, The End, back cover): deterministic, free, never overflowing.
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
+import type { Character, ComicDoc } from '../../../shared/comic/doc';
 import { makeSampleDoc } from '../conversation/testing/fixtures';
+import { drawPlate, plateSvgMarkup, type PlateArtImage } from '../export/plateDraw';
 import { fitPlateText, MADE_WITH, plateLayout, PLATE_WIDTH } from './plates';
 import { PlateView } from './PlateView';
 
@@ -67,5 +69,103 @@ describe('PlateView', () => {
     expect(getByRole('img').getAttribute('aria-label')).toBe('Title page: <img src=x onerror=alert(1)>');
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('text')?.textContent).toContain('<img');
+  });
+});
+
+/** A book with Meet the cast on and n cast members with drawn turnaround sheets (synthetic). */
+const castDoc = (n: number, aspect: ComicDoc['format']['pageAspect'] = '2:3'): ComicDoc => {
+  const doc = makeSampleDoc({ book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, castPage: true } });
+  doc.format = { ...doc.format, pageAspect: aspect };
+  const tiers: Character['tier'][] = ['support', 'lead', 'extra'];
+  doc.cast = Array.from({ length: n }, (_, i) => ({
+    id: `c_${i}`,
+    name: `Friend ${i}`,
+    role: 'private planning note',
+    tier: tiers[i % 3],
+    look: { summary: '' },
+    refs: [],
+    sheet: { status: 'ready', history: [], asset: { path: `u/x/p/sheet_${i}.webp`, source: 'generated', at: 1, w: 1536, h: 1024 } }
+  }));
+  return doc;
+};
+const within = (inner: { x: number; y: number; w: number; h: number }, outer: { width: number; height: number }) =>
+  inner.x >= 0 && inner.y >= 0 && inner.x + inner.w <= outer.width + 0.5 && inner.y + inner.h <= outer.height + 0.5;
+
+describe('Meet the cast plate', () => {
+  it('lays out a heading and one framed figure per member (leads first), names and role words under them', () => {
+    const layout = plateLayout(castDoc(3), 'cast');
+    expect(layout.kind).toBe('cast');
+    expect(layout.texts[0].lines.join(' ')).toBe('Meet the cast');
+    expect(layout.figures!.map((f) => f.id)).toEqual(['c_1', 'c_0', 'c_2']);
+    expect(layout.texts.map((t) => t.lines.join(' '))).toEqual(['Meet the cast', 'Friend 1', 'Lead', 'Friend 0', 'Support', 'Friend 2', 'Extra']);
+    expect(layout.alt).toBe('Meet the cast: Friend 1, Lead; Friend 0, Support; Friend 2, Extra');
+    expect(JSON.stringify(layout)).not.toContain('private planning note');
+    for (const f of layout.figures!) {
+      expect(within(f.frame, layout)).toBe(true);
+      expect(f.frame.w / f.frame.h).toBeCloseTo(3 / 4);
+      // The front view (left third) covers the frame: the sheet starts at the frame's left edge and top.
+      expect(f.image.x).toBeCloseTo(f.frame.x);
+      expect(f.image.y).toBeCloseTo(f.frame.y);
+      expect(f.image.w / 3).toBeCloseTo(f.frame.w);
+    }
+    expect(layout.texts.every((t) => t.x >= 0 && t.x <= PLATE_WIDTH)).toBe(true);
+  });
+
+  it('grids up to six without overlap on portrait and landscape pages; never more than six', () => {
+    for (const aspect of ['2:3', '16:9'] as const) {
+      for (const n of [1, 2, 4, 5, 6, 8]) {
+        const layout = plateLayout(castDoc(n, aspect), 'cast');
+        const figs = layout.figures!;
+        expect(figs).toHaveLength(Math.min(n, 6));
+        figs.forEach((a, i) => {
+          expect(within(a.frame, layout)).toBe(true);
+          figs.slice(i + 1).forEach((b) => {
+            const apart = a.frame.x + a.frame.w <= b.frame.x + 0.01 || b.frame.x + b.frame.w <= a.frame.x + 0.01 || a.frame.y + a.frame.h <= b.frame.y + 0.01 || b.frame.y + b.frame.h <= a.frame.y + 0.01;
+            expect(apart).toBe(true);
+          });
+        });
+      }
+    }
+  });
+
+  it('PlateView draws each figure clipped to its frame, with a placeholder until the sheet loads', () => {
+    const doc = castDoc(2);
+    const { container, getByRole } = render(<PlateView doc={doc} kind="cast" urlFor={(p) => (p.endsWith('_1.webp') ? `https://img.example/${p}` : undefined)} />);
+    expect(getByRole('img').getAttribute('aria-label')).toBe('Meet the cast: Friend 1, Lead; Friend 0, Support');
+    expect(container.querySelectorAll('[data-figure]')).toHaveLength(2);
+    const images = container.querySelectorAll('image');
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute('href')).toBe('https://img.example/u/x/p/sheet_1.webp');
+    expect(images[0].getAttribute('clip-path')).toMatch(/^url\(#plate-fig-/);
+  });
+
+  it('print: the SVG markup carries the same figures with escaped URLs', () => {
+    const layout = plateLayout(castDoc(2), 'cast');
+    const svg = plateSvgMarkup(layout, undefined, 'pr-1', (p) => `https://img.example/${p}?a=1&b="2"`);
+    expect(svg.match(/<image /g)).toHaveLength(2);
+    expect(svg).toContain('clip-path="url(#pr-1-art-fig-0)"');
+    expect(svg).toContain('sheet_1.webp?a=1&amp;b=&quot;2&quot;');
+    expect(svg).not.toContain('b="2"');
+    expect(plateSvgMarkup(layout, undefined, 'pr-1').match(/<image /g)).toBeNull();
+  });
+
+  it('PDF, ZIP and video: the canvas draws each loaded figure at its image rect inside its clipped frame', () => {
+    const layout = plateLayout(castDoc(2), 'cast');
+    const calls: { name: string; args: unknown[] }[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (target, key: string) => (key in target ? target[key] : (...args: unknown[]) => void calls.push({ name: key, args })),
+      set: (target, key: string, value) => ((target[key] = value), true)
+    }) as unknown as CanvasRenderingContext2D;
+    const img: PlateArtImage = { source: {} as CanvasImageSource, width: 1536, height: 1024 };
+    const f0 = layout.figures![0];
+    drawPlate(ctx, layout, null, new Map([[f0.path, img]]));
+    const draws = calls.filter((c) => c.name === 'drawImage');
+    expect(draws).toHaveLength(1);
+    expect(draws[0].args.slice(1)).toEqual([f0.image.x, f0.image.y, f0.image.w, f0.image.h]);
+    expect(calls.filter((c) => c.name === 'clip')).toHaveLength(1);
+    expect(calls.filter((c) => c.name === 'fillText').map((c) => c.args[0])).toEqual(['Meet the cast', 'Friend 1', 'Lead', 'Friend 0', 'Support']);
+    const spy = vi.fn();
+    drawPlate(new Proxy({}, { get: () => spy, set: () => true }) as unknown as CanvasRenderingContext2D, layout);
+    expect(spy).toHaveBeenCalled();
   });
 });

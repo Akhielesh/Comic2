@@ -895,6 +895,16 @@ export interface BookSettings {
   firstPageRight: boolean;
   /** Exports letterbox every sheet to format.pageAspect. */
   uniformTrim: boolean;
+  /**
+   * fn-premiere: the "Meet the cast" page after the title page (up to six cast members, each a crop of their ready
+   * sheet with a role word; drawn by software, never billed). Stored only when on; absent = off.
+   */
+  castPage?: boolean;
+  /**
+   * fn-premiere: when "Your comic is ready" first played for this comic (epoch ms). Set once, on any device, so the
+   * premiere plays once per comic; Replay in the Read tab never writes it. Absent on every older comic.
+   */
+  premieredAt?: number;
 }
 export const DEFAULT_BOOK: BookSettings = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true };
 
@@ -1171,7 +1181,9 @@ export type ClientAction =
   /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). `readAloud`
    *  ("Read to me", fn-readaloud): it opens reading aloud in this device's voices (free; no voice, it just opens). */
   // storyboard: "Read the plan" (dr-storyboard), the owner's Storyboard mode: planned pages read before they are drawn.
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean }
+  // premiere (fn-premiere): "Your comic is ready" → Read it: the cover intro once more, then the owner's next steps on
+  // the End card. Only the premiere layer sends it (never the server).
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -1300,6 +1312,21 @@ export interface DraftOfferCard {
   id: string;
   idea: string;
   answer?: 'draft' | 'not_now';
+}
+
+/**
+ * "While it draws" (fn-premiere; docs/features/settled-cards.md): the finishing touches offered once while the book's
+ * pages draw (title ideas, title page, The End, back cover, Meet the cast, the inside-cover line, the page turn). Every
+ * pick on it is a free doc patch with Undo; nothing on it spends. `titles`: the Director's title ideas, cleaned by
+ * shared/comic/finish.ts titleIdeas (at most 3, at most 60 characters each); `blurb`: its suggested back-cover blurb
+ * (at most DOC_LIMITS.bookBlurbChars); `skipped`: stamped by the server when the creator taps Skip.
+ */
+export interface FinishingCard {
+  type: 'finishing';
+  id: string;
+  titles?: string[];
+  blurb?: string;
+  skipped?: true;
 }
 
 // ── Plan of work (docs/features/live-agent.md § Plan of work; shared/comic/workPlan.ts derives and runs it) ──
@@ -1443,7 +1470,9 @@ export type Card =
   // --- money safety (credit-safety.md): a run stopped on an empty key, or a paid step that would not fit ---
   | CreditCard
   // --- plan of work: one Approve, then the Director carries the run ---
-  | WorkPlanCard;
+  | WorkPlanCard
+  // --- the finish line (fn-premiere): "While it draws", free finishing touches ---
+  | FinishingCard;
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1482,7 +1511,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   //     through the spend gate, its balance check and its budget) ---
   'approve_work_plan', 'decline_work_plan', 'resume_work_plan',
   // --- Picked for you: another tile on a Picked card (its free action, no model call) ---
-  'pick_option'
+  'pick_option',
+  // --- the finish line: Skip on the "While it draws" card (stamps it; changes nothing else) ---
+  'skip_finishing'
 ]);
 
 export type RenderTarget =
@@ -2608,7 +2639,9 @@ export const renumberPages = (pages: Page[]): Page[] =>
 /** The Director-draft actions and a plan of work's Approve / Not now: only their own controls send them (the draft
  *  control, the draft_offer card, the work_plan card), never a chip or a fix the director wrote. */
 const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set([
-  'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan'
+  'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan',
+  // The "While it draws" card's own Skip.
+  'skip_finishing'
 ]);
 
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */
@@ -2887,6 +2920,25 @@ export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): 
   return stableStringify(next) === stableStringify(card) ? card : next;
 };
 
+/** A "While it draws" card keeps only its own fields: up to three title ideas (strings, ≤ 60 characters), a blurb
+ *  within the back cover's limit, and the Skip stamp. Malformed (no id): dropped. */
+const normalizeFinishingCard = (card: Record<string, unknown>): FinishingCard | null => {
+  if (typeof card.id !== 'string' || !card.id) return null;
+  const titles = (Array.isArray(card.titles) ? card.titles : [])
+    .filter((t): t is string => typeof t === 'string')
+    .map((t) => t.replace(/\s+/g, ' ').trim())
+    .filter((t) => t && t.length <= 60)
+    .slice(0, 3);
+  const blurb = typeof card.blurb === 'string' ? card.blurb.trim().slice(0, DOC_LIMITS.bookBlurbChars) : '';
+  return {
+    type: 'finishing',
+    id: card.id,
+    ...(titles.length ? { titles } : {}),
+    ...(blurb ? { blurb } : {}),
+    ...(card.skipped === true ? { skipped: true as const } : {})
+  };
+};
+
 /** Cards of a message: `model_outage` cards are validated (dropped when malformed), notice fix chips are validated and
  *  conflict, credit, research and work_plan cards are validated; every other card is kept
  *  exactly as stored (their renderers read live doc state). Returns the SAME array when nothing changed. */
@@ -2921,6 +2973,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'work_plan') {
       const next = normalizeWorkPlanCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'finishing') {
+      const next = normalizeFinishingCard(card as Record<string, unknown>);
       if (!next) {
         changed = true;
         continue;
@@ -3006,7 +3066,10 @@ export const pickBook = (raw: unknown): BookSettings => {
         }
       : {}),
     firstPageRight: typeof b.firstPageRight === 'boolean' ? b.firstPageRight : DEFAULT_BOOK.firstPageRight,
-    uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim
+    uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim,
+    // Kept only when on / set, so a comic that never used them stores (and hashes) exactly what it did before.
+    ...(b.castPage === true ? { castPage: true } : {}),
+    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {})
   };
 };
 

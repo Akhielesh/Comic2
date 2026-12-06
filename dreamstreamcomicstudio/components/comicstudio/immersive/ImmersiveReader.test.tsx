@@ -91,6 +91,27 @@ describe('ImmersiveReader', () => {
     expect(root().dataset.phase).toBe('reading');
   });
 
+  it('the premiere (fn-premiere) plays the cover intro once more and ends on the owner’s steps; Read again goes to the cover', () => {
+    const doc = drawnDoc();
+    const { unmount } = render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro onExit={() => undefined} />);
+    press('ArrowRight');
+    unmount();
+    // This session already saw the intro: a premiere plays it anyway.
+    const steps = vi.fn(({ readAgain }: { readAgain(): void }) => (
+      <button type="button" onClick={readAgain}>
+        Owner read again
+      </button>
+    ));
+    render(<ImmersiveReader doc={doc} urlFor={fakeUrlFor} intro premiere={{ steps }} onExit={() => undefined} />);
+    expect(root().dataset.phase).toBe('intro');
+    press('ArrowRight');
+    press('End');
+    const end = screen.getByTestId('end-card');
+    expect(within(end).queryByRole('button', { name: /^Share/ })).toBeNull();
+    fireEvent.click(within(end).getByRole('button', { name: 'Owner read again' }));
+    expect(counter()).toBe('Cover');
+  });
+
   it('turns pages with the keyboard (instant crossfade under reduced motion) and lands on the End card with focus', async () => {
     reduce = true;
     render(<ImmersiveReader doc={drawnDoc()} urlFor={fakeUrlFor} intro={false} onExit={() => undefined} />);

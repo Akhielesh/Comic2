@@ -10,7 +10,7 @@
 
 import { castKindOf, newId, totalPanels, isPageStale, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset } from '../../../shared/comic/doc.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
-import { cardSettle, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
+import { cardSettle, finishingPicks, isPassed, matchChoices, normalizeAnswer, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { aspectFromSize, aspectMatches, resolveImageJob } from '../../../shared/comic/models.js';
@@ -396,6 +396,14 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       const why = card.keys?.length ? 'were all refused (out of credit or no image quota)' : card.noQuota ? 'has no image quota' : 'ran out of credit';
       return `[drawing stopped: ${key} ${why}${left}; the card offers a top-up or a key switch]`;
     }
+    case 'finishing': {
+      // "While it draws": the free finishing touches (fn-premiere). Its title ideas as words; the tail says it was skipped.
+      const ideas = (Array.isArray(card.titles) ? card.titles : []).map((t) => clip(t, 60)).join(' / ');
+      // Without a settled outcome: closed with picks is Done (what the book has), never "skipped".
+      const picks = card.skipped && !tail && cardDoc ? finishingPicks(card, cardDoc) : [];
+      const closed = card.skipped && !tail ? (picks.length ? `; done: ${picks.join(', ')}` : '; the creator skipped them') : '';
+      return `[offered free finishing touches while the pages draw${ideas ? ` with title ideas: ${ideas}` : ''}${closed}${tail}]`;
+    }
     case 'draft_offer':
       // The studio's own offer to draft the whole comic (a "you decide" in chat). Only the creator's tap starts it.
       return `[offered to draft the whole comic; ${card.answer === 'draft' ? 'the creator accepted' : card.answer === 'not_now' ? 'the creator said not now' : 'not answered'}]`;
@@ -409,7 +417,7 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
 };
 
 /** The card types whose settled outcome the model reads (SETTLE-CORE #2(e)). */
-const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan']);
+const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan', 'finishing']);
 
 /**
  * One message as words for the model. With `outcomes` (and a doc), an options, gate or conflict card reads its settled
@@ -477,6 +485,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   set_line: 'Editing a line',
   dialogue_edit: 'Editing dialogue',
   propose_work_plan: 'Pricing the plan of work',
+  offer_finishing: 'Thinking of finishing touches',
   render_pages: 'Preparing pages',
   edit_page: 'Preparing the edit',
   render_cover: 'Preparing the cover',

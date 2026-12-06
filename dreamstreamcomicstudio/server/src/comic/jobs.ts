@@ -228,6 +228,7 @@ import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
 import { sayLine, youngCreatorFor } from './voice.js';
+import { finishingCardsOf, offerFinishingFor } from './finishing.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
@@ -3536,12 +3537,15 @@ class RenderRun {
   private startProgress(jobs: ImageJob[], label: string, since: number) {
     // `since` lets the card tell a picture this run drew from one it only put back (Stop, reuse, a kept failure).
     this.progressCard = { type: 'renders', id: newId('card'), targets: jobs.map((j) => j.target), label, since };
+    // "While it draws" (fn-premiere): the free finishing touches ride beside the first run that draws new pages.
+    const finishing = offerFinishingFor(this.session.doc, jobs);
     if (this.opts.collectCard && this.hostable) {
       this.hosted = true;
       this.opts.collectCard(this.progressCard);
+      if (finishing) this.opts.collectCard(finishing);
       return;
     }
-    const msg = this.message(assistantMessage(`${label} (${this.cost.approx(this.estimate.usd)}).`, [this.progressCard]));
+    const msg = this.message(assistantMessage(`${label} (${this.cost.approx(this.estimate.usd)}).`, [this.progressCard, ...(finishing ? [finishing] : [])]));
     this.progressId = msg.id;
     if (this.opts.collectCard) {
       // A director run that started late (after the writer proposed style directions): the card
@@ -3808,14 +3812,16 @@ class RenderRun {
       const conversation = this.session.doc.conversation;
       const current = conversation.find((m) => m.id === this.progressId);
       const isLast = !!current && conversation[conversation.length - 1]?.id === this.progressId;
+      // The "While it draws" card stays where it was, as stored now (its Skip stamp and all): the rewrite keeps it.
+      const finishing = finishingCardsOf(current);
       if (isLast || !current) {
-        const msg = this.message(assistantMessage(text, [...(lead.length ? lead : [this.progressCard]), ...this.notices], steps));
+        const msg = this.message(assistantMessage(text, [...(lead.length ? lead : [this.progressCard]), ...finishing, ...this.notices], steps));
         this.commit([{ op: 'message', msg: { ...msg, id: this.progressId!, ...(current ? { at: current.at } : {}) } }]);
       } else {
         // Other messages arrived meanwhile: keep the progress card where it was, point down, append the outcome.
         const pointer = `${this.progressCard.label} — finished (${this.cost(this.spentUsd)}); see below.`;
         this.commit([
-          { op: 'message', msg: { ...current, text: pointer, cards: [this.progressCard] } },
+          { op: 'message', msg: { ...current, text: pointer, cards: [this.progressCard, ...finishing] } },
           { op: 'message', msg: this.message(assistantMessage(text, [...lead, ...this.notices], steps)) }
         ]);
       }

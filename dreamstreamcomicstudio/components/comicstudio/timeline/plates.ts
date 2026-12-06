@@ -1,5 +1,5 @@
-// Deterministic book furniture (timeline.md §4.1 "PlateView, plates.ts"): the title page, "The End"
-// with credits, and the auto back cover. Laid out by software, never billed.
+// Deterministic book furniture (timeline.md §4.1 "PlateView, plates.ts"): the title page, Meet the cast (fn-premiere),
+// "The End" with credits, and the auto back cover. Laid out by software, never billed.
 //
 // Pure layout in PLATE UNITS — the plate is 1000 wide × 1000/aspect tall — so the same numbers drive
 // the React SVG (PlateView), the print view and canvas exports (scale by targetWidth / 1000). Text is
@@ -13,8 +13,9 @@ import { scriptOf, dirOf } from '../../../shared/comic/languages';
 import { graphemes, wrapLines } from '../../../shared/comic/textLayout';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { aspectRatioOf } from '../../../shared/comic/models';
+import { CAST_FIGURE_ASPECT, castPlateMembers } from '../../../shared/comic/finish';
 
-export type PlateKind = 'title' | 'end' | 'back_cover';
+export type PlateKind = 'title' | 'cast' | 'end' | 'back_cover';
 
 export const PLATE_WIDTH = 1000;
 /** Content colours of the printed plates (paper, ink, accent). */
@@ -56,6 +57,18 @@ export interface PlateArt {
 
 export interface PlateRule { x1: number; y1: number; x2: number; y2: number }
 
+/**
+ * One Meet the cast figure: a crop of a ready sheet in a rounded portrait frame. `image` is where the WHOLE sheet sits
+ * (plate units) so that its crop covers the frame (centred across, top-aligned so heads stay in); every renderer
+ * clips the image to `frame`. Precomputed here so the SVG, the print view and the canvas exports agree to the unit.
+ */
+export interface PlateFigure {
+  id: string;
+  path: string;
+  frame: Box;
+  image: Box;
+}
+
 export interface PlateLayout {
   kind: PlateKind;
   width: number;
@@ -64,6 +77,8 @@ export interface PlateLayout {
   texts: PlateText[];
   rules: PlateRule[];
   art?: PlateArt;
+  /** Meet the cast: the figures (empty or absent on every other plate). */
+  figures?: PlateFigure[];
   /** Short description for screen readers and alt text. */
   alt: string;
 }
@@ -165,6 +180,8 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
     return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, alt: `Title page: ${title}` };
   }
 
+  if (kind === 'cast') return castLayout(doc, W, H, aspect, lang);
+
   if (kind === 'end') {
     texts.push(fitPlateText({ id: 'end', text: 'The End', box: box(0.1, 0.26, 0.8, 0.16), maxSize: 96, minSize: 48, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
     rules.push({ x1: W * 0.44, y1: H * 0.46, x2: W * 0.56, y2: H * 0.46 });
@@ -208,4 +225,73 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind): PlateLayout {
   };
 }
 
-export const PLATE_LABEL: Record<PlateKind, string> = { title: 'Title page', end: 'The End', back_cover: 'Back cover' };
+/** Columns for n figures: one row up to three (four on a landscape page), then 2×2, then 3×2. */
+const castColumns = (n: number, landscape: boolean): number => (n <= 3 || (landscape && n === 4) ? n : n === 4 ? 2 : 3);
+
+/**
+ * Meet the cast (fn-premiere): "Meet the cast" over a grid of up to six figures, each a crop of its ready sheet with
+ * the name and a role word under it. Who and which crop come from shared/comic/finish.ts (castPlateMembers), so the
+ * studio, the exports and the public reader (whose sheets are the published crops) show the same page.
+ */
+function castLayout(doc: ComicDoc, W: number, H: number, aspect: number, lang: string): PlateLayout {
+  const members = castPlateMembers(doc);
+  const box = (x: number, y: number, w: number, h: number): Box => ({ x: x * W, y: y * H, w: w * W, h: h * H });
+  const texts: (PlateText | null)[] = [];
+  texts.push(fitPlateText({ id: 'heading', text: 'Meet the cast', box: box(0.1, 0.06, 0.8, 0.1), maxSize: 72, minSize: 36, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
+  const rules: PlateRule[] = [{ x1: W * 0.44, y1: H * 0.18, x2: W * 0.56, y2: H * 0.18 }];
+  const figures: PlateFigure[] = [];
+  const n = members.length;
+  if (n) {
+    const cols = castColumns(n, aspect > 1);
+    const rows = Math.ceil(n / cols);
+    const area = box(0.07, 0.22, 0.86, 0.7);
+    const gap = W * 0.035;
+    const cellW = (area.w - gap * (cols - 1)) / cols;
+    const cellH = (area.h - gap * (rows - 1)) / rows;
+    // The name and role take the bottom of each cell; the frame gets the rest, at most its portrait shape.
+    const labelH = Math.min(cellH * 0.3, H * 0.09);
+    let fw = cellW;
+    let fh = fw / CAST_FIGURE_ASPECT;
+    if (fh > cellH - labelH) {
+      fh = cellH - labelH;
+      fw = fh * CAST_FIGURE_ASPECT;
+    }
+    const blockH = rows * (fh + labelH) + (rows - 1) * gap;
+    const top = area.y + Math.max(0, (area.h - blockH) / 2);
+    members.forEach((m, i) => {
+      const row = Math.floor(i / cols);
+      // A short last row is centred under the full ones.
+      const inRow = row === rows - 1 ? n - row * cols : cols;
+      const rowW = inRow * cellW + (inRow - 1) * gap;
+      const cx = area.x + (area.w - rowW) / 2 + (i - row * cols) * (cellW + gap) + cellW / 2;
+      const y = top + row * (fh + labelH + gap);
+      const frame: Box = { x: cx - fw / 2, y, w: fw, h: fh };
+      const iw = m.asset.w || 1;
+      const ih = m.asset.h || 1;
+      const scale = Math.max(frame.w / (m.crop.w * iw), frame.h / (m.crop.h * ih));
+      const shownW = m.crop.w * iw * scale;
+      figures.push({
+        id: m.id,
+        path: m.asset.path,
+        frame,
+        image: { x: frame.x + (frame.w - shownW) / 2 - m.crop.x * iw * scale, y: frame.y - m.crop.y * ih * scale, w: iw * scale, h: ih * scale }
+      });
+      const textW = Math.min(cellW, fw * 1.3);
+      texts.push(fitPlateText({ id: `name-${m.id}`, text: m.name, box: { x: cx - textW / 2, y: y + fh + labelH * 0.08, w: textW, h: labelH * 0.5 }, maxSize: 30, minSize: 16, lineHeight: 1.15, font: 'display', weight: 700, tone: 'ink', lang, valign: 'top' }));
+      texts.push(fitPlateText({ id: `role-${m.id}`, text: m.role, box: { x: cx - textW / 2, y: y + fh + labelH * 0.58, w: textW, h: labelH * 0.36 }, maxSize: 22, minSize: 13, lineHeight: 1.2, font: 'body', weight: 400, tone: 'muted', lang: 'en', valign: 'top' }));
+    });
+  }
+  const names = members.map((m) => `${m.name}, ${m.role}`);
+  return {
+    kind: 'cast',
+    width: W,
+    height: H,
+    aspect,
+    texts: texts.filter((t): t is PlateText => !!t),
+    rules,
+    figures,
+    alt: `Meet the cast${names.length ? `: ${names.join('; ')}` : ''}`
+  };
+}
+
+export const PLATE_LABEL: Record<PlateKind, string> = { title: 'Title page', cast: 'Meet the cast', end: 'The End', back_cover: 'Back cover' };

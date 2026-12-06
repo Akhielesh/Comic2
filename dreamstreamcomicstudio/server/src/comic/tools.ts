@@ -127,6 +127,7 @@ import { turnVoiceOf, type TurnVoice } from './voice.js';
 import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
 import { studioLine } from './voice/lines/index.js';
 import { youngAsk } from '../../../shared/comic/draftLength.js';
+import { collectTurnCard } from './finishing.js';
 import { SPEND_ACTION_TYPES, collectAssetPaths, isChoiceAction, OPTION_LIMITS, type ChoiceAction, type OptionVisual } from '../../../shared/comic/doc.js';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../shared/comic/lettering/style.js';
 import { HANDMADE_PRESET_ID } from '../../../shared/comic/stylePresets.js';
@@ -598,7 +599,8 @@ async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction
   const started = await startAction(ctx, action, {
     confirmed: false,
     priorUsd: turn.spentUsd,
-    collectCard: (card) => turn.cards.push(card),
+    // One "While it draws" card per turn: the run's own folds into one offer_finishing already put up (collectTurnCard).
+    collectCard: (card) => collectTurnCard(turn, card),
     collectNextSteps: (steps) => pushNextSteps(turn, steps),
     ...(forceGate ? { forceGate } : {}),
     ...(ctx.caps ? { caps: ctx.caps } : {}),
@@ -2309,7 +2311,7 @@ export function offerChoicesTool(ctx: StudioContext, turn: DirectorTurn, cost: C
       if (pickedChoice.action) {
         let applied: ActionOutcome;
         try {
-          applied = (await startAction(ctx, pickedChoice.action as StudioAction, { confirmed: false, origin: 'director', collectCard: (c) => turn.cards.push(c) })).outcome;
+          applied = (await startAction(ctx, pickedChoice.action as StudioAction, { confirmed: false, origin: 'director', collectCard: (c) => collectTurnCard(turn, c) })).outcome;
         } catch (err) {
           throw argError(`Couldn't apply "${pickedChoice.label}": ${(err as Error)?.message || 'that change is not allowed'}.`);
         }

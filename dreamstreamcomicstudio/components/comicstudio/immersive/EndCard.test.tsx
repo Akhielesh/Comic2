@@ -314,3 +314,19 @@ describe('EndCard in the reading language', () => {
     expect(within(card()).getByRole('link', { name: 'Read next' }).querySelector('svg.lucide-arrow-right')).not.toBeNull();
   });
 });
+
+describe('EndCard: the owner’s premiere steps (fn-premiere)', () => {
+  it('replace the filled and outlined row, Up next, Read again and Share; another language and Download stay', () => {
+    const onShare = vi.fn();
+    renderCard({ upNext: UP_NEXT, browseLibraryHref: LIBRARY, makeLikeThisHref: REGISTER }, { onShare, ownerSteps: <button type="button">Owner step</button> });
+    expect(within(card()).getByRole('button', { name: 'Owner step' })).toBeInTheDocument();
+    expect(primaries()).toHaveLength(0);
+    expect(within(card()).queryByRole('link', { name: 'Read next' })).toBeNull();
+    expect(within(card()).queryByRole('link', { name: /Library/ })).toBeNull();
+    expect(within(card()).queryByRole('link', { name: /Make comics like this/ })).toBeNull();
+    expect(within(card()).queryByRole('button', { name: /Read again/ })).toBeNull();
+    expect(within(card()).queryByRole('button', { name: /Share/ })).toBeNull();
+    expect(within(card()).getByRole('button', { name: /Download/ })).toBeInTheDocument();
+    expect(onShare).not.toHaveBeenCalled();
+  });
+});

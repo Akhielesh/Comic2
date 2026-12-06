@@ -247,18 +247,32 @@ const pageRestore: OpSanitizer<Op<'page_restore'>> = {
 
 const book: OpSanitizer<Op<'book'>> = {
   op: 'book',
-  sanitize(_doc, op) {
+  sanitize(doc, op) {
     if (!isObject(op.patch)) throw bad('Invalid book settings.');
     const raw = op.patch as Record<string, unknown>;
     const patch: Record<string, unknown> = {};
-    for (const key of ['titlePage', 'endPage', 'firstPageRight', 'uniformTrim'] as const) {
+    for (const key of ['titlePage', 'endPage', 'firstPageRight', 'uniformTrim', 'castPage'] as const) {
       if (raw[key] === undefined) continue;
+      // Meet the cast is stored only when on, so Undo of switching it on (restoreFull: a key absent before comes back
+      // as null) clears it: null reads as off, and pickBook drops off.
+      if (key === 'castPage' && raw[key] === null) {
+        patch.castPage = false;
+        continue;
+      }
       if (typeof raw[key] !== 'boolean') throw bad(`Invalid book setting: ${key}.`);
       patch[key] = raw[key];
     }
     if (raw.backCover !== undefined) {
       if (raw.backCover !== 'none' && raw.backCover !== 'auto') throw bad('Back cover must be "none" or "auto".');
       patch.backCover = raw.backCover;
+    }
+    // fn-premiere: the premiere's once-per-comic mark. Only ever set (a time no later than now); never cleared or moved
+    // back, so a stale tab can't make the premiere play twice.
+    if (raw.premieredAt !== undefined) {
+      const at = raw.premieredAt;
+      if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) throw bad('Invalid premiere time.');
+      const had = doc.book?.premieredAt;
+      patch.premieredAt = had || Math.min(Math.round(at), Date.now());
     }
     if (raw.blurb !== undefined) {
       if (raw.blurb === null) patch.blurb = null;

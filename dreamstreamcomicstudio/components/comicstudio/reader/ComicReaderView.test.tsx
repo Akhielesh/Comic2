@@ -163,6 +163,24 @@ describe('ComicReaderView', () => {
     expect(screen.getByText('The End.')).toBeInTheDocument();
   });
 
+  it('scroll mode draws the Meet the cast page as itself: the cast by name, never a loading cover', () => {
+    const doc = drawnDoc((d) => {
+      d.cover.lettering = 'overlay';
+      d.cover.title = 'The Saffron Thief';
+      d.book = { ...d.book!, castPage: true };
+    });
+    render(<ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="scroll" />);
+    expect(shownKeys()).toEqual(['cover', 'cast', 'pg_1', 'pg_2', 'pg_3', 'pg_4', 'pg_5', 'pg_6']);
+    const plate = screen.getAllByTestId('reader-page').find((el) => el.getAttribute('data-key') === 'cast')!;
+    expect(plate).toHaveAttribute('data-plate', 'cast');
+    expect(within(plate).getByRole('img', { name: /Meet the cast/ })).toHaveAccessibleName(/Maya/);
+    expect(plate.querySelector('image')?.getAttribute('href')).toContain('maya-v2');
+    // Not a cover: no still-loading tile, no cover title on it.
+    expect(within(plate).queryByRole('img', { name: 'Loading cover' })).toBeNull();
+    expect(within(plate).queryByTestId('cover-title')).toBeNull();
+    expect(screen.queryAllByRole('img', { name: 'Loading cover' })).toHaveLength(0);
+  });
+
   it('scroll mode letters a textless cover with its typed title, and adds nothing to a painted one', () => {
     const overlay = drawnDoc((d) => {
       d.cover.lettering = 'overlay';
