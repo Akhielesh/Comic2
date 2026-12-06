@@ -151,10 +151,12 @@ export const sheetRefsChanged = (c: Character, maxCharacterRefs: number): boolea
   return now.length !== usedSet.size || now.some((p) => !usedSet.has(p));
 };
 
-/** Main ref is a user photo of a person/animal (an unknown subject falls back to the cast kind). */
-export const isPhotoLikeness = (c: Character): boolean => {
+/** Main ref is a user photo of a person/animal (an unknown subject falls back to the cast kind). When the person's
+ *  drawings lead (`drawingsLead`), a drawing (the upload check's `photo: false`) is never a photo likeness: it is drawn
+ *  as drawn. Other comics keep today's rule byte for byte. */
+export const isPhotoLikeness = (c: Character, drawingsLead = false): boolean => {
   const main = c.refs.find(usable);
-  if (!main || main.source !== 'upload') return false;
+  if (!main || main.source !== 'upload' || (drawingsLead && main.photo === false)) return false;
   const subject = main.subject ?? castKindOf(c);
   return subject === 'person' || subject === 'animal';
 };

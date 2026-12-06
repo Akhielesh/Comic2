@@ -69,6 +69,9 @@ export interface StudioCaps {
    * missing birth date never set it. Caps only: never in the doc, the logs or a snapshot.
    */
   youngCreator?: true;
+  // --- Your drawings lead (style-from-drawings.md; STY-1). Optional: absent = off (an older server) ---
+  /** A comic's own drawings can lead its look (COMIC_STYLE_SAMPLES, off | admins | all). */
+  styleSamples?: boolean;
 }
 
 /** agent-editor plan §3 Track A, one switch per part (each its own flag stage). */
@@ -271,3 +274,18 @@ export const simpleCapsFromEnv = (env: Readonly<Record<string, string | undefine
 export const simpleOn = (caps: Pick<StudioCaps, 'simple'> | null | undefined): boolean => caps?.simple === true;
 /** An under-13 account (absent = not known to be one). */
 export const youngCreatorOf = (caps: Pick<StudioCaps, 'youngCreator'> | null | undefined): boolean => caps?.youngCreator === true;
+
+// --- Your drawings lead (style-from-drawings.md; STY-1) ---
+
+/** The server env var behind "Your drawings lead" (the kill switch; shipped as 'all'). */
+export const STYLE_SAMPLES_ENV = 'COMIC_STYLE_SAMPLES';
+/** Unset = everyone (owner decision #22: on for all from merge, kept as a kill switch). */
+export const STYLE_SAMPLES_FLAG_DEFAULT: FlagStage = 'all';
+
+/** caps.styleSamples for one user, from the server env (access.ts studioCapsFor). */
+export const styleSamplesCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'styleSamples'>> => ({
+  styleSamples: stageAllows(parseFlagStage(env[STYLE_SAMPLES_ENV], STYLE_SAMPLES_FLAG_DEFAULT), isAdmin)
+});
+
+/** Drawings can lead for these caps (absent = off: an older server compiles as it always did). */
+export const styleSamplesOn = (caps: Pick<StudioCaps, 'styleSamples'> | null | undefined): boolean => caps?.styleSamples === true;

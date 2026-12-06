@@ -115,7 +115,9 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
     // --- Handmade Books (NB-3): who a cover figure is and its box, a figure boxed on another page ---
     'handmade_figure', 'handmade_pick',
     // --- Handmade Books (NB-5): hide the artist's name on shared copies, the box over it ---
-    'handmade_share'
+    'handmade_share',
+    // --- Your drawings lead (STY-1): the drawings lead the look, a drawing starred, hidden or only an inspiration ---
+    'style_lead', 'style_sample'
   ] as const;
   const photos = doc.handmade?.photos || [];
   const photoId = photos.length ? pick(photos).id : 'ghost';
@@ -341,6 +343,18 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
         figureId: figs.length ? pick(figs).id : 'ghost',
         patch: pick([{ characterId: doc.cast.length && chance(0.7) ? pick(doc.cast).id : null }, { box: [x, 100, 200 + Math.round(r() * 200), 300] }, { box: [x, 50, 150, 250], characterId: doc.cast.length ? pick(doc.cast).id : null }] as const) as never
       };
+    }
+    case 'style_lead':
+      return { op: 'style_lead', lead: chance(0.7) ? 'samples' : null, ...(chance(0.6) ? { strength: pick(['exact', 'inspired', null] as const) } : {}) };
+    case 'style_sample': {
+      const styleRefs = doc.style.refs || [];
+      const path = styleRefs.length ? pick(styleRefs).path : 'ghost.png';
+      return pick([
+        { op: 'style_sample', path, best: chance(0.7) },
+        { op: 'style_sample', path, hidden: chance(0.5) },
+        { op: 'style_sample', path, role: pick(['sample', 'inspiration', null] as const) },
+        { op: 'style_sample', path, best: true, hidden: false, role: 'inspiration' }
+      ] as const) as never;
     }
     case 'handmade_share':
       return {

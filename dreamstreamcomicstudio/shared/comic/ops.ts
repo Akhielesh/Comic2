@@ -146,6 +146,9 @@ import { handmadeAssets } from './handmade/book.js';
 import { HANDMADE_PRESET_ID } from './stylePresets.js';
 import { applyHandmadeOp, HANDMADE_CLIENT_OPS, HANDMADE_SERVER_OPS, setHandmadeRefs, type HandmadeOp } from './handmade/ops.js';
 export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch, SharePatch } from './handmade/ops.js';
+// --- Your drawings lead: who leads the look, the sample strip, the measured hand ---
+import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
+export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
 /** Keys a ref_patch may touch. `null` clears a key (applyOp deletes it); `path`, `w` and `h` can never be cleared
@@ -318,7 +321,9 @@ export type DocOp =
    *  The clips stay (the `motion` op owns them). */
   | { op: 'page_motion'; pageId: string; patch: PageMotionPatch | null }
   // --- Handmade Books (handmade/ops.ts): client handmade_order / _role / _recipe; server handmade_status / _photo / _flat ---
-  | HandmadeOp;
+  | HandmadeOp
+  // --- Your drawings lead (style/ops.ts): client style_lead / style_sample; server style_profile ---
+  | StyleSampleOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -568,6 +573,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   'edition', 'translation', 'edition_text', 'edition_balloon', 'glossary_term',
   // --- Handmade Books: story order, a photo's role, its cleanup recipe (server/src/comic/sanitize/handmade.ts) ---
   ...HANDMADE_CLIENT_OPS,
+  // --- Your drawings lead: the drawings lead the look, a drawing starred or hidden (server/src/comic/sanitize/style.ts) ---
+  ...STYLE_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -583,7 +590,9 @@ export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   // --- history ---
   'history_restore',
   // --- Handmade Books: the book's start, what an upload's cleanup found, a stored flat ---
-  ...HANDMADE_SERVER_OPS
+  ...HANDMADE_SERVER_OPS,
+  // --- Your drawings lead: the measured hand ---
+  ...STYLE_SERVER_OPS
 ];
 
 /** Every op name this build applies (patchable ∪ server-only ∪ the Ship 2 ops ∪ the Pro Edit ops). A client that
@@ -2482,6 +2491,11 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'handmade_public_flat':
     case 'handmade_forget':
       return applyHandmadeOp(doc, op);
+    // --- Your drawings lead ---
+    case 'style_lead':
+    case 'style_sample':
+    case 'style_profile':
+      return applyStyleOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {
         if (doc.planInputHash === undefined) return doc;

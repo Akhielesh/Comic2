@@ -31,6 +31,7 @@ import {
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, type DocOp, type PanelLineHome } from './ops.js';
 import { refsOf } from './refs.js';
 import { invertHandmadeOp } from './handmade/ops.js';
+import { invertStyleOp } from './style/ops.js';
 import { i18nOf } from './i18n.js';
 
 type Rec = Record<string, unknown>;
@@ -504,6 +505,10 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'handmade_pilot':
     case 'handmade_share':
       return invertHandmadeOp(doc, op);
+    // --- Your drawings lead ---
+    case 'style_lead':
+    case 'style_sample':
+      return invertStyleOp(doc, op);
     default:
       return null;
   }

@@ -168,7 +168,21 @@ export interface RefAsset extends AssetRef {
    */
   photo?: boolean;
   addedBy?: 'user' | 'director' | 'import' | 'library';
+  /** Style refs only (style-from-drawings.md): how a sample is sent when the drawings lead. 'sample' (absent) = the
+   *  artist's own drawing, copied exactly under Exactly like mine; 'inspiration' = medium, palette and finish only. */
+  role?: 'sample' | 'inspiration';
+  /** Style refs only: the starred sample, sent first (one per comic). */
+  best?: true;
+  /** Style refs only: kept in Style, never sent. */
+  hidden?: true;
+  /** SERVER-ONLY ($0, server/src/comic/style/measure.ts): the sample's measured fingerprint. */
+  fp?: StyleFingerprint;
+  /** SERVER-ONLY. Where a sample came from (never reaches a publication snapshot). */
+  provenance?: RefProvenance;
 }
+
+/** Where a style sample came from (SERVER-ONLY). STY-1 files the person's own uploads; later sources add kinds. */
+export type RefProvenance = { kind: 'upload' };
 
 /** Who owns a reference list. Defined here (not ops.ts) so doc.ts card types can use it without a cycle. */
 export type RefOwner =
@@ -430,6 +444,50 @@ export interface StyleBible {
    *  is drawn on white and the paper laid under it. Set with the handmade look; a style patch that picks another preset
    *  clears it (ops.ts). */
   paperGround?: 'ruled';
+  /** The person's drawings lead (style-from-drawings.md; COMIC_STYLE_SAMPLES): every page, sheet, cover and edit is
+   *  drawn from up to 3 of `refs`, never replaced by a preset, a board or the default look. Absent = today. */
+  lead?: 'samples';
+  /** With `lead`: 'exact' (absent) = Exactly like mine; 'inspired' = Inspired by them (medium, palette, finish only). */
+  strength?: 'exact' | 'inspired';
+  /** SERVER-ONLY. What the free measure found across the samples (style/measure.ts). */
+  profile?: StyleProfile;
+}
+
+/** A sample's measured hand (shared/comic/style/fingerprint.ts measureStyle; each measure 0..1). */
+export interface StyleFingerprint {
+  strokeW: number;
+  strokeVar: number;
+  lineDark: number;
+  textureHf: number;
+  shadingLf: number;
+  edgeDensity: number;
+  detail: number;
+  chroma: number;
+  satMean: number;
+  whiteSpace: number;
+  screentone: number;
+  palette: string[];
+}
+
+/** The numeric measures of a StyleFingerprint. */
+export type StyleMeasure = Exclude<keyof StyleFingerprint, 'palette'>;
+/** Each measure's tolerance band across the samples (fingerprint.ts bandsOf): [low, high]. */
+export type FingerprintBands = Record<StyleMeasure, [number, number]>;
+
+/** SERVER-ONLY. The samples' profile, measured for free (STY-1); the paid read (STY-2) adds to it. */
+export interface StyleProfile {
+  v: 1;
+  /** The measured set (sorted sample hashes or paths): unchanged, nothing is measured again. */
+  key: string;
+  status: 'measured';
+  at: number;
+  /** The sample paths measured, in set order. */
+  samples: string[];
+  bands: FingerprintBands;
+  /** The samples' mean measures (what the words are written from). */
+  centre: Record<StyleMeasure, number>;
+  /** ≤ 8 measured colours. */
+  palette: string[];
 }
 
 export interface CharacterLook {

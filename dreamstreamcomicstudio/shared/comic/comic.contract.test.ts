@@ -1104,8 +1104,11 @@ describe('v5 §16.5 sets', () => {
       expect(CLIENT_PATCHABLE_OPS.has(op), op).toBe(false);
       expect(SERVER_ONLY_OPS).toContain(op);
     }
-    // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick / _pilot / _share; K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick / _pilot / _share;
+    // Your drawings lead: + style_lead / style_sample (style_profile is the server's); K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    expect(CLIENT_PATCHABLE_OPS.has('style_profile' as never)).toBe(false);
+    expect(SERVER_ONLY_OPS).toContain('style_profile');
   });
 
   it('spend and non-spend action types are disjoint and cover every StudioAction type', () => {
