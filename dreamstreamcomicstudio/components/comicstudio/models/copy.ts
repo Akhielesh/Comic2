@@ -40,6 +40,8 @@ export const BADGE = {
 /** "≈$0.07 per page at 2K" · "≈2% of your usage per page at 2K" (price already worded for this user). */
 export const perPage = (price: string, res: Resolution | string) => `${price} per page at ${res}`;
 export const holdsCharacters = (k: number) => `Holds ${plural(k, 'character')} per image`;
+/** Your drawings lead (style-from-drawings.md): "Keeps 3 of your drawings in view" (ink, never a colour). */
+export const keepsDrawings = (n: number) => (n > 0 ? `Keeps ${n} of your drawings in view` : "Can't keep your drawings in view");
 /** "1 provider · 97.7% up (24 h)" — "{p} provider(s)" is pluralised, never a literal "(s)". */
 export const providersLine = (p: number, uptime: string) => `${plural(p, 'provider')} · ${uptime}% up (24 h)`;
 export const providersNoUptime = (p: number) => (p > 0 ? `${plural(p, 'provider')} · ${NO_UPTIME}` : NO_UPTIME);

@@ -4,6 +4,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
+import { asset } from '../../../shared/comic/__fixtures__/consistencyBooks';
+import type { RefAsset } from '../../../shared/comic/doc';
 import { IMAGE_MODELS } from '../../../shared/comic/models';
 import { registryCatalogRows } from './modelsApi';
 import { buildPickerRows, currentModelId, easyPickerRows, footerSources, isLocked, listedPickerRows, sortPickerRows, type PickerRowModel } from './pickerRows';
@@ -49,6 +51,20 @@ describe('buildPickerRows', () => {
     doc.settings = { ...doc.settings, imageModelOverride: 'nano-banana-pro' };
     expect(currentModelId(doc)).toBe('nano-banana-pro');
     expect(rowsFor(doc).find((r) => r.current)?.id).toBe('nano-banana-pro');
+  });
+
+  it('your drawings lead: each row says how many of them it keeps in view; never when the flag is off or nothing leads', () => {
+    const drawing = (path: string): RefAsset => ({ ...asset(path), source: 'upload', photo: false });
+    const doc = lakeDoc();
+    doc.style = { ...doc.style, refs: [drawing('u/x/p/proj_lake/img/d1.png'), drawing('u/x/p/proj_lake/img/d2.png'), drawing('u/x/p/proj_lake/img/d3.png')], lead: 'samples', strength: 'exact' };
+    const on: StudioCaps = { ...PAID, styleSamples: true };
+    const nb = rowsFor(doc, on).find((r) => r.id === 'nano-banana-2.1')!;
+    expect(nb.drawings).toBe(3);
+    // The flag off: today's rows (no drawings line on any).
+    expect(rowsFor(doc, PAID).every((r) => r.drawings === undefined)).toBe(true);
+    // Not led: no line.
+    const notLed = { ...doc, style: { ...doc.style, lead: undefined } };
+    expect(rowsFor(notLed, on).every((r) => r.drawings === undefined)).toBe(true);
   });
 });
 

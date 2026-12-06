@@ -1516,7 +1516,7 @@ async function startActionScoped(ctx: StudioContext, action: StudioAction, opts:
     case 'decline_gate':
       return finished(declineGate(ctx, action.gateId, opts));
     case 'pick_style':
-      return finished(pickStyle(ctx, action.optionId, opts, await priceBookWithin(ctx)));
+      return finished(pickStyle(ctx, action.optionId, opts, await priceBookWithin(ctx), action.switchFrom));
     case 'plan_pages':
       return finished(await planPages(ctx, { instructions: action.instructions }, opts));
     case 'approve_plan':
@@ -5590,17 +5590,25 @@ const sanitizeBox = (raw: unknown): Box | undefined => {
   return { x: round4(x), y: round4(y), w: round4(w), h: round4(h) };
 };
 
-function pickStyle(ctx: StudioContext, optionId: string, opts: RunActionOptions, prices?: PriceBook): ActionOutcome {
+function pickStyle(ctx: StudioContext, optionId: string, opts: RunActionOptions, prices?: PriceBook, switchFrom?: 'samples'): ActionOutcome {
   const doc = ctx.session.doc;
   const option = doc.style.options.find((o) => o.id === optionId);
   if (!option) throw badRequest('That style option is no longer available.');
   if (isBusy(option.render)) throw new StudioError('BAD_REQUEST', `“${option.name}” is still drawing — pick it when it's done.`, { status: 409 });
+  // Your drawings lead (style-from-drawings.md): a drawn look replaces them only when the person picked it (the studio's
+  // style controls send switchFrom on a tap); the drawings stay in Style and Undo brings the lead back.
+  if (samplesLed(doc, styleSamplesOn(ctx.caps)) && switchFrom !== 'samples') {
+    const message = `Your drawings lead this comic's look, so “${option.name}” wasn't set. Pick it in Style to draw in it instead (your drawings stay in Style).`;
+    return { status: 'blocked', message, code: 'CONFLICT' };
+  }
+  const unlead: DocOp[] = doc.style.lead === 'samples' ? [{ op: 'style_lead', lead: null }] : [];
   const board = option.render.status === 'ready' ? option.render.asset : undefined;
   const origin = originOf(opts);
-  commitAs(ctx, [{ op: 'style', patch: { status: 'locked', name: option.name, spec: option.spec, board, presetId: undefined, palette: undefined, linework: undefined } }], origin, 'Pick style');
+  commitAs(ctx, [{ op: 'style', patch: { status: 'locked', name: option.name, spec: option.spec, board, presetId: undefined, palette: undefined, linework: undefined } }, ...unlead], origin, 'Pick style');
+  const kept = unlead.length ? ' Your drawings are kept in Style.' : '';
   const steps = nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices });
-  deliver(ctx, opts, sayLine(ctx, ctx.session.doc, 'style_locked', { name: option.name }, option.id), [], steps);
-  return { status: 'done', message: `Locked the style “${option.name}”.`, nextSteps: steps };
+  deliver(ctx, opts, `${sayLine(ctx, ctx.session.doc, 'style_locked', { name: option.name }, option.id)}${kept}`, [], steps);
+  return { status: 'done', message: `Locked the style “${option.name}”.${kept}`, nextSteps: steps };
 }
 
 function approvePlan(ctx: StudioContext, opts: RunActionOptions): ActionOutcome {

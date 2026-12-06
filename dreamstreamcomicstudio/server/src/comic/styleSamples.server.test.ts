@@ -8,6 +8,7 @@
 // style. With the flag off every one of these is today's.
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readyRender } from '../../../shared/comic/__fixtures__/consistencyBooks.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
@@ -193,6 +194,22 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(done.outcome.status).toBe('done');
     expect(done.outcome.message).toContain('Your drawings are kept in Style.');
     expect(session.doc.style).toMatchObject({ presetId: 'noir-ink' });
+    expect(session.doc.style.lead ?? null).toBeNull();
+    expect(session.doc.style.refs).toHaveLength(3);
+  });
+
+  it('a drawn look (pick_style) is refused without switchFrom; with it the look is locked and the drawings kept', async () => {
+    const doc = styleDoc();
+    doc.style.options = [{ id: 'opt_1', name: 'Soft wash', spec: 'Soft watercolour washes with thin brown ink lines.', render: readyRender('u/user-1/p/proj-1/style/opt_1.webp') }];
+    const session = newSession(doc);
+    const ctx = testContext(session, { caps: ON });
+    const refused = await startAction(ctx, { type: 'pick_style', optionId: 'opt_1' }, { confirmed: true });
+    expect(refused.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
+    expect(session.doc.style.status).not.toBe('locked');
+    const done = await startAction(ctx, { type: 'pick_style', optionId: 'opt_1', switchFrom: 'samples' }, { confirmed: true });
+    expect(done.outcome.status).toBe('done');
+    expect(done.outcome.message).toContain('Your drawings are kept in Style.');
+    expect(session.doc.style).toMatchObject({ status: 'locked', name: 'Soft wash' });
     expect(session.doc.style.lead ?? null).toBeNull();
     expect(session.doc.style.refs).toHaveLength(3);
   });

@@ -343,6 +343,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   // The Director's voice (simple-creation.md): the switch as a boolean; the young flag only as a literal `true`.
   if (typeof v.simple === 'boolean') caps.simple = v.simple;
   if (v.youngCreator === true) caps.youngCreator = true;
+  // Your drawings lead (style-from-drawings.md): only a literal `true` shows the drawings tile, nudge and lines.
+  if (v.styleSamples === true) caps.styleSamples = true;
   return caps;
 };
 

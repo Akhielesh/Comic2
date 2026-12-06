@@ -10,10 +10,11 @@
 // and removed models only when the comic uses one, it is suggested, or it is the model just switched away from.
 
 import type { ComicDoc, Resolution } from '../../../shared/comic/doc';
-import type { StudioCaps } from '../../../shared/comic/capabilities';
+import { styleSamplesOn, type StudioCaps } from '../../../shared/comic/capabilities';
 import type { ModelCatalogRow, QualityEntry } from '../../../shared/comic/modelCatalog';
 import { lockedModelId, modelFit, redrawResolution, type FitReason } from '../../../shared/comic/modelLock';
 import { TIER_PRESETS, getImageModel, resolveImageJob, type ImageModelSpec } from '../../../shared/comic/models';
+import { samplesLed, samplesSent } from '../../../shared/comic/style/sampleSet';
 import type { ClientPriceBook, ClientQuote } from './priceBook';
 import { DISABLED, ago, dateLabel, fromPriceList, pricesOpenRouter, rankingAa, rankingLmarena } from './copy';
 
@@ -48,6 +49,8 @@ export interface PickerRowModel {
   pageUsd: number | null;
   quote: ClientQuote;
   characters: number;
+  /** Your drawings lead (style-from-drawings.md): how many of them a page on this model keeps in view. Absent = not led. */
+  drawings?: number;
   providers: number;
   /** Best 24 h uptime among the model's OpenRouter endpoints (null = none reported). */
   uptime1d: number | null;
@@ -84,6 +87,7 @@ export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest }: Buil
   const currentId = currentModelId(doc);
   const tierDefault = TIER_PRESETS[doc.settings.quality]?.model;
   const suggestId = suggest ? getImageModel(suggest)?.id ?? suggest : undefined;
+  const led = samplesLed(doc, styleSamplesOn(caps));
   return rows.map((row) => {
     const spec = getImageModel(row.id);
     const id = spec?.id ?? row.id;
@@ -115,6 +119,7 @@ export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest }: Buil
       pageUsd: spec ? prices.pagePrice(id, pageRes, byok) : null,
       quote: prices.quote(id, pageRes, 'page'),
       characters: spec?.refs.characters ?? 0,
+      ...(led && spec ? { drawings: samplesSent(spec, doc) } : {}),
       providers: row.endpoints.length,
       uptime1d: uptimes.length ? Math.max(...uptimes) : null,
       ...(lmarenaEdit ? { lmarenaEdit } : {}),

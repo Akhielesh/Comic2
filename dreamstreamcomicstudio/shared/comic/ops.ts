@@ -443,7 +443,7 @@ export type StudioAction =
   | SpendAction
   | { type: 'approve_gate'; gateId: string }
   | { type: 'decline_gate'; gateId: string }
-  | { type: 'pick_style'; optionId: string }
+  | { type: 'pick_style'; optionId: string; switchFrom?: 'samples' }
   | { type: 'plan_pages'; instructions?: string }
   | { type: 'approve_plan' }
   /**

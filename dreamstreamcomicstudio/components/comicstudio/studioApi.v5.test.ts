@@ -92,6 +92,15 @@ describe('caps', () => {
     for (const key of ['proMotion', 'proStickers', 'readerMotion']) expect(key in (bare ?? {}), key).toBe(false);
   });
 
+  it('asCaps keeps "your drawings lead" (styleSamples) only as a literal true', () => {
+    expect(asCaps({ styleSamples: true })?.styleSamples).toBe(true);
+    for (const junk of [false, 'true', 1, null]) {
+      const caps = asCaps({ styleSamples: junk });
+      expect(caps).toEqual(DEFAULT_CAPS);
+      expect('styleSamples' in (caps ?? {})).toBe(false);
+    }
+  });
+
   it('loadStudioProject returns caps only when the server sends them', async () => {
     api.get.mockResolvedValueOnce({ doc: sampleDoc, urls: {} });
     expect(await loadStudioProject('proj_1')).not.toHaveProperty('caps');
