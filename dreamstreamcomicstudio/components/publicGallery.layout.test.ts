@@ -58,6 +58,11 @@ describe('Library cards line up', () => {
     expect(top('.library-chip')['white-space']).toBe('normal');
     expect(top('.library-look-tail')['white-space']).toBe('nowrap');
   });
+
+  it('a book\'s look actions are one row that wraps on a narrow card, each a 44 px target', () => {
+    expect(top('.library-look-actions')).toMatchObject({ display: 'flex', 'flex-wrap': 'wrap' });
+    expect(top('.library-look-action')['min-height']).toBe('44px');
+  });
 });
 
 describe('the Library search at 320 px', () => {

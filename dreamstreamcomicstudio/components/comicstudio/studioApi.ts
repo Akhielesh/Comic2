@@ -361,6 +361,17 @@ export interface StudioProjectResponse {
 
 // ── Projects ─────────────────────────────────────────────────────────────────
 
+/** What became of the look a "Start a comic like this" asked for: added, or the one sentence why not (the comic exists). */
+export type CreatedLook = { ok: true; title?: string } | { ok: false; words: string };
+
+const createdLookOf = (raw: unknown): CreatedLook | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as { ok?: unknown; title?: unknown; words?: unknown };
+  if (r.ok === true) return typeof r.title === 'string' ? { ok: true, title: r.title } : { ok: true };
+  if (r.ok === false) return { ok: false, words: typeof r.words === 'string' && r.words.trim() ? r.words : "That look couldn't be added." };
+  return undefined;
+};
+
 export async function createStudioProject(input: {
   directorIdea?: string;
   creationId?: string;
@@ -373,13 +384,19 @@ export async function createStudioProject(input: {
    * look, so nothing picks a preset over them. The server honours it only where caps.styleSamples is on.
    */
   styleLead?: true;
-}, expectedAccountId?: string): Promise<StudioProjectResponse & { projectId: string }> {
+  /**
+   * "Start a comic like this" (STY-5, style-from-drawings.md § Studio Originals as looks): the new comic starts with that
+   * published Studio Original's real look (its crops as Style sources, leading at Inspired), free. Never with `start`.
+   */
+  styleSource?: { kind: 'original'; key: string };
+}, expectedAccountId?: string): Promise<StudioProjectResponse & { projectId: string; look?: CreatedLook }> {
   try {
-    const res = await post<typeof input, { projectId?: unknown; doc?: unknown; urls?: unknown; caps?: unknown }>('/api/comic/projects', input, expectedAccountId ? { expectedAccountId } : undefined);
+    const res = await post<typeof input, { projectId?: unknown; doc?: unknown; urls?: unknown; caps?: unknown; look?: unknown }>('/api/comic/projects', input, expectedAccountId ? { expectedAccountId } : undefined);
     const doc = asDoc(res?.doc);
     const projectId = typeof res?.projectId === 'string' && res.projectId ? res.projectId : doc.id;
     const caps = asCaps(res?.caps);
-    return { projectId, doc, urls: asUrls(res?.urls), ...(caps ? { caps } : {}) };
+    const look = createdLookOf(res?.look);
+    return { projectId, doc, urls: asUrls(res?.urls), ...(caps ? { caps } : {}), ...(look ? { look } : {}) };
   } catch (err) {
     throw toStudioApiError(err, 'generic');
   }

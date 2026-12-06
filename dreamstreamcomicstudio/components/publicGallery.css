@@ -213,3 +213,7 @@
 .library-look-action { display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; color: var(--ds-ink); text-align: left; text-decoration: underline; text-underline-offset: .2em; }
 .library-look-tail { white-space: nowrap; }
 .library-look-action svg { display: inline-block; width: 1rem; height: 1rem; margin-left: .375rem; vertical-align: -.1875em; }
+/* The book's look actions, one row: side by side where the card has the room, one under the other on a phone's card;
+   every action keeps its 44 px target. */
+.library-look-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; row-gap: 0; max-width: 100%; }
+.library-look-actions .library-look-action { text-align: start; }

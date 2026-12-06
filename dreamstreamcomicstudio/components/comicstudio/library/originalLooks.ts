@@ -87,6 +87,23 @@ export function lookActionHrefs(slug: string): { start: string; use: string } {
   return { start: `/?view=dashboard&look=${s}`, use: `/?view=gallery&uselook=${s}` };
 }
 
+/** A published Original's key for its slug ("DSOriginalWest001" → "glass-hills"); undefined for a held or unknown book. */
+export function publishedOriginalKey(slug: string): OriginalKey | undefined {
+  const key = originalKeyForSlug(slug);
+  return key && isPublishableOriginal(key) ? key : undefined;
+}
+
+/**
+ * The real look "Start a comic like this" carries into the new comic (`styleSource`, STY-5): sent only while the idea
+ * still holds that look's Art direction line, so a person who deleted it (or wrote another) starts without it.
+ */
+export function lookStyleSource(slug: string | undefined, idea: string | undefined): { kind: 'original'; key: OriginalKey } | undefined {
+  if (!slug || !idea) return undefined;
+  const key = publishedOriginalKey(slug);
+  const art = originalLook(slug)?.brief.split('\n').find((line) => line.startsWith('Art direction:'));
+  return key && art && idea.split('\n').some((line) => line.trim() === art) ? { kind: 'original', key } : undefined;
+}
+
 /** The Original whose "Use this look" an End card link asked for (`/?view=gallery&uselook=<slug>`), read once. */
 export function pendingUseLook(): string | undefined {
   try {

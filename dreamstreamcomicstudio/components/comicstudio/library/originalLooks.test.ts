@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOOK_ACTIONS, lookActionHrefs, originalLook, pendingOriginalLook, pendingUseLook, rememberOriginalLook, withLookBrief } from './originalLooks';
+import { LOOK_ACTIONS, lookActionHrefs, lookStyleSource, originalLook, pendingOriginalLook, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLookBrief } from './originalLooks';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -119,5 +119,27 @@ describe('the look actions an End card links to (STY-5)', () => {
     } finally {
       window.history.replaceState({}, '', '/');
     }
+  });
+});
+
+describe('lookStyleSource: Start a comic like this carries the real look while the idea still asks for it (STY-5)', () => {
+  const west = originalLook('DSOriginalWest001')!.brief;
+
+  it('names the published Original by its key', () => {
+    expect(publishedOriginalKey('DSOriginalWest001')).toBe('glass-hills');
+    expect(publishedOriginalKey('DSOriginalTide001')).toBeUndefined();
+    expect(publishedOriginalKey('nope')).toBeUndefined();
+    expect(lookStyleSource('DSOriginalWest001', withLookBrief('Two riders cross the hills.', west))).toEqual({ kind: 'original', key: 'glass-hills' });
+  });
+
+  it('is left out when the person removed the look\'s Art direction line, or wrote another', () => {
+    const idea = withLookBrief('Two riders cross the hills.', west);
+    const without = idea.split('\n').filter((line) => !line.startsWith('Art direction:')).join('\n');
+    expect(lookStyleSource('DSOriginalWest001', without)).toBeUndefined();
+    expect(lookStyleSource('DSOriginalWest001', `${without}\nArt direction: watercolour.`)).toBeUndefined();
+    expect(lookStyleSource('DSOriginalWest001', '')).toBeUndefined();
+    expect(lookStyleSource(undefined, idea)).toBeUndefined();
+    // A held edition never travels, whatever the idea says.
+    expect(lookStyleSource('DSOriginalTide001', idea)).toBeUndefined();
   });
 });

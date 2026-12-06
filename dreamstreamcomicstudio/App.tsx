@@ -1,4 +1,4 @@
-import { originalLook, pendingOriginalLook, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
+import { lookStyleSource, originalLook, pendingOriginalLook, publishedOriginalKey, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { clearReaderUrlParams, readerDeepLinkId, setReaderUrlParams } from './services/readerUrl';
 import { assistantChrome } from './services/assistantChrome';
@@ -322,6 +322,10 @@ const App: React.FC = () => {
       window.history.replaceState(window.history.state, '', url);
     }
   }, []);
+  // "Use this look" in one of the person's comics (STY-5, the Library's sheet): that comic opens and the look is adopted
+  // there once it has loaded, free, with Undo (ComicStudio's initialLook).
+  const [pendingLook, setPendingLook] = useState<{ accountId: string; projectId: string; key: string } | null>(null);
+  const consumePendingLook = useCallback(() => setPendingLook(null), []);
   // A new comic's first words for its composer; `send` (Make my comic, KID-4) sends them on their own once it opens.
   const [firstIdea, setFirstIdea] = useState<{ accountId: string; projectId: string; id: string; text: string; send?: { start?: 'simple'; inboxPaths?: readonly string[]; dropped?: number; fixed?: number } } | null>(null);
   const accountRef = useRef(user?.id);
@@ -1067,13 +1071,19 @@ const App: React.FC = () => {
       // The Full form's drawings (STY-2, style-from-drawings.md § New comic): they go to the new comic's Style and lead
       // its look (the server keeps `styleLead` only where caps.styleSamples is on, as the form showed the tray).
       const styleDrawings = start === undefined && drawings?.length ? drawings : undefined;
-      const { projectId, doc: created } = await createStudioProject({
+      // "Start a comic like this" (STY-5): the new comic starts with that Studio Original's real look, free, while the idea
+      // still holds the look's Art direction line (a start of its own, handmade or Make my comic, has its own look).
+      const styleSource = start === undefined ? lookStyleSource(lookSlug, initialIdea) : undefined;
+      const { projectId, doc: created, look } = await createStudioProject({
         title: name.trim() || undefined,
         ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {}),
         ...(start === 'handmade' ? { start } : {}),
-        ...(styleDrawings ? { styleLead: true as const } : {})
+        ...(styleDrawings ? { styleLead: true as const } : {}),
+        ...(styleSource ? { styleSource } : {})
       }, accountId);
       if (accountRef.current !== accountId) return;
+      // The comic exists either way; a look that could not come along says why, once.
+      if (look && look.ok === false) toast({ title: look.words });
       let doc = created;
       if (styleDrawings) {
         // Uploaded before the studio opens (two at a time, nothing spent); one that cannot come along is left out, and
@@ -1518,6 +1528,13 @@ const App: React.FC = () => {
                 else goToAuth('signup');
                 setNewComicRequested(true);
               }}
+              myComics={user && (projectsLoaded || projects.length > 0) ? projects : null}
+              onUseLookIn={(slug, projectId) => {
+                const key = publishedOriginalKey(slug);
+                if (!key || !user || !projects.some((p) => p.id === projectId)) return;
+                setPendingLook({ accountId: user.id, projectId, key });
+                openComicStudio(projectId);
+              }}
               onReadComic={(id) => {
                 void navigateToReader(id, 'gallery');
               }}
@@ -1602,6 +1619,8 @@ const App: React.FC = () => {
                 <ComicStudio key={`${user?.id}:${activeProjectId}`} projectId={activeProjectId} onBack={leaveComicStudio}
                   initialIdea={firstIdea && firstIdea.accountId === user?.id && firstIdea.projectId === activeProjectId ? firstIdea : undefined}
                   onInitialIdeaConsumed={consumeFirstIdea}
+                  initialLook={pendingLook && pendingLook.accountId === user?.id && pendingLook.projectId === activeProjectId ? pendingLook.key : undefined}
+                  onInitialLookConsumed={consumePendingLook}
                   panel={{ ...comicPanelLinks, onAllComics: leaveComicStudio }} />
               </StudioErrorBoundary>
             </div>

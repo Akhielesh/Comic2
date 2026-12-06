@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Baby, BookOpen, Check, Eye, Heart, Search, X } from 'lucide-react';
 import { supabase } from '../services/supabase';
 import { useLibraryReadingProgress } from './useLibraryReadingProgress';
@@ -20,13 +20,17 @@ import { useComicTheme } from './comicstudio/useComicTheme';
 import { clearLibraryReads, GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, MEMBER_ORIGINALS_HISTORY_PREFIX, mergeLibraryReads, type DiscoveryComic } from '../services/libraryDiscovery';
 import { flipLike, likeOf, seedLikes, settleLike, uniqueCards, withLike, type LikeMap, type LikeState } from '../services/libraryLikes';
 import { loadStudioOriginals, type StudioOriginalCard } from '../services/studioOriginals';
-import { originalLook } from './comicstudio/library/originalLooks';
+import { LOOK_ACTIONS, originalLook, pendingUseLook } from './comicstudio/library/originalLooks';
+import { lazyImportWithRetry } from '../services/lazyImportWithRetry';
 import { isOriginalSlug } from '../shared/comic/originals';
 import { filterPublicListing, isPubliclyListed } from '../services/publicListing';
 import { SAMPLE_COVER_URL, SAMPLE_LOOKS } from './comicstudio/library/sampleArt';
 import { ComicSampleReader } from './comicshost/ComicSampleReader';
 import './comicshost/comicsLanding.css';
 import './publicGallery.css';
+
+// "Use this look" (STY-5): the sheet that asks where the look goes loads on the first tap (it carries no adoption rules).
+const UseLookSheet = lazyImportWithRetry(() => import('./comicstudio/style/UseLookSheet'));
 
 /** The public bucket that holds published (pub/<key>/…) comic copies. */
 const PUBLIC_COMIC_BUCKET = 'comic-assets';
@@ -80,6 +84,13 @@ const coverCandidates = (project: Project): string[] => {
 interface PublicGalleryProps {
     onReadComic: (projectId: string) => void;
     onUseOriginalLook?: (slug: string) => void;
+    /**
+     * "Use this look" in one of the signed-in reader's comics (STY-5): App opens that comic and the look is adopted there,
+     * free, with Undo. Without it (and signed out) the card offers "Start a comic like this" alone.
+     */
+    onUseLookIn?: (slug: string, projectId: string) => void;
+    /** The reader's comics as App holds them (never fetched here); null while they load. */
+    myComics?: readonly Project[] | null;
     /** Kept for its callers; the page has no Back button (the header's lockup goes home). */
     onBack?: () => void;
     /** Asked when a signed-in-only action is attempted without an account (kept for its callers; visitors see no such action). */
@@ -213,8 +224,15 @@ function discoveryComic(project: LibraryCard, like: LikeState): DiscoveryComic |
         liked:like.liked} : null;
 }
 
-export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook }) => {
+export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook, onUseLookIn, myComics = null }) => {
     const { user, loading: authLoading } = useAuth();
+    // "Use this look": which book's sheet is open, and the button it sits on (focus goes back there when it closes).
+    const [useLook, setUseLook] = useState<{ slug: string; title: string; anchor: HTMLElement | null } | null>(null);
+    const useLookAnchor = useMemo(() => ({ current: useLook?.anchor ?? null }), [useLook]);
+    const canUseLook = !!user && !!onUseLookIn && !!onUseOriginalLook;
+    // An End card's "Use this look" (`/?view=gallery&uselook=<slug>`): read once, then opened on that book's card.
+    const [askedUseLook, setAskedUseLook] = useState<string | null>(null);
+    useEffect(() => { const slug = pendingUseLook(); if (slug) setAskedUseLook(slug); }, []);
     const owner = user?.id ?? null;
     const [historyVersion, setHistoryVersion] = useState(0);
     const [catalogVersion, setCatalogVersion] = useState(0);
@@ -553,6 +571,19 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         }
     };
 
+    useEffect(() => {
+        if (!askedUseLook || authLoading) return;
+        if (!canUseLook) { setAskedUseLook(null); return; }
+        const card = originals.find(c => c.slug === askedUseLook);
+        if (!card) { if (originalsFailed) setAskedUseLook(null); return; }
+        if (loading) return;
+        const anchor = Array.from(document.querySelectorAll<HTMLElement>('[data-use-look]')).find(el => el.dataset.useLook === card.slug) ?? null;
+        anchor?.scrollIntoView?.({ block: 'center' });
+        anchor?.focus({ preventScroll: true });
+        setUseLook({ slug: card.slug, title: card.name, anchor });
+        setAskedUseLook(null);
+    }, [askedUseLook, authLoading, canUseLook, originals, originalsFailed, loading]);
+
     const comicsSection = showComics && (
         <section aria-labelledby="library-community-title" className="library-community" aria-busy={loading || isSearching || loadingMore}>
             <div className="library-section-heading"><h2 id="library-community-title">{showTools && discoveryActive ? 'Find your next read' : 'New comics'}</h2>
@@ -610,7 +641,12 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                                       <span className={cn(CHIP, CHIP_VARIANT.filled, 'library-chip whitespace-normal')}>{look.label}</span>
                                       {(look.landscape || look.rtl) && <span className={cn(CHIP, CHIP_VARIANT.outline, 'library-chip whitespace-normal')}>{look.landscape ? 'Landscape' : 'Right to left'}</span>}
                                     </p>
-                                    {onUseOriginalLook && <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={`Start a comic like ${project.name}`} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>}
+                                    {/* The book's look actions are one row (LAY-5 adds "Use this page design" to it): "Use this look"
+                                        asks where it goes (signed in), "Start a comic like this" opens New comic led by it. */}
+                                    {onUseOriginalLook && <div className="library-look-actions" data-look-actions="">
+                                      <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.startLabel(project.name)} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>
+                                      {canUseLook && <button type="button" data-use-look={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.useLabel(project.name)} aria-haspopup="dialog" aria-expanded={useLook?.slug === project.slug} onClick={(event) => setUseLook({ slug: project.slug, title: project.name, anchor: event.currentTarget })}><span>{LOOK_ACTIONS.use}</span></button>}
+                                    </div>}
                                   </div>}
                                 </> :
                                 <div className="library-card-stats">
@@ -690,6 +726,17 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                     )}
                 </div>
             </div>
+            {useLook && canUseLook && <Suspense fallback={null}>
+                <UseLookSheet
+                    open
+                    onClose={() => { const back = useLook.anchor; setUseLook(null); back?.focus({ preventScroll: true }); }}
+                    anchorRef={useLook.anchor ? useLookAnchor : undefined}
+                    book={useLook.title}
+                    projects={myComics}
+                    onNewComic={() => { setUseLook(null); onUseOriginalLook?.(useLook.slug); }}
+                    onComic={(projectId) => { setUseLook(null); onUseLookIn?.(useLook.slug, projectId); }}
+                />
+            </Suspense>}
         </main>
     );
 };
