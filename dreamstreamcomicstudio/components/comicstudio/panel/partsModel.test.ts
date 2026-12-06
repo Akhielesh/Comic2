@@ -193,3 +193,33 @@ describe('the current part', () => {
     expect(partLabelOf(doc, { kind: 'character', id: 'c_gone' })).toBeNull();
   });
 });
+
+describe('the Look row (style-from-drawings.md § The Look card)', () => {
+  const drawing = (path: string, extra: Partial<NonNullable<ComicDoc['style']['refs']>[number]> = {}) => ({ path, source: 'upload' as const, at: NOW, w: 800, h: 800, ...extra });
+  const led = comic(2, (d) => {
+    d.style.refs = [drawing('u/style/d1.png'), drawing('u/style/d2.png'), drawing('u/style/d3.png', { hidden: true }), drawing('u/style/i4.png', { role: 'inspiration' })];
+    d.style.lead = 'samples';
+  });
+
+  it('sits under Style while the drawings lead, counting the drawings of the hand, and opens the Style tab', () => {
+    const style = partsTree({ doc: led, tabs: TABS, samplesOn: true }).find((n) => n.key === 'tab:style')!;
+    expect(style.children).toEqual([
+      { key: 'look', kind: 'look', label: 'Look · Your drawings (2)', name: 'Look · Your drawings (2)', target: { kind: 'area', tab: 'style' }, hint: 'Look · Your drawings (2)' }
+    ]);
+  });
+
+  it('is not there with the flag off, the words leading, no drawing of the hand or on a handmade book', () => {
+    const styleOf = (doc: ComicDoc, samplesOn = true) => partsTree({ doc, tabs: TABS, samplesOn }).find((n) => n.key === 'tab:style')!;
+    expect(styleOf(led, false).children).toBeUndefined();
+    expect(styleOf(comic(1, (d) => {
+      d.style.refs = [drawing('u/style/d1.png')];
+      delete d.style.lead;
+    })).children).toBeUndefined();
+    expect(styleOf(comic(1, (d) => {
+      d.style.refs = [drawing('u/style/i1.png', { role: 'inspiration' })];
+      d.style.lead = 'samples';
+    })).children).toBeUndefined();
+    // Older comics with no style refs at all keep their leaf.
+    expect(styleOf(comic(1)).children).toBeUndefined();
+  });
+});

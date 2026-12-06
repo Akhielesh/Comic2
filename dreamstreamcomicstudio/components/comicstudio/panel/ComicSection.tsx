@@ -8,7 +8,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, MessageSquare } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
-import type { StudioCaps } from '../../../shared/comic/capabilities';
+import { styleSamplesOn, type StudioCaps } from '../../../shared/comic/capabilities';
 import { lowerFirst, stageView, type StageFacts, type StagePlace } from '../../../shared/comic/stage';
 import type { StudioTab } from '../types';
 import { boardTabsFor } from '../board/boardNavigation';
@@ -182,7 +182,7 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
       <p className={cn('m-0 px-3 pt-3', OVERLINE)}>Board</p>
       <div className="flex flex-col gap-1 border-t border-[var(--ds-hairline)] pt-2">
         {searching && <PageSearch doc={doc} query={query} onQuery={setQuery} onPage={(id) => onOpenPart?.({ kind: 'page', id })} />}
-        {!(searching && query.trim()) && <LivePartsTree doc={doc} tabs={tabs} tab={tab} focusedPageId={focusedPageId} partStore={partStore} onOpen={openPart} />}
+        {!(searching && query.trim()) && <LivePartsTree doc={doc} tabs={tabs} tab={tab} focusedPageId={focusedPageId} partStore={partStore} samplesOn={styleSamplesOn(caps)} onOpen={openPart} />}
       </div>
     </div>
   );
