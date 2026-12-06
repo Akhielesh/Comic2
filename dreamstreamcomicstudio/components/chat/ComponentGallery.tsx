@@ -69,6 +69,7 @@ import { ModelPopularityCard } from '../models/ModelPopularityPanel';
 import type { ModelPopularity } from '../../services/modelPopularity';
 import type { ClarifyArtifact } from '../../apiTypes';
 import { renderArtifactNode, type ArtifactTurn } from './artifacts/ChatArtifacts';
+import { Button } from '../ds/Button';
 import type {
   DashboardArtifact, LearningPathArtifact, ItineraryArtifact,
   TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact,
@@ -1732,6 +1733,41 @@ const StyleSamplesShowcase = React.lazy(() => import('../comicstudio/style/Style
 /** Same hand on every page: the Style check (pass, miss, the phone's wipe), Same hand / Drifting tiles, adopted figures. */
 const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
 
+/**
+ * A heavy showcase (one that brings the board's page tiles with it) mounts only once its place nears the screen, so
+ * opening the Gallery never waits on it. Where IntersectionObserver is missing, a button shows it instead.
+ */
+export const WhenNear: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [near, setNear] = React.useState(false);
+  const observe = typeof IntersectionObserver !== 'undefined';
+  React.useEffect(() => {
+    const el = ref.current;
+    if (near || !el || !observe) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNear(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near, observe]);
+  if (near) return <>{children}</>;
+  return (
+    <div ref={ref} className="min-h-12">
+      {!observe && (
+        <Button variant="outline" size="sm" onClick={() => setNear(true)}>
+          {label}
+        </Button>
+      )}
+    </div>
+  );
+};
+
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -1846,9 +1882,11 @@ export const ComicStudioGallerySection: React.FC = () => (
       Same hand on every page: the Style check after page 1 passed and after it missed (Redraw page 1 closer, Keep going, Change the look; side by side, and the phone’s wipe with its slider), a page that reads “Same hand”, one “Drifting” with Redraw closer to your drawings in Exactly and the words only in Inspired, and Characters in your drawings with one figure used exactly as drawn.
     </p>
     <ShowcaseBoundary>
-      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the same hand showcase" />}>
-        <SameHandShowcase />
-      </React.Suspense>
+      <WhenNear label="Show the same hand demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the same hand showcase" />}>
+          <SameHandShowcase />
+        </React.Suspense>
+      </WhenNear>
     </ShowcaseBoundary>
   </section>
 );
