@@ -172,7 +172,9 @@ describe('the word list', () => {
     expect(LEX.rank.has('london')).toBe(false);
   });
 
-  it('offers no word the content check reads as rude (they are accepted as typed, never offered)', () => {
+  // This runs the content check on every word of the list (over 50,000): about 2.5 s on an idle machine, and
+  // past vitest's 5 s default when the full suite runs it beside other workers.
+  it('offers no word the content check reads as rude (they are accepted as typed, never offered)', { timeout: 30_000 }, () => {
     const RUDE = new Set(['language', 'sexual', 'nudity', 'hate']);
     const offered = [...LEX.rank.keys()].filter((w) => prefilterDetail(w, 'G').categories.some((c) => RUDE.has(c)));
     expect(offered).toEqual([]);
