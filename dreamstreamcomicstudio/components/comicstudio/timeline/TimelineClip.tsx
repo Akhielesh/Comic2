@@ -277,10 +277,11 @@ export const AddClip: React.FC<{
         <Plus className="h-4 w-4" aria-hidden />
       </div>
       {!compact && (
-        <div className="w-full min-w-0 text-center leading-tight" style={{ maxWidth: ghost ? 64 : 52 }} aria-hidden>
-          <p className="truncate text-[10.5px] font-semibold text-[var(--ds-ink)]">{label}</p>
-          {/* An empty second line keeps the tile's label on the clips' baseline. */}
-          <p className="truncate text-[10px] text-[var(--ds-muted)]"> </p>
+        // The label may take both lines of the clips' two-line caption, so a longer one ("Meet the cast") wraps rather
+        // than lose its words; the box is at least those two lines tall (10.5 px and 10 px, leading-tight), so a short
+        // label still sits on the clips' baseline.
+        <div className="min-h-[calc((10.5px+10px)*1.25)] w-full min-w-0 text-center leading-tight" style={{ maxWidth: ghost ? 64 : 52 }} aria-hidden>
+          <p className="line-clamp-2 text-[10.5px] font-semibold text-[var(--ds-ink)]">{label}</p>
         </div>
       )}
     </div>
