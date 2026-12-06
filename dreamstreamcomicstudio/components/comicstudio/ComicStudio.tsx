@@ -28,6 +28,7 @@ import { consumeTaskTarget, TASK_TARGET_EVENT } from './home/workspaceTaskTarget
 import { useAuth } from '../../contexts/AuthContext';
 import { useConsumeDirectorSeed, useDirectorSeed } from '../../services/assistantStory';
 import { DraftOwnerContext } from '../../services/composerDrafts';
+import { SourceProjectsContext } from './style/useAdopt';
 import { identityKey } from '../../services/sessionIdentity';
 import React, { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
@@ -1616,7 +1617,10 @@ export const ComicStudio: React.FC<WorkspaceProps & { projectId: string }> = ({ 
   // this account (services/composerDrafts.ts): empty for a new comic, the words left behind for one opened before.
   return (
     <DraftOwnerContext.Provider value={identityKey(user?.id)}>
-      <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} hintSource={hintSource} />
+      {/* The comic list App already holds, for "Use a look from…" (style/useAdopt.tsx): never fetched again. */}
+      <SourceProjectsContext.Provider value={panel?.projects ?? null}>
+        <ComicStudioShell key={projectId} studio={studio} onBack={onBack} panel={panel} initialIdea={seed} onInitialIdeaConsumed={seedConsumed} hintSource={hintSource} />
+      </SourceProjectsContext.Provider>
     </DraftOwnerContext.Provider>
   );
 };

@@ -1,0 +1,239 @@
+// "Use a look from…" (STY-4; docs/features/style-from-drawings.md § Reuse and refusals): the pure half of the sheet that
+// finds a picture the person already has (another of their comics, their Image workspace, this comic) and adopts it for
+// free with one tap. No React and no requests here: the sheet (SourceSheet.tsx), the comics grid (MyComicsGrid.tsx), the
+// note (BlockedImageNote.tsx) and the chat's picture options read these. Which pictures may be adopted, and why one is
+// refused, is the shared rule (shared/comic/style/sourceRules.ts); the server decides again on every adoption.
+
+import type { Project } from '../../../types';
+import type { Card, ComicDoc, Msg, RefAsset, RefOwner, SourceNoteCard } from '../../../shared/comic/doc';
+import type { DocOp } from '../../../shared/comic/ops';
+import { refsOf } from '../../../shared/comic/refs';
+import { itemIdOf, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
+import { isStudioV4Project } from '../../../services/studioDeepLink';
+import { coverCandidates } from '../home/homeModel';
+
+// ── Tabs ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type SourceTabId = 'files' | 'comics' | 'images' | 'this';
+
+export const SOURCE_TABS: readonly { id: SourceTabId; label: string }[] = [
+  { id: 'files', label: 'Camera and Files' },
+  { id: 'comics', label: 'My comics' },
+  { id: 'images', label: 'My images' },
+  { id: 'this', label: 'This comic' }
+];
+
+/** Every word the sheet says, in one place (the medium, never the maker). */
+export const SOURCE_COPY = {
+  title: 'Use a look from…',
+  open: 'Use a look from…',
+  composerRow: 'From my comics and images',
+  composerDetail: 'A picture you already have · free',
+  filesLead: 'Take a photo of a drawing, or choose pictures from this device.',
+  filesButton: 'Take a photo or choose files',
+  filesNone: 'Add pictures with + in the chat.',
+  noComics: 'No other comics yet',
+  noComicsDetail: 'Pictures from the other comics you make show here.',
+  noImages: 'No saved images yet',
+  noImagesDetail: 'Pictures you make in Images show here.',
+  noThis: 'No pictures in this comic yet',
+  noPictures: 'No pictures to use in this comic yet',
+  loadingComics: 'Loading your comics…',
+  loadingImages: 'Loading your images…',
+  loadingComic: (title: string) => `Opening “${title}”…`,
+  loadedComic: (n: number, title: string) => (n === 1 ? `1 picture from “${title}”.` : `${n} pictures from “${title}”.`),
+  loadedImages: (n: number) => (n === 1 ? '1 saved image.' : `${n} saved images.`),
+  comicFailed: "Couldn't open that comic. Try again.",
+  imagesFailed: "Couldn't load your images. Try again.",
+  tryAgain: 'Try again',
+  allComics: 'All comics',
+  useAsLook: 'Use as the look',
+  useForCharacter: 'Use for a character',
+  useForPlace: 'Use for a place',
+  noCharacters: 'No characters yet',
+  noPlaces: 'No places yet',
+  adding: 'Adding…',
+  free: 'free',
+  fromLine: (where: string) => `From: ${where}`,
+  pictureList: 'Pictures',
+  comicList: 'Your other comics'
+} as const;
+
+// ── Your other comics ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** One of the person's other comics, as the grid shows it. */
+export interface SheetComic {
+  id: string;
+  title: string;
+  /** The listing's own cover URL (already signed), when it has one. */
+  cover?: string;
+  updatedAt: number;
+}
+
+/** The person's other Comic Studio comics, newest first (this one left out). Reads only the list App already holds. */
+export const comicsForSheet = (projects: readonly Project[] | null | undefined, currentId: string | undefined, max = 60): SheetComic[] =>
+  (projects ?? [])
+    .filter((p) => p && typeof p.id === 'string' && p.id && p.id !== currentId && isStudioV4Project(p))
+    .map((p) => ({ id: p.id, title: (p.name || '').trim() || 'Untitled comic', cover: coverCandidates(p)[0], updatedAt: Number(p.updatedAt) || 0 }))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, max);
+
+// ── Tiles ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** One picture the sheet offers. */
+export interface SourceTile {
+  /** The id the server adopts (library_use): `comic:<id>:<path>` or `image:<file>`. */
+  itemId: string;
+  /** A comic picture's storage path (signed through its own comic). */
+  path?: string;
+  /** A ready URL (an Images picture: the workspace signs its own). */
+  url?: string;
+  /** Short words on the tile ("Page 2", "Pip's sheet"). */
+  label: string;
+  /** What a screen reader hears: the upload check's caption, else the words on the tile. */
+  alt: string;
+  kind: SourceItemKind | 'image';
+}
+
+/** The most tiles a comic shows at once. */
+export const MAX_COMIC_TILES = 48;
+
+/** The pictures of a comic the person may adopt (its own shared rule; the server checks again). */
+export const comicTiles = (doc: ComicDoc, projectId: string): SourceTile[] =>
+  sourceItemsOf(doc)
+    .slice(0, MAX_COMIC_TILES)
+    .flatMap((item) => {
+      const itemId = itemIdOf({ kind: 'comic', projectId, path: item.path });
+      if (!parseItemId(itemId)) return [];
+      return [{ itemId, path: item.path, label: item.label, alt: item.caption?.trim() || item.label, kind: item.kind }];
+    });
+
+/** A saved Image workspace picture as the sheet needs it (services/standaloneImages.ts SavedStandaloneImage). */
+export interface SheetImage {
+  imageId: string;
+  imageUrl: string;
+  createdAt?: string;
+}
+
+/** The person's saved Images pictures (newest first, as the workspace lists them). */
+export const imageTiles = (images: readonly SheetImage[] | null | undefined): SourceTile[] => {
+  const out: SourceTile[] = [];
+  for (const img of images ?? []) {
+    const file = typeof img?.imageId === 'string' ? img.imageId.split('/').pop() ?? '' : '';
+    const itemId = `image:${file}`;
+    if (!parseItemId(itemId) || typeof img.imageUrl !== 'string' || !img.imageUrl) continue;
+    const n = out.length + 1;
+    out.push({ itemId, url: img.imageUrl, label: `Image ${n}`, alt: `Your saved image ${n}`, kind: 'image' });
+  }
+  return out;
+};
+
+// ── Adopting and its Undo ──────────────────────────────────────────────────────────────────────────────────────
+
+/** Where a picture is going. */
+export type CharacterTarget = { kind: 'character'; id: string; name: string };
+export type PlaceTarget = { kind: 'place'; id: string; name: string };
+export type AdoptTarget = { kind: 'style' } | CharacterTarget | PlaceTarget;
+
+export const ownerOf = (to: AdoptTarget): RefOwner => (to.kind === 'style' ? { kind: 'style' } : { kind: to.kind, id: to.id });
+
+/** The characters and places a picture may go to (named; at most 24 of each). */
+export const targetsOf = (doc: ComicDoc | null | undefined): { characters: CharacterTarget[]; places: PlaceTarget[] } => ({
+  characters: (doc?.cast ?? []).filter((c) => c.name?.trim()).slice(0, 24).map((c) => ({ kind: 'character' as const, id: c.id, name: c.name.trim() })),
+  places: (doc?.places ?? []).filter((p) => p.name?.trim()).slice(0, 24).map((p) => ({ kind: 'place' as const, id: p.id, name: p.name.trim() }))
+});
+
+/**
+ * The Undo toast's words: "Added Page 2 from “Sky Lanterns” · free". `where` is the source comic's title, "Images", or
+ * absent for this comic.
+ */
+export const adoptToastWords = (label: string, where: { kind: 'comic'; title: string } | { kind: 'image' } | { kind: 'this' }): string => {
+  // Mid-sentence, a generic first word reads small ("Added page 2", "Added a red lantern"); a name keeps its capital.
+  const what = label.trim().replace(/^(A|An|The|Your|Cover|Page|Style|Look)\b/, (w) => w.toLowerCase()) || 'your picture';
+  const from = where.kind === 'comic' ? ` from “${where.title}”` : where.kind === 'image' ? ' from Images' : '';
+  return `Added ${what}${from} · ${SOURCE_COPY.free}`;
+};
+
+/** What the Undo takes back, read when it is tapped: every copy of this item the adoption added, and the lead it set. */
+export interface AdoptUndo {
+  itemId: string;
+  owner: RefOwner;
+  /** The owner's ref paths before the adoption (a copy already there is never removed). */
+  before: readonly string[];
+  /** The drawings led the look before (the look's adoption makes them lead). */
+  ledBefore: boolean;
+}
+
+export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): AdoptUndo => ({
+  itemId,
+  owner,
+  before: (refsOf(doc, owner) ?? []).map((r) => r.path),
+  ledBefore: doc.style.lead === 'samples'
+});
+
+/** The ops that take an adoption back on the doc as it is now (empty when nothing of it is left). */
+export const adoptUndoOps = (doc: ComicDoc | null | undefined, undo: AdoptUndo): DocOp[] => {
+  if (!doc) return [];
+  const before = new Set(undo.before);
+  const added = (refsOf(doc, undo.owner) ?? []).filter((r) => !before.has(r.path) && r.provenance && 'item' in r.provenance && r.provenance.item === undo.itemId);
+  const ops: DocOp[] = added.map((r) => ({ op: 'ref_remove', owner: undo.owner, path: r.path }));
+  if (undo.owner.kind === 'style' && !undo.ledBefore && doc.style.lead === 'samples' && added.length) ops.push({ op: 'style_lead', lead: null });
+  return ops;
+};
+
+// ── Where a sample came from (the Look card's strip) ──────────────────────────────────────────────────────────
+
+/** "From: Sky Lanterns" / "From: Images" under a sample adopted from elsewhere; null for the person's own upload. */
+export const fromLineOf = (ref: Pick<RefAsset, 'provenance'>): string | null => {
+  const p = ref.provenance;
+  if (!p) return null;
+  if (p.kind === 'comic' && p.title?.trim()) return SOURCE_COPY.fromLine(p.title.trim());
+  if (p.kind === 'image') return SOURCE_COPY.fromLine('Images');
+  return null;
+};
+
+// ── The note a refusal posts ───────────────────────────────────────────────────────────────────────────────────
+
+/** The newest "can't use that one" note about this picture among the messages from index `from` on (the sheet shows it
+ *  inline; `from` is how many messages there were when the tap went out). */
+export const latestSourceNote = (doc: ComicDoc | null | undefined, itemId: string, from = 0): SourceNoteCard | null => {
+  const messages: Msg[] = doc?.conversation ?? [];
+  for (let i = messages.length - 1; i >= Math.max(0, from); i -= 1) {
+    const m = messages[i];
+    const card = (m.cards ?? []).find((c: Card): c is SourceNoteCard => c.type === 'source_note' && c.itemId === itemId);
+    if (card) return card;
+  }
+  return null;
+};
+
+// ── Layout ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Columns of the picture grid: 2 on a phone, 3 on a phone held sideways, 3 in a tablet pane, 4 on a desktop. */
+export const sheetColumnsFor = (ff: { widthClass: string; heightClass: string }): 2 | 3 | 4 => {
+  if (ff.heightClass === 'compact') return 3;
+  if (ff.widthClass === 'compact') return 2;
+  if (ff.widthClass === 'medium') return 3;
+  return 4;
+};
+
+/** Move in a grid of `cols` columns with the arrow keys (mirrored right to left); Home/End go to the ends. */
+export const gridStep = (key: string, at: number, count: number, cols: number, rtl: boolean): number | null => {
+  if (!count) return null;
+  const right = rtl ? -1 : 1;
+  switch (key) {
+    case 'ArrowRight':
+      return Math.min(count - 1, Math.max(0, at + right));
+    case 'ArrowLeft':
+      return Math.min(count - 1, Math.max(0, at - right));
+    case 'ArrowDown':
+      return Math.min(count - 1, at + cols);
+    case 'ArrowUp':
+      return Math.max(0, at - cols);
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    default:
+      return null;
+  }
+};

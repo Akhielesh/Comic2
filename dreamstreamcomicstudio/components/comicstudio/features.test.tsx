@@ -123,7 +123,7 @@ describe('features registry', () => {
     // credit is the real usage feature's money card (credit-safety.md); model_outage is the real W-M reliability card;
     // handmade_plan is Handmade Books' storyboard card; look is the Look card (Your drawings lead); history is Comic
     // History's (registered last, lowest precedence).
-    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'history']);
+    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'history']);
     expect(registeredCard('notice')).toBeUndefined();
     expect(BUILTIN_CARD_TYPES.has('recap')).toBe(true);
     // history (real, 510) sits right after the mocked media tab (500).
