@@ -179,6 +179,26 @@ describe('Book card', () => {
     expect(screen.queryByText('Plan of work')).toBeNull();
   });
 
+  it('the tiles name themselves in their own words, and sit three across only where their words fit', () => {
+    const studio = makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: YOUNG });
+    render(<WorkPlanCard card={cardOf(bookOf())} studio={studio} />);
+    const tokens = (el: Element | null) => (el?.getAttribute('class') || '').split(/\s+/);
+    // Voice control can say what the tile shows: no written-out name over its own words.
+    for (const tile of Array.from(document.querySelectorAll('[data-book-tile]'))) expect(tile).not.toHaveAttribute('aria-label');
+    // A phone's conversation column is too narrow for three tiles' words: each tile is a row of its own there, and the
+    // row of tiles (the size container) puts them three across from 19rem.
+    const grid = document.querySelector('[data-book-tiles]');
+    expect(tokens(grid)).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', '[@container(min-width:19rem)]:grid-cols-3']));
+    expect(tokens(grid?.parentElement ?? null)).toContain('[container-type:inline-size]');
+    const look = document.querySelector('[data-book-tile="look"]');
+    expect(tokens(look)).toEqual(expect.arrayContaining(['flex-row', '[@container(min-width:19rem)]:flex-col']));
+    // The picture never sizes the tile: it fills a box that is 4:3 above the words, or as tall as the words beside them.
+    const art = look?.firstElementChild ?? null;
+    expect(art).toHaveAttribute('aria-hidden');
+    expect(tokens(art)).toEqual(expect.arrayContaining(['w-24', 'self-stretch', '[@container(min-width:19rem)]:aspect-[4/3]', '[@container(min-width:19rem)]:w-full']));
+    expect(tokens(art?.firstElementChild ?? null)).toEqual(expect.arrayContaining(['absolute', 'inset-0']));
+  });
+
   it('Make it! sends the one approval with the total it shows; Not now spends nothing', async () => {
     const studio = makeFakeStudio({
       doc: docWith(bookOf()),

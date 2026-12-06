@@ -724,7 +724,10 @@ The `book` plan of work, offered, shows as the Book card (`WorkPlanCard`'s `book
 book"):
 - the book's title and its story line;
 - three tiles, each a free picker: **Look** (the sample look's picture, or the child's drawing: "Your drawing guides the
-  look"), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2");
+  look"), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2"). Each tile is named
+  by its own words (no label over them). They sit three across, the picture above the words, once their row is 19rem
+  wide; narrower (a phone's conversation column) each tile is a row of its own, the picture at its start and the words
+  beside it, so no word is cut;
 - **What happens**, closed: "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price. It
   names the friends who get a picture, the lead first ("I draw Bo", "I draw Bo and Ana", "I draw Bo and 2 friends").
   An idea alone, with no friends yet, still has the hero's picture row ("I draw the hero"), with the same room, so the

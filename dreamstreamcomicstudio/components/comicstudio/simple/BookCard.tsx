@@ -95,8 +95,11 @@ export const drawingLookOps = (doc: Pick<ComicDoc, 'style'>): DocOp[] =>
       ]
     : [];
 
+// The tiles sit three in a row once their row is 19rem wide (each tile's words then have about 78 px: "watercolor",
+// "FRIENDS" and its chevron fit). Narrower (a phone's conversation column) each tile is a row of its own, the picture at
+// its start and the words beside it, so no word is cut. The row of tiles is the size container.
 const TILE = cn(
-  'tap-target group flex min-w-0 flex-col overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-start',
+  'tap-target group flex min-h-[4.5rem] min-w-0 flex-row overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-start [@container(min-width:19rem)]:flex-col',
   'enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)] disabled:cursor-not-allowed disabled:opacity-60',
   FOCUS_RING
 );
@@ -112,26 +115,42 @@ const BookTile = React.forwardRef<
     disabled?: boolean;
   } & React.ButtonHTMLAttributes<HTMLButtonElement>
 >(function BookTile({ name, label, value, line, art, disabled, ...rest }, ref) {
+  // The name is the tile's own words ("Look: Storybook watercolour. Change"), read from what it shows, so a person
+  // driving the screen by voice can say any of them: the art (its page count, a friend's initials) stays out of it, and
+  // only the punctuation and "Change" are for screen readers alone.
   return (
-    <button
-      ref={ref}
-      type="button"
-      disabled={disabled}
-      aria-label={`${label}: ${value}${line ? `. ${line}` : ''}. Change`}
-      data-book-tile={name}
-      className={TILE}
-      {...rest}
-    >
-      <span aria-hidden className="relative grid aspect-[4/3] w-full place-items-center overflow-hidden bg-[var(--ds-well)]">
-        {art}
+    <button ref={ref} type="button" disabled={disabled} data-book-tile={name} className={TILE} {...rest}>
+      {/* The picture fills its box and never sizes it: 4:3 above the words, or as tall as the words beside them. */}
+      <span
+        aria-hidden
+        className="relative w-24 shrink-0 self-stretch overflow-hidden bg-[var(--ds-well)] [@container(min-width:19rem)]:aspect-[4/3] [@container(min-width:19rem)]:w-full [@container(min-width:19rem)]:self-auto"
+      >
+        <span className="absolute inset-0 grid place-items-center">{art}</span>
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1.5">
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 py-1.5 [@container(min-width:19rem)]:justify-start">
         <span className={cn(OVERLINE, 'flex items-center justify-between gap-1')}>
-          {label}
+          <span className="min-w-0">
+            {label}
+            <span className="sr-only">:</span>
+          </span>
           <ChevronDown className="size-3 shrink-0" aria-hidden />
         </span>
-        <span className="line-clamp-2 text-[12.5px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{value}</span>
-        {line ? <span className="line-clamp-2 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{line}</span> : null}
+        {/* The spaces between the parts are text of their own (a flex box shows none of them), so every reader of the
+            name keeps them: a part's own edges are trimmed when the name is put together. */}{' '}
+        <span className="line-clamp-2 text-[12.5px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+          {value}
+          <span className="sr-only">.</span>
+        </span>
+        {line ? (
+          <>
+            {' '}
+            <span className="line-clamp-2 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">
+              {line}
+              <span className="sr-only">.</span>
+            </span>
+          </>
+        ) : null}{' '}
+        <span className="sr-only">Change</span>
       </span>
     </button>
   );
@@ -389,122 +408,124 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
         {plan.stop ? <p className={cn('mb-2 text-[12.5px] font-semibold leading-snug', INK, WRAP_TEXT)}>{say(stopHeadline(plan.stop.reason))}</p> : null}
         {story ? <p className={cn('mb-3 line-clamp-3 text-[13px] leading-snug', INK, WRAP_TEXT)}>{story}</p> : null}
 
-        <div className="grid min-w-0 grid-cols-3 gap-2" data-book-tiles>
-          <PicturePicker
-            title="Pick a look"
-            open={picker === 'look'}
-            onOpenChange={(o) => setPicker(o ? 'look' : null)}
-            presentation={pickerPresentation}
-            trigger={(t) => (
-              <BookTile
-                {...t}
-                name="look"
-                label="Look"
-                value={preset?.name ?? (drawingLook ? 'Your drawing' : 'Picked for you')}
-                line={drawingLook ? 'Your drawing guides the look' : undefined}
-                disabled={deciding}
-                art={
-                  presetId ? (
-                    <LookArt presetId={presetId} size="tile" alt="" />
-                  ) : drawingUrl ? (
-                    <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} />
-                  ) : null
+        <div className="min-w-0 [container-type:inline-size]">
+          <div className="grid min-w-0 grid-cols-1 gap-2 [@container(min-width:19rem)]:grid-cols-3" data-book-tiles>
+            <PicturePicker
+              title="Pick a look"
+              open={picker === 'look'}
+              onOpenChange={(o) => setPicker(o ? 'look' : null)}
+              presentation={pickerPresentation}
+              trigger={(t) => (
+                <BookTile
+                  {...t}
+                  name="look"
+                  label="Look"
+                  value={preset?.name ?? (drawingLook ? 'Your drawing' : 'Picked for you')}
+                  line={drawingLook ? 'Your drawing guides the look' : undefined}
+                  disabled={deciding}
+                  art={
+                    presetId ? (
+                      <LookArt presetId={presetId} size="tile" alt="" />
+                    ) : drawingUrl ? (
+                      <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} />
+                    ) : null
+                  }
+                />
+              )}
+            >
+              <PickerTiles label="Looks" tiles={lookTiles} columns={2} disabled={busy} />
+              <GhostButton className="tap-target min-h-11 self-start" disabled={busy} onClick={() => setLookPage((p) => p + 1)}>
+                Different ones
+              </GhostButton>
+            </PicturePicker>
+
+            <PicturePicker
+              title="How long"
+              open={picker === 'length'}
+              onOpenChange={(o) => setPicker(o ? 'length' : null)}
+              presentation={pickerPresentation}
+              trigger={(t) => (
+                <BookTile
+                  {...t}
+                  name="length"
+                  label="Length"
+                  value={pagesWords(pages)}
+                  line={minutesWords(pages)}
+                  disabled={deciding}
+                  art={<PagesGlyph count={pages} size={44} />}
+                />
+              )}
+            >
+              <PickerTiles label="Lengths" tiles={lengthTiles} columns={lengthTiles.length > 3 ? 2 : 3} disabled={busy} />
+            </PicturePicker>
+
+            <PicturePicker
+              title="Friends"
+              open={picker === 'friends'}
+              onOpenChange={(o) => setPicker(o ? 'friends' : null)}
+              presentation={pickerPresentation}
+              trigger={(t) => (
+                <BookTile
+                  {...t}
+                  name="friends"
+                  label="Friends"
+                  value={friendsWords(cast)}
+                  disabled={deciding}
+                  art={
+                    cast.length ? (
+                      <span className="flex -space-x-2 rtl:space-x-reverse">
+                        {cast.slice(0, 3).map((c) => (
+                          <CastAvatar key={c.id} character={c} urlFor={studio.urlFor} size={34} showCount={false} />
+                        ))}
+                      </span>
+                    ) : null
+                  }
+                />
+              )}
+            >
+              <FriendsEditor
+                cast={cast}
+                disabled={busy}
+                onRename={(id, name) =>
+                  pick(
+                    `Renamed to ${name}`,
+                    () =>
+                      studio.patch([{ op: 'character', id, patch: { name } }], {
+                        label: `rename to ${name}`
+                      }),
+                    true
+                  )
+                }
+                onRemove={(id) =>
+                  pick(
+                    `Took ${cast.find((c) => c.id === id)?.name || 'a friend'} out`,
+                    () =>
+                      studio.patch([{ op: 'character_remove', id }], {
+                        label: 'remove a friend'
+                      }),
+                    true
+                  )
+                }
+                onAdd={(name) =>
+                  pick(
+                    `Added ${name}`,
+                    () =>
+                      studio.patch(
+                        [
+                          {
+                            op: 'character',
+                            id: newId('c'),
+                            patch: { name, tier: cast.length ? 'support' : 'lead' }
+                          }
+                        ],
+                        { label: `add ${name}` }
+                      ),
+                    true
+                  )
                 }
               />
-            )}
-          >
-            <PickerTiles label="Looks" tiles={lookTiles} columns={2} disabled={busy} />
-            <GhostButton className="tap-target min-h-11 self-start" disabled={busy} onClick={() => setLookPage((p) => p + 1)}>
-              Different ones
-            </GhostButton>
-          </PicturePicker>
-
-          <PicturePicker
-            title="How long"
-            open={picker === 'length'}
-            onOpenChange={(o) => setPicker(o ? 'length' : null)}
-            presentation={pickerPresentation}
-            trigger={(t) => (
-              <BookTile
-                {...t}
-                name="length"
-                label="Length"
-                value={pagesWords(pages)}
-                line={minutesWords(pages)}
-                disabled={deciding}
-                art={<PagesGlyph count={pages} size={44} />}
-              />
-            )}
-          >
-            <PickerTiles label="Lengths" tiles={lengthTiles} columns={lengthTiles.length > 3 ? 2 : 3} disabled={busy} />
-          </PicturePicker>
-
-          <PicturePicker
-            title="Friends"
-            open={picker === 'friends'}
-            onOpenChange={(o) => setPicker(o ? 'friends' : null)}
-            presentation={pickerPresentation}
-            trigger={(t) => (
-              <BookTile
-                {...t}
-                name="friends"
-                label="Friends"
-                value={friendsWords(cast)}
-                disabled={deciding}
-                art={
-                  cast.length ? (
-                    <span className="flex -space-x-2 rtl:space-x-reverse">
-                      {cast.slice(0, 3).map((c) => (
-                        <CastAvatar key={c.id} character={c} urlFor={studio.urlFor} size={34} showCount={false} />
-                      ))}
-                    </span>
-                  ) : null
-                }
-              />
-            )}
-          >
-            <FriendsEditor
-              cast={cast}
-              disabled={busy}
-              onRename={(id, name) =>
-                pick(
-                  `Renamed to ${name}`,
-                  () =>
-                    studio.patch([{ op: 'character', id, patch: { name } }], {
-                      label: `rename to ${name}`
-                    }),
-                  true
-                )
-              }
-              onRemove={(id) =>
-                pick(
-                  `Took ${cast.find((c) => c.id === id)?.name || 'a friend'} out`,
-                  () =>
-                    studio.patch([{ op: 'character_remove', id }], {
-                      label: 'remove a friend'
-                    }),
-                  true
-                )
-              }
-              onAdd={(name) =>
-                pick(
-                  `Added ${name}`,
-                  () =>
-                    studio.patch(
-                      [
-                        {
-                          op: 'character',
-                          id: newId('c'),
-                          patch: { name, tier: cast.length ? 'support' : 'lead' }
-                        }
-                      ],
-                      { label: `add ${name}` }
-                    ),
-                  true
-                )
-              }
-            />
-          </PicturePicker>
+            </PicturePicker>
+          </div>
         </div>
 
         <p role="status" className={cn('mt-2 min-h-5 text-[12px]', MUTED)} data-book-status>
