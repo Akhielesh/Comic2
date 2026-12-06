@@ -49,6 +49,8 @@ import { feature as save } from './save/index';
 import { feature as guide } from './guide/index';
 // --- Handmade Books: the Book bench (header slot "Handmade book"; the bench loads on demand) ---
 import { feature as handmade } from './handmade/index';
+// --- Your drawings lead (style-from-drawings.md): the Look card in the conversation ---
+import { feature as style } from './style/index';
 
 export type {
   AdminSectionRegistration,
@@ -111,6 +113,8 @@ export const featureModules = (): readonly FeatureModule[] =>
     // Handmade Books: the newest feature folder, at the end of the features; only the pro editor's group and History
     // follow it (their own rules: the editor's modules sit right before History, which stays last).
     handmade,
+    // Your drawings lead: the Look card the read posts (after Handmade Books, the newest folder).
+    style,
     // The pro editor and its companions (pro plan §10 Wave 3), before History. Each is listed once it registers
     // something: the K2b stubs register nothing, so the registries are exactly what they were without them.
     ...[editor, confidence, consistency, save, guide].filter(hasRegistrations),

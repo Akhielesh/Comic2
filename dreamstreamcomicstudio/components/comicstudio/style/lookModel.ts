@@ -1,0 +1,320 @@
+// The Look card (style-from-drawings.md § The Look card): what the one paid read learned from the person's drawings, as
+// plain data and words for style/LookCard.tsx and its tests. Pure; the price is the one quote the server gates with
+// (shared/comic/style/readQuote.ts), so the button's amount is the amount run.
+//
+// States: measured (no read yet), studying (a read under way), read, failed (measured only), stale (the drawings changed
+// since the read). Read-state notes: mixed (two styles: which should lead?), thin (fewer than three drawings), published
+// art (inspired only, strength locked), and blocked tiles (a sample the read saw as a photo or writing).
+// The kids card (an under-13 account, or a young or simple voice) shows three rows (Lines, Colours, Faces) of chips of at
+// most four words, no strength, no words panel and no model names.
+
+import type { StudioCaps } from '../../../shared/comic/capabilities';
+import { styleSamplesOn } from '../../../shared/comic/capabilities';
+import type { ComicDoc, RefAsset, StyleProfile, StyleTrait, StyleTune, TraitAxis } from '../../../shared/comic/doc';
+import type { DocOp } from '../../../shared/comic/ops';
+import type { StyleStrength } from '../../../shared/comic/style/ops';
+import { quoteStyleReadOf } from '../../../shared/comic/style/readQuote';
+import { handSamplesOf } from '../../../shared/comic/style/sampleSet';
+import {
+  AXIS_LABEL,
+  bannedWords,
+  fewWords,
+  kidsTraits,
+  lookName,
+  plainWords,
+  profileLine,
+  profileStatus,
+  TRAIT_CUSTOM_MAX,
+  traitValue,
+  TUNE_STEPS
+} from '../../../shared/comic/style/traits';
+
+export type LookState = 'measured' | 'studying' | 'read' | 'failed' | 'stale';
+
+const drawings = (n: number) => (n === 1 ? '1 drawing' : `${n} drawings`);
+
+export const LOOK_COPY = {
+  overline: 'What I learned',
+  kidsTitle: 'Your style',
+  unnamed: 'Your look',
+  title: 'What I learned from your drawings',
+  learned: (n: number) => `Learned from ${drawings(n)}`,
+  measured: (n: number) => `Measured from ${drawings(n)}`,
+  fresh: (n: number) => `${drawings(n)}, not studied yet`,
+  freshLine: 'Read them for the words, and correct anything I get wrong.',
+  read: 'Read my drawings',
+  readAgain: 'Read again',
+  readNote: 'A reading model looks at your drawings.',
+  kidsReadNote: 'I look at your drawings to learn how you draw.',
+  measuredLine: 'I measured your lines and colours. Read them for the words, and correct anything I get wrong.',
+  studying: 'Looking at your lines… colours… faces…',
+  studyingLeave: 'You can leave; what I learn appears here.',
+  failed: 'I measured your lines and colours. Read again for the details.',
+  stale: 'Your drawings changed since I read them.',
+  thin: 'Add 1–2 more for a closer match.',
+  mixed: 'These look like two styles: which should lead?',
+  mixThem: 'Mix them',
+  styleTile: (i: number, n: number) => `Style ${i} · ${drawings(n)}`,
+  styleTileName: (i: number, n: number) => `Let style ${i} lead (${drawings(n)})`,
+  published: 'This looks like published art, so I’ll use it as inspiration only.',
+  blocked: 'Looks like a photo or writing, not a drawing.',
+  leaveOut: 'Leave it out',
+  leftOut: 'Left out. It stays in Style.',
+  asDrawn: 'As drawn',
+  same: 'Same',
+  yourWords: (w: string) => `Your words: ${w}`,
+  sayIt: 'Say it your way',
+  save: 'Keep my words',
+  cancel: 'Cancel',
+  notThis: 'Not this',
+  bringBack: 'Bring it back',
+  offNote: 'Kept off the pages',
+  looksRight: 'Looks right',
+  kidsYes: 'Yes, like that!',
+  confirmed: 'You said it looks right.',
+  seeWords: 'See the words',
+  hideWords: 'Hide the words',
+  wordsNote: 'What the Director and the pages read',
+  never: 'Never',
+  palette: 'Colours from your drawings',
+  nameLabel: 'The look’s name',
+  strengthLabel: 'How close to your drawings',
+  strengthLocked: 'Published art is followed loosely, as inspiration.',
+  banned: (w: string) => `Leave out names, ages and brands (“${w}”).`,
+  empty: 'Write a few words, or pick a chip.',
+  evidence: (label: string, value: string, n: number) => `${label}: ${value}. From drawing ${n}`,
+  kidsQuestion: 'Is this how you draw?',
+  stepsLabel: (label: string) => `${label}: a step either way`,
+  chipsLabel: (label: string) => `${label}: pick the words`,
+  problem: 'Reading didn’t start. Try again in a moment.'
+} as const;
+
+/** A crop of a sample (CSS only, no new file): the image's size and offset inside a square box, in percent. */
+export interface CropStyle {
+  width: string;
+  height: string;
+  left: string;
+  top: string;
+}
+
+/**
+ * The evidence box (thousandths of the sample's width and height) as a square crop of the sample, centred on the box and
+ * kept inside the picture. Unknown sizes count as square.
+ */
+export const cropOf = (box: readonly [number, number, number, number], w?: number, h?: number): CropStyle => {
+  const W = w && w > 0 ? w : 1000;
+  const H = h && h > 0 ? h : 1000;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const [bx0, by0, bx1, by1] = box.map((v) => clamp(Number.isFinite(v) ? v : 0, 0, 1000));
+  const x0 = (Math.min(bx0, bx1) / 1000) * W;
+  const x1 = (Math.max(bx0, bx1) / 1000) * W;
+  const y0 = (Math.min(by0, by1) / 1000) * H;
+  const y1 = (Math.max(by0, by1) / 1000) * H;
+  // A square at least a tenth of the short side, at most the short side.
+  const side = clamp(Math.max(x1 - x0, y1 - y0, Math.min(W, H) * 0.1), 1, Math.min(W, H));
+  const sx = clamp((x0 + x1) / 2 - side / 2, 0, W - side);
+  const sy = clamp((y0 + y1) / 2 - side / 2, 0, H - side);
+  const pct = (v: number) => `${Math.round(v * 100) / 100}%`;
+  return { width: pct((W / side) * 100), height: pct((H / side) * 100), left: pct((-sx / side) * 100), top: pct((-sy / side) * 100) };
+};
+
+export interface LookChip {
+  /** 'drawn' | 'alt0'… | 'custom' */
+  id: string;
+  label: string;
+}
+
+export interface LookTraitRow {
+  id: string;
+  axis: TraitAxis;
+  label: string;
+  /** What the pages draw now (the person's words, the alternative picked, or as drawn). */
+  shown: string;
+  chips: LookChip[];
+  selected: string;
+  custom: string;
+  off: boolean;
+  /** Lines, Colour, Detail: a step either way, written to the comic's shared tune. */
+  tune?: { key: keyof StyleTune; less: string; more: string; value: 'less' | 'same' | 'more' };
+  evidence?: { ref: RefAsset; n: number; crop: CropStyle; alt: string };
+}
+
+export interface LookGroup {
+  index: number;
+  paths: string[];
+  cover?: RefAsset;
+}
+
+export interface LookBlocked {
+  ref: RefAsset;
+  n: number;
+}
+
+export interface LookCardView {
+  /** The flag is on, the drawings lead and at least one describes the hand (off: the card shows nothing). */
+  on: boolean;
+  state: LookState;
+  kids: boolean;
+  name: string;
+  nameEdited: boolean;
+  /** No profile yet (the drawings lead but nothing is measured): the card says they are not studied yet. */
+  fresh: boolean;
+  /** "Learned from 4 drawings" (read), "Measured from 4 drawings", or "4 drawings, not studied yet". */
+  from: string;
+  count: number;
+  /** The hand samples, in Style's order with their strip numbers (the card's own strip). */
+  samples: { ref: RefAsset; n: number }[];
+  palette: string[];
+  rows: LookTraitRow[];
+  never: string[];
+  /** The LOOK line (adults' "See the words"). */
+  words: string;
+  /** What a read costs now (0: read already). */
+  readUsd: number;
+  /** Offer the Read button (measured, failed, stale). */
+  canRead: boolean;
+  thin: boolean;
+  mixed: LookGroup[] | null;
+  published: boolean;
+  blocked: LookBlocked[];
+  confirmed: boolean;
+  strength: StyleStrength;
+  strengthLocked: boolean;
+}
+
+const chipsOf = (t: StyleTrait, kids: boolean): LookChip[] => {
+  const words = (s: string) => (kids ? fewWords(s) : s);
+  const chips: LookChip[] = [{ id: 'drawn', label: kids ? words(t.value) : LOOK_COPY.asDrawn }];
+  t.alts.forEach((alt, i) => {
+    if (alt.trim()) chips.push({ id: `alt${i}`, label: words(alt) });
+  });
+  if (!kids && t.custom?.trim()) chips.push({ id: 'custom', label: LOOK_COPY.yourWords(t.custom.trim()) });
+  return chips;
+};
+
+const selectedOf = (t: StyleTrait, kids: boolean): string => {
+  if (!kids && t.custom?.trim()) return 'custom';
+  return typeof t.choice === 'number' && t.alts[t.choice] ? `alt${t.choice}` : 'drawn';
+};
+
+/** The op a chip writes: an alternative (or as drawn); the person's own words are cleared by any other chip. */
+export const chipOp = (traitId: string, chip: string): DocOp => {
+  const m = /^alt(\d+)$/.exec(chip);
+  return { op: 'style_trait', id: traitId, choice: m ? Number(m[1]) : null, custom: null };
+};
+
+/** The tune op a step chip writes (Same clears the key). */
+export const tuneOp = (key: keyof StyleTune, step: 'less' | 'same' | 'more'): DocOp => ({
+  op: 'style_tune',
+  tune: { [key]: step === 'same' ? null : step === 'less' ? -1 : 1 }
+});
+
+/** The person's own words for a trait, checked as the server checks them: '' clears; a banned word comes back. */
+export const customWordsOf = (text: string): { words: string; banned: string | null } => {
+  const words = plainWords(text, TRAIT_CUSTOM_MAX);
+  const found = words ? bannedWords(words) : [];
+  return { words, banned: found[0] ?? null };
+};
+
+/** The ops that let one style lead: the other styles' drawings are hidden (kept in Style, not sent). */
+export const groupLeadOps = (doc: Pick<ComicDoc, 'style'>, groups: readonly LookGroup[], pick: number): DocOp[] => {
+  const keep = new Set(groups.find((g) => g.index === pick)?.paths ?? []);
+  const refs = doc.style.refs ?? [];
+  const hide = new Set(groups.filter((g) => g.index !== pick).flatMap((g) => g.paths));
+  return refs.filter((r) => hide.has(r.path) && !keep.has(r.path) && !r.hidden).map((r): DocOp => ({ op: 'style_sample', path: r.path, hidden: true }));
+};
+
+/** The strip's numbering: every picture in Style with a path, in Style's order (YourDrawingsTile numbers them so). */
+const stripNumbers = (doc: Pick<ComicDoc, 'style'>): Map<string, number> =>
+  new Map((doc.style.refs ?? []).filter((r) => !!r.path).map((r, i) => [r.path, i + 1]));
+
+const stateOf = (profile: StyleProfile | undefined): LookState => {
+  const s = profileStatus(profile);
+  if (s === 'reading') return 'studying';
+  if (s === 'read' || s === 'stale' || s === 'failed') return s;
+  return 'measured';
+};
+
+export interface LookViewOptions {
+  kids: boolean;
+  byok?: boolean;
+}
+
+export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opts: LookViewOptions): LookCardView => {
+  const kids = opts.kids;
+  const hand = handSamplesOf(doc);
+  const on = styleSamplesOn(caps) && !doc.handmade && doc.style.lead === 'samples' && hand.length > 0;
+  const profile = doc.style.profile;
+  let state = stateOf(profile);
+  // The read is of another set than the one measured now: the card says so even before the profile is re-measured.
+  const current = quoteStyleReadOf(doc, { byok: !!opts.byok });
+  if (state === 'read' && current.usd > 0) state = 'stale';
+  const numbers = stripNumbers(doc);
+  const byPath = new Map((doc.style.refs ?? []).map((r) => [r.path, r]));
+  const hasWords = state === 'read' || state === 'stale';
+  const traits = hasWords ? (profile?.traits ?? []) : [];
+
+  const rows: LookTraitRow[] = (kids ? kidsTraits(profile).map((k) => traits.find((t) => t.id === k.traitId)).filter((t): t is StyleTrait => !!t) : traits).map((t) => {
+    const label = kids ? (t.axis === 'colour' ? 'Colours' : AXIS_LABEL[t.axis]) : AXIS_LABEL[t.axis];
+    const shown = kids ? fewWords(traitValue(t)) : traitValue(t);
+    const step = !kids ? TUNE_STEPS[t.axis] : undefined;
+    const tv = step ? (doc.style.tune?.[step.key] ?? 0) : 0;
+    const ev = t.evidence ? byPath.get(t.evidence.sample) : undefined;
+    const n = ev ? numbers.get(ev.path) : undefined;
+    return {
+      id: t.id,
+      axis: t.axis,
+      label,
+      shown,
+      chips: chipsOf(t, kids),
+      selected: selectedOf(t, kids),
+      custom: t.custom?.trim() ?? '',
+      off: !!t.off,
+      ...(step ? { tune: { key: step.key, less: step.less, more: step.more, value: tv < 0 ? ('less' as const) : tv > 0 ? ('more' as const) : ('same' as const) } } : {}),
+      ...(ev && n && t.evidence && !ev.hidden ? { evidence: { ref: ev, n, crop: cropOf(t.evidence.box, ev.w, ev.h), alt: LOOK_COPY.evidence(label, shown, n) } } : {})
+    };
+  });
+
+  const groups = hasWords && !profile?.confirmedAt && (profile?.groups?.length ?? 0) >= 2 ? profile!.groups! : null;
+  const mixed: LookGroup[] | null = groups
+    ? groups
+        .map((paths, i) => ({ index: i + 1, paths: paths.filter((p) => byPath.has(p)), cover: paths.map((p) => byPath.get(p)).find((r): r is RefAsset => !!r && !r.hidden) }))
+        .filter((g) => g.paths.length > 0)
+    : null;
+  const handPaths = new Set(hand.map((r) => r.path));
+  const blocked: LookBlocked[] = hasWords
+    ? (profile?.notDrawings ?? []).filter((p) => handPaths.has(p)).map((p) => ({ ref: byPath.get(p)!, n: numbers.get(p) ?? 0 }))
+    : [];
+  const published = hasWords && profile?.published === true;
+  const count = hand.length;
+
+  return {
+    on,
+    state,
+    kids,
+    // Before the words (or a read that found no medium) the title is "Your look", never a second "Your drawings"
+    // beside the strip's own heading.
+    name: kids ? LOOK_COPY.kidsTitle : hasWords && (profile?.name?.trim() || profile?.medium) ? lookName(profile) : LOOK_COPY.unnamed,
+    nameEdited: !!profile?.name?.trim(),
+    fresh: !profile,
+    from: hasWords ? LOOK_COPY.learned(count) : profile ? LOOK_COPY.measured(count) : LOOK_COPY.fresh(count),
+    count,
+    samples: hand.map((ref) => ({ ref, n: numbers.get(ref.path) ?? 0 })),
+    palette: (profile?.palette ?? []).slice(0, 8),
+    rows,
+    never: hasWords && !kids ? (profile?.never ?? []) : [],
+    words: hasWords && !kids ? profileLine(profile, doc.style.tune) : '',
+    readUsd: current.usd,
+    canRead: on && (state === 'measured' || state === 'failed' || state === 'stale') && current.usd > 0,
+    thin: count > 0 && count < 3,
+    mixed: mixed && mixed.length >= 2 ? mixed : null,
+    published,
+    blocked,
+    confirmed: hasWords && typeof profile?.confirmedAt === 'number',
+    strength: published ? 'inspired' : (doc.style.strength ?? 'exact'),
+    strengthLocked: published
+  };
+};
+
+/** The Look's spoken summary for Read to me (the kids card): the question, then each row in a few words. */
+export const kidsSpeech = (view: Pick<LookCardView, 'rows'>): string[] => view.rows.map((r) => `${r.label}: ${r.shown}`);

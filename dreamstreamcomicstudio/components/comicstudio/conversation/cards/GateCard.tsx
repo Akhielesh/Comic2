@@ -150,7 +150,9 @@ export const approvedCopy = (gate: Gate): string =>
       ? 'Approved — editing now.'
       : gate.action.type === 'handmade_read'
         ? 'Approved — reading now.'
-        : 'Approved — drawing now.';
+        : gate.action.type === 'read_style'
+          ? 'Approved — studying your drawings now.'
+          : 'Approved — drawing now.';
 
 /**
  * The big quote. Dollars count up ("≈ $0.21"); a share of the usage reads "≈2%" large with

@@ -5,7 +5,9 @@
 //     date; nothing is redrawn until the person approves it);
 //   • a scrolling strip: each drawing with Send first (★, one per comic), Hide (kept, not sent) and Remove (Undo toast);
 //   • [Add drawings] (the shared upload queue, its rows under the strip);
-//   • [Exactly like mine | Inspired by them] (ds Segmented: arrow keys move it).
+//   • [Exactly like mine | Inspired by them] (ds Segmented: arrow keys move it);
+//   • while the drawings lead: the Look card's panel variant (style/LookCard.tsx: what the read learned, [Read my
+//     drawings · ≈X], every correction free with Undo), and a neutral ink scan line on each drawing while it is studied.
 //
 // Phones: full width, the strip scrolls, every target is 44 px. Phones on their side (compact-h): the strip sits beside the
 // controls. Tablets: two columns. The Style tab clamps it as its hero. Hidden when COMIC_STYLE_SAMPLES is off.
@@ -27,6 +29,8 @@ import { UndoToast, useTimelineEdit, type TimelineEdit } from '../timeline/UndoT
 import type { StudioController } from '../types';
 import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { DRAWINGS_COPY, STRENGTH_OPTIONS, STYLE_OWNER, drawingsView, leadOps, refNoun } from './drawingsModel';
+import { LookCard } from './LookCard';
+import '../handmade/handmade.css';
 
 export interface YourDrawingsTileProps {
   studio: StudioController;
@@ -53,8 +57,10 @@ const DrawingItem: React.FC<{
   refAsset: RefAsset;
   n: number;
   rating: ReturnType<typeof effectiveRating>['rating'];
+  /** The read is studying this drawing (a neutral ink scan line; never the spark). */
+  studying?: boolean;
   onRemove(): void;
-}> = ({ studio, refAsset: r, n, rating, onRemove }) => {
+}> = ({ studio, refAsset: r, n, rating, studying, onRemove }) => {
   const src = studio.urlFor(r, { width: 240 });
   // A picture the free upload check read as a photo is called one (it can still lead, as a source).
   const noun = refNoun(r);
@@ -70,6 +76,7 @@ const DrawingItem: React.FC<{
             <span className="studio-shimmer block h-full w-full" role="img" aria-label={name} />
           )}
         </SafetyVeil>
+        {studying && <span className="hm-scan" aria-hidden data-slot="drawing-scan" />}
         {(r.best || r.hidden) && (
           <span className="pointer-events-none absolute inset-x-1 bottom-1 flex flex-wrap gap-1">
             {r.best && <span className="rounded-full bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--ds-ink)]">{DRAWINGS_COPY.first}</span>}
@@ -110,6 +117,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   const hero = variant === 'hero';
   const count = view.refs.length;
+  const studying = view.led && doc.style.profile?.status === 'reading';
 
   const headline = view.leads ? DRAWINGS_COPY.led(view.sent) : count ? DRAWINGS_COPY.inStyle(count) : DRAWINGS_COPY.overline;
   // Read out politely when it changes (the drawings lead or stop, one is kept or sent again, how close changes).
@@ -159,7 +167,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
         {count > 0 && (
           <ul aria-label={DRAWINGS_COPY.stripName} className="-mx-1 flex min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
             {view.refs.map((r, i) => (
-              <DrawingItem key={r.path} studio={studio} refAsset={r} n={i + 1} rating={rating} onRemove={() => remove(r)} />
+              <DrawingItem key={r.path} studio={studio} refAsset={r} n={i + 1} rating={rating} studying={studying && !r.hidden && r.role !== 'inspiration'} onRemove={() => remove(r)} />
             ))}
           </ul>
         )}
@@ -203,6 +211,8 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
           />
         </div>
       </div>
+
+      {view.led && <LookCard variant="panel" studio={studio} edit={edit} className="mt-3" />}
 
       {adds && (
         <UploadQueue
