@@ -3771,7 +3771,7 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
     )
     .sort();
   const lettering = doc.format.lettering === 'in_art' ? page.panels.map((p) => p.lines.map(hashableLine)) : [];
-  return [
+  const tuple: unknown[] = [
     page.layout,
     page.panels.map((p) => [p.size, p.shot, p.angle, p.action, p.castIds, p.placeId, p.mood]),
     lettering,
@@ -3782,6 +3782,10 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
     doc.format.colorMode,
     doc.format.lettering
   ];
+  // Your drawings lead (style-from-drawings.md): a page drawn before they led (or in the other strength) reads out of
+  // date, never redrawn unasked. Not led ⇒ the old tuple, so no comic's hash moves until its drawings lead.
+  if (doc.style.lead === 'samples') tuple.push(['samples', doc.style.strength ?? 'exact']);
+  return tuple;
 };
 
 /**

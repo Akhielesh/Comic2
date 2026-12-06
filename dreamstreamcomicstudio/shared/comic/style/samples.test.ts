@@ -1,7 +1,7 @@
 // "Your drawings lead" (style-from-drawings.md): the words, the sample set and the ops. Synthetic data only.
 import { describe, expect, it } from 'vitest';
 import { harbourComic } from '../__fixtures__/consistencyBooks';
-import type { ComicDoc, RefAsset, StyleFingerprint, StyleProfile } from '../doc';
+import { isPageStale, pageSpecHash, type ComicDoc, type RefAsset, type StyleFingerprint, type StyleProfile } from '../doc';
 import { IMAGE_MODELS } from '../models';
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, SERVER_ONLY_OPS } from '../ops';
 import { inverseOps } from '../undo';
@@ -196,5 +196,23 @@ describe('COMIC_STYLE_SAMPLES', () => {
     expect(styleSamplesOn(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'off' }, true))).toBe(false);
     expect(styleSamplesOn(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'admins' }, false))).toBe(false);
     expect(styleSamplesOn(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'admins' }, true))).toBe(true);
+  });
+});
+
+describe('drawn pages and the lead', () => {
+  it('a comic its drawings do not lead hashes as before; leading (or the other strength) reads drawn pages out of date', () => {
+    const base = withDrawings([drawing('u/x/p/c/img/a.png')]);
+    const page = base.pages[0];
+    const before = pageSpecHash(base, page);
+    // Not led: the tuple is unchanged (a hidden or starred drawing moves nothing).
+    expect(pageSpecHash(withDrawings([drawing('u/x/p/c/img/a.png', { best: true })]), page)).toBe(before);
+    const led = withDrawings([drawing('u/x/p/c/img/a.png')], { lead: 'samples', strength: 'exact' });
+    expect(pageSpecHash(led, page)).not.toBe(before);
+    const inspired = withDrawings([drawing('u/x/p/c/img/a.png')], { lead: 'samples', strength: 'inspired' });
+    expect(pageSpecHash(inspired, page)).not.toBe(pageSpecHash(led, page));
+    // A page drawn while they lead stays current while they lead.
+    const drawn = { ...page, render: { ...page.render, status: 'ready' as const, specHash: pageSpecHash(led, page) } };
+    expect(isPageStale({ ...led, pages: [drawn, ...led.pages.slice(1)] }, drawn)).toBe(false);
+    expect(isPageStale({ ...base, pages: [drawn, ...base.pages.slice(1)] }, drawn)).toBe(true);
   });
 });

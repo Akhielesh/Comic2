@@ -269,6 +269,19 @@ describe('the drawings card', () => {
     expect(() => sanitizePatchOps(base, ops, sctx(OFF))).toThrow(/isn't available/);
   });
 
+  it('the composer\'s "Use my drawings" (inbox drawings moved to Style and leading, one batch) passes with the flag on', () => {
+    const base = doc();
+    base.refInbox = [drawing(NEW)];
+    const ops: DocOp[] = [
+      { op: 'ref_transfer', from: { kind: 'inbox' }, to: { kind: 'style' }, path: NEW },
+      { op: 'style_lead', lead: 'samples', strength: 'exact' }
+    ];
+    const clean = sanitizePatchOps(base, ops, { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 });
+    expect(clean.map((o) => o.op)).toEqual(['ref_transfer', 'style_lead']);
+    // Without the drawing in the same batch there is nothing to lead.
+    expect(() => sanitizePatchOps(doc(), [ops[1]], { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 })).toThrow(/Add a drawing to Style first/);
+  });
+
   it('everyone else (flag on): "What should I do with this drawing?", leading with "This is how I draw"; photos are not asked here', () => {
     const card = drawingsAsk(doc(), [drawing(NEW)])!;
     expect(card).toMatchObject({ type: 'options', question: 'What should I do with this drawing?', about: 'drawing' });

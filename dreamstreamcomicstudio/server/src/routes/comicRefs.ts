@@ -35,6 +35,8 @@ import { getStudioSession } from '../comic/session.js';
 import { createSupabaseDocStore } from '../comic/store.js';
 import { StudioError, type DocStore, type StudioContext } from '../comic/types.js';
 import { HANDMADE_UPLOAD_EDGE } from '../comic/assets.js';
+import { styleSamplesCapsFromEnv, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { measureInBackground } from '../comic/style/measure.js';
 import { applyOps } from '../../../shared/comic/ops.js';
 import type { ComicDoc } from '../../../shared/comic/doc.js';
 import { defaultRecipe, parseRecipe } from '../../../shared/comic/handmade/recipe.js';
@@ -463,6 +465,10 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
           near: !!nearOf,
           ...(handmade ? { handmade: true } : {})
         });
+        // Your drawings lead (style-from-drawings.md): a drawing added to Style while they lead is measured now, in the
+        // background of this request ($0, numbers only, never on a timer). The flag as shipped to everyone ('all'); with
+        // 'admins' the next change to the drawings (a star, a hide, the lead) measures them.
+        if (owner.kind === 'style' && session.doc.style.lead === 'samples' && styleSamplesOn(styleSamplesCapsFromEnv(process.env, false))) measureInBackground(ctx);
       } finally {
         release();
         res.off('close', onClose);

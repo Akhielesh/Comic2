@@ -6227,7 +6227,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
   // removed edition re-creates it and then restores its lines (contract §6), which must find it existing.
   let working = doc;
   // Your drawings lead (style-from-drawings.md): a batch that files drawings to Style and makes them lead in one tap (a
-  // Picked card's "Draw like this", the tile's Undo) lets its style_lead see them; any other batch is today's.
+  // Picked card's "Draw like this", the composer's "Use my drawings", the tile's Undo) lets its style_lead see them; any
+  // other batch is today's.
   const leadInBatch = ops.some((o) => isObject(o) && o.op === 'style_lead');
   // The saved lettering styles as the batch builds them, for a `line {styleId}` (Pro Edit, C-9): "Save as style…" saves
   // a style and links the line in one batch, and the undo of a delete saves it again before relinking. letter_style
@@ -6570,7 +6571,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         out.push(clean);
         if (clean.op === 'letter_style' && clean.patch && clean.patch.named) named = mergeNamedStyles(named, clean.patch.named);
         if (clean.op === 'edition' && clean.patch !== null) working = applyOp(working, clean);
-        else if (leadInBatch && (clean.op === 'ref_add' || clean.op === 'ref_remove') && clean.owner.kind === 'style') working = applyOp(working, clean);
+        else if (leadInBatch && (((clean.op === 'ref_add' || clean.op === 'ref_remove') && clean.owner.kind === 'style') || (clean.op === 'ref_transfer' && clean.to.kind === 'style'))) working = applyOp(working, clean);
         // Ship 2: later ops of the batch see the panels, overlays and scenes it has built (an undo re-adds a panel, then
         // its balloons, translations and clipped overlays; a scene is created, then a page's continuity names it).
         else if (PRO_PAGE_PATCH_OP_SET.has(clean.op)) working = applyOp(working, clean);
