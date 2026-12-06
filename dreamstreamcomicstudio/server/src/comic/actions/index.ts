@@ -32,6 +32,8 @@ import { PICK_OPTION_ACTIONS } from './pickOption.js';
 import { HANDMADE_ACTIONS } from './handmade.js';
 // --- Plan of work (live-agent.md § Plan of work): approve, "Not now" and Resume on the work_plan card ---
 import { WORK_PLAN_ACTIONS } from './workPlan.js';
+// --- Your drawings lead (style-from-drawings.md): the paid style read, a direct ask or a plan row ---
+import { STYLE_ACTIONS } from './style.js';
 
 /**
  * Ship 2 (pro plan §5.3): a Ship 2 action joins the registries once shared/comic/doc.ts names it among the StudioAction
@@ -75,7 +77,8 @@ const registry = createKeyedRegistry<ActionHandler>({
     FINISHING_ACTIONS,
     PICK_OPTION_ACTIONS,
     HANDMADE_ACTIONS,
-    WORK_PLAN_ACTIONS
+    WORK_PLAN_ACTIONS,
+    STYLE_ACTIONS
   ]
 });
 

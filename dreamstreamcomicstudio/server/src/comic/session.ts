@@ -365,6 +365,13 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
   if (doc.handmade?.status === 'reading' && (doc.handmade.read?.leaseUntil ?? 0) <= opts.now) {
     ops.push({ op: 'handmade_status', status: 'interrupted', read: null });
   }
+  // Your drawings lead: a style read whose lease ran out failed (the card offers Read again). It is never re-run here and
+  // never billed twice: an unfinished call settled nothing. A live lease may be another process finishing it.
+  const profile = doc.style.profile;
+  if (profile?.status === 'reading' && (profile.leaseUntil ?? 0) <= opts.now) {
+    const { leaseUntil: _lease, ...rest } = profile;
+    ops.push({ op: 'style_profile', fps: [], profile: { ...rest, status: 'failed' } });
+  }
   for (const { target, render } of listRenderTargets(doc)) {
     if (render.status !== 'queued' && render.status !== 'rendering') continue;
     const age = opts.now - (render.updatedAt || 0);

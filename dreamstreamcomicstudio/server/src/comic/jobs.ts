@@ -111,6 +111,7 @@ import type { OpsOrigin } from '../../../shared/comic/events.js';
 import { DEFAULT_CAPS, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
+import { readSamplesOf } from '../../../shared/comic/style/traits.js';
 import { measureAfter } from './style/measure.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
@@ -1825,6 +1826,11 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
       return rest
         ? { what: `reading the rest of your book (${plural(n, 'photo')})`, title: 'Read the rest of your book?', kind: 'page' }
         : { what: `reading your handmade book (${plural(n, 'photo')})`, title: 'Read your book?', kind: 'page' };
+    }
+    case 'read_style': {
+      // Your drawings lead: the drawings this read looks at, counted (never a word of them).
+      const n = readSamplesOf(doc).length;
+      return { what: `learning the style from ${n === 1 ? 'your drawing' : `your ${n} drawings`}`, title: n === 1 ? 'Learn the style from your drawing?' : 'Learn the style from your drawings?', kind: 'page' };
     }
     case 'handmade_plan':
       // Handmade Books: the storyboard, in the pages its own quote plans (its words are the book's own, never a sentence
