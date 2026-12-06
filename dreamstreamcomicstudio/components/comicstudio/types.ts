@@ -94,6 +94,12 @@ export interface ReaderRequest {
   intro?: boolean;
   /** Open the Share sheet (an `open_share` that no mounted Share button answered: the Read tab opens it). */
   share?: boolean;
+  /** Open the immersive reader reading aloud ("Read to me", fn-readaloud): no cover intro, the bar plays at once. */
+  readAloud?: boolean;
+  /** Open "Read the plan" (dr-storyboard): the owner's Storyboard mode, planned pages read before they are drawn. */
+  storyboard?: boolean;
+  /** The premiere (fn-premiere): the immersive reader on its cover intro, ending on the owner's next steps. */
+  premiere?: boolean;
 }
 
 // --- live agent (agent-editor plan §3 A1/A2/A4; K3 contract) ---
@@ -160,6 +166,16 @@ export interface SendOptions {
   focus?: StudioFocus | 'selection';
   /** 'voice': the words came from dictation (the Director reads them back first; simple-creation.md § The hint). */
   input?: 'voice';
+  /**
+   * 'simple': the comic's first message from New comic's Simple start (KID-4, simple-creation.md § Make my comic). The
+   * hint carries it: the studio sets the book up for free and the Director offers it on the Book card.
+   */
+  start?: 'simple';
+  /**
+   * How many words typing help fixed in the words this message carries (KID-5, voice-dictation.md § Typing help): a
+   * count only, sent as hint.fixed (0..HINT_FIXED_MAX); never stored, never logged.
+   */
+  fixed?: number;
 }
 
 export interface RefUploadResult {

@@ -1,5 +1,5 @@
-// ag-plan (kids-talk, owner decision): on DreamStream's allowance approvals cannot be turned off, young creators
-// included. Settings never offers "Never ask" there, and a comic that still stores it reads as "Ask for big spends only",
+// ag-plan (kids-talk, owner decision): on DreamStream's allowance approvals cannot be turned off, and (KID-4) neither
+// can a young creator's on any plan. Settings never offers "Never ask" there, and a comic that still stores it reads as "Ask for big spends only",
 // the rule the server judges spends by (shared/comic/doc.ts confirmPolicyFor). An own key keeps all three choices.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +42,15 @@ describe('Settings · Before spending', () => {
     expect(radios().map((r) => r.getAttribute('data-confirm-option'))).toEqual(['always', 'big', 'never']);
     expect(screen.getByRole('radio', { name: /Never ask/ })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByTestId('never-ask-unavailable')).toBeNull();
+  });
+
+  it('a young creator on an own key: no "Never ask" either (the server refuses it), a stored "never" reads as big spends', () => {
+    showDollarPrices();
+    const patch = vi.fn();
+    render(<SettingsPanel doc={docWith('never')} patch={patch} byok caps={{ ...DEFAULT_CAPS, byok: true, youngCreator: true }} />);
+    expect(radios().map((r) => r.getAttribute('data-confirm-option'))).toEqual(['always', 'big']);
+    expect(screen.getByRole('radio', { name: /Ask for big spends only/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('never-ask-unavailable').textContent).toMatch(/^For a young creator Comic Studio always asks before big steps/);
   });
 
   it('confirmPolicyFor is the one rule both sides read', () => {

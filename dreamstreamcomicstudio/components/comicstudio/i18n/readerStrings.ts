@@ -99,7 +99,16 @@ export type ReaderStringKey =
   | 'theirPageSheet'
   | 'theirPageLayer'
   | 'handwrittenPage'
-  | 'handwrittenPageOf';
+  | 'handwrittenPageOf'
+  | 'readToMe'
+  | 'playReading'
+  | 'pauseReading'
+  | 'previousLine'
+  | 'nextLine'
+  | 'readingSpeed'
+  | 'stopReading'
+  | 'flagLine'
+  | 'lineFlagged';
 
 export type ReaderStrings = Record<ReaderStringKey, string>;
 
@@ -179,7 +188,9 @@ const EN: ReaderStrings = {
   theirPage: 'Their page', backToComicPage: 'Back to the comic page',
   theirPageSheet: 'Their page: the handwritten page this page came from',
   theirPageLayer: 'Their page: the handwritten page this page came from. Press Escape to go back to the comic page.',
-  handwrittenPage: 'The handwritten page', handwrittenPageOf: 'The handwritten page {n} of {total}'
+  handwrittenPage: 'The handwritten page', handwrittenPageOf: 'The handwritten page {n} of {total}',
+  // Read to me (fn-readaloud)
+  readToMe: 'Read to me', playReading: 'Play', pauseReading: 'Pause', previousLine: 'Previous line', nextLine: 'Next line', readingSpeed: 'Reading speed', stopReading: 'Stop reading', flagLine: 'Flag this line', lineFlagged: 'Flagged'
 };
 
 const NNBSP = ' ';
@@ -214,7 +225,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'उनका पन्ना', backToComicPage: 'कॉमिक के पेज पर वापस जाएँ',
     theirPageSheet: 'उनका पन्ना: वह हाथ से लिखा पन्ना जिससे यह पेज बना',
     theirPageLayer: 'उनका पन्ना: वह हाथ से लिखा पन्ना जिससे यह पेज बना। कॉमिक के पेज पर लौटने के लिए Escape दबाएँ।',
-    handwrittenPage: 'हाथ से लिखा पन्ना', handwrittenPageOf: 'हाथ से लिखा पन्ना {n} / {total}'
+    handwrittenPage: 'हाथ से लिखा पन्ना', handwrittenPageOf: 'हाथ से लिखा पन्ना {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'मुझे पढ़कर सुनाओ', playReading: 'चलाएँ', pauseReading: 'रोकें', previousLine: 'पिछली पंक्ति', nextLine: 'अगली पंक्ति', readingSpeed: 'पढ़ने की गति', stopReading: 'पढ़ना बंद करें', flagLine: 'इस पंक्ति पर निशान लगाएँ', lineFlagged: 'निशान लगा'
   },
   te: {
     pageTurnHelp: 'పేజీ అంచును లాగండి లేదా బాణాలతో పేజీలు తిప్పండి.', scrollHelp: 'కామిక్‌ను నిలువుగా స్క్రోల్ చేయండి.',
@@ -244,7 +257,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'వారి పేజీ', backToComicPage: 'కామిక్ పేజీకి తిరిగి వెళ్ళండి',
     theirPageSheet: 'వారి పేజీ: ఈ పేజీ వచ్చిన చేతిరాత పేజీ',
     theirPageLayer: 'వారి పేజీ: ఈ పేజీ వచ్చిన చేతిరాత పేజీ. కామిక్ పేజీకి తిరిగి వెళ్ళడానికి Escape నొక్కండి.',
-    handwrittenPage: 'చేతిరాత పేజీ', handwrittenPageOf: 'చేతిరాత పేజీ {n} / {total}'
+    handwrittenPage: 'చేతిరాత పేజీ', handwrittenPageOf: 'చేతిరాత పేజీ {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'నాకు చదివి వినిపించు', playReading: 'ప్రారంభించు', pauseReading: 'విరామం', previousLine: 'మునుపటి పంక్తి', nextLine: 'తదుపరి పంక్తి', readingSpeed: 'చదివే వేగం', stopReading: 'చదవడం ఆపు', flagLine: 'ఈ పంక్తిని గుర్తించు', lineFlagged: 'గుర్తించబడింది'
   },
   ta: {
     pageTurnHelp: 'பக்க ஓரத்தை இழுக்கவும் அல்லது அம்புகளைப் பயன்படுத்தவும்.', scrollHelp: 'காமிக்ஸை மேல்கீழாக உருட்டவும்.',
@@ -274,7 +289,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'அவர்களின் பக்கம்', backToComicPage: 'காமிக்ஸ் பக்கத்துக்குத் திரும்பு',
     theirPageSheet: 'அவர்களின் பக்கம்: இந்தப் பக்கம் உருவான கையெழுத்துப் பக்கம்',
     theirPageLayer: 'அவர்களின் பக்கம்: இந்தப் பக்கம் உருவான கையெழுத்துப் பக்கம். காமிக்ஸ் பக்கத்துக்குத் திரும்ப Escape-ஐ அழுத்தவும்.',
-    handwrittenPage: 'கையெழுத்துப் பக்கம்', handwrittenPageOf: 'கையெழுத்துப் பக்கம் {n} / {total}'
+    handwrittenPage: 'கையெழுத்துப் பக்கம்', handwrittenPageOf: 'கையெழுத்துப் பக்கம் {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'எனக்குப் படித்துக் காட்டு', playReading: 'இயக்கு', pauseReading: 'இடைநிறுத்து', previousLine: 'முந்தைய வரி', nextLine: 'அடுத்த வரி', readingSpeed: 'வாசிப்பு வேகம்', stopReading: 'வாசிப்பை நிறுத்து', flagLine: 'இந்த வரியைக் குறி', lineFlagged: 'குறிக்கப்பட்டது'
   },
   kn: {
     pageTurnHelp: 'ಪುಟದ ಅಂಚನ್ನು ಎಳೆಯಿರಿ ಅಥವಾ ಬಾಣಗಳಿಂದ ಪುಟ ತಿರುಗಿಸಿ.', scrollHelp: 'ಕಾಮಿಕ್ ಅನ್ನು ಲಂಬವಾಗಿ ಸ್ಕ್ರಾಲ್ ಮಾಡಿ.',
@@ -304,7 +321,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'ಅವರ ಪುಟ', backToComicPage: 'ಕಾಮಿಕ್ ಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಿ',
     theirPageSheet: 'ಅವರ ಪುಟ: ಈ ಪುಟ ಬಂದ ಕೈಬರಹದ ಪುಟ',
     theirPageLayer: 'ಅವರ ಪುಟ: ಈ ಪುಟ ಬಂದ ಕೈಬರಹದ ಪುಟ. ಕಾಮಿಕ್ ಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಲು Escape ಒತ್ತಿ.',
-    handwrittenPage: 'ಕೈಬರಹದ ಪುಟ', handwrittenPageOf: 'ಕೈಬರಹದ ಪುಟ {n} / {total}'
+    handwrittenPage: 'ಕೈಬರಹದ ಪುಟ', handwrittenPageOf: 'ಕೈಬರಹದ ಪುಟ {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'ನನಗೆ ಓದಿ ಹೇಳು', playReading: 'ಪ್ರಾರಂಭಿಸು', pauseReading: 'ವಿರಾಮ', previousLine: 'ಹಿಂದಿನ ಸಾಲು', nextLine: 'ಮುಂದಿನ ಸಾಲು', readingSpeed: 'ಓದುವ ವೇಗ', stopReading: 'ಓದುವುದನ್ನು ನಿಲ್ಲಿಸು', flagLine: 'ಈ ಸಾಲನ್ನು ಗುರುತಿಸು', lineFlagged: 'ಗುರುತಿಸಲಾಗಿದೆ'
   },
   ml: {
     pageTurnHelp: 'താളിന്റെ അരിക് വലിക്കുകയോ അമ്പുകൾ ഉപയോഗിക്കുകയോ ചെയ്യുക.', scrollHelp: 'കോമിക് വായിക്കാൻ മുകളിലേക്കും താഴേക്കും സ്ക്രോൾ ചെയ്യുക.',
@@ -334,7 +353,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'അവരുടെ പേജ്', backToComicPage: 'കോമിക് പേജിലേക്ക് മടങ്ങുക',
     theirPageSheet: 'അവരുടെ പേജ്: ഈ പേജ് ഉണ്ടായ കൈയെഴുത്ത് പേജ്',
     theirPageLayer: 'അവരുടെ പേജ്: ഈ പേജ് ഉണ്ടായ കൈയെഴുത്ത് പേജ്. കോമിക് പേജിലേക്ക് മടങ്ങാൻ Escape അമർത്തുക.',
-    handwrittenPage: 'കൈയെഴുത്ത് പേജ്', handwrittenPageOf: 'കൈയെഴുത്ത് പേജ് {n} / {total}'
+    handwrittenPage: 'കൈയെഴുത്ത് പേജ്', handwrittenPageOf: 'കൈയെഴുത്ത് പേജ് {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'എനിക്ക് വായിച്ചു തരൂ', playReading: 'പ്ലേ ചെയ്യുക', pauseReading: 'താൽക്കാലികമായി നിർത്തുക', previousLine: 'മുമ്പത്തെ വരി', nextLine: 'അടുത്ത വരി', readingSpeed: 'വായനാ വേഗം', stopReading: 'വായന നിർത്തുക', flagLine: 'ഈ വരി അടയാളപ്പെടുത്തുക', lineFlagged: 'അടയാളപ്പെടുത്തി'
   },
   mr: {
     pageTurnHelp: 'पानाची कड ओढा किंवा बाणांनी पान उलटा.', scrollHelp: 'कॉमिक वर-खाली स्क्रोल करा.',
@@ -364,7 +385,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'त्यांचे पान', backToComicPage: 'कॉमिकच्या पानावर परत जा',
     theirPageSheet: 'त्यांचे पान: ज्या हस्तलिखित पानावरून हे पान आले ते',
     theirPageLayer: 'त्यांचे पान: ज्या हस्तलिखित पानावरून हे पान आले ते. कॉमिकच्या पानावर परत जाण्यासाठी Escape दाबा.',
-    handwrittenPage: 'हस्तलिखित पान', handwrittenPageOf: 'हस्तलिखित पान {n} / {total}'
+    handwrittenPage: 'हस्तलिखित पान', handwrittenPageOf: 'हस्तलिखित पान {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'मला वाचून दाखव', playReading: 'सुरू करा', pauseReading: 'थांबवा', previousLine: 'मागील ओळ', nextLine: 'पुढील ओळ', readingSpeed: 'वाचनाचा वेग', stopReading: 'वाचन बंद करा', flagLine: 'ही ओळ चिन्हांकित करा', lineFlagged: 'चिन्हांकित'
   },
   bn: {
     pageTurnHelp: 'পাতার কিনারা টানুন বা তির দিয়ে পাতা উল্টান।', scrollHelp: 'কমিকটি ওপর-নিচে স্ক্রল করুন।',
@@ -394,7 +417,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'ওদের পাতা', backToComicPage: 'কমিকের পাতায় ফিরে যান',
     theirPageSheet: 'ওদের পাতা: যে হাতে লেখা পাতা থেকে এই পাতাটি এসেছে',
     theirPageLayer: 'ওদের পাতা: যে হাতে লেখা পাতা থেকে এই পাতাটি এসেছে। কমিকের পাতায় ফিরতে Escape চাপুন।',
-    handwrittenPage: 'হাতে লেখা পাতা', handwrittenPageOf: 'হাতে লেখা পাতা {n} / {total}'
+    handwrittenPage: 'হাতে লেখা পাতা', handwrittenPageOf: 'হাতে লেখা পাতা {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'আমাকে পড়ে শোনাও', playReading: 'চালাও', pauseReading: 'থামাও', previousLine: 'আগের লাইন', nextLine: 'পরের লাইন', readingSpeed: 'পড়ার গতি', stopReading: 'পড়া বন্ধ করো', flagLine: 'এই লাইনে চিহ্ন দাও', lineFlagged: 'চিহ্নিত'
   },
   gu: {
     pageTurnHelp: 'પાનાની ધાર ખેંચો અથવા તીરથી પાનાં ફેરવો.', scrollHelp: 'કોમિક ઉપર-નીચે સ્ક્રોલ કરો.',
@@ -424,7 +449,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'તેમનું પાનું', backToComicPage: 'કોમિકના પાના પર પાછા જાઓ',
     theirPageSheet: 'તેમનું પાનું: જે હાથે લખેલા પાના પરથી આ પાનું બન્યું',
     theirPageLayer: 'તેમનું પાનું: જે હાથે લખેલા પાના પરથી આ પાનું બન્યું. કોમિકના પાના પર પાછા જવા Escape દબાવો.',
-    handwrittenPage: 'હાથે લખેલું પાનું', handwrittenPageOf: 'હાથે લખેલું પાનું {n} / {total}'
+    handwrittenPage: 'હાથે લખેલું પાનું', handwrittenPageOf: 'હાથે લખેલું પાનું {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'મને વાંચીને સંભળાવો', playReading: 'ચલાવો', pauseReading: 'થોભો', previousLine: 'પાછલી લીટી', nextLine: 'આગલી લીટી', readingSpeed: 'વાંચવાની ઝડપ', stopReading: 'વાંચવાનું બંધ કરો', flagLine: 'આ લીટી પર નિશાન કરો', lineFlagged: 'નિશાન કર્યું'
   },
   pa: {
     pageTurnHelp: 'ਸਫ਼ੇ ਦਾ ਕਿਨਾਰਾ ਖਿੱਚੋ ਜਾਂ ਤੀਰਾਂ ਨਾਲ ਸਫ਼ੇ ਪਲਟੋ।', scrollHelp: 'ਕਾਮਿਕ ਨੂੰ ਉੱਪਰ-ਹੇਠਾਂ ਸਕ੍ਰੋਲ ਕਰੋ।',
@@ -454,7 +481,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'ਉਹਨਾਂ ਦਾ ਪੰਨਾ', backToComicPage: 'ਕਾਮਿਕ ਦੇ ਪੰਨੇ ’ਤੇ ਵਾਪਸ ਜਾਓ',
     theirPageSheet: 'ਉਹਨਾਂ ਦਾ ਪੰਨਾ: ਉਹ ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ ਜਿਸ ਤੋਂ ਇਹ ਪੰਨਾ ਬਣਿਆ',
     theirPageLayer: 'ਉਹਨਾਂ ਦਾ ਪੰਨਾ: ਉਹ ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ ਜਿਸ ਤੋਂ ਇਹ ਪੰਨਾ ਬਣਿਆ। ਕਾਮਿਕ ਦੇ ਪੰਨੇ ’ਤੇ ਵਾਪਸ ਜਾਣ ਲਈ Escape ਦਬਾਓ।',
-    handwrittenPage: 'ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ', handwrittenPageOf: 'ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ {n} / {total}'
+    handwrittenPage: 'ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ', handwrittenPageOf: 'ਹੱਥ ਨਾਲ ਲਿਖਿਆ ਪੰਨਾ {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'ਮੈਨੂੰ ਪੜ੍ਹ ਕੇ ਸੁਣਾਓ', playReading: 'ਚਲਾਓ', pauseReading: 'ਰੋਕੋ', previousLine: 'ਪਿਛਲੀ ਲਾਈਨ', nextLine: 'ਅਗਲੀ ਲਾਈਨ', readingSpeed: 'ਪੜ੍ਹਨ ਦੀ ਗਤੀ', stopReading: 'ਪੜ੍ਹਨਾ ਬੰਦ ਕਰੋ', flagLine: 'ਇਸ ਲਾਈਨ ਤੇ ਨਿਸ਼ਾਨ ਲਗਾਓ', lineFlagged: 'ਨਿਸ਼ਾਨ ਲੱਗਿਆ'
   },
   ur: {
     pageTurnHelp: 'صفحے کا کنارہ کھینچیں یا تیروں سے صفحے پلٹیں۔', scrollHelp: 'کامک کو اوپر نیچے اسکرول کریں۔',
@@ -484,7 +513,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'ان کا صفحہ', backToComicPage: 'کامک کے صفحے پر واپس جائیں',
     theirPageSheet: 'ان کا صفحہ: وہ ہاتھ سے لکھا صفحہ جس سے یہ صفحہ بنا',
     theirPageLayer: 'ان کا صفحہ: وہ ہاتھ سے لکھا صفحہ جس سے یہ صفحہ بنا۔ کامک کے صفحے پر واپس جانے کے لیے Escape دبائیں۔',
-    handwrittenPage: 'ہاتھ سے لکھا صفحہ', handwrittenPageOf: 'ہاتھ سے لکھا صفحہ {n} / {total}'
+    handwrittenPage: 'ہاتھ سے لکھا صفحہ', handwrittenPageOf: 'ہاتھ سے لکھا صفحہ {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'مجھے پڑھ کر سناؤ', playReading: 'چلائیں', pauseReading: 'روکیں', previousLine: 'پچھلی سطر', nextLine: 'اگلی سطر', readingSpeed: 'پڑھنے کی رفتار', stopReading: 'پڑھنا بند کریں', flagLine: 'اس سطر پر نشان لگائیں', lineFlagged: 'نشان لگ گیا'
   },
   es: {
     pageTurnHelp: 'Arrastra el borde de la página o usa las flechas para pasar de página.', scrollHelp: 'Desplázate verticalmente por el cómic.',
@@ -514,7 +545,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'Su página', backToComicPage: 'Volver a la página del cómic',
     theirPageSheet: 'Su página: la página escrita a mano de la que salió esta',
     theirPageLayer: 'Su página: la página escrita a mano de la que salió esta. Pulsa Escape para volver a la página del cómic.',
-    handwrittenPage: 'La página escrita a mano', handwrittenPageOf: 'Página escrita a mano {n} de {total}'
+    handwrittenPage: 'La página escrita a mano', handwrittenPageOf: 'Página escrita a mano {n} de {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'Léemelo', playReading: 'Reproducir', pauseReading: 'Pausa', previousLine: 'Línea anterior', nextLine: 'Línea siguiente', readingSpeed: 'Velocidad de lectura', stopReading: 'Dejar de leer', flagLine: 'Marcar esta línea', lineFlagged: 'Marcada'
   },
   fr: {
     pageTurnHelp: 'Faites glisser le bord d’une page ou utilisez les flèches pour la tourner.', scrollHelp: 'Faites défiler la bande dessinée verticalement.',
@@ -544,7 +577,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'Page d’origine', backToComicPage: 'Revenir à la page de la BD',
     theirPageSheet: `Page d’origine${NNBSP}: la page manuscrite d’où vient cette page`,
     theirPageLayer: `Page d’origine${NNBSP}: la page manuscrite d’où vient cette page. Appuyez sur Échap pour revenir à la page de la BD.`,
-    handwrittenPage: 'La page manuscrite', handwrittenPageOf: 'Page manuscrite {n} sur {total}'
+    handwrittenPage: 'La page manuscrite', handwrittenPageOf: 'Page manuscrite {n} sur {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'Lis-le-moi', playReading: 'Lecture', pauseReading: 'Pause', previousLine: 'Ligne précédente', nextLine: 'Ligne suivante', readingSpeed: 'Vitesse de lecture', stopReading: 'Arrêter la lecture', flagLine: 'Signaler cette ligne', lineFlagged: 'Signalée'
   },
   pt: {
     pageTurnHelp: 'Arraste a borda da página ou use as setas para virar.', scrollHelp: 'Role a história na vertical.',
@@ -574,7 +609,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'Página original', backToComicPage: 'Voltar à página da HQ',
     theirPageSheet: 'Página original: a página escrita à mão de onde veio esta',
     theirPageLayer: 'Página original: a página escrita à mão de onde veio esta. Pressione Esc para voltar à página da HQ.',
-    handwrittenPage: 'A página escrita à mão', handwrittenPageOf: 'Página escrita à mão {n} de {total}'
+    handwrittenPage: 'A página escrita à mão', handwrittenPageOf: 'Página escrita à mão {n} de {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'Leia para mim', playReading: 'Reproduzir', pauseReading: 'Pausar', previousLine: 'Linha anterior', nextLine: 'Próxima linha', readingSpeed: 'Velocidade de leitura', stopReading: 'Parar a leitura', flagLine: 'Marcar esta linha', lineFlagged: 'Marcada'
   },
   de: {
     pageTurnHelp: 'Ziehe am Seitenrand oder blättere mit den Pfeilen.', scrollHelp: 'Scrolle senkrecht durch den Comic.',
@@ -604,7 +641,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'Originalseite', backToComicPage: 'Zurück zur Comicseite',
     theirPageSheet: 'Originalseite: die handgeschriebene Seite, aus der diese Seite entstand',
     theirPageLayer: 'Originalseite: die handgeschriebene Seite, aus der diese Seite entstand. Mit Esc geht es zurück zur Comicseite.',
-    handwrittenPage: 'Die handgeschriebene Seite', handwrittenPageOf: 'Handgeschriebene Seite {n} von {total}'
+    handwrittenPage: 'Die handgeschriebene Seite', handwrittenPageOf: 'Handgeschriebene Seite {n} von {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'Vorlesen', playReading: 'Abspielen', pauseReading: 'Pause', previousLine: 'Vorherige Zeile', nextLine: 'Nächste Zeile', readingSpeed: 'Lesetempo', stopReading: 'Vorlesen beenden', flagLine: 'Diese Zeile markieren', lineFlagged: 'Markiert'
   },
   id: {
     pageTurnHelp: 'Tarik tepi halaman atau gunakan panah untuk membalik halaman.', scrollHelp: 'Gulir komik secara vertikal.',
@@ -634,7 +673,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'Halaman mereka', backToComicPage: 'Kembali ke halaman komik',
     theirPageSheet: 'Halaman mereka: halaman tulisan tangan asal halaman ini',
     theirPageLayer: 'Halaman mereka: halaman tulisan tangan asal halaman ini. Tekan Escape untuk kembali ke halaman komik.',
-    handwrittenPage: 'Halaman tulisan tangan', handwrittenPageOf: 'Halaman tulisan tangan {n} dari {total}'
+    handwrittenPage: 'Halaman tulisan tangan', handwrittenPageOf: 'Halaman tulisan tangan {n} dari {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'Bacakan untukku', playReading: 'Putar', pauseReading: 'Jeda', previousLine: 'Baris sebelumnya', nextLine: 'Baris berikutnya', readingSpeed: 'Kecepatan membaca', stopReading: 'Berhenti membaca', flagLine: 'Tandai baris ini', lineFlagged: 'Ditandai'
   },
   ja: {
     pageTurnHelp: 'ページの端をドラッグするか、矢印でページをめくります。', scrollHelp: '縦にスクロールして読みます。',
@@ -664,7 +705,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'もとのページ', backToComicPage: 'マンガのページに戻る',
     theirPageSheet: 'もとのページ：このページのもとになった手書きのページ',
     theirPageLayer: 'もとのページ：このページのもとになった手書きのページ。Esc キーでマンガのページに戻ります。',
-    handwrittenPage: '手書きのページ', handwrittenPageOf: '手書きのページ {n} / {total}'
+    handwrittenPage: '手書きのページ', handwrittenPageOf: '手書きのページ {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: '読み聞かせ', playReading: '再生', pauseReading: '一時停止', previousLine: '前のせりふ', nextLine: '次のせりふ', readingSpeed: '読む速さ', stopReading: '読み上げを止める', flagLine: 'このせりふに印をつける', lineFlagged: '印をつけました'
   },
   ko: {
     pageTurnHelp: '페이지 가장자리를 끌거나 화살표로 페이지를 넘깁니다.', scrollHelp: '세로로 스크롤하여 만화를 읽습니다.',
@@ -694,7 +737,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: '원래 페이지', backToComicPage: '만화 페이지로 돌아가기',
     theirPageSheet: '원래 페이지: 이 페이지가 나온 손글씨 페이지',
     theirPageLayer: '원래 페이지: 이 페이지가 나온 손글씨 페이지. Esc 키를 누르면 만화 페이지로 돌아가요.',
-    handwrittenPage: '손글씨 페이지', handwrittenPageOf: '손글씨 페이지 {n} / {total}'
+    handwrittenPage: '손글씨 페이지', handwrittenPageOf: '손글씨 페이지 {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: '읽어 주기', playReading: '재생', pauseReading: '일시 정지', previousLine: '이전 대사', nextLine: '다음 대사', readingSpeed: '읽기 속도', stopReading: '읽기 중지', flagLine: '이 대사 표시하기', lineFlagged: '표시됨'
   },
   'zh-Hans': {
     pageTurnHelp: '拖动页边或使用箭头翻页。', scrollHelp: '上下滚动阅读漫画。',
@@ -724,7 +769,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: '原稿页', backToComicPage: '返回漫画页面',
     theirPageSheet: '原稿页：这一页所依据的手写页',
     theirPageLayer: '原稿页：这一页所依据的手写页。按 Esc 返回漫画页面。',
-    handwrittenPage: '手写页', handwrittenPageOf: '手写页 {n} / {total}'
+    handwrittenPage: '手写页', handwrittenPageOf: '手写页 {n} / {total}',
+    // Read to me (fn-readaloud)
+    readToMe: '读给我听', playReading: '播放', pauseReading: '暂停', previousLine: '上一句', nextLine: '下一句', readingSpeed: '朗读速度', stopReading: '停止朗读', flagLine: '标记这句', lineFlagged: '已标记'
   },
   ar: {
     pageTurnHelp: 'اسحب حافة الصفحة أو استخدم الأسهم لتقليب الصفحات.', scrollHelp: 'مرّر عموديًا لقراءة القصّة المصوّرة.',
@@ -754,7 +801,9 @@ export const READER_STRINGS: Readonly<Record<string, Partial<ReaderStrings>>> = 
     theirPage: 'الصفحة الأصلية', backToComicPage: 'العودة إلى صفحة القصة المصوّرة',
     theirPageSheet: 'الصفحة الأصلية: الصفحة المكتوبة بخط اليد التي جاءت منها هذه الصفحة',
     theirPageLayer: 'الصفحة الأصلية: الصفحة المكتوبة بخط اليد التي جاءت منها هذه الصفحة. اضغط Escape للعودة إلى صفحة القصة المصوّرة.',
-    handwrittenPage: 'الصفحة المكتوبة بخط اليد', handwrittenPageOf: 'الصفحة المكتوبة بخط اليد {n} من {total}'
+    handwrittenPage: 'الصفحة المكتوبة بخط اليد', handwrittenPageOf: 'الصفحة المكتوبة بخط اليد {n} من {total}',
+    // Read to me (fn-readaloud)
+    readToMe: 'اقرأ لي', playReading: 'تشغيل', pauseReading: 'إيقاف مؤقت', previousLine: 'السطر السابق', nextLine: 'السطر التالي', readingSpeed: 'سرعة القراءة', stopReading: 'إيقاف القراءة', flagLine: 'ضع علامة على هذا السطر', lineFlagged: 'تم وضع علامة'
   }
 };
 

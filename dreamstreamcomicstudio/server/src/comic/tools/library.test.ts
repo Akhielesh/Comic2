@@ -10,6 +10,7 @@ import { newSession, opsOf, plannedDoc, testContext } from '../orchestrator.fake
 import { createDirectorTurn } from '../tools.js';
 import { ACTION_HANDLERS } from '../actions/index.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
+import { voiceProfile } from '../../../../shared/comic/voice.js';
 import { runFeatureAction } from '../jobs.js';
 import { FREE_NOTE, __setPresetBoardLookup, mergedAvoid, pickCardOps, runUsePreset } from '../actions/library.js';
 import { libraryToolGroup, parsePresetIds } from './library.js';
@@ -71,6 +72,25 @@ describe('library tool group', () => {
     expect(session.doc.style).toMatchObject({ status: 'drafted', presetId: 'watercolor-storybook', name: 'Storybook watercolor' });
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(await tools.use_preset.execute({ presetId: 'nope' })).toMatch(/^Error: Unknown preset/);
+  });
+});
+
+describe('suggest_presets for a kids book (KID-3: one ranker, the book’s audience)', () => {
+  it('a young creator’s spooky idea leads with a kid look, as the draft’s own look does, never a grim one', async () => {
+    const doc = plannedDoc('lib-young');
+    doc.brief = { ...doc.brief, genre: 'spooky mystery', audience: '' };
+    doc.style = { status: 'empty', refs: [], options: [] };
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    const userText = 'a spooky mystery about a ghost in the attic';
+    const turn = createDirectorTurn({ userText, voice: { voice: 'young', profile: voiceProfile('young', 'desktop'), young: true } });
+    const tools = Object.fromEntries(libraryToolGroup.tools(ctx, turn).map((t) => [t.spec.function.name, t]));
+    await tools.suggest_presets.execute({});
+    const card = turn.cards.find((c) => c.type === 'style_presets') as Extract<Card, { type: 'style_presets' }>;
+    // Without the audience the same brief leads with the noir look.
+    expect(rankPresets(doc, { withSampleArt: true })[0]).toBe('noir-ink');
+    expect(card.presetIds).toEqual(rankPresets(doc, { withSampleArt: true, audience: 'kids' }).slice(0, 4));
+    expect(card.presetIds[0]).not.toBe('noir-ink');
   });
 });
 

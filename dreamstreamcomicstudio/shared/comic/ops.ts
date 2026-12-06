@@ -423,12 +423,16 @@ export type StudioAction =
   | { type: 'take_over_director_draft' }
   /** "Not now" on a draft_offer card: free, stamps the card, starts nothing. */
   | { type: 'decline_draft_offer'; cardId: string }
+  /** Skip on the "While it draws" card (fn-premiere): free, stamps the card skipped, changes nothing else. */
+  | { type: 'skip_finishing'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
    *  showed (a fresh price over it by more than 15% + $0.01 posts a fresh card instead), `checkpoints` the ids of the
    *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval;
    *  its `quotedUsd` is the rest the paused card showed ("Resume · price"): a rest that moved past it by more than the
-   *  same tolerance keeps the plan paused, so the card shows the true rest first (an older client sends none). */
-  | { type: 'approve_work_plan'; planId: string; quotedUsd: number; checkpoints?: string[] }
+   *  same tolerance keeps the plan paused, so the card shows the true rest first (an older client sends none).
+   *  `taps` (KID-5): how many taps the studio counted on this visit up to and including this Approve, a whole number
+   *  0..99 for the comic_simple_taps counter only (simple-creation.md § KID-5 counters); it changes nothing. */
+  | { type: 'approve_work_plan'; planId: string; quotedUsd: number; checkpoints?: string[]; taps?: number }
   | { type: 'decline_work_plan'; planId: string }
   | { type: 'resume_work_plan'; planId: string; quotedUsd?: number }
   | SpendAction
@@ -437,7 +441,11 @@ export type StudioAction =
   | { type: 'pick_style'; optionId: string }
   | { type: 'plan_pages'; instructions?: string }
   | { type: 'approve_plan' }
-  | { type: 'patch'; ops: DocOp[] }
+  /**
+   * `pick`: the save carries a named one-tap edit (a Look, Length or Friends pick, a rename) — the only patch counted
+   * as a picked change while a Book card is offered (comic_picked_change). Typing in a field, a drag, an Undo never are.
+   */
+  | { type: 'patch'; ops: DocOp[]; pick?: true }
   /** Compatibility action: commits `render_use`. */
   | { type: 'restore_render'; target: RenderTarget; path: string }
   /** Always free (stored QC boxes, keep-outs and heads; no AI). `useVision` is a legacy alias of the gated

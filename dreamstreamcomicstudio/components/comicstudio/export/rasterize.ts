@@ -380,19 +380,32 @@ export const renderCoverToBlob = (doc: ComicDoc, imageUrl: string, opts: RasterO
 export const renderImageToBlob = (imageUrl: string, opts: RasterOptions = {}): Promise<Blob> => withImage(imageUrl, opts.signal, (image) => rasterizeImage(image, opts));
 
 /**
- * A software plate (title page, "The End", back cover) at `plateWidth` px. The back cover's art
+ * A software plate (title page, Meet the cast, "The End", back cover) at `plateWidth` px. The back cover's art
  * vignette is the cover image: pass it loaded (`art`) or by URL (`artUrl`); if it can't be loaded the
  * frame keeps its calm placeholder — a plate never fails because of its vignette.
  */
 export async function renderPlateToBlob(
   doc: ComicDoc,
   kind: PlateKind,
-  opts: RasterOptions & { art?: PlateArtImage | null; artUrl?: string } = {}
+  opts: RasterOptions & { art?: PlateArtImage | null; artUrl?: string; figureUrls?: Record<string, string> } = {}
 ): Promise<Blob> {
   const layout = plateLayout(doc, kind);
   const { width, height } = plateRasterSize(layout.width / layout.height, opts);
   let art: PlateArtImage | null | undefined = opts.art;
   let loaded: LoadedImage | null = null;
+  // Meet the cast: each figure's sheet, loaded once; one that can't be loaded keeps its calm frame.
+  const figures = new Map<string, LoadedImage | null>();
+  for (const f of layout.figures ?? []) {
+    const url = opts.figureUrls?.[f.path];
+    if (!url || figures.has(f.path)) continue;
+    figures.set(
+      f.path,
+      await loadExportImage(url, opts.signal).catch(() => {
+        if (opts.signal?.aborted) throw new ExportError(CANCELLED);
+        return null;
+      })
+    );
+  }
   if (art === undefined && layout.art && opts.artUrl) {
     try {
       loaded = await loadExportImage(opts.artUrl, opts.signal);
@@ -406,12 +419,13 @@ export async function renderPlateToBlob(
     const { canvas, ctx } = makeCanvas(width, height, doc.format.language);
     ctx.save();
     ctx.scale(width / layout.width, width / layout.width);
-    drawPlate(ctx, layout, art);
+    drawPlate(ctx, layout, art, figures);
     ctx.restore();
     if (opts.signal?.aborted) throw new ExportError(CANCELLED);
     return await encode(canvas, opts.mime, opts.quality);
   } finally {
     loaded?.release();
+    for (const f of figures.values()) f?.release();
   }
 }
 
@@ -421,7 +435,7 @@ export async function renderSlotToBlob(
   slot: ExportSlot,
   opts: RasterOptions & { image?: Pick<LoadedImage, 'source' | 'width' | 'height'>; coverUrl?: string; coverArt?: PlateArtImage | null } = {}
 ): Promise<Blob> {
-  if (slot.plate) return renderPlateToBlob(doc, slot.plate, { ...opts, art: opts.coverArt, artUrl: opts.coverUrl });
+  if (slot.plate) return renderPlateToBlob(doc, slot.plate, { ...opts, art: opts.coverArt, artUrl: opts.coverUrl, figureUrls: slot.figureUrls });
   const lang = doc.format.language;
   // The slot may come from another language's copy of the book: letter THIS doc's page.
   const page = slot.page ? (doc.pages.find((p) => p.id === slot.page!.id) ?? slot.page) : undefined;

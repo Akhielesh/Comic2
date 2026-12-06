@@ -9,7 +9,12 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { bookOf, creatorTurnOf, readerOf, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
+import { bookOf, creatorTurnOf, readAloudOf, readerOf, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
+import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
+import { unlockSpeech, useSpeechVoices, voiceFor } from '../../../services/speech';
+import { SpokenLineContext } from '../board/BalloonLayer';
+import { StoryboardContext, type StoryboardPageProps, type StoryboardSlot } from '../confidence/storyboardContext';
+import { STORYBOARD_NOT_DRAWN, storyboardItems, storyboardViewNote, type StoryboardPanelRef } from '../confidence/storyboardModel';
 import { i18nOf, localizeDoc } from '../../../shared/comic/i18n';
 import { dirOf, sameLanguage } from '../../../shared/comic/languages';
 import { canServeToOwner } from '../../../shared/comic/safety';
@@ -46,6 +51,7 @@ import {
   readLayoutPref,
   readPosition,
   readPrefs,
+  readRateOf,
   shouldOfferResume,
   writeLayoutPref,
   writePosition,
@@ -62,6 +68,9 @@ import { IOS_FULLSCREEN_NOTE, markIosFullscreenNoteSeen, shouldShowIosFullscreen
 import { useLowPower } from './useLowPower';
 import { theirPagesHere } from '../handmade/theirHere';
 import { WebtoonStage, type WebtoonStageHandle } from './WebtoonStage';
+import { lineAnnouncement, narrationScript, type NarrationLine } from './narration';
+import { NarrationBar, NarrationReady } from './NarrationBar';
+import { useNarration } from './useNarration';
 
 export type ImmersiveReaderEndCard = EndCardActions;
 
@@ -98,6 +107,41 @@ export interface ImmersiveReaderProps {
    * any shows "Their page" in the HUD. Never passed by a shared or public reader.
    */
   theirPages?: Record<string, string[]>;
+  /**
+   * Read to me (fn-readaloud): open with the narration bar showing and start reading (the "Read to me" done chip, Table
+   * read). The click that opened the reader unlocked speech (services/speech unlockSpeech).
+   */
+  readAloudOnOpen?: boolean;
+  /**
+   * Table read (the owner's studio Read view only): the narration bar gains "Flag this line" (and headphone next flags
+   * it). `flagged` holds the flagged lines' ids. Never passed by a shared or public reader: those only read.
+   */
+  tableRead?: { flagged: ReadonlySet<string>; onFlag(line: NarrationLine): void };
+  /**
+   * Storyboard mode (dr-storyboard): the owner's "Read the plan", passed ONLY by confidence/StoryboardReader in the
+   * owner's studio (never by a shared, public or embedded reader; storyboardOwnerOnly.test pins it). Every page in page
+   * order: a drawn page as its art, a planned page not drawn yet as its plan (pencil wireframe, beats, lettered lines).
+   * The HUD says "Storyboard: not drawn yet" while a plan is on screen, `end` draws the last page instead of the End
+   * card, a tapped panel caption calls `onPanel`, and `overlay` (the panel's sheet) is drawn inside the reader, so its
+   * focus trap and its modal reach it. Read to me reads the planned lines too. No cover intro.
+   */
+  storyboard?: StoryboardMode;
+  /**
+   * The premiere (fn-premiere): passed ONLY by the owner's studio Read tab, right after "Your comic is ready" (never by a
+   * shared, public or embedded reader). The cover intro plays even when this session already saw it, and the End card
+   * shows the owner's next steps (immersive/PremiereNextSteps) in place of its usual actions.
+   */
+  premiere?: { steps(ctx: { readAgain(): void }): React.ReactNode };
+}
+
+/** The reader's Storyboard mode (see ImmersiveReaderProps.storyboard). */
+export interface StoryboardMode {
+  /** Draws a planned page (confidence/StoryboardPage, handed in so no other reader loads it). */
+  Page: React.ComponentType<StoryboardPageProps>;
+  /** The last page: `active` once the reader has settled on it (move focus then), `dense` on a phone. */
+  end(ctx: { active: boolean; dense: boolean; readAgain(): void }): React.ReactNode;
+  onPanel(ref: StoryboardPanelRef, opener: HTMLElement): void;
+  overlay?: React.ReactNode;
 }
 
 // Reader tokens (ink on paper, the room's accent and focus, motion) live in readerDesigns.css on
@@ -232,7 +276,10 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   // render must not re-localize the book (new items → new views → every page re-rendered mid-turn).
   const lang = language?.current;
   const localized = useMemo(() => (lang ? localizeDoc(doc, lang) : doc), [doc, lang]);
-  const items = useMemo(() => readerItems(localized), [localized]);
+  // Storyboard mode reads every page (plans included); every other reader shows only what is drawn.
+  const storyboard = props.storyboard;
+  const storyboardOn = !!storyboard;
+  const items = useMemo(() => (storyboardOn ? storyboardItems(localized) : readerItems(localized)), [localized, storyboardOn]);
   // The reading language: the edition on screen, else the comic's own. The chrome speaks it (readerStrings; English
   // fills a gap), and the root, the transcript and the cover intro declare it (lang, dir) for screen readers.
   const readLang = localized.format.language || 'en';
@@ -321,7 +368,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         note = r.shownN ? t('notDrawnYet', { n: props.initialPage, shown: r.shownN }) : t('notDrawnYetCover', { n: props.initialPage });
       }
     }
-    const playIntro = props.intro && props.initialPage === undefined && !introPlayed(doc.id) && items[0]?.kind === 'cover';
+    // The premiere plays its cover intro once more, even in a session that already saw it.
+    const playIntro = props.intro && !props.storyboard && props.initialPage === undefined && (!introPlayed(doc.id) || !!props.premiere) && items[0]?.kind === 'cover';
     return { layout0, view, note, playIntro };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -490,8 +538,106 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // ── Commands (keys, taps, wheel, HUD) ─────────────────────────────────────
+  // ── Read to me (fn-readaloud) ─────────────────────────────────────────────
+  // The device reads the edition on screen aloud (narration.ts, services/speech): local voices only, nothing sent. The
+  // HUD offers it only when the device has a voice for the reading language and the book has words.
   const webtoonRef = useRef<WebtoonStageHandle>(null);
+  const voices = useSpeechVoices();
+  const hasVoice = useMemo(() => voiceFor(voices, readLang) !== null, [voices, readLang]);
+  const script = useMemo(() => narrationScript(localized, items, { skipSfx: !!prefs.skipSfx, source: doc }), [localized, items, prefs.skipSfx, doc]);
+  const canReadAloud = hasVoice && script.length > 0;
+  // The creator's "Read to me" (storybooks by default) and a Read to me opening turn it on; Play waits for a tap (the
+  // small Read to me pill beside the page scrubber) unless the opening asked to read.
+  const [narrOpen, setNarrOpen] = useState(() => !!props.readAloudOnOpen || readAloudOf(doc));
+  const readSpeed = readRateOf(prefs);
+  const followLine = useCallback(
+    (line: NarrationLine) => {
+      const page = items[line.itemIndex]?.page;
+      const box = page && line.panelIndex !== undefined ? panelBoxesFor(localized, page)[line.panelIndex] : undefined;
+      webtoonRef.current?.scrollToItem(line.itemIndex, box);
+    },
+    [items, localized]
+  );
+  const tableRead = props.tableRead;
+  const narration = useNarration({
+    script,
+    voices,
+    lang: readLang,
+    speed: readSpeed,
+    views,
+    view,
+    layout: state.layout,
+    phase: state.phase,
+    settled: state.motion.kind === 'idle',
+    dispatch,
+    follow: followLine,
+    onMediaNext: tableRead ? (line) => tableRead.onFlag(line) : undefined,
+    media: { title: localized.cover.title || localized.brief.title || 'Untitled comic', artist: endCard?.authorName }
+  });
+  // On and reading or paused: the bar takes the scrubber's place. On and not started (or read to the end): the pill.
+  const narrOn = narrOpen && canReadAloud && state.phase !== 'intro';
+  const narrActive = narrOn && narration.status !== 'idle';
+  const narrReady = narrOn && narration.status === 'idle';
+  const { play: narrPlay, stop: narrStop, next: narrNext, prev: narrPrev } = narration;
+  const openReadAloud = useCallback(() => {
+    unlockSpeech();
+    setNarrOpen(true);
+    narrPlay();
+  }, [narrPlay]);
+  const closeReadAloud = useCallback(() => {
+    narrStop();
+    setNarrOpen(false);
+  }, [narrStop]);
+  // A Read to me opening reads as soon as the device's voices are known (Chrome lists them a moment after load).
+  const autoRead = useRef(!!props.readAloudOnOpen);
+  useEffect(() => {
+    if (!autoRead.current || !canReadAloud) return;
+    autoRead.current = false;
+    narrPlay();
+  }, [canReadAloud, narrPlay]);
+  const spokenLine = narration.line;
+  // Guided View follows the line being read (or paused on), never one that only marks where Play picks up after the
+  // person turned the page by hand (narration.focused).
+  const narrFocused = narrActive && narration.focused;
+  const stageFocus = useMemo(
+    () => (narrFocused && spokenLine && spokenLine.panelIndex !== undefined ? { itemIndex: spokenLine.itemIndex, panelIndex: spokenLine.panelIndex } : null),
+    [narrFocused, spokenLine]
+  );
+  const spokenLineId = narrActive ? spokenLine?.lineId ?? null : null;
+  // Previous and next line while paused are silent: a screen reader hears the line stepped to (who says it, then the
+  // words). While the voice reads, it says the line itself. The same line twice still speaks (a no-break space differs).
+  const [stepNote, setStepNote] = useState<{ text: string; lang?: string }>({ text: '' });
+  const castNames = localized.cast;
+  const narrStep = useCallback(
+    (delta: 1 | -1) => {
+      const reading = narration.status === 'playing';
+      const to = delta === 1 ? narrNext() : narrPrev();
+      setStepNote((was) => {
+        if (reading || !to) return { text: '' };
+        const text = lineAnnouncement(to, castNames);
+        return { text: was.text === text ? `${text}\u00a0` : text, lang: to.lang };
+      });
+    },
+    [narration.status, narrNext, narrPrev, castNames]
+  );
+  useEffect(() => {
+    if (narration.status === 'playing') setStepNote((was) => (was.text ? { text: '' } : was));
+  }, [narration.status]);
+  // The pill gives way to the bar on Play, and the bar to the pill after the last line (or to nothing on Stop): keyboard
+  // focus that was on the control that left lands on the one that took its place (Play, the pill, the HUD's Read to me).
+  const narrWasActive = useRef(narrActive);
+  useEffect(() => {
+    if (narrWasActive.current === narrActive) return;
+    narrWasActive.current = narrActive;
+    if (typeof document === 'undefined' || (document.activeElement && document.activeElement !== document.body)) return;
+    const root = rootRef.current;
+    const next =
+      root?.querySelector<HTMLElement>(narrActive ? '[data-testid="narration-play"]' : '[data-testid="narration-ready"]') ??
+      root?.querySelector<HTMLElement>('[data-testid="reader-hud-read-to-me"]');
+    next?.focus({ preventScroll: true });
+  }, [narrActive]);
+
+  // ── Commands (keys, taps, wheel, HUD) ─────────────────────────────────────
   const onCommand = useCallback(
     (cmd: ReaderCommand) => {
       switch (cmd.type) {
@@ -541,6 +687,12 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     if (typing && e.key !== 'Escape') return;
     // Buttons keep Space/Enter for themselves.
     if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+    // Read to me: Space plays and pauses while its bar is open (instead of turning the page).
+    if (narrActive && (e.key === ' ' || e.key === 'Spacebar') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      narration.toggle();
+      return;
+    }
     const cmd = keyCommand(e, { rtl, layout: state.layout });
     if (!cmd) return;
     e.preventDefault();
@@ -559,6 +711,14 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   }, []);
 
   // ── Settle effects: announcements, resume, URL, page callback ─────────────
+  // Storyboard mode: a tapped panel caption goes to the host (stable, so the memoized page slots never re-render for it).
+  const storyboardRef = useRef(storyboard);
+  storyboardRef.current = storyboard;
+  const storyboardPage = storyboard?.Page;
+  const storyboardSlot = useMemo<StoryboardSlot | null>(
+    () => (storyboardPage ? { Page: storyboardPage, onPanel: (ref, opener) => storyboardRef.current?.onPanel(ref, opener) } : null),
+    [storyboardPage]
+  );
   const current = views[view];
   const firstItem = current?.items[0];
   const isEnd = !!current?.slots.some((s) => s.kind === 'end');
@@ -569,7 +729,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       if (!vv) return '';
       const pages = vv.items.map((i) => items[i]).filter((it): it is ReaderItem => !!it?.page);
       if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? withoutFullStop(t('theEnd')) : t('insideCover');
-      if (!pages.length) return t('cover');
+      // A software page (Meet the cast) says its own name, like its heading (English, as the plate is lettered).
+      if (!pages.length) return vv.items.map((i) => items[i]).find((it) => it?.kind === 'plate')?.label ?? t('cover');
       return pages.length > 1
         ? t('pagesOf', { from: pages[0].page!.n, to: pages[pages.length - 1].page!.n, total: totalPages })
         : t('pageOf', { n: pages[0].page!.n, total: totalPages });
@@ -582,6 +743,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     (i: number) => {
       const it = items[i];
       if (!it) return '';
+      // A storyboard page says it is a plan (the storyboard's words are English, like the rest of its chrome).
+      if (it.storyboard && it.page) return `${t('pageOf', { n: it.page.n, total: totalPages })} (${STORYBOARD_NOT_DRAWN.toLowerCase()})`;
+      if (it.kind === 'plate') return it.label;
       return it.page ? t('pageOf', { n: it.page.n, total: totalPages }) : t('cover');
     },
     [items, t, totalPages]
@@ -628,7 +792,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     setAnnounce(isEnd && !current?.items.length ? t('theEnd') : `${counter}${stop}${chapterStart}`);
     const n = pageNOfView(views, items, view);
     props.onPageChange?.(n);
-    if (firstItem !== undefined && items[firstItem]) writePosition(doc.id, { key: items[firstItem].key, at: Date.now() });
+    // The book's bookmark ("Continue from page N") is the finished book's: reading the plan never moves it (a planned
+    // page is not in the normal reader, and once drawn its art would be offered unseen).
+    if (!props.storyboard && firstItem !== undefined && items[firstItem]) writePosition(doc.id, { key: items[firstItem].key, at: Date.now() });
     if (props.syncUrl) {
       const lang = props.syncLanguageInUrl !== false && language?.current && !sameLanguage(language.current, doc.format.language) ? language.current : undefined;
       urlSync.schedule({ p: n, lang });
@@ -819,12 +985,16 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const loglineLang = readerLangTag(fieldLanguage(doc, localized, (d) => d.cover.tagline || d.brief.logline));
   const coverAlt = t('coverOf', { title: localized.brief.title || title });
   const loadingCoverLabel = t('loadingCover');
-  const endCardNode = (
+  // Storyboard mode: its own last page (what drawing the rest costs, and the Approve) instead of the End card.
+  const endActive = isEnd && state.motion.kind === 'idle' && state.phase !== 'intro';
+  const endCardNode = storyboard ? (
+    storyboard.end({ active: endActive, dense: ff.widthClass === 'compact', readAgain: () => dispatch({ type: 'GOTO', view: 0 }) })
+  ) : (
     <EndCard
       doc={localized}
       titleLang={titleLang}
       endCard={endCard}
-      active={isEnd && state.motion.kind === 'idle' && state.phase !== 'intro'}
+      active={endActive}
       chapters={chapterStarts(items).map((c) => ({ n: c.n, title: c.title }))}
       language={language}
       dense={ff.widthClass === 'compact'}
@@ -832,6 +1002,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
       onShare={share}
       onDownload={download}
       downloadBusy={downloading}
+      ownerSteps={props.premiere?.steps({ readAgain: () => dispatch({ type: 'GOTO', view: 0 }) })}
     />
   );
   const canTurnPages = kind !== 'webtoon' || storyPages > 1;
@@ -882,6 +1053,8 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         dir="ltr"
         style={{ left: 'var(--sa-left)', right: 'var(--sa-right)', top: 'var(--sa-top)', bottom: 'var(--sa-bottom)' }}
       >
+        <SpokenLineContext.Provider value={spokenLineId}>
+        <StoryboardContext.Provider value={storyboardSlot}>
         {items.length === 0 ? (
           <div className="grid h-full place-items-center p-6 text-center" dir={langDir}>
             <div className="max-w-sm space-y-3">
@@ -950,9 +1123,12 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
               itemLabel={itemLabel}
               coverAlt={coverAlt}
               loadingCoverLabel={loadingCoverLabel}
+              focus={stageFocus}
             />
           </div>
         )}
+        </StoryboardContext.Provider>
+        </SpokenLineContext.Provider>
         {state.phase === 'intro' && (
           <CoverIntro
             title={title}
@@ -1016,6 +1192,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           titleLang={titleLang}
           counter={counter}
           chapter={chapter?.title}
+          note={storyboard ? storyboardViewNote(items, current?.items ?? []) : undefined}
           compact={ff.widthClass === 'compact'}
           language={language}
           t={t}
@@ -1031,14 +1208,48 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           downloadBusy={downloading}
           onFocusWithin={() => pokeHud(true)}
           {...(theirHere.length ? { theirPage: { on: theirOpen, onToggle: () => (theirOpen ? closeTheirPage() : setTheirOpen(true)) } } : {})}
+          {...(canReadAloud ? { readAloud: { on: narrActive, onToggle: () => (narrActive ? closeReadAloud() : openReadAloud()) } } : {})}
           scrubber={
-            state.layout === 'scroll' ? null : (
+            // The Read to me bar takes the scrubber's place while it reads or waits paused; ready, it is a pill beside it.
+            narrActive ? null : narrReady ? (
+              <div className="flex w-[min(700px,100%)] items-center justify-center gap-2">
+                <NarrationReady t={t} compact={ff.widthClass === 'compact'} onPlay={openReadAloud} />
+                {state.layout !== 'scroll' && (
+                  <div className="flex min-w-0 flex-1 justify-center">
+                    <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} sliderLabel={t('page')} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
+                  </div>
+                )}
+              </div>
+            ) : state.layout === 'scroll' ? null : (
               <PageScrubber urlFor={urlFor} views={views} items={items} view={view} rtl={rtl} labelOf={labelOf} sliderLabel={t('page')} onGoto={(v) => dispatch({ type: 'GOTO', view: v })} onActivity={() => pokeHud(true)} />
             )
           }
         />
       )}
 
+      {narrActive && (
+        <NarrationBar
+          t={t}
+          status={narration.status}
+          rtl={rtl}
+          speed={readSpeed}
+          onToggle={narration.toggle}
+          onPrev={() => narrStep(-1)}
+          onNext={() => narrStep(1)}
+          announce={stepNote}
+          onSpeed={(next) => onPrefs({ readRate: next === 1 ? undefined : next })}
+          onClose={closeReadAloud}
+          flag={
+            tableRead
+              ? {
+                  on: !!spokenLine?.lineId && tableRead.flagged.has(spokenLine.lineId),
+                  disabled: !spokenLine?.lineId,
+                  onToggle: () => spokenLine && tableRead.onFlag(spokenLine)
+                }
+              : undefined
+          }
+        />
+      )}
 
       {resume && state.phase !== 'intro' && (
         <div className="absolute inset-x-0 top-[calc(var(--sa-top)+68px)] z-[45] flex justify-center px-4" data-no-turn>
@@ -1052,6 +1263,9 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
           </div>
         </div>
       )}
+
+      {/* Storyboard mode: the host's panel sheet (owner only). */}
+      {storyboard?.overlay}
 
       {/* The settings sheet and the shortcuts list are written in English: they say so (lang, dir), so a screen reader
           never reads them in the edition's voice. */}
@@ -1079,6 +1293,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
         onShare={share}
         onDownload={download}
         downloadBusy={downloading}
+        readAloud={canReadAloud}
       />
       <ReaderShortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>

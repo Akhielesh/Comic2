@@ -1,9 +1,10 @@
 // Style presets (contract §11.6; styles.md §5, Program 3 ST-4): the 24-style catalogue and its tag
-// taxonomy, deterministic rankPresets (Ink + one colour for a b/w + accent brief), the spot-colour
-// palette helpers, and softened, brand-free copy.
+// taxonomy, deterministic rankPresets (Ink + one colour for a b/w + accent brief; kid ideas get kid looks and the
+// audience breaks a tie, KID-3), the spot-colour palette helpers, and softened, brand-free copy.
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc } from './doc';
 import { LIBRARY_IP_BLOCKLIST } from './library';
+import { SAMPLE_LOOKS } from './sampleLooks';
 import {
   DEFAULT_SPOT_ACCENT,
   INK_ONE_COLOUR_PRESET_ID,
@@ -11,6 +12,7 @@ import {
   SPOT_PAPER,
   STYLE_COLOUR_LABELS,
   STYLE_MEDIUM_LABELS,
+  AUDIENCE_TIE_LOOK,
   STYLE_PRESETS,
   briefWantsSpotColour,
   getStylePreset,
@@ -218,6 +220,9 @@ describe('rankPresets: the restored looks and the spot-colour brief', () => {
     // The epics name the look without the word "Indian" (the synonyms of the `indian` tag).
     expect(rankPresets(docWith({ genre: 'a Mahabharata retelling' }))[0]).toBe('indian-miniature');
     expect(rankPresets(docWith({ genre: 'Ramayana in space' }))[0]).toBe('indian-miniature');
+    // …but a look rooted in one tradition never leads a story that does not name it (old gods, sci-fi, a fable).
+    for (const genre of ['mythology', 'sci-fi', 'fable'])
+      expect(rankPresets(docWith({ genre, premise: 'Ohio, 1931: a river town remembers its old gods.' }))[0], genre).not.toBe('indian-miniature');
   });
 
   it('each restored look leads for the brief that names it', () => {
@@ -238,6 +243,86 @@ describe('rankPresets: the restored looks and the spot-colour brief', () => {
   it('young readers never get the grim restored looks near the top', () => {
     const ids = rankPresets(docWith({ genre: 'bedtime adventure', audience: 'kids 3-7' }));
     for (const grim of ['woodcut', 'brutalist', 'dieselpunk', 'chalk-pastel', 'cyberpunk']) expect(ids.slice(0, 8), grim).not.toContain(grim);
+  });
+});
+
+describe('rankPresets: kid ideas get kid looks (KID-3)', () => {
+  /** Thirty synthetic kid ideas as a book shape leaves them: the audience it saves, its kind, and a genre if one was said. */
+  const KID_IDEAS: Array<[premise: string, audience: string, kind: ComicDoc['format']['kind'], genre?: string]> = [
+    ['A bedtime story about a sleepy owl', 'Little kids', 'storybook'],
+    ['A robot who wants to be a superhero', 'Kids', 'comic'],
+    ['Dragons who are afraid of the dark', 'Kids', 'storybook'],
+    ['A funny dog who steals socks', 'Kids', 'comic', 'humor'],
+    ['A girl explores a treasure island', 'Kids', 'comic', 'adventure'],
+    ['A space adventure with a cat astronaut', 'Kids', 'comic', 'sci-fi adventure'],
+    ['A fairy tale about a kind giant', 'Little kids', 'storybook', 'fairy tale'],
+    ['Grandma and me bake a cake', 'Little kids', 'storybook', 'family'],
+    ['Two best friends start a lemonade stand', 'Kids', 'comic', 'slice of life'],
+    ['A magic school for witches', 'Kids', 'comic', 'fantasy'],
+    ['A silly monster under the bed', 'Kids 4-8', 'comic', 'funny'],
+    ['A paper boat sails to the sea', 'Little kids', 'storybook'],
+    ['Superhero kids save the playground', 'Kids', 'comic', 'superhero'],
+    ['A dinosaur goes to school', 'kids 5-7', 'storybook'],
+    ['A brave mouse on a long journey', 'Kids', 'comic', 'adventure'],
+    ['A pirate parrot looking for gold', 'Kids', 'comic'],
+    ['Robots in space make friends', 'Kids', 'comic', 'sci-fi'],
+    ['The moon learns to sing', 'Little kids', 'storybook', 'bedtime'],
+    ['A comic strip about a lazy cat', 'Kids', 'strip', 'humor'],
+    ['A kid detective finds a lost bike', 'Kids', 'comic', 'mystery'],
+    ['A unicorn who lost her horn', 'Little kids', 'storybook', 'fantasy'],
+    ['A road trip with a talking car', 'Kids', 'comic', 'travel'],
+    ['A fox learns to share', 'Little kids', 'storybook', 'fable'],
+    ['Ninja turtles of the pond', 'Kids', 'comic', 'action'],
+    ['A snowman who wants summer', 'Kids', 'storybook'],
+    ['A haunted house that is not scary', 'Kids', 'comic', 'spooky'],
+    ['Twin sisters swap places at school', 'Kids', 'comic', 'school friendship'],
+    ['A whale who sings to ships', 'toddlers', 'storybook'],
+    ['A wizard boy and his dragon', 'Kids', 'manga', 'fantasy'],
+    ['An alien lands in the garden', 'Kids', 'comic', 'sci-fi humor']
+  ];
+
+  it('thirty kid ideas get at least three different kid looks, never Modern heroic or a grim look', () => {
+    const tops = KID_IDEAS.map(([premise, audience, kind, genre]) => rankPresets(docWith({ premise, audience, genre: genre || '' }, { kind }))[0]);
+    expect(KID_IDEAS).toHaveLength(30);
+    expect(new Set(tops).size).toBeGreaterThanOrEqual(3);
+    for (const [i, id] of tops.entries()) {
+      expect(id, KID_IDEAS[i][0]).not.toBe('modern-heroic');
+      expect(['noir-ink', 'dark-fantasy', 'graphic-novel-painterly', 'woodcut', 'brutalist', 'dieselpunk', 'chalk-pastel', 'cyberpunk'], KID_IDEAS[i][0]).not.toContain(id);
+    }
+  });
+
+  it('when kid looks tie, the audience decides: little kids → Watercolor storybook, kids → Ligne claire', () => {
+    expect(AUDIENCE_TIE_LOOK).toEqual({ littleKids: 'watercolor-storybook', kids: 'ligne-claire' });
+    // A plain kids comic: every kid look scores the same, so the audience's look leads.
+    const plain = docWith({ premise: 'A pirate parrot looking for gold', audience: 'Kids' });
+    expect(rankPresets(plain)[0]).toBe('ligne-claire');
+    expect(rankPresets(plain, { audience: 'littleKids' })[0]).toBe('watercolor-storybook');
+    expect(rankPresets(docWith({ premise: 'A pirate parrot looking for gold', audience: 'ages 3-5' }))[0]).toBe('watercolor-storybook');
+    // The audience passed in counts even when the brief does not say it (a young creator's book).
+    expect(rankPresets(docWith({ premise: 'A pirate parrot looking for gold' }), { audience: 'kids' })[0]).toBe('ligne-claire');
+    // A tie-break never beats a better fit: a funny kids comic is still the cartoon strip.
+    expect(rankPresets(docWith({ genre: 'humor', audience: 'Kids' }), { audience: 'kids' })[0]).toBe('cartoon-strip');
+  });
+
+  it('a picture book is a young book even with no audience written', () => {
+    const ids = rankPresets(docWith({ premise: 'A lighthouse at night' }, { kind: 'storybook' }));
+    expect(ids[0]).toBe('watercolor-storybook');
+    for (const grim of ['noir-ink', 'dark-fantasy', 'woodcut', 'brutalist', 'cyberpunk']) expect(ids.slice(0, 6), grim).not.toContain(grim);
+  });
+
+  it('withSampleArt keeps only the looks the app ships sample art for, in rank order', () => {
+    const doc = docWith({ premise: 'A pirate parrot looking for gold', audience: 'Kids' });
+    const all = rankPresets(doc);
+    const sample = rankPresets(doc, { withSampleArt: true });
+    expect(sample).toEqual(all.filter((id) => (SAMPLE_LOOKS as readonly string[]).includes(id)));
+    expect(sample.length).toBe(SAMPLE_LOOKS.length);
+  });
+
+  it('grown-up briefs rank as before: ties keep catalogue order', () => {
+    expect(rankPresets(docWith({ genre: 'drama' })).slice(0, 3)).toEqual(['graphic-novel-painterly', 'chalk-pastel', 'manga-screentone']);
+    expect(rankPresets(docWith({ genre: 'heist thriller' }))[0]).toBe('noir-ink');
+    // With nothing to go on, catalogue order: Modern heroic first (only a grown-up brief ever gets here).
+    expect(rankPresets(docWith({}))[0]).toBe('modern-heroic');
   });
 });
 

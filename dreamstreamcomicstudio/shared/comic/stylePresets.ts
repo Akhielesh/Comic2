@@ -6,6 +6,8 @@
 // and stylePresets.test.ts enforce it): presets describe drawable traits, not someone's IP.
 
 import type { ColorMode, ComicDoc, ComicKind } from './doc.js';
+import { isLittleKidsAudience } from './safety.js';
+import { isSampleLook } from './sampleLooks.js';
 
 // ── Tag taxonomy (styles.md §5: the chips and filters of the "Styles" view) ───────────────────
 
@@ -492,6 +494,12 @@ const TAG_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
 /** Audience words → the tags that suit it (young readers get gentle looks). */
 const YOUNG_AUDIENCE_RE = /\b(kids?|child(?:ren)?|toddlers?|preschool(?:ers)?|bedtime|picture[- ]book|ages?\s*[1-8]\b|[1-8]\s*[-–]\s*[1-9]\b|family|young readers?)\b/i;
 const YOUNG_TAGS = ['kids', 'family', 'fable'];
+/** bestFor tags that name a culture's own tradition (the look leads only when the story names it). */
+const TRADITION_TAGS = new Set(['indian']);
+const YOUNG_BONUS = 2;
+/** A young book: the audience or genre names young readers, or it is a picture book (isKidsAudience reads it so too). */
+const youngReaders = (doc: Pick<ComicDoc, 'format'>, genre: string, audience: string): boolean =>
+  doc.format?.kind === 'storybook' || YOUNG_AUDIENCE_RE.test(audience) || YOUNG_AUDIENCE_RE.test(genre);
 /** Presets whose look is too grim for very young readers (still allowed when asked for by name). */
 const GRIM_FOR_KIDS = new Set(['noir-ink', 'dark-fantasy', 'graphic-novel-painterly', 'woodcut', 'brutalist', 'dieselpunk', 'chalk-pastel', 'cyberpunk']);
 
@@ -552,24 +560,30 @@ const SPOT_LEAD_BONUS = 20;
 const SPOT_BONUS = 8;
 
 /** Fit score of one preset for a doc (exported for tests and the director's summary line). */
-export const presetFitScore = (p: StylePreset, doc: Pick<ComicDoc, 'brief' | 'format'>): number => {
+export const presetFitScore = (p: StylePreset, doc: Pick<ComicDoc, 'brief' | 'format'>, audience?: RankAudience): number => {
   const brief = doc.brief || ({} as ComicDoc['brief']);
   const genre = lowerText(brief.genre, brief.tone);
-  const audience = lowerText(brief.audience);
+  const audienceText = lowerText(brief.audience);
+  const audienceOverride = !!audience;
   const story = lowerText(brief.premise, brief.logline, brief.setting, ...(brief.themes || []), ...(brief.notes || []));
   let s = 0;
   if (p.kind && p.kind === doc.format?.kind) s += 4;
   for (const tag of p.bestFor) {
     const words = TAG_SYNONYMS[tag] || [tag];
+    const named = words.some((w) => hasWord(genre, w) || hasWord(story, w) || hasWord(audienceText, w));
     if (words.some((w) => hasWord(genre, w))) s += 3;
     else if (words.some((w) => hasWord(story, w))) s += 1;
-    if (words.some((w) => hasWord(audience, w))) s += 3;
+    if (words.some((w) => hasWord(audienceText, w))) s += 3;
+    // A look rooted in one tradition leads only a story that names it: on its broad tags alone (myth, sci-fi, fable)
+    // it sits a point down, so "a river town remembers its old gods" is never drawn as an Indian miniature.
+    if (TRADITION_TAGS.has(tag) && !named) s -= 1;
   }
   // The genre names the look itself ("noir thriller", "manga action", "watercolor fable").
-  if (presetNameWords(p).some((w) => hasWord(genre, w) || hasWord(audience, w))) s += 3;
-  const young = YOUNG_AUDIENCE_RE.test(audience) || YOUNG_AUDIENCE_RE.test(genre);
-  if (young) {
-    s += p.bestFor.filter((t) => YOUNG_TAGS.includes(t)).length * 2;
+  if (presetNameWords(p).some((w) => hasWord(genre, w) || hasWord(audienceText, w))) s += 3;
+  // Young readers: one flat bonus for a kid-friendly look (not one per tag, so the genre picks among the kid looks
+  // instead of one look winning every kids idea), and the grim looks step down. A picture book is a young book.
+  if (audienceOverride || youngReaders(doc, genre, audienceText)) {
+    if (p.bestFor.some((t) => YOUNG_TAGS.includes(t))) s += YOUNG_BONUS;
     if (GRIM_FOR_KIDS.has(p.id)) s -= 4;
   }
   const mode = doc.format?.colorMode;
@@ -582,12 +596,32 @@ export const presetFitScore = (p: StylePreset, doc: Pick<ComicDoc, 'brief' | 'fo
   return s;
 };
 
+/** Who a kids book is for, as the ranker's tie-break reads it (shared/comic/bookShape.ts names the same two). */
+export type RankAudience = 'littleKids' | 'kids';
+/** When kid looks tie, the audience decides: little kids get the picture-book watercolour, kids the clear-line look. */
+export const AUDIENCE_TIE_LOOK: Readonly<Record<RankAudience, string>> = { littleKids: 'watercolor-storybook', kids: 'ligne-claire' };
+
+export interface RankOptions {
+  /** The book's audience (bookShape); without it a young brief reads as kids, or little kids by its own words. */
+  audience?: RankAudience;
+  /** Only the looks the app ships sample art for (a young or simple voice sees pictures, not names). */
+  withSampleArt?: boolean;
+}
+
 /**
- * Preset ids, best fit first, scored on `brief.genre`/`tone`, `brief.audience` and `format.kind`
- * (plus light hints from the premise). Deterministic and free: the director's `suggest_presets`
- * uses it instead of paid style options (assets.md §9).
+ * THE preset ranker (the director's suggest_presets card and summary, the no-style fallback pickDefaultPreset, the
+ * writer's style examples, the Director draft's look): preset ids, best fit first, scored on `brief.genre`/`tone`,
+ * `brief.audience` and `format.kind` (plus light hints from the premise). A tie goes to the audience's look for a
+ * young book (AUDIENCE_TIE_LOOK), then to catalogue order. Deterministic and free: the director uses it instead of
+ * paid style options (assets.md §9).
  */
-export const rankPresets = (doc: Pick<ComicDoc, 'brief' | 'format'>): string[] =>
-  STYLE_PRESETS.map((p, i) => ({ id: p.id, i, s: presetFitScore(p, doc) }))
-    .sort((a, b) => b.s - a.s || a.i - b.i)
+export const rankPresets = (doc: Pick<ComicDoc, 'brief' | 'format'>, opts: RankOptions = {}): string[] => {
+  const brief = doc.brief || ({} as ComicDoc['brief']);
+  const young = !!opts.audience || youngReaders(doc, lowerText(brief.genre, brief.tone), lowerText(brief.audience));
+  const audience: RankAudience | undefined = opts.audience ?? (young ? (isLittleKidsAudience({ brief, format: doc.format }) ? 'littleKids' : 'kids') : undefined);
+  const lead = audience ? AUDIENCE_TIE_LOOK[audience] : undefined;
+  const ranked = STYLE_PRESETS.map((p, i) => ({ id: p.id, i, s: presetFitScore(p, doc, opts.audience) }))
+    .sort((a, b) => b.s - a.s || Number(b.id === lead) - Number(a.id === lead) || a.i - b.i)
     .map((x) => x.id);
+  return opts.withSampleArt ? ranked.filter(isSampleLook) : ranked;
+};

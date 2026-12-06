@@ -352,6 +352,40 @@ describe('approve: one Approve runs every step', () => {
     expect(findWorkPlanCard(session.doc, plan.id)?.card.closed).toBe('declined');
   });
 
+  it('a free pick that re-quotes the card while Approve checks the balance: nothing starts, a fresh card priced now', async () => {
+    const session = newSession(plannedDoc());
+    const caps = GOVERNED(80);
+    const ctx = testContext(session, { caps });
+    const plan = await offered(ctx);
+    // The balance read is where Approve waits on the network: a Length pick in another tab re-quotes the offered card
+    // in place right then (refreshOfferedBook: same plan id, more pages, a higher price).
+    let requote: (() => void) | null = () => {
+      const now = session.doc.workPlan!;
+      const steps = now.steps.map((s) => (s.kind === 'pages' ? { ...s, count: (s.count ?? 1) + 2, usd: s.usd * 1.5, ...(s.maxUsd !== undefined ? { maxUsd: s.maxUsd * 1.5 } : {}) } : s));
+      session.commit([{ op: 'work_plan', plan: { ...now, steps } }], { origin: 'job' });
+    };
+    Object.defineProperty(caps.usage!, 'pctLeft', {
+      configurable: true,
+      get() {
+        const now = requote;
+        requote = null;
+        now?.();
+        return 80;
+      }
+    });
+    const outcome = await approve(ctx, plan, {}, { ...USER, caps });
+    expect(requote).toBeNull();
+    expect(outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    // Never a run from the new rows under the old ceiling: a fresh card, its stop the moved price.
+    const fresh = session.doc.workPlan!;
+    expect(fresh.status).toBe('proposed');
+    expect(fresh.id).not.toBe(plan.id);
+    expect(fresh.stop?.reason).toBe('price');
+    expect(fresh.approvedUsd).toBeUndefined();
+  });
+
   it('a fresh card offered at Approve keeps the checkpoints ticked on this one', async () => {
     const session = newSession(plannedDoc());
     const ctx = testContext(session);

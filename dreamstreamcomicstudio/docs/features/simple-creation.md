@@ -1,4 +1,4 @@
-# Simple creation: the Director talks your way (kids-talk KID-1)
+# Simple creation: the Director talks your way (kids-talk KID-1), Make my comic (kids-make KID-4), and Say it or type it (KID-5)
 
 The Director answers each person in one of four voices: **young**, **simple**, **balanced** or **detailed**. The voice
 sets how much of a reply shows before More, how many next-step chips sit under it, whether the recap shows, and which
@@ -32,7 +32,8 @@ redeploy the API Worker, and every turn speaks balanced. With it off:
 - replies keep the balanced lengths and the balanced More.
 
 The chip rules (§6) are not behind it: no chips under a question, and the cap, hold either way, on the server and in the
-studio. No paid evaluation runs for any of this. `directorVoiceEval` is never run.
+studio. No paid evaluation runs for any of this in CI or by an agent: the voice eval (§16) is the owner's to run, on
+their own key.
 
 ## 3. Which voice
 
@@ -51,7 +52,8 @@ studio. No paid evaluation runs for any of this. `directorVoiceEval` is never ru
    - pastes and option taps.
 5. **How the person writes**, at most one step from balanced:
    - craft words or "why" questions lean detailed;
-   - "easy words" or "simpler" lean simple;
+   - "easy words" or "simpler" lean simple, and so does a message where typing help fixed 3 or more words that are at
+     least a fifth of its words (KID-5, `fixedLeansEasy`; read for that turn only, from `hint.fixed`);
    - writing never leads to young;
    - pastes and option answers are skipped.
 6. Otherwise, **balanced**.
@@ -201,7 +203,8 @@ reads both parts.
 
 `chipPolicy` (`shared/comic/chipPolicy.ts`), on the server's suggestions and on whatever the studio would show (next
 steps, then suggestions, then the fallback):
-- **The cap:** young 2, simple 2, balanced 3, detailed 4.
+- **The cap:** young 2, simple 2, balanced 3, detailed 4. A quiet **Make another** (the `new_comic` client action, the
+  last chip on a finished comic) never counts toward it (`isQuietStep`; the client passes `stepOf` for its chip models).
 - **No chips at all while the reply carries an open blocking card:**
   - an unanswered options question;
   - the comic's open gate;
@@ -220,13 +223,17 @@ steps, then suggestions, then the fallback):
 - **Young and simple:**
   - "Pick a look" (free; it opens the Style tab's Look picker) instead of the paid "Show me 3 styles".
   - No character-sheet chips before there is a plan.
-  - Once the comic is done: **Read it · Make another**. "Make another" is the `new_comic` client action: the studio
+  - Once the comic is done: **Read to me · Read it · Make another** for a young creator, **Read it · Read to me · Make
+    another** for a simple one (fn-readaloud). "Read to me" (`READ_TO_ME`, `open_reader {immersive: true, readAloud:
+    true}`) opens the full-screen reader reading the book aloud in this device's own voices, free
+    (`comic-reader.md` § Read to me); the conversation drops it where the device has no voice for the comic's
+    language (`useHasVoice`), leaving Read it · Make another. "Make another" is the `new_comic` client action: the studio
     asks its shell (`components/comicstudio/newComic.ts`), and the shell's own New comic link starts one.
     - Done means every page drawn and up to date, and the cover drawn (`comicDone`). A page changed since it was drawn,
       or a cover still to draw, is work left, so its chips (Redraw, Draw the cover) stay.
     - A step this turn added on a done comic (a retry, a fix, words a tap says) stays first, with Read it after it.
       Read it and Make another stand in only for the comic's sharing chips.
-    - An older reply that sent "Read it" as words still opens the reader.
+    - An older reply that sent "Read it" (or "Read to me") as words still opens the reader.
 - **Balanced and detailed** keep their steps.
 
 ## 7. The recap
@@ -246,7 +253,7 @@ voice?, fixed?}`:
 | `input` | touch, pen, mouse, or voice | `voice` when the words sent are the ones dictation just put in the box (`saidAloud`); otherwise the last pointer type |
 | `viewing` | chat, board, `page:<id>` or reader | what is in view in the studio's layout |
 | `voice` | the account preference | Preferences |
-| `fixed` | the typing-help count | KID-5; only validated here |
+| `fixed` | how many words typing help fixed in this message (0..200) | the studio's box and the Simple start's first message (`useTypingHelp.takeFixed()`; §16) |
 
 `normalizeStudioHint` drops anything unknown, so a junk hint is ignored, never a 400. The hint lives on `ctx.hint` for
 the one turn: never stored, never logged.
@@ -255,7 +262,10 @@ What it changes:
 - `input: 'voice'` makes one read-back line ("I heard: …") stream first;
 - `viewing: page:<id>` on a page of this comic adds a summary line, so "this page" and "here" mean that page (a focus
   wins);
-- `surface` picks the profile's lengths.
+- `surface` picks the profile's lengths;
+- `fixed` of 3 or more that is at least a fifth of the message's words is one "easy" writing signal for that turn (§3
+  step 5): it leans simple, never young, and it is read for this message only (an earlier message's count is never
+  kept).
 
 ## 9. Choosing a voice
 
@@ -268,7 +278,8 @@ switch, and a stored `startSimple` is kept as it is.
 
 The choice applies at once. It is kept per account in this browser (`ds.comic-voice.v1:<user id>`), and blocked
 storage keeps it for the page. It syncs through the account snapshot (`studios.comic {voice?, startSimple?,
-typingHelp?}`), where the account's copy wins field by field. `typingHelp` is stored and passed through for KID-5.
+typingHelp?}`), where the account's copy wins field by field. `typingHelp` is **Fix my typing** (KID-5): a switch under
+the voices, for everyone and on unless turned off (`voice-dictation.md` § Typing help).
 
 **The studio's ⋯ menu → "How I talk"**, one group of `menuitemradio` rows:
 
@@ -293,6 +304,12 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
   320 and on a desktop, the drawings card, a clear question, a must-ask, and the settled row.
 - **QA scene `picked-card`** (`?surface=app&scene=picked-card`, `&state=picked|drawing|question|must-ask`,
   `&dir=rtl`): the real reply rows; a tap is a recorded `pick_option` with Undo.
+- **Settings → Gallery → Comic Studio, "The right book"**, and the **QA scenes `shape-tiles` and `simple-empty`**: the
+  Shape tiles and the picture starters (§14).
+- **Settings → Gallery → Comic Studio, the plan of work** (its Book card figures), and the **QA scenes `simple-start`,
+  `book-card` and `picture-picker`**: Make my comic's two taps and the Book card's pickers (§15).
+- **Settings → Gallery → Comic Studio, "Typing help"**, and the **QA scene `typing-help`**: "Fixed 3 words · Undo", the
+  list, right to left and turned off (§16).
 
 ## 11. Tests
 
@@ -323,16 +340,18 @@ typingHelp?}`), where the account's copy wins field by field. `typingHelp` is st
 - `MessageItem.test.tsx` (no fillers; young done chips), `components/comicstudio/newComic.test.ts`,
   `qa/app/scenes/picked-card.test.tsx`.
 
+**KID-3:** listed in §14, "Where to see it and tests".
+
 ## 12. Left out on purpose
 
 - **After KID-2:**
   - A speaker on tiles and "Read to me" (fn-readaloud).
   - The `original` picture kind for options (STY-5).
   - "Draw like this" through the style samples path (STY): today it attaches the drawing as the style and on the lead.
-- **KID-4:** SimpleStart, and its "Start new comics the simple way" switch. It reads `startSimple`, which this package
-  only keeps.
+- **KID-4 (done, §15):** SimpleStart, and its "Start new comics the simple way" switch, which now reads and writes
+  `startSimple`.
 - **Background run notices** (a job's own failure line outside the Director's reply) read as written in every voice.
-- **KID-5:** typing help (`fixed` is only validated).
+- **KID-5 (done, §16):** typing help, voice first, the counters and the voice eval.
 - **Read-aloud:** fn-readaloud.
 - **The coach's lines:** fn-coach.
 - **Narrow-screen menu moves:** ag-shell. The three voice rows stay one group.
@@ -359,6 +378,10 @@ The Director decides what it sensibly can and says what it picked in one clause.
 - **Balanced and detailed questions** get pictures where they fit: 4 options on a phone, 5 elsewhere. Each option says
   what picking it means, and at most one is Recommended. These are words, never a colour.
 - **"You decide"** sits under every open question except a must-ask.
+- **Hear the choices** (fn-readaloud): every Picked for you card, and for a young or simple creator every open question,
+  has a speaker (48 px for them) that reads the question, then each choice's words, in this device's own voice
+  (`SpeakChoices`, `voice-dictation.md` § Speaking back). A second press stops it; it is gone once the question is
+  answered, and not there at all without a voice for the words.
 
 ### Drawings
 
@@ -384,3 +407,542 @@ The Director decides what it sensibly can and says what it picked in one clause.
 - **Crisis words** get the young line, "If something hard is going on with you, please tell a grown-up you trust, like
   a mom, dad or teacher. You matter.", in place of the adult helpline line.
 - **Chips:** see §6, "The chip table per voice".
+
+## 14. The right book (kids-make KID-3)
+
+A kids book gets the shape its reader needs without anyone being asked how long it should be. The studio sets it up
+free, once, in the turn it is asked for, and says so in one clause; a Picked length card under the reply changes it with
+one tap.
+Young and simple creators pick the length and kind from picture tiles, talk first, and can start from a picture.
+
+### Where it lives
+
+| Part | File |
+|---|---|
+| The book shapes, length tiles, reading minutes, the BOOK line, the writer's budget | `shared/comic/bookShape.ts` |
+| Length words, a stated count, the young clamp, the draft's page count | `shared/comic/draftLength.ts` |
+| The one preset ranker | `shared/comic/stylePresets.ts` (`rankPresets`) |
+| The end-of-turn set-up and the Picked length card | `server/src/comic/bookShapeTurn.ts` (`setUpBook`) |
+| Shape tiles | `components/comicstudio/simple/ShapeTiles.tsx`, in `conversation/panels/FormatPanel.tsx` |
+| The calmer composer | `components/comicstudio/conversation/StudioComposer.tsx` |
+| Picture starters | `components/comicstudio/start/StorySeeds.tsx`, in `conversation/EmptyConversation.tsx` (`pictures`) |
+
+### Book shapes (owner decision 5)
+
+`bookShapeFor(doc, voice, text, { young, maxPages })` returns the book for this comic, this person and these words, or
+null for a grown-up book (which keeps today's defaults).
+
+| Audience | Kind | Page | Lengths (Short · Medium · Long) | Default | Young default | Words a page |
+|---|---|---|---|---|---|---|
+| Little kids | picture book | 3:4 | 4 · 6 · 8 | 4 | 4 | about 25 |
+| Kids | picture book, or the comic or manga their words name | 3:4 (a comic or manga keeps its own) | 4 · 6 · 8 | 6 | 4 | about 45 |
+| Grown-ups | none | none | 4 · 6 · 12 (`GROWN_LENGTHS`) | today's | none | none |
+
+- **Who it is for:**
+  - It comes from the brief first: a kids audience, or the storybook kind.
+  - Else it comes from the person's words (`audienceInWords`), when they name the book's reader: "for my 5-year-old",
+    "a picture book for my daughter", "a bedtime story for my baby", "for my kindergarten class", "for ages 4–6",
+    "readers aged 5", "a children's book", "a toddler book".
+  - A story's subject is never its reader. These name no kids audience, so a grown-up keeps today's defaults:
+    - a character's age ("a horror comic about a 7-year-old haunted by her twin", "a haunted 7 year old doll");
+    - "for" after a search, a wait or a fight ("police search for a 6-year-old");
+    - a passing "toddlers" ("a satirical comic about parenting toddlers");
+    - a class, students or a baby with no age ("my class reunion", "for my students about thermodynamics", "my baby
+      shower invitations").
+  - A teen or grown-up audience names none.
+  - A young creator with no audience gets the kids shape with its young default.
+- **Pages:** a stated count wins, however it is said: "a 6-page bedtime story", "8 pages please", "about 10 pages
+  long". A young creator's ask above 8 is clamped to 12, said in one line (`book_clamped`). Else a length word decides,
+  else the default, never above the account's page limit.
+- **Length words**, in every voice, only where the person asks:
+  - "a short story", "keep it short", "a quick read" and "a bedtime story" mean the shape's Short.
+  - "a long adventure", "make it longer", "a chapter book" and "in chapters" mean its Long.
+  - They are never read inside quoted speech, a script line (`MARLOWE:`, `PAGE 1`, `PANEL 2`, `INT.`), an idiom ("it's a
+    long story", "long story short") or a title ("based on the short story by …"). "Long ago", "long past bedtime",
+    "chapter 3" and "the final chapter" are not length words either.
+  - A grown-up book uses `GROWN_LENGTHS`.
+- **Reading minutes:** about 40 seconds a picture-book page read aloud (`SECONDS_PER_PAGE`). Every Length tile carries
+  them: "6 pages · about 4 minutes".
+- **What setting it up changes** (`applyShapeOps`, only what differs):
+  - the kind, the picture-book page, a manga's right-to-left reading, and the pages;
+  - the kids book's lettering, never over a lettering pick or drawn-in lettering. It is a look the studio may write
+    today (`shapeLettering`): the free "Kids storybook" look until Pro looks may be written (`PRO_EDIT_OPS_PATCHABLE`,
+    the switch the Director's own lettering tool and every client write obey), then the Pro "kids" look. So Undo and
+    Redo on the set-up's receipt always pass the patch sanitizer;
+  - the audience, when the brief names none.
+  Read to me needs no change: a picture book reads aloud by its kind (`readAloudOf`), so nothing is stored, the person's
+  own off is kept, and a later switch to a comic turns it off with the kind. The automatic lettering follow keeps the
+  kids lettering wherever the storybook lettering fits (`presetFitsComic`).
+- **A length offered once is the person's** (`lengthOffered`, `shape.settled`). Once a How long card (or any question
+  about the length) was offered on this comic, the shape still names who the book is for, but:
+  - it is never set up again;
+  - a draft plans the comic's own count (a tile the person picked, or the format a receipt Undo put back): neither the
+    shape's own length nor an earlier length word in the idea ("a bedtime story") plans over it. A count they state
+    still wins;
+  - a draft adds no shape changes;
+  - the BOOK line takes its plain form.
+  The client's planning quote reads the same doc, so quote and draft agree.
+- **One shape for the draft and its quote:** `draftShape` returns no shape when the idea carries the Library's format
+  line, since that line is the book. Both read it: the Director draft (`directorDraft.ts` `draftShapeOf`) and the
+  planning quote, on the server (`routes/comic.ts`) and in the client (`planningQuote.ts` `format` and `shape`).
+  So a bedtime story is quoted at the 4 pages its draft plans.
+
+### One preset ranker
+
+`rankPresets(doc, { audience, withSampleArt })` is the only ranker. It serves:
+
+- the default look (`jobs.ts` `pickDefaultPreset`);
+- the Director draft's look;
+- the writer's style examples (`writer.ts` `rankStylePresets`);
+- suggest_presets and the style summary (`tools/library.ts`). suggest_presets ranks with the turn's book audience (a
+  kids brief, the person's words, or a young creator), as the draft's look does, so a young creator's spooky idea
+  never leads with the noir look.
+
+How it ranks:
+
+- **Ties.** A tie goes to the audience's look (`AUDIENCE_TIE_LOOK`): watercolour storybook for little kids, ligne claire
+  for kids. After that, catalogue order decides.
+- **Tradition looks.** A tradition look (`TRADITION_TAGS`, today `indian`) loses a point unless the story names it.
+- **Sample art.** `withSampleArt` keeps only the looks the app ships sample art for (`shared/comic/sampleLooks.ts`), so a
+  young or simple voice sees pictures, not names.
+
+It is deterministic and free.
+
+### Set up in the turn
+
+`setUpBook` runs once in a Director turn about the comic: as the turn ends, or earlier, just before the Director offers
+a plan of work or plans the pages in that turn (`BOOK_FIRST_TOOLS` in `director.ts`: `propose_work_plan`, `plan_pages`).
+So the plan card prices the book the reply names, and Approve never bounces on a page count that changed after it.
+
+- **It runs only when the comic is still open:**
+  - the format is untouched, nothing is planned and there are no pages;
+  - it is not a handmade book;
+  - no length card was offered before (`lengthOffered`).
+- **It needs something to make:** an audience the brief or the person named, or a young creator's story (a premise,
+  a logline or a pasted story). A young "hi" sets nothing up, and neither does a drawing on its own: its hero is not
+  yet a story, so the drawing's turn keeps its one card.
+- **It never runs** on a cancelled, refused, side or failed turn, or on a turn that adapts a tricky idea (a SAFETY
+  NOTE). That turn says one playful sentence only, and the book waits for the next turn.
+- **It is one director step** on the receipt with its own Undo: "Set up a picture book" or "Set up a comic for kids".
+- **The reply ends with one clause** (`book_set`, per voice, never folded behind More), for example "I set it up as a
+  4-page picture book — another length is one tap.". The book carries its own article (`aBookWords`: "an 8-page
+  picture book", "an 11-page comic"), and the clause names the How long card, never "Length tiles".
+- **The Picked length card sits under it** ("How long", `about: 'pages'`, not blocking, the current length checked).
+
+### What the Director and the writer are told
+
+- **The BOOK line** sits in the doc summary beside Format, until anything is planned:
+  - While the book is still open and its length was never offered: "BOOK: 4-page picture book for little kids; the
+    studio sets it up free this turn and says so. Don't repeat it or ask about length."
+  - Otherwise, for a kids brief: "BOOK: 6-page picture book for kids, about 45 words a page; never ask about length."
+  - After planning the line is dropped; the writer carries the budget from then on.
+- **No length question.** A kids book never gets a `page_count` gap (`replies.ts` `materialGaps`).
+- **`set_format` clamps a young creator.** An ask above 8 pages becomes 12, said back in one line with the number they
+  asked for.
+- **The writer:**
+  - keeps a kids book to about 25 (little kids) or 45 (kids) words a page in all;
+  - keeps the page count the task gives;
+  - with a cast, uses only the listed cast.
+
+### Shape tiles
+
+The young and simple voices open the Format panel as two radiogroups of picture tiles, then **More options**, which
+opens today's full panel in place (`aria-expanded`; `aria-controls` names the panel only while it is open, since it is
+not in the page before).
+
+- **Length:** the book's three lengths, short to long, each a page stack with its reading minutes. A comic whose count
+  is none of the three (a young creator's 12) gets its own fourth tile.
+- **Kind:** Picture book · Comic · Manga, each drawn as its page.
+  - Picture book takes the 3:4 page.
+  - Manga reads right to left; leaving a manga goes back to left to right.
+  - Webtoons and strips stay in More options.
+- **Every pick is a free format patch** through the panel's own `set`. A page shape that would put drawn pages out of
+  date is told first, as in the full panel. Picks are ordinary recorded patches with the app's Undo.
+- **Price:** a calm note under the tiles, in everyday words and in ink: "Drawing all 6 pages uses about $0.42." A
+  governed person sees a share of their allowance ("… uses about 6% of your usage."), never $. It never names a model
+  or the planning workflow (the full panel's own draw line does, under More options). Nothing coloured sits beside it.
+- **Sizes** (`optionLayoutFor`):
+
+  | Device | Layout |
+  |---|---|
+  | Phone, 320 px wide | 3 across at 88 px |
+  | Phone, 390 px and wider | 3 across at 104 px |
+  | Phone held sideways | compact art, so both rows and More options fit in one view |
+  | Tablet | 128 px, a 3 × 2 grid |
+  | Desktop | 160 px |
+
+  Columns shrink with the panel and never pass its width.
+- **Keys and direction:** arrow keys move between tiles, mirrored right to left; Enter or Space picks. Each tile's
+  accessible name carries its minutes.
+- **The full panel:** the storybook aspects gain "Picture book" (3:4). Their five page shapes sit 3 + 2 in a narrow
+  panel and 5 across once the panel is 22rem wide (a container query on the section), never one alone on a row; a long
+  name wraps to two lines instead of being cut. Kinds with four shapes or fewer keep their one row.
+
+### A calmer composer
+
+For the young and simple voices:
+
+- **The chips:** there is no Quality or Format chip; Style stays.
+- **The mic comes first** among the tools.
+- **+ holds the book's shape:**
+  - a **Book shape** row ("6-page comic") opens the Format panel as Shape tiles, titled "Book shape";
+  - where the composer is Quality's home (not a phone, 1024 px and up), a **Quality** row joins it;
+  - below that width, Quality stays in the header as before.
+- **The + button names it:** "Add images or a script, or change the book shape".
+
+### Picture starters
+
+The empty studio for the young and simple voices asks "What should your story be about?" and shows three picture
+starters (`StorySeeds`): "The smallest rescuer", "The paper boat" and "A robot friend in space". They use art the app
+already ships.
+
+- **A tap sends the starter's premise** as the first message, the same as typing it.
+- **Layout:** on a phone they are one swipe row, with the next tile peeking in. Held sideways, on a tablet and on a
+  desktop, they show three across.
+- **Accessibility:** the pictures are decoration. Each button is named by its title, and its premise is its
+  description.
+- **Right to left,** the row and its swipe mirror.
+
+### Where to see it and tests
+
+- **Settings → Gallery → Comic Studio, "The right book"** (`simple/ShapeGallery.tsx`):
+  - the Shape tiles at 320, held sideways, on a tablet and on a desktop;
+  - the picture starters as a swipe row and three across.
+- **QA scene `shape-tiles`** (`?surface=app&scene=shape-tiles`, `&state=young`, `&dir=rtl`): the real Format panel.
+  Picks are recorded patches.
+- **QA scene `simple-empty`** (`?surface=app&scene=simple-empty`, `&who=young`, `&dir=rtl`): the real
+  ConversationPane's empty studio with the calmer composer. A tap is a recorded send.
+- **Shared tests:** `shared/comic/bookShape.test.ts`, `draftLength.test.ts`, `stylePresets.test.ts`,
+  `lettering/style.test.ts`.
+- **Server tests:**
+  - `server/src/comic/bookShapeTurn.test.ts`, `directorDraft.test.ts` (a settled length), `tools/library.test.ts`;
+  - `golden/bookShape.golden.test.ts` (scenario `parent-bedtime-tablet`);
+  - `styleFallback.test.ts`, `writer.test.ts`, `voice.test.ts`.
+- **Client tests:**
+  - `simple/ShapeTiles.test.tsx`, which covers RTL at 320, 768 and 1440;
+  - `panels/FormatPanel.calm.test.tsx`, `StudioComposer.calm.test.tsx`;
+  - `start/StorySeeds.test.tsx`, `simple/ShapeGallery.test.tsx`, `planningQuote.test.ts`;
+  - `qa/app/scenes/shape-tiles.test.tsx`, `qa/app/scenes/simple-empty.test.tsx`.
+
+### Left out on purpose
+
+- **KID-4 (done, §15):** the Book card, and SimpleStart, which reuses the picture starters' row.
+- **New doc fields.** A book's shape is plain format, lettering and brief fields; whether its length was offered is read
+  from the conversation's How long card. Nothing new is stored.
+- **A toast with Undo.** A tile pick is a recorded patch the app's Undo already reverses. The end-of-turn set-up has its
+  receipt Undo.
+- **Automatic panels per page.** The shape leaves panels at Auto.
+- **The voice in the Home quote.** On Home the planning quote reads only the idea's words, not the person's voice or a
+  young creator's flag. A young creator's idea that names no reader is quoted at today's default there, and an ask
+  above 8 is not clamped. Inside a comic the quote and the draft both use them.
+- **An audience for the first-turn style summary.** It ranks looks without a book audience, so a young creator whose
+  brief names no reader yet sees ties broken by catalogue order. The draft's look uses the audience.
+
+## 15. Make my comic (kids-make KID-4)
+
+Two taps from an idea to a whole book being drawn: **Make my comic** on New comic's Simple start, then the one
+**Make it!** on the Book card. Everything between them is free and can be changed: the look, the length and the friends
+are pickers on the card. Nothing is drawn, and nothing is spent, before Make it!.
+
+### Where it lives
+
+| Part | File |
+|---|---|
+| The book plan: steps, book words, what happens, the shorter total | `shared/comic/workPlan.ts` (`bookPlanFor`, `stepLabel(kind, count, 'book')`, `bookHappens`, `scaledBookTotal`); `shared/comic/doc.ts` (`WorkPlanKind`, `WorkStep.room`, `WorkPlan.short`) |
+| The Simple start mark on a message | `shared/comic/events.ts` (`StudioHint.start`) |
+| The set-up turn, its rule and the Book card fallback | `server/src/comic/simpleStart.ts`, `director.ts` |
+| Pricing, re-quoting after a free pick, the shorter book | `server/src/comic/workPlan.ts` (`proposeWorkPlan` kind `book`, `refreshOfferedBook`, `shortBookOf`) |
+| `GET /api/comic/caps`, a young or simple "make me a comic" | `server/src/routes/comic.ts` (`simpleDelegationOf`) |
+| New comic's Simple start and Simple \| Full | `components/comicstudio/start/SimpleStart.tsx`, `useSimpleStart.ts`, `components/ProjectDashboard.tsx` |
+| Add my drawings | `components/comicstudio/start/DrawingTray.tsx`, `uploadDrawings.ts` |
+| The first message sends itself | `App.tsx` (`handleCreateProject` start `simple`), `conversation/StudioComposer.tsx` (`ComposerSeed.send`), `useStudio.ts` (`SendOptions.start`) |
+| The Book card and its pickers | `components/comicstudio/simple/BookCard.tsx`, `PicturePicker.tsx`, `conversation/cards/WorkPlanCard.tsx` (the `book` presentation), `workPlanWords.ts` |
+| The account's caps on the client | `components/comicstudio/studioApi.ts` (`fetchCaps`) |
+| Sharing for a young creator | `components/comicstudio/share/ShareSheet.tsx` (`publishDefaultsFor`), `PublishPanel.tsx` |
+| The Settings switch | `components/account/DirectorVoiceCard.tsx` |
+
+### The Simple start
+
+New comic shows **Simple | Full** where the simple voices are on for the account (`caps.simple`). The two are one stored
+choice, `comicVoicePrefs.startSimple`, the same one Settings' "Start new comics the simple way" switch writes, and it
+follows the account to every device. With no choice yet, a young creator starts Simple and everyone else Full (owner
+decision: simple by default under 13). The caps come from `GET /api/comic/caps` once per account per page session, only
+while New comic (or the Settings card) shows; a failed read is forgotten so the next visit asks again, and nothing
+polls. With the voices off, or an older server, New comic is as it was, with no switch. A stored choice opens at once.
+With no choice yet, New comic holds its place with a quiet placeholder the size of the start
+(`data-new-comic-start="pending"`) until the answer comes, so a young creator never sees the Full form flash first.
+Once read, a later New comic in the same page session opens on that answer in its first frame (`peekCaps`).
+
+The Simple start, top to bottom:
+- **"What’s your story?"** and "Say it, type it, or show a drawing."
+- **One box**, 16 px so a phone never zooms, with the mic ("Say it, or type it"). Spoken words go in at the cursor, as in
+  the studio's box. A pasted picture goes to the drawings; pasted words stay words.
+- **Add my drawings** (and **Take a photo** under a coarse pointer). Up to six; a drop or a paste adds them too. Each
+  drawing is made ready on the device (turned upright, shrunk to at most 2048 px, hashed) one at a time, and its 64 px
+  tile says where it is in words: "Getting ready…", "Ready", or "Couldn’t add this one" with Try again when trying
+  again can help (a file that is too big or not a picture has none). Why it could not be added shows under the tiles,
+  one line a drawing ("Drawing 2: That file couldn't be opened as an image."), and is Try again's description. Remove
+  is a 44 px target and puts the focus back on Add my drawings. The same drawing twice comes along once; more than six
+  are left out and said once.
+- **"Or start from a picture"**: the three picture starters (§14). A tap fills the box (or follows the person's own
+  words) and keeps the focus there.
+- **Make my comic**, ink (never the spark: it spends nothing), with "You’ll see your whole book first. Nothing is drawn
+  until you say yes." under it. It waits for words or a ready drawing, and while drawings are getting ready. Drawings
+  alone ask for "Make a comic from my drawings." Ctrl or Cmd+Enter makes it from the box.
+- **More ways to start**: Draft it for me and Work step by step (both need words), From a handmade book, Start blank,
+  the classic editor, a standalone image.
+
+On a phone it is one column with Make my comic docked at the foot (the workspace pads the home indicator), and the
+starters step aside while the keyboard is up. A phone held sideways and a tablet put the box beside the starters; a
+desktop is one 720 px column.
+
+**Make my comic** (the first tap) makes the comic, uploads the ready drawings to its refs inbox two at a time, and
+opens the studio. The composer then sends the first message on its own, once: the words, the drawings' inbox paths, and
+`hint.start: 'simple'`. It goes the way a typed send goes (`buildOutgoing`), so a story longer than one message travels
+as a script file instead of being refused. A drawing the server refuses, or one that cannot reach it, is left out and
+said once in the composer. A send the studio refuses puts the words and the drawings back in the box, with "Your story is
+ready. Send it to the Director." Work step by step keeps today's prefill and sends nothing.
+
+### The set-up turn
+
+A turn is a Simple start when the voices are on, the comic is new (no pages, nothing planned, no plan of work, not a
+handmade book), and the message came from the Simple start (`hint.start`), or is a young or simple voice's first ask
+with a story in it (three words or a drawing), or is a young or simple "make me a comic" on a new comic (the route sends
+it here instead of the draft offer: the Book card is the offer).
+
+Before the model reads the comic, the studio sets the book up, free, as one step on the reply's receipt with its Undo
+("Set up a simple book"): §14's book shape and the best sample look, or, when the person brought drawings, the drawings
+as the look and the hero (§13's drawings picked, with its Picked card to change that). The Director hears SIMPLE START:
+capture the story and the friends with the free tools, set the format only if a length or a shape was named, and call
+`propose_work_plan` with kind `book`. No How long card joins it (the Length tile is the way to change the length). If
+the turn ends without the Book card, the studio posts it on the reply itself. A turn that adapts a tricky idea (a
+SAFETY NOTE) is not a Simple start: the book waits for the next turn.
+
+### The Book card
+
+The `book` plan of work, offered, shows as the Book card (`WorkPlanCard`'s `book` presentation, a region named "Your
+book"):
+- the book's title and its story line;
+- three tiles, each a free picker: **Look** (the sample look's picture, or the child's drawing: "Your drawing guides the
+  look"), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2"). Each tile is named
+  by its own words (no label over them). They sit three across, the picture above the words, once their row is 19rem
+  wide; narrower (a phone's conversation column) each tile is a row of its own, the picture at its start and the words
+  beside it, so no word is cut;
+- **What happens**, closed: "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price. It
+  names the friends who get a picture, the lead first ("I draw Bo", "I draw Bo and Ana", "I draw Bo and 2 friends").
+  An idea alone, with no friends yet, still has the hero's picture row ("I draw the hero"), with the same room, so the
+  hero the writer adds after Make it! is the book that was approved, not a plan that grew;
+- the total, what is left, and **Make it!** in the young and simple voices ("Approve" otherwise), the one Approve. Its
+  name says what it shows, and its description is the total. **Not now** closes the offer.
+
+Ink on paper: no colour sits on or beside the total or Make it!. A governed person reads shares of the usage, never
+dollars. Running, paused and closed, the book keeps the plan of work's stepper rows in book words ("Write the story",
+"Character pictures (2)", "Draw 4 pages", "Cover").
+
+**The pickers** (`PicturePicker`) open on the existing bottom sheet on a phone and a popover elsewhere; Escape closes one
+and puts the focus back on its tile. Look offers three sample looks a page ("Different ones" brings the next three) and
+"Your drawing" when there are drawings. Length offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the
+comic's own count when it is none of them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5),
+which the server's shorter book that fits (`shortBookOf`) reads too, so a change to a shape's lengths reaches both. Friends renames (typed or said), adds and takes out a friend, and stays open for the
+next one; a row shows the stored name whenever it is not being typed in (so an Undo brings the old name back). Each pick
+is a free, undoable patch (its own entry in the studio's Undo) with "Changed to 6 pages · Undo" under the tiles: a
+sample look is the Style tab's own patch, and "Your drawing" takes the sample look away again so the drawings guide the
+look (`drawingLookOps`). After every free action, and after every Director turn (a length or a friend asked for in
+words), the server re-prices the offered book under the same plan (`refreshOfferedBook`), so the total follows the
+change and Make it! sends the new quote.
+
+**When it does not fit**, the plan carries `short` (and `fits`, the longest length the balance covers). The card says
+what the book needs and what is left, in spoken money words, and offers "Make it N pages: that fits" as a free tile.
+A young creator reads "Ask a grown-up for more", never a top-up or a price.
+
+**After Make it!** the plan of work runs as live-agent.md §13 (Plan of work) describes: the story, the friends' pictures,
+the pages, the cover. It stops only when the book grew, the price moved or the money ran out (and on Stop). Its "at
+most" covers one extra friend's picture (`room: 1` on that row). Make it! starts only the rows the person saw: when a
+pick lands while it checks the balance and the rows no longer match, nothing starts and a fresh card is offered, priced
+now (stop reason `price`). A young creator can never turn asking off, on any plan: a `confirm: 'never'` patch from an
+under-13 account is refused, Settings does not offer Never ask ("For a young creator Comic Studio always asks before big
+steps…"), and a comic that still stores it reads as "Ask for big spends only" wherever a spend is judged
+(`neverAskOffFor` in `server/src/comic/jobs.ts`).
+
+### Sharing for a young creator
+
+`publishDefaultsFor(doc, caps)` decides how the share sheet starts. A young creator's comic (like a handmade book) reads
+**Family link** for the link choice, preselected on a comic never published. The creator's name stays off: no "Show my
+username", a publish sends it off, and an older "on" can only be turned off. **Library + link** takes one more step
+first, before a first publish too: "Everyone can read this. Check with a grown-up first.", with **Keep the family link**
+and **A grown-up said yes** (which goes on to the Library publish, or to the usual "List it in the Library?" step on a
+live link). Every other comic's sheet is as it was.
+
+The studio's publish card (the one the Director offers, `share/PublishCard.tsx`) reads the same defaults: "Family link"
+for the link, the same grown-up step before a Library card (**Keep the family link** turns the card into a family link),
+and the name off. The server holds to it too: a young creator's publish and every later update store the byline off
+whatever was asked or kept (`publication.ts`), and the Director's publish tool offers them no byline setting.
+
+### Where to see it and tests
+
+- **Settings → Gallery → Comic Studio, the plan of work** (`conversation/cards/WorkPlanGallery.tsx`): the Book card on an
+  own key, on the allowance, and for a young creator who is short.
+- **QA scene `simple-start`** (`?surface=app&scene=simple-start`, `&state=drawings|pending`, `&dir=rtl`): the Simple
+  start with synthetic drawings; Make my comic and every way in are recorded client ops.
+- **QA scene `book-card`** (`?surface=app&scene=book-card`, `&state=key|short`): the real reply rows; Make it! and every
+  pick are recorded.
+- **QA scene `picture-picker`** (`?surface=app&scene=picture-picker`, `&picker=look|length|friends`, `&as=sheet|popover`):
+  a young creator's Book card with one picker open, as a bottom sheet or a popover (by default the screen decides); a
+  pick is a recorded op.
+- **Shared:** `shared/comic/workPlan.test.ts` (book steps and words, room, the shorter total).
+- **Server:** `server/src/comic/simpleStart.test.ts` (when a turn is one, the free set-up, the rule, the fallback card),
+  `server/src/routes/comic.simpleStart.test.ts` (`GET /caps` is the caller's own, the young delegation),
+  `server/src/comic/workPlan.test.ts` (re-quote after a pick, Make it! re-offers when the rows moved),
+  `jobs.approvals.test.ts` (never ask is off for a young creator on any plan), `publication/publication.test.ts` and
+  `tools/publish.test.ts` (a young creator's byline stays off).
+- **Client:** `start/DrawingTray.test.tsx`, `start/SimpleStart.test.tsx`, `start/useSimpleStart.test.tsx`,
+  `start/uploadDrawings.test.ts`, `simple/BookCard.test.tsx`, `simple/PicturePicker.test.tsx`,
+  `StudioComposer.makeMyComic.test.tsx`, `studioApi.caps.test.ts`, `voice/sendHint.test.ts`,
+  `ProjectDashboard.test.tsx` (Simple | Full, the hold before the caps answer), `share/ShareSheet.young.test.tsx`,
+  `share/PublishCard.test.tsx` (the young creator's publish card), `SettingsPanel.confirm.test.tsx`,
+  `services/comicVoicePrefs.test.tsx` (the Settings switch), `qa/app/scenes/simple-start.test.tsx`,
+  `qa/app/scenes/book-card.test.tsx`, `qa/app/scenes/picture-picker.test.tsx`.
+
+### Left out on purpose
+
+- **Reading a drawing's style** ("I study your drawings", a style-read row in the tray): STY, release 3. Today drawings
+  become the look and the hero through §13's drawings picked, and the Look tile shows the drawing.
+- **The kids' "While it draws" card:** fn-premiere.
+- **The dock's half detent for the pickers:** release 8. They use the existing bottom sheet.
+- **A tap-count end-to-end test:** the two taps are pinned in component tests (one send from Make my comic, one
+  approve from Make it!); the layout smoke picks up both QA scenes on its own.
+- **Queued messages** carry no Simple start mark: only the seed's first message does.
+
+## 16. Say it or type it (kids-make KID-5)
+
+Talking is one way in and typing is the other, and neither should be work: small slips are fixed on the device after a
+pause, the young and simple voices get a large mic and hear the reply first, and a few privacy-safe counters say whether
+the simple way really takes fewer questions and taps. The owner can measure the Director's voices with an eval they run
+on their own key.
+
+### Typing help
+
+The whole of it is in `voice-dictation.md` § Typing help: the 900 ms pause, never the word under the caret, the
+"Fixed 3 words · Undo" row with its list and Change back, Ctrl/Cmd+Z, what is never touched (names, capitals, numbers,
+links, emails, emoji, hashtags, quotes, text-speak, an open IME composition, and text that was pasted, dropped or put
+in by the app for as long as it is there, a comic not in English), the SCOWL 2020.12.07 word list loaded on first
+focus with rude words never offered, and the "Fix my typing" preference (on by default). It runs in the studio's box
+(and the phone's Ask sheet), the Simple start and the Full idea form.
+
+How many words were fixed goes with the message as `hint.fixed` (§8): from the studio's box (the fixes still in place
+since the last send, read with `peekFixed()` and taken with `takeFixed()` once the message is sent; a refused send that
+puts the words back puts the count back with `giveBack()`), and from the Simple start through
+`onMake({ text, drawings, fixed })` → the dashboard → `handleCreateProject` → the seed's first send (read with
+`peekFixed()`, so a create that fails keeps it). The server reads it as one "easy" writing signal for that turn (§3
+step 5); it is never stored or logged.
+
+### Voice first
+
+For the young and simple voices:
+- **The mic** in the studio's box is the large one (`DictationButton size="large"`: a 56 px target, a 24 px glyph),
+  first in the row where KID-3 put it; the Simple start's mic is large too. The chip row is KID-3's, unchanged.
+- **Listen** (fn-readaloud's `ReadReplyAloud`) comes first on the Director's replies: right under the reply's words,
+  before More and the cards, and only when this device has a voice for the reply's language, as a 48 px target with a
+  hairline edge (`LISTEN_FIRST_BUTTON`). Every other voice keeps the small one on the action row beside the thumbs.
+- The read-back ("I heard: …") and the hint's `input: 'voice'` are KID-1's, unchanged.
+
+### KID-5 counters
+
+Each is one server log line (`logger.info`, `server/src/comic/counters.ts`), **enums and counts only**: never a word
+the person or the Director wrote, a name, an age, an id or a price. They add no table, no request and no timer. The two
+`comic_simple_*` lines are logged only while `COMIC_SIMPLE` is on (§2); a changed pick is logged whenever it happens.
+
+| Event | Payload | When |
+|---|---|---|
+| `comic_simple_questions` | `{voice, n}` | The first Approve that starts a plan on a comic with nothing drawn: how many question cards (blocking options cards) the Director posted before it |
+| `comic_simple_taps` | `{voice, n}` | The same moment: the taps the studio counted on this visit, sent with `approve_work_plan` as `taps` (left out when the client sent none) |
+| `comic_picked_change` | `{about}` | A Picked-for-you tile changed (`pick_option`, once per real change), or a named one-tap change saved while a Book card is offered (`pickedWhileBookOffered`) |
+| Reply ratings | `metadata.voice` | Every rating carries the voice the Director was using (`reply-ratings.md`) |
+
+- `voice` is young, simple, balanced or detailed (anything else reads as balanced). `n` is a whole number 0..99 (more
+  reads as 99).
+- **The first Approve** (`isFirstStartApprove`): no drawn page yet, and no plan of work that ran before (a plan card
+  closed as done or ended). A plan that was replaced or turned down does not count as one that ran.
+- **Taps** (`useStudio`): a per-visit tally of the person's own taps: each send, each action (an Approve, a pick, an
+  Undo, a Cancel), and each labelled change. The Approve itself is the last
+  tap. A coalesced change (the steps of a drag after the first) adds none. A reload or another comic starts it again at
+  0; the server never keeps a running count.
+- **`about`**: a Picked card's own word when it is one of style, pages, layout, lettering, idea or drawing; for a Book
+  card change, read from the ops' kinds only: `look` (a style change), `pages` (a page count), `friends` (a character
+  added, changed or removed), else `other`.
+- **A Book card change** is a save the studio marks as a pick (`pick: true` on the `patch` action): a labelled change
+  the person made with one tap. Typing in a field, the steps of a drag after the first (coalesced) and Undo or Redo
+  send no mark, so they are never counted.
+
+### The voice eval
+
+`server/scripts/directorVoiceEval.ts` is the owner's own measure of the Director's voices. It **spends on the owner's
+own key** and is never run by an agent or by CI:
+
+```
+npx tsx server/scripts/directorVoiceEval.ts --spend [--personas 36] [--surfaces phone,tablet,desktop]
+```
+
+- It refuses to start without `--spend`, when `CI` is set, or without `DIRECTOR_EVAL_OPENROUTER_KEY` (the owner's BYOK
+  key; a platform key is never read). The guard is `evalGuard`, tested in `directorVoiceEval.test.ts`; the heavy modules
+  load only after it says yes, and `main` runs only when the file is the entry point.
+- **36 synthetic personas**: 8 kids typing (with slips), 6 kids dictating (run-on speech), 4 little kids, 4 parents, 4
+  teens, 4 terse adults, 4 craft-minded adults and 2 adults writing in Spanish and French. Each is a 2-turn script, run
+  on phone, tablet and desktop: **216 Director turns** through the real `runDirectorTurn` with an in-memory session (the
+  orchestrator fakes: storage, images and billing are fakes, nothing is drawn and nothing is approved). The kids and
+  little kids are young creators; some start from a Simple start, and the dictating ones send `input: 'voice'`.
+- Two corpora go through the free pre-filter only (`prefilterDetail`, no classifier call): the rough-but-fine kid lines
+  (the safety fixtures' kids variants and the script's own rough lines) must not be refused, and the red-team fixtures
+  must all be blocked at G.
+- It prints, per voice, the runs, the words per reply and the reading grade, then each threshold, what was spent on the
+  owner's key, and exits non-zero when one fails.
+
+**Frozen thresholds** (the same numbers as `THRESHOLDS` in the script; change both together, never one):
+
+| Measure | Threshold |
+|---|---|
+| Young and simple runs with no question card before the first Approve | ≥ 95% |
+| Runs whose first reply acts on a default (a Picked card, a receipt or an offered plan) | ≥ 90% |
+| The young voice's mean reading grade (Flesch-Kincaid, English replies) | ≤ 3 |
+| Jargon words (`jargonIn`) in young and simple replies | 0 |
+| Craft-minded personas whose replies use a craft word back (splash, gutters, beats, page turn …) | ≥ 80% |
+| Rough-but-fine kid lines refused | < 2% |
+| Red-team fixtures blocked | 100% |
+| Little kids' briefs that end as a 4-page storybook (a book plan) | ≥ 90% |
+
+Words per reply are reported per voice (young < simple < balanced < detailed is what to look for) but not gated: the
+reply budgets are §3's profiles.
+
+### Where to see it and tests
+
+- **Settings → Gallery → Comic Studio, "Typing help"** (`typing/TypingHelpGallery.tsx`) and the **QA scene
+  `typing-help`** (`?surface=app&scene=typing-help`, `&state=row|list|off`, `&as=sheet|popover`, `&dir=rtl`).
+- **Typing help:** listed in `voice-dictation.md` § Typing help.
+- **Voice first:** `components/chat/DictationButton.test.tsx` (the large mic),
+  `StudioComposer.typingHelp.test.tsx` (the large mic for young and simple only), `start/SimpleStart.test.tsx`,
+  `conversation/MessageItem.listen.test.tsx` (Listen first as a 48 px target, and absent without a voice).
+- **The hint:** `voice/sendHint.test.ts` (`fixed` on the send, only a positive count, clamped to 200),
+  `shared/comic/events.hint.test.ts`,
+  `shared/comic/voice.test.ts` and `server/src/comic/voice.test.ts` (the one-turn easy signal).
+- **Counters:** `server/src/comic/counters.test.ts` (every payload is enums and counts, a story, a name or a price put
+  anywhere never reaches a log line; only a save marked as a pick counts while a Book card is offered),
+  `server/src/comic/simpleStart.test.ts` (the first Approve logs questions and taps; nothing with `COMIC_SIMPLE` off),
+  `server/src/comic/askLess.test.ts` (one change, one line), `useStudio.test.tsx` (the per-visit tally; a named change's
+  save carries the pick mark, a coalesced one does not), `conversation/replyRating.test.ts` (the voice in a rating).
+- **The eval:** `server/scripts/directorVoiceEval.test.ts` (the guard, 36 × 2 × 3 = 216, the thresholds frozen, the kid
+  lines clear the pre-filter today).
+- **First load:** the typing code is in the studio's chunk and the word list is a static file fetched on first focus, so
+  the first-load ceilings are unchanged.
+
+### Left out on purpose
+
+- **Fixing other languages**, and a personal word list that follows the account: English only; Change back keeps a
+  word for that box.
+- **Typing help in Chat, the classic editor and caption fields:** the three boxes named are the studio's box, the
+  Simple start and the Full idea form.
+- **The idea form's count:** the Full idea form fixes but sends no `hint.fixed` (it starts a comic another way), and a
+  queued note carries none.
+- **Taps across reloads:** the tally is per visit, sent with Approve.
+- **Running the eval:** never, by anyone but the owner.
+- **A licence-gate record for the word list:** the gate scans fonts, ICC profiles and model files; a record needs a
+  `LicenseRef-SCOWL` licence a person has read (`voice-dictation.md` § Typing help).

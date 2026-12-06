@@ -57,6 +57,12 @@ export interface EndCardProps {
   downloadBusy?: boolean;
   /** Compact type for small page boxes. */
   dense: boolean;
+  /**
+   * The owner's next steps after their premiere (fn-premiere, the studio's own reader only: never a shared, public or
+   * embedded one). They replace the filled and outlined row and the ghost row's Read again and Share; another
+   * language and Download stay.
+   */
+  ownerSteps?: React.ReactNode;
 }
 
 /** The card's words in one place, in the language of the book on screen (i18n/readerStrings; English fills a gap). */
@@ -128,7 +134,12 @@ const OUTLINED = `${BTN} px-5 text-[14px] border border-[var(--ds-reader-ink)] b
 /** The ghost row: words and an icon, a wash only on hover. */
 const GHOST = `${BTN} px-4 text-[13px] bg-transparent text-[var(--ds-reader-ink)] hover:bg-[var(--ds-reader-wash)]`;
 
-export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, language, onReadAgain, onShare, onDownload, downloadBusy, dense }) => {
+/** The card's recipes, for another page of the book drawn the same way (the Storyboard's last page: ink on paper). */
+export const END_CARD_RECIPES = { focus: PAPER_FOCUS, filled: FILLED, outlined: OUTLINED, ghost: GHOST } as const;
+
+export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, active, chapters, language, onReadAgain, onShare: shareProp, onDownload, downloadBusy, dense, ownerSteps }) => {
+  // The owner's premiere steps carry their own Share (the private link) and Read again.
+  const onShare = ownerSteps ? undefined : shareProp;
   // The doc on screen is the edition being read: the card speaks its language and declares it (lang, dir).
   const lang = doc.format.language || 'en';
   const copy = React.useMemo(() => copyFor(readerT(lang)), [lang]);
@@ -188,7 +199,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             ))}
           </ol>
         )}
-        {next && (
+        {!ownerSteps && next && (
           // A copy of the filled link (see the header): a tap anywhere on the card opens it, with no second tab stop.
           <a
             href={next.href}
@@ -219,6 +230,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             </div>
           </a>
         )}
+        {ownerSteps ?? (
         <div className="mt-2 flex max-w-full flex-wrap justify-center gap-2">
           {primary.kind === 'readAgain' ? (
             readAgain
@@ -235,9 +247,10 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             </a>
           )}
         </div>
-        {(primary.kind !== 'readAgain' || onShare || otherLang || onDownload) && (
+        )}
+        {((!ownerSteps && primary.kind !== 'readAgain') || onShare || otherLang || onDownload) && (
           <div className="flex max-w-full flex-wrap justify-center gap-1">
-            {primary.kind !== 'readAgain' && readAgain}
+            {!ownerSteps && primary.kind !== 'readAgain' && readAgain}
             {onShare && (
               <button type="button" onClick={onShare} className={GHOST}>
                 <Share2 className="h-4 w-4" aria-hidden /> {copy.share}

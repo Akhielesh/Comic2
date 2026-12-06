@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   deriveVoice,
+  fixedLeansEasy,
   fullReplyText,
   jargonIn,
   latestStatedAge,
@@ -112,6 +113,17 @@ describe('writingSignals', () => {
     expect(writingSignals([{ text: script }])).toBeNull();
     expect(writingSignals([{ text: 'x '.repeat(400) + 'splash page gutter' }])).toBeNull();
     expect(writingSignals([{ text: 'Simpler words please', option: true }])).toBeNull();
+  });
+  it('typing help fixing at least 3 words and a fifth of a message counts as one ask for easy words (KID-5)', () => {
+    expect(writingSignals([{ text: 'the dragn flew ovr teh hill', fixed: 3 }])).toBe('simple');
+    expect(fixedLeansEasy({ text: 'the dragn flew ovr teh hill', fixed: 3 })).toBe(true);
+    expect(fixedLeansEasy({ text: 'the dragn flew ovr teh hill', fixed: 2 })).toBe(false);
+    expect(fixedLeansEasy({ text: 'word '.repeat(20), fixed: 3 })).toBe(false);
+    expect(fixedLeansEasy({ text: '', fixed: 3 })).toBe(false);
+    expect(fixedLeansEasy({ text: 'a b c', fixed: Number.NaN })).toBe(false);
+    // A paste is never read, whatever its count; craft words still cancel it.
+    expect(writingSignals([{ text: 'x '.repeat(400), fixed: 100 }])).toBeNull();
+    expect(writingSignals([{ text: 'splash page with pacing beats', fixed: 3 }])).toBeNull();
   });
   it('mixed or empty signals stay balanced', () => {
     expect(writingSignals([])).toBeNull();

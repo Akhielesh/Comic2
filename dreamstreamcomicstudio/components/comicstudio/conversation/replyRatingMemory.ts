@@ -6,6 +6,7 @@
 
 import type { FeedbackVoteValue } from '../../../apiTypes';
 import type { Msg } from '../../../shared/comic/doc';
+import type { Voice } from '../../../shared/comic/voice';
 import { submitFeedback } from '../../../services/feedback';
 import { replyRatingInput, withdrawReplyRating } from './replyRating';
 
@@ -23,10 +24,11 @@ export interface RatingEntry {
   share: boolean;
 }
 
-/** What a rating sends: the reply's facts and the comic it belongs to. */
+/** What a rating sends: the reply's facts, the comic it belongs to, and the Director's voice (an enum, KID-5). */
 export interface RatingSubject {
   msg: Pick<Msg, 'id' | 'cards' | 'nextSteps'>;
   comicId?: string | null;
+  voice?: Voice;
 }
 
 export const IDLE_RATING: RatingEntry = Object.freeze({ status: 'idle', vote: null, note: '', share: false });
@@ -79,7 +81,7 @@ export const sendRating = async (key: string, subject: RatingSubject, vote: Feed
   const cur = getRating(key);
   if (!SENDABLE.has(cur.status)) return cur.status;
   write(key, { ...cur, vote, status: cur.status === 'failed' ? 'resending' : 'sending', ...(note ? { note: note.text, share: note.share } : {}) });
-  const result = await submitFeedback(replyRatingInput(subject.msg, subject.comicId, vote, note));
+  const result = await submitFeedback(replyRatingInput(subject.msg, subject.comicId, vote, note, subject.voice));
   const status: RatingStatus = result.persisted ? 'sent' : 'failed';
   write(key, { ...getRating(key), status });
   return status;

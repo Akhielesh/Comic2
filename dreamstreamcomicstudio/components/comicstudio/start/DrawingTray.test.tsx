@@ -1,0 +1,165 @@
+// KID-4 (docs/features/simple-creation.md § Make my comic): the drawings tray New comic's Simple start holds drawings in
+// before the comic exists. Up to six, made ready on this device one at a time, each with its state in words; nothing is
+// uploaded here. Synthetic files only; the preparation is faked (no canvas in jsdom).
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { PrepareError, type PreparedImage } from '../refs/downscale';
+import { DUPLICATE_COPY, DrawingTray, FULL_COPY, MAX_DRAWINGS, NOT_A_PICTURE_COPY, useDrawingTray, type DrawingTrayDeps } from './DrawingTray';
+
+afterEach(cleanup);
+
+const file = (name: string, type = 'image/png', body = name) => new File([body], name, { type });
+
+const prepared = (f: Blob & { name?: string }, hash = `h-${f.name}`): PreparedImage => ({
+  blob: f,
+  mimeType: f.type,
+  w: 800,
+  h: 600,
+  hash,
+  name: f.name || 'drawing.png',
+  bytes: f.size,
+  sourceBytes: f.size
+});
+
+const deps = (over: Partial<DrawingTrayDeps> = {}): DrawingTrayDeps & { revoked: string[] } => {
+  const revoked: string[] = [];
+  let n = 0;
+  return {
+    revoked,
+    prepare: async (f) => prepared(f),
+    reject: async () => null,
+    createUrl: () => `blob:drawing-${(n += 1)}`,
+    revokeUrl: (url) => revoked.push(url),
+    ...over
+  };
+};
+
+const Harness: React.FC<{ d: DrawingTrayDeps }> = ({ d }) => {
+  const tray = useDrawingTray(d);
+  return (
+    <>
+      <DrawingTray tray={tray} />
+      <span data-testid="ready">{tray.ready.map((r) => r.name).join(',')}</span>
+      <span data-testid="busy">{String(tray.busy)}</span>
+    </>
+  );
+};
+
+const pick = (files: File[]) => {
+  const input = document.querySelector<HTMLInputElement>('[data-drawing-input="pick"]')!;
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  fireEvent.change(input);
+};
+
+describe('DrawingTray', () => {
+  it('a picked drawing reads "Getting ready…", then "Ready" with its picture; nothing else happens', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const d = deps({ prepare: async (f) => (await gate, prepared(f)) });
+    render(<Harness d={d} />);
+    const add = screen.getByRole('button', { name: 'Add my drawings' });
+    expect(add).toHaveAccessibleDescription(`Up to ${MAX_DRAWINGS}, or drop them here`);
+    pick([file('bo.png')]);
+    const list = await screen.findByRole('list', { name: 'Your drawings' });
+    expect(within(list).getByText('Getting ready…')).toBeInTheDocument();
+    expect(screen.getByTestId('busy')).toHaveTextContent('true');
+    await act(async () => release());
+    expect(await within(list).findByText('Ready')).toBeInTheDocument();
+    expect(within(list).getByRole('img', { name: 'Drawing 1' })).toHaveAttribute('src', 'blob:drawing-1');
+    expect(screen.getByTestId('ready')).toHaveTextContent('bo.png');
+    expect(screen.getByTestId('busy')).toHaveTextContent('false');
+  });
+
+  it('a drawing that cannot be opened says so, and Try again makes it ready', async () => {
+    let fail = true;
+    const d = deps({
+      prepare: async (f) => {
+        if (fail) throw new PrepareError('decode', 'That file couldn’t be opened as an image.');
+        return prepared(f);
+      }
+    });
+    render(<Harness d={d} />);
+    pick([file('kite.png')]);
+    expect(await screen.findByText('Couldn’t add this one')).toBeInTheDocument();
+    // Why, in words a sighted creator sees (not only a tooltip or screen-reader text), and Try again carries it too.
+    const why = screen.getByText(/^Drawing 1: That file couldn.t be opened as an image\.$/);
+    expect(why).toBeVisible();
+    expect(why).not.toHaveClass('sr-only');
+    expect(screen.getByRole('button', { name: 'Try again, drawing 1' })).toHaveAccessibleDescription(why.textContent ?? '');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again, drawing 1' }));
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.queryByText(/^Drawing 1:/)).toBeNull();
+  });
+
+  it('a file that is too big has no Try again (it would never work)', async () => {
+    const d = deps({ reject: async () => 'That photo is over 40 MB — choose a smaller one.' });
+    render(<Harness d={d} />);
+    pick([file('huge.png')]);
+    expect(await screen.findByText('Couldn’t add this one')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+    expect(screen.getByText('Drawing 1: That photo is over 40 MB — choose a smaller one.')).toBeVisible();
+  });
+
+  it('six at most: the rest are left out and said once; Add is off while it is full', async () => {
+    render(<Harness d={deps()} />);
+    pick(Array.from({ length: MAX_DRAWINGS + 2 }, (_, i) => file(`d${i}.png`)));
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(MAX_DRAWINGS));
+    expect(screen.getByRole('status')).toHaveTextContent(FULL_COPY);
+    expect(screen.getByRole('button', { name: 'Add my drawings' })).toBeDisabled();
+  });
+
+  it('the same drawing twice comes along once', async () => {
+    const d = deps({ prepare: async (f) => prepared(f, 'same-hash') });
+    render(<Harness d={d} />);
+    pick([file('a.png')]);
+    await screen.findByText('Ready');
+    pick([file('a-copy.png')]);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(DUPLICATE_COPY));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('only pictures come along (a dropped text file is left where it was)', async () => {
+    render(<Harness d={deps()} />);
+    pick([file('notes.txt', 'text/plain'), file('bo.png')]);
+    await screen.findByText('Ready');
+    expect(screen.getByRole('status')).toHaveTextContent(NOT_A_PICTURE_COPY);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('Remove (a 44 px target) drops the drawing, frees its picture and puts the focus on Add my drawings', async () => {
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+    const d = deps();
+    render(<Harness d={d} />);
+    pick([file('bo.png'), file('pip.png')]);
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2));
+    const remove = screen.getByRole('button', { name: 'Remove drawing 1' });
+    expect(remove.className).toContain('size-11');
+    fireEvent.click(remove);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(d.revoked).toEqual(['blob:drawing-1']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add my drawings' }));
+    expect(screen.getByTestId('ready')).toHaveTextContent('pip.png');
+    raf.mockRestore();
+  });
+
+  it('a drop of pictures adds them', async () => {
+    render(<Harness d={deps()} />);
+    const zone = document.querySelector('[data-drawing-tray]')!;
+    fireEvent.drop(zone, { dataTransfer: { files: [file('dropped.png')], types: ['Files'] } });
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+  });
+
+  it('leaving the page frees every picture it made', async () => {
+    const d = deps();
+    const { unmount } = render(<Harness d={d} />);
+    pick([file('a.png'), file('b.png')]);
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2));
+    unmount();
+    expect(d.revoked.sort()).toEqual(['blob:drawing-1', 'blob:drawing-2']);
+  });
+});

@@ -2,6 +2,7 @@
 // busy pages → 409, render_use allow-list (only this comic's own images, never blocked ones).
 import { describe, expect, it } from 'vitest';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
+import { inverseOps } from '../../../../shared/comic/undo.js';
 import { emptyRender, isPageStale, pageSpecHash, type AssetRef, type ComicDoc, type RefAsset } from '../../../../shared/comic/doc.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { plannedDoc } from '../orchestrator.fakes.js';
@@ -175,6 +176,21 @@ describe('book', () => {
     rejects(() => run(doc, { op: 'book', patch: { credits: Array.from({ length: 9 }, () => 'c') } }), 400);
     rejects(() => run(doc, { op: 'book', patch: { credits: ['x'.repeat(121)] } }), 400);
     rejects(() => run(doc, { op: 'book', patch: {} }), 400);
+    rejects(() => run(doc, { op: 'book', patch: { castPage: 'yes' } }), 400);
+    rejects(() => run(doc, { op: 'book', patch: { titlePage: null } }), 400);
+  });
+  it('Undo of switching Meet the cast on goes through: the inverse’s null reads as off', () => {
+    // Every comic before Meet the cast has no castPage key; Undo's inverse names it as null (restoreFull).
+    const doc = fixture();
+    expect(doc.book && 'castPage' in doc.book).toBe(false);
+    const ops = sanitizePatchOps(doc, [{ op: 'book', patch: { castPage: true } }], sctx());
+    const on = applyOps(doc, ops);
+    expect(on.book).toMatchObject({ castPage: true });
+    const inverse = inverseOps(doc, ops);
+    expect(inverse).toEqual([{ op: 'book', patch: expect.objectContaining({ castPage: null }) }]);
+    const undone = applyOps(on, sanitizePatchOps(on, inverse, sctx()));
+    expect(undone.book).toEqual(doc.book);
+    expect(undone.book && 'castPage' in undone.book).toBe(false);
   });
 });
 

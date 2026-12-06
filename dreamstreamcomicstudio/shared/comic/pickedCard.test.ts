@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, isChoiceAction, normalizeDoc, normalizeOptionsCard, NON_SPEND_ACTION_TYPES, type Card, type ComicDoc, type Msg, type NextStep } from './doc';
 import { buildSettleIndex, carriesAsk, cardSettle, isOpenQuestion, isPickedCard, outcomeForModel, summaryOf } from './settle';
-import { chipPolicy, comicDone, isBlockingCard, isYouDecide, MAKE_ANOTHER, MUST_ASK_ABOUTS, offersYouDecide, PICK_A_LOOK, READ_IT, voiceChips, voiceSteps, YOU_DECIDE } from './chipPolicy';
+import { chipPolicy, comicDone, isBlockingCard, isQuietStep, isReadToMeStep, isYouDecide, MAKE_ANOTHER, MUST_ASK_ABOUTS, offersYouDecide, PICK_A_LOOK, READ_IT, READ_TO_ME, voiceChips, voiceSteps, YOU_DECIDE } from './chipPolicy';
 
 type OptionsCard = Extract<Card, { type: 'options' }>;
 
@@ -160,12 +160,33 @@ describe('the chip table per voice', () => {
     expect(voiceSteps([styles, sheets, plan], 'detailed', fresh)).toEqual([styles, sheets, plan]);
   });
 
-  it('done reads Read it · Make another for young and simple', () => {
+  it('done reads Read to me · Read it · Make another for young, Read it · Read to me · Make another for simple', () => {
     const read: NextStep = { label: 'Read it', client: { type: 'open_reader', immersive: true } };
     const share: NextStep = { label: 'Share it', client: { type: 'open_share' } };
-    expect(voiceSteps([read, share], 'young', done)).toEqual([read, MAKE_ANOTHER]);
-    expect(voiceSteps([share], 'simple', done).map((s) => s.label)).toEqual(['Read it', 'Make another']);
+    expect(voiceSteps([read, share], 'young', done)).toEqual([READ_TO_ME, read, MAKE_ANOTHER]);
+    expect(voiceSteps([share], 'simple', done).map((s) => s.label)).toEqual(['Read it', 'Read to me', 'Make another']);
     expect(voiceSteps([read, share], 'balanced', done)).toEqual([read, share]);
+    // Read to me opens the book reading aloud; a Read to me the server already sent is not doubled.
+    expect(READ_TO_ME.client).toEqual({ type: 'open_reader', immersive: true, readAloud: true });
+    expect(voiceSteps([READ_TO_ME, read], 'young', done)).toEqual([READ_TO_ME, read, MAKE_ANOTHER]);
+  });
+
+  it('Make another is quiet: it never counts toward the voice’s cap of two', () => {
+    for (const voice of ['young', 'simple'] as const) {
+      const steps = voiceSteps([], voice, done);
+      expect(chipPolicy(steps, { voice }), voice).toEqual(steps);
+      expect(chipPolicy(steps.map((step) => ({ step })), { voice, stepOf: (c) => c.step }), voice).toHaveLength(3);
+    }
+    expect(isQuietStep(MAKE_ANOTHER)).toBe(true);
+    expect(isQuietStep(READ_TO_ME)).toBe(false);
+    // Without it, the cap holds as before.
+    expect(chipPolicy([READ_TO_ME, READ_IT, { label: 'Share it' }], { voice: 'young' })).toEqual([READ_TO_ME, READ_IT]);
+  });
+
+  it('"Read to me" said as words opens the reader reading aloud', () => {
+    expect(isReadToMeStep(READ_TO_ME)).toBe(true);
+    expect(isReadToMeStep(READ_IT)).toBe(false);
+    expect(voiceSteps([{ label: 'Read to me' }], 'balanced', done)).toEqual([READ_TO_ME]);
   });
 
   it('a page out of date or a cover still to draw is work left: its fix chips stay, never Make another', () => {
@@ -200,7 +221,9 @@ describe('the chip table per voice', () => {
     const words: Chip[] = [{ step: { label: 'Read it' }, legacy: true }, { step: { label: 'Make another' }, legacy: true }];
     for (const voice of ['young', 'simple', 'balanced'] as const) {
       const out = voiceChips(words, voice, done, (c) => c.step, (step) => ({ step }));
-      expect(out[0], voice).toEqual({ step: READ_IT });
+      expect(out, voice).toContainEqual({ step: READ_IT });
+      // Young hears Read to me first; the others read first.
+      expect(out[0], voice).toEqual({ step: voice === 'young' ? READ_TO_ME : READ_IT });
       expect(out.some((c) => c.legacy), voice).toBe(false);
     }
   });

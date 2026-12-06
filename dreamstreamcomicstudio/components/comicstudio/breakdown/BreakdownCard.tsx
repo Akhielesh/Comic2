@@ -93,6 +93,7 @@ import {
 import { composeInStudio } from '../conversation/composerBus';
 import { CardShell, ChipBadge, ChipButton, GhostButton, PrimaryButton, Segmented, cx } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
+import { storyboardOffered } from '../confidence/storyboardModel';
 import { noticePrice } from '../conversation/cards/NoticeCard';
 import { useCostFormat, type CostFormat } from '../conversation/cost';
 import type { PriceBook } from '../../../shared/comic/modelLock';
@@ -933,6 +934,9 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
           ? `${approved ? '' : 'Nothing is drawn until you approve. '}${quote.model} · ${plural(quote.imageCount, 'image')}${byok ? ' · your own key' : ''}.`
           : null;
   const note = inGate ? null : [heldNote, baseNote].filter(Boolean).join(' ') || null;
+  // "Read the plan" (dr-storyboard): every planned page in the real reader before it is drawn. Free, so it never sits
+  // inside an approval (whose Approve is the one action there).
+  const readPlan = !inGate && storyboardOffered(doc);
   // "Want more moments? Add a page" (plan §4.1): the page count stays the user's choice; the price is one more page.
   const moments = !inGate && !subset && !allDrawn && book.moments && book.moments.addPageUsd > 0 ? book.moments : null;
   const lastPageN = doc.pages.reduce((n, p) => Math.max(n, p.n), 0);
@@ -967,9 +971,20 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         />
       )}
       {detail}
-      {(primary || (!inGate && pro)) && (
+      {(primary || (!inGate && pro) || readPlan) && (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           {primary}
+          {readPlan && (
+            <GhostButton
+              size="sm"
+              className="tap-target"
+              title="Read every planned page in the reader before it is drawn. Free."
+              data-action="read-plan"
+              onClick={() => studio.runClientAction({ type: 'open_reader', storyboard: true })}
+            >
+              Read the plan
+            </GhostButton>
+          )}
           {!inGate && pro && !approved && !quote.nothing && !subset && (
             <GhostButton size="sm" className="tap-target" busy={isPending('approve-only')} disabled={starting} onClick={() => void run('approve-only', { type: 'approve_plan' })}>
               Approve only

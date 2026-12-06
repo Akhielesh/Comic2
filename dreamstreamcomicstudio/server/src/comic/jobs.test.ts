@@ -1052,7 +1052,8 @@ describe('message ordering (director.md §3.7)', () => {
     const conv = session.doc.conversation;
     expect(conv.map((m) => m.role)).toEqual(['user', 'assistant', 'assistant']);
     expect(conv[1].id).toBe(replyId);
-    expect(conv[1].cards?.map((c) => c.type)).toEqual(['renders']);
+    // The first page drawing also brings the free "While it draws" card (fn-premiere), after the live progress card.
+    expect(conv[1].cards?.map((c) => c.type)).toEqual(['renders', 'finishing']);
     expect(conv[2].text).toMatch(/^Page 1 is ready \(\$0\.\d\d\)\./);
     expect(conv[2].at).toBeGreaterThanOrEqual(conv[1].at);
     expect((conv[2].cards || []).some((c) => c.type === 'renders')).toBe(false);

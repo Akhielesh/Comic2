@@ -68,6 +68,7 @@ import {
   STREAM_ATTACH,
   confirmedAgoOf,
   hasLiveWork,
+  HINT_FIXED_MAX,
   type AttachmentTarget,
   type SteerRequest,
   type SteerResponse,
@@ -169,6 +170,7 @@ import {
   type QueuedNote
 } from './messageQueue';
 import { composeInStudio } from './conversation/composerBus';
+import { unlockSpeech } from '../../services/speech';
 // --- live turns: the module-scope stream registry (liveturn LT-2) ---
 import {
   begin as liveBegin,
@@ -236,6 +238,10 @@ interface OutgoingMessage {
   requeue?: { notes: QueuedNote[]; at: 'head' | 'tail' };
   /** The words came from dictation. */
   input?: 'voice';
+  /** New comic's Simple start (SendOptions.start). */
+  start?: 'simple';
+  /** Words typing help fixed in it (SendOptions.fixed). */
+  fixed?: number;
 }
 
 /** Extra state the conversation pane uses on top of the shared StudioController contract. */
@@ -349,6 +355,8 @@ const IMG_ERROR_WINDOW_MS = 120_000;
 /** Coalesce rapid edits (steppers, toggles) into one save. */
 const PATCH_DEBOUNCE_MS = 150;
 const MAX_PATCH_OPS = 200;
+/** The most taps an Approve reports (KID-5 counter; the server caps it the same way). */
+const TAPS_MAX = 99;
 /** A rev gap may be filled by another open stream; wait this long before refetching. */
 const GAP_GRACE_MS = 1500;
 /** Attach streams that broke in a row before the studio stops re-attaching (until the person comes back). */
@@ -429,6 +437,8 @@ interface QueuedPatch {
   recorded?: boolean;
   /** Undo/redo application: told whether the save failed and whether trying again could work. */
   onFailed?: (retryable: boolean) => void;
+  /** A named one-tap edit (a pick, a rename): its save says so (the comic_picked_change counter's only source). */
+  pick?: boolean;
 }
 
 // What a finished stream reported (StreamOutcome) and what `act()` resolves to (StudioActOutcome: the
@@ -490,13 +500,22 @@ export const withTimeZone = (request: StreamRequest, caps: StudioCaps): StreamRe
 };
 
 
-/** The hint for a message or an action (UseStudioDeps.hint); a source that throws sends none (a hint only shapes words). */
-const hintFrom = (deps: UseStudioDeps, input?: 'voice'): StudioHint | undefined => {
+/**
+ * The hint for a message or an action (UseStudioDeps.hint); a source that throws sends none (a hint only shapes words).
+ * A Simple start's first message always carries one, so the server knows to set the book up (KID-4): with no source it
+ * is the plain chat hint.
+ */
+export const hintFrom = (deps: Pick<UseStudioDeps, 'hint'>, input?: 'voice', start?: 'simple', fixed?: number): StudioHint | undefined => {
+  let hint: StudioHint | undefined;
   try {
-    return deps.hint?.(input);
+    hint = deps.hint?.(input);
   } catch {
-    return undefined;
+    hint = undefined;
   }
+  // Typing help's count (KID-5) rides on the hint the message already has; it never makes one on its own.
+  const fixes = typeof fixed === 'number' && Number.isFinite(fixed) && fixed > 0 ? Math.min(HINT_FIXED_MAX, Math.floor(fixed)) : 0;
+  if (start !== 'simple') return hint && fixes ? { ...hint, fixed: fixes } : hint;
+  return { ...(hint ?? { surface: 'desktop', input: input === 'voice' ? 'voice' : 'mouse', viewing: 'chat' }), start, ...(fixes ? { fixed: fixes } : {}) };
 };
 
 /** An action's stream carries the hint too, so the studio's own lines for it speak the same way (patches excluded). */
@@ -523,6 +542,12 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   /** The message stream whose director reply is still awaited (null: the composer may send). */
   const messageInFlightRef = useRef<string | null>(null);
   const actionsInFlightRef = useRef(new Set<string>());
+  /**
+   * The taps the person made in this comic on this visit: messages sent, card and button actions, named edits (KID-5,
+   * simple-creation.md § KID-5 counters). A count only, sent once with approve_work_plan as `taps` for the
+   * comic_simple_taps counter; a reload or another comic starts it again.
+   */
+  const tapsRef = useRef(0);
   const patchQueueRef = useRef<QueuedPatch[]>([]);
   const patchInFlightRef = useRef(false);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -669,6 +694,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     messageInFlightRef.current = null;
     queueReadyRef.current = null;
     actionsInFlightRef.current.clear();
+    tapsRef.current = 0;
     patchQueueRef.current.splice(0).forEach((p) => p.resolve());
     patchInFlightRef.current = false;
     refreshPromiseRef.current = null;
@@ -909,8 +935,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       count += next.ops.length;
     }
     const ops = batch.flatMap((b) => b.ops);
+    const pick = batch.some((b) => b.pick);
     patchInFlightRef.current = true;
-    const result = await runStream('patch', { kind: 'action', action: { type: 'patch', ops } }, { actionType: 'patch' });
+    const result = await runStream('patch', { kind: 'action', action: { type: 'patch', ops, ...(pick ? { pick: true as const } : {}) } }, { actionType: 'patch' });
     if (generation !== generationRef.current) {
       // Project switched; the queue was already reset. Still settle these callers' promises.
       batch.forEach((b) => b.resolve());
@@ -959,7 +986,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const enqueuePatch = useCallback(
     (
       ops: DocOp[],
-      opts: { record?: { label?: string; coalesce?: string } | null; onFailed?: (retryable: boolean) => void } = {}
+      opts: { record?: { label?: string; coalesce?: string } | null; onFailed?: (retryable: boolean) => void; pick?: boolean } = {}
     ): Promise<void> => {
       const list = (Array.isArray(ops) ? ops : []).filter((op) => op && typeof op === 'object' && typeof op.op === 'string');
       if (!list.length || !stateRef.current.base) return Promise.resolve();
@@ -988,7 +1015,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
               ops: chunk,
               resolve,
               ...(recorded ? { recorded: true } : {}),
-              ...(opts.onFailed ? { onFailed: opts.onFailed } : {})
+              ...(opts.onFailed ? { onFailed: opts.onFailed } : {}),
+              ...(opts.pick ? { pick: true } : {})
             });
           })
       );
@@ -1001,11 +1029,16 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
 
   /** User content edit (contract §13.1): undoable unless `undo: false`; drags/scrubs coalesce by key. */
   const patch = useCallback(
-    (ops: DocOp[], opts: PatchOptions = {}): Promise<void> =>
-      enqueuePatch(ops, {
+    (ops: DocOp[], opts: PatchOptions = {}): Promise<void> => {
+      // A named edit (a Look, Length or Friends pick, a rename) is one tap; typing in a field (coalesced) is not.
+      const pick = !!opts?.label && !opts.coalesce;
+      if (pick) tapsRef.current += 1;
+      return enqueuePatch(ops, {
         record: opts?.undo === false ? null : { label: opts?.label, coalesce: opts?.coalesce },
-        onFailed: opts?.onFailed
-      }),
+        onFailed: opts?.onFailed,
+        pick
+      });
+    },
     [enqueuePatch]
   );
 
@@ -1150,6 +1183,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(m.card ? { card: m.card } : {}),
         ...(m.requeue ? { requeue: m.requeue } : {}),
         ...(m.input ? { input: m.input } : {}),
+        ...(m.start ? { start: m.start } : {}),
+        ...(m.fixed ? { fixed: m.fixed } : {}),
         at: Date.now(),
         status: 'sending',
         streamId
@@ -1157,7 +1192,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       dispatch({ type: 'message_pending', message: pending });
       const attachments = [...m.files, ...m.inbox.map((inboxPath) => ({ inboxPath }))];
       const generation = generationRef.current;
-      const hint = hintFrom(depsRef.current, m.input);
+      const hint = hintFrom(depsRef.current, m.input, m.start, m.fixed);
       const request: StreamRequest & { card?: OptionCardAnswer } = {
         kind: 'message',
         text: m.text,
@@ -1226,6 +1261,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const files = (o.attachments || []).filter((a) => a && typeof a.dataUrl === 'string' && a.dataUrl);
       const inbox = [...new Set((o.inboxPaths || []).filter((p) => typeof p === 'string' && p))].slice(0, MAX_INBOX_ATTACHMENTS);
       if (!clean && !files.length && !inbox.length) return 'refused';
+      tapsRef.current += 1;
       // A typed "undo" is the editor's job: instant, free, never sent to the director (contract §13.1).
       if (!files.length && !inbox.length && TYPED_UNDO_RE.test(clean)) {
         typedUndo();
@@ -1242,7 +1278,19 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const focus = o.focus === 'selection' ? focusFromSelection(selectionRef.current) : o.focus;
       const card = o.card && typeof o.card.id === 'string' && o.card.id ? o.card : undefined;
       const input = o.input === 'voice' ? o.input : undefined;
-      const message: OutgoingMessage = { text: clean, files, inbox, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}), ...(card ? { card } : {}), ...(input ? { input } : {}) };
+      const start = o.start === 'simple' ? o.start : undefined;
+      const fixed = typeof o.fixed === 'number' && Number.isInteger(o.fixed) && o.fixed > 0 ? o.fixed : undefined;
+      const message: OutgoingMessage = {
+        text: clean,
+        files,
+        inbox,
+        ...(targets ? { targets } : {}),
+        ...(focus ? { focus } : {}),
+        ...(card ? { card } : {}),
+        ...(input ? { input } : {}),
+        ...(start ? { start } : {}),
+        ...(fixed ? { fixed } : {})
+      };
 
       if (!liveQueueOn(capsRef.current)) {
         // Queue off: one turn at a time, as before — but say so ('refused'), so the composer keeps the draft, and tell
@@ -1299,7 +1347,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(pending.attachmentTargets?.length ? { attachmentTargets: pending.attachmentTargets } : {}),
       ...(pending.focus ? { focus: pending.focus } : {}),
       ...(pending.card ? { card: pending.card } : {}),
-      ...(pending.input ? { input: pending.input } : {})
+      ...(pending.input ? { input: pending.input } : {}),
+      ...(pending.start ? { start: pending.start } : {}),
+      ...(pending.fixed ? { fixed: pending.fixed } : {})
     });
   }, [send]);
 
@@ -1340,10 +1390,12 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     async (action: StudioAction, actOpts?: ActOptions): Promise<StudioActOutcome> => {
       if (!action || typeof action !== 'object') return skippedOutcome();
       if (action.type === 'patch') {
+        tapsRef.current += 1;
         await patch(action.ops);
         return localOutcome;
       }
       if (action.type === 'cancel') {
+        tapsRef.current += 1;
         await cancel();
         return localOutcome;
       }
@@ -1359,6 +1411,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       const key = JSON.stringify(action);
       if (actionsInFlightRef.current.has(key)) return skippedOutcome();
       actionsInFlightRef.current.add(key);
+      tapsRef.current += 1;
+      // The Approve carries the visit's tap count (this tap included) for the comic_simple_taps counter (a count only).
+      const sent: StudioAction = action.type === 'approve_work_plan' ? { ...action, taps: Math.min(TAPS_MAX, tapsRef.current) } : action;
       const generation = generationRef.current;
       let gated = false;
       let beforeVersionId: string | undefined;
@@ -1367,7 +1422,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         const confirmedAgoMs = typeof actOpts?.confirmedAt === 'number' ? confirmedAgoOf(Date.now() - actOpts.confirmedAt) : undefined;
         const outcome = await runStream(
           'action',
-          { kind: 'action', action, ...(confirmedAgoMs ? { confirmedAgoMs } : {}) },
+          { kind: 'action', action: sent, ...(confirmedAgoMs ? { confirmedAgoMs } : {}) },
           {
             actionType: action.type,
             onEvent: (event) => {
@@ -1692,8 +1747,20 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       switch (action.type) {
         case 'open_reader':
           setTab('read');
+          // "Read to me": unlock speech inside this tap (iOS Safari only lets a gesture start it), then read aloud.
+          if (action.readAloud) unlockSpeech();
           // The Read tab host opens the immersive reader (or Guided View) on a new request.
-          setReaderRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, immersive: !!action.immersive, guided: !!action.guided, ...(action.intro ? { intro: true } : {}) }));
+          setReaderRequest((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            immersive: !!action.immersive || !!action.readAloud,
+            guided: !!action.guided,
+            ...(action.intro ? { intro: true } : {}),
+            ...(action.readAloud ? { readAloud: true } : {}),
+            // "Read the plan" (dr-storyboard): the Read tab opens the owner's Storyboard reader.
+            ...(action.storyboard ? { storyboard: true } : {}),
+            // The premiere's Read it (fn-premiere): the cover intro, then the owner's next steps at The End.
+            ...(action.premiere ? { premiere: true } : {})
+          }));
           return;
         case 'open_page':
           if (typeof action.pageId === 'string' && action.pageId) openPage(action.pageId);

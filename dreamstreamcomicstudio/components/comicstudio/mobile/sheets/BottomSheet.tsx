@@ -275,7 +275,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       onFocusCapture={onFocusCapture}
       className={cn(
         `fixed inset-x-0 z-[86] mx-auto flex w-full max-w-[640px] flex-col overflow-hidden rounded-t-[var(--sheet-radius,20px)] ${HAIRLINE} border-b-0 bg-[var(--ds-surface-strong)] shadow-[0_-8px_40px_rgba(0,0,0,0.18)] backdrop-blur-xl focus:outline-none`,
-        ff.reducedMotion ? 'animate-fade-in' : 'studio-reveal',
+        // Under reduced motion the sheet is simply there: no slide and no fade (the fade-in also lifts 10 px).
+        !ff.reducedMotion && 'studio-reveal',
         motion,
         className
       )}
@@ -339,7 +340,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   return createPortal(
     modal ? (
       <>
-        <div className="fixed inset-0 z-[85] bg-black/30 animate-fade-in" aria-hidden onClick={close} data-sheet-scrim />
+        <div className="fixed inset-0 z-[85] bg-black/30 animate-fade-in motion-reduce:animate-none" aria-hidden onClick={close} data-sheet-scrim />
         {sheet}
       </>
     ) : (

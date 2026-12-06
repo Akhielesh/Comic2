@@ -1,16 +1,22 @@
 /**
  * "How the Director talks" (docs/features/simple-creation.md § Preferences): the account's voice for Comic Studio's
- * Director — Automatic, Simple, Balanced or Detailed, each with a sample reply. "Start new comics the simple way" waits
- * for SimpleStart (KID-4), the thing it turns on: until then the card shows no switch that does nothing, and the stored
- * `startSimple` field only round-trips. Like Appearance it applies at once, with no Save, and follows the account to every device (services/comicVoicePrefs.ts
+ * Director — Automatic, Simple, Balanced or Detailed, each with a sample reply — and "Start new comics the simple way"
+ * (KID-4: New comic opens on the Simple start; the same stored choice as New comic's Simple | Full). The switch shows only
+ * where the simple voices are on for the account (its caps, read once per page session), so it never does nothing; a
+ * young creator who never chose reads it on (simple by default under 13). Like Appearance it applies at once, with no
+ * Save, and follows the account to every device (services/comicVoicePrefs.ts
  * through cloudSync). A comic can still pick its own voice from the studio's ⋯ menu, or by saying "talk simpler".
+ * "Fix my typing" (KID-5, docs/features/voice-dictation.md § Typing help) is for everyone, on unless turned off: small
+ * typos fixed on the device after a pause, in the studio's box and both New comic boxes.
  * Rows are 48 px tall under a coarse pointer.
  */
-import React, { useId } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { cn } from '../../lib/utils';
 import { RADIUS_CONTROL, SECTION_TITLE } from '../chat/studioDesign';
 import { VOICE_SAMPLES } from '../../shared/comic/voice';
 import { useComicVoicePrefs, type VoicePreference } from '../../services/comicVoicePrefs';
+import type { StudioCaps } from '../../shared/comic/capabilities';
+import { Switch } from '../ds/Switch';
 
 interface Choice {
   value: VoicePreference;
@@ -32,10 +38,31 @@ const ROW = cn(
   RADIUS_CONTROL
 );
 
-export function DirectorVoiceCard({ userId, className }: { userId: string | null | undefined; className?: string }): React.ReactElement {
+/** The account's own caps (GET /api/comic/caps, once per page session; Comic Studio's API loads only when Settings asks). */
+const loadAccountCaps = (userId: string): Promise<StudioCaps | null> => import('../comicstudio/studioApi').then((m) => m.fetchCaps(userId)).catch(() => null);
+
+export function DirectorVoiceCard({ userId, className, loadCaps = loadAccountCaps }: { userId: string | null | undefined; className?: string; loadCaps?: (userId: string) => Promise<StudioCaps | null> }): React.ReactElement {
   const [prefs, setPrefs] = useComicVoicePrefs(userId);
   const name = useId();
+  const switchId = useId();
+  const typingId = useId();
+  const [caps, setCaps] = useState<StudioCaps | null>(null);
+  const loader = useRef(loadCaps);
+  loader.current = loadCaps;
+  useEffect(() => {
+    setCaps(null);
+    if (!userId) return;
+    let live = true;
+    void loader.current(userId).then((c) => {
+      if (live) setCaps(c);
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+  const startSimple = prefs.startSimple ?? caps?.youngCreator === true;
   const current: VoicePreference = prefs.voice ?? 'auto';
+  const typingHelp = prefs.typingHelp !== false;
   return (
     <div className={className}>
       <h3 className={SECTION_TITLE}>How the Director talks</h3>
@@ -60,6 +87,24 @@ export function DirectorVoiceCard({ userId, className }: { userId: string | null
             </span>
           </label>
         ))}
+      </div>
+      {caps?.simple === true && (
+        <div className="mt-4 flex items-start justify-between gap-4 border-t border-[var(--ds-hairline-soft)] pt-4" data-start-simple={startSimple ? 'on' : 'off'}>
+          <label htmlFor={switchId} className="min-w-0 flex-1 cursor-pointer">
+            <span className="block font-semibold text-[var(--ds-ink)]">Start new comics the simple way</span>
+            <span className="block text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">New comic asks one question, takes your drawings and shows picture starters. Full has every option.</span>
+          </label>
+          <Switch id={switchId} className="mt-1" checked={startSimple} onCheckedChange={(on) => setPrefs({ startSimple: on })} />
+        </div>
+      )}
+      <div className="mt-4 flex items-start justify-between gap-4 border-t border-[var(--ds-hairline-soft)] pt-4" data-typing-help={typingHelp ? 'on' : 'off'}>
+        <label htmlFor={typingId} className="min-w-0 flex-1 cursor-pointer">
+          <span className="block font-semibold text-[var(--ds-ink)]">Fix my typing</span>
+          <span className="block text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">
+            Fixes small typos after you pause, with Undo. It works on this device; your words are not sent anywhere to check.
+          </span>
+        </label>
+        <Switch id={typingId} className="mt-1" checked={typingHelp} onCheckedChange={(on) => setPrefs({ typingHelp: on })} />
       </div>
     </div>
   );

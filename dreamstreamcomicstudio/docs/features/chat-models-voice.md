@@ -95,7 +95,9 @@ guide) asks Chat for one voice entry.
 
 ## Listen
 
-`components/chat/ReadReplyAloud.tsx` with `services/readAloud.ts`:
+`components/chat/ReadReplyAloud.tsx` with `services/readAloud.ts`, speaking through the app's one speech channel
+(`services/speech.ts`, `voice-dictation.md` § Speaking back): starting one reading stops any other (another reply, a
+comic's Read to me, a speaker on choices), and the mic stops it. Comic Studio's Director replies have the same Listen.
 
 - **Only when the answer is finished:** only the answer being written now hides Listen (`ChatMessageView`'s
   `generating`, from `ChatConversation` `generatingTurnOf`: the assistant turn the running generation started last,

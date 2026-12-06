@@ -23,7 +23,7 @@
 //     controller kept by identity while only the streaming drafts change (useRowStudio), so a token delta re-renders
 //     only the row it streams into.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Feather, FileText, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
 import { newId, refInboxOf, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
 import { isHiddenSettle, settleOf, type CardSettle, type SettleIndex } from '../../../shared/comic/settle';
@@ -40,14 +40,16 @@ import { tileSources, type IsUnsignable, type TileSources } from './cards/render
 import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
 import { ReplyRating } from './ReplyRating';
+import { ReadReplyAloud, replyReadingOf } from '../../chat/ReadReplyAloud';
 import { ReceiptRow } from './ReceiptRow';
 import { receiptShows } from '../../../shared/comic/receipt';
-import { DENSITY, FOCUS_RING, INK_TILE, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
+import { DENSITY, FOCUS_RING, INK_TILE, RADIUS_CONTROL, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
 import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voice';
-import { chipPolicy, voiceChips } from '../../../shared/comic/chipPolicy';
+import { chipPolicy, isReadToMeStep, voiceChips } from '../../../shared/comic/chipPolicy';
+import { useHasVoice } from '../../../services/speech';
 import { useVoice } from '../voice/useVoice';
 
 const CLAMP_CHARS = 700;
@@ -556,6 +558,26 @@ export const ReplyMore: React.FC<{ id: string; text: string; phone: boolean }> =
   );
 };
 
+/** Listen under a reply: a quiet ink word like the rating's links (24 px with a mouse, 44 px on touch). */
+const LISTEN_BUTTON = cx(
+  'inline-flex min-h-6 items-center gap-1 px-1.5 font-medium text-[var(--ds-muted)] hover:text-[var(--ds-ink)] data-[reading]:text-[var(--ds-ink)]',
+  RADIUS_CONTROL,
+  DENSITY.coarse,
+  FOCUS_RING
+);
+/**
+ * The young and simple voices' Listen (KID-5): first under the reply, and big for small fingers — a 48 px target on
+ * every pointer, 14 px words and 16 px icons, ink with a hairline edge (no hue: it spends nothing).
+ */
+const LISTEN_FIRST_BUTTON = cx(
+  'inline-flex min-h-12 min-w-12 items-center justify-center gap-1.5 border border-[var(--ds-hairline)] px-4 text-[14px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] data-[reading]:bg-[var(--ds-hover)] [&_svg]:size-4',
+  RADIUS_CONTROL,
+  FOCUS_RING
+);
+/** An older reply's actions wait for hover or focus where a pointer can hover (ReplyRating's quiet state). */
+const REPLY_QUIET =
+  'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100';
+
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
   const sv = useVoice(studio);
   const full = stripMarkdownImages(draft ?? msg.text ?? '');
@@ -573,10 +595,17 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   const liveCards = shown.filter((c) => settleFor(c)?.state !== 'settled');
   // The voice's chip table first (no fillers; young and simple get "Pick a look", no sheets before a plan, and
   // Read it · Make another once every page is drawn), then the cap and the no-chips-under-a-question rule.
+  // "Read to me" (fn-readaloud) only where this device has a voice for the comic's language.
+  const canReadAloud = useHasVoice(studio.doc ? studio.doc.format?.language || 'en' : null);
+  // Listen reads the reply itself, so the young and simple voices' Listen-first asks for a voice in the reply's own
+  // language (ReadReplyAloud's replyReadingOf: the language Listen will speak), not the comic's.
+  const replyWords = [text, folded.more].filter(Boolean).join('\n\n');
+  const replyReading = useMemo(() => (replyWords ? replyReadingOf(replyWords) : null), [replyWords]);
+  const canListen = useHasVoice(replyReading?.lang ?? null, replyReading?.confident ?? true);
   const chips = showSuggestions
     ? chipPolicy(
-        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })),
-        { voice: sv.voice, cards: liveCards, doc: studio.doc }
+        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
+        { voice: sv.voice, cards: liveCards, doc: studio.doc, stepOf: (c) => c.step }
       )
     : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
@@ -584,7 +613,47 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // Never silent: a committed reply with no words and nothing this client can show (no cards, or
   // only card types it doesn't know yet) still says something.
   const silent = !text && !streaming && shown.length === 0;
-  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} /> : null;
+  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} voice={sv.voice} /> : null;
+  // Listen (fn-readaloud; code-chat-director-no-listen): a finished reply with words is read aloud by this device's own
+  // voice in the reply's language, its More included. Never while it streams (it would read half a reply); hidden where
+  // the browser cannot speak, and a device with no voice for the reply's language says so (ReadReplyAloud). An older
+  // reply keeps it quiet on a pointer that can hover, as its thumbs do.
+  // The young and simple voices (KID-5): Listen comes first, right under the reply's words (many of them listen before
+  // they read), and only where this device has a voice for the reply's language (no "install a voice" there).
+  const calm = !!studio.doc && (sv.voice === 'young' || sv.voice === 'simple');
+  const listenText = !streaming && draft === undefined && text && (!calm || canListen) ? replyWords : '';
+  // A block of its own, never an inline box: alone in the reply's column an inline row sits in a line box that starts
+  // right under the card above it (its gap is inside that line), and the line box takes the taps of a card's last
+  // button where it reaches past the card (a finished drawing's Details and View the pages).
+  const listenNode = listenText ? (
+    <div
+      className={cx('flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}
+      {...(calm ? { 'data-listen-first': '' } : {})}
+    >
+      <ReadReplyAloud text={listenText} resetKey={msg.id} className={calm ? LISTEN_FIRST_BUTTON : LISTEN_BUTTON} />
+    </div>
+  ) : null;
+  const listenFirst = calm ? listenNode : null;
+  const listen = calm ? null : listenNode;
+  // On the work receipt's line, Listen and the rating are its own items (the line gives an open rating note a full line
+  // of its own); without a receipt they share a row of their own that does the same.
+  const onReceiptLine = !streaming && receiptShows(msg.receipt) && !!studio.doc;
+  const actionRow =
+    listen && ratingRow ? (
+      onReceiptLine ? (
+        <>
+          {listen}
+          {ratingRow}
+        </>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&>[data-reply-rating=noting]]:basis-full">
+          {listen}
+          {ratingRow}
+        </div>
+      )
+    ) : (
+      listen || ratingRow
+    );
   return (
     <div className="group/reply flex min-w-0 gap-3 pr-2" data-role="assistant">
       <DirectorMark className="mt-0.5" />
@@ -596,6 +665,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
             {streaming && <StreamingCaret />}
           </div>
         )}
+        {listenFirst}
         {folded.more && <ReplyMore id={`reply-more-${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
         {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done — the board shows the latest.</p>}
         {cards.map((card) => {
@@ -611,10 +681,10 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
         })}
         {chips.length > 0 && <NextStepChips chips={chips} studio={studio} />}
         {/* The work receipt (work-receipts.md) sits under the reply, its More and its cards, sharing a row with the rating. */}
-        {!streaming && receiptShows(msg.receipt) ? (
-          <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={ratingRow} />
+        {onReceiptLine && msg.receipt ? (
+          <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={actionRow} />
         ) : (
-          ratingRow
+          actionRow
         )}
       </div>
     </div>

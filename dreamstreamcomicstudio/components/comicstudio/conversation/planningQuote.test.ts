@@ -2,7 +2,8 @@
 // Planning states its cost (docs/features/cost-optimization.md § Planning states its cost): the pages a draft plans,
 // priced at the person's book, in the person's words. Synthetic ideas only.
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FORMAT } from '../../../shared/comic/doc';
+import { draftShape } from '../../../shared/comic/bookShape';
+import { DEFAULT_FORMAT, createEmptyDoc } from '../../../shared/comic/doc';
 import { draftPageCount } from '../../../shared/comic/draftLength';
 import { formatUsd } from '../../../shared/comic/models';
 import { PLAN_WRITER_PASSES, planUsd } from '../../../shared/comic/priceBook';
@@ -37,6 +38,30 @@ describe('planningQuote', () => {
     // An observed planning rate above the floor is what the person is quoted.
     const book = { text: { planPerPageUsd: 0.05, styleDirectionsUsd: 0.01, translateFactor: 1 } };
     expect(planningQuote(IDEA, { byok: true, prices: book }).usd).toBeCloseTo(0.3, 6);
+  });
+
+  it('a kids book quotes the pages its draft plans (KID-3 draftShape): a bedtime story 4, a young creator’s big ask 12', () => {
+    const fresh = createEmptyDoc('quote_shape', 'Untitled comic', 0);
+    const bedtime = 'A bedtime story for my 5-year-old about a sleepy owl';
+    expect(planningQuote(bedtime, { byok: true, shape: draftShape(fresh, undefined, bedtime) }).pages).toBe(4);
+    // The same pages the server's draft plans (server/src/comic/directorDraft.ts draftShapeOf reads draftShape too).
+    expect(planningQuote(bedtime, { byok: true, shape: draftShape(fresh, undefined, bedtime) }).pages).toBe(
+      draftPageCount(fresh, bedtime, 40, draftShape(fresh, undefined, bedtime))
+    );
+    const big = 'I want 100 pages about my cat in space';
+    expect(planningQuote(big, { byok: true, format: fresh.format, shape: draftShape(fresh, 'young', big, { young: true }) }).pages).toBe(12);
+    // With no length word, a fresh comic takes the shape's own length and a comic the person already shaped keeps its
+    // own count ("bedtime" itself reads as short); a Library format line wins over any shape.
+    const owl = 'A story for my 5-year-old about a sleepy owl';
+    expect(planningQuote(owl, { byok: true, format: fresh.format, shape: draftShape(fresh, undefined, owl) }).pages).toBe(4);
+    const shaped = { ...fresh.format, pageCount: 10 };
+    expect(planningQuote(owl, { byok: true, format: shaped, shape: draftShape({ ...fresh, format: shaped }, undefined, owl) }).pages).toBe(10);
+    const library = 'A sleepy owl for my 5-year-old.\nFormat: 8-page comic, portrait, left to right.';
+    expect(draftShape(fresh, undefined, library)).toBeNull();
+    expect(planningQuote(library, { byok: true, shape: draftShape(fresh, undefined, library) }).pages).toBe(8);
+    // A grown-up idea has no shape: today's quote.
+    expect(draftShape(fresh, undefined, IDEA)).toBeNull();
+    expect(planningQuote(IDEA, { byok: true, shape: null }).pages).toBe(DEFAULT_FORMAT.pageCount);
   });
 
   it('states the bound the server checks the balance against: the pass and its repairs (PLAN_WRITER_PASSES)', () => {

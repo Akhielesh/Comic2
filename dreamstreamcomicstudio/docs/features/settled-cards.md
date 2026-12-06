@@ -483,3 +483,53 @@ The full inventory of cards and chip rows, with where each settled before and af
 - **A v1 question keeps its row as it was.**
 - **Still no control:** no button, no toggle, no "Show details".
 - **Tests:** `SettledCard.test.tsx` ("ask_user v2 rows").
+
+## 11. While it draws (fn-premiere)
+
+The free "While it draws" card (`type: 'finishing'`: `{ id, titles? (≤3), blurb? (≤600), skipped? }`, kept to those
+fields by `normalizeCards`) offers a book's finishing touches while its pages draw. Everything on it is free and made by
+software; it never shows a price and never suggests the Library. The finish line it leads to (Meet the cast, the
+premiere) is in `docs/features/comic-reader.md` § The finish line.
+
+- **When it arrives** (`server/src/comic/finishing.ts`):
+  - A render run posts it beside its live progress the first time the comic's pages start drawing
+    (`offerFinishingFor`): the run draws at least one page that was never drawn, no approval is open, the comic is not
+    a handmade book and has not premiered, and the conversation holds no finishing card yet. Once per conversation.
+  - In a Director turn, the free tool `offer_finishing { titles, blurb }` is offered when the turn draws and the comic
+    has had no card yet, or when the person asks for title ideas (`TITLE_ASK_RE`). It fills this turn's card (or posts
+    one); a turn shows one card (`collectTurnCard` folds the run's card and the tool's together). It lives in the
+    timeline tool group. It waits for Approve: never while an approval card is open or a plan of work is offered and
+    not yet approved, and never in the turn that offered one (`turn.gated`), since nothing is drawing yet and the
+    run's own card comes once the creator approves.
+  - Title ideas all go through one function, `shared/comic/finish.ts titleIdeas`: trimmed, wrapping quotes and a final
+    full stop dropped, at most 4 words for a young creator or a young or simple voice (8 otherwise) and 60 characters
+    (an idea over either is dropped, never cut), no duplicates, never the current title, at most three.
+- **The card** (`components/comicstudio/timeline/FinishingCard.tsx`, registered with the timeline feature). Every tap is
+  ONE free studio patch with the timeline's Undo toast:
+  - **Grown-ups:** "Finishing touches while your pages draw." Title ideas as chips plus "Keep “{the title it had}”"
+    (or a "Give me title ideas" chip that asks the Director, once); the book pages Title page, Meet the cast (disabled,
+    with the reason, until a cast member has a drawn sheet), “The End” page and Back cover (showing the suggested blurb,
+    which it uses when switched on); the inside-cover line (`ReaderSettings.dedication`, ≤140); the page turn, with the
+    paper-turn preview.
+  - **Young creators and the simple voice** (`kidsCardFor`, the same rule as the premiere's steps): "Who is it for?"
+    (writes the dedication as “For {name}”, or keeps a sentence the child wrote, ≤140: `dedicationFor`) and "Pick a
+    title" with up to three short picks (labels of at most four words). No book-page switches, no page turn, no price.
+  - **"Give me title ideas"** works the whole time the pages draw: it waits only for a Director turn in flight
+    (`studio.messageBusy`, the composer's own rule, `titleAskWaits`), never for the drawing itself, whose live work
+    keeps `studio.busy` on until the last page lands.
+  - **Skip / Done:** the card's one server call, `skip_finishing { cardId }` (free): it stamps the card `skipped: true`
+    with a message patch, so a reload and another device read the same settled line. It reads Done once anything on
+    the card is set.
+- **Settling** (`shared/comic/settle.ts`): a live view until Skip/Done (`skipped`), the book's premiere (`done`), a newer
+  finishing card, or the conversation moving past. The line, words only and read from the doc (so an Undo or a change
+  on the Pages tab shows): "Finishing touches · “{title}” · title page · Meet the cast · The End · back cover · a
+  dedication" (the title only when it is one of the card's ideas; Meet the cast only while the page shows, so not with
+  no drawn sheet), else "Finishing touches · skipped" or "· none yet", with one link to the board. The Director is told
+  what the creator chose (`finishingPicks`): "done: {picks}" after Done, or "skipped" only when nothing was set; the
+  Skip/Done action's own message says the same, and neither card is offered again.
+- **Tests:** `server/src/comic/finishing.test.ts` (when the run posts it, once; the tool's offer, ideas and fold; it
+  waits for Approve on a plan of work),
+  `tools/timeline.test.ts`, `shared/comic/finish.test.ts` (`titleIdeas`, `dedicationFor`), `settle.turns.test.ts` (settles,
+  lines, Meet the cast only when shown, the Director told the picks), `comic.contract.test.ts`, `timeline/FinishingCard.test.tsx` (each tap one patch with Undo, Skip and Done,
+  the kids card, no price and no Library), and the Gallery demo `premiere/PremiereGallery.test.tsx` ("The finish line":
+  the grown-up and kids cards, a pick renaming the demo's own comic with Undo).

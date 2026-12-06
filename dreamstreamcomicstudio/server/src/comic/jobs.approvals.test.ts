@@ -15,6 +15,7 @@ import {
   confirmPolicyFor,
   directAskWaits,
   gateDecision,
+  neverAskOffFor,
   noKeyText,
   pendingUsdOf,
   sanitizePatchOps,
@@ -91,6 +92,28 @@ describe('never ask for governed people', () => {
     // A governed person's stored "never" is 'big': no intent asks, and a style test asks.
     expect(forcedGateReason(doc, createDirectorTurn({ userText: 'ok', drawIntent: 'none' }), 'sheets', { governed: true })).toBe('no_intent');
     expect(forcedGateReason(doc, createDirectorTurn({ userText: 'ok', drawIntent: 'none' }), 'style', { governed: true })).toBe('no_intent');
+  });
+});
+
+describe('never ask for young creators (on any plan)', () => {
+  const YOUNG_OWN_KEY: StudioCaps = { ...OWN_KEY, youngCreator: true };
+
+  it('"Never ask" is off for a young creator even on an own key, and for the allowance; an older own-key person keeps it', () => {
+    expect(neverAskOffFor({ caps: YOUNG_OWN_KEY })).toBe(true);
+    expect(neverAskOffFor({ caps: GOVERNED })).toBe(true);
+    expect(neverAskOffFor({ caps: OWN_KEY })).toBe(false);
+    // The request's own caps win over the context's.
+    expect(neverAskOffFor({ caps: OWN_KEY }, { caps: YOUNG_OWN_KEY })).toBe(true);
+  });
+
+  it('a young creator’s stored "never" (set before the account was theirs) reads as "big": a big spend waits for Approve', () => {
+    const doc = withConfirm(plannedDoc(), 'never');
+    doc.settings.bigSpendUsd = 0.5;
+    doc.planStatus = 'approved';
+    const off = neverAskOffFor({ caps: YOUNG_OWN_KEY });
+    expect(gateDecision(doc, estimate(0.8), false, { governed: off })).toBe('policy');
+    expect(directAskWaits(doc, estimate(0.8), 0, off)).toBe(true);
+    expect(forcedGateReason(doc, createDirectorTurn({ userText: 'ok', drawIntent: 'none' }), 'style', { governed: off })).toBe('no_intent');
   });
 });
 

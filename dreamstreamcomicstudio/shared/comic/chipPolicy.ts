@@ -1,7 +1,8 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
-// one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4). Pure; the server runs
-// a reply's suggestions through it and the client runs whatever it would show.
+// one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4); a quiet "Make another"
+// never counts toward the cap. Pure; the server runs a reply's suggestions through it and the client runs whatever it
+// would show.
 
 import { isPageStale, type Card, type ComicDoc, type NextStep } from './doc.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
@@ -33,18 +34,33 @@ export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView):
   }
 };
 
-export interface ChipPolicyInput {
+export interface ChipPolicyInput<T = unknown> {
   voice: Voice;
   /** The reply's cards (pass only the ones still showing live: a settled card blocks nothing). */
   cards?: readonly (Card | null | undefined)[];
   doc?: ChipDocView;
+  /** The step a chip runs (the client's chip models); a chip that is a NextStep itself needs none. */
+  stepOf?: (chip: T) => NextStep | null | undefined;
 }
 
-/** The chips a reply may show: none under a blocking card, else the voice's cap (order kept). */
-export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput): T[] => {
+/** A quiet chip ("Make another"): it sits at the end of a finished comic's chips and never counts toward the cap. */
+export const isQuietStep = (s: NextStep | null | undefined): boolean => !!s && s.client?.type === 'new_comic';
+
+const asStep = (chip: unknown): NextStep | undefined =>
+  chip && typeof chip === 'object' && typeof (chip as NextStep).label === 'string' ? (chip as NextStep) : undefined;
+
+/** The chips a reply may show: none under a blocking card, else the voice's cap (order kept; quiet chips are free). */
+export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput<T>): T[] => {
   if (!Array.isArray(chips) || !chips.length) return [];
   if ((input.cards || []).some((c) => isBlockingCard(c, input.doc))) return [];
-  return chips.slice(0, CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced);
+  const cap = CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced;
+  const stepOf = input.stepOf ?? asStep;
+  let counted = 0;
+  return chips.filter((chip) => {
+    if (isQuietStep(stepOf(chip))) return true;
+    counted += 1;
+    return counted <= cap;
+  });
 };
 
 // ── "You decide" (docs/features/live-agent.md § You decide) ─────────────────
@@ -76,18 +92,33 @@ export const PICK_A_LOOK: NextStep = { label: 'Pick a look', client: { type: 'op
 export const MAKE_ANOTHER: NextStep = { label: 'Make another', client: { type: 'new_comic' } };
 /** "Read it": the reader (a free client step, never words sent to the Director). */
 export const READ_IT: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+/**
+ * "Read to me" (fn-readaloud): the book opens reading itself aloud in the device's own voices (free, nothing leaves the
+ * device). Young and simple get it on a finished comic; the client drops it where the device has no voice for the comic.
+ */
+export const READ_TO_ME: NextStep = { label: 'Read to me', client: { type: 'open_reader', immersive: true, readAloud: true } };
+
+/**
+ * The done steps in their one order (the done chips below and the premiere's End card both read it): a young creator
+ * hears it first (Read to me · Read it); simple reads first (Read it · Read to me). Make another is the quiet last step.
+ */
+export const doneSteps = (voice: 'young' | 'simple'): readonly NextStep[] =>
+  voice === 'young' ? [READ_TO_ME, READ_IT, MAKE_ANOTHER] : [READ_IT, READ_TO_ME, MAKE_ANOTHER];
 
 /** The doc a chip table reads (the live comic; null while none is open). */
 export type ChipDocFacts = ComicDoc | null | undefined;
 
 const isStylesStep = (s: NextStep): boolean => s.action?.type === 'render_style_options' || /^show me 3 styles$/i.test(s.label.trim());
 const isSheetsStep = (s: NextStep): boolean => s.action?.type === 'render_sheets';
-const isReadStep = (s: NextStep): boolean => s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim());
+/** "Read to me": the reader opening to read aloud (READ_TO_ME, or those words alone). */
+export const isReadToMeStep = (s: NextStep | null | undefined): boolean =>
+  !!s && ((s.client?.type === 'open_reader' && s.client.readAloud === true) || (!s.client && !s.action && /^read to me$/i.test(s.label.trim())));
+const isReadStep = (s: NextStep): boolean => !isReadToMeStep(s) && (s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim()));
 /** The finished comic's own doc-state chips that "Read it · Make another" stand in for (sharing, updating the copy). */
-const isDoneStateStep = (s: NextStep): boolean => isReadStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
+const isDoneStateStep = (s: NextStep): boolean => isReadStep(s) || isReadToMeStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
 /** A free studio step that arrived as words only (a reply's legacy text suggestions): it runs as the step, not as a message. */
 const knownStep = (s: NextStep): NextStep | undefined =>
-  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER, READ_IT].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
+  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER, READ_IT, READ_TO_ME].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
 
 const staleOf = (doc: ComicDoc, page: ComicDoc['pages'][number]): boolean => {
   try {
@@ -111,7 +142,8 @@ export const comicDone = (doc: ChipDocFacts): boolean =>
 /**
  * The chips a voice offers, from the steps the studio worked out: fillers go for everyone; young and simple get
  * "Pick a look" (free) instead of "Show me 3 styles", no character sheets before a plan, and, once the comic is done,
- * Read it · Make another in place of its sharing chips. A step the turn added on a done comic (a retry, a fix, words a
+ * Read to me · Read it · Make another (young) or Read it · Read to me · Make another (simple) in place of its sharing
+ * chips. A step the turn added on a done comic (a retry, a fix, words a
  * tap says) stays first, with Read it after it. `stepOf`/`make` let the client run it over its chip models.
  */
 export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFacts, stepOf: (t: T) => NextStep, make: (s: NextStep) => T): T[] {
@@ -128,7 +160,9 @@ export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFac
   if (comicDone(doc)) {
     const read = kept.find((t) => isReadStep(stepOf(t))) ?? make(READ_IT);
     const extras = kept.filter((t) => !isDoneStateStep(stepOf(t)));
-    return extras.length ? [...extras, read] : [read, make(MAKE_ANOTHER)];
+    if (extras.length) return [...extras, read];
+    // Done: doneSteps' order (Make another is the quiet last chip, outside the cap), with the turn's own Read it kept.
+    return doneSteps(voice).map((s) => (s === READ_IT ? read : make(s)));
   }
   const noPlan = (doc?.planStatus ?? 'none') === 'none';
   const out: T[] = [];

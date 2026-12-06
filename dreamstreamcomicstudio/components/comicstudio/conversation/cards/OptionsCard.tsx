@@ -52,6 +52,8 @@ import { sendOutcomeOf } from '../../messageQueue';
 import { DraftOwnerContext, useComposerDraft } from '../../../../services/composerDrafts';
 import { CardShell, ChipButton, PrimaryButton } from '../ui';
 import { CastAvatar, KindIcon } from './castVisual';
+import { SpeakChoices } from './SpeakChoices';
+import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
 
 import { FOCUS_RING, MUTED, SHADOW_SOFT } from '../../../chat/studioDesign';
@@ -253,7 +255,7 @@ export const OptionVisualArt: React.FC<{ visual: OptionVisual; doc: ComicDoc | n
 const TILE_W: Readonly<Record<number, string>> = { 88: 'w-[88px]', 104: 'w-[104px]', 128: 'w-[128px]', 160: 'w-[160px]' };
 /** Three tiles always share one row: three columns, each the screen's tile width at most, narrower when the card is
  *  (a phone's chat column is ~208 px at 320 and ~280–320 px at 390–430, less than three fixed tiles and their gaps). */
-const TILE_ROW_3: Readonly<Record<number, string>> = {
+export const TILE_ROW_3: Readonly<Record<number, string>> = {
   88: 'grid grid-cols-[repeat(3,minmax(0,88px))] gap-2',
   104: 'grid grid-cols-[repeat(3,minmax(0,104px))] gap-2',
   128: 'grid grid-cols-[repeat(3,minmax(0,128px))] gap-2',
@@ -299,7 +301,7 @@ export const capChoices = (choices: OptionChoice[], cap: number | null, keep: Re
 };
 
 /** The page runs right to left here (arrow keys mirror). */
-const isRtl = (el: HTMLElement | null): boolean => {
+export const isRtl = (el: HTMLElement | null): boolean => {
   if (!el) return false;
   try {
     if (getComputedStyle(el).direction === 'rtl') return true;
@@ -329,10 +331,10 @@ const lineOf = (c: OptionChoice): string | undefined => (c.consequence?.trim() |
 
 // ── Picture tiles ────────────────────────────────────────────────────────────
 
-const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`;
+export const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`;
 /** Chosen or picked: an ink edge on the pressed tint (no hue). */
-const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
-const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
+export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
+export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
 
 /** Pictures of the comic itself (a style preview, a balloon crop, a page spot, a drawing) fill the tile edge to edge. */
 const fillsTile = (v: OptionVisual | undefined): boolean => !!v && (v.kind === 'preset' || v.kind === 'balloon' || v.kind === 'spot' || v.kind === 'drawing');
@@ -429,7 +431,22 @@ type CardStudio = ComicStudioController;
  * A Picked-for-you card: the choice the Director made, checked, and the others one free tap away. A radiogroup: the
  * checked tile takes Tab, arrows move (mirrored right to left), Enter or Space picks.
  */
-const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?: Msg; layout: OptionLayout; choices: OptionChoice[] }> = ({ card, studio, message, layout, choices }) => {
+/**
+ * The question, with the speaker beside it (fn-readaloud) when `speaker` is set and this device has a voice: it reads
+ * the question and the choices' words aloud. Without a question the speaker still reads the choices.
+ */
+const QuestionHead: React.FC<{ question?: string; choices: OptionChoice[]; speaker?: 'default' | 'kid' }> = ({ question, choices, speaker }) => {
+  const speakerEl = speaker ? <SpeakChoices question={question} labels={choices.map((c) => c.label)} size={speaker} className={speaker === 'kid' ? '-my-3 -me-2.5' : '-my-2.5 -me-2'} /> : null;
+  if (!question) return speakerEl ? <div className="mb-2 flex justify-end">{speakerEl}</div> : null;
+  return (
+    <div className="mb-3 flex min-w-0 items-start gap-2">
+      <p className="min-w-0 flex-1 text-[14px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{question}</p>
+      {speakerEl}
+    </div>
+  );
+};
+
+const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?: Msg; layout: OptionLayout; choices: OptionChoice[]; kid: boolean }> = ({ card, studio, message, layout, choices, kid }) => {
   // The tap shows at once; the server's stamp (card.picked) takes over when it lands, or a refusal puts it back. The stamp
   // checks its tile only while the comic still holds it (shared/comic/pickedTile.ts, the rule pick_option uses): an Undo
   // from the reply's receipt, or an edit that took the pick back, leaves no tile checked, and a tap applies it again.
@@ -510,7 +527,8 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
   const tileRow = tileRowOf(layout, choices.length);
   return (
     <CardShell aria-label={card.question || 'Picked for you'} data-picked-card={card.about || ''} className="min-w-0 max-w-full">
-      {card.question && <p className="mb-3 text-[14px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{card.question}</p>}
+      {/* Every Picked card can be heard: what the Director picked and the other choices. */}
+      <QuestionHead question={card.question} choices={choices} speaker={kid ? 'kid' : 'default'} />
       {/* The text grid's three-across step reads the card's own width (a container), as the question card's does. */}
       <div className="[container-type:inline-size]">
         <div
@@ -582,6 +600,9 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
 
 export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioController; message?: Msg }> = ({ card, studio, message }) => {
   const ff = useFormFactor();
+  // A young or simple creator hears a question read aloud on a 48 px speaker (fn-readaloud).
+  const { voice: creatorVoice } = useVoice(studio);
+  const kid = creatorVoice === 'young' || creatorVoice === 'simple';
   const layout = optionLayoutFor(ff);
   const [picked, setPicked] = useState<string[]>([]);
   const [localAnswer, setLocalAnswer] = useState<string[] | null>(null);
@@ -616,7 +637,7 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
   const turnBusy = studio.turnLocked ?? studio.messageBusy;
   const disabled = isAnswered || turnBusy || !studio.doc;
 
-  if (card.blocking === false) return <PickedCard card={card} studio={studio} message={message} layout={layout} choices={choices} />;
+  if (card.blocking === false) return <PickedCard card={card} studio={studio} message={message} layout={layout} choices={choices} kid={kid} />;
 
   const answer = (ids: string[], text: string, opts: { decide?: boolean } = {}) => {
     const reply = text.trim();
@@ -652,7 +673,7 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
 
   return (
     <CardShell aria-label={card.question || 'Question'} className="min-w-0 max-w-full">
-      {card.question && <p className="mb-3 text-[14px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{card.question}</p>}
+      <QuestionHead question={card.question} choices={choices} speaker={kid && !isAnswered ? 'kid' : undefined} />
       {visual ? (
         <div className={tileRow.row} role="group" aria-label="Choices">
           {choices.map((c) => {

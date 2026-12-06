@@ -1,0 +1,123 @@
+// How many pages a Director draft plans (shared by the server draft and the client's planning quote): stated counts,
+// format lines, length words in every voice and a kids book's own length (KID-3). Synthetic ideas only.
+import { describe, expect, it } from 'vitest';
+import { bookShapeFor } from './bookShape';
+import { DEFAULT_FORMAT, createEmptyDoc } from './doc';
+import { GROWN_LENGTHS, draftPageCount, formatUntouched, lengthWordOf, statedPageCount, youngAsk } from './draftLength';
+
+const fresh = { format: DEFAULT_FORMAT };
+
+describe('statedPageCount', () => {
+  it('reads an explicit length, the last one said winning', () => {
+    expect(statedPageCount('An 8 page comic about a tidal clock')).toBe(8);
+    expect(statedPageCount('a four-page picture book')).toBe(4);
+    expect(statedPageCount('a 4 page comic … actually make it 8 pages')).toBe(8);
+    expect(statedPageCount('I want 100 pages!')).toBe(100);
+    expect(statedPageCount('I’d like twelve pages')).toBe(12);
+  });
+
+  it('leaves ordinary narrative numbers alone', () => {
+    expect(statedPageCount('Three sisters find 8 keys on page 3')).toBeUndefined();
+    expect(statedPageCount('She read 40 pages of her diary')).toBeUndefined();
+    expect(statedPageCount('He tore 3 pages from the ledger, and ran')).toBeUndefined();
+  });
+
+  it('reads a count said with a kind of story, or on its own, so it beats the length words', () => {
+    expect(statedPageCount('A 6-page bedtime story about a shy dragon for my 5-year-old')).toBe(6);
+    expect(statedPageCount('An 8-page bedtime story')).toBe(8);
+    expect(statedPageCount('A 10-page short story about a lighthouse keeper')).toBe(10);
+    expect(statedPageCount('A bedtime story for my 5-year-old, 8 pages please')).toBe(8);
+    expect(statedPageCount('A sleepy owl. 6 pages.')).toBe(6);
+    expect(statedPageCount('A fox and a hen, about 10 pages long')).toBe(10);
+  });
+});
+
+describe('lengthWordOf', () => {
+  it('short, quick and bedtime mean Short; long and chapter mean Long', () => {
+    for (const t of ['a short story about a fox', 'a quick comic about rain', 'a bedtime story', 'keep it short', 'short and sweet please'])
+      expect(lengthWordOf(t), t).toBe('short');
+    for (const t of ['a long adventure about a fox', 'a longer comic', 'a chapter book about pirates', 'make it long', 'with chapters'])
+      expect(lengthWordOf(t), t).toBe('long');
+  });
+
+  it('never reads "long ago", "chapter 3" or a short character', () => {
+    for (const t of ['once, long ago, a fox', 'chapter 3 begins at sea', 'a short wizard and a tall knight', 'it takes a long time', ''])
+      expect(lengthWordOf(t), t).toBeUndefined();
+  });
+
+  it('only where the person asks: never inside quoted speech, a script line, an idiom or a title', () => {
+    for (const t of [
+      'MARLOWE: "It\'s a long story, kid."',
+      'MARLOWE: It\'s a long story, kid.',
+      'He says "it was a long night in the city" and leaves.',
+      'It was long past bedtime when the shots rang out',
+      'Three chapters and a prologue, set in Lisbon',
+      'The final chapter of the saga',
+      'Based on the short story by my grandfather',
+      'He tells a long story about the war',
+      'Long story short, the heist fails',
+      'A noir: it\'s a long story how she got here',
+      'PAGE 1\nPANEL 1: A long road at night.'
+    ])
+      expect(lengthWordOf(t), t).toBeUndefined();
+  });
+
+  it('a stated count beats the words around it', () => {
+    expect(draftPageCount(fresh, 'A 6-page bedtime story about a shy dragon for my 5-year-old', 40)).toBe(6);
+    expect(draftPageCount(fresh, 'A 10-page short story about a lighthouse keeper', 40)).toBe(10);
+    expect(draftPageCount(fresh, 'A bedtime story for my 5-year-old, 8 pages please', 40)).toBe(8);
+    // A grown-up's noir script with a long story in its dialogue plans the comic's own count.
+    expect(draftPageCount(fresh, 'MARLOWE: "It\'s a long story, kid."', 40)).toBe(DEFAULT_FORMAT.pageCount);
+  });
+
+  it('the last length said wins', () => {
+    expect(lengthWordOf('a short story… no, make it long')).toBe('long');
+    expect(lengthWordOf('a long comic, actually keep it short')).toBe('short');
+  });
+});
+
+describe('draftPageCount', () => {
+  it('a stated count or a format line wins; otherwise the comic’s own count', () => {
+    expect(draftPageCount(fresh, 'An 8 page comic about a tidal clock.', 40)).toBe(8);
+    expect(draftPageCount(fresh, 'A tidal clock.\nFormat: 12-page manga, portrait, right to left.', 40)).toBe(12);
+    expect(draftPageCount(fresh, 'A lighthouse keeper finds a letter.', 40)).toBe(DEFAULT_FORMAT.pageCount);
+    expect(draftPageCount({ format: { ...DEFAULT_FORMAT, pageCount: 10 } }, 'A lighthouse keeper.', 40)).toBe(10);
+    expect(draftPageCount(fresh, 'A 30 page comic.', 20)).toBe(20);
+  });
+
+  it('length words work for grown-ups too (Short 4, Long 12)', () => {
+    expect(GROWN_LENGTHS).toEqual([4, 6, 12]);
+    expect(draftPageCount(fresh, 'A short story about a jazz club.', 40)).toBe(4);
+    expect(draftPageCount(fresh, 'A long saga about a jazz club.', 40)).toBe(12);
+    expect(draftPageCount(fresh, 'A long saga about a jazz club.', 10)).toBe(10);
+  });
+
+  it('a kids book with no length said takes its shape’s length, only while the format is untouched', () => {
+    const idea = 'A bedtime story for my 5-year-old about a sleepy owl';
+    const shape = bookShapeFor(createEmptyDoc('d'), 'balanced', idea);
+    expect(draftPageCount(fresh, idea, 40, shape)).toBe(4);
+    const kids = bookShapeFor(createEmptyDoc('d'), 'balanced', 'A comic for kids about robots');
+    expect(draftPageCount(fresh, 'A comic for kids about robots', 40, kids)).toBe(6);
+    expect(draftPageCount(fresh, 'A long comic for kids about robots', 40, kids)).toBe(8);
+    // A format the person changed is theirs: the shape never overrides it.
+    expect(draftPageCount({ format: { ...DEFAULT_FORMAT, pageCount: 10 } }, 'A comic for kids about robots', 40, kids)).toBe(10);
+  });
+
+  it('a young creator’s ask above 8 is clamped to 12; the format line is the Library’s, never clamped', () => {
+    const young = bookShapeFor(createEmptyDoc('d'), 'young', 'I want 100 pages about my cat');
+    expect(draftPageCount(fresh, 'I want 100 pages about my cat', 40, young)).toBe(12);
+    expect(draftPageCount(fresh, 'A cat.\nFormat: 16-page comic, portrait, left to right.', 40, young)).toBe(16);
+    expect(youngAsk(100, true)).toBe(12);
+    expect(youngAsk(8, true)).toBe(8);
+    expect(youngAsk(100, false)).toBe(100);
+  });
+});
+
+describe('formatUntouched', () => {
+  it('the default format (any language) is untouched; any other choice is the person’s', () => {
+    expect(formatUntouched(DEFAULT_FORMAT)).toBe(true);
+    expect(formatUntouched({ ...DEFAULT_FORMAT, language: 'hi' })).toBe(true);
+    expect(formatUntouched({ ...DEFAULT_FORMAT, pageCount: 8 })).toBe(false);
+    expect(formatUntouched({ ...DEFAULT_FORMAT, kind: 'manga' })).toBe(false);
+  });
+});

@@ -1,7 +1,8 @@
 // Director tool group "reader" (contract §12.1/§12.2, reader.md §7.5). Owner: P1-READER.
 //
 //   set_reader_options   how the published comic reads: page-turn style,
-//                        paper texture, ambient colour, End-card credits, inside-cover dedication  → `reader`
+//                        paper texture, ambient colour, End-card credits, inside-cover dedication,
+//                        whether the reader opens with Read to me ready (fn-readaloud)              → `reader`
 //   set_chapter          mark (or clear) a chapter start on a page (scrubber marks, End-card list) → `page {chapterTitle}`
 //
 // Both are FREE (software settings: no spend, no gate, no redraw) and never change a page's spec hash.
@@ -11,7 +12,7 @@
 // Results are honest sentences that say exactly what changed (or that nothing needed to), so the
 // director always has something visible to tell the user.
 
-import { creatorTurnOf, readerOf, DEFAULT_READER, DEFAULT_TURN, type ComicDoc, type Page, type ReaderSettings } from '../../../../shared/comic/doc.js';
+import { creatorTurnOf, readAloudOf, readerOf, DEFAULT_READER, DEFAULT_TURN, type ComicDoc, type Page, type ReaderSettings } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
@@ -52,7 +53,7 @@ export const chaptersOf = (doc: ComicDoc): { n: number; title: string }[] =>
     .map((p) => ({ n: p.n, title: p.chapterTitle!.trim() }));
 
 /** One-line description of the reader settings that differ from the defaults (empty when default). */
-export function describeReader(settings: ReaderSettings): string[] {
+export function describeReader(settings: ReaderSettings, kind?: ComicDoc['format']['kind']): string[] {
   const out: string[] = [];
   const turn = creatorTurnOf(settings);
   if (turn !== DEFAULT_TURN) out.push(`${turn} turns`);
@@ -60,18 +61,24 @@ export function describeReader(settings: ReaderSettings): string[] {
   if (settings.ambient !== DEFAULT_READER.ambient) out.push(`ambient colour ${settings.ambient ? 'on' : 'off'}`);
   if (settings.credits) out.push(`credits ${quote(settings.credits, 40)}`);
   if (settings.dedication) out.push(`dedication ${quote(settings.dedication, 40)}`);
+  // Read to me: said only when the creator's choice differs from what the book's kind gives (storybooks on).
+  if (typeof settings.readAloud === 'boolean' && settings.readAloud !== (kind === 'storybook')) out.push(`Read to me ${settings.readAloud ? 'ready when the reader opens' : 'off when the reader opens'}`);
   return out;
 }
 
 /** What a change did, in words ("readers now get slide page turns; paper texture is off"). */
-function changeSentence(before: ReaderSettings, after: ReaderSettings): string[] {
+function changeSentence(before: ReaderSettings, after: ReaderSettings, format: ComicDoc['format']): string[] {
   const parts: string[] = [];
+  const aloud = (r: ReaderSettings) => readAloudOf({ reader: r, format });
   // The style readers get (an old comic's stored 'paper' is the flip until the creator picks it).
   if (creatorTurnOf(before) !== creatorTurnOf(after)) parts.push(`readers now get ${TURN_WORD[creatorTurnOf(after)]}`);
   if (before.paperTexture !== after.paperTexture) parts.push(`paper texture is ${after.paperTexture ? 'on' : 'off'}`);
   if (before.ambient !== after.ambient) parts.push(`the reading room ${after.ambient ? 'glows with each page’s colours' : 'stays plain dark'}`);
   if (before.credits !== after.credits) parts.push(after.credits ? `the End card credits read ${quote(after.credits, 80)}` : 'the End card credits line is cleared');
   if (before.dedication !== after.dedication) parts.push(after.dedication ? `the inside cover reads ${quote(after.dedication, 80)}` : 'the dedication is cleared');
+  if (aloud(before) !== aloud(after)) {
+    parts.push(aloud(after) ? 'the reader opens with Read to me ready (the device reads the book aloud when the reader taps Play)' : 'the reader no longer opens with Read to me (readers can still choose it)');
+  }
   return parts;
 }
 
@@ -85,7 +92,7 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
   return defineTool(
     'set_reader_options',
     'free',
-    'Choose how the published comic reads: page-turn style (flip, paper curl, slide, or fade), paper texture, ambient room colour from the pages, the End-card credits line and an inside-cover dedication. Use when the user talks about the reading experience.',
+    'Choose how the published comic reads: page-turn style (flip, paper curl, slide, or fade), paper texture, ambient room colour from the pages, the End-card credits line, an inside-cover dedication, and whether the reader opens with Read to me ready (the reader’s own device reads the book aloud, free). Use when the user talks about the reading experience.',
     {
       type: 'object',
       properties: {
@@ -93,7 +100,8 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
         paperTexture: { type: 'boolean', description: 'Subtle paper grain and page edges.' },
         ambient: { type: 'boolean', description: 'Tint the dark reading room with the colours of the current page.' },
         credits: { type: 'string', description: `End-card credits line (≤ ${DOC_LIMITS.readerTextChars} characters). An empty string clears it.` },
-        dedication: { type: 'string', description: `Inside-cover dedication (≤ ${DOC_LIMITS.readerTextChars} characters). An empty string clears it.` }
+        dedication: { type: 'string', description: `Inside-cover dedication (≤ ${DOC_LIMITS.readerTextChars} characters). An empty string clears it.` },
+        readAloud: { type: 'boolean', description: 'Open the reader with Read to me ready: the reader’s device reads the book aloud when they tap Play (free, on their device). Storybooks have it on unless the creator turns it off; any reader can always choose it.' }
       },
       additionalProperties: false
     },
@@ -107,7 +115,7 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
         // The creator asked for this style: it is their choice from now on (an old comic's default 'paper' was not).
         raw.turnChosen = true;
       }
-      for (const key of ['paperTexture', 'ambient'] as const) {
+      for (const key of ['paperTexture', 'ambient', 'readAloud'] as const) {
         if (args[key] !== undefined) raw[key] = bool(args[key]) ?? args[key];
       }
       for (const key of ['credits', 'dedication'] as const) {
@@ -115,7 +123,7 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
       }
       if (!Object.keys(raw).length) {
         if (askedGuided) return guidedNote.trim();
-        const now = describeReader(readerOf(doc));
+        const now = describeReader(readerOf(doc), doc.format.kind);
         return `No reader setting was given, so nothing changed. Current reader: ${now.length ? now.join(', ') : 'the defaults (the page flip, paper texture on, ambient colour on)'}.`;
       }
       // Validation errors come back to the model as "Error: …" with what to fix.
@@ -128,8 +136,11 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
         delete patch.turnChosen;
       }
       if (!Object.keys(patch).length) return `Those reader settings were already in place — nothing changed.${guidedNote}`;
+      // Read to me already where the creator wants it (a storybook asked to read aloud): nothing to store.
+      if (patch.readAloud !== undefined && patch.readAloud === readAloudOf(doc) && typeof before.readAloud !== 'boolean') delete patch.readAloud;
+      if (!Object.keys(patch).length) return `Those reader settings were already in place — nothing changed.${guidedNote}`;
       const after = readerOf(commit(ctx, [{ op: 'reader', patch }], 'Reader settings'));
-      const changed = changeSentence(before, after);
+      const changed = changeSentence(before, after, doc.format);
       if (!changed.length) return `Those reader settings were already in place — nothing changed.${guidedNote}`;
       return `Done — ${changed.join('; ')}. ${FREE_NOTE}${guidedNote} Readers can still pick their own turn style and layout in the reader.`;
     }
@@ -187,10 +198,10 @@ export const readerToolGroup: ToolGroup = {
   when: (ctx: StudioContext) => ctx.session.doc.pages.length > 0,
   tools: (ctx: StudioContext, _turn: DirectorTurn): DirectorTool[] => [setReaderOptionsTool(ctx), setChapterTool(ctx)],
   promptRules: () =>
-    'READER (free): how the finished comic reads — page-turn style (flip / paper curl / slide / fade), paper texture, ambient colour, End-card credits and an inside-cover dedication — is set with set_reader_options; chapter marks with set_chapter. Confirm every change in one visible sentence.',
+    'READER (free): how the finished comic reads — page-turn style (flip / paper curl / slide / fade), paper texture, ambient colour, End-card credits, an inside-cover dedication and whether it opens with Read to me ready — is set with set_reader_options; chapter marks with set_chapter. Confirm every change in one visible sentence.',
   summaryLines: (doc: ComicDoc) => {
     const lines: string[] = [];
-    const changed = describeReader(readerOf(doc));
+    const changed = describeReader(readerOf(doc), doc.format.kind);
     if (changed.length) lines.push(`Reader: ${changed.join(', ')}.`);
     const chapters = chaptersOf(doc);
     if (chapters.length) lines.push(`Chapters: ${chapters.map((c) => `p${c.n} ${quote(c.title, 30)}`).join(', ')}.`);

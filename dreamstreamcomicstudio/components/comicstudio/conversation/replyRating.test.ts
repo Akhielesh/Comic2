@@ -53,6 +53,13 @@ describe('replyRatingInput: one feedback row, coarse facts only', () => {
     expect(JSON.stringify(input)).not.toMatch(/Held back|Draw page|0\.04|\$/);
   });
 
+  it('is tagged with the Director’s voice (KID-5): an enum only, anything else is left out', () => {
+    expect(replyRatingInput(msg, 'proj_1', 'like', undefined, 'young').metadata).toEqual({ cards: ['plan', 'notice'], nextSteps: 1, voice: 'young' });
+    expect(replyRatingInput(msg, 'proj_1', 'dislike', undefined, 'simple').metadata).toMatchObject({ voice: 'simple' });
+    expect(replyRatingInput(msg, 'proj_1', 'like', undefined, 'a kid named Pip' as never).metadata).not.toHaveProperty('voice');
+    expect(replyRatingInput(msg, 'proj_1', 'like').metadata).not.toHaveProperty('voice');
+  });
+
   it('a note goes only when it is shared, trimmed and capped', () => {
     expect(replyRatingInput(msg, 'proj_1', 'dislike', { text: 'Too long, and it ignored my ending.', share: false }).comment).toBeUndefined();
     expect(replyRatingInput(msg, 'proj_1', 'dislike', { text: '  It ignored my ending.  ', share: true }).comment).toBe('It ignored my ending.');

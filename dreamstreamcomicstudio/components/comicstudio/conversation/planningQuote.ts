@@ -6,7 +6,8 @@
 // the pass and its repairs). The words are the person's: a share of the usage for governed people (never $), a price
 // for an own key.
 
-import { DEFAULT_FORMAT } from '../../../shared/comic/doc';
+import type { BookShape } from '../../../shared/comic/bookShape';
+import { DEFAULT_FORMAT, type Format } from '../../../shared/comic/doc';
 import { draftPageCount } from '../../../shared/comic/draftLength';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import type { PriceBook } from '../../../shared/comic/modelLock';
@@ -27,14 +28,24 @@ export interface PlanningQuote {
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
- * What planning a draft of `idea` costs. `pageCount` is the comic's own count (a new comic has the default);
- * `maxPages` the person's page limit (StudioCaps.maxPages), which the draft never plans past.
+ * What planning a draft of `idea` costs. `pageCount` is the comic's own count (a new comic has the default), or
+ * `format` the comic's whole format; `maxPages` the person's page limit (StudioCaps.maxPages), which the draft never
+ * plans past. `shape`: the book the draft takes (shared bookShape draftShape: a kids audience, a young creator), so a
+ * bedtime story's quote is its 4 pages, as the server's draft plans them.
  */
 export const planningQuote = (
   idea: string,
-  opts: { byok: boolean; prices?: Pick<PriceBook, 'text'> | null; pageCount?: number; maxPages?: number }
+  opts: {
+    byok: boolean;
+    prices?: Pick<PriceBook, 'text'> | null;
+    pageCount?: number;
+    format?: Partial<Format>;
+    maxPages?: number;
+    shape?: Pick<BookShape, 'pages' | 'lengths' | 'young'> | null;
+  }
 ): PlanningQuote => {
-  const pages = draftPageCount({ format: { pageCount: opts.pageCount || DEFAULT_FORMAT.pageCount } }, idea, opts.maxPages || DOC_LIMITS.pages);
+  const format = { ...(opts.format || {}), pageCount: opts.format?.pageCount || opts.pageCount || DEFAULT_FORMAT.pageCount };
+  const pages = draftPageCount({ format }, idea, opts.maxPages || DOC_LIMITS.pages, opts.shape);
   const usd = planUsd(pages, opts.byok, opts.prices);
   return { pages, usd, maxUsd: round4(PLAN_WRITER_PASSES * usd) };
 };

@@ -21,12 +21,16 @@ import { nearestAspect, resolveImageJob, type ImageModelSpec } from '../../../..
 import { estimateDocJobs, quoteLockOf, unitPrice } from '../../../../shared/comic/plan';
 import { PANEL_LIMITS, panelCountNote, panelCountRule } from '../../../../shared/comic/panelRules';
 import type { StudioCaps } from '../../../../shared/comic/capabilities';
-import { ACCENT_SOFT_BG, TONE_SURFACE, TRANSITION } from '../../../chat/studioDesign';
+import { ACCENT_SOFT_BG, TONE_SURFACE, TRANSITION, TWO_LINE_TEXT } from '../../../chat/studioDesign';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { useCostFormat } from '../cost';
 import { AspectGlyph, Segmented, SectionLabel, cx } from '../ui';
 import { STARTING_FORMATS, startingFormatPatch } from './startingFormats';
+import { GROWN_LENGTHS, bookShapeFor } from '../../../../shared/comic/bookShape';
+import { youngCreatorOf } from '../../../../shared/comic/capabilities';
+import { useVoice } from '../../voice/useVoice';
+import { ShapeTiles } from '../../simple/ShapeTiles';
 
 export const KIND_OPTIONS: { value: ComicKind; label: string; icon: React.ReactNode }[] = [
   { value: 'comic', label: 'Comic', icon: <BookOpen className="h-3.5 w-3.5" aria-hidden /> },
@@ -62,7 +66,9 @@ export const ASPECTS_BY_KIND: Record<ComicKind, { value: AspectRatio; label: str
     { value: '4:3', label: 'Landscape' },
     { value: '3:2', label: 'Wide' },
     { value: '1:1', label: 'Square' },
-    { value: '4:5', label: 'Portrait' }
+    { value: '4:5', label: 'Portrait' },
+    // The picture book's page (KID-3 bookShape): last, so switching to a storybook still starts at Landscape.
+    { value: '3:4', label: 'Picture book' }
   ]
 };
 
@@ -323,10 +329,23 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
     && !doc.cover.render.asset && doc.cover.render.status !== 'queued' && doc.cover.render.status !== 'rendering';
   const drawnAspect = nearestAspect(pageModel, format.pageAspect);
   const perPage = unitPrice(doc, 'page', { byok, ...(prices ? { prices } : {}) }).usd;
+  // Young and simple voices (KID-3): the panel opens as Shape tiles, and More options opens everything below in place.
+  const { voice } = useVoice({ caps, doc });
+  const calm = voice === 'young' || voice === 'simple';
+  const [more, setMore] = React.useState(false);
+  const moreId = `${pageCountId}-more`;
+  const drawLine = (
+    <>
+      {cost.approx(perPage * format.pageCount)} to draw {format.pageCount === 1 ? 'it' : `all ${format.pageCount}`} on {pageModel.nickname} · planning is free until you approve.
+    </>
+  );
+  // The Shape tiles' own note, in the calm voices' everyday words: what drawing the pages uses, never a model's name or
+  // the planning workflow (in ink like every price; a share of the usage for governed people).
+  const drawUsd = perPage * format.pageCount;
+  const calmNote = drawUsd > 0 ? `Drawing ${format.pageCount === 1 ? 'the page' : `all ${format.pageCount} pages`} uses ${cost.spoken(drawUsd)}.` : null;
 
-  return (
-    <div className="space-y-5 p-4">
-      {undoStale && staleNow > 0 ? (
+  const notices =
+    undoStale && staleNow > 0 ? (
         <div role="status" className={cx('flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5 text-[12px] leading-snug text-[var(--ds-ink)]', TONE_SURFACE.warning)}>
           <p className="min-w-0 flex-1 basis-[12rem] [overflow-wrap:anywhere]">
             {staleNow === 1 ? '1 drawn page is' : `${staleNow} drawn pages are`} now out of date — redraw {cost.approx(redrawQuoteUsd(doc, staleNow, byok, prices))} when you’re
@@ -352,8 +371,10 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
             {drawn.length === 1 ? 'it' : 'them'} out of date (redraw {cost.approx(redrawQuoteUsd(doc, drawn.length, byok, prices))}) — nothing is redrawn until you ask.
           </span>
         </p>
-      ) : null}
+      ) : null;
 
+  const sections = (
+    <>
       {canUseStartingFormat ? <StartingFormatPicker format={format} pageModel={pageModel} onApply={set} /> : null}
 
       <div>
@@ -387,9 +408,14 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
         </div>
       </div>
 
-      <div>
+      <div className="[container-type:inline-size]">
         <SectionLabel>Page shape</SectionLabel>
-        <div role="radiogroup" aria-label="Page shape" className="grid grid-cols-4 gap-2">
+        {/* Up to four shapes sit in one row; a picture book's five go 3 + 2 in a narrow panel and 5 across once it fits. */}
+        <div
+          role="radiogroup"
+          aria-label="Page shape"
+          className={cx('grid gap-2', shapeList.length > 4 ? 'grid-cols-3 [@container(min-width:22rem)]:grid-cols-5' : 'grid-cols-4')}
+        >
           {shapeList.map((s) => {
             const on = s.value === format.pageAspect;
             return (
@@ -408,7 +434,7 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
               >
                 <AspectGlyph aspect={s.value} size={26} className={on ? 'text-[var(--ds-accent)]' : ''} />
                 <span className="text-[11px] font-semibold tabular-nums">{s.value}</span>
-                <span className="w-full truncate text-[10px]">{s.label}</span>
+                <span className={cx('w-full text-[10px]', shapeList.length > 4 ? cx(TWO_LINE_TEXT, 'leading-tight') : 'truncate')}>{s.label}</span>
               </button>
             );
           })}
@@ -463,10 +489,7 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
             ))}
           </div>
         </div>
-        <p className="mt-2 text-[11px] text-[var(--ds-muted)]">
-          {cost.approx(perPage * format.pageCount)} to draw {format.pageCount === 1 ? 'it' : `all ${format.pageCount}`} on{' '}
-          {pageModel.nickname} · planning is free until you approve.
-        </p>
+        <p className="mt-2 text-[11px] text-[var(--ds-muted)]">{drawLine}</p>
       </div>
 
       <div>
@@ -526,6 +549,28 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
           ]}
         />
       </div>
+    </>
+  );
+
+  if (!calm) {
+    return (
+      <div className="space-y-5 p-4">
+        {notices}
+        {sections}
+      </div>
+    );
+  }
+  // The book's own lengths (a kids book or a picture book: 4 · 6 · 8), else the grown-up 4 · 6 · 12.
+  const lengths = bookShapeFor(doc, voice, '', { young: voice === 'young' || youngCreatorOf(caps), maxPages: caps?.maxPages })?.lengths ?? GROWN_LENGTHS;
+  return (
+    <div className="space-y-4 p-4" data-format-calm>
+      {notices}
+      <ShapeTiles format={format} lengths={lengths} onFormat={set} note={calmNote} more={{ open: more, onToggle: () => setMore((m) => !m), controls: moreId }} />
+      {more ? (
+        <div id={moreId} className="space-y-5 border-t border-[var(--ds-hairline-soft)] pt-4">
+          {sections}
+        </div>
+      ) : null}
     </div>
   );
 };

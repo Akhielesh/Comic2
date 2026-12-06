@@ -23,7 +23,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
-vi.mock('./comicstudio/studioApi', () => ({ streamStudio: vi.fn() }));
+vi.mock('./comicstudio/studioApi', () => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async () => null), peekCaps: vi.fn(() => null) }));
 vi.mock('./DataRescue', () => ({ DataRescue: () => null }));
 vi.mock('./ReadinessChecklist', () => ({ ReadinessChecklist: () => null }));
 vi.mock('./common/SmartImage', () => ({

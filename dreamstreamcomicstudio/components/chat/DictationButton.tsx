@@ -70,6 +70,11 @@ interface DictationButtonProps {
    * the focus on the mic (its Done), as a tap on the mic itself leaves it: the caller's control may go away.
    */
   controlRef?: React.MutableRefObject<DictationControl | null>;
+  /**
+   * 'large' (KID-5, the young and simple voices in Comic Studio): the mic is a 56 px target with a bigger glyph, its
+   * caret stretched as tall, on every pointer (talking is how many of them start). 'default' keeps the desktop look.
+   */
+  size?: 'default' | 'large';
 }
 
 /** What `controlRef` gives the caller. */
@@ -251,7 +256,8 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   sendsOnDone = false,
   stackAboveRef,
   onEngineChange,
-  controlRef
+  controlRef,
+  size = 'default'
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [heard, setHeard] = useState('');
@@ -376,6 +382,8 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
           ? 'Voice typing · browser dictation, online'
           : 'Voice typing · private, on this device';
   const tone = errorInfo?.tone ?? 'error';
+  // The caret stretches to the mic's height (items-stretch), so a large mic needs nothing more on it.
+  const large = size === 'large';
 
   return (
     <div ref={rootRef} data-voice-root className="relative shrink-0">
@@ -391,11 +399,12 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
           }}
           disabled={disabled && !busy}
           aria-pressed={status === 'recording'}
-          className={`grid place-items-center p-2.5 coarse:min-h-11 coarse:min-w-11 ${TRANSITION} disabled:opacity-40 ${busy ? ACCENT_TEXT : `${MUTED} hover:text-[var(--ds-ink)]`}`}
+          className={`grid place-items-center p-2.5 ${large ? 'min-h-14 min-w-14' : 'coarse:min-h-11 coarse:min-w-11'} ${TRANSITION} disabled:opacity-40 ${busy ? ACCENT_TEXT : `${MUTED} hover:text-[var(--ds-ink)]`}`}
           title={micTitle}
           aria-label={micLabel}
+          data-mic-size={size}
         >
-          <Mic className="h-4 w-4" aria-hidden />
+          <Mic className={large ? 'h-6 w-6' : 'h-4 w-4'} aria-hidden />
         </button>
         <button
           ref={caretRef}

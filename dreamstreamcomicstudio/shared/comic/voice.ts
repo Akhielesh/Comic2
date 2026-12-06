@@ -122,6 +122,11 @@ export interface SignalText {
   text: string;
   /** The message answered a question's option (its words are the studio's, not the person's). */
   option?: boolean;
+  /**
+   * How many words typing help fixed in it (KID-5, hint.fixed): only ever on the message this turn answers (the count
+   * is never stored), so it leans that one turn.
+   */
+  fixed?: number;
 }
 
 /** Past this a message is a paste (a script, notes): its words are not how the person talks. */
@@ -132,10 +137,23 @@ export const isPaste = (text: string): boolean => text.length > PASTE_CHARS || (
 const CRAFT_RE =
   /\b(?:splash(?: page)?|gutters?|establishing shot|close[- ]?ups?|beats?|pacing|tiers?|inks?|inking|inker|colou?rists?|letterers?|thumbnails?|captions?|bleed|double[- ]page|spreads?|foreshadow\w*|arcs?|subtext|dutch angle|over[- ]the[- ]shoulder|page[- ]turns?|crosshatch\w*|halftones?|silhouettes?|framing|composition|staging|blocking|negative space|line weight|panel flow|reading flow)\b/gi;
 const WHY_RE = /(?:^|[.!?]\s*)why\b[^.!?]*\?|\bwhy (?:did|do|does|is|are|would|not|this|that)\b/gi;
+/** Typing help fixed at least this many words, and at least this share of the message's words: one "easy" signal. */
+export const FIXED_EASY_MIN = 3;
+export const FIXED_EASY_SHARE = 0.2;
+/** Whether typing help's count on a message reads as the words being hard to type (KID-5). */
+export const fixedLeansEasy = (m: Pick<SignalText, 'text' | 'fixed'>): boolean => {
+  const fixed = typeof m.fixed === 'number' && Number.isFinite(m.fixed) ? m.fixed : 0;
+  if (fixed < FIXED_EASY_MIN) return false;
+  const words = m.text.split(/\s+/).filter(Boolean).length;
+  return words > 0 && fixed / words >= FIXED_EASY_SHARE;
+};
 const EASY_RE =
   /\b(?:easy words|simple words|simpler|plain words|keep it simple|too long|too many words|shorter please|i don['’]?t understand|confus(?:ed|ing)|what does (?:that|this|\w+) mean)\b/i;
 
-/** How the person's own typing leans, from their recent messages (pastes and option replies skipped). */
+/**
+ * How the person's own typing leans, from their recent messages (pastes and option replies skipped). A message typing
+ * help had to fix a lot of (KID-5) counts as one ask for easy words; craft words still cancel it out (never young).
+ */
 export const writingSignals = (msgs: readonly SignalText[], recent = 8): SignalLean => {
   const own = msgs.filter((m) => !m.option && typeof m.text === 'string' && m.text.trim() && !isPaste(m.text)).slice(-recent);
   let craft = 0;
@@ -144,7 +162,7 @@ export const writingSignals = (msgs: readonly SignalText[], recent = 8): SignalL
   for (const m of own) {
     craft += m.text.match(CRAFT_RE)?.length ?? 0;
     why += m.text.match(WHY_RE)?.length ?? 0;
-    if (EASY_RE.test(m.text)) easy += 1;
+    if (EASY_RE.test(m.text) || fixedLeansEasy(m)) easy += 1;
   }
   const detailed = craft >= 2 || why >= 2;
   const simple = easy >= 1;

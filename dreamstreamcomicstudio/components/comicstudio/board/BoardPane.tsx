@@ -41,6 +41,7 @@ import { GhostButton, PrimaryButton, cx, edgeFadeMask, useClickGuard, useEdgeCli
 import { useFormFactor } from '../mobile/useFormFactor';
 import { useBackLayer } from '../mobile/backStack';
 import { BookTimeline } from '../timeline/BookTimeline';
+import { PremiereHost } from '../premiere/PremiereHost';
 
 /** Below this board width the spend gate collapses to one line (details on demand). */
 export const GATE_COMPACT_BELOW_PX = 520;
@@ -433,6 +434,8 @@ export const BoardPane: React.FC<{
         </div>
       </FrozenWhileEditing>
       {focused && <PageEditor studio={studio} doc={doc} pageId={focused} />}
+      {/* "Your comic is ready" (fn-premiere): once per comic, the first time every planned page is drawn. */}
+      <PremiereHost studio={studio} doc={doc} hold={!!focused} />
     </div>
   );
 };

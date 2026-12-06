@@ -13,12 +13,13 @@
 // generation runs only from the admin console after an explicit admin click.
 
 import { newId, type Card, type ComicDoc } from '../../../../shared/comic/doc.js';
-import { STYLE_PRESETS, getStylePreset, rankPresets } from '../../../../shared/comic/stylePresets.js';
+import { STYLE_PRESETS, getStylePreset, rankPresets, type RankOptions } from '../../../../shared/comic/stylePresets.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import type { DirectorTurn } from '../tools.js';
 import { drawnLooksRedirect, styleLooksAsk } from '../styleAsk.js';
 import type { StudioContext } from '../types.js';
 import { FREE_NOTE, runUsePreset } from '../actions/library.js';
+import { turnBookShape } from '../bookShapeTurn.js';
 
 export const MAX_SUGGESTED_PRESETS = 6;
 export const DEFAULT_SUGGESTED_PRESETS = 4;
@@ -26,9 +27,13 @@ const NOTE_MAX = 200;
 
 const presetList = () => STYLE_PRESETS.map((p) => p.id).join(', ');
 
-/** Validate preset ids from the model (dedupe, cap, known only); undefined ⇒ rankPresets picks. */
-export function parsePresetIds(doc: ComicDoc, raw: unknown): string[] {
-  if (raw === undefined || raw === null || (Array.isArray(raw) && !raw.length)) return rankPresets(doc).slice(0, DEFAULT_SUGGESTED_PRESETS);
+/**
+ * Validate preset ids from the model (dedupe, cap, known only); undefined ⇒ rankPresets picks. `opts.withSampleArt`
+ * (a young or simple voice, KID-3): the picks are looks the app ships sample art for, so the card shows pictures;
+ * `opts.audience`: the turn's kids book, so the card ranks as the draft's own look does (never a grim look first).
+ */
+export function parsePresetIds(doc: ComicDoc, raw: unknown, opts: RankOptions = {}): string[] {
+  if (raw === undefined || raw === null || (Array.isArray(raw) && !raw.length)) return rankPresets(doc, opts).slice(0, DEFAULT_SUGGESTED_PRESETS);
   const list = Array.isArray(raw) ? raw : [raw];
   const ids: string[] = [];
   const unknown: string[] = [];
@@ -79,7 +84,12 @@ function suggestPresetsTool(ctx: StudioContext, turn: DirectorTurn): DirectorToo
       const ask = styleLooksAsk(turn.userText);
       if (ask) throw toolArgError(drawnLooksRedirect(ask));
       const doc = ctx.session.doc;
-      const ids = parsePresetIds(doc, args.presetIds);
+      const v = turn.voice;
+      const pictures = !!v && (v.young || v.voice === 'young' || v.voice === 'simple');
+      // The book this turn is for (a kids audience in the brief or the words, or a young creator): ranked by its
+      // audience, as the draft's own look is (pickDefaultPreset), so both lead with the same kid looks.
+      const audience = v ? turnBookShape(ctx, doc, v, turn.userText || '')?.audience : undefined;
+      const ids = parsePresetIds(doc, args.presetIds, { withSampleArt: pictures, ...(audience ? { audience } : {}) });
       const note = cleanNote(args.note);
       const card = stylePresetsCard(ids, note);
       const existing = turn.cards.findIndex((c) => c.type === 'style_presets');

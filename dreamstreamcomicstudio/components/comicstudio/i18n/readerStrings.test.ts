@@ -52,6 +52,15 @@ describe('reader chrome strings (fx-readerchrome)', () => {
     expect(t('handwrittenPageOf', { n: 1, total: 2 })).toBe('The handwritten page 1 of 2');
   });
 
+  it('Read to me has its own words in every reader language (fn-readaloud)', () => {
+    const READ: ReaderStringKey[] = ['readToMe', 'previousLine', 'nextLine', 'readingSpeed', 'stopReading', 'flagLine', 'lineFlagged'];
+    for (const l of LANGUAGES.filter((x) => x.code !== 'en')) {
+      for (const k of READ) expect(readerString(l.code, k), `${l.code}.${k}`).not.toBe(readerString('en', k));
+    }
+    expect(readerT('en')('readToMe')).toBe('Read to me');
+    expect(readerT('ar')('readToMe')).toBe('اقرأ لي');
+  });
+
   it('English keeps the words these surfaces always used', () => {
     const t = readerT('en');
     expect(t('pageOf', { n: 11, total: 12 })).toBe('Page 11 of 12');

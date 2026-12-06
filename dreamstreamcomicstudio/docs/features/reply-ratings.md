@@ -50,7 +50,10 @@ is only mounted again.
 `services/feedback.ts` `submitFeedback` → `POST /api/telemetry/feedback`:
 `{ targetType: 'comic_reply', targetId: <message id>, vote, source: 'comic_studio', surface: 'comic_studio_conversation',
 sessionId: <comic id>, comment?: <the note, only when shared, ≤ 1,000 characters>, metadata: { cards: <card kinds, ≤ 6>,
-nextSteps: <count> } }`. Never the reply's words, the story or a price (`replyRatingInput`). The server stamps the
+nextSteps: <count>, voice?: <young | simple | balanced | detailed> } }`. `voice` (KID-5) is the way the Director was
+talking to this person when they rated (the studio's own voice for the comic, `useVoice`), an enum only, so likes and
+dislikes can be read per voice (`simple-creation.md` § 16); anything else is left out. Never the reply's words, the story
+or a price (`replyRatingInput`). The server stamps the
 person, the time and the request as for every vote; the admin Analytics view counts the likes and dislikes and lists
 recent dislikes with their shared notes.
 

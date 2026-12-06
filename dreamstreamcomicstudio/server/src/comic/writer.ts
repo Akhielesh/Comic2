@@ -43,7 +43,8 @@ import {
   textUnitFor
 } from '../../../shared/comic/panelRules.js';
 import { ALWAYS_RULE, RATING_RULES, effectiveRating, isKidsAudience, isLittleKidsAudience, softenAction, type ContentRating } from '../../../shared/comic/safety.js';
-import { STYLE_PRESETS, briefWantsSpotColour, type StylePreset } from '../../../shared/comic/stylePresets.js';
+import { wordsPerPageFor } from '../../../shared/comic/bookShape.js';
+import { STYLE_PRESETS, getStylePreset, rankPresets, type StylePreset } from '../../../shared/comic/stylePresets.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { extractBalancedJson } from '../ai/jsonCoerce.js';
 import { effectiveLayout, harmonizePanelSizes, layoutPanelCount, parseLayout, synthesizeLayout } from './prompts.js';
@@ -432,6 +433,13 @@ const kindRules = (doc: ComicDoc): string[] => {
         ? 'Audience is little children: very short, warm, simple sentences; repetition and sound words are welcome; gentle stakes that resolve on the same page.'
         : 'Audience includes children: gentle stakes, simple vivid words, nothing gory or frightening beyond what the brief asks for.'
     );
+  }
+  // The right book for the reader (KID-3, shared/comic/bookShape.ts): a kids book has a words budget a parent can read
+  // aloud in about 40 seconds a page, and a kids comic with a cast keeps to it (a young reader follows the faces they know).
+  const words = wordsPerPageFor(doc);
+  if (words) {
+    rules.push(`Words budget: about ${words} words a page in all (captions and balloons together); keep each page within it, and keep the page count the TASK gives.`);
+    if (doc.cast.length) rules.push('Use only the listed cast: no new named characters (a background crowd is fine).');
   }
   return rules;
 };
@@ -2086,34 +2094,8 @@ const similarity = (a: string, b: string): number => {
   return inter / (A.size + B.size - inter);
 };
 
-/** A bestFor tag as a whole word or phrase: 'Indiana' never scores the 'indian' tag. */
-const storyHasTag = (story: string, tag: string): boolean => {
-  const escaped = tag.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u').test(story);
-};
-
-/**
- * Presets ranked by fit to the story (kind, genre/tone/audience tags, color mode). The spot looks
- * are b/w art: they lead a b/w-plus-accent brief and sit below the colour looks on a colour comic.
- */
-export const rankStylePresets = (doc: ComicDoc): StylePreset[] => {
-  const story = [doc.brief.genre, doc.brief.tone, doc.brief.audience, doc.brief.premise, doc.brief.logline, ...(doc.brief.notes || [])]
-    .map(clean)
-    .join(' ')
-    .toLowerCase();
-  const spot = briefWantsSpotColour(doc);
-  const score = (p: StylePreset) => {
-    let s = 0;
-    if (p.kind && p.kind === doc.format.kind) s += 3;
-    for (const tag of p.bestFor) if (storyHasTag(story, tag)) s += 2;
-    if (p.tags.colour === 'spot' && spot) s += 10;
-    else if (doc.format.colorMode === 'bw') s += p.colorMode === 'bw' ? 3 : -4;
-    else if (p.colorMode === 'bw' || (p.tags.colour === 'spot' && doc.format.colorMode !== 'limited')) s -= 2;
-    if (doc.format.colorMode === 'limited' && p.colorMode === 'limited') s += 2;
-    return s;
-  };
-  return [...STYLE_PRESETS].sort((a, b) => score(b) - score(a));
-};
+/** Presets ranked by fit to the story: the one preset ranker (shared/comic/stylePresets.ts rankPresets). */
+export const rankStylePresets = (doc: ComicDoc): StylePreset[] => rankPresets(doc).flatMap((id) => getStylePreset(id) ?? []);
 
 const STYLE_ANGLES = [
   'faithful to the best tradition of this genre and format',

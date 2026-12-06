@@ -1,6 +1,7 @@
 // The plan of work's Gallery demos (Settings → Gallery → Comic Studio): offered on an own key and on the allowance,
 // running with the run under the ActivityLine (stepper and bar), the fresh card a checkpoint posts, paused (Resume and
-// End plan on the card), and closed.
+// End plan on the card), and closed; then the Book card (KID-4) on an own key, on the allowance in the simple voice, and
+// for a young creator who is short.
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -16,7 +17,7 @@ describe('WorkPlanGallery', () => {
   it('shows every state, and the allowance demo carries no dollar', () => {
     const { container } = render(<WorkPlanGallery />);
     const figures = Array.from(container.querySelectorAll('figure'));
-    expect(figures).toHaveLength(7);
+    expect(figures).toHaveLength(10);
     const allowance = figures.find((f) => /DreamStream’s allowance/.test(f.textContent ?? ''))!;
     expect(allowance.textContent).not.toMatch(/\$\s?\d/);
     expect(within(allowance).getByTestId('work-plan-left').textContent).toBe('63% of your usage left');
@@ -34,5 +35,21 @@ describe('WorkPlanGallery', () => {
     // The writer's plan is a paid row: it reads its price (and its at-most), never Free.
     const key = figures.find((f) => /offered on an own key/.test(f.textContent ?? ''))!;
     expect(within(key).getAllByTestId('work-step-price')[0].textContent).toBe('≈ $0.03, up to $0.09');
+  });
+
+  it('the Book card: Approve in dollars on an own key, Make it! in shares on the allowance, the shorter book for a young creator', () => {
+    const { container } = render(<WorkPlanGallery />);
+    const figures = Array.from(container.querySelectorAll('figure'));
+    const books = figures.filter((f) => /^Book card/.test(f.textContent ?? ''));
+    expect(books).toHaveLength(3);
+    for (const f of books) expect(within(f).getByRole('region', { name: 'Your book' })).toBeInTheDocument();
+    const [onKey, onAllowance, short] = books;
+    expect(within(onKey).getByRole('button', { name: /^Approve · .*, the whole book$/ })).toBeInTheDocument();
+    expect(onKey.textContent).toMatch(/\$\d/);
+    expect(within(onAllowance).getByRole('button', { name: /^Make it! · .*, the whole book$/ })).toBeInTheDocument();
+    expect(onAllowance.textContent).not.toMatch(/\$\s?\d/);
+    expect(short.querySelector('[data-book-short]')).toHaveTextContent('Ask a grown-up for more.');
+    expect(short.textContent).not.toMatch(/\$\s?\d/);
+    expect(within(short).queryByRole('button', { name: /get more|top up|buy/i })).toBeNull();
   });
 });

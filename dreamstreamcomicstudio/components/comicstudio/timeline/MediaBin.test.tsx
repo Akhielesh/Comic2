@@ -12,6 +12,7 @@ import { OLDER_COMIC_LINE, OUTSIDE_STUDIO_LINE, OVERLAY_LINE, PANEL_PICTURE_LINE
 import type { MediaItem } from './bookModel';
 import { feature } from './index';
 import { VersionsCard } from './VersionsCard';
+import { FinishingCard } from './FinishingCard';
 import { MediaTab } from './MediaTab';
 import { BookTimeline } from './BookTimeline';
 
@@ -28,8 +29,11 @@ afterEach(() => {
 });
 
 describe('feature module', () => {
-  it('registers the versions card and the Assets tab (id media; shown once any image exists)', () => {
-    expect(feature.cards).toEqual([{ type: 'versions', Component: VersionsCard }]);
+  it('registers the versions card, the "While it draws" card and the Assets tab (id media; shown once any image exists)', () => {
+    expect(feature.cards).toEqual([
+      { type: 'versions', Component: VersionsCard },
+      { type: 'finishing', Component: FinishingCard }
+    ]);
     const tab = feature.tabs![0];
     expect(tab).toMatchObject({ id: 'media', label: 'Assets', order: 500, Component: MediaTab });
     expect(tab.visible!(richDoc(), {} as never)).toBe(true);

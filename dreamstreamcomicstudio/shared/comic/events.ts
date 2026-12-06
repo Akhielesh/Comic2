@@ -73,6 +73,9 @@ export interface StudioHint {
   viewing: HintViewing;
   voice?: VoiceChoice;
   fixed?: number;
+  /** The comic's first message came from New comic's Simple start (KID-4): the Director sets up a simple book, free,
+   *  and offers it on the Book card. */
+  start?: 'simple';
 }
 
 const PAGE_VIEW_RE = /^page:([A-Za-z0-9_-]{1,64})$/;
@@ -94,6 +97,7 @@ export const normalizeStudioHint = (raw: unknown): StudioHint | undefined => {
   const hint: StudioHint = { surface, input, viewing };
   if (isVoiceChoice(v.voice)) hint.voice = v.voice;
   if (typeof v.fixed === 'number' && Number.isInteger(v.fixed) && v.fixed >= 0 && v.fixed <= HINT_FIXED_MAX) hint.fixed = v.fixed;
+  if (v.start === 'simple') hint.start = 'simple';
   return hint;
 };
 

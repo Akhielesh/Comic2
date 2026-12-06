@@ -1144,6 +1144,14 @@ describe('writer v5', () => {
     const little = writerSystemPrompt(baseDoc((d) => (d.brief.audience = 'toddlers')));
     expect(little).toContain('CONTENT RATING (G)');
     expect(little).toContain('Audience is little children');
+    // A kids book's words budget (KID-3): about 25 words a page for little kids, 45 for kids, none for grown-ups; a
+    // kids comic with a cast keeps to it.
+    expect(little).toContain('Words budget: about 25 words a page');
+    expect(kids).toContain('Words budget: about 45 words a page');
+    expect(adult).not.toContain('Words budget');
+    expect(kids).toContain('Use only the listed cast');
+    expect(writerSystemPrompt(baseDoc((d) => ((d.brief.audience = 'kids 6–9'), (d.cast = []))))).not.toContain('Use only the listed cast');
+    expect(adult).not.toContain('Use only the listed cast');
     const adapted = writerSystemPrompt(baseDoc((d) => (d.safety = { source: { hash: 'h', categories: ['graphic_gore'], adaptNotes: ['page 3: graphic injury'], at: 1 } })));
     expect(adapted).toContain('ADAPTATION: the source has scenes beyond PG-13 (page 3: graphic injury)');
   });

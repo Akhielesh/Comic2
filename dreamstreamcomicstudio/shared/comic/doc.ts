@@ -95,12 +95,13 @@ export type LetteringMode = 'overlay' | 'in_art';
 /** always = confirm every spend; big = confirm above settings.bigSpendUsd; never = only the budget cap stops it. */
 export type ConfirmPolicy = 'always' | 'big' | 'never';
 /**
- * The confirm setting a spend is judged by. People on DreamStream's allowance (governed: young creators included) cannot
- * turn approvals off: Settings never offers them "Never ask" and the server refuses the patch; a comic that still stores
- * 'never' (set before that, or before its owner moved onto the allowance) is read as 'big'.
+ * The confirm setting a spend is judged by. People on DreamStream's allowance (governed) and young creators cannot turn
+ * approvals off (`neverOff`): Settings never offers them "Never ask" and the server refuses the patch; a comic that
+ * still stores 'never' (set before that, before its owner moved onto the allowance, or before the account was a young
+ * creator's) is read as 'big'.
  */
-export const confirmPolicyFor = (settings: { confirm: ConfirmPolicy }, governed: boolean): ConfirmPolicy =>
-  governed && settings.confirm === 'never' ? 'big' : settings.confirm;
+export const confirmPolicyFor = (settings: { confirm: ConfirmPolicy }, neverOff: boolean): ConfirmPolicy =>
+  neverOff && settings.confirm === 'never' ? 'big' : settings.confirm;
 export type ColorMode = 'color' | 'bw' | 'limited';
 
 // ── Assets, references, versions ─────────────────────────────────────────────
@@ -894,6 +895,16 @@ export interface BookSettings {
   firstPageRight: boolean;
   /** Exports letterbox every sheet to format.pageAspect. */
   uniformTrim: boolean;
+  /**
+   * fn-premiere: the "Meet the cast" page after the title page (up to six cast members, each a crop of their ready
+   * sheet with a role word; drawn by software, never billed). Stored only when on; absent = off.
+   */
+  castPage?: boolean;
+  /**
+   * fn-premiere: when "Your comic is ready" first played for this comic (epoch ms). Set once, on any device, so the
+   * premiere plays once per comic; Replay in the Read tab never writes it. Absent on every older comic.
+   */
+  premieredAt?: number;
 }
 export const DEFAULT_BOOK: BookSettings = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true };
 
@@ -921,6 +932,12 @@ export interface ReaderSettings {
   /** Pro Edit (master plan §2.5; PE-0): whether readers play the creator's motion. Absent = the reader's default
    *  (COMIC_READER_MOTION); the viewer's own toggle, Calm motion and prefers-reduced-motion always win. */
   motion?: 'on' | 'off';
+  /**
+   * Read to me (fn-readaloud): the reader opens with the Read to me bar ready (Play waits for a tap; nothing speaks by
+   * itself). Absent = the book's kind decides (storybooks on, everything else off: readAloudOf). Every reader can always
+   * choose Read to me from its controls whatever this says.
+   */
+  readAloud?: boolean;
 }
 /**
  * A comic's reader settings before the creator changes any. `turn: 'paper'` without `turnChosen` is "no choice", which
@@ -1161,8 +1178,12 @@ export type StudioTab = 'story' | 'cast' | 'style' | 'pages' | 'media' | 'langua
 
 /** Client-only actions (never sent to the server). */
 export type ClientAction =
-  /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). */
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean }
+  /** `intro`: the immersive reader opens on its cover intro (a handmade book, the moment it is drawn). `readAloud`
+   *  ("Read to me", fn-readaloud): it opens reading aloud in this device's voices (free; no voice, it just opens). */
+  // storyboard: "Read the plan" (dr-storyboard), the owner's Storyboard mode: planned pages read before they are drawn.
+  // premiere (fn-premiere): "Your comic is ready" → Read it: the cover intro once more, then the owner's next steps on
+  // the End card. Only the premiere layer sends it (never the server).
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -1293,11 +1314,27 @@ export interface DraftOfferCard {
   answer?: 'draft' | 'not_now';
 }
 
+/**
+ * "While it draws" (fn-premiere; docs/features/settled-cards.md): the finishing touches offered once while the book's
+ * pages draw (title ideas, title page, The End, back cover, Meet the cast, the inside-cover line, the page turn). Every
+ * pick on it is a free doc patch with Undo; nothing on it spends. `titles`: the Director's title ideas, cleaned by
+ * shared/comic/finish.ts titleIdeas (at most 3, at most 60 characters each); `blurb`: its suggested back-cover blurb
+ * (at most DOC_LIMITS.bookBlurbChars); `skipped`: stamped by the server when the creator taps Skip.
+ */
+export interface FinishingCard {
+  type: 'finishing';
+  id: string;
+  titles?: string[];
+  blurb?: string;
+  skipped?: true;
+}
+
 // ── Plan of work (docs/features/live-agent.md § Plan of work; shared/comic/workPlan.ts derives and runs it) ──
 
-/** What a plan covers. 'run' is the comic's own steps (plan, sheets, pages, cover); later kinds add their own steps. */
-export type WorkPlanKind = 'run';
-export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run'];
+/** What a plan covers. 'run' is the comic's own steps (plan, sheets, pages, cover, ready); 'book' is a Simple start's
+ *  picture book (KID-4: write the story, character pictures, pages, cover), offered on the Book card. */
+export type WorkPlanKind = 'run' | 'book';
+export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run', 'book'];
 export type WorkStepKind = 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
 export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['plan', 'sheets', 'pages', 'cover', 'ready'];
 export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
@@ -1319,6 +1356,9 @@ export interface WorkStep {
   checkpoint?: boolean;
   status: WorkStepStatus;
   spentUsd?: number;
+  /** How many more items than `count` its at-most covers (a book's character pictures: one more friend the story
+   *  brings in never stops the run). Absent: none. */
+  room?: number;
 }
 
 /**
@@ -1339,6 +1379,8 @@ export interface WorkPlan {
   approvedAt?: number;
   stop?: { reason: WorkPlanStopReason; stepId?: string; at: number };
   left?: { pct?: number; usd?: number };
+  /** A book offer the payer cannot cover (KID-4): `fits` is the shorter book length that would, when one does. */
+  short?: { fits?: number };
 }
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
@@ -1428,7 +1470,9 @@ export type Card =
   // --- money safety (credit-safety.md): a run stopped on an empty key, or a paid step that would not fit ---
   | CreditCard
   // --- plan of work: one Approve, then the Director carries the run ---
-  | WorkPlanCard;
+  | WorkPlanCard
+  // --- the finish line (fn-premiere): "While it draws", free finishing touches ---
+  | FinishingCard;
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1467,7 +1511,9 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   //     through the spend gate, its balance check and its budget) ---
   'approve_work_plan', 'decline_work_plan', 'resume_work_plan',
   // --- Picked for you: another tile on a Picked card (its free action, no model call) ---
-  'pick_option'
+  'pick_option',
+  // --- the finish line: Skip on the "While it draws" card (stamps it; changes nothing else) ---
+  'skip_finishing'
 ]);
 
 export type RenderTarget =
@@ -2593,7 +2639,9 @@ export const renumberPages = (pages: Page[]): Page[] =>
 /** The Director-draft actions and a plan of work's Approve / Not now: only their own controls send them (the draft
  *  control, the draft_offer card, the work_plan card), never a chip or a fix the director wrote. */
 const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set([
-  'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan'
+  'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan',
+  // The "While it draws" card's own Skip.
+  'skip_finishing'
 ]);
 
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */
@@ -2745,6 +2793,9 @@ const WORK_PLAN_STOPS: readonly WorkPlanStopReason[] = ['grew', 'price', 'credit
 const workId = (v: unknown): string | undefined => (typeof v === 'string' && v && v.length <= WORK_PLAN_LIMITS.idChars ? v : undefined);
 const workUsd = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
+/** The most extra items a row's at-most may cover. */
+export const WORK_STEP_ROOM_MAX = 2;
+
 /** One stored step, or undefined when it is malformed. */
 const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
   if (!isObject(v)) return undefined;
@@ -2765,6 +2816,7 @@ const normalizeWorkStep = (v: unknown): WorkStep | undefined => {
   if (v.checkpoint === true) step.checkpoint = true;
   const spent = workUsd(v.spentUsd);
   if (spent !== undefined) step.spentUsd = spent;
+  if (typeof v.room === 'number' && Number.isInteger(v.room) && v.room >= 1 && v.room <= WORK_STEP_ROOM_MAX) step.room = v.room;
   return step;
 };
 
@@ -2800,6 +2852,10 @@ export const normalizeWorkPlan = (v: unknown): WorkPlan | undefined => {
     const usd = workUsd(v.left.usd);
     if (pct !== undefined) plan.left = { pct };
     else if (usd !== undefined) plan.left = { usd };
+  }
+  if (isObject(v.short)) {
+    const fits = v.short.fits;
+    plan.short = typeof fits === 'number' && Number.isInteger(fits) && fits >= 1 && fits <= DOC_LIMITS.pages ? { fits } : {};
   }
   return plan;
 };
@@ -2864,6 +2920,25 @@ export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): 
   return stableStringify(next) === stableStringify(card) ? card : next;
 };
 
+/** A "While it draws" card keeps only its own fields: up to three title ideas (strings, ≤ 60 characters), a blurb
+ *  within the back cover's limit, and the Skip stamp. Malformed (no id): dropped. */
+const normalizeFinishingCard = (card: Record<string, unknown>): FinishingCard | null => {
+  if (typeof card.id !== 'string' || !card.id) return null;
+  const titles = (Array.isArray(card.titles) ? card.titles : [])
+    .filter((t): t is string => typeof t === 'string')
+    .map((t) => t.replace(/\s+/g, ' ').trim())
+    .filter((t) => t && t.length <= 60)
+    .slice(0, 3);
+  const blurb = typeof card.blurb === 'string' ? card.blurb.trim().slice(0, DOC_LIMITS.bookBlurbChars) : '';
+  return {
+    type: 'finishing',
+    id: card.id,
+    ...(titles.length ? { titles } : {}),
+    ...(blurb ? { blurb } : {}),
+    ...(card.skipped === true ? { skipped: true as const } : {})
+  };
+};
+
 /** Cards of a message: `model_outage` cards are validated (dropped when malformed), notice fix chips are validated and
  *  conflict, credit, research and work_plan cards are validated; every other card is kept
  *  exactly as stored (their renderers read live doc state). Returns the SAME array when nothing changed. */
@@ -2898,6 +2973,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'work_plan') {
       const next = normalizeWorkPlanCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && (card as { type?: unknown }).type === 'finishing') {
+      const next = normalizeFinishingCard(card as Record<string, unknown>);
       if (!next) {
         changed = true;
         continue;
@@ -2983,7 +3066,10 @@ export const pickBook = (raw: unknown): BookSettings => {
         }
       : {}),
     firstPageRight: typeof b.firstPageRight === 'boolean' ? b.firstPageRight : DEFAULT_BOOK.firstPageRight,
-    uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim
+    uniformTrim: typeof b.uniformTrim === 'boolean' ? b.uniformTrim : DEFAULT_BOOK.uniformTrim,
+    // Kept only when on / set, so a comic that never used them stores (and hashes) exactly what it did before.
+    ...(b.castPage === true ? { castPage: true } : {}),
+    ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {})
   };
 };
 
@@ -3005,6 +3091,8 @@ export const pickReader = (raw: unknown): ReaderSettings => {
   if (dedication) out.dedication = dedication;
   // Pro Edit (PE-0): the creator's reader-motion choice, kept only when 'on' or 'off' (absent stays absent).
   if (r.motion === 'on' || r.motion === 'off') out.motion = r.motion;
+  // Read to me (fn-readaloud): kept only as a boolean (absent stays absent: the book's kind decides, readAloudOf).
+  if (typeof r.readAloud === 'boolean') out.readAloud = r.readAloud;
   return out;
 };
 
@@ -3125,6 +3213,12 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
 export const letterStyleOf = (doc: ComicDoc): LetteringStyle => doc.letterStyle ?? DEFAULT_LETTERING;
 export const bookOf = (doc: ComicDoc): BookSettings => doc.book ?? DEFAULT_BOOK;
 export const readerOf = (doc: ComicDoc): ReaderSettings => doc.reader ?? DEFAULT_READER;
+/**
+ * Whether the reader opens with Read to me ready (fn-readaloud): the creator's choice when they made one, else on for
+ * storybooks (read-aloud books) and off for everything else. Older comics with no choice follow their kind.
+ */
+export const readAloudOf = (doc: Pick<ComicDoc, 'reader' | 'format'>): boolean =>
+  typeof doc.reader?.readAloud === 'boolean' ? doc.reader.readAloud : doc.format?.kind === 'storybook';
 export const archiveOf = (doc: ComicDoc): ArchivedVersion[] => doc.archive ?? [];
 export const trashOf = (doc: ComicDoc): TrashedPage[] => doc.trash ?? [];
 export const refInboxOf = (doc: ComicDoc): RefAsset[] => doc.refInbox ?? [];

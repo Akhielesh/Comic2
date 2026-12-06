@@ -15,6 +15,9 @@
 // letting taps through (only "Got it" takes them). Refreshed once more for the second review: the lettering sheet's
 // hairline runs down its sides too (border border-b-0, as the tools sheet). The behaviour is pinned by
 // PageEditor.presentation.test.tsx; these snapshots still guard that no Pro workspace part mounts with the flag off.
+//
+// dr-storyboard (deliberate, flag-independent, refreshed): the Pages tab's header offers "Read the plan" while pages are
+// planned and not drawn yet (the sample has some). Pinned by confidence/storyboardEntryPoints.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

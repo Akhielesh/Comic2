@@ -18,6 +18,7 @@ import { buildSettleIndex, isPickedCard, settleOf } from '../../../../shared/com
 import type { ActionHandler } from '../extensions.js';
 import type { ActionOutcome, StartedAction } from '../jobs.js';
 import { startAction } from '../jobs.js';
+import { logPickedChange, pickedAboutOf } from '../counters.js';
 import type { StudioContext, StudioErrorCode } from '../types.js';
 
 type PickOptionAction = Extract<StudioAction, { type: 'pick_option' }>;
@@ -66,6 +67,8 @@ export async function runPickOption(ctx: StudioContext, action: PickOptionAction
     const cards = (fresh.msg.cards || []).map((c) => (c.type === 'options' && c.id === cardId ? { ...fresh.card, picked: choice.id, answered: [choice.id] } : c));
     ctx.session.commit([{ op: 'message_patch', id: fresh.msg.id, patch: { cards } }], { origin: 'user', label: `Picked: ${choice.label}` });
   }
+  // The person changed one of the Director's picks (KID-5 counter): what it was about, as an enum, and nothing else.
+  logPickedChange(pickedAboutOf(found.card.about));
   return finished({ status: 'done', message: `Picked “${choice.label}”. Free — no AI.` });
 }
 

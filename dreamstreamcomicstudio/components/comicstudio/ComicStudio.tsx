@@ -853,8 +853,8 @@ const RADIUS_SM = 'rounded-[var(--ds-radius-sm)]';
 export const SettingsPanel: React.FC<{
   doc: ComicDoc;
   patch: (ops: DocOp[]) => Promise<void> | void;
-  /** The viewer (caps.admin / caps.byok / caps.usage) — money settings follow their terms. */
-  caps?: Pick<StudioCaps, 'byok' | 'admin' | 'usage'> | null;
+  /** The viewer (caps.admin / caps.byok / caps.usage) — money settings follow their terms; a young creator is always asked. */
+  caps?: Pick<StudioCaps, 'byok' | 'admin' | 'usage' | 'youngCreator'> | null;
   byok?: boolean;
   /** The studio (a handmade book's "Remove the photos of the book" runs its free action). */
   studio?: ComicStudioController;
@@ -863,10 +863,13 @@ export const SettingsPanel: React.FC<{
   const ctx = useCostContext({ byok, caps });
   const cost = useMemo(() => costFormat(ctx), [ctx]);
   const setSettings = (p: Record<string, unknown>) => void patch([{ op: 'settings', patch: p as unknown as ComicDoc['settings'] }]);
-  // On DreamStream's allowance approvals cannot be turned off (young creators included): "Never ask" is not offered, and a
-  // comic that still stores it reads as "Ask for big spends only", the way the server judges it (confirmPolicyFor).
-  const policy = confirmPolicyFor(settings, ctx.governed);
-  const confirmOptions = ctx.governed ? CONFIRM_OPTIONS.filter((o) => o.value !== 'never') : CONFIRM_OPTIONS;
+  // On DreamStream's allowance, and for a young creator on any plan, approvals cannot be turned off: "Never ask" is not
+  // offered (the server refuses it), and a comic that still stores it reads as "Ask for big spends only", the way the
+  // server judges it (confirmPolicyFor with jobs.ts neverAskOffFor).
+  const young = youngCreatorOf(caps);
+  const neverOff = ctx.governed || young;
+  const policy = confirmPolicyFor(settings, neverOff);
+  const confirmOptions = neverOff ? CONFIRM_OPTIONS.filter((o) => o.value !== 'never') : CONFIRM_OPTIONS;
   return (
     <div className="space-y-7">
       <section>
@@ -918,9 +921,9 @@ export const SettingsPanel: React.FC<{
             );
           })}
         </div>
-        {ctx.governed && (
+        {neverOff && (
           <p className="mt-1.5 text-[11.5px] text-[var(--ds-muted)]" data-testid="never-ask-unavailable">
-            On DreamStream’s allowance Comic Studio always asks before big steps. A plan of work asks once, then runs every step.
+            {ctx.governed ? 'On DreamStream’s allowance' : 'For a young creator'} Comic Studio always asks before big steps. A plan of work asks once, then runs every step.
           </p>
         )}
       </section>

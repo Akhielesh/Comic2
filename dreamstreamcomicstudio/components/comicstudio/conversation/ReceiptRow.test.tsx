@@ -3,7 +3,7 @@
 // keep the turn's steps (Done / Couldn't finish), and offer "Keep the previous version" for a redraw that landed. A
 // phone (320 px) opens a bottom sheet from a 44 px row; a tablet (1024 px) opens Details inline.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { normalizeDoc, type ComicDoc, type Msg } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
@@ -11,6 +11,7 @@ import { buildReceipt, receiptUndoLabel, type Receipt } from '../../../shared/co
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import type { Voice } from '../../../shared/comic/voice';
 import { DENSITY } from '../../chat/studioDesign';
+import { resetSpeechForTests } from '../../../services/speech';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { AssistantMessage } from './MessageItem';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, type FakeStudio } from './testing/fixtures';
@@ -238,6 +239,25 @@ describe('ReceiptRow on a tablet (1024 px)', () => {
     // Still on the shared line, now in the state that takes the full width.
     expect(line.querySelector(':scope > [data-reply-rating="noting"]')).not.toBeNull();
     expect(within(line).getByRole('textbox')).toBeInTheDocument();
+  });
+
+  it('Listen (fn-readaloud) sits on the same line, beside the rating: both are the line’s own items', () => {
+    vi.stubGlobal('speechSynthesis', { getVoices: () => [{ name: 'Ava', lang: 'en-US', localService: true, default: true }], speak: vi.fn(), cancel: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+    resetSpeechForTests();
+    try {
+      const { landed, receipt } = turn();
+      const msg = reply(receipt);
+      at(TABLET_1024, makeFakeStudio({ doc: withDoc(landed, msg) }), msg);
+      const line = document.querySelector('[data-receipt-line]') as HTMLElement;
+      const listen = within(line).getByRole('button', { name: 'Listen' });
+      // Direct items of the line, so the line's rule that gives an open rating note a full line still applies.
+      expect(listen.parentElement?.parentElement).toBe(line);
+      expect(line.querySelector(':scope > [data-reply-rating]')).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      resetSpeechForTests();
+    }
   });
 
   it('while the drawing is still under way the item says Drawing… with no button', () => {

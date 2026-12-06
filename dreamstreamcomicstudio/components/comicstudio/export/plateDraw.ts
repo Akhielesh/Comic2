@@ -1,4 +1,4 @@
-// Book plates (title page, "The End", back cover) for exports — timeline.md §4.1. The layout is
+// Book plates (title page, Meet the cast, "The End", back cover) for exports — timeline.md §4.1. The layout is
 // `plateLayout()` (timeline/plates.ts): plate units 1000 wide, text pre-wrapped and fitted, fixed
 // content colours. The canvas drawing below and the print SVG mirror PlateView.tsx node for node, so a
 // plate looks the same in the timeline, the reader, the print view, the PDF, the ZIP and the video.
@@ -37,9 +37,10 @@ const roundRectPath = (ctx: CanvasRenderingContext2D, x: number, y: number, w: n
 /**
  * Draw a plate at the current transform in plate units (callers scale by targetWidth / 1000).
  * `art` is the back cover's vignette (the cover image), drawn "slice" into its rounded frame; without
- * it the frame shows its calm placeholder colour.
+ * it the frame shows its calm placeholder colour. `figures` are the Meet the cast sheets by storage path, each drawn
+ * at its precomputed image rect and clipped to its frame (a missing one keeps the placeholder).
  */
-export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, art?: PlateArtImage | null): void {
+export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, art?: PlateArtImage | null, figures?: ReadonlyMap<string, PlateArtImage | null>): void {
   ctx.save();
   ctx.fillStyle = PLATE_COLORS.paper;
   ctx.fillRect(0, 0, layout.width, layout.height);
@@ -56,6 +57,18 @@ export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, ar
       const w = art.width * scale;
       const h = art.height * scale;
       ctx.drawImage(art.source, a.x + (a.w - w) / 2, a.y + (a.h - h) / 2, w, h);
+    }
+    ctx.restore();
+  }
+  for (const f of layout.figures ?? []) {
+    ctx.save();
+    roundRectPath(ctx, f.frame.x, f.frame.y, f.frame.w, f.frame.h, ART_RADIUS);
+    ctx.fillStyle = ART_PLACEHOLDER;
+    ctx.fill();
+    const img = figures?.get(f.path);
+    if (img && img.width > 0 && img.height > 0) {
+      ctx.clip();
+      ctx.drawImage(img.source, f.image.x, f.image.y, f.image.w, f.image.h);
     }
     ctx.restore();
   }
@@ -79,8 +92,8 @@ export function drawPlate(ctx: CanvasRenderingContext2D, layout: PlateLayout, ar
   ctx.restore();
 }
 
-/** The plate as a standalone SVG (print view). Every text and URL is escaped. */
-export function plateSvgMarkup(layout: PlateLayout, artUrl?: string, idPrefix = 'plate'): string {
+/** The plate as a standalone SVG (print view). Every text and URL is escaped. `figureUrl` resolves a Meet the cast sheet. */
+export function plateSvgMarkup(layout: PlateLayout, artUrl?: string, idPrefix = 'plate', figureUrl?: (path: string) => string | undefined): string {
   const id = `${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '')}-art`;
   const parts: string[] = [`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" fill="${PLATE_COLORS.paper}"/>`];
   if (layout.art) {
@@ -93,6 +106,17 @@ export function plateSvgMarkup(layout: PlateLayout, artUrl?: string, idPrefix = 
       );
     }
   }
+  (layout.figures ?? []).forEach((f, i) => {
+    const fid = `${id}-fig-${i}`;
+    parts.push(`<clipPath id="${fid}"><rect x="${f.frame.x}" y="${f.frame.y}" width="${f.frame.w}" height="${f.frame.h}" rx="${ART_RADIUS}"/></clipPath>`);
+    parts.push(`<rect x="${f.frame.x}" y="${f.frame.y}" width="${f.frame.w}" height="${f.frame.h}" rx="${ART_RADIUS}" fill="${ART_PLACEHOLDER}"/>`);
+    const url = figureUrl?.(f.path);
+    if (url) {
+      parts.push(
+        `<image href="${escapeAttr(url)}" x="${f.image.x}" y="${f.image.y}" width="${f.image.w}" height="${f.image.h}" preserveAspectRatio="none" clip-path="url(#${fid})"/>`
+      );
+    }
+  });
   for (const r of layout.rules) {
     parts.push(`<line x1="${r.x1}" y1="${r.y1}" x2="${r.x2}" y2="${r.y2}" stroke="${PLATE_COLORS.accent}" stroke-width="3" stroke-linecap="round"/>`);
   }

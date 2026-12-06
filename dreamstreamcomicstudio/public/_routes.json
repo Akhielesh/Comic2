@@ -18,6 +18,7 @@
     "/models/*",
     "/app.webmanifest",
     "/icons/*",
-    "/fonts/*"
+    "/fonts/*",
+    "/lexicon/*"
   ]
 }

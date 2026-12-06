@@ -1395,3 +1395,12 @@ export function presetForComic(format: Format, brief: Brief): LetteringPresetId 
   if (/\b(noir|detective|hard-?boiled)\b/i.test(`${brief.genre || ''} ${brief.tone || ''}`)) return 'noir';
   return 'classic';
 }
+
+/**
+ * Whether `presetId` already fits this comic, so the automatic follow leaves it alone: presetForComic's pick, or the
+ * 'kids' lettering a kids book shape sets (shared/comic/bookShape.ts) wherever the storybook preset fits.
+ */
+export function presetFitsComic(presetId: string, format: Format, brief: Brief): boolean {
+  const fit = presetForComic(format, brief);
+  return presetId === fit || (fit === 'storybook' && presetId === 'kids');
+}

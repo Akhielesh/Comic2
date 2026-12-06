@@ -3,7 +3,7 @@
 // highlight band (used when this page is a turning back face) and a shade (board lighting, slide
 // recede). The element itself never remounts during a turn; the engine only writes its styles.
 
-import React, { forwardRef, memo } from 'react';
+import React, { forwardRef, memo, useContext } from 'react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { PLATFORM_CEILING } from '../../../shared/comic/safety';
 import { ComicPageView } from '../board/ComicPageView';
@@ -16,6 +16,8 @@ import { isProtectedStudioPath } from '../signedAssets';
 import { availableCachedPath, pageImageCache, pickVariant, standInVariant, useCachedImage, type CachePriority } from './pageImageCache';
 import type { Palette } from './ambient';
 import { sanitizeImagePath } from '../../../shared/comic/imagePaths';
+import { StoryboardContext } from '../confidence/storyboardContext';
+import { PlateView } from '../timeline/PlateView';
 
 export const CURL_GRADIENT =
   'linear-gradient(to right, rgba(0,0,0,0.20) 0%, rgba(0,0,0,0.10) 3%, rgba(255,255,255,0.16) 7%, rgba(0,0,0,0.06) 14%, rgba(0,0,0,0) 32%)';
@@ -277,12 +279,47 @@ const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, i
   );
 };
 
+/**
+ * Storyboard mode (dr-storyboard, the owner's reader only): a planned page not drawn yet, letterboxed on the paper like a
+ * drawn page: its pencil wireframe, lettered lines and beats, drawn by the page renderer the owner's StoryboardReader
+ * puts in StoryboardContext (so no other reader loads it). No image, nothing to fetch.
+ */
+const StoryboardContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, letteringAriaHidden, visibleLineIds }) => {
+  const slot = useContext(StoryboardContext);
+  const box = letterbox(width, height, contentAspect);
+  if (!item.page || !slot) return null;
+  const { Page } = slot;
+  return (
+    <div className="absolute overflow-hidden bg-[var(--ds-reader-paper-back)]" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-storyboard="">
+      <Page doc={doc} page={item.page} width={box.w} height={box.h} aspect={box.h > 0 ? box.w / box.h : contentAspect} letteringAriaHidden={letteringAriaHidden} visibleLineIds={visibleLineIds} />
+    </div>
+  );
+};
+
+/**
+ * A page drawn by software (fn-premiere's Meet the cast), letterboxed on the paper like a drawn page: PlateView draws it
+ * from the doc, its figures through the host's own url resolver (a public reader's resolves only published crops).
+ */
+const PlateContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, item, width, height, contentAspect, img }) => {
+  const box = letterbox(width, height, contentAspect);
+  const urlFor = img.urlFor;
+  const figureUrl = React.useCallback((path: string) => urlFor(path, { width: 480 }), [urlFor]);
+  if (item.plate !== 'cast') return null;
+  return (
+    <div className="absolute overflow-hidden" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} data-plate={item.plate}>
+      <PlateView doc={doc} kind="cast" urlFor={figureUrl} className="block h-full w-full" />
+    </div>
+  );
+};
+
 /** What a slot shows (memoized: it only re-renders when its own inputs change). */
 export const SlotContentView = memo<SlotContentProps>((props) => {
   const { content, items, dedication, endCard } = props;
   if (content.kind === 'item') {
     const item = items[content.index];
-    return item ? <PageContent {...props} item={item} /> : null;
+    if (!item) return null;
+    if (item.kind === 'plate') return <PlateContent {...props} item={item} />;
+    return item.storyboard ? <StoryboardContent {...props} item={item} /> : <PageContent {...props} item={item} />;
   }
   if (content.kind === 'endpaper') {
     return (

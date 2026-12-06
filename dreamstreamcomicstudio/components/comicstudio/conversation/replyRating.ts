@@ -6,6 +6,7 @@
 
 import type { FeedbackInput, FeedbackVoteValue, FeedbackWithdrawInput, FeedbackWithdrawResponse } from '../../../apiTypes';
 import type { Msg } from '../../../shared/comic/doc';
+import { VOICES, type Voice } from '../../../shared/comic/voice';
 import { post } from '../../../services/apiClient';
 
 /** The longest note a rating carries (the store keeps up to 4,000 characters; a note is a sentence or two). */
@@ -46,14 +47,20 @@ export const replyFacts = (msg: Pick<Msg, 'cards' | 'nextSteps'>): { cards: stri
   return { cards: kinds, nextSteps: Array.isArray(msg.nextSteps) ? msg.nextSteps.length : 0 };
 };
 
-/** The one feedback row a rating writes. The note goes only when it is shared and has words. */
+/**
+ * The one feedback row a rating writes. The note goes only when it is shared and has words. `voice` (KID-5): the way
+ * the Director talked to this person when they rated (young, simple, balanced, detailed), an enum only, so ratings
+ * can be read per voice.
+ */
 export const replyRatingInput = (
   msg: Pick<Msg, 'id' | 'cards' | 'nextSteps'>,
   comicId: string | null | undefined,
   vote: FeedbackVoteValue,
-  note?: { text: string; share: boolean }
+  note?: { text: string; share: boolean },
+  voice?: Voice
 ): FeedbackInput => {
   const comment = note?.share ? note.text.trim().slice(0, RATING_NOTE_MAX) : '';
+  const tagged = voice && VOICES.includes(voice) ? voice : undefined;
   return {
     targetType: 'comic_reply',
     targetId: msg.id,
@@ -62,7 +69,7 @@ export const replyRatingInput = (
     surface: 'comic_studio_conversation',
     ...(comicId ? { sessionId: comicId } : {}),
     ...(comment ? { comment } : {}),
-    metadata: replyFacts(msg)
+    metadata: { ...replyFacts(msg), ...(tagged ? { voice: tagged } : {}) }
   };
 };
 

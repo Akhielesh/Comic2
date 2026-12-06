@@ -47,6 +47,7 @@ import { useFormFactor } from '../mobile/useFormFactor';
 import { TouchCanvas } from '../mobile/touch/TouchCanvas';
 import { RatingBadge } from '../safety/RatingBadge';
 import { SafetyVeil } from '../safety/SafetyVeil';
+import { PlateView } from '../timeline/PlateView';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
 import {
   IOS_FULLSCREEN_NOTE,
@@ -164,6 +165,11 @@ export interface ComicReaderViewProps {
    * any shows an ink "Their page" that flips to them. Never passed by a shared or public reader.
    */
   theirPages?: Record<string, string[]>;
+  /**
+   * The owner's studio Read tab only: an action under "Nothing to read yet" (its "Read the plan" while pages are planned
+   * but none is drawn). Never passed by a shared or public reader.
+   */
+  emptyAction?: React.ReactNode;
 }
 
 /** Reader ink on paper (same in both themes, like the immersive reading room). */
@@ -218,6 +224,8 @@ const ScrollPage: React.FC<{
   onImageError?: () => void;
 }> = ({ doc, item, img, paper, eager, coverAlt, loadingCoverLabel, onImageError }) => {
   const frameUrl = useReaderFrameUrl(img.urlFor);
+  // A plate's figures (Meet the cast crops), at the width the page slots use for them.
+  const plateUrl = useCallback((path: string) => frameUrl(path, 480), [frameUrl]);
   const aspect = item.asset?.w && item.asset.h ? item.asset.w / item.asset.h : item.page ? pageAspectOf(doc, item.page) : aspectNumber(doc.format.pageAspect);
   if (isWithheld(item)) {
     // Never fetched, never an <img>: a neutral tile in the page's place.
@@ -228,6 +236,15 @@ const ScrollPage: React.FC<{
             {null}
           </SafetyVeil>
         </div>
+      </div>
+    );
+  }
+  if (item.kind === 'plate') {
+    // A page drawn by software (Meet the cast): PlateView at the book's trim, its figures through the host's own url
+    // resolver (a public reader's resolves only published crops). Never a cover: no loading tile, no cover title.
+    return (
+      <div data-testid="reader-page" data-key={item.key} data-plate={item.plate} className={cx('relative w-full overflow-hidden', PAGE_SHADOW)} style={{ aspectRatio: String(aspect) }}>
+        {item.plate === 'cast' && <PlateView doc={doc} kind="cast" urlFor={plateUrl} className="absolute inset-0 block h-full w-full" />}
       </div>
     );
   }
@@ -341,6 +358,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   urlFor,
   initialMode,
   toolbarExtra,
+  emptyAction,
   className,
   onImageError,
   autoFocus = true,
@@ -982,9 +1000,11 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   if (!items.length) {
     return (
       <div className={cx('relative flex h-full items-center justify-center p-6', className)} data-testid="comic-reader">
-        <EmptyHint icon={<BookOpen className="h-8 w-8" />} title="Nothing to read yet">
+        <EmptyHint icon={<BookOpen className="h-8 w-8" />} title="Nothing to read yet" action={emptyAction}>
           {doc.pages.length
-            ? 'Pages appear here as soon as they are drawn.'
+            ? emptyAction
+              ? 'Pages appear here as soon as they are drawn. Until then, read the plan in the reader: free, nothing is drawn.'
+              : 'Pages appear here as soon as they are drawn.'
             : 'Once pages are planned and drawn, read the finished comic here — page by page or as one long scroll.'}
         </EmptyHint>
         {overlay && (
@@ -1006,7 +1026,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     ? withoutFullStop(t('theEnd'))
     : shown.length > 1 && shown.every((s) => s.page)
       ? `Pages ${shown[0].page!.n}–${shown[shown.length - 1].page!.n}`
-      : shown.map((s) => (s.kind === 'cover' ? t('cover') : `${t('page')} ${s.page!.n}`)).join(' + ');
+      : shown.map((s) => (s.kind === 'cover' ? t('cover') : s.kind === 'plate' || !s.page ? s.label : `${t('page')} ${s.page.n}`)).join(' + ');
   const counter = layout === 'scroll' ? `${drawnPages} ${drawnPages === 1 ? 'page' : 'pages'}` : `${shownLabel} · ${viewIdx + 1}/${views.length}`;
   const prevLabel = rtl ? t('nextPage') : t('previousPage');
   const nextLabel = rtl ? t('previousPage') : t('nextPage');
@@ -1239,7 +1259,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       const c = slot.content;
       if (c.kind === 'blank') return null;
       const item = c.kind === 'item' ? items[c.index] : undefined;
-      const label = item ? (item.kind === 'cover' ? t('cover') : t('pageOf', { n: item.page!.n, total: totalPages })) : undefined;
+      const label = item ? (item.kind === 'cover' ? t('cover') : item.kind === 'plate' || !item.page ? item.label : t('pageOf', { n: item.page.n, total: totalPages })) : undefined;
       return (
         <div
           key={c.kind === 'item' ? `i${c.index}` : c.kind === 'endpaper' ? `ep-${c.side}` : c.kind}

@@ -12,6 +12,7 @@
 // chapter title — never localized — are in the source language, and the cover's own description is English (DreamStream
 // writes it: readerModel COVER_ALT_LANG). `pageTranscript` joins the runs.
 
+import { castPlateMembers } from '../../../shared/comic/finish';
 import { findCharacter, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { COVER_ALT_LANG, fieldLanguage, type ReaderItem } from '../reader/readerModel';
@@ -116,6 +117,11 @@ export const pageTranscriptRuns = (doc: ComicDoc, item: ReaderItem | undefined, 
   if (!item) return [];
   const langs = fieldLangs(doc, source);
   const words = TRANSCRIPT_WORDS_LANG;
+  if (item.kind === 'plate') {
+    // Meet the cast (fn-premiere): the heading, then each name with its role word (English, as the page is lettered).
+    const who = castPlateMembers(doc).map((m) => run(sentence(`${m.name}, ${m.role}`), words));
+    return [spaced([[run('Meet the cast.', words)], ...who.map((r) => [r])])];
+  }
   if (item.kind === 'cover' || !item.page) {
     const title = clean(doc.cover.title) || clean(doc.brief.title);
     const tagline = clean(doc.cover.tagline) || clean(doc.brief.logline);

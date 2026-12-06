@@ -14,6 +14,7 @@ import {
   readLayoutPref,
   readPosition,
   readPrefs,
+  readRateOf,
   sanitizePrefs,
   shouldOfferResume,
   turnStyleFor,
@@ -41,6 +42,16 @@ describe('prefs', () => {
     window.localStorage.setItem(PREFS_KEY, 'not json');
     expect(readPrefs()).toEqual(DEFAULT_PREFS);
     expect(sanitizePrefs(null)).toEqual(DEFAULT_PREFS);
+  });
+
+  it('Read to me speed and Skip sound effects round-trip; prefs stored before them read back unchanged (fn-readaloud)', () => {
+    writePrefs({ ...DEFAULT_PREFS, readRate: 1.25, skipSfx: true });
+    expect(readPrefs()).toEqual({ ...DEFAULT_PREFS, readRate: 1.25, skipSfx: true });
+    expect(readRateOf(readPrefs())).toBe(1.25);
+    expect(readRateOf(DEFAULT_PREFS)).toBe(1);
+    expect(sanitizePrefs({ readRate: 2, skipSfx: 'yes' })).toEqual(DEFAULT_PREFS);
+    expect(sanitizePrefs({ readRate: 1 })).toEqual(DEFAULT_PREFS);
+    expect(Object.keys(sanitizePrefs({ turn: 'slide' }))).not.toContain('readRate');
   });
 
   it('survives blocked storage', () => {

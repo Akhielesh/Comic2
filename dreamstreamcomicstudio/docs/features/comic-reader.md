@@ -1,8 +1,11 @@
 # Comic reader: page turns, reader tokens and never-blank turns
 
 The immersive reader (`components/comicstudio/immersive/`) is the full-screen reader for a comic's pages: book,
-guided view and webtoon. This page is its performance and token contract since Program 3 RD-A (S2a, 2026-11), and
-the page-turn contract every reader shares (fx-reader, 2026-11). The inline reader is
+guided view and webtoon. This page is its performance and token contract since Program 3 RD-A (S2a, 2026-11),
+the page-turn contract every reader shares (fx-reader, 2026-11), Read to me, the on-device narration in every
+immersive reader (fn-readaloud, 2026-12), the owner's Storyboard mode, "Read the plan" before it is drawn
+(dr-storyboard, 2026-12), and the finish line: the Meet the cast page and the premiere (fn-premiere, 2026-12). The
+inline reader is
 `components/comicstudio/reader/ComicReaderView.tsx`; older (Classic) comics open in `components/ComicReader.tsx`. The
 shared design-system view of the reader tokens is in `docs/design/design-system.md` ("Reader tokens").
 
@@ -237,6 +240,314 @@ the notebook's paper; `docs/features/handmade-books.md` § Privacy and sharing),
 from the same masked copy. The reader itself changes nothing: it shows the snapshot's cover as it is (lettering
 `in_art`, no title over the child's own). The owner's reader in the studio shows the cover as it is, name and all.
 Shared readers stay read-only with downloads on, and never show "Their page".
+
+## Read to me (fn-readaloud)
+
+Every immersive reader can read the comic aloud: the owner's full-screen reader in the studio, a shared link and the
+public reader at `/c/<slug>` (all three are `ImmersiveReader`). It uses the browser's own speech synthesis with the
+voices on this device only (`services/speech.ts`): nothing calls `/api`, nothing is sent anywhere and it costs nothing.
+The classic inline reader (`reader/ComicReaderView.tsx`) and older Classic comics (`components/ComicReader.tsx`) do not
+read aloud; the owner's inline Read view opens the full-screen reader for it (below).
+
+- **When it shows.** The HUD's **Read to me** button (`data-testid="reader-hud-read-to-me"`) shows only when the device
+  has a local voice for the reading language (`voiceFor`, the same language or nothing, never a cloud voice) and the
+  edition has words. Without one there is no button, no bar and no setting. Shared and public readers only read: they
+  never get Table read (below), and downloads stay as they were.
+- **What it says** (`immersive/narration.ts`, pure). The cover's title and tagline, then each page's panels in the
+  order Guided View uses (`pageTranscript.panelOrder` over `guidedModel.readingOrder`: right to left for a
+  right-to-left book), each panel's lines in their written order. Both pages of a spread are read, in reading order. Only the words are spoken, never the transcript's framing ("Panel 2.", "says:"). Captions and titles
+  get the narrator (the device's default voice for the language); each speaker gets a steady voice, pitch and rate,
+  seeded by the character's id (`hashString`), so Maya always sounds like Maya. Whispers are softer and slower,
+  thoughts a little quieter, shouts quicker. An untranslated line keeps its own language and voice. Withheld and
+  wordless pages add nothing. Voices come from the same pool Listen uses (`services/readAloud.localVoicesFor`: the
+  exact locale, then the same language), with the device's novelty voices (Bubbles, Zarvox, Bad News, Whisper …) left
+  out unless they are all it has; each pool is sorted by name, so a character's voice never depends on the order the
+  device lists its voices in.
+- **Following the voice** (`immersive/useNarration.ts`). After the last line on the pages in view the page turns by
+  itself after a short breath; a wordless page holds for 2 s, then turns; after the last line the book turns to the
+  End card and stops. A turn the person makes (swipe, key, scrubber) takes over: reading carries on from the first line
+  of the page they turned to (while paused, that line only marks where Play picks up). In the scrolling column the
+  column scrolls to each panel instead of turning, and its own scroll never cuts off the line being read (a hand
+  scroll to the page being read neither). The only timer is that hold, a local UI timeout cleared on every change,
+  pause, stop and unmount.
+- **Guided follow.** While a line is read at the whole-page fit, the camera eases to its panel and the spotlight dims
+  around it (`BookStage focus`, `guidedModel.cameraFor`, capped zoom). A turn eases the camera home first. With reduced
+  motion (the OS setting or the reader's own) the camera never moves; only the spotlight marks the panel. A page laid
+  out to the width is not followed. Paused on a line the voice or a step reached, the camera stays on it; paused after
+  the person turned the page by hand, it stays home (`Narration.focused`) until Play.
+- **The spoken balloon** gets an ink ring (`BalloonLayer`, `SpokenLineContext`): a 2 px ink line just outside its outline
+  with a paper halo so it reads on dark art, turning with the balloon. No colour. Lettering painted into the art
+  (`in_art`) has no balloon to ring.
+- **The controls** (`immersive/NarrationBar.tsx`): one glass bar in the bottom thumb zone, in place of the scrubber
+  while it reads or waits paused, with one large Play/Pause in the middle, the previous and next line on either side,
+  the speed (0.75×, 1×, 1.25×) and Stop. The row runs the way the book reads (`dir`: a right-to-left manga has its
+  previous line on the right, in an English edition too). Every control is a fixed 44 px circle (Play 56 px), so the
+  Table read row is 290 px and fits a 320 px phone. It stays while the HUD fades. **Space** plays and pauses while
+  the bar is open (instead of turning). Pause cancels the voice and keeps the line; Play says that line again (pause
+  and resume are unreliable across browsers). Previous on the first line reads it again; Next on the last line goes on
+  to the End card. A line stepped to while paused is said to a screen reader (a polite live region: who says it, then
+  the words); while the voice reads, it says the line itself. Before the first Play, and after the last line, Read to
+  me is **ready**: a small **Read to me** pill beside the page scrubber (`NarrationReady`, fading with the HUD), so a
+  reader who never plays keeps the scrubber. Keyboard focus follows the swap: the pill hands it to the bar's Play, and
+  Stop hands it to the pill or the HUD's Read to me, so focus is never dropped on the page. **Media Session** (best effort): while it reads, the page offers play,
+  pause, previous and next line and the comic's title and author to the media keys, cleared when it stops. Most
+  browsers hand media keys and the lock screen only to a page playing audio, which the device's speech is not, so
+  these are a convenience, never the only way; nothing keeps the voice going on a locked screen (it pauses with the
+  tab).
+- **Settings** (`ReaderSettingsSheet`, shown only with a voice): Read to me speed and **Skip sound effects**, in English
+  like the rest of the sheet (`lang="en"`). Both stay on this device (`readerPrefs`: `readRate` 0.75 or 1.25, `skipSfx`; absent is 1× and read them, so prefs stored
+  before read back unchanged).
+- **Stops by itself.** It pauses on its line when the tab goes to the background (`visibilitychange`) and when anything
+  else starts speaking (Listen, the composer's mic, a speaker on choices: one owner per window); it stops when the
+  reader closes.
+- **Every name speaks the reading language** (`readerStrings`: `readToMe`, `playReading`, `pauseReading`,
+  `previousLine`, `nextLine`, `readingSpeed`, `stopReading`, `flagLine`, `lineFlagged`); the settings sheet stays
+  English.
+- **The creator's choice** (`ReaderSettings.readAloud`, `readAloudOf`): storybooks open with the bar ready, everything
+  else does not, unless the creator says otherwise: the **Read to me** switch in the Read view's Reader look sheet, or the
+  Director (`set_reader_options readAloud`, free; null clears it, as the undo of a first choice does). Ready means the
+  Read to me pill shows beside the scrubber; Play still waits for a tap, since nothing speaks by itself. Older comics
+  with no choice follow their kind.
+- **Opening it reading.** `open_reader {immersive: true, readAloud: true}` (a `ReaderRequest` with `readAloud`) opens the
+  owner's full-screen reader past the cover intro and starts reading as soon as the device's voices are known; the tap
+  that asked for it unlocks speech (`unlockSpeech`, one silent utterance, as iOS needs a gesture). Young and simple
+  creators get it as the **Read to me** chip on a finished comic (`simple-creation.md` § 6), offered where the device
+  has a voice for the comic's own language. When the owner has an edition on screen in the Read tab that this device
+  cannot voice, the request opens the book in its own language instead (`ReaderTab`), so the tap reads aloud as the chip
+  promised; an edition the device can voice stays the one read.
+
+### Table read (the owner's studio Read view)
+
+The owner's Read tab shows a ghost **Table read** button (`data-action="table-read"`) only when the device has a voice
+for the edition. It opens the full-screen reader reading aloud with **Flag this line** in the bar (and, where the
+browser hands the media keys to the page, headphone "next" flags the line instead of skipping it). A flag keeps the
+edition it was heard in when that is not the comic's own language. Flags live on this device, one key per comic
+(`services/tableReadFlags.ts`, `comicstudio.tableRead.v1.<comicId>`, the newest 200 kept; with storage blocked they last the visit), and a
+flag whose line left the comic drops out. Under the reader a strip says "N lines flagged in your Table read" with
+**Send to the Director** and **Clear**. Send puts one message in the composer (`composerBus.composeInStudio`, focused)
+and never sends it: the owner reads it and taps Send. The message (`shared/comic/reviewNotes.tableReadMessage`) lists
+each flagged line in reading order with its page, panel and who says it, quoted in the words the owner heard: a
+translated edition's, named ("… read aloud in the Spanish edition", or per line when the flags mix editions). One
+message carries at most 20 lines; only those flags are let go, and the rest stay flagged for the next one. Only the
+studio's Read tab passes `tableRead` to `ImmersiveReader`; the shared and public readers never do.
+
+Proof: `immersive/narration.test.ts` (order, right to left, Skip sound effects, voice seeding, no novelty voices,
+whispers and shouts, Arabic lines), `immersive/useNarration.test.ts` (turns, takeover, pause, the hidden tab, the
+scrolling column never cutting a line off, Previous on the first line and Next on the last, Guided View home after a
+hand turn while paused, a device that refuses the words, Media Session and its title cleared, the Table read flag on
+next), `immersive/ImmersiveReader.readAloud.test.tsx` (no voice no button, Space, the hidden tab, the creator's choice
+as a pill beside the scrubber, the step said to a screen reader, a right-to-left bar, the speed kept, the read-only
+gate: only the studio's Read view passes Table read), `services/speech.test.ts` (one voice list per page),
+`services/readAloud.test.ts`, `services/tableReadFlags.test.ts`, `shared/comic/reviewNotes.tableRead.test.ts` (20 at a
+time, the edition's words), `board/ReaderTab.tableRead.test.tsx` (the rest stay flagged, a translated edition),
+`immersive/readerPrefs.test.ts`, `i18n/readerStrings.test.ts`, `server/src/comic/sanitize/reader.test.ts`,
+`server/src/comic/tools/reader.test.ts`.
+
+## Storyboard: read the plan before it is drawn (dr-storyboard)
+
+The owner reads the whole book in the real reader while pages are still only planned: free, owner-only, and no model
+call. `components/comicstudio/confidence/` holds it; the reader takes it as one small prop (`ImmersiveReader`'s
+`storyboard?: StoryboardMode`: `Page`, `end(ctx)`, `onPanel`, `overlay`), so a later release can add its own owner parts
+to the same reader without a second mode.
+
+**Where it is offered.** Whenever a page is planned and not drawn (`storyboardModel.storyboardOffered`: at least one
+page with panels and no readable art yet, whether or not pages are drawing right now, so a half-drawn book reads
+through while the rest draws), a ghost **Read the plan** button (`data-action="read-plan"`) sits on the plan card in the
+conversation (`PlanCard`'s page list and the breakdown card), in the Pages tab's plan header, and in the Read tab's
+actions; the Read tab's empty reader ("nothing drawn yet") offers it too, there with its words at every width (it is the
+one action on that screen; the toolbar's copy folds to its icon on a phone). Each sends
+`open_reader {storyboard: true}`; only the owner's Read tab answers it, by opening `StoryboardReader` (lazy, so the
+storyboard's code loads only when it is asked for).
+
+**What the reader shows.** Every page in page order (`storyboardItems`): a drawn page as its art, a planned page as its
+plan (`StoryboardPage`): the page's pencil wireframe built from its blueprint (`shared/comic/pageGeometry.blueprintPage`
+→ `PageWireframe` in the pencil tone, the reader's ink-on-paper tokens), each panel's beat as a small pencil caption,
+and the scripted lines lettered by the real lettering engine in the comic's balloons, captions and sound effects. The
+caption sits in the panel's bottom strip beside the panel's number and shot glyph ("2 · M"), both in screen pixels, so
+a long beat wraps before it reaches the number. The header's counter line reads "Page 3 of 12 · **Storyboard: not drawn
+yet**" on a view with a planned page and "… · **Storyboard**" on a drawn one (the page number first, so a phone's
+truncated line keeps it); a screen reader hears "Page 3 of 12 (storyboard: not drawn yet)". Reading the plan never moves
+the book's bookmark ("Continue from page N" stays where the finished book was left). A page drawn while the book is open turns into its art
+in place. The reader keeps its layouts: swipe on a phone, a spread on a tablet in landscape and on a desktop, and
+reduced motion is respected as everywhere else. No colour in the reader: the plan is pencil and ink on the paper. The
+storyboard's own words are English, like the reader's settings sheet; the lettered lines follow the edition shown.
+
+**Tap a panel.** A panel's caption is a button; it opens the panel sheet (a non-modal sheet in the reader, beside the
+page on a wide screen and from the bottom on a phone): the beat, each line with who says it, and **Change this panel**,
+which puts "Page 3, panel 2: " in the message box after any draft (`composerBus.composeInStudio`, focused, never sent)
+and closes the reader so the box is in view. Changing the plan is free. Escape closes the sheet before the reader;
+focus goes back to the caption. A page drawn or removed meanwhile closes its sheet (changing a drawn page is a paid
+redraw, not a free plan edit), and the focus stays in the reader. The sheet's own words are English; the beat and the
+lines carry the comic's language (`lang`, `dir="auto"`), so a screen reader reads them in the comic's voice.
+
+**The last page.** `StoryboardEnd` takes the reader's End card place with what drawing the rest costs: **one**
+estimate (`PlanCard.estimatePlanRender`, the server gate's own quote for a Render all, at the person's price book) and
+the normal Approve, ink on the paper with no colour beside it: **Approve & render all** on a draft plan (or "Approve &
+render N pages" when the plan check holds some back), **Draw N pages** on an approved one. The tap binds the quote it
+showed (`quotedUsd`) and runs the plan card's own sequence (`useAction` with `useStudioSequenceGuard`); nothing is spent
+before it. Governed people see a share of their usage ("about 4% of your usage"), never dollars (`useCostFormat`); an own
+key reads dollars. When an approval to draw pages is already open in the studio (a `render_pages` approval: the Pages
+tab's rule, `boardModel.openPageRenderGate`), the page says "Waiting for your OK in the studio" and shows no second
+price; an open approval for something else (a translation, the cover, an edit) draws none of these pages and leaves the
+estimate and the Approve in place. A live plan of work holds the Approve back the same way, since a plan step never
+opens an approval (`shared/comic/workPlan.ts` `isPlanLive`): offered (the Plan of work card, or the Book card's
+**Make it!**) or paused (its Resume), the page says "Waiting for your OK in the studio" with no price, because that card
+is the one Approve and the one price; running, it says "Your plan is under way in the studio" (or "Drawing N pages"),
+with no price and nothing to tap, and each page appears in the book as it finishes. A tap that starts nothing says why on this page, since the studio's card and error
+banner sit behind the reader: the credit card's own words (`CreditCard.creditWords`: a share of the usage for governed
+people, "Ask a grown-up for more" for a young creator), a refusal notice, or the studio's error
+(`StoryboardReader.storyboardRefusal`), in ink, with the focus moved to it and **Back to the studio** below. Pages
+drawing now, pages held back for too many words (fixed in the studio, free), and a fully drawn book (**Read it**, the
+normal reader) each have their own words.
+
+**Left out on purpose.** No download (there is nothing finished to save), no Table read, no cover intro; the reader
+opens on the drawn cover or page 1. **Read to me** stays: in Storyboard mode it reads the planned pages' scripted lines
+too, in reading order, through the same narration engine (`immersive/narration.ts` over `storyboardItems`).
+
+**Owner only.** The planned-page renderer is injected through `StoryboardContext` (`confidence/storyboardContext.ts`),
+which only the reader's Storyboard mode provides, and `readerItems` (every other reader's list) never holds a planned
+page, so the shared, public, history and inline readers can neither show nor load it. `storyboardOwnerOnly.test.ts`
+pins this statically (who may import the host and the page renderer, pass the `storyboard` prop, provide the context,
+ask for `storyboard: true` and offer "Read the plan"; the shared and public readers hold none of it), and
+`storyboardOwnerOnly.runtime.test.tsx` renders the reader without the prop and a storyboard slot without the context.
+
+**Gallery and QA.** Settings → Gallery → Comic Studio shows "Read the plan" (`StoryboardGallery`): a planned page in
+pencil, a panel's sheet (open from the start without taking the focus, so opening the Gallery leaves the focus on its
+tabs; a tapped caption opens its own sheet with the focus), and the last page on an own key and on the allowance, at the
+built-in prices with nothing sent. The QA scene `?surface=app&scene=storyboard` (`qa/app/scenes/storyboard.tsx`) opens the reader on a
+twelve-page comic with two pages drawn (`&who=key` for an own key, `&open=0` for the page behind it); Approve is recorded
+in `window.__qaOps` and never sent. The layout smoke runs it at 360, 768 and 1440 in light and dark.
+
+Proof: `confidence/storyboardModel.test.ts` (offered, items, counts, the header note, panel refs and the prompt, beats,
+a right-to-left book), `shared/comic/pageGeometry.blueprint.test.ts` (the blueprint page), `confidence/StoryboardReader.test.tsx` (the
+header note after the counter, art and the pencil plan in one book, a caption beside its panel number, the sheet
+and Change this panel, Escape order, the sheet closing when its page is drawn, the story's language on the sheet, the
+end states and Approve with its bound quote, governed with no dollars, an open page approval (and an unrelated one that
+does not wait), a refused Approve saying why on the page (young and governed words), a page drawn while reading, the
+bookmark left alone, Read to me reading the planned lines in order, free to read), `immersive/ReaderHud.test.tsx` (the
+counter before the note),
+`confidence/storyboardEntryPoints.test.tsx` (the plan card, the Pages tab, the Read tab's actions, empty reader and a
+plan card's request; none on a fully drawn book), `confidence/storyboardOwnerOnly.test.ts` and `.runtime.test.tsx`,
+`confidence/StoryboardGallery.test.tsx`, `qa/app/scenes/storyboard.test.tsx`.
+
+## The finish line: Meet the cast and the premiere (fn-premiere)
+
+The moment a book is finished, and the pages that make it feel like one. The pure rules live in one home,
+`shared/comic/finish.ts` (title ideas, who is on the cast page and which part of their sheet, when the premiere plays),
+so the studio, the exports, the server and the public snapshot agree. The "While it draws" card that offers these
+finishing touches while the pages draw is in `docs/features/settled-cards.md` § While it draws.
+
+### Meet the cast
+
+A free page made by software (`BookSettings.castPage?: true`; absent is off, so older comics are unchanged), switched on
+from the "While it draws" card or the Pages tab ("Meet the cast page", with a Preview), and only while at least one cast
+member has a sheet to show.
+
+- **Who.** `castPlateMembers(doc)`: up to six, leads first, then support, then extras (cast order within a tier), each
+  with a drawn sheet of known size that the owner may be shown (`canServeToOwner`: never a veiled image).
+- **Which part.** `castCropBox(asset)`: a landscape model sheet shows its front view (the left third), a squarish sheet
+  (a handmade drawing) its top 60%, a portrait sheet all of it, trimmed to the 3:4 frame and kept to the top so heads
+  stay in. A sheet already 3:4 (a published crop) is used whole.
+- **The words.** The heading, each name, and a role word under it from the cast tier and kind only (`castPlateRole`:
+  Lead, Support, Companion, Extra, Prop). Nothing the creator typed as private planning notes reaches the page.
+- **Where.** `shared/comic/book.ts` puts the `cast` slot after the title page and before page 1 (`plate: true`, free,
+  never billed). `timeline/plates.ts` lays it out (a grid of portrait frames: 1, 2, 3, 2×2, 3×2) and every surface
+  draws that one layout: `PlateView` (SVG: the timeline, the plate editor, both readers), `plateDraw` (canvas: PDF, ZIP)
+  and the print view. The motion comic goes from the title card straight to page 1.
+- **In the readers.** `readerModel` adds a `plate` item (`CAST_PLATE_ITEM`, labelled "Meet the cast", never numbered)
+  after the cover; `ReaderSlot` letterboxes it on the paper and draws it with `PlateView`, its figures through the
+  host's own url resolver (a public reader's resolves only published crops). The scroll and webtoon layouts
+  (`ComicReaderView`'s `ScrollPage`) draw it as itself too, at the page's shape, never as a cover tile. It is never
+  withheld (software drew it).
+  The transcript reads its heading and each name with its role word; Read to me reads one caption, "Meet the cast: Pip,
+  Juno, Moth." Storyboard mode keeps it (it is real, drawn by software).
+- **Published.** A public snapshot shows the page only from crops cut at publish time
+  (`publication/snapshot.ts planCastCrops`): only when the page is on, only for a sheet the studio DREW (a generated
+  image in the comic's own lane, never an uploaded or adopted photo, never a handmade book's own drawing) that passes the
+  rating the PG-13 gate verified. `publication.ts cutCastCrops` cuts each into `pub/<key>/cast-<sha12>.webp` beside the
+  copied pages; a crop that fails drops that member, never the publish. A republish reuses a crop the live snapshot
+  already holds (same sheet, same name) at its published size, so only a new or redrawn sheet is downloaded and cut.
+  Everyone else keeps no sheet in the snapshot, so a sheet that is not published this way never becomes public. While
+  the page is in the book, the content fingerprint covers who is on it, the sheet each crop comes from and the role
+  word, so a redrawn or newly drawn sheet reads as a change since publishing; a comic without the page keeps the
+  fingerprint it was published with. A shared (unlisted) link reads the owner's comic
+  read-only as before, so it shows the page from the owner's sheets.
+
+### The premiere: "Your comic is ready"
+
+The first time every planned page of a studio comic is drawn, the board shows "Your comic is ready" once.
+
+- **When** (`premiereDue`): every planned page is drawn (`bookComplete`, progressState's own "drawn": a withheld or
+  failed page is not), the comic has not premiered on any device (`BookSettings.premieredAt` unset), it is not a
+  handmade book (its bench has its own finale), nothing of the finish is still on the way (`finishInProgress`: a plan
+  of work offered, running or paused, or the cover or a page queued or drawing; a plan's cover step after the last
+  page holds it, so the still is the drawn cover and The End never offers a cover the plan is drawing; a failed cover
+  does not hold it), and the book became complete after the premiere shipped (`completedAt` ≥ `PREMIERE_SINCE`,
+  2026-12-05). `completedAt` is the latest of each page's FIRST drawing (its earliest version: the current one, its
+  history, or one moved to the archive), so a comic finished last year does not premiere when someone redraws a page
+  today; a page drawn for the first time after the cutoff does finish the book now.
+- **Once per comic, on any device.** `premiere/PremiereHost.tsx` (mounted once by `BoardPane`) shows the layer and
+  writes ONE `book` patch `{premieredAt}` off the undo stack the moment it shows, not when Read it is tapped. The
+  server keeps the first value and never clears it (`sanitize/timeline.ts`), and the publication fingerprint ignores
+  it. The host waits while a spend approval is open or a page editor is open, so it never covers a decision, and it
+  makes no request of its own beyond that one patch (no timer).
+- **The layer** (`premiere/PremiereLayer.tsx`, lazy: its code loads when a comic premieres or is replayed, never with
+  the board): full-bleed on the canvas (`Z.reader`, portalled to `document.body` so a phone shows it even when the board
+  pane is hidden; safe centring, `my-auto` in a scrolling layer, so a short screen scrolls to every part of it, and
+  under 480 px tall, a phone on its side, the still sits beside the words: `compact-h`), the still (the drawn cover, else the first drawn page; only art the owner may be shown), "Your comic
+  is ready", the title, one ink **Read it** (the ds default Button: no spark, no colour, no price) and a quiet
+  **Not now**. A dialog: focus starts on Read it and stays inside; Escape and the system Back close it; focus goes back
+  where it was.
+- **Motion.** The ds recipes only: the layer fades in (`FADE_IN`) and its content rises (`RISE_IN`). Under reduced
+  motion nothing moves or fades: the layer is a still frame that is simply there (the layout smoke allows no
+  animation or transition under reduced motion, an opacity fade included).
+- **Read it** sends `open_reader {immersive, intro, premiere}`. Only the owner's Read tab answers it: the immersive
+  reader plays the cover intro once more (even in a session that already saw it) in the comic's own page turn, and
+  ends on the owner's next steps. A reader already open (the comic finished while the owner was reading) starts over
+  on the cover: the request remounts it (`readerRun`), as Replay does.
+
+### The owner's next steps at The End
+
+`EndCard`'s `ownerSteps` (passed only by the owner's Read tab through `ImmersiveReader`'s `premiere` prop; a shared,
+public or embedded reader never shows them) replace the filled and outlined row, Up next and the ghost row's Read again
+and Share. Another language and Download stay. `immersive/PremiereNextSteps.tsx` draws them in the End card's own
+recipes (ink on the paper; nothing coloured beside the price); `premiere/OwnerPremiereSteps.tsx` wires them:
+
+- **Grown-ups:** "What next?" · **Share a private link** (leaves the reader for the normal Share sheet: a read-only
+  link, readers may download) · **Publish to the Library** (the same sheet opened on its Library choice: `ShareSheet`'s
+  `start="library"` takes the step a tap on "Library + link" takes once the sheet knows where the comic stands, so a
+  comic never published lands on the Library publish with its PG-13 check, a live link gets the usual "List it in the
+  Library?" ask, one already listed shows as it is, and a young creator still meets the grown-up check first) ·
+  **Read again** · **Make a cover · {price}** only while
+  the cover has no art and is not drawing: the price in this person's terms (`useCostFormat`: a share of the usage on
+  DreamStream's allowance, never dollars), sent as the board's own cover draw (`render_cover` with `quotedUsd`), so the
+  server's approval rules and balance check apply exactly as on the Pages tab. The reader closes first, so the draw's
+  progress or its approval is in view. "Start issue 2" is not offered.
+- **Young creators and the simple voice** (`kidsFinishFor`: an under-13 account, a young age said in this comic, or a
+  young or simple voice): **Read it again** · **Read to me** (only when this device has a voice; it starts the book over,
+  read aloud) · **Make another**, in the done chips' one order (`shared/comic/chipPolicy.ts` `doneSteps`): a young
+  person hears it first, so **Read to me** leads, filled; the simple voice reads first, so **Read it again** leads. With
+  no voice on the device, Read it again leads. No Library and no price: their steps never read the price sheet.
+
+**Replay** lives in the Read tab: once a comic has premiered, **Replay premiere** (`data-action="replay-premiere"`, its
+label folds to the icon below `lg`) shows the layer again; Read it opens the same premiere read. A replay writes
+nothing.
+
+Tests: `shared/comic/finish.test.ts` (members, crop box, role words, `bookComplete`, `premiereDue` with old, handmade
+and premiered comics, an old comic redrawn today, a live plan or a cover still drawing), `timeline/plates.test.tsx`,
+`shared/comic/book.test.ts`, `reader/readerModel.test.ts`, `reader/ComicReaderView.test.tsx` (the scroll layout draws
+the cast page), `sanitize/timeline.test.ts` (Undo of switching the page on),
+`publication/publication.test.ts` (crops only for public-safe studio-drawn sheets, a failed crop drops the member, a
+republish reuses its crops, a redrawn sheet is a change since publishing),
+`premiere/premiere.test.tsx` (one write with `{undo:false}`, never again on a rerender or the doc's echo, never for a
+premiered, unfinished or handmade comic, waits for an approval, the page editor or a plan's cover, a short screen
+reaches all of it, Read it, Escape, the focus trap, no
+money and no spark on the layer, reduced motion, the still's fallback and a blocked image, both kinds of steps),
+`immersive/EndCard.test.tsx` and `immersive/ImmersiveReader.test.tsx` (the owner's steps; the intro plays once more),
+`board/ReaderTab.premiere.test.tsx` (the cover price and its draw, Share leaves the reader, the kids' steps, none on an
+ordinary read, Replay writes nothing, an open reader starts over on the cover), `premiere/PremiereGallery.test.tsx` (Settings → Gallery → Comic Studio, "The
+finish line") and `qa/app/scenes/premiere.test.tsx` (`?surface=app&scene=premiere`, with `&who=key`, `&who=young`,
+`&cover=drawn`, `&played=1`).
 
 ## Reserved names
 

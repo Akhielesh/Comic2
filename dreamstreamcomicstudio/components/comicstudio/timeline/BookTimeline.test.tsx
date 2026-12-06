@@ -166,6 +166,11 @@ describe('BookTimeline', () => {
     const doc = makeSampleDoc({ book: { titlePage: true, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true } });
     const { studio } = setup(doc);
     expect(nameOf(options()[1])).toBe('Title page, made by software');
+    // A ghost chip's label may wrap to the caption's two lines rather than lose its words ("Meet the cast").
+    const ghostLabel = optionNamed(/^“The End” — /).querySelector('p')!;
+    expect(ghostLabel.textContent).toBe('“The End”');
+    expect(ghostLabel.className).toContain('line-clamp-2');
+    expect(ghostLabel.className).not.toContain('truncate');
     fireEvent.click(optionNamed(/^“The End” — /));
     expect(lastPatch(studio)[0]).toEqual([{ op: 'book', patch: { endPage: true } }]);
   });

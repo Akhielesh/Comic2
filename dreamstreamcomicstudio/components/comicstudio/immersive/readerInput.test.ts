@@ -98,7 +98,7 @@ describe('WheelAccumulator', () => {
 
   it('the shortcuts sheet lists every key command', () => {
     const keys = SHORTCUTS.map((s) => s.keys);
-    expect(keys).toEqual(['← →', 'Space · Shift+Space', 'Page Up · Page Down', 'Home · End', '↑ ↓', 'F', 'Esc', '?']);
+    expect(keys).toEqual(['← →', 'Space · Shift+Space', 'Space (Read to me open)', 'Page Up · Page Down', 'Home · End', '↑ ↓', 'F', 'Esc', '?']);
   });
 });
 

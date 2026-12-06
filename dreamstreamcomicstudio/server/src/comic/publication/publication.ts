@@ -38,6 +38,7 @@ import {
   type ShareCard
 } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isContentRating, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../../shared/comic/safety.js';
+import { youngCreatorOf } from '../../../../shared/comic/capabilities.js';
 import { publicFlatsOf } from '../../../../shared/comic/handmade/book.js';
 import { publicCoverOf, publicCoverState, withPublicCover } from '../../../../shared/comic/handmade/publicCover.js';
 import { ensurePublicCover, holdingPublicCovers } from '../handmade/flatten.js';
@@ -46,7 +47,8 @@ import { logger } from '../../lib/logger.js';
 import { runPublishGate, type PublishGateResult } from '../safety/index.js';
 import { PUBLIC_BUCKET } from '../storagePaths.js';
 import { StudioError, type AssetStore, type StudioContext, type StudioErrorCode } from '../types.js';
-import type { PublicationRow, SnapshotPlan, StatsRow } from './index.js';
+import type { CastCropPlan, PublicationRow, SnapshotPlan, StatsRow } from './index.js';
+import { cropToWebp, decodeImageDataUrl } from '../assets.js';
 import { newAssetKey, newSlug } from './ids.js';
 import { ogHash, renderOgCard, dominantColor, type OgRenderInput } from './ogImage.js';
 import {
@@ -672,6 +674,53 @@ async function copyPlanned(ctx: StudioContext, plan: SnapshotPlan, have: Set<str
   return { plan: { ...plan, paths }, copied };
 }
 
+/** The size of each Meet the cast crop a snapshot already published (its pub/ path → width and height). */
+export const publishedCropSizes = (snapshot: ComicDoc | null | undefined): Map<string, { w: number; h: number }> => {
+  const out = new Map<string, { w: number; h: number }>();
+  for (const c of snapshot?.cast || []) {
+    const a = c.sheet?.asset;
+    if (a?.path && typeof a.w === 'number' && a.w > 0 && typeof a.h === 'number' && a.h > 0) out.set(a.path, { w: a.w, h: a.h });
+  }
+  return out;
+};
+
+/**
+ * fn-premiere: cut the planned Meet the cast crops into pub/ (best-effort: a crop that fails drops that member from the
+ * public page, never the publish). A crop the previous snapshot already holds (same sheet, so the same pub/ name) is
+ * reused with the size it was published at: no download, no re-cut, no write. Only a new or redrawn sheet is cut.
+ * Returns the plan with only the crops made (with their sizes) and the new objects written.
+ */
+async function cutCastCrops(
+  ctx: StudioContext,
+  plan: SnapshotPlan,
+  have: Set<string>,
+  haveSizes: Map<string, { w: number; h: number }>
+): Promise<{ plan: SnapshotPlan; written: string[] }> {
+  const crops = plan.castCrops;
+  if (!crops) return { plan, written: [] };
+  const made: Record<string, CastCropPlan> = {};
+  const written: string[] = [];
+  await mapLimit(Object.entries(crops), 2, async ([id, crop]) => {
+    const known = have.has(crop.dst) ? haveSizes.get(crop.dst) : undefined;
+    if (known) {
+      made[id] = { ...crop, w: known.w, h: known.h };
+      return;
+    }
+    try {
+      const encoded = await cropToWebp(decodeImageDataUrl(await ctx.assets.loadDataUrl(crop.src)).buffer, crop.box);
+      if (!have.has(crop.dst)) {
+        await ctx.assets.putObject(crop.dst, encoded.buffer, 'image/webp');
+        written.push(crop.dst);
+      }
+      made[id] = { ...crop, w: encoded.w, h: encoded.h };
+    } catch (err) {
+      logger.warn('comic_publish_cast_crop_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  });
+  const { castCrops: _planned, ...rest } = plan;
+  return { plan: Object.keys(made).length ? { ...rest, castCrops: made } : rest, written };
+}
+
 /** Give assets without downscales their 480/1080 variants (P1-STORAGE), best-effort. */
 async function withVariants(ctx: StudioContext, doc: ComicDoc, pageIds: string[], includeCover: boolean): Promise<ComicDoc> {
   const want = new Set(pageIds);
@@ -871,13 +920,16 @@ export async function publishWithOutcome(ctx: StudioContext, rawReq: PublishRequ
     const prevSnapshotPaths = live?.snapshot ? snapshotPaths(live.snapshot) : [];
     const prevOg = live ? pubPathsOfCard(live.card) : [];
     const have = new Set(fresh ? [] : prevSnapshotPaths);
-    const { plan: copiedPlan, copied } = await copyPlanned(ctx, basePlan, have);
+    const { plan: pagesPlan, copied } = await copyPlanned(ctx, basePlan, have);
+    const { plan: copiedPlan, written: cropsWritten } = await cutCastCrops(ctx, pagesPlan, have, fresh ? new Map() : publishedCropSizes(live?.snapshot));
+    copied.push(...cropsWritten);
     const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev };
     const snapshot = buildSnapshot(prepared, plan);
 
     const previousCard = !fresh && isRecord(live!.card) && (live!.card as unknown as ShareCard).v === 1 ? (live!.card as unknown as ShareCard) : null;
     const { og, themeColor, written } = await buildOg(ctx, prepared, snapshot, plan, languages, previousCard, rating);
-    const showCreator = req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
+    // A young creator's byline is always off (their username never goes on a public page), whatever was asked or kept.
+    const showCreator = youngCreatorOf(ctx.caps) ? false : req.showCreator ?? existing?.showCreator ?? PUBLISH_DEFAULTS.showCreator;
     const creator = showCreator ? await d.store.publicUsername(ctx.userId) : undefined;
     const card = buildShareCard({ doc: prepared, snapshot, languages, publicUrl: d.publicUrl, og, ...(themeColor ? { themeColor } : {}), ...(creator ? { creator } : {}) });
 
@@ -1061,10 +1113,12 @@ export async function updatePublication(ctx: StudioContext, rawPatch: Publicatio
     }
     if (patch.allowDownload !== undefined) next.allowDownload = patch.allowDownload;
     if (patch.allowEmbed !== undefined) next.allowEmbed = patch.allowEmbed;
-    if (patch.showCreator !== undefined && patch.showCreator !== row.showCreator) {
-      next.showCreator = patch.showCreator;
+    // A young creator's byline is always off: a request to show it is ignored, and any update turns a kept one off.
+    const showCreator = youngCreatorOf(ctx.caps) ? (patch.showCreator !== undefined || row.showCreator ? false : undefined) : patch.showCreator;
+    if (showCreator !== undefined && showCreator !== row.showCreator) {
+      next.showCreator = showCreator;
       const card = { ...(row.card as ShareCard) };
-      if (patch.showCreator) {
+      if (showCreator) {
         const name = await d.store.publicUsername(ctx.userId);
         if (name) card.creator = cleanText(name, 40);
       } else delete card.creator;

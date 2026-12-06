@@ -1,12 +1,15 @@
 // First-run state of the conversation: one inviting question, four starters that show
 // the range (genre idea, script adaptation, kids' story, a strip), and the other ways
 // in — paste a script, start from character photos, or bring a handmade book (the Book bench).
+// The young and simple voices (`pictures`, KID-3) get three picture starters instead of the four
+// written ones (start/StorySeeds.tsx): a tap sends the picture's story idea.
 
 import React from 'react';
 import { ArrowUpRight, BookOpen, ClipboardPaste, ImagePlus } from 'lucide-react';
 import { composeInStudio } from './composerBus';
 import { openHandmadeBench } from '../handmade/openBench';
 import { DirectorMark } from './MessageItem';
+import { StorySeeds } from '../start/StorySeeds';
 
 import { FOCUS_RING } from '../../chat/studioDesign';
 export interface Starter {
@@ -41,7 +44,7 @@ export const STARTERS: Starter[] = [
   }
 ];
 
-export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disabled?: boolean }> = ({ onSend, disabled }) => (
+export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disabled?: boolean; pictures?: boolean }> = ({ onSend, disabled, pictures }) => (
   // flex-1 (not min-h-full): the log is a flex column, so this fills it and centres for real.
   // `safe center`: on a short phone the content starts at the top instead of overflowing upward
   // past the heading (visualqa P2-1). It is the size container of what it holds: the starters go two to a row by the
@@ -49,12 +52,21 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
   // Its padding is trimmed so the whole invitation still fits one screen above the composer's chips row at 1280 × 800.
   <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-[safe_center] px-2 pb-[4vh] pt-6 studio-reveal [container-type:inline-size] sm:pt-8">
     <DirectorMark className="mb-4 h-9 w-9" />
-    <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-[var(--ds-ink)] sm:text-[26px]">What's your comic about?</h2>
-    <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">
-      Tell me the idea in your own words — or paste a script. I'll capture the story, cast and style, show you a page plan, and only draw once
-      you say go.
-    </p>
+    <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-[var(--ds-ink)] sm:text-[26px]">
+      {pictures ? 'What should your story be about?' : "What's your comic about?"}
+    </h2>
+    {pictures ? (
+      <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">Tap a picture to start a story, or tell me your own idea.</p>
+    ) : (
+      <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">
+        Tell me the idea in your own words — or paste a script. I'll capture the story, cast and style, show you a page plan, and only draw once
+        you say go.
+      </p>
+    )}
 
+    {pictures ? (
+      <StorySeeds className="mt-6" onPick={onSend} disabled={disabled} />
+    ) : (
     <div className="mt-6 grid gap-2 [@container(min-width:22rem)]:grid-cols-2" role="group" aria-label="Starter ideas">
       {STARTERS.map((s) => (
         <button
@@ -69,6 +81,7 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
         </button>
       ))}
     </div>
+    )}
 
     <div className="mt-4 flex flex-wrap gap-2">
       <button

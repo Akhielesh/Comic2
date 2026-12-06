@@ -469,6 +469,23 @@ export const drawnPanelBoxes = (doc: Pick<ComicDoc, 'format'>, page: PanelBoxesP
   return drawnLayoutBoxes(doc, page);
 };
 
+/**
+ * dr-storyboard: the page as it WILL be drawn, so its plan can be read before the art exists (the reader's Storyboard
+ * mode). Its layout is effectiveLayout (the blueprint the image prompt draws), and it carries no art, no measured
+ * boxes, no stored balloons and no panel frames in use (page art mode). So every box reader takes the blueprint:
+ * `panelBoxesFor(doc, blueprintPage(doc, page))` equals `drawnLayoutBoxes(doc, page)`, and the lettering engine places
+ * the lines with its fallback placement. The source page is never changed.
+ */
+export const blueprintPage = (doc: Pick<ComicDoc, 'format'>, page: Page): Page => {
+  const { artMode: _shown, ...rest } = page;
+  return {
+    ...rest,
+    layout: effectiveLayout(page, doc.format),
+    render: { status: page.render?.status ?? 'none', history: [] },
+    balloons: []
+  };
+};
+
 // ── Regions (Mark-up) ────────────────────────────────────────────────────────
 
 export interface Point {

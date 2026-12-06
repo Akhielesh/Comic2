@@ -40,6 +40,7 @@ import { subscribeKeyboardInset } from '../mobile/useKeyboardInset';
 import type { ActivityItem } from '../types';
 import { cx } from './ui';
 import { prefersReducedMotion } from '../../ds/useReducedMotion';
+import { useVoice } from '../voice/useVoice';
 
 const NEAR_BOTTOM_PX = 96;
 
@@ -107,6 +108,9 @@ const assignRef = <T,>(ref: React.Ref<T> | undefined, value: T | null) => {
 
 export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, replaceList, aboveComposer, className, insetBottom = true, composerApiRef, onViewActivity, initialIdea, onInitialIdeaConsumed, revealApiRef }) => {
   const { doc, drafts, pendingMessage, messageBusy } = studio;
+  // The young and simple voices start from three picture starters (KID-3, EmptyConversation `pictures`).
+  const { voice } = useVoice(studio);
+  const calmVoice = voice === 'young' || voice === 'simple';
   const sectionRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -280,7 +284,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
                   <h2 className="text-xl font-semibold tracking-tight text-[var(--ds-ink)]">Your story brief</h2>
                   <p className={`line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-[var(--ds-muted)] ${WRAP_TEXT}`}>{doc.directorDraft.idea}</p>
                 </div>
-              ) : <EmptyConversation onSend={(t) => void studio.send(t)} disabled={!doc || messageBusy} />
+              ) : <EmptyConversation onSend={(t) => void studio.send(t)} disabled={!doc || messageBusy} pictures={calmVoice} />
             ) : (
               <>
                 {docEntries.map(({ msg, draft }, i) => {

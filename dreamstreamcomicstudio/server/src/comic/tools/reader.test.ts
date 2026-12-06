@@ -52,6 +52,20 @@ describe('registration and gate', () => {
     expect(session.doc.pages[0].chapterTitle).toBe('Part One');
   });
 
+  it('set_reader_options turns Read to me on or off and says so; a storybook already reads aloud (fn-readaloud)', async () => {
+    const { tools, session } = setup();
+    expect(await tools().set_reader_options.execute({ readAloud: true })).toMatch(/^Done — the reader opens with Read to me ready/);
+    expect(session.doc.reader?.readAloud).toBe(true);
+    expect(readerToolGroup.summaryLines?.(session.doc, createDirectorTurn())).toEqual(['Reader: Read to me ready when the reader opens.']);
+    expect(await tools().set_reader_options.execute({ readAloud: 'false' })).toMatch(/no longer opens with Read to me \(readers can still choose it\)/);
+    const story = drawnDoc();
+    story.format = { ...story.format, kind: 'storybook' };
+    const s = setup(story);
+    expect(await s.tools().set_reader_options.execute({ readAloud: true })).toMatch(/already in place — nothing changed/);
+    expect(s.session.doc.reader?.readAloud).toBeUndefined();
+    expect(describeReader({ ...DEFAULT_READER, readAloud: true }, 'storybook')).toEqual([]);
+  });
+
   it('summary lines carry only real, non-default settings and chapters', () => {
     const doc = drawnDoc();
     expect(readerToolGroup.summaryLines?.(doc, createDirectorTurn())).toEqual([]);

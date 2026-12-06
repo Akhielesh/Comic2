@@ -143,6 +143,11 @@ export interface BalloonEditorExtras {
 }
 export const NO_BALLOON_EXTRAS: BalloonEditorExtras = { transform: false, keyboard: false };
 export const BalloonEditorExtrasContext = createContext<BalloonEditorExtras>(NO_BALLOON_EXTRAS);
+/**
+ * Read to me (fn-readaloud): the line the reader's narrator is speaking. A reader's (non-editable) layer draws an ink
+ * ring around that balloon: ink on paper, never a colour. Null (the default) draws nothing.
+ */
+export const SpokenLineContext = createContext<string | null>(null);
 /** The words beside a balloon the director is editing. */
 export const PRESENCE_LABEL = 'Director is editing this balloon';
 
@@ -295,6 +300,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
   const [lifted, setLifted] = useState<string | null>(null);
   const zoom = useZoom();
   const extras = useContext(BalloonEditorExtrasContext);
+  const spokenLineId = useContext(SpokenLineContext);
   /** A rotation in progress (the handle or two fingers): drawn on the selection's box until PE-LETTER draws rot. */
   const [turn, setTurn] = useState<{ id: string; deg: number } | null>(null);
   /** A height drag in progress: the hit box shows the new height (page fraction). */
@@ -1113,6 +1119,7 @@ export const BalloonLayer: React.FC<BalloonLayerProps> = ({
         labelFor={labelFor}
         className={cx('pointer-events-none absolute inset-0 h-full w-full select-none', visibleLineIds && '[&_.ds-lettering-balloon]:transition-opacity [&_.ds-lettering-balloon]:duration-300 motion-reduce:[&_.ds-lettering-balloon]:transition-none')}
       />
+      {!editable && spokenLineId && planById.has(spokenLineId) && <SpokenRing plan={planById.get(spokenLineId)!} H={H} />}
       {editable &&
         readingOrder.map((id) => {
           const p = planById.get(id)!;
@@ -1315,6 +1322,32 @@ const isCoarsePointer = (): boolean => {
   } catch {
     return false;
   }
+};
+
+/**
+ * The ring around the balloon being read aloud: a 2 px ink line just outside its outline, with a paper halo so it reads
+ * on dark art too. It turns with the drawn balloon. Painted after the lettering (no z-index of its own).
+ */
+const SpokenRing: React.FC<{ plan: LetterPlan; H: number }> = ({ plan, H }) => {
+  const o = outlineFractions(plan, H);
+  const deg = plan.transform ? plan.transform.rotate : 0;
+  return (
+    <div
+      aria-hidden
+      data-testid="spoken-ring"
+      data-line-id={plan.lineId}
+      className="pointer-events-none absolute rounded-[10px]"
+      style={{
+        left: `calc(${o.x * 100}% - 4px)`,
+        top: `calc(${o.y * 100}% - 4px)`,
+        width: `calc(${o.w * 100}% + 8px)`,
+        height: `calc(${o.h * 100}% + 8px)`,
+        border: '2px solid var(--ds-reader-ink)',
+        boxShadow: '0 0 0 2px rgba(255, 255, 255, 0.85)',
+        transform: deg ? `rotate(${deg}deg)` : undefined
+      }}
+    />
+  );
 };
 
 /** The selected balloon's touch target (layer px): its outline grown to ≥ `hit` on each axis, centred. */

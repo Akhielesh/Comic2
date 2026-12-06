@@ -1,10 +1,12 @@
 // Reader HUD (reader.md §2.2): glass chips follow the room lighting. Top: close, title and position,
-// then language, layout, settings and fullscreen. Bottom: the page scrubber.
+// then language, layout, Read to me, settings and fullscreen. Bottom: the page scrubber (the Read to me bar takes its
+// place while it reads or waits paused; ready, a small Read to me pill sits beside it).
 // Auto-hides; padding follows safe areas; every control is ≥ 44 px. Every label speaks the reading language (`t`,
 // readerStrings; English when the host passes none).
 
 import React from 'react';
-import { Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
+import { AudioLines, Columns2, Download, Maximize2, Minimize2, NotebookPen, Settings2, Share2, Square, X } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { ReaderLanguagePicker, type ReaderLanguageSlot } from '../i18n/ReaderLanguagePicker';
 import { dirOf } from '../../../shared/comic/languages';
 import { englishT, type ReaderT } from '../i18n/readerStrings';
@@ -20,12 +22,13 @@ export const HudButton: React.FC<
     aria-label={label}
     title={label}
     aria-pressed={active === undefined ? undefined : active}
-    className={[
+    // cn: a caller's size or padding wins over the defaults (the Read to me bar's fixed 44 px circles).
+    className={cn(
       'press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium outline-none transition-colors',
       'focus-visible:ring-2 focus-visible:ring-[var(--ds-reader-hud-focus)] disabled:opacity-40',
       active ? 'bg-[var(--ds-reader-hud-active)]' : 'hover:bg-[var(--ds-reader-hud-hover)]',
-      className || ''
-    ].join(' ')}
+      className
+    )}
     {...rest}
   >
     {children}
@@ -39,6 +42,12 @@ export interface ReaderHudProps {
   titleLang?: string;
   counter: string;
   chapter?: string;
+  /**
+   * Storyboard mode (dr-storyboard, the owner's studio only): "Storyboard: not drawn yet" after the counter (the page
+   * number stays first, so a phone's truncated line keeps it), in the HUD's own ink (never a colour). English, like the
+   * rest of the storyboard's words, and marked so.
+   */
+  note?: string;
   compact: boolean;
   language?: ReaderLanguageSlot;
   /** The reading language's strings (readerT); English by default. */
@@ -56,6 +65,11 @@ export interface ReaderHudProps {
   scrubber: React.ReactNode;
   /** Handmade Books, the owner's reader only: flip the page on screen to the handwritten page it came from. */
   theirPage?: { on: boolean; onToggle(): void };
+  /**
+   * Read to me (fn-readaloud): shown only when this device has a voice for the edition's language and the book has
+   * words to read. It only reads, so every reader (studio, shared, public) has it.
+   */
+  readAloud?: { on: boolean; onToggle(): void };
   /** The HUD fades but stays in the accessibility tree; keyboard focus brings it back. */
   onFocusWithin(): void;
 }
@@ -103,7 +117,16 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
               {p.title}
             </p>
             <p className="truncate text-[11px] tabular-nums text-[var(--ds-reader-hud-muted)]" data-testid="reader-hud-counter">
+              {/* The page counter leads: it is what changes as the reader turns, so a phone's truncated line keeps it. */}
               {p.counter}
+              {p.note ? (
+                <>
+                  {' · '}
+                  <span lang="en" dir="ltr" className="font-medium text-[var(--ds-reader-hud-ink)]" data-testid="reader-hud-note">
+                    {p.note}
+                  </span>
+                </>
+              ) : null}
               {p.chapter ? ` · ${p.chapter}` : ''}
             </p>
           </div>
@@ -135,6 +158,11 @@ export const ReaderHud: React.FC<ReaderHudProps> = (p) => {
           {p.theirPage && (
             <HudButton label={p.theirPage.on ? t('backToComicPage') : t('theirPage')} active={p.theirPage.on} onClick={p.theirPage.onToggle} aria-controls={p.theirPage.on ? 'immersive-their-page' : undefined} data-testid="reader-hud-their-page">
               <NotebookPen className="h-5 w-5" aria-hidden />
+            </HudButton>
+          )}
+          {p.readAloud && (
+            <HudButton label={t('readToMe')} active={p.readAloud.on} onClick={p.readAloud.onToggle} data-testid="reader-hud-read-to-me">
+              <AudioLines className="h-5 w-5" aria-hidden />
             </HudButton>
           )}
           <HudButton label={t('readerSettings')} active={p.settingsOpen} onClick={p.onSettings} aria-haspopup="dialog" aria-expanded={p.settingsOpen}>

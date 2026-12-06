@@ -1,7 +1,9 @@
-const ASSET_ROOT = '/assets/comic-sample';
+import type { SampleLook } from '../../../shared/comic/sampleLooks';
 
-export const SAMPLE_LOOKS = ['ligne-claire', 'manga-screentone', 'noir-ink', 'watercolor-storybook', 'indie-risograph', 'retro-pop'] as const;
-export type SampleLook = (typeof SAMPLE_LOOKS)[number];
+// The list lives in shared (the one preset ranker filters on it); the files are the client's.
+export { SAMPLE_LOOKS, isSampleLook, type SampleLook } from '../../../shared/comic/sampleLooks';
+
+const ASSET_ROOT = '/assets/comic-sample';
 
 export const samplePageUrl = (look: SampleLook, page: number) => `${ASSET_ROOT}/${look}-${page}.webp`;
 export const sampleThumbnailUrl = (look: SampleLook) => `${ASSET_ROOT}/${look}-thumb.webp`;

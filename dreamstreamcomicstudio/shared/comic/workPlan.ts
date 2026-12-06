@@ -5,8 +5,11 @@
 // rows, the stops and the progress line. The server prices the steps (server/src/comic/workPlan.ts) and runs them, one
 // after another off each step's completion; the client renders the card and the ActivityLine from the same functions.
 //
-// Kinds: 'run' is the comic's own steps (plan, cast sheets, pages, cover, ready). A later kind adds its own derivation
-// next to runStepsFor and reuses everything else here (the card, the stepper and nextStep are kind-agnostic).
+// Kinds: 'run' is the comic's own steps (plan, cast sheets, pages, cover, ready). 'book' is a Simple start's picture book
+// (KID-4, docs/features/simple-creation.md § Make my comic): the same steps without "Ready to publish", worded as a book
+// ("Write the story", "Character pictures (2)"), and its character pictures row covers one more friend in its at-most
+// (`room`), so a story that brings one in never stops the run. Everything else here (the card, the stepper, nextStep)
+// is kind-agnostic.
 //
 // Stops (the owner's rule: no stop after the one Approve unless the plan grows, or the person asked for a checkpoint):
 //   stopped    the person pressed Stop (Resume continues under the same approval);
@@ -57,6 +60,8 @@ export const remainingSteps = (plan: Pick<WorkPlan, 'steps'>): WorkStep[] => pla
 export interface StepNeed {
   kind: WorkStepKind;
   count?: number;
+  /** More items than `count` the row's at-most covers (priced into its maxUsd; planGrew allows them). */
+  room?: number;
 }
 
 /** The page count a plan would be written for. */
@@ -82,11 +87,48 @@ export const runStepsFor = (doc: ComicDoc): StepNeed[] => {
   return needs;
 };
 
+// ── Derivation: the 'book' kind ──────────────────────────────────────────────
+
+/** How many more character pictures a book's at-most covers (the owner's "at most covers one extra sheet"). */
+export const BOOK_SHEET_ROOM = 1;
+
+/**
+ * A Simple start's picture book, as it stands: write the story (none yet), the character pictures still missing
+ * (artwork cast never needs one: sheetTargets skips it), the pages, the cover. No "Ready to publish" row: the book is
+ * ready when its cover is. The style read joins as a first row once the drawings are read (STY, release 3).
+ * A book whose story is still to write and whose cast is empty (an idea alone) gets the hero's picture row the writer's
+ * cast will need, with the same room: the writer adds the hero and a friend after Make it!, and that is the book the
+ * person approved, not a grown plan (planGrew would stop on a sheets row the plan never had).
+ */
+export const bookPlanFor = (doc: ComicDoc): StepNeed[] => {
+  const needs = runStepsFor(doc).filter((n) => n.kind !== 'ready');
+  const writes = needs.some((n) => n.kind === 'plan');
+  if (writes && !doc.cast.length && !needs.some((n) => n.kind === 'sheets')) needs.splice(1, 0, { kind: 'sheets', count: 1 });
+  return needs.map((n) => (n.kind === 'sheets' ? { ...n, room: BOOK_SHEET_ROOM } : n));
+};
+
 // ── Words ────────────────────────────────────────────────────────────────────
 
-/** A row's label: "Plan 8 pages", "Cast sheets (3)", "Draw 8 pages", "Cover", "Ready to publish". */
-export const stepLabel = (kind: WorkStepKind, count?: number): string => {
+/** A book row's label: "Write the story", "Character pictures (2)", "Draw 4 pages", "Cover". */
+const bookStepLabel = (kind: WorkStepKind, n: number): string => {
+  switch (kind) {
+    case 'plan':
+      return 'Write the story';
+    case 'sheets':
+      return `Character pictures (${n})`;
+    case 'pages':
+      return `Draw ${plural(n, 'page')}`;
+    case 'cover':
+      return 'Cover';
+    default:
+      return 'Finishing up';
+  }
+};
+
+/** A row's label: "Plan 8 pages", "Cast sheets (3)", "Draw 8 pages", "Cover", "Ready to publish" (a book's own words). */
+export const stepLabel = (kind: WorkStepKind, count?: number, planKind: WorkPlan['kind'] = 'run'): string => {
   const n = Math.max(1, count ?? 1);
+  if (planKind === 'book') return bookStepLabel(kind, n);
   switch (kind) {
     case 'plan':
       return `Plan ${plural(n, 'page')}`;
@@ -218,14 +260,59 @@ export type NextMove =
 /** Kinds whose appearance mid-run means the plan grew even when the plan had no such row (new cast to draw). */
 const GROWS_WHEN_NEW: ReadonlySet<WorkStepKind> = new Set(['sheets']);
 
-/** The plan grew: a row still to run has more to do than approved, or new cast needs sheets the plan did not have. */
+/** The plan grew: a row still to run has more to do than approved (past the room its at-most covers), or new cast
+ *  needs sheets the plan did not have. */
 export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed[]): boolean =>
   needs.some((need) => {
     const step = plan.steps.find((s) => s.kind === need.kind);
     if (!step) return GROWS_WHEN_NEW.has(need.kind);
     if (step.status === 'done') return false;
-    return typeof need.count === 'number' && typeof step.count === 'number' && need.count > step.count;
+    return typeof need.count === 'number' && typeof step.count === 'number' && need.count > step.count + (step.room ?? 0);
   });
+
+// ── The Book card's words (KID-4) ────────────────────────────────────────────
+
+/**
+ * What happens, in the Book card's own words: "I write the story · I draw Bo · I draw 4 pages and a cover". `names`:
+ * the friends who get a picture (sheetTargets, the lead first); more than two read "Bo and 2 friends", one picture names
+ * only the first ("I draw Bo"), and a row before the story names anyone reads "I draw the hero".
+ */
+export const bookHappens = (steps: readonly Pick<WorkStep, 'kind' | 'count'>[], names: readonly string[]): string => {
+  const parts: string[] = [];
+  if (steps.some((s) => s.kind === 'plan')) parts.push('I write the story');
+  const sheets = steps.find((s) => s.kind === 'sheets');
+  if (sheets) {
+    const who = names.filter(Boolean);
+    const n = Math.max(1, sheets.count ?? (who.length || 1));
+    parts.push(
+      who.length && n === 1
+        ? `I draw ${who[0]}`
+        : who.length && n === who.length && n <= 2
+          ? `I draw ${who.join(' and ')}`
+          : who.length
+            ? `I draw ${who[0]} and ${plural(n - 1, 'friend')}`
+            : n === 1
+              ? 'I draw the hero'
+              : `I draw ${plural(n, 'character')}`
+    );
+  }
+  const pages = steps.find((s) => s.kind === 'pages');
+  const cover = steps.some((s) => s.kind === 'cover');
+  if (pages) parts.push(`I draw ${plural(Math.max(1, pages.count ?? 1), 'page')}${cover ? ' and a cover' : ''}`);
+  else if (cover) parts.push('I draw the cover');
+  return parts.join(' · ');
+};
+
+/**
+ * About what the same book costs at `to` pages instead of `from` (the "Make it 4 pages: that fits" tile): the rows
+ * priced per page (writing the story, drawing the pages) scale with the pages, the character pictures and the cover
+ * stay. An estimate the card only uses to offer the shorter book: the server re-quotes the plan after the pick, and
+ * Make it! re-checks the balance.
+ */
+export const scaledBookTotal = (steps: readonly Pick<WorkStep, 'kind' | 'usd'>[], from: number, to: number): number => {
+  const ratio = from > 0 ? Math.max(0, to) / from : 1;
+  return round4(steps.reduce((sum, s) => sum + (s.kind === 'plan' || s.kind === 'pages' ? s.usd * ratio : s.usd), 0));
+};
 
 /** Prices moved: the next paid row alone, or the rows still to run together, past the tolerance. */
 export const pricesMoved = (plan: Pick<WorkPlan, 'steps'>, fresh: Readonly<Record<string, number>>): boolean => {

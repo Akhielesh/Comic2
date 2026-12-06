@@ -42,6 +42,8 @@ import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './de
 import type { DirectorTurn } from './tools.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
+import { audienceInWords } from '../../../shared/comic/bookShape.js';
+import { isKidsAudience } from '../../../shared/comic/safety.js';
 import { studioLine, type LineKey, type LineVars } from './voice/lines/index.js';
 
 // ── Text helpers ─────────────────────────────────────────────────────────────
@@ -722,7 +724,9 @@ export function materialGaps(doc: ComicDoc, userText: string, opts: GapOptions =
   if (!plain && VAGUE_GROUP_RE.test(premise) && !doc.cast.some((c) => castKindOf(c) !== 'person')) gaps.push('vague_group');
   const story = !!(clean(doc.brief.premise) || clean(doc.brief.logline) || doc.cast.length || clean(doc.source.script));
   const stated = PAGE_COUNT_RE.test(text) || doc.brief.notes.some((n) => PAGE_COUNT_RE.test(n)) || PAGE_COUNT_RE.test(clean(doc.brief.premise));
-  if (!plain && doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
+  // A kids book never asks its length: the book shape sets it (shared/comic/bookShape.ts, KID-3).
+  const kidsBook = isKidsAudience(doc) || !!audienceInWords(text);
+  if (!plain && !kidsBook && doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
   const drawn = doc.pages.some((p) => p.render.status === 'ready') || doc.cover.render.status === 'ready' || doc.cast.some((c) => c.sheet.status === 'ready');
   if (drawn && COMPLAINT_RE.test(text) && drawIntentOf(text) === 'none') gaps.push('spend_intent');
   return gaps;

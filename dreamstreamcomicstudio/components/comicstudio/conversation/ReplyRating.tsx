@@ -15,6 +15,7 @@ import React, { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { FeedbackVoteValue } from '../../../apiTypes';
 import type { Msg } from '../../../shared/comic/doc';
+import type { Voice } from '../../../shared/comic/voice';
 import { cn } from '../../../lib/utils';
 import { Button, Checkbox, Field, IconButton, Textarea } from '../../ds';
 import { DENSITY, FOCUS_RING, MUTED, RADIUS_CONTROL } from '../../chat/studioDesign';
@@ -27,6 +28,8 @@ export interface ReplyRatingProps {
   comicId?: string | null;
   /** Always shown (the latest reply). Otherwise a hover-capable pointer sees it on hover or focus of the reply. */
   always?: boolean;
+  /** The Director's voice for this person (KID-5): the rating is tagged with it, an enum only. */
+  voice?: Voice;
 }
 
 const STATUS_TEXT: Partial<Record<RatingStatus, string>> = {
@@ -55,7 +58,7 @@ const LINK = cn(
   FOCUS_RING
 );
 
-export const ReplyRating: React.FC<ReplyRatingProps> = ({ msg, comicId, always }) => {
+export const ReplyRating: React.FC<ReplyRatingProps> = ({ msg, comicId, always, voice }) => {
   const key = ratingKey(comicId, msg.id);
   const { status, vote, note, share } = useSyncExternalStore(
     subscribeRatings,
@@ -67,8 +70,8 @@ export const ReplyRating: React.FC<ReplyRatingProps> = ({ msg, comicId, always }
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   const mounted = useRef(true);
   // What the rating sends, read when the person leaves with the note open (the row may be gone by then).
-  const subject = useRef<RatingSubject>({ msg, comicId });
-  subject.current = { msg, comicId };
+  const subject = useRef<RatingSubject>({ msg, comicId, voice });
+  subject.current = { msg, comicId, voice };
   const noteId = `reply-note-${useId().replace(/:/g, '')}`;
 
   useEffect(() => {

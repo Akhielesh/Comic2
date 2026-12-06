@@ -2,11 +2,13 @@
 // durable reservation and takeover state. The creator approves a single itemized drawing run after the plan is ready.
 import { pageSpecHash, planInputHashOf, type ComicDoc, type Format } from '../../../shared/comic/doc.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
-import { LAYOUT_LINE, draftPageCount, lastLine } from '../../../shared/comic/draftLength.js';
+import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
+import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { offerDirectorDraftBook, pickDefaultPreset, planPages, presetStylePatch } from './jobs.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { StudioError, type StudioContext } from './types.js';
+import { turnVoiceOf } from './voice.js';
 
 const guidance = 'Adapt the supplied idea or script into the first editable comic draft. Choose coherent defaults for unspecified details, introduce only the cast the story needs, and give each page a clear beat and drawable panel descriptions. Keep stated characters, constraints, and ending.';
 
@@ -167,6 +169,16 @@ async function draftHandmadeBook(ctx: StudioContext, assertActive: () => void, s
 // The page count a draft plans is read in shared/comic/draftLength.ts, so the client quotes the same pages before the
 // tap (docs/features/cost-optimization.md § Planning states its cost).
 export { draftPageCount };
+
+/**
+ * The book shape a draft of `idea` takes (KID-3, shared/comic/bookShape.ts): a kids audience or a young creator gets
+ * theirs; a grown-up book, or an idea carrying the Library's format line, gets none. The draft and its planning quote
+ * (routes/comic.ts draftPlanQuote) both read it, so the quoted pages are the drafted ones.
+ */
+export const draftShapeOf = (ctx: Pick<StudioContext, 'caps' | 'hint'>, doc: ComicDoc, idea: string): BookShape | null => {
+  const tv = turnVoiceOf(ctx, doc, { text: idea });
+  return draftShape(doc, tv.voice, idea, { young: tv.young, maxPages: ctx.caps?.maxPages ?? DOC_LIMITS.pages });
+};
 const ART_LINE = /^art direction:[ \t]*(\S[^\r\n]*)/gim;
 
 /** No real title yet: the writer's title may name the comic. */
@@ -205,8 +217,18 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // The Library offers these as visible, editable lines. A draft uses the text actually submitted; when the creator
   // picked more than one Original, the last look they picked is the one drafted.
   const layout = lastLine(idea, LAYOUT_LINE);
-  const pageCount = draftPageCount(before, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages);
+  // The right book for the reader (KID-3, shared/comic/bookShape.ts): a kids audience (the brief or the idea's words) or a
+  // young creator drafts its book shape — a picture book's kind, page and length, the kids book's lettering — while the
+  // format is untouched, no Library format line chose one, and its length was never offered (a length the person picked
+  // again, or a set-up they undid, is theirs: shape.settled). The client's planning quote reads the same shape.
+  const shape = draftShapeOf(ctx, before, idea);
+  const pageCount = draftPageCount(before, idea, ctx.caps?.maxPages ?? DOC_LIMITS.pages, shape);
   const format: Partial<Format> = {};
+  const shapeOps = shape && !shape.settled && formatUntouched(before.format) ? applyShapeOps(before, { ...shape, pages: pageCount }) : [];
+  for (const op of shapeOps) {
+    if (op.op === 'format') Object.assign(format, op.patch);
+    else ops.push(op);
+  }
   if (pageCount !== before.format.pageCount) format.pageCount = pageCount;
   if (layout) {
     format.kind = layout[1].toLowerCase() === 'manga' ? 'manga' : 'comic';
@@ -230,7 +252,8 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
       const name = artDirection.split(/[.!?]/, 1)[0].trim().slice(0, 100);
       session.commit([{ op: 'style', patch: { status: 'drafted', name, spec: artDirection } }], { origin: 'director', label: 'Apply the requested art direction' });
     } else {
-      const preset = pickDefaultPreset(session.doc);
+      // A kids book breaks a tie by its audience (watercolour for little kids, ligne claire for kids).
+      const preset = pickDefaultPreset(session.doc, shape?.audience);
       const patch = presetStylePatch(preset, 'drafted');
       patch.avoid = [...new Set([...(style.avoid || []), ...preset.avoid])];
       session.commit([{ op: 'style', patch }], { origin: 'director', label: 'Choose a comic look' });

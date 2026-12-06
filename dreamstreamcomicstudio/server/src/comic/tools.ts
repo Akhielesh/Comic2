@@ -42,7 +42,8 @@ import {
   type RefAsset,
   type RefOwner,
   type RenderTarget,
-  type StyleBible
+  type StyleBible,
+  type WorkPlanKind
 } from '../../../shared/comic/doc.js';
 import { withPlanCounts } from '../../../shared/comic/settle.js';
 import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
@@ -57,6 +58,7 @@ import {
   DEFAULT_LETTERING,
   FONT_IDS,
   normalizeColor,
+  presetFitsComic,
   presetForComic,
   resolveLetterStyle,
   sanitizeLetterStylePatch,
@@ -86,7 +88,7 @@ import {
   QUALITY_TIERS,
   billedLlm,
   confirmPolicyFor,
-  governedFor,
+  neverAskOffFor,
   imageRouteFor,
   newTextSpendTracker,
   planPages,
@@ -122,6 +124,10 @@ import { analyzeSource } from './writer.js';
 import { remainingSteps, runStepsFor } from '../../../shared/comic/workPlan.js';
 import { proposeWorkPlan } from './workPlan.js';
 import { turnVoiceOf, type TurnVoice } from './voice.js';
+import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
+import { studioLine } from './voice/lines/index.js';
+import { youngAsk } from '../../../shared/comic/draftLength.js';
+import { collectTurnCard } from './finishing.js';
 import { SPEND_ACTION_TYPES, collectAssetPaths, isChoiceAction, OPTION_LIMITS, type ChoiceAction, type OptionVisual } from '../../../shared/comic/doc.js';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../shared/comic/lettering/style.js';
 import { HANDMADE_PRESET_ID } from '../../../shared/comic/stylePresets.js';
@@ -197,6 +203,9 @@ export interface DirectorTurn {
   startRev?: number;
   /** Director edits held back because the creator changed the same entity mid-turn; one conflict card after the loop. */
   conflicts?: ConflictItem[];
+  /** A Simple start (KID-4, simple-creation.md § Make my comic): the comic's first turn from New comic's Simple start, or
+   *  a young or simple voice's first ask. Its plan of work is the Book card ('book'), offered without a draw word. */
+  simpleStart?: boolean;
 }
 
 /** Source material shorter than this is stored without a (paid) writer analysis. */
@@ -590,7 +599,8 @@ async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction
   const started = await startAction(ctx, action, {
     confirmed: false,
     priorUsd: turn.spentUsd,
-    collectCard: (card) => turn.cards.push(card),
+    // One "While it draws" card per turn: the run's own folds into one offer_finishing already put up (collectTurnCard).
+    collectCard: (card) => collectTurnCard(turn, card),
     collectNextSteps: (steps) => pushNextSteps(turn, steps),
     ...(forceGate ? { forceGate } : {}),
     ...(ctx.caps ? { caps: ctx.caps } : {}),
@@ -943,7 +953,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     });
   const doc = () => ctx.session.doc;
   // The director's own gates, judged for this person (a governed person cannot turn approvals off).
-  const gateReason = (d: ComicDoc, kind: SpendKind, o: { redraw?: boolean } = {}) => forcedGateReason(d, state, kind, { ...o, governed: governedFor(ctx) });
+  const gateReason = (d: ComicDoc, kind: SpendKind, o: { redraw?: boolean } = {}) => forcedGateReason(d, state, kind, { ...o, governed: neverAskOffFor(ctx) });
   // Every director edit is one undoable step with a short human label (origin 'director', contract §7).
   const commit = (ops: DocOp[], label?: string) => ctx.session.commit(ops, { origin: 'director', ...(label ? { label } : {}) });
   const byok = () => spendIsByok(ctx.keys);
@@ -954,8 +964,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     const d = doc();
     const ls = d.letterStyle ?? DEFAULT_LETTERING;
     if (!ls.auto || d.format.lettering === 'in_art') return '';
+    if (presetFitsComic(ls.presetId, d.format, d.brief)) return '';
     const fit = presetForComic(d.format, d.brief);
-    if (fit === ls.presetId) return '';
     // Guarded (A3): a lettering pick the creator made while the director worked wins over the automatic follow.
     const g = commitGuarded(ctx, state, [{ op: 'letter_style', patch: { presetId: fit, auto: true, keepOverrides: true } }], 'Lettering preset');
     if (!g.allowed.length) return ` ${g.note}`;
@@ -1042,6 +1052,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
             throw argError(`panelsPerPage is "auto" or one of ${PANEL_LIMITS.uiChoices.join(', ')} (bigger panels fit their words better).`);
           }
         }
+        // What the person asked for, before the format's own 1–40 bound (a young creator's "100 pages" is said back as 100).
+        const askedPages = typeof raw.pageCount === 'number' && Number.isFinite(raw.pageCount) ? Math.round(raw.pageCount) : undefined;
         let patch;
         try {
           patch = sanitizeFormatPatch(raw);
@@ -1049,6 +1061,14 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           throw argError(err instanceof StudioError ? err.userMessage : 'Invalid format.');
         }
         if (!Object.keys(patch).length) throw argError('Pass at least one format field.');
+        // A young creator who asks for a big book gets YOUNG_ASK_MAX pages (owner decision 5), said in one line.
+        const tv = state.voice ?? turnVoiceOf(ctx, doc(), { text: state.userText });
+        let clampedLine = '';
+        const asked = askedPages ?? patch.pageCount;
+        if (patch.pageCount !== undefined && asked !== undefined && tv.young && youngAsk(asked, true) !== asked) {
+          patch.pageCount = Math.min(patch.pageCount, youngAsk(asked, true));
+          clampedLine = ` Say it in one line: "${studioLine('book_clamped', tv.voice, { asked, pages: `${patch.pageCount} pages` }, tv.seed)}"`;
+        }
         const before = doc();
         // Tell BEFORE staling paid art (director.md §3.8.4): count drawn pages this change would make out of date.
         const preview: ComicDoc = { ...before, format: { ...before.format, ...patch } };
@@ -1068,7 +1088,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const lettering = patch.kind !== undefined || patch.lettering !== undefined ? followLetteringPreset() : '';
         // A storybook set above its new-plan maximum: say what new plans will do (PD-2; existing pages untouched).
         const clamp = patch.panelsPerPage !== undefined || patch.kind !== undefined ? panelCountNote(f) : undefined;
-        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${stale}${lettering}${clamp ? ` ${clamp}` : ''}`;
+        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${stale}${lettering}${clamp ? ` ${clamp}` : ''}${clampedLine}`;
       }
     ),
 
@@ -2034,14 +2054,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
 }
 
 /**
- * The director gets propose_work_plan: the turn asks to draw (or what drawing would cost), the comic has work of two or
- * more steps left (plan, sheets, pages, cover) and no plan of work is running. Without a turn, the doc's half alone.
+ * The director gets propose_work_plan: the turn asks to draw (or what drawing would cost), or is a Simple start (whose
+ * whole point is the Book card), the comic has work of two or more steps left (plan, sheets, pages, cover) and no plan
+ * of work is running. Without a turn, the doc's half alone.
  */
-export const workPlanOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText'>): boolean =>
+export const workPlanOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText' | 'simpleStart'>): boolean =>
   !doc.handmade &&
   doc.workPlan?.status !== 'running' &&
-  (!turn || turn.drawIntent !== 'none' || PRICE_QUESTION_RE.test(turn.userText)) &&
+  (!turn || !!turn.simpleStart || turn.drawIntent !== 'none' || PRICE_QUESTION_RE.test(turn.userText)) &&
   runStepsFor(doc).filter((n) => n.kind !== 'ready').length >= 2;
+
+/** The plan kind a turn offers: a Simple start's Book card, else the comic's run. */
+export const turnPlanKind = (turn: Pick<DirectorTurn, 'simpleStart'>): WorkPlanKind => (turn.simpleStart ? 'book' : 'run');
 
 /**
  * propose_work_plan (live-agent.md § Plan of work): FREE. Work of two or more steps is offered as ONE card the user
@@ -2052,15 +2076,17 @@ export function workPlanTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
   return define(
     'propose_work_plan',
     'free',
-    'Offer ALL the work left (plan, cast sheets, pages, cover) as one plan the user approves once, for any ask of 2+ steps ("make the whole comic", "draw everything", "what would it all cost"). Say its total in one line and stop. A one-step ask is not a plan: start it directly (it states its cost).',
-    schema({}),
-    async () => {
+    'Offer ALL the work left (plan, cast sheets, pages, cover) as one plan the user approves once, for any ask of 2+ steps ("make the whole comic", "draw everything", "what would it all cost"). Say its total in one line and stop. A one-step ask is not a plan: start it directly (it states its cost). A Simple start offers its Book card (kind "book").',
+    schema({ kind: S('"book" for a Simple start’s Book card, else "run" (the default).', { enum: ['run', 'book'] }) }),
+    async (args) => {
       if (turn.gated) return 'Refused: something from this turn already waits for the user’s approval. Stop here.';
       const d = ctx.session.doc;
       if (d.gate?.status === 'open') return 'Refused: an approval card is already open. Ask the user to answer it first.';
       const hasStory = !!(d.pages.length || d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.brief.notes.length);
       if (!hasStory) throw argError('Nothing to plan yet — capture the story (brief, cast or source) first.');
-      const out = await proposeWorkPlan(ctx, 'run', {
+      // The Book card is a Simple start's own; any other turn offers the comic's run, whatever the model asked for.
+      const kind: WorkPlanKind = args.kind === 'book' && turn.simpleStart ? 'book' : turnPlanKind(turn);
+      const out = await proposeWorkPlan(ctx, kind, {
         collectCard: (c) => turn.cards.push(c),
         collectNextSteps: (steps) => pushNextSteps(turn, steps),
         origin: 'director'
@@ -2201,7 +2227,7 @@ export const pickedChoiceOf = (about: ChoiceAbout, o: Record<string, unknown>): 
 
 const PICKED_TITLES: Readonly<Record<string, string>> = {
   style: 'The look',
-  pages: 'How long',
+  pages: LENGTH_CARD_TITLE,
   layout: 'Panels per page',
   lettering: 'Lettering',
   cast: 'The cast',
@@ -2285,7 +2311,7 @@ export function offerChoicesTool(ctx: StudioContext, turn: DirectorTurn, cost: C
       if (pickedChoice.action) {
         let applied: ActionOutcome;
         try {
-          applied = (await startAction(ctx, pickedChoice.action as StudioAction, { confirmed: false, origin: 'director', collectCard: (c) => turn.cards.push(c) })).outcome;
+          applied = (await startAction(ctx, pickedChoice.action as StudioAction, { confirmed: false, origin: 'director', collectCard: (c) => collectTurnCard(turn, c) })).outcome;
         } catch (err) {
           throw argError(`Couldn't apply "${pickedChoice.label}": ${(err as Error)?.message || 'that change is not allowed'}.`);
         }

@@ -108,7 +108,7 @@ import {
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
-import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
+import { DEFAULT_CAPS, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -156,7 +156,7 @@ import {
 import { FREE_PLAN_IMAGE_MODEL, deriveLock, lockOf, lockedSpecId, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { FLOOR_TEXT_RATES, planUsd, recheckQuoteUsd, styleDirectionsQuoteUsd, textRatesOf, type TextRates } from '../../../shared/comic/priceBook.js';
 import { textOpTag, textRateSource, type TextOpTag } from './models/textRates.js';
-import { STYLE_PRESETS, briefWantsSpotColour, getStylePreset, type StylePreset } from '../../../shared/comic/stylePresets.js';
+import { STYLE_PRESETS, getStylePreset, rankPresets, type RankAudience, type StylePreset } from '../../../shared/comic/stylePresets.js';
 import type { ChatMessage } from '../ai/providers/types.js';
 import { BILLING_ENABLED } from '../config.js';
 import { logger } from '../lib/logger.js';
@@ -228,6 +228,7 @@ import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
 import { sayLine, youngCreatorFor } from './voice.js';
+import { finishingCardsOf, offerFinishingFor } from './finishing.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
@@ -1256,6 +1257,8 @@ const neverDrawn = (doc: ComicDoc): boolean => doc.pages.every((p) => !p.render.
 
 /** The refusal when a governed person asks to turn approvals off. */
 export const NEVER_ASK_GOVERNED_TEXT = '“Never ask” isn’t available on DreamStream’s allowance: Comic Studio still asks before big steps.';
+/** A young creator never turns asking off (KID-4, owner decision 4's spirit: every paid step waits for Make it!). */
+export const NEVER_ASK_YOUNG_TEXT = '“Never ask” is off for young creators: Comic Studio always asks before it draws.';
 
 /** Under "never ask", the most one director turn starts without asking before it asks anyway. */
 export const NEVER_ASK_TURN_CEILING_USD = 5;
@@ -1265,6 +1268,12 @@ export { confirmPolicyFor };
 
 /** Whether this request's person spends DreamStream's allowance (they never see $ and cannot turn approvals off). */
 export const governedFor = (ctx: Pick<StudioContext, 'caps'>, opts?: Pick<RunActionOptions, 'caps'>): boolean => costViewFor(opts?.caps ?? ctx.caps).governed;
+/**
+ * Whether "Never ask" is off for this request's person: DreamStream's allowance (governedFor), or a young creator (always
+ * asked before a spend, KID-4). Their stored 'never' reads as 'big' wherever a spend is judged (confirmPolicyFor).
+ */
+export const neverAskOffFor = (ctx: Pick<StudioContext, 'caps'>, opts?: Pick<RunActionOptions, 'caps'>): boolean =>
+  governedFor(ctx, opts) || youngCreatorOf(opts?.caps ?? ctx.caps);
 
 /** A confirmed spend whose fresh estimate outgrew the price on the chip/button (same tolerance as a gate). */
 export const quoteIsStale = (quotedUsd: unknown, estimate: SpendEstimate): boolean =>
@@ -1297,7 +1306,7 @@ export function gateDecision(
     /** The spend would replace a ready, current image (a director redraw always stops). */
     redraw?: boolean;
     action?: GatedSpend;
-    /** The person spends DreamStream's allowance (costViewFor(caps).governed): "never ask" does not apply to them. */
+    /** "Never ask" is off for the person (neverAskOffFor: DreamStream's allowance, or a young creator). */
     governed?: boolean;
   } = {}
 ): Gate['reason'] | null {
@@ -1549,7 +1558,7 @@ export async function runFeatureAction(ctx: StudioContext, handler: ActionHandle
   const stale = opts.confirmed && quoteIsStale(action.quotedUsd, estimate);
   // A small direct ask (ActionHandler.directAsk) is its own confirmation only within the big-spend line and while the
   // person has not asked to approve every spend; past either it waits for the approval card like any other spend.
-  const governed = governedFor(ctx, opts);
+  const governed = neverAskOffFor(ctx, opts);
   const asked = opts.confirmed && !stale && !(handler.directAsk && directAskWaits(ctx.session.doc, estimate, opts.priorUsd, governed));
   const reason = gateDecision(ctx.session.doc, estimate, asked, {
     budgetApproved: opts.budgetApproved,
@@ -2340,7 +2349,7 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
     forceGate: stale ? 'policy' : opts.forceGate,
     redraw: !opts.confirmed && replacesCurrentArt(doc, action),
     action,
-    governed: governedFor(ctx, opts)
+    governed: neverAskOffFor(ctx, opts)
   });
   // A handmade book's drawing always waits for Approve, whatever the confirm setting (never a small step): its own offer
   // (handmadeBook), and any other drawing of its pages nobody confirmed yet (the director naming pages, or anything that
@@ -2670,7 +2679,7 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
     priorUsd: opts.priorUsd,
     forceGate: stale ? 'policy' : opts.forceGate,
     action,
-    governed: governedFor(ctx, opts)
+    governed: neverAskOffFor(ctx, opts)
   });
   if (reason) return createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom });
   const short = await textCreditShort(ctx, opts, action, estimate);
@@ -2915,35 +2924,11 @@ type DrawOutcome = { kind: 'done' } | { kind: 'requeue'; afterMs: number } | { k
 const restoredStatus = (prev: ImageJob['prev']): RenderState['status'] =>
   prev.status === 'queued' || prev.status === 'rendering' ? (prev.hasAsset ? 'ready' : 'none') : prev.status;
 
-/** A bestFor tag as a whole word or phrase: 'Indiana' never scores the 'indian' tag. */
-const storyHasTag = (story: string, tag: string): boolean => {
-  const escaped = tag.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u').test(story);
-};
-
 /**
- * Best-matching preset for a doc that never chose a style (genre/tone/kind/color fit). The spot
- * looks (Ink + one colour, Mono wash) are b/w art: they lead only a b/w-plus-accent brief and
- * take the b/w nudge down on a full-colour comic, so the no-style fallback never draws a colour
- * comic in black and white.
+ * The look for a doc that never chose a style: the one preset ranker's best fit (shared/comic/stylePresets.ts
+ * rankPresets). `audience` is a kids book shape's own (bookShape.ts), for a young creator whose brief does not say it.
  */
-export const pickDefaultPreset = (doc: ComicDoc): StylePreset => {
-  const story = [doc.brief.genre, doc.brief.tone, doc.brief.audience, doc.brief.premise, doc.brief.logline, doc.brief.setting]
-    .map((s) => clean(s, 2000).toLowerCase())
-    .join(' ');
-  const spot = briefWantsSpotColour(doc);
-  const score = (p: StylePreset) => {
-    let s = 0;
-    if (p.kind && p.kind === doc.format.kind) s += 3;
-    for (const tag of p.bestFor) if (storyHasTag(story, tag)) s += 2;
-    if (p.tags.colour === 'spot' && spot) s += 10;
-    else if (doc.format.colorMode === 'bw') s += p.colorMode === 'bw' ? 3 : -4;
-    else if (p.colorMode === 'bw' || (p.tags.colour === 'spot' && doc.format.colorMode !== 'limited')) s -= 3;
-    if (doc.format.colorMode === 'limited' && p.colorMode === 'limited') s += 2;
-    return s;
-  };
-  return [...STYLE_PRESETS].sort((a, b) => score(b) - score(a))[0] || STYLE_PRESETS[0];
-};
+export const pickDefaultPreset = (doc: ComicDoc, audience?: RankAudience): StylePreset => getStylePreset(rankPresets(doc, { audience })[0]) || STYLE_PRESETS[0];
 
 export const presetStylePatch = (preset: StylePreset, status: StyleBible['status']): Partial<Omit<StyleBible, 'options'>> => ({
   status,
@@ -3552,12 +3537,15 @@ class RenderRun {
   private startProgress(jobs: ImageJob[], label: string, since: number) {
     // `since` lets the card tell a picture this run drew from one it only put back (Stop, reuse, a kept failure).
     this.progressCard = { type: 'renders', id: newId('card'), targets: jobs.map((j) => j.target), label, since };
+    // "While it draws" (fn-premiere): the free finishing touches ride beside the first run that draws new pages.
+    const finishing = offerFinishingFor(this.session.doc, jobs);
     if (this.opts.collectCard && this.hostable) {
       this.hosted = true;
       this.opts.collectCard(this.progressCard);
+      if (finishing) this.opts.collectCard(finishing);
       return;
     }
-    const msg = this.message(assistantMessage(`${label} (${this.cost.approx(this.estimate.usd)}).`, [this.progressCard]));
+    const msg = this.message(assistantMessage(`${label} (${this.cost.approx(this.estimate.usd)}).`, [this.progressCard, ...(finishing ? [finishing] : [])]));
     this.progressId = msg.id;
     if (this.opts.collectCard) {
       // A director run that started late (after the writer proposed style directions): the card
@@ -3824,14 +3812,16 @@ class RenderRun {
       const conversation = this.session.doc.conversation;
       const current = conversation.find((m) => m.id === this.progressId);
       const isLast = !!current && conversation[conversation.length - 1]?.id === this.progressId;
+      // The "While it draws" card stays where it was, as stored now (its Skip stamp and all): the rewrite keeps it.
+      const finishing = finishingCardsOf(current);
       if (isLast || !current) {
-        const msg = this.message(assistantMessage(text, [...(lead.length ? lead : [this.progressCard]), ...this.notices], steps));
+        const msg = this.message(assistantMessage(text, [...(lead.length ? lead : [this.progressCard]), ...finishing, ...this.notices], steps));
         this.commit([{ op: 'message', msg: { ...msg, id: this.progressId!, ...(current ? { at: current.at } : {}) } }]);
       } else {
         // Other messages arrived meanwhile: keep the progress card where it was, point down, append the outcome.
         const pointer = `${this.progressCard.label} — finished (${this.cost(this.spentUsd)}); see below.`;
         this.commit([
-          { op: 'message', msg: { ...current, text: pointer, cards: [this.progressCard] } },
+          { op: 'message', msg: { ...current, text: pointer, cards: [this.progressCard, ...finishing] } },
           { op: 'message', msg: this.message(assistantMessage(text, [...lead, ...this.notices], steps)) }
         ]);
       }
@@ -6253,6 +6243,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         assertSettingsPatchAllowed(doc, patch);
         // People on DreamStream's allowance cannot turn approvals off (Settings never offers it to them).
         if (patch.confirm === 'never' && sanitizeCtx && costViewFor(sanitizeCtx.caps).governed) throw new StudioError('FORBIDDEN', NEVER_ASK_GOVERNED_TEXT, { status: 403 });
+        if (patch.confirm === 'never' && sanitizeCtx?.caps?.youngCreator === true) throw new StudioError('FORBIDDEN', NEVER_ASK_YOUNG_TEXT, { status: 403 });
         out.push({ op: 'settings', patch });
         break;
       }

@@ -9,6 +9,7 @@ import {
   LETTER_METRICS,
   mergeStylePatch,
   normalizeColor,
+  presetFitsComic,
   presetForComic,
   resolveLetterStyle,
   sanitizeLetterStylePatch,
@@ -129,5 +130,17 @@ describe('sanitizers and merge', () => {
     expect(presetForComic({ ...f, kind: 'webtoon' }, b)).toBe('webtoon');
     expect(presetForComic(f, { ...b, genre: 'Detective noir' })).toBe('noir');
     expect(presetForComic(f, b)).toBe('classic');
+  });
+
+  it('presetFitsComic: the kids lettering a book shape sets fits wherever storybook does (KID-3)', () => {
+    const f = createEmptyDoc('d', 'D', 1).format;
+    const b = { title: 'x', notes: [] };
+    expect(presetFitsComic('kids', { ...f, kind: 'storybook' }, b)).toBe(true);
+    expect(presetFitsComic('kids', f, { ...b, audience: 'Kids' })).toBe(true);
+    expect(presetFitsComic('storybook', { ...f, kind: 'storybook' }, b)).toBe(true);
+    // A grown-up comic is not a kids book: the follow still moves 'kids' to the fitting preset.
+    expect(presetFitsComic('kids', f, b)).toBe(false);
+    expect(presetFitsComic('classic', f, b)).toBe(true);
+    expect(presetFitsComic('classic', { ...f, kind: 'manga' }, b)).toBe(false);
   });
 });

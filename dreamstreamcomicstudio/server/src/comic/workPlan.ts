@@ -16,10 +16,12 @@
 // 'replaced'; stopped, budget and failed pause the plan: its card (the plan's one durable home) offers Resume and End
 // plan, and budget adds "Raise the budget".
 //
-// Kinds: PLAN_KINDS is the seam a later kind fills (its needs, its step → action map); the card, the run loop and the
-// stops are kind-agnostic.
+// Kinds: PLAN_KINDS is the seam each kind fills (its needs, its step → action map); the card, the run loop and the
+// stops are kind-agnostic. 'book' (KID-4) is a Simple start's picture book: its offer also says whether the payer can
+// cover it (and which shorter book would fit), and while it is offered it is re-derived after every free change
+// (refreshOfferedBook), so the Book card's total and Make it!'s quote follow a Look, Length or Friends pick.
 
-import type { StudioCaps } from '../../../shared/comic/capabilities.js';
+import { simpleOn, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import {
   newId,
   renderTargetKey,
@@ -38,8 +40,10 @@ import {
 } from '../../../shared/comic/doc.js';
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
+import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
 import { plainCopy } from '../../../shared/comic/voice.js';
 import {
+  bookPlanFor,
   ceilingFor,
   isPaidStep,
   nextStep,
@@ -49,12 +53,15 @@ import {
   priceMoved,
   remainingSteps,
   runStepsFor,
+  scaledBookTotal,
   stepLabel,
   stepNoun,
   stopHeadline,
   type StepNeed
 } from '../../../shared/comic/workPlan.js';
 import { logger } from '../lib/logger.js';
+import { isFirstStartApprove, logSimpleStart, questionCardsIn } from './counters.js';
+import { drawnPages } from './publication/snapshot.js';
 import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
 import { costFormatterFor } from './costText.js';
 import { voiceFor, youngCreatorFor } from './voice.js';
@@ -97,7 +104,8 @@ export interface PlanKindSpec {
 
 /** The plan kinds the server can offer and run. A later kind adds its entry here (and its rows' actions in stepAction). */
 export const PLAN_KINDS: Record<WorkPlanKind, PlanKindSpec> = {
-  run: { needs: runStepsFor }
+  run: { needs: runStepsFor },
+  book: { needs: bookPlanFor }
 };
 
 /** The steps a plan of this kind would hold now (empty when there is nothing to do). */
@@ -159,24 +167,41 @@ async function quoteStep(ctx: StudioContext, kind: WorkStepKind, count: number |
   }
 }
 
-/** The rows of a fresh plan for these needs, priced now. */
-export async function priceRunSteps(ctx: StudioContext, needs: readonly StepNeed[]): Promise<WorkStep[]> {
+/**
+ * The rows of a fresh plan of this kind for these needs, priced now. A row with `room` (a book's character pictures)
+ * prices the extra items into its at-most, at the same price each.
+ */
+export async function priceRunSteps(ctx: StudioContext, needs: readonly StepNeed[], kind: WorkPlanKind = 'run'): Promise<WorkStep[]> {
   const steps: WorkStep[] = [];
   for (const need of needs) {
     const sheetsFirst = needs.some((n) => n.kind === 'sheets') && need.kind === 'pages';
     const quote = await quoteStep(ctx, need.kind, need.count, sheetsFirst);
+    const room = need.room && need.count ? need.room : 0;
+    const roomMax = room ? round4(quote.usd + (quote.usd / need.count!) * room) : undefined;
+    const max = Math.max(quote.maxUsd ?? 0, roomMax ?? 0);
     steps.push({
       id: newId('step'),
       kind: need.kind,
-      label: stepLabel(need.kind, need.count),
+      label: stepLabel(need.kind, need.count, kind),
       ...(typeof need.count === 'number' ? { count: need.count } : {}),
       usd: quote.usd,
-      ...(quote.maxUsd !== undefined && quote.maxUsd > quote.usd ? { maxUsd: quote.maxUsd } : {}),
+      ...(max > quote.usd ? { maxUsd: max } : {}),
+      ...(room ? { room } : {}),
       status: 'todo'
     });
   }
   return steps;
 }
+
+/**
+ * A book offer the payer cannot cover: the longest shorter book that would fit (`fits`), from the book lengths, at
+ * about the same price per page (scaledBookTotal). Undefined when the balance is unknown or the book fits.
+ */
+export const shortBookOf = (steps: readonly WorkStep[], pages: number, budget: CreditBudget): WorkPlan['short'] | undefined => {
+  if (!budget.known || fitsBudget(budget, planTotalUsd(steps))) return undefined;
+  const fits = [...BOOK_LENGTHS].reverse().find((n) => n < pages && fitsBudget(budget, scaledBookTotal(steps, pages, n)));
+  return fits ? { fits } : {};
+};
 
 /**
  * Fresh quotes of the rows still to run, by row id, on the same basis as their approved quotes: a row's honest bound
@@ -301,14 +326,16 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
   if (!real.length || real.length < (opts.minSteps ?? 2)) {
     return { ok: false, reason: real.length ? 'One step is left: start it directly (it states its cost), no plan needed.' : 'Nothing is left to do: the comic is drawn and current.' };
   }
-  const steps = await priceRunSteps(ctx, needs);
+  const steps = await priceRunSteps(ctx, needs, kind);
   if (opts.checkpoints?.size) {
     steps.forEach((s, i) => {
       if (i > 0 && isPaidStep(s) && opts.checkpoints!.has(s.kind)) s.checkpoint = true;
     });
   }
   if (!steps.some(isPaidStep)) return { ok: false, reason: 'Every step is free: just do them, no approval needed.' };
-  const left = leftOf(await pageBalanceFor(ctx, planTotalUsd(steps)));
+  const balance = await pageBalanceFor(ctx, planTotalUsd(steps));
+  const left = leftOf(balance);
+  const short = kind === 'book' ? shortBookOf(steps, bookPagesOf(doc, steps), balance) : undefined;
   const now = Date.now();
   const card: WorkPlanCard = { type: 'work_plan', id: newId('card'), planId: newId('wp'), kind, steps };
   const plan: WorkPlan = {
@@ -319,7 +346,8 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
     createdAt: now,
     cardId: card.id,
     ...(opts.stop ? { stop: opts.stop } : {}),
-    ...(left ? { left } : {})
+    ...(left ? { left } : {}),
+    ...(short ? { short } : {})
   };
   const before = ctx.session.doc;
   const old = before.workPlan;
@@ -339,6 +367,56 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
   };
   commitWithMessage(ctx, say, ops, inVoice(ctx, opts.text ? opts.text(plan) : summary), [card]);
   return { ok: true, plan, card, summary };
+}
+
+/** The pages a book plan draws (its pages row), else the comic's page count. */
+const bookPagesOf = (doc: ComicDoc, steps: readonly WorkStep[]): number =>
+  steps.find((s) => s.kind === 'pages')?.count ?? Math.max(1, Math.round(doc.format.pageCount || 1));
+
+/**
+ * Re-derive the offered book (KID-4): after a free change (a Look, Length or Friends pick, an Undo) the comic's book is
+ * priced again under the SAME plan id and card, so the card's total and the quote Make it! sends follow the change. The
+ * checkpoints the rows had stay with their kinds. Nothing when no book is offered, when nothing changed, or when the
+ * comic no longer needs a plan (Approve then explains, as for any plan). Never throws: a failed re-quote leaves the
+ * offer as it was, and Make it! re-checks it anyway.
+ */
+export async function refreshOfferedBook(ctx: StudioContext): Promise<boolean> {
+  try {
+    const plan = ctx.session.doc.workPlan;
+    if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return false;
+    const needs = planNeedsFor('book', ctx.session.doc);
+    if (!needs.length) return false;
+    const steps = await priceRunSteps(ctx, needs, 'book');
+    const checked = new Set(plan.steps.filter((s) => s.checkpoint).map((s) => s.kind));
+    steps.forEach((s, i) => {
+      if (i > 0 && isPaidStep(s) && checked.has(s.kind)) s.checkpoint = true;
+    });
+    const balance = await pageBalanceFor(ctx, planTotalUsd(steps));
+    // Read again after the awaits: an Approve or Not now meanwhile wins.
+    const now = ctx.session.doc.workPlan;
+    if (!now || now.id !== plan.id || now.status !== 'proposed') return false;
+    const same = (a: WorkStep, b: WorkStep) => a.kind === b.kind && a.count === b.count && a.usd === b.usd && a.maxUsd === b.maxUsd && a.label === b.label;
+    const left = leftOf(balance);
+    const short = shortBookOf(steps, bookPagesOf(ctx.session.doc, steps), balance);
+    const unchanged =
+      steps.length === now.steps.length &&
+      steps.every((s, i) => same(s, now.steps[i])) &&
+      JSON.stringify(left ?? null) === JSON.stringify(now.left ?? null) &&
+      JSON.stringify(short ?? null) === JSON.stringify(now.short ?? null);
+    if (unchanged) return false;
+    // Rows keep their ids where the kind is the same, so a ticked "Show me first" stays on its row.
+    const ids = new Map(now.steps.map((s) => [s.kind, s.id]));
+    const next: WorkPlan = { ...now, steps: steps.map((s) => ({ ...s, id: ids.get(s.kind) ?? s.id })) };
+    delete next.left;
+    delete next.short;
+    if (left) next.left = left;
+    if (short) next.short = short;
+    ctx.session.commit([{ op: 'work_plan', plan: next }], { origin: 'job' });
+    return true;
+  } catch (err) {
+    logger.warn('comic_work_plan_refresh_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return false;
+  }
 }
 
 // ── Approve, decline, resume ─────────────────────────────────────────────────
@@ -376,7 +454,8 @@ const lateApprove = (ctx: StudioContext, opts: RunActionOptions, planId: string)
  * what the plan does (else a fresh card); the payer has enough for the total (MA's check: else MA's words and a fresh
  * card with what is left); the at-most total fits the comic's budget cap (else "Raise the budget"). The plan is read
  * again after every await (the quotes and the balance are network reads): a second tap or another tab that answered it
- * meanwhile wins, and the run starts from the plan as it is then. A fresh card keeps the checkpoints ticked on this one.
+ * meanwhile wins, and a card re-quoted meanwhile (a free pick) is offered again, priced now, so the run always starts
+ * from the rows these checks priced. A fresh card keeps the checkpoints ticked on this one.
  */
 export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction, opts: RunActionOptions): Promise<StartedAction> {
   const plan = ctx.session.doc.workPlan;
@@ -398,15 +477,17 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
   if (!offeredPlan(ctx, plan.id)) return lateApprove(ctx, opts, plan.id);
   const reason: WorkPlanStopReason | null =
     shown === null || priceMoved(shown, planTotalUsd(plan.steps)) ? 'price' : nextMoveStop(plan, needs, fresh);
-  if (reason === 'grew' || reason === 'price') {
+  // A moved plan is offered again, priced now, with the checkpoints carried; nothing starts.
+  const offerAgain = async (why: 'grew' | 'price'): Promise<StartedAction> => {
     const offered = await proposeWorkPlan(ctx, plan.kind, {
       ...offerOpts,
-      stop: { reason, at: Date.now() },
-      text: (p) => `${stopHeadline(reason)} since this plan was offered, so nothing started. Here it is again, priced now: ${costFormatterFor(ctx).approx(planTotalUsd(p.steps))}.`
+      stop: { reason: why, at: Date.now() },
+      text: (p) => `${stopHeadline(why)} since this plan was offered, so nothing started. Here it is again, priced now: ${costFormatterFor(ctx).approx(planTotalUsd(p.steps))}.`
     });
     if (!offered.ok) return endOffer(ctx, opts, plan.id, `${offered.reason} Nothing was started.`);
     return finished({ status: 'blocked', message: 'The plan changed since it was offered; a fresh card is up. Nothing was started.', code: 'CONFLICT' });
-  }
+  };
+  if (reason === 'grew' || reason === 'price') return offerAgain(reason);
 
   // MA's check on the whole plan before anything starts.
   const total = planTotalUsd(plan.steps);
@@ -431,9 +512,13 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
     return finished({ status: 'blocked', message: text, code: 'BUDGET_EXCEEDED' });
   }
 
-  // From the plan as it stands now (nothing above awaits after this read).
+  // The plan as it stands now (nothing below awaits after this read). Its rows must still be the ones the checks above
+  // priced: a free pick meanwhile (Length, Friends, Look, or a Director turn) re-quotes an offered card in place
+  // (refreshOfferedBook), and the person approved the rows and the price they saw, not the new ones. Moved rows are
+  // offered again, priced now, as a moved quote is; the run, its ceiling and the checks always read the same rows.
   const current = offeredPlan(ctx, plan.id);
   if (!current) return lateApprove(ctx, opts, plan.id);
+  if (!sameRows(current.steps, plan.steps)) return offerAgain('price');
   const running: WorkPlan = {
     ...current,
     status: 'running',
@@ -446,6 +531,11 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
     approvedAt: runAt
   };
   delete running.stop;
+  // Simple creation's counters (KID-5): the questions and taps it took to reach the first Approve on a comic with
+  // nothing drawn yet. Enums and counts only (counters.ts); read before the commit, which changes neither.
+  if (simpleOn(ctx.caps) && isFirstStartApprove(ctx.session.doc, drawnPages(ctx.session.doc).length)) {
+    logSimpleStart(voiceFor(ctx, ctx.session.doc), questionCardsIn(ctx.session.doc.conversation), action.taps);
+  }
   ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Approve plan of work' });
   logger.info('comic_work_plan_approved', { projectId: ctx.projectId, steps: running.steps.length, checkpoints: ticked.size });
   return {
@@ -463,6 +553,10 @@ const endOffer = (ctx: StudioContext, opts: RunActionOptions, planId: string, me
   if (plan) ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'ended'), { origin: 'job' });
   return refuse(ctx, opts, message);
 };
+
+/** The same rows at the same prices (ids and ticks aside): what a run's ceiling and the approve-time checks rest on. */
+const sameRows = (a: readonly WorkStep[], b: readonly WorkStep[]): boolean =>
+  a.length === b.length && a.every((s, i) => s.kind === b[i].kind && s.count === b[i].count && s.usd === b[i].usd && s.maxUsd === b[i].maxUsd);
 
 /** Grew or price, judged as the run would before its first step (approve-time re-check). */
 const nextMoveStop = (plan: WorkPlan, needs: readonly StepNeed[], fresh: Readonly<Record<string, number>>): WorkPlanStopReason | null => {
@@ -617,7 +711,7 @@ const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, ste
     case 'grew': {
       const grown = needs.find((n) => {
         const row = plan.steps.find((s) => s.kind === n.kind);
-        return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) : n.kind === 'sheets';
+        return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) + (row.room ?? 0) : n.kind === 'sheets';
       });
       if (grown?.kind === 'sheets') return `the story now has ${grown.count === 1 ? 'a character' : `${grown.count} characters`} to draw a cast sheet for, more than this plan covered.`;
       if (grown?.kind === 'pages') return `there are now ${grown.count} pages to draw, more than this plan covered.`;

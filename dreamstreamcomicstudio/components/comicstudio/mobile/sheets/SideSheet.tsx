@@ -63,7 +63,8 @@ export const SideSheet: React.FC<SideSheetProps> = ({
       className={cn(
         `${inViewport ? 'fixed' : 'absolute'} inset-y-0 ${Z.sheet} flex w-full flex-col ${HAIRLINE} border-y-0 bg-[var(--ds-surface-strong)] shadow-[0_0_48px_rgba(0,0,0,0.16)] backdrop-blur-xl focus:outline-none`,
         side === 'right' ? 'right-0 border-r-0' : 'left-0 border-l-0',
-        ff.reducedMotion ? 'animate-fade-in' : 'studio-reveal',
+        // Under reduced motion the sheet is simply there: no slide and no fade (the fade-in also lifts 10 px).
+        !ff.reducedMotion && 'studio-reveal',
         className
       )}
       style={{
@@ -96,7 +97,7 @@ export const SideSheet: React.FC<SideSheetProps> = ({
 
   const tree = modal ? (
     <>
-      <div className={cn(inViewport ? 'fixed' : 'absolute', 'inset-0 bg-black/30 animate-fade-in', Z.scrim)} aria-hidden onClick={onClose} data-sheet-scrim />
+      <div className={cn(inViewport ? 'fixed' : 'absolute', 'inset-0 bg-black/30 animate-fade-in motion-reduce:animate-none', Z.scrim)} aria-hidden onClick={onClose} data-sheet-scrim />
       {panel}
     </>
   ) : (
