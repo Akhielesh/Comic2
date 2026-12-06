@@ -10,7 +10,7 @@ import { bandsOf, centreOf, MEASURE_LONG, measureStyle } from '../../../../share
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefAsset, StyleFingerprint, StyleProfile } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { handSamplesOf, profileKeyOf } from '../../../../shared/comic/style/sampleSet.js';
+import { handSamplesOf, profileKeyOf, setPaletteOf } from '../../../../shared/comic/style/sampleSet.js';
 import { carryRead } from '../../../../shared/comic/style/traits.js';
 import { decodeRgba } from '../handmade/flatten.js';
 import { logger } from '../../lib/logger.js';
@@ -19,12 +19,8 @@ import type { StudioContext } from '../types.js';
 // One definition each, shared with the client's Look card (shared/comic/style/sampleSet.ts).
 export { handSamplesOf, profileKeyOf };
 
-/** ≤ 8 colours of the set, the most shared first (each drawing's palette is already its own most common first). */
-const paletteOf = (fps: readonly StyleFingerprint[]): string[] => {
-  const score = new Map<string, number>();
-  for (const fp of fps) fp.palette.forEach((hex, i) => score.set(hex, (score.get(hex) ?? 0) + (fp.palette.length - i)));
-  return [...score.entries()].sort((a, b) => b[1] - a[1]).map(([hex]) => hex).slice(0, 8);
-};
+/** ≤ 8 colours of the set, the most shared first. */
+const paletteOf = setPaletteOf;
 
 /** The profile of a measured set (pure: tests and the server share it). */
 export const profileOf = (refs: readonly RefAsset[], fps: readonly StyleFingerprint[], at: number): StyleProfile => ({

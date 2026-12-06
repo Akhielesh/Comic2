@@ -39,6 +39,13 @@ export const handSamplesOf = (doc: Pick<ComicDoc, 'style'>): RefAsset[] => style
 /** A set's key: its sorted paths (the same set = nothing measured or read again). */
 export const profileKeyOf = (refs: readonly Pick<RefAsset, 'path'>[]): string => hashString(refs.map((r) => r.path).sort().join('|'));
 
+/** ≤ 8 colours of a set of fingerprints, the most shared first (each one's palette is already its own most common first). */
+export const setPaletteOf = (fps: readonly Pick<StyleFingerprint, 'palette'>[]): string[] => {
+  const score = new Map<string, number>();
+  for (const fp of fps) fp.palette.forEach((hex, i) => score.set(hex, (score.get(hex) ?? 0) + (fp.palette.length - i)));
+  return [...score.entries()].sort((a, b) => b[1] - a[1]).map(([hex]) => hex).slice(0, 8);
+};
+
 /**
  * The samples a job may send, best first: the starred one, then the rest in Style's order, hidden ones left out. A
  * handmade book's board (its own cleaned drawing) is sample 1. Empty unless the drawings lead.

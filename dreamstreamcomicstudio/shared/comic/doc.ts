@@ -191,7 +191,11 @@ export interface RefAsset extends AssetRef {
 export type RefProvenance =
   | { kind: 'upload' }
   | { kind: 'comic'; projectId: string; title?: string; item?: string }
-  | { kind: 'image'; item?: string };
+  | { kind: 'image'; item?: string }
+  /** STY-5: a crop of a published Studio Original (shared/comic/originalStyles.ts; `item` is `original:<key>`). */
+  | { kind: 'original'; key: string; title: string; item?: string }
+  /** STY-5: a preset look's sample art (`item` is `preset:<id>`). */
+  | { kind: 'preset'; presetId: string; item?: string };
 
 /** Who owns a reference list. Defined here (not ops.ts) so doc.ts card types can use it without a cycle. */
 export type RefOwner =
@@ -496,6 +500,35 @@ export interface StyleTrait {
   evidence?: { sample: string; box: [number, number, number, number] };
   /** The read's confidence, 0..1. */
   conf: number;
+  /** STY-5: a Studio Original's look wrote it ('original'); absent: the person's drawings. */
+  from?: 'samples' | 'original';
+}
+
+/** STY-5: which source a trait axis follows when the person's drawings and a Studio Original's look both lead. */
+export type TraitSource = 'samples' | 'original';
+
+/**
+ * STY-5: a Studio Original's look on this comic (SERVER-WRITTEN with the profile, from the kit in
+ * shared/comic/originalStyles.ts; style/mix.ts lookProfileOf merges it with the drawings' read). The person's choice,
+ * custom words and "Not this" on its traits are kept across re-measures; `mix` is their per-axis source choice.
+ */
+export interface StyleOriginalLook {
+  key: string;
+  title: string;
+  medium: StyleReadMedium;
+  finish: StyleReadFinish;
+  colour: 'full' | 'limited' | 'bw';
+  summary: string;
+  never: string[];
+  palette: string[];
+  centre: Record<StyleMeasure, number>;
+  /** The crops' fingerprints (bands per source when mixed). */
+  fps?: StyleFingerprint[];
+  traits: StyleTrait[];
+  /** Per-axis sources the person chose (absent axes follow style/mix.ts MIX_DEFAULT). */
+  mix?: Partial<Record<TraitAxis, TraitSource>>;
+  /** "Mix them" answered (the Look card stops offering it). */
+  mixedAt?: number;
 }
 
 /** A sample's measured hand (shared/comic/style/fingerprint.ts measureStyle; each measure 0..1). */
@@ -570,6 +603,8 @@ export interface StyleProfile {
   centre: Record<StyleMeasure, number>;
   /** ≤ 8 measured colours. */
   palette: string[];
+  /** STY-5: a Studio Original's look adopted on this comic (kept apart from the read; style/mix.ts merges them). */
+  original?: StyleOriginalLook;
 }
 
 export interface CharacterLook {
@@ -1370,9 +1405,12 @@ export type OptionVisual =
   | { kind: 'drawing'; path: string }
   /** A picture the person already has (STY-4): from another of their comics (`projectId` names it, so the studio signs
    *  it there), their Image workspace, or this comic's uploads. The server checked it is theirs when it made the card. */
-  | { kind: 'image'; path: string; from: OptionImageFrom; projectId?: string };
+  | { kind: 'image'; path: string; from: OptionImageFrom; projectId?: string }
+  /** A published Studio Original's look (STY-5; shared/comic/originalStyles.ts): its picture and title; a tap adopts it
+   *  for free (library_use original:<key>). */
+  | { kind: 'original'; key: string };
 
-/** Where an 'image' option's picture lives. STY-5 adds the Studio Originals and the presets. */
+/** Where an 'image' option's picture lives. A Studio Original's look is its own visual ('original'), a preset's is 'preset'. */
 export type OptionImageFrom = 'comic' | 'image' | 'upload';
 export const OPTION_IMAGE_FROM: readonly OptionImageFrom[] = ['comic', 'image', 'upload'];
 
@@ -1488,8 +1526,8 @@ export const SOURCE_NOTE_LOOKS = 3;
 
 /**
  * "Can't use that one" (STY-4 BlockedImageNote): the code's one sentence (the client says it from the code, with the
- * comic's rating limit for over_rating), then the closest allowed looks as pictures (`looks`: preset ids, a tap applies
- * the look for free), or the one offer. `itemId`: the picture it was about, for "Use it for a character". Never a spend.
+ * comic's rating limit for over_rating), then the closest allowed looks as pictures (`looks`: preset ids, and STY-5's
+ * `original:<key>` for a Studio Original's look; a tap applies the look for free), or the one offer. `itemId`: the picture it was about, for "Use it for a character". Never a spend.
  */
 export interface SourceNoteCard {
   type: 'source_note';
@@ -3089,6 +3127,11 @@ export const isChoiceAction = (v: unknown): v is ChoiceAction => {
 
 const OPTION_V2_KEYS = ['action', 'consequence', 'recommended'] as const;
 
+/** An 'original' option picture (STY-5): a Studio Original's look by its kit key (the client shows nothing for a key
+ *  it has no kit for). */
+export const isOriginalVisual = (v: unknown): v is Extract<OptionVisual, { kind: 'original' }> =>
+  isObject(v) && v.kind === 'original' && typeof v.key === 'string' && /^[a-z][a-z-]{1,30}$/.test(v.key);
+
 /** An 'image' option picture with a path, a known source, and (from another comic) that comic's id. */
 export const isImageVisual = (v: unknown): v is Extract<OptionVisual, { kind: 'image' }> =>
   isObject(v) && v.kind === 'image' && typeof v.path === 'string' && !!v.path && v.path.length <= 400 && OPTION_IMAGE_FROM.includes(v.from as OptionImageFrom) &&
@@ -3102,7 +3145,7 @@ export const isImageVisual = (v: unknown): v is Extract<OptionVisual, { kind: 'i
 export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): Extract<Card, { type: 'options' }> => {
   const raw = card as unknown as Record<string, unknown>;
   const choices = Array.isArray(card.choices) ? card.choices : [];
-  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && (OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined) || (isObject(c.visual) && c.visual.kind === 'image')));
+  const touched = raw.blocking !== undefined || raw.picked !== undefined || raw.about !== undefined || choices.some((c) => isObject(c) && (OPTION_V2_KEYS.some((k) => (c as unknown as Record<string, unknown>)[k] !== undefined) || (isObject(c.visual) && (c.visual.kind === 'image' || c.visual.kind === 'original'))));
   if (!touched) return card;
   let recommended = false;
   const nextChoices = choices.map((c) => {
@@ -3120,6 +3163,7 @@ export const normalizeOptionsCard = (card: Extract<Card, { type: 'options' }>): 
     }
     if (out.visual && (out.visual as { kind?: unknown }).kind === 'drawing' && !(typeof (out.visual as { path?: unknown }).path === 'string' && (out.visual as { path: string }).path)) delete out.visual;
     if (out.visual && (out.visual as { kind?: unknown }).kind === 'image' && !isImageVisual(out.visual)) delete out.visual;
+    if (out.visual && (out.visual as { kind?: unknown }).kind === 'original' && !isOriginalVisual(out.visual)) delete out.visual;
     return out;
   });
   const next: Extract<Card, { type: 'options' }> = { ...card, choices: nextChoices };

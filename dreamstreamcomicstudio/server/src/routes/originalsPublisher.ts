@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { ORIGINAL_KEYS, ORIGINAL_SLUGS, isPublishableOriginal, type OriginalKey } from '../../../shared/comic/originals.js';
+import { originalsRoot } from '../comic/originals/book.js';
 import { publishBundledOriginal } from '../comic/originals/import.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 import { authenticateCatalogMaintenance } from '../services/catalogMaintenanceAuth.js';
@@ -53,7 +54,7 @@ export function createOriginalsPublisher(
         job = started;
         // The client polls while the regular publication and safety gates complete.
         // A restarted container resumes the persisted edition through the same importer.
-        void publish(key, '/app/editorial-originals').then(({slug}) => {
+        void publish(key, originalsRoot()).then(({slug}) => {
           if (slug !== ORIGINAL_SLUGS[key]) throw new Error('Invalid published slug');
           started.result = {state: 'published', slug};
         }).catch((error: unknown) => {
