@@ -108,7 +108,7 @@ export const profileStatus = (profile: Pick<StyleProfile, 'status' | 'readKey' |
 };
 
 /** The read fields a re-measure keeps (the same set again reads 'read' at no cost). */
-const READ_FIELDS = ['readKey', 'readPaths', 'readAt', 'readModel', 'medium', 'finish', 'colour', 'traits', 'never', 'summary', 'groups', 'published', 'notDrawings', 'name', 'confirmedAt'] as const;
+const READ_FIELDS = ['readKey', 'readPaths', 'readAt', 'readModel', 'medium', 'finish', 'colour', 'traits', 'never', 'summary', 'groups', 'published', 'notDrawings', 'figures', 'name', 'confirmedAt'] as const;
 
 /**
  * A freshly measured profile with what the earlier profile read carried over: status 'read' when the read covers the set
