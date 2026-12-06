@@ -21,7 +21,8 @@ import { effectiveRating, type ContentRating } from '../../../shared/comic/safet
 import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
 import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
-import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { profileLine, profileStatus } from '../../../shared/comic/style/traits.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
@@ -57,6 +58,7 @@ import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
 import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleStart.js';
 import { proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
+import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { callTarget, turnReceipt, turnSteps, watchTurnCommits } from './receipts.js';
 import { receiptCount } from '../../../shared/comic/receiptDoc.js';
@@ -158,12 +160,32 @@ const GROWING_AMOUNT_RE = /(?:[≈~]\s?)?<?\$[\d.,]*$|[≈~<]\s?$/;
 export const STYLE_SAMPLES_RULE =
   'DRAWINGS: "like my drawings", "my style", "how I draw" (or a drawing they say is how they draw) → set_style {drawings:true} with attachmentRefs for those drawings; no question, no style words. Their drawings then lead every page, sheet, cover and edit.';
 
+/**
+ * What the read learned (style-from-drawings.md § What I learned from your drawings), for the STYLE_SAMPLES line while the
+ * drawings lead: the LOOK line once read (with a note when the drawings changed since), else where the read stands and the
+ * one way to start it, with its price. Corrections are edit_style_trait (free); a new read is read_style (PAID).
+ */
+export function styleLookLine(doc: ComicDoc, readPrice?: string): string {
+  const profile = doc.style.profile;
+  const line = profileLine(profile, doc.style.tune);
+  const status = profileStatus(profile);
+  if (line) {
+    const stale = status === 'stale' ? ' The drawings changed since it was read: read_style learns the new set.' : '';
+    return `LOOK (learned from their drawings; they correct it with edit_style_trait, free): ${line}${stale}`;
+  }
+  if (status === 'reading') return 'LOOK: studying their drawings now (no word about it until it is done).';
+  const price = readPrice ? ` ${readPrice}` : '';
+  if (status === 'failed') return `LOOK: the last read of their drawings did not finish (not charged); read_style tries again${price}.`;
+  return `LOOK: not read yet; read_style (PAID${price}) learns the look in words they can correct. Offer it when they ask what you see in their drawings or want their style closer.`;
+}
+
 /** The STYLE_SAMPLES summary line (flag on): whether the drawings lead, how many, and the one way to replace them. */
-export function styleSamplesLine(doc: ComicDoc): string {
+export function styleSamplesLine(doc: ComicDoc, opts: { readPrice?: string } = {}): string {
   const drawings = styleSamplesOf(doc).filter((r) => !r.hidden).length;
   if (samplesLed(doc, true)) {
     const how = doc.style.strength === 'inspired' ? 'inspired by them' : 'exactly like theirs';
-    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).`;
+    const look = handSamplesOf(doc).length ? `\n${styleLookLine(doc, opts.readPrice)}` : '';
+    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).${look}`;
   }
   return drawings ? `STYLE_SAMPLES: ${drawings} drawing${drawings === 1 ? '' : 's'} in Style, not leading ("like my drawings" → set_style {drawings:true}).` : '';
 }
@@ -496,6 +518,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
   upsert_place: 'Updating places',
   remove_place: 'Updating places',
   set_style: 'Setting the style',
+  read_style: 'Studying your drawings',
+  edit_style_trait: 'Correcting the look',
   propose_styles: 'Preparing style options',
   render_character_sheets: 'Preparing character sheets',
   revise_pages: 'Rewriting pages',
@@ -879,7 +903,7 @@ async function directorTurnBody(
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc)] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''

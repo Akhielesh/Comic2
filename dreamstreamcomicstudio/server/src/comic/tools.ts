@@ -74,7 +74,7 @@ import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/co
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { LIBRARY_IP_BLOCKLIST } from '../../../shared/comic/library.js';
-import { foldAccents, STYLE_NAME_RE } from '../../../shared/comic/style/traits.js';
+import { AXIS_LABEL, foldAccents, hasRead, STYLE_NAME_RE, TRAIT_AXES, TRAIT_CUSTOM_MAX, traitValue } from '../../../shared/comic/style/traits.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, describeUncast, findUncastBeings } from './castScan.js';
 import { costFormatterFor, governDollars, type CostFormatter } from './costText.js';
@@ -119,8 +119,9 @@ import { MODEL_ASK_RE } from './tools/models.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
-import { styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { measureInBackground } from './style/measure.js';
+import { keepWords } from './style/read.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
@@ -1345,6 +1346,54 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         return `Style: ${s.name || label || 'custom'} (${s.status})${refs.length ? `, ${s.refs.length} style reference image(s)` : ''}${ops.some((o) => o.op === 'format') ? `; color mode set to ${doc().format.colorMode}` : ''}.${refNote}${short}`;
       }
     ),
+
+    // What I learned from your drawings (style-from-drawings.md): only while their drawings lead (flag on), so every
+    // other comic's tools are today's byte for byte.
+    ...(samplesOn && samplesLed(doc(), true) && !doc().handmade
+      ? [
+          define(
+            'read_style',
+            'paid',
+            'Study their drawings once and learn the look in words they can correct (states its price; the same drawings again cost nothing). Only when they ask what you see, or want the pages closer to their style.',
+            schema({}),
+            () => spend(ctx, state, { type: 'read_style' })
+          ),
+          define(
+            'edit_style_trait',
+            'free',
+            'Correct one line of what was learned from their drawings: axis, then choice (an alternative shown), words (their own words, no names of artists, brands or people), or off:true ("not this").',
+            schema({
+              axis: S('Which line.', { enum: [...TRAIT_AXES] }),
+              choice: I('Index of an alternative, or -1 for as drawn.'),
+              words: S('Their own words for it.'),
+              off: B('true = keep it off the pages; false = back on.')
+            }),
+            (args) => {
+              const profile = doc().style.profile;
+              if (!hasRead(profile)) throw argError('Nothing has been learned from their drawings yet: read_style first (it states its price).');
+              const t = profile!.traits.find((x) => x.axis === args.axis);
+              if (!t) throw argError(`No such line. Lines: ${profile!.traits.map((x) => x.axis).join(', ')}.`);
+              const op: Extract<DocOp, { op: 'style_trait' }> = { op: 'style_trait', id: t.id };
+              if (typeof args.choice === 'number') {
+                if (args.choice === -1) op.choice = null;
+                else if (Number.isInteger(args.choice) && args.choice >= 0 && args.choice < t.alts.length) op.choice = args.choice;
+                else throw argError(`Pick one of: ${t.alts.map((a, i) => `${i} = ${a}`).join('; ') || 'none (use words)'}.`);
+              }
+              if (typeof args.words === 'string') {
+                const words = keepWords(args.words, TRAIT_CUSTOM_MAX);
+                if (args.words.trim() && !words) throw argError('Say how it looks in plain words about the drawing (no names of artists, brands or people, no ages).');
+                op.custom = words || null;
+              }
+              if (typeof args.off === 'boolean') op.off = args.off;
+              if (op.choice === undefined && op.custom === undefined && op.off === undefined) throw argError('Pass choice, words or off.');
+              commit([op], `${AXIS_LABEL[t.axis]}`);
+              const now = doc().style.profile?.traits.find((x) => x.id === t.id);
+              captured(`${AXIS_LABEL[t.axis].toLowerCase()} corrected`);
+              return now?.off ? `${AXIS_LABEL[t.axis]}: kept off the pages (free).` : `${AXIS_LABEL[t.axis]}: ${now ? traitValue(now) : t.value} (free; the next drawings follow it).`;
+            }
+          )
+        ]
+      : []),
 
     define(
       'propose_styles',
