@@ -4,7 +4,9 @@ When a person's own drawings are the look of a comic, every page, character shee
 those drawings in view, on every image model, and nothing replaces them without the person asking. The words of the
 style (a preset, a written spec, the default) step back: the drawings are the style. This is release 3 ("style") of the
 plan. STY-1 (§1-13) makes the drawings lead; STY-2 (§15-22) studies them once, for a small stated price, and shows what
-it learned as the Look card the person corrects with taps; STY-3 to STY-5 build on both (§14).
+it learned as the Look card the person corrects with taps; STY-4 (§23) lets a picture the person already has (from
+another of their comics or their Image workspace) become the look, a character or a place, free, and says in one
+sentence why when a rule keeps one out; STY-3 and STY-5 build on them (§14).
 
 ## 1. The switch: `COMIC_STYLE_SAMPLES`
 
@@ -195,8 +197,8 @@ drawings never reach `pub/` or public storage. `isOwnRefLane` is unchanged. Tele
 
 ## 14. Left for later
 
-- STY-3: the style meter, the page-1 pause and measuring after each page save. STY-4/5: provenance kinds other than
-  upload. STY-2's own deferrals are in §22.
+- STY-3: the style meter, the page-1 pause and measuring after each page save. STY-5: the Studio Originals' kits and
+  presets as sources (STY-4 brought the person's own comics and Image workspace, §23). STY-2's own deferrals are in §22.
 - dr-panelfix (release 4) carries the best drawing in `compilePanelFix` the way edits do.
 - Sheets and the cover do not go out of date when the drawings start to lead (pages do).
 - The Style panel's Undo toast lives while the panel is open; Ctrl+Z still undoes from the studio's stack.
@@ -395,3 +397,167 @@ second tray). The caps come from the same once-per-session read the Simple | Ful
   profile; the kids rows have no Say it your way, Not this or steps; a drawing that cannot come along from New comic's
   Full form is left out quietly (the Style tab shows the ones that came).
 
+## 23. Use what's already yours: reuse and refusals (STY-4)
+
+A picture the person already has (from another of their own comics or from their Image workspace) can become this
+comic's look, a character's picture or a place's picture, free and instant, with Undo. When a rule keeps one out, the
+studio says which rule in one sentence and offers the closest looks it can use instead, never a general "can't". Behind
+the same switch (§1): off, nothing below exists, the `library_use` action answers today's "Your library isn't available
+yet.", the Director's tools and IMAGES rule are not offered and its prompts are today's, byte for byte.
+
+### "Use a look from…" (`components/comicstudio/style/SourceSheet.tsx`)
+
+One sheet, opened from three places: the Your drawings tile (Style tab, Style panel and Style drawer; a "Use a look
+from…" button beside Add drawings), the Look card's sample strip (a last tile "Use a look from…", flag on only) and the
+composer's + menu (the row "From my comics and images · A picture you already have · free").
+
+| Tab | What it shows |
+|---|---|
+| Camera and Files | "Take a photo of a drawing, or choose pictures from this device." and [Take a photo or choose files], which opens the opener's own picker (the same file input as Add drawings or the + menu). The sheet uploads nothing itself |
+| My comics | The person's other Comic Studio comics (the app's own project list, v4 only, newest first, this comic left out): "Loading your comics…", "No other comics yet" (one message, on every layout), or the covers. A tap opens one with `loadStudioProject` and signs any picture the load did not (`signStudioUrls`), once per tap, never on a timer: "Opening “Sky Lanterns”…", then its cover, pages, character and place sheets, style boards and uploads, each named by its caption (`sourceItemsOf`). A failed load says "Couldn't open that comic. Try again." with Try again |
+| My images | The Image workspace's first page of pictures ("Loading your images…", "No saved images yet", or the grid), read once when the tab opens |
+| This comic | This comic's own drawn pages, sheets and cover, so a drawn hero can become a sample ("No pictures in this comic yet") |
+
+A picture's actions (Enter, Space or a tap): **Use as the look**, **Use for a character ▸** (the cast) and **Use for a
+place ▸** (the places). Adopting runs `library_use` and shows an Undo toast: "Added your dragon from “Sky Lanterns” ·
+free · Undo" ("from Images" for a workspace picture). Undo removes exactly the copies that adoption added
+(`ref_remove`) and hands the lead back if the adoption made the drawings lead (`adoptUndoOps`, worked out when Undo is
+pressed, from the comic as it is then). A picture a rule keeps out shows its note right there instead of the toast.
+
+**Layouts.** Phone: a full-height bottom sheet, 2 columns, every tile and row at least 44 px; on its side (852×393): 3
+columns. Tablet and desktop: My comics is two panes, the covers beside the open comic's pictures; the sheet is a
+popover beside its opener (touch tablets too), clamped to the window (`w-[min(44rem,calc(100vw-2rem))]`); a tab's own
+grid is 3 columns under 840 px wide and 4 wider. Tab names may wrap at 320 px; they never clip.
+
+**Keyboard and screen readers.** The tabs are the ds Tabs (arrow keys move between them). Each grid is a listbox of
+options (arrow keys, mirrored right to left; Home and End); Enter opens the picture's menu and Escape goes back to the
+picture. A picture's alt text is its caption. Loading, results and adoptions are announced in a polite live region.
+
+**"From:".** On the Look card's strip a sample adopted from a comic says "From: Sky Lanterns" under it, and its name
+reads "Drawing 1, from Sky Lanterns" (the visible line is hidden from screen readers, so it is not said twice); one
+from the workspace says "From: Images"; an upload says nothing (`fromLineOf`).
+
+### In the chat
+
+"Use the dragon from my last comic": the Director calls `find_images`, then `ask_user` with picture options (the
+`image` visual, KID-2's one question card and `OptionsCard` tiles, not a second card). At most 4 on a phone and 6
+elsewhere (a question's usual 5 becomes 6 for pictures on wide screens; the client caps phones at 4). Each tile's
+action is a free `library_use`; one tap runs `pick_option` (no model call, no typing), stamps the question answered with
+that tile and shows the same Undo toast. A picture from this comic shows from its own URL; one from another comic is
+signed through that comic once, and a workspace one through the workspace's own read, when the card first shows.
+
+### When a picture can't be used (`BlockedImageNote`, card `source_note`)
+
+One sentence (`shared/comic/style/sourceWords.ts`), then either up to 3 closest looks as tappable sample pictures (a
+tap applies `use_preset`, the existing free path, with `switchFrom:'samples'` while the drawings lead) or the one
+offered step:
+
+| Code | Words | Offered |
+|---|---|---|
+| `other_member` | "That comic belongs to another member, so I can't copy its art. These have a similar feel:" | 3 closest looks |
+| `held_original` | "That Studio Original isn't out yet." | the closest looks (fed by STY-5) |
+| `over_rating` | "That one is rated above this comic's PG limit." (this comic's own limit named) | the closest looks at or under it |
+| `blocked` | "That image didn't pass the content check, so it can't be used as a reference." | nothing |
+| `photo_as_style` | "That's a photo, so it shows who someone is, not a drawing style." | [Use it for a character] (then "Which character?") |
+| `too_small` | "Too small to learn from." | [Snap it closer] (opens the Style tab, where Add drawings takes a new photo) |
+| `writing` | "That's mostly writing." | [Make a comic from a handmade book] (opens New comic) |
+| `web_link` | "I can use images you add, ones from your comics, and the Studio Originals. Save it and add it if it's yours to use." | nothing |
+
+Every sentence describes the picture or the rule, never who made it. In the sheet the note shows in place of the toast;
+in the chat it is a `source_note` card (settles to its reason once the chat moves on, never holds the chat), posted by a
+refused `library_use` or `use_image`, never the generic refusal redirect. A look tapped there says "Now using X."; one
+that waits for an OK says nothing more (its gate card asks), and a failure says "That didn't change the look. Try
+again." (fixed words, never the server's text).
+
+**Closest looks** (`closestLooks`, `shared/comic/style/sourceRules.ts`): only the six looks the app ships sample art
+for, filtered by the one preset ranker's rule (`rankPresets` with sample art, the audience and this comic's rating: a G
+comic never gets a look too grim for young readers), ordered by medium, then palette (ΔE2000), then the hand
+(fingerprint distance) against the picture's measured print when its comic measured it. The six prints are measured
+once from the sample pictures (`shared/comic/style/looks.ts`; `server/src/comic/style/looks.server.test.ts` re-measures
+them and fails on drift).
+
+### What the server does (`server/src/comic/style/adopt.ts` `adoptItem`)
+
+- **Only the caller's own.** A comic is loaded with `store.load(projectId, callerId)`: another member's private comic
+  loads nothing and answers "I can't find that picture in your comics or images."; another member's public comic is
+  found only through its live publication and answers `other_member` with the closest looks, and nothing is copied. An
+  Image workspace id names a file only (`image:<uuid>.webp`); the server reads `u/<caller>/standalone/<file>`, the
+  caller's own `image_assets` row, so another person's folder cannot be named.
+- **Only that comic's pictures.** The path must be one of the source comic's adoptable pictures (`sourceItemsOf`:
+  servable, not quarantined, not a handmade photo; a blocked one is found only to say the content check's reason).
+- **Then the rules,** in `decideSource`: the content check, the rating, and for the look: not a photo, big enough, not
+  mostly writing. A web address is never fetched (`web_link`).
+- **Copied, not linked.** The bytes go into this comic's own ref lane (`u/<caller>/p/<this comic>/ref/`): `cropRef` with
+  the full box for a comic picture (`assertDerivableSource` unchanged), `saveRef` for a workspace picture.
+  `isOwnRefLane` is unchanged. The verdict, caption, subject and photo flag ride along; a picture with no verdict is
+  filed as an upload with none, so the existing lazy check reads it once before its first use.
+- **One change.** `ref_add` with `addedBy:'library'`, the role (the look only; Sample by default) and `provenance`
+  (`{kind:'comic', projectId, title, item}` or `{kind:'image', item}`), and for the look, the drawings lead
+  (`withLeadDrafted`), committed as the person's change (the Director's for `use_image`); a style sample is measured
+  after ($0). The same picture again is "That picture is already there." Two taps at once add it once.
+- **Free.** No model call, no reservation, no spend line; the outcome carries the words its Undo toast says.
+
+`provenance` is written by the server only (a client's `ref_add` keeps it only from the doc's own copy) and never
+reaches a publication: the public snapshot's style has `refs: []` (§11; `adopt.server.test.ts` pins that no provenance,
+source comic id or ref is in it). Logs carry enums only: `comic_source_adopt {from, to}` and `comic_source_refusal
+{code}` (`server/src/comic/counters.ts`), never a path, id, title or caption.
+
+### The Director (`server/src/comic/tools/style.ts`, tool group `style`)
+
+Offered only while the flag admits the person, never on a handmade book, and only on a turn about their comics, their
+images, another member's comic or a web link (`GROUP_HINTS.style`).
+
+- `find_images {query?, from?}` (free): the caller's other comics (the newest 6, searched by each picture's label and
+  caption, the character or place it shows and the comic's title) and their Image workspace (the newest 12; no prompt is kept with a workspace picture, so those
+  match only "image(s)", "picture(s)" or an empty query). At most 12 numbered results, kept on the turn.
+- `use_image {n | from, to?, id?, role?}` (free): adopts picture n into the look, a character or a place. `from:
+  'member' | 'link'` answers another member's comic or a web link with its reason and the closest looks. A refusal
+  posts a `source_note` card and tells the Director to say the reason in one sentence.
+- `ask_user`'s visual `{kind:'image', n, use?, id?}` turns picture n into an `image` option whose action is `library_use`
+  (`pictureChoiceOf`, `server/src/comic/tools.ts`).
+- The IMAGES rule (`IMAGES_RULE`), in the prompt only while the group is on: never say an image from the person's own
+  comics or images can't be used; find it and use it, or show it as options; name a blocking rule in one sentence.
+
+### Data (`shared/comic/doc.ts`, `ops.ts`; all optional, older comics untouched)
+
+- `OptionVisual` gains `{kind:'image', path, from: 'comic' | 'image' | 'upload', projectId?}`.
+- `ChoiceAction` and `StudioAction` gain `{type:'library_use', itemId, to?: RefOwner, role?: 'sample' | 'inspiration'}`
+  (`isChoiceAction` checks the id's form and the owner kind). Item ids: `comic:<projectId>:<path>` and
+  `image:<uuid>.webp` (`parseItemId`, `itemIdOf`).
+- `RefProvenance` gains `{kind:'comic', projectId, title, item}` and `{kind:'image', item}` (`item` is the item id, so a
+  second adoption of the same picture is "already there").
+- Card `{type:'source_note', id, code, words, looks (≤ 3 preset ids), offer?, limit?, itemId?}` (`normalizeSourceNoteCard`).
+
+### Key files and tests
+
+- Shared: `style/sourceRules.ts` (`decideSource`, `closestLooks`, `looksFor`, `parseItemId`, `sourceItemsOf`),
+  `style/sourceWords.ts`, `style/looks.ts`, `doc.ts`, `ops.ts`, `pickedTile.ts` (`adoptedIn`), `settle.ts`.
+- Server: `style/adopt.ts`, `tools/style.ts`, `tools.ts` (`pictureChoiceOf`), `actions/library.ts` (`runLibraryUse`),
+  `actions/pickOption.ts` (a picture tile on a question card), `sanitize/refs.ts`, `counters.ts`.
+- Client: `style/SourceSheet.tsx`, `style/MyComicsGrid.tsx`, `style/BlockedImageNote.tsx` (registered as the
+  `source_note` card by `style/index.ts`), `style/sourceModel.ts`, `style/useAdopt.tsx` (the adopt-and-Undo hook, the
+  signed picture of an `image` option, and `SourceProjectsContext`, which `ComicStudio.tsx` fills with the app's project
+  list), `conversation/cards/OptionsCard.tsx`, `style/LookCard.tsx`, `style/YourDrawingsTile.tsx`,
+  `conversation/StudioComposer.tsx`.
+- Gallery: Settings → Gallery → "Use what's already yours" (`style/SourceGallery.tsx`): one live sheet with a Screen
+  picker (Phone 320, Sideways, Tablet, Desktop) and a What it shows picker (My comics, Opening, No comics, My images,
+  This comic, Camera), picture options, the "From:" line, and a note for every refusal code, each on a synthetic comic
+  (nothing is sent).
+- Tests (synthetic only): `shared/comic/style/sourceRules.test.ts` (the rights matrix, every code, closest looks, ids,
+  adoptable pictures, cards and choices); `server/src/comic/style/adopt.server.test.ts` (own, forged id, another
+  member's public and private comic, the rules, a web link, the workspace folder, the publication, `library_use` on and
+  off, `find_images` caller-only and ≤ 12, `use_image` free, the Director's golden turns, the counters);
+  `looks.server.test.ts`; `style/sourceModel.test.ts`, `SourceSheet.test.tsx` (320, 768, 1440 and 852×393: tabs, the
+  listbox keys, the live region, adopt and Undo, a refusal), `BlockedImageNote.test.tsx`, `LookCard.from.test.tsx`,
+  `SourceGallery.test.tsx`, `conversation/cards/OptionsCard.images.test.tsx`.
+
+### Left for later
+
+- The Hands On Look shelf is not built; the sheet opens from the three places above.
+- "Let others borrow this look", a creator's opt-in, is not built (owner decision 9): another member's comic is always
+  refused with the closest looks.
+- The Studio Originals' kits and presets as sources (`held_original` fed with real data): STY-5. The rule and its card
+  exist and are tested with a synthetic held source.
+- My images shows the workspace's first page only (no More yet), and `find_images` lists the newest workspace pictures:
+  no prompt is stored with them to search.
+- Closest looks rank the six looks with sample art only.

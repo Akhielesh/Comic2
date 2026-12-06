@@ -238,6 +238,29 @@ either. Likes are shown to visitors as a count; only a signed-in reader gets the
 count only when it is above zero: a current Comic Studio comic's reads are counted with its publication
 (`comic_publication_stats`), not on the `projects` row, so the row's count stays 0 and is left out rather than shown.
 
+## What can and can't be borrowed
+
+A comic in the Library can be read, liked and shared; its art cannot be copied into another member's comic. The
+studio's "Use a look from…" and the Director's `find_images` / `use_image` (STY-4,
+[`style-from-drawings.md` § 23](style-from-drawings.md#23-use-whats-already-yours-reuse-and-refusals-sty-4)) decide it
+in one place (`shared/comic/style/sourceRules.ts` `decideSource`, run again on the server by
+`server/src/comic/style/adopt.ts`):
+
+| Source | Can it be used? |
+|---|---|
+| Your own comics (any of them, published or not) | Yes: a cover, page, sheet or style picture becomes this comic's look, a character or a place, free with Undo. The bytes are copied into this comic's own private references |
+| Your Image workspace | Yes, the same way |
+| Another member's comic, listed in the Library | No. "That comic belongs to another member, so I can't copy its art. These have a similar feel:" and the 3 closest looks the app ships (owner decision 9; a creator's "Let others borrow this look" is not built) |
+| Another member's comic that is not public | Not found: the studio reads comics with the caller's own id only, so it cannot tell that one exists |
+| A Studio Original | Its kits and presets as sources come with STY-5. One that is not out yet says "That Studio Original isn't out yet." Art that reads as published is followed as inspiration only (owner decision 10) |
+| A picture rated above the comic's limit | No: "That one is rated above this comic's PG limit." (the comic's own limit), with the closest looks at or under it |
+| A picture that failed the content check | No, and nothing is offered instead |
+| A web address | Never fetched: "I can use images you add, ones from your comics, and the Studio Originals. Save it and add it if it's yours to use." |
+
+Borrowing leaves no trace in the Library: a publication's snapshot carries no references (`refs: []` for the style,
+the cast and the places), so no record of where a picture came from, and no source comic's id or title, reaches `pub/`
+or a listing row. The counters carry enums only.
+
 ## Catalog queries
 
 The Library reads eligible member publications from `projects` and editorial publications from `comic_originals_catalog()`. The production Discover list and shelf RPCs also include published Studio Originals and enforce their rating and visibility filters. Member reading progress uses its own authenticated RPC. See [Discover](discovery.md).

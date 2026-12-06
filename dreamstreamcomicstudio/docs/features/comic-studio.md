@@ -421,3 +421,40 @@ Under the same flag, one small paid read turns the drawings into words the perso
   `edit_style_trait` (free); the writer and the image prompts read the same corrected words.
 
 The whole feature: [`style-from-drawings.md`](style-from-drawings.md).
+
+## Use what's already yours (STY-4)
+
+Under the same flag, a picture the person already has (from another of their own comics, their Image workspace or this
+comic) becomes the look, a character's picture or a place's picture, free and instant, with Undo.
+
+- **The action** `library_use {itemId, to?, role?}` (`server/src/comic/actions/library.ts` → `style/adopt.ts`): free,
+  software only. `itemId` is `comic:<projectId>:<path>` or `image:<uuid>.webp`; `to` is the look (default), a
+  character or a place; `role` is Sample or Inspiration for the look. It reads only the caller's own comics
+  (`store.load(projectId, caller)`) and workspace folder, copies the bytes into this comic's own ref lane and commits one
+  `ref_add` (with `addedBy:'library'` and a server-only `provenance`; the look's drawings lead). The outcome carries the
+  words of its Undo toast ("Added your dragon from “Sky Lanterns” · free · Undo"); Undo is the `ref_remove` of exactly
+  what was added. A picture a rule keeps out answers `blocked` with one sentence and posts a `source_note` card with the
+  closest looks or one offered step. Flag off: today's "Your library isn't available yet.", before anything runs.
+- **"Use a look from…"** (`components/comicstudio/style/SourceSheet.tsx`), from the Your drawings tile, the Look
+  card's sample strip and the composer's + menu ("From my comics and images"): tabs Camera and Files · My comics · My
+  images · This comic, a listbox of pictures, and per picture Use as the look / Use for a character ▸ / Use for a place ▸.
+  A bottom sheet with 2 columns on a phone (3 on its side), a clamped popover with two panes on tablets and desktops. No
+  request until a tab or a comic is tapped, never on a timer.
+- **The Director** (tool group `style`, `server/src/comic/tools/style.ts`, offered only while the flag admits the
+  person and never on a handmade book): `find_images {query?, from?}` (free) lists at most 12 of the caller's own
+  pictures, numbered (their newest comics' pictures by label, caption, character, place and title; their newest
+  workspace pictures for "my images"); `use_image {n | from, to?, id?, role?}` (free) adopts picture n, or with `from:
+  'member' | 'link'` answers another member's comic or a web link with its reason and the closest looks (a
+  `source_note` card, never the generic refusal redirect). The IMAGES rule is in the prompt only while the group is on.
+- **Picture options.** `ask_user`'s visual `{kind:'image', n, use?, id?}` shows picture n as a tile on the one question
+  card (`OptionsCard`; 4 at most on a phone, 6 elsewhere). Its action is a free `library_use`, so one tap runs
+  `pick_option` (no model call), answers the question with that tile and shows the Undo toast.
+- **When a picture can't be used** (`components/comicstudio/style/BlockedImageNote.tsx`, card `source_note`): another
+  member's comic, a Studio Original not out yet, a rating above this comic's limit, the content check, a photo as a
+  style, too small, mostly writing, or a web link (never fetched), each in one sentence, with up to 3 closest looks (a
+  tap applies `use_preset`, free) or one step ([Use it for a character], [Snap it closer], [Make a comic from a handmade
+  book]).
+- **Privacy.** Where a picture came from stays private: the public snapshot carries no refs, so no provenance or source
+  comic id reaches `pub/`. Logs carry enums only (`comic_source_adopt`, `comic_source_refusal`).
+
+The whole feature: [`style-from-drawings.md` § 23](style-from-drawings.md#23-use-whats-already-yours-reuse-and-refusals-sty-4).
