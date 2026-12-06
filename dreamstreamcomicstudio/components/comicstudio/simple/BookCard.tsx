@@ -3,13 +3,15 @@
 // keeps WorkPlanCard's stepper, in book words). What the person sees, top to bottom:
 //   - the book's title and its story line;
 //   - three tiles, each a free picker (PicturePicker: a bottom sheet on phones, a popover elsewhere):
-//       Look     the sample look's picture, or the child's drawing ("Your drawing guides the look");
+//       Look     the sample look's picture, or the child's drawing ("Your drawing guides the look"; "Like your drawing"
+//                while the drawings lead, COMIC_STYLE_SAMPLES, style-from-drawings.md);
 //       Length   the page stack, "4 pages · about 3 minutes";
 //       Friends  the friends' faces, "Bo + 2";
 //     a pick is a free patch (an Undo on the line under the tiles, the patch's own undo entry: a sample look is the
 //     same style patch the Style tab makes, "Your drawing" takes the sample look away again); the server re-prices the
 //     offered book under the same plan, so the total below moves and Make it! sends the new quote;
 //   - "What happens" (closed): "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price;
+//     with the drawings leading, "I study your drawing" first (the read, its own row of the one Approve);
 //   - when the money does not cover it: what it needs and what is left, the shorter book that fits as a free tile, and
 //     for a young creator "Ask a grown-up for more" (never a top-up);
 //   - the total, what is left, and Make it! (young and simple voices; "Approve" otherwise), the one Approve: its name
@@ -331,6 +333,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   // sample look is set (today's card).
   const samplesOn = styleSamplesOn(studio.caps);
   const drawingLook = samplesOn ? samplesLed(doc, true) : !presetId && !!drawing;
+  // Flag on, the pages are drawn like the drawing (its words studied first, "What happens" says so); flag off, today's.
+  const drawingName = samplesOn ? 'Like your drawing' : 'Your drawing';
   const story = (doc.brief.logline || doc.brief.premise || '').trim();
   const named = (doc.brief.title || '').trim();
   const title = named && named !== 'Untitled comic' ? named : 'Your book';
@@ -376,7 +380,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
       ? [
           {
             id: 'drawing',
-            label: 'Your drawing',
+            label: drawingName,
             line: 'Your drawing guides the look',
             art: drawingUrl ? <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} /> : null,
             on: drawingLook,
@@ -432,7 +436,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
                   {...t}
                   name="look"
                   label="Look"
-                  value={preset?.name ?? (drawingLook ? 'Your drawing' : 'Picked for you')}
+                  value={preset?.name ?? (drawingLook ? drawingName : 'Picked for you')}
                   line={drawingLook ? 'Your drawing guides the look' : undefined}
                   disabled={deciding}
                   art={

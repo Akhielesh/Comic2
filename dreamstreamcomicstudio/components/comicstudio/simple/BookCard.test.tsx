@@ -383,7 +383,7 @@ describe('Book card', () => {
       style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
-    expect(screen.getByRole('button', { name: 'Look: Your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: Like your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
     // A sample look: the words lead again (the drawing stays in Style).
     fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
     let dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
@@ -405,7 +405,7 @@ describe('Book card', () => {
     expect(seen.doc?.style.strength).toBe('exact');
     expect(seen.doc?.style.presetId ?? undefined).toBeUndefined();
     expect(seen.doc?.style.status).toBe('drafted');
-    expect(screen.getByRole('button', { name: 'Look: Your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: Like your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
     // Flag off: today's patch, op for op (no lead).
     expect(drawingLookOps({ style: { ...start.style, lead: undefined, presetId: 'watercolor-storybook' } }).map((op) => op.op)).toEqual(['style']);
     // Even on a comic left led when the switch went off: nothing chosen, as today.
@@ -482,6 +482,19 @@ describe('Book card', () => {
     const happens = document.querySelector('[data-book-happens]') as HTMLElement;
     expect(happens).toHaveTextContent('I write the story · I draw Bo · I draw 4 pages and a cover');
     expect(happens.textContent).not.toMatch(/0 friends/);
+  });
+
+  it('with the drawings leading, "What happens" starts with studying the drawing, its own priced row of the one Approve', () => {
+    const plan = bookOf({ steps: [step('b_read', 'read', 0.01, { count: 1 }), ...STEPS] });
+    const studio = makeFakeStudio({ doc: docWith(plan), byok: true, caps: { ...SIMPLE, styleSamples: true } as StudioCaps });
+    render(<BookCard plan={plan} studio={studio} />);
+    const happens = document.querySelector('[data-book-happens]') as HTMLElement;
+    expect(happens.querySelector('p')!.textContent).toMatch(/^I study your drawing · I write the story/);
+    const rows = within(happens).getByRole('list', { name: 'Steps' }).querySelectorAll('li');
+    expect(rows[0]).toHaveTextContent('Study your drawing');
+    expect(rows[0].querySelector('[data-testid="work-step-price"]')!.textContent).toMatch(/\$0\.0/);
+    // The total is the one Approve's, the read included.
+    expect(screen.getByTestId('work-plan-total').textContent).toMatch(/\$0\.5/);
   });
 
   it('a young creator who is short: the shorter book that fits as a free tile and Ask a grown-up, never a top-up or dollars', async () => {
