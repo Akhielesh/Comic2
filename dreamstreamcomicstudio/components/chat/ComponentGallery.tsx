@@ -1729,6 +1729,8 @@ const StoryboardShowcase = React.lazy(() => import('../comicstudio/confidence/St
 const PremiereShowcase = React.lazy(() => import('../comicstudio/premiere/PremiereGallery'));
 /** Your drawings lead: the Your drawings tile before and while the drawings lead, empty, and the composer's nudge (synthetic doodles only). */
 const StyleSamplesShowcase = React.lazy(() => import('../comicstudio/style/StyleSamplesGallery'));
+/** Same hand on every page: the Style check (pass, miss, the phone's wipe), Same hand / Drifting tiles, adopted figures. */
+const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1838,6 +1840,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the your drawings showcase" />}>
         <StyleSamplesShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Same hand on every page: the Style check after page 1 passed and after it missed (Redraw page 1 closer, Keep going, Change the look; side by side, and the phone’s wipe with its slider), a page that reads “Same hand”, one “Drifting” with Redraw closer to your drawings in Exactly and the words only in Inspired, and Characters in your drawings with one figure used exactly as drawn.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the same hand showcase" />}>
+        <SameHandShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>
