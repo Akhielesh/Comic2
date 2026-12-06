@@ -74,6 +74,7 @@ import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/co
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { LIBRARY_IP_BLOCKLIST } from '../../../shared/comic/library.js';
+import { foldAccents, STYLE_NAME_RE } from '../../../shared/comic/style/traits.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, describeUncast, findUncastBeings } from './castScan.js';
 import { costFormatterFor, governDollars, type CostFormatter } from './costText.js';
@@ -927,12 +928,6 @@ const panelBudgetNote = (d: ComicDoc, pageId: string, panelId: string): string |
   }
 };
 
-/** Accents folded ("Mœbius" → "Moebius", "Hergé" → "Herge") so the name lists below match every spelling. */
-const foldAccents = (text: string): string =>
-  text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/œ/g, 'oe').replace(/Œ/g, 'Oe').replace(/æ/g, 'ae').replace(/Æ/g, 'Ae');
-/** Artists and titles the two shared lists miss, often asked for as a look. */
-const STYLE_NAME_RE =
-  /\b(?:junji ito|ito junji|mignola|hellboy|tezuka|astro boy|spider[- ]?verse|calvin (?:and|&) hobbes|watterson|frank miller|sin city|jim lee|alex ross|otomo|uderzo|goscinny|asterix|schulz|kirby)\b/i;
 /** "in the style of <Name>", "à la <Name>", "inspired by <Name>": a capitalised name after the phrase is someone's look. */
 const AFTER_NAME_RE = /\b(?:[Ii]n the style of|[Ii]n the manner of|[Ii]nspired by|[Aa] la)\s+(?:(?:[Tt]he|[Aa]n?)\s+)?([A-Z][\p{L}'’-]*)/gu;
 /** Capitalised words after those phrases that name a place, a period or a movement, not a person or a brand. */

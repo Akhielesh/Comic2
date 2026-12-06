@@ -442,7 +442,8 @@ const safeText = (text: string, opts: CompileOptions): string => (opts.safe ? so
 export const resolveStyle = (doc: ComicDoc, rating?: ContentRating, drawings = false): ResolvedStyle => {
   // Your drawings lead: the words are written from the drawings' measured hand (never a preset or the default spec).
   if (drawings) {
-    const words = samplesSpec(doc.style.profile, { strength: doc.style.strength });
+    // What the read learned (traits as the person corrected them) and the Look card's tune steps join the measured words.
+    const words = samplesSpec(doc.style.profile, { strength: doc.style.strength, tune: doc.style.tune });
     // The palette is the drawings' measured one: a preset picked before they led leaves its colours in style.palette,
     // and those never speak over the drawings. A handmade book's palette is its own measured crayons (handmadeStyle).
     const handmade = doc.style.presetId === HANDMADE_PRESET_ID;

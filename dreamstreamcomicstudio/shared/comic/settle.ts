@@ -36,6 +36,7 @@ import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
 import { castPageShown } from './finish.js';
+import { hasRead, lookName } from './style/traits.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -248,6 +249,7 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
     case 'share':
     case 'renders':
     case 'finishing':
+    case 'look':
       return card.type;
     case 'refs':
       return `refs:${ownerKey(card.owner)}`;
@@ -314,7 +316,8 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   model_outage: { kind: 'status', settles: 'moved past', staysLive: 'while its “wait and retry” is waiting in this tab' },
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
-  finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' }
+  finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
+  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -568,6 +571,7 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'versions':
     case 'share':
     case 'history':
+    case 'look':
       return view();
     case 'notice':
     case 'research':
@@ -1153,6 +1157,13 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'share':
       return { text: 'Share link', tone: 'plain' };
+    case 'look': {
+      // The look as it stands (the person may have renamed it since), never a trait or an amount.
+      const profile = doc.style?.profile;
+      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+      if (settle.outcome === 'newer') return { text: 'Closed — a newer Look card replaced it', tone: 'quiet', link };
+      return hasRead(profile) ? { text: `What I learned · ${clip(lookName(profile), 40)}`, tone: 'plain', link } : { text: 'Your drawings', tone: 'plain', link };
+    }
     case 'finishing': {
       // Words only (it is all free): what the book has now, or that it was skipped (the card's Skip, or its Done once
       // something was picked: the same stamp, so the line lists what the book has). One link to where the toggles live.

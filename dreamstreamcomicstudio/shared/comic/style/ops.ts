@@ -2,7 +2,7 @@
 // which drawing is starred, hidden or only an inspiration, and the server's measured hand. Pure appliers and inverses;
 // the server's sanitizer is server/src/comic/sanitize/style.ts.
 
-import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StyleProfile } from '../doc.js';
+import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StyleProfile, StyleTrait, StyleTune } from '../doc.js';
 import type { DocOp } from '../ops.js';
 
 export type StyleStrength = 'exact' | 'inspired';
@@ -14,9 +14,16 @@ export type StyleSampleOp =
   /** One drawing in the strip: starred (one per comic), hidden (kept, not sent) or only an inspiration. */
   | { op: 'style_sample'; path: string; best?: boolean; hidden?: boolean; role?: SampleRole | null }
   /** SERVER-ONLY: the measured hand of each drawing (fp null clears it) and of the set (null clears it). */
-  | { op: 'style_profile'; fps: { path: string; fp: StyleFingerprint | null }[]; profile: StyleProfile | null };
+  | { op: 'style_profile'; fps: { path: string; fp: StyleFingerprint | null }[]; profile: StyleProfile | null }
+  /** One trait of the read, as the person corrected it: an alternative picked (null: as drawn), their own words (null
+   *  clears them), or struck ("Not this"; false brings it back). Free, undoable. */
+  | { op: 'style_trait'; id: string; choice?: number | null; custom?: string | null; off?: boolean }
+  /** The Look's measured steps (Lines, Colour, Detail…): each key set to -2..2 (0 or null clears it). */
+  | { op: 'style_tune'; tune: { [K in keyof StyleTune]?: number | null } }
+  /** The Look's name (null: the read's own) and "Looks right" (false clears it; `at` is stamped by the server). */
+  | { op: 'style_look'; name?: string | null; confirmed?: boolean; at?: number };
 
-export const STYLE_CLIENT_OPS = ['style_lead', 'style_sample'] as const;
+export const STYLE_CLIENT_OPS = ['style_lead', 'style_sample', 'style_trait', 'style_tune', 'style_look'] as const;
 export const STYLE_SERVER_OPS = ['style_profile'] as const;
 
 const withStyle = (doc: ComicDoc, style: StyleBible): ComicDoc => ({ ...doc, style });
@@ -98,8 +105,67 @@ export const applyStyleOp = (doc: ComicDoc, op: StyleSampleOp): ComicDoc => {
       else delete next.profile;
       return withStyle(doc, next);
     }
+    case 'style_trait': {
+      const profile = style.profile;
+      const traits = profile?.traits;
+      const at = traits ? traits.findIndex((t) => t.id === op.id) : -1;
+      if (!profile || !traits || at < 0) return doc;
+      const was = traits[at];
+      const t: StyleTrait = { ...was };
+      if (op.choice !== undefined) {
+        if (op.choice === null || !(Number.isInteger(op.choice) && op.choice >= 0 && op.choice < t.alts.length)) delete t.choice;
+        else t.choice = op.choice;
+      }
+      if (op.custom !== undefined) {
+        const words = (op.custom ?? '').trim();
+        if (words) t.custom = words;
+        else delete t.custom;
+      }
+      if (op.off !== undefined) {
+        if (op.off) t.off = true;
+        else delete t.off;
+      }
+      if (JSON.stringify(t) === JSON.stringify(was)) return doc;
+      const nextTraits = traits.slice();
+      nextTraits[at] = t;
+      return withStyle(doc, { ...style, profile: { ...profile, traits: nextTraits } });
+    }
+    case 'style_tune': {
+      const tune: StyleTune = { ...(style.tune ?? {}) };
+      for (const key of TUNE_KEYS) {
+        if (!(key in op.tune)) continue;
+        const v = op.tune[key];
+        if (v === null || v === undefined || v === 0 || !Number.isFinite(v)) delete tune[key];
+        else tune[key] = Math.max(-2, Math.min(2, Math.round(v)));
+      }
+      const same = JSON.stringify(tune) === JSON.stringify(style.tune ?? {});
+      if (same) return doc;
+      const next: StyleBible = { ...style };
+      if (Object.keys(tune).length) next.tune = tune;
+      else delete next.tune;
+      return withStyle(doc, next);
+    }
+    case 'style_look': {
+      const profile = style.profile;
+      if (!profile) return doc;
+      const next: StyleProfile = { ...profile };
+      if (op.name !== undefined) {
+        const name = (op.name ?? '').trim();
+        if (name) next.name = name;
+        else delete next.name;
+      }
+      if (op.confirmed !== undefined) {
+        if (op.confirmed) next.confirmedAt = profile.confirmedAt ?? op.at ?? profile.readAt ?? profile.at;
+        else delete next.confirmedAt;
+      }
+      if (next.name === profile.name && next.confirmedAt === profile.confirmedAt) return doc;
+      return withStyle(doc, { ...style, profile: next });
+    }
   }
 };
+
+/** The tune's keys, in the order the card shows them. */
+export const TUNE_KEYS: readonly (keyof StyleTune)[] = ['lines', 'colour', 'shading', 'detail', 'texture'];
 
 /** The exact inverse of a client style op (null: not undoable). */
 export const invertStyleOp = (doc: ComicDoc, op: StyleSampleOp): StyleSampleOp[] | null => {
@@ -115,6 +181,23 @@ export const invertStyleOp = (doc: ComicDoc, op: StyleSampleOp): StyleSampleOp[]
       const was = (style.refs ?? []).find((r) => r.best && r.path !== op.path);
       if (op.best === true && was) out.push({ op: 'style_sample', path: was.path, best: true });
       return out;
+    }
+    case 'style_trait': {
+      const t = style.profile?.traits?.find((x) => x.id === op.id);
+      if (!t) return [];
+      return [{ op: 'style_trait', id: op.id, choice: t.choice ?? null, custom: t.custom ?? null, off: !!t.off }];
+    }
+    case 'style_tune': {
+      const tune: { [K in keyof StyleTune]?: number | null } = {};
+      for (const key of TUNE_KEYS) if (key in op.tune) tune[key] = style.tune?.[key] ?? null;
+      return [{ op: 'style_tune', tune }];
+    }
+    case 'style_look': {
+      const p = style.profile;
+      if (!p) return [];
+      // Confirmed again: back to the very stamp it had (`at`), so Undo is exact.
+      const confirmed = op.confirmed !== undefined ? (p.confirmedAt !== undefined ? { confirmed: true, at: p.confirmedAt } : { confirmed: false }) : {};
+      return [{ op: 'style_look', ...(op.name !== undefined ? { name: p.name ?? null } : {}), ...confirmed }];
     }
     default:
       return null;

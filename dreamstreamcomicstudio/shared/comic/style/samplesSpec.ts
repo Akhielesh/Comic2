@@ -4,7 +4,8 @@
 // The words describe the medium, never the maker: no "child", no age, no name, no artist or brand (a test pins it).
 // Handmade Books' look (handmade/style.ts handmadeStyle) is this module's marker-and-crayon, naive, ruled-paper case.
 
-import type { StyleMeasure, StyleProfile } from '../doc.js';
+import type { StyleMeasure, StyleProfile, StyleTune } from '../doc.js';
+import { AXIS_LABEL, hasRead, traitsOff, traitsOn, traitValue, tuneWords } from './traits.js';
 
 /** The studio's default never-list (prompts.ts resolveStyle; one definition). */
 export const DEFAULT_AVOID: readonly string[] = ['photorealism', 'muddy or blurry rendering', 'warped anatomy or extra fingers', 'watermarks or signatures'];
@@ -148,11 +149,50 @@ export const avoidFrom = (profile: Pick<StyleProfile, 'centre'> | undefined): st
   return [...new Set(out)].slice(0, 8);
 };
 
+/** The read's fields samplesSpec uses (all optional: a measured-only profile has none). */
+type ReadParts = Partial<Pick<StyleProfile, 'readKey' | 'medium' | 'finish' | 'traits' | 'never'>>;
+
+/** Inspired by them keeps the medium, palette, texture and finish only: these rows. */
+const INSPIRED_AXES: ReadonlySet<string> = new Set(['colour', 'fill', 'texture', 'detail']);
+
+/**
+ * The read's words on top of the measured spec (style-from-drawings.md § The Look card): the medium and finish the read
+ * named, the traits that are on as the person corrected them (Inspired: colour, fill, texture and detail only), what they
+ * struck and what the drawings never do as avoid lines, and the tune's steps. ≤ 120 words, the read's own words first.
+ */
+const withRead = (base: SamplesSpec, profile: ReadParts, inspired: boolean, tune: StyleTune | undefined, anchor: string): SamplesSpec => {
+  const medium = profile.medium ?? base.medium;
+  const finish = profile.finish ?? base.finish;
+  const traits = traitsOn(profile).filter((t) => !inspired || INSPIRED_AXES.has(t.axis));
+  const lead = inspired ? `In the medium, palette, texture and finish of ${anchor}` : `Drawn in the same hand as ${anchor}`;
+  const tw = tuneWords(tune);
+  const parts = [`${lead}: ${MEDIUM_WORDS[medium]}, a ${finish} finish`, ...traits.map((t) => `${AXIS_LABEL[t.axis].toLowerCase()}: ${traitValue(t)}`)];
+  if (tw) parts.push(tw);
+  const lines = traits.find((t) => t.axis === 'lines');
+  const linework = [lines ? traitValue(lines) : base.linework, tune?.lines ? tuneWords({ lines: tune.lines }) : ''].filter(Boolean).join('; ');
+  const struck = [...traitsOff(profile).map((t) => `no ${t.value}`), ...(profile.never ?? [])];
+  const avoid = [...new Set([...struck, ...base.avoid])].slice(0, 8);
+  return { ...base, spec: clipWords(`${parts.join('; ')}. ${base.spec}`, SPEC_WORD_LIMIT), linework, avoid, medium, finish };
+};
+
 /**
  * The style words for a samples-led comic. With no measures yet (just added), a medium-free same-hand spec; the anchor is
- * always the drawings themselves. Inspired by them: medium, palette, texture and finish only. ≤ 120 words.
+ * always the drawings themselves. Inspired by them: medium, palette, texture and finish only. ≤ 120 words. With a read
+ * (or a tune) its words lead (withRead); a profile with neither gives exactly the measured words.
  */
-export function samplesSpec(profile: Pick<StyleProfile, 'centre' | 'palette'> | undefined, opts: { strength?: 'exact' | 'inspired' } = {}): SamplesSpec {
+export function samplesSpec(
+  profile: (Pick<StyleProfile, 'centre' | 'palette'> & ReadParts) | undefined,
+  opts: { strength?: 'exact' | 'inspired'; tune?: StyleTune } = {}
+): SamplesSpec {
+  const base = measuredSpec(profile, opts);
+  const inspired = opts.strength === 'inspired';
+  const tuned = !!opts.tune && Object.values(opts.tune).some((v) => !!v);
+  if (!profile || (!hasRead(profile) && !tuned)) return base;
+  return withRead(base, hasRead(profile) ? profile : {}, inspired, opts.tune, inspired ? 'the STYLE SOURCES' : "THE ARTIST'S OWN DRAWINGS");
+}
+
+/** The measured words alone (STY-1's spec). */
+function measuredSpec(profile: Pick<StyleProfile, 'centre' | 'palette'> | undefined, opts: { strength?: 'exact' | 'inspired' }): SamplesSpec {
   const m = midsOf(profile);
   const medium = mediumOf(m);
   const finish = finishOf(medium, m);

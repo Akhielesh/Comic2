@@ -1105,8 +1105,9 @@ describe('v5 §16.5 sets', () => {
       expect(SERVER_ONLY_OPS).toContain(op);
     }
     // + line_move; Handmade Books: + handmade_order / _role / _recipe / _line / _choices / _gap / _figure / _pick / _pilot / _share;
-    // Your drawings lead: + style_lead / style_sample (style_profile is the server's); K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // Your drawings lead: + style_lead / style_sample (style_profile is the server's); What I learned: + style_trait /
+    // style_tune / style_look; K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
     expect(CLIENT_PATCHABLE_OPS.has('style_profile' as never)).toBe(false);
     expect(SERVER_ONLY_OPS).toContain('style_profile');
   });
@@ -1140,7 +1141,9 @@ describe('v5 §16.5 sets', () => {
       // Picked for you: another tile on a Picked card runs its free action (no model call)
       pick_option: true,
       // The finish line: Skip on the "While it draws" card only stamps it
-      skip_finishing: true
+      skip_finishing: true,
+      // What I learned from your drawings: the style read is a small text spend (a direct ask or a plan row)
+      read_style: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);

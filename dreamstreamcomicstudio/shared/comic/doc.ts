@@ -449,8 +449,44 @@ export interface StyleBible {
   lead?: 'samples';
   /** With `lead`: 'exact' (absent) = Exactly like mine; 'inspired' = Inspired by them (medium, palette, finish only). */
   strength?: 'exact' | 'inspired';
-  /** SERVER-ONLY. What the free measure found across the samples (style/measure.ts). */
+  /** SERVER-ONLY. What the free measure found across the samples (style/measure.ts), and what the paid read learned
+   *  (style/readRun.ts; the person's trait edits arrive as style_trait / style_look). */
   profile?: StyleProfile;
+  /** The Look card's Lines, Colour and Detail steps (and shading, texture), each an integer -2..2 (0 or absent: as
+   *  drawn). Shared with Hands On's controls. Absent = today. */
+  tune?: StyleTune;
+}
+
+/** The measured steps the person nudged ("thinner", "brighter", "simpler"): each an integer -2..2. */
+export interface StyleTune {
+  lines?: number;
+  colour?: number;
+  shading?: number;
+  detail?: number;
+  texture?: number;
+}
+
+/** What a trait row is about (shared/comic/style/traits.ts holds the words). */
+export type TraitAxis = 'lines' | 'colour' | 'fill' | 'shapes' | 'faces' | 'bodies' | 'texture' | 'space' | 'backgrounds' | 'borders' | 'detail';
+
+/** One thing the read learned ("Lines: thick black marker, a bit wobbly"), with the person's correction. */
+export interface StyleTrait {
+  id: string;
+  axis: TraitAxis;
+  /** As drawn, in plain words (≤ 60 characters; never a name, an age or a brand). */
+  value: string;
+  /** 1-3 alternatives the read offered (≤ 40 characters each). */
+  alts: string[];
+  /** The alternative the person picked (an index into alts); absent: as drawn. */
+  choice?: number;
+  /** "Say it your way" (≤ 90 characters). */
+  custom?: string;
+  /** "Not this": struck, and kept off the pages. */
+  off?: true;
+  /** Where the read saw it: a sample path and a box in thousandths of its width and height. */
+  evidence?: { sample: string; box: [number, number, number, number] };
+  /** The read's confidence, 0..1. */
+  conf: number;
 }
 
 /** A sample's measured hand (shared/comic/style/fingerprint.ts measureStyle; each measure 0..1). */
@@ -474,12 +510,47 @@ export type StyleMeasure = Exclude<keyof StyleFingerprint, 'palette'>;
 /** Each measure's tolerance band across the samples (fingerprint.ts bandsOf): [low, high]. */
 export type FingerprintBands = Record<StyleMeasure, [number, number]>;
 
+/** How far the profile got: measured for free; being read; read (for this set); the read failed (not charged when the
+ *  provider failed); stale (read for another set: the drawings changed since). */
+export type StyleProfileStatus = 'measured' | 'reading' | 'read' | 'failed' | 'stale';
+/** The medium the read names (shared/comic/style/samplesSpec.ts SampleMedium). */
+export type StyleReadMedium = 'marker_crayon' | 'ink_pen' | 'pencil' | 'watercolour' | 'paint' | 'digital_flat' | 'digital_painted' | 'screentone' | 'mixed';
+export type StyleReadFinish = 'naive' | 'sketchy' | 'clean' | 'painterly';
+
 /** SERVER-ONLY. The samples' profile, measured for free (STY-1); the paid read (STY-2) adds to it. */
 export interface StyleProfile {
   v: 1;
   /** The measured set (sorted sample hashes or paths): unchanged, nothing is measured again. */
   key: string;
-  status: 'measured';
+  /** STY-1's profiles are all 'measured'; read the card's state through traits.ts profileStatus (it also says 'stale'). */
+  status: StyleProfileStatus;
+  /** While 'reading': when the read's lease runs out (a restart marks an expired read failed; nothing is re-run). */
+  leaseUntil?: number;
+  // ── The read (style/readRun.ts). Kept over a re-measure: the same set again reads 'read' at no cost. ──
+  /** The set the read is of (a profile key): equal to `key` → read; else stale. */
+  readKey?: string;
+  readAt?: number;
+  /** The reading model's id (shown to nobody; the card says "a reading model"). */
+  readModel?: string;
+  medium?: StyleReadMedium;
+  finish?: StyleReadFinish;
+  colour?: 'full' | 'limited' | 'bw';
+  /** ≤ 8. */
+  traits?: StyleTrait[];
+  /** What the drawings never do (≤ 8, short): kept off the pages. */
+  never?: string[];
+  /** One line (≤ 80 characters). */
+  summary?: string;
+  /** Two styles or more in the set: sample paths per style (the card asks which should lead). */
+  groups?: string[][];
+  /** Looks like published third-party art: inspired only (owner decision 10). */
+  published?: true;
+  /** Samples the read saw as a photo or writing, not a drawing (the card offers to leave them out). */
+  notDrawings?: string[];
+  /** The Look's name as the person edited it (≤ 40). */
+  name?: string;
+  /** "Looks right" (or "Mix them"). */
+  confirmedAt?: number;
   at: number;
   /** The sample paths measured, in set order. */
   samples: string[];
@@ -1160,7 +1231,7 @@ export interface Settings {
   voice?: VoiceChoice;
 }
 
-export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read';
+export type SpendKind = 'chat' | 'plan' | 'style' | 'sheet' | 'page' | 'edit' | 'cover' | 'qc' | 'translate' | 'read' | 'style_read';
 // Safety checks are platform-paid (decisions-final #10): they never create a SpendEntry.
 
 export interface SpendEntry {
@@ -1394,8 +1465,9 @@ export interface FinishingCard {
  *  picture book (KID-4: write the story, character pictures, pages, cover), offered on the Book card. */
 export type WorkPlanKind = 'run' | 'book';
 export const WORK_PLAN_KINDS: readonly WorkPlanKind[] = ['run', 'book'];
-export type WorkStepKind = 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
-export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['plan', 'sheets', 'pages', 'cover', 'ready'];
+/** 'read': learn the style from the person's drawings (style-from-drawings.md), always the first row. */
+export type WorkStepKind = 'read' | 'plan' | 'sheets' | 'pages' | 'cover' | 'ready';
+export const WORK_STEP_KINDS: readonly WorkStepKind[] = ['read', 'plan', 'sheets', 'pages', 'cover', 'ready'];
 export type WorkStepStatus = 'todo' | 'running' | 'done' | 'failed';
 /** 'declined': Not now on the offer, or ended before its last step (its card reads "ended"); nothing more runs. */
 export type WorkPlanStatus = 'proposed' | 'running' | 'paused' | 'done' | 'declined' | 'replaced';
@@ -1531,7 +1603,9 @@ export type Card =
   // --- plan of work: one Approve, then the Director carries the run ---
   | WorkPlanCard
   // --- the finish line (fn-premiere): "While it draws", free finishing touches ---
-  | FinishingCard;
+  | FinishingCard
+  // --- your drawings lead (STY-2): what the read learned; renders the live doc.style.profile ---
+  | { type: 'look'; id: string };
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
 export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -1539,7 +1613,9 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   // --- Ship 2 (pro plan §5.3): a one-panel fix and a page detail pass ---
   'fix_panel', 'enrich_pages',
   // --- Handmade Books: reading the book's words, and its storyboard (small text steps); one page drawn again ---
-  'handmade_read', 'handmade_plan', 'handmade_redraw'
+  'handmade_read', 'handmade_plan', 'handmade_redraw',
+  // --- Your drawings lead: the style read (a small text step) ---
+  'read_style'
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([

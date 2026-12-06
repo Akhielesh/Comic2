@@ -658,6 +658,8 @@ export const imageTokensFor = (model: string, w: number, h: number): number => {
  * is never short. server/src/comic/textModels.ts lists the same figures (a test locks them).
  */
 export const HANDMADE_READ_PRICES_PER_M = { input: 0.825, output: 4.125 } as const;
+/** The reading model a quote sizes images for when the caller names none (the vision role's first choice). */
+export const READING_MODEL_DEFAULT = 'google/gemini-3.8-flash';
 /** The words around each call (instructions, schema). */
 export const READ_PROMPT_TOKENS = 900;
 /** What a page's reading writes on average (a dense handwritten page with its boxes), and its hard cap. */
@@ -695,7 +697,7 @@ const readCallUsd = (inTokens: number, outTokens: number): number =>
  * reading model, × PLATFORM_MARKUP unless BYOK, rounded per line like estimateJobs. imageCount is 0 (no image is drawn).
  */
 export const estimateHandmadeRead = (work: HandmadeReadWork, opts: { byok?: boolean; model?: string } = {}): SpendEstimate => {
-  const model = opts.model || 'google/gemini-3.8-flash';
+  const model = opts.model || READING_MODEL_DEFAULT;
   const markup = opts.byok ? 1 : PLATFORM_MARKUP;
   const r4 = (v: number) => Math.round(v * markup * 10000) / 10000;
   const lines: SpendEstimate['lines'] = [];

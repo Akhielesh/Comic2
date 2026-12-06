@@ -6,6 +6,7 @@ import type { ImageModelSpec } from '../models.js';
 import { canServeToOwner } from '../safety.js';
 import { HANDMADE_PRESET_ID } from '../stylePresets.js';
 import { STYLE_MEASURES } from './fingerprint.js';
+import { hashString } from '../hash.js';
 
 /** At most this many samples ride on one image job. */
 export const SAMPLES_MAX = 3;
@@ -30,6 +31,13 @@ const servable = (a: AssetRef | undefined): a is AssetRef => !!a?.path && canSer
 
 /** The comic's style refs that can be sent (any role), in order; hidden ones included (the strip shows them). */
 export const styleSamplesOf = (doc: Pick<ComicDoc, 'style'>): RefAsset[] => (doc.style.refs ?? []).filter((r) => servable(r));
+
+/** The drawings that describe the person's hand: in Style, servable, not hidden, not only an inspiration (what is
+ *  measured and read). */
+export const handSamplesOf = (doc: Pick<ComicDoc, 'style'>): RefAsset[] => styleSamplesOf(doc).filter((r) => !r.hidden && r.role !== 'inspiration');
+
+/** A set's key: its sorted paths (the same set = nothing measured or read again). */
+export const profileKeyOf = (refs: readonly Pick<RefAsset, 'path'>[]): string => hashString(refs.map((r) => r.path).sort().join('|'));
 
 /**
  * The samples a job may send, best first: the starred one, then the rest in Style's order, hidden ones left out. A

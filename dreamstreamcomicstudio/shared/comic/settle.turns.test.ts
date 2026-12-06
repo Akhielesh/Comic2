@@ -145,7 +145,9 @@ const KINDS: KindCase[] = [
     card: { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away'] },
     fresh: 'live',
     tap: { card: { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away'], skipped: true }, expect: { state: 'settled', outcome: 'skipped' } }
-  }
+  },
+  // What I learned from your drawings: a live view of the look; the Style panel keeps the live one once the chat moves on.
+  { type: 'look', card: { type: 'look', id: 'k_look' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } }
 ];
 
 const docOf = (k: KindCase, conversation: Msg[], extra: Partial<ComicDoc> = {}): ComicDoc => ({ ...base, ...(k.doc || {}), ...extra, conversation });

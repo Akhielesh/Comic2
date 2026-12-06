@@ -410,6 +410,8 @@ export type SpendAction =
    *  text step asked for directly (the tap states its cost); it gates over the big-spend line, a budget or confirm
    *  'always'. Pages already read for their photo, recipe and model cost nothing. */
   | ({ type: 'handmade_read'; photoIds?: string[] } & Quoted)
+  /** Your drawings lead: learn the style from the drawings (a small text step; the same set again is free). */
+  | ({ type: 'read_style' } & Quoted)
   /** Handmade Books: the verbatim storyboard (every one of the child's words, in order, each scene on a new page),
    *  `pages` long (default: the book's balanced length). A small text step asked for directly, like handmade_read. */
   | ({ type: 'handmade_plan'; pages?: number } & Quoted)
@@ -2496,6 +2498,9 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_lead':
     case 'style_sample':
     case 'style_profile':
+    case 'style_trait':
+    case 'style_tune':
+    case 'style_look':
       return applyStyleOp(doc, op);
     case 'plan_input_hash': {
       if (op.hash === null) {

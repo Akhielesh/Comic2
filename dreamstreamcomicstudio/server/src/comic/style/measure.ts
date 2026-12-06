@@ -7,20 +7,17 @@
 // Privacy: a fingerprint is numbers and colours only. Logs carry counts, never paths or names.
 
 import { bandsOf, centreOf, MEASURE_LONG, measureStyle } from '../../../../shared/comic/style/fingerprint.js';
-import { hashString } from '../../../../shared/comic/hash.js';
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import type { ComicDoc, RefAsset, StyleFingerprint, StyleProfile } from '../../../../shared/comic/doc.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
-import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
+import { handSamplesOf, profileKeyOf } from '../../../../shared/comic/style/sampleSet.js';
+import { carryRead } from '../../../../shared/comic/style/traits.js';
 import { decodeRgba } from '../handmade/flatten.js';
 import { logger } from '../../lib/logger.js';
 import type { StudioContext } from '../types.js';
 
-/** The drawings that describe the person's hand: in Style, servable, not hidden, not only an inspiration. */
-export const handSamplesOf = (doc: Pick<ComicDoc, 'style'>): RefAsset[] => styleSamplesOf(doc).filter((r) => !r.hidden && r.role !== 'inspiration');
-
-/** The set's key: the sorted paths (unchanged set = nothing measured again). */
-export const profileKeyOf = (refs: readonly Pick<RefAsset, 'path'>[]): string => hashString(refs.map((r) => r.path).sort().join('|'));
+// One definition each, shared with the client's Look card (shared/comic/style/sampleSet.ts).
+export { handSamplesOf, profileKeyOf };
 
 /** ≤ 8 colours of the set, the most shared first (each drawing's palette is already its own most common first). */
 const paletteOf = (fps: readonly StyleFingerprint[]): string[] => {
@@ -92,7 +89,8 @@ export async function measureStyleSamples(ctx: Pick<StudioContext, 'session' | '
   const byPath = new Map(fresh.map((f) => [f.path, f.fp]));
   const measured = refs.map((r) => ({ ref: r, fp: r.fp ?? byPath.get(r.path) ?? null })).filter((x): x is { ref: RefAsset; fp: StyleFingerprint } => !!x.fp);
   const profile = measured.length ? profileOf(measured.map((m) => m.ref), measured.map((m) => m.fp), Date.now()) : null;
-  const op: DocOp = { op: 'style_profile', fps: fresh.filter((f) => f.fp), profile: profile ? { ...profile, key } : null };
+  // What an earlier read learned stays: the same set again is 'read' at no cost, another set is 'stale' (Read again).
+  const op: DocOp = { op: 'style_profile', fps: fresh.filter((f) => f.fp), profile: profile ? carryRead({ ...profile, key }, live.style.profile) : null };
   ctx.session.commit([op], { origin: 'job', label: 'Measure your drawings' });
   logger.info('comic_style_measured', { projectId: ctx.projectId, measured: fresh.length - failed, failed, samples: refs.length });
   return { status: 'measured', measured: fresh.length - failed, failed };
