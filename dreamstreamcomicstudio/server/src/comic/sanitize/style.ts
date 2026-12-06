@@ -4,14 +4,24 @@
 //                 with COMIC_STYLE_SAMPLES on for this person and at least one drawing in Style. Handing the look back
 //                 (null) is always allowed, flag or not, so an Undo never sticks.
 //   style_sample  one drawing in Style starred (one per comic), hidden (kept, not sent) or only an inspiration.
+//   style_trait   one trait of the read corrected: an alternative picked (an index the trait has), "Say it your way"
+//                 (plain words, ≤ 90, no artist, brand, age or person word, no proper noun) or struck ("Not this").
+//   style_tune    the Look's measured steps (Lines, Colour, Detail…): integers -2..2, null clears one.
+//   style_look    the Look's name (plain words, ≤ 40, the same rules as a trait) and "Looks right"; the confirmation's
+//                 time is the server's (an Undo may put back the exact earlier stamp, never one in the future).
 //
-// Each op is rebuilt from known keys only. A client never writes a drawing's measured hand, the set's profile or where a
-// drawing came from: style_profile is a server op (server/src/comic/style/measure.ts).
+// Published art (the read says so) is inspiration only (owner decision 10): style_lead refuses 'exact' while it does.
+//
+// Each op is rebuilt from known keys only. A client never writes a drawing's measured hand, the set's profile, what the
+// read learned or where a drawing came from: style_profile is a server op (style/measure.ts, style/readRun.ts).
 
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
 import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
+import { TUNE_KEYS } from '../../../../shared/comic/style/ops.js';
+import { LOOK_NAME_MAX, TRAIT_CUSTOM_MAX } from '../../../../shared/comic/style/traits.js';
 import type { OpSanitizer } from '../extensions.js';
+import { keepWords } from '../style/read.js';
 import { StudioError } from '../types.js';
 
 type Op<K extends DocOp['op']> = Extract<DocOp, { op: K }>;
@@ -34,6 +44,8 @@ const lead: OpSanitizer<Op<'style_lead'>> = {
       if (!styleSamplesOn(ctx.caps)) throw new StudioError('NOT_AVAILABLE', "Drawing a comic from your drawings isn't available yet.", { status: 403 });
       if (!styleSamplesOf(doc).length) throw bad('Add a drawing to Style first.');
     }
+    // Published art is inspiration only: "Exactly like mine" stays off while the read says so.
+    if (strength === 'exact' && doc.style.profile?.published) throw bad('These look like published art, so I can only use them as inspiration.');
     return { op: 'style_lead', lead: op.lead, ...(strength !== undefined ? { strength } : {}) };
   }
 };
@@ -61,4 +73,76 @@ const sample: OpSanitizer<Op<'style_sample'>> = {
   }
 };
 
-export const STYLE_SANITIZERS: OpSanitizer[] = [lead, sample] as unknown as OpSanitizer[];
+/** Words the person typed for a trait or the Look's name: plain, bounded and allowed, else a 400 that says why. */
+const ownWords = (raw: unknown, max: number, what: string): string => {
+  if (typeof raw !== 'string') throw bad(`What should ${what} say?`);
+  const words = keepWords(raw, max);
+  if (raw.trim() && !words) throw bad(`Describe ${what} in plain words about the drawing (no names of artists, brands or people).`);
+  return words;
+};
+
+const trait: OpSanitizer<Op<'style_trait'>> = {
+  op: 'style_trait',
+  sanitize(doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'id', 'choice', 'custom', 'off'], 'what the drawings do');
+    const t = typeof op.id === 'string' ? doc.style.profile?.traits?.find((x) => x.id === op.id) : undefined;
+    if (!t) throw bad('That line of the Look is no longer there.');
+    const out: Op<'style_trait'> = { op: 'style_trait', id: t.id };
+    if (op.choice !== undefined) {
+      if (op.choice !== null && !(Number.isInteger(op.choice) && op.choice >= 0 && op.choice < t.alts.length)) throw bad('Pick one of the choices shown.');
+      out.choice = op.choice;
+    }
+    if (op.custom !== undefined) {
+      out.custom = op.custom === null ? null : ownWords(op.custom, TRAIT_CUSTOM_MAX, 'this line') || null;
+    }
+    if (op.off !== undefined) {
+      if (typeof op.off !== 'boolean') throw bad('Keep this, or leave it out?');
+      out.off = op.off;
+    }
+    if (out.choice === undefined && out.custom === undefined && out.off === undefined) throw bad('Nothing to change.');
+    return out;
+  }
+};
+
+const tune: OpSanitizer<Op<'style_tune'>> = {
+  op: 'style_tune',
+  sanitize(_doc, op) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'tune'], 'the Look’s steps');
+    const raw = op.tune as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('Which step should change?');
+    const keys = Object.keys(raw);
+    if (!keys.length || keys.some((k) => !(TUNE_KEYS as readonly string[]).includes(k))) throw bad('Only lines, colour, shading, detail and texture have steps.');
+    const out: Op<'style_tune'>['tune'] = {};
+    for (const k of keys as (keyof Op<'style_tune'>['tune'])[]) {
+      const v = (raw as Record<string, unknown>)[k];
+      if (v === null) out[k] = null;
+      else if (typeof v === 'number' && Number.isInteger(v) && v >= -2 && v <= 2) out[k] = v;
+      else throw bad('Each step is a whole number from -2 to 2.');
+    }
+    return { op: 'style_tune', tune: out };
+  }
+};
+
+const look: OpSanitizer<Op<'style_look'>> = {
+  op: 'style_look',
+  sanitize(doc, op, ctx) {
+    onlyKeys(op as unknown as Record<string, unknown>, ['op', 'name', 'confirmed', 'at'], 'the Look’s name and whether it looks right');
+    const profile = doc.style.profile;
+    if (!profile) throw bad('Add a drawing to Style first.');
+    const out: Op<'style_look'> = { op: 'style_look' };
+    if (op.name !== undefined) out.name = op.name === null ? null : ownWords(op.name, LOOK_NAME_MAX, 'the Look’s name') || null;
+    if (op.confirmed !== undefined) {
+      if (typeof op.confirmed !== 'boolean') throw bad('Does it look right?');
+      out.confirmed = op.confirmed;
+      if (op.confirmed) {
+        // The server's time; an Undo may put back the exact earlier stamp (never one in the future, never before the read).
+        const floor = profile.readAt ?? profile.at ?? 0;
+        out.at = typeof op.at === 'number' && Number.isFinite(op.at) && op.at >= floor && op.at <= ctx.now ? op.at : ctx.now;
+      }
+    }
+    if (out.name === undefined && out.confirmed === undefined) throw bad('Nothing to change.');
+    return out;
+  }
+};
+
+export const STYLE_SANITIZERS: OpSanitizer[] = [lead, sample, trait, tune, look] as unknown as OpSanitizer[];
