@@ -124,6 +124,7 @@ export const RecapCard: React.FC<{ card: RecapCardData; studio: ComicStudioContr
               <div className="mt-2 overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]">
                 <StylePanel
                   doc={doc}
+                  studio={studio}
                   patch={studio.patch}
                   act={studio.act}
                   byok={studio.byok}

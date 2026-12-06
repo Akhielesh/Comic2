@@ -1727,6 +1727,8 @@ const TypingHelpShowcase = React.lazy(() => import('../comicstudio/typing/Typing
 /** Read the plan: a planned page in the reader's Storyboard mode, its panel sheet, and the last page's estimate and Approve (synthetic comic only). */
 const StoryboardShowcase = React.lazy(() => import('../comicstudio/confidence/StoryboardGallery'));
 const PremiereShowcase = React.lazy(() => import('../comicstudio/premiere/PremiereGallery'));
+/** Your drawings lead: the Your drawings tile before and while the drawings lead, empty, and the composer's nudge (synthetic doodles only). */
+const StyleSamplesShowcase = React.lazy(() => import('../comicstudio/style/StyleSamplesGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1828,6 +1830,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the finish line showcase" />}>
         <PremiereShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Your drawings lead: the person’s own drawings in Style, made to lead with Draw like these — one sent first, one kept and not sent, Exactly like mine or Inspired by them — and the composer’s “Draw my comic like these drawings?” after drawings are sent.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the your drawings showcase" />}>
+        <StyleSamplesShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>

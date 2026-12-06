@@ -17,7 +17,7 @@
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookImage, BookOpen, ChevronDown, ChevronUp, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
+import { BookImage, BookOpen, ChevronDown, ChevronUp, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
@@ -53,6 +53,7 @@ import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { proEditorV2On } from '../../../shared/comic/capabilities';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
+import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
@@ -204,6 +205,8 @@ export const PageCard: React.FC<{
   const imageUrl = blocked ? undefined : studio.urlFor(asset, { width: thumbW });
   const drawn = hasImage(page.render);
   const busy = isBusy(page.render);
+  // Your drawings (COMIC_STYLE_SAMPLES): how many of the person's drawings in Style this version carried (refPaths).
+  const fromDrawings = pageDrawingsCount(doc, page, studio.caps);
   const spec = jobModel(doc, 'page');
   // The page and any sheets it still needs (the server draws and bills those first): one price for every way in.
   const price = pageDrawUsd(doc, page.id, byok, prices);
@@ -387,6 +390,12 @@ export const PageCard: React.FC<{
 
       <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
         {!scriptView && !compact && page.summary && <p className="mb-1 line-clamp-2 w-full text-[12px] leading-snug text-[var(--ds-muted)]">{page.summary}</p>}
+        {!compact && fromDrawings > 0 && (
+          <p data-line="drawings" className="mb-1 flex w-full items-center gap-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
+            <PenLine className="h-3 w-3 shrink-0" aria-hidden />
+            {DRAWINGS_COPY.pagesLine(fromDrawings)}
+          </p>
+        )}
         {waiting ? (
           // The approval above draws this page and prices it once, there.
           <WaitingNote />

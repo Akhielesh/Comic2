@@ -304,7 +304,10 @@ export const pageProgress = (doc: ComicDoc): { ready: number; total: number } =>
 
 // ── Style presets ────────────────────────────────────────────────────────────
 
-/** Ops that make a preset the (drafted) style; a locked board from another look is dropped. */
+/**
+ * Ops that make a preset the (drafted) style; a locked board from another look is dropped. While the person's drawings
+ * lead the look (style-from-drawings.md), picking a preset hands the lead back to the words: the drawings stay in Style.
+ */
 export const presetOps = (doc: ComicDoc, preset: StylePreset): DocOp[] => {
   const patch: Partial<Omit<StyleBible, 'options'>> & { board?: null } = {
     status: 'drafted',
@@ -320,6 +323,7 @@ export const presetOps = (doc: ComicDoc, preset: StylePreset): DocOp[] => {
   const ops: DocOp[] = [{ op: 'style', patch: patch as Partial<Omit<StyleBible, 'options'>> }];
   const colorMode = preset.colorMode || 'color';
   if (doc.format.colorMode !== colorMode) ops.push({ op: 'format', patch: { colorMode } });
+  if (doc.style.lead === 'samples') ops.push({ op: 'style_lead', lead: null });
   return ops;
 };
 

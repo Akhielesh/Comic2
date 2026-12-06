@@ -10,7 +10,7 @@
 // phone): Make main · label · note (≤ 140) · Tighten to subject / Reset crop · Move to… · Remove.
 
 import React, { useEffect, useState } from 'react';
-import { GripVertical, Star, Trash2, Crop, Undo2, ArrowRightLeft } from 'lucide-react';
+import { GripVertical, Star, Trash2, Crop, Undo2, ArrowRightLeft, Camera, PenLine } from 'lucide-react';
 import type { ContentRating } from '../../../shared/comic/safety';
 import type { RefAsset, RefLabel, RefOwner } from '../../../shared/comic/doc';
 import { REF_LIMITS, refOwnerKey } from '../../../shared/comic/refs';
@@ -41,7 +41,14 @@ export interface RefTileProps {
   onMove(to: number): void;
   onRemove(): void;
   onDragHandleDown?(e: React.PointerEvent): void;
+  /** Your drawings lead (style-from-drawings.md, COMIC_STYLE_SAMPLES on): say whether the upload check read it as a
+   *  "Drawing" or a "Photo". Nothing is said before the check has decided. */
+  showKind?: boolean;
 }
+
+/** The upload check's word for a ref ("Drawing" / "Photo"); undefined before it decided. */
+export const refKindWord = (ref: Pick<RefAsset, 'photo'>): 'Drawing' | 'Photo' | undefined =>
+  ref.photo === false ? 'Drawing' : ref.photo === true ? 'Photo' : undefined;
 
 /** "Front Sheet, Photo 1 (main)" — the visible chip words first, then the position. */
 export const refTileName = (index: number, visibleWords: string[]): string => {
@@ -49,7 +56,7 @@ export const refTileName = (index: number, visibleWords: string[]): string => {
   return visibleWords.length ? `${visibleWords.join(' ')}, ${position}` : position;
 };
 
-export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, owner, src, rating, usage, selected, dropTarget, onSelect, onMove, onRemove, onDragHandleDown }) => {
+export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, owner, src, rating, usage, selected, dropTarget, onSelect, onMove, onRemove, onDragHandleDown, showKind }) => {
   const quality = Object.entries(ref.quality || {})
     .filter(([, v]) => v)
     .map(([k]) => QUALITY_COPY[k])
@@ -57,7 +64,9 @@ export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, o
   const unchecked = !ref.safety && ref.source === 'upload';
   // The words printed on the tile, in DOM order. The accessible name STARTS with them (axe
   // label-content-name-mismatch / WCAG 2.5.3, P1-QA ref-tile-names), then says which photo it is.
+  const kind = showKind ? refKindWord(ref) : undefined;
   const chips = [
+    kind ?? '',
     ref.label ? labelText(ref.label) : '',
     usage?.sheet ? 'Sheet' : '',
     usage?.pages ? 'Pages' : '',
@@ -136,6 +145,12 @@ export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, o
       {/* Chips stay in the bottom half (never reaching the ★ or the check dot), separated by real spaces
           so the visible words read as words. */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex max-h-[60%] min-w-0 flex-wrap content-end gap-1 overflow-hidden bg-gradient-to-t from-black/60 to-transparent p-1.5 pr-10 pt-4">
+        {kind && (
+          <span data-kind={kind === 'Drawing' ? 'drawing' : 'photo'} className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-full bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-zinc-900">
+            {kind === 'Drawing' ? <PenLine className="h-2.5 w-2.5 shrink-0" aria-hidden /> : <Camera className="h-2.5 w-2.5 shrink-0" aria-hidden />}
+            <span className="min-w-0 truncate">{kind}</span>
+          </span>
+        )}{' '}
         {ref.label && <span className="max-w-full truncate rounded-full bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-zinc-900">{labelText(ref.label)}</span>}{' '}
         {usage?.sheet && <span className={`max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ACCENT_FILL} ${ON_ACCENT_TEXT}`}>Sheet</span>}{' '}
         {usage?.pages && <span className={`max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ACCENT_FILL} ${ON_ACCENT_TEXT}`}>Pages</span>}{' '}
