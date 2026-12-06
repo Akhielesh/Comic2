@@ -126,6 +126,12 @@ describe('Listen first for the young and simple voices (KID-5)', () => {
       render(<AssistantMessage msg={reply('Page 1 is ready.', { more: 'The cat gets its own panel.', nextSteps: steps })} rating="latest" showSuggestions studio={calmStudio(young)} />);
       const listen = screen.getByRole('button', { name: 'Listen' });
       expect(listen.closest('[data-listen-first]')).not.toBeNull();
+      // Its row is a block of its own, never an inline box: an inline row's line box reaches up over a card's last
+      // button and takes its taps.
+      const row = listen.closest('[data-listen-first]') as HTMLElement;
+      expect(row.tagName).toBe('DIV');
+      expect(row.className).toMatch(/(^| )flex( |$)/);
+      expect(row.className).not.toContain('inline-flex');
       // A 48 px target on every pointer (not only on touch), ink with a hairline edge.
       expect(listen.className).toMatch(/(^| )min-h-12( |$)/);
       expect(listen.className).toMatch(/(^| )min-w-12( |$)/);

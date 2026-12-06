@@ -617,13 +617,16 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // they read), and only where this device has a voice for the comic's language (no "install a voice" there).
   const calm = !!studio.doc && (sv.voice === 'young' || sv.voice === 'simple');
   const listenText = !streaming && draft === undefined && text && (!calm || canReadAloud) ? [text, folded.more].filter(Boolean).join('\n\n') : '';
+  // A block of its own, never an inline box: alone in the reply's column an inline row sits in a line box that starts
+  // right under the card above it (its gap is inside that line), and the line box takes the taps of a card's last
+  // button where it reaches past the card (a finished drawing's Details and View the pages).
   const listenNode = listenText ? (
-    <span
-      className={cx('inline-flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}
+    <div
+      className={cx('flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}
       {...(calm ? { 'data-listen-first': '' } : {})}
     >
       <ReadReplyAloud text={listenText} resetKey={msg.id} className={calm ? LISTEN_FIRST_BUTTON : LISTEN_BUTTON} />
-    </span>
+    </div>
   ) : null;
   const listenFirst = calm ? listenNode : null;
   const listen = calm ? null : listenNode;
