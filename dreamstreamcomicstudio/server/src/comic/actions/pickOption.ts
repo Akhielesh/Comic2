@@ -56,7 +56,9 @@ export async function runPickOption(ctx: StudioContext, action: PickOptionAction
   // Free only, checked again on the server whatever the stored card says.
   const act = choice.action;
   if (!act || !isChoiceAction(act) || isSpendAction(act as StudioAction)) return refused('That choice needs the Director — say it in the chat.', 'BAD_REQUEST');
-  const run = tileOps(ctx.session.doc, act);
+  const tile = tileOps(ctx.session.doc, act);
+  // A preset tile the person taps is their own ask: it may replace the look their drawings lead (style-from-drawings.md).
+  const run = tile?.type === 'use_preset' ? { ...tile, switchFrom: 'samples' as const } : tile;
   if (run) {
     const started = await startAction(ctx, run as StudioAction, { confirmed: true, origin: 'user', collectCard: () => undefined });
     if (started.outcome.status !== 'done') return started;

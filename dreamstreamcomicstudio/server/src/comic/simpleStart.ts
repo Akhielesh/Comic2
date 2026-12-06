@@ -8,7 +8,7 @@
 // pickers and Make it! is the one Approve. If the turn ends without that card, the studio posts it itself.
 
 import { applyShapeOps, lengthOffered, shapeOpen, type BookShape } from '../../../shared/comic/bookShape.js';
-import { simpleOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import type { Card, ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets.js';
@@ -99,7 +99,8 @@ export const simpleDefaultsFor = (
     ops.push(...shaped);
     if (shaped.length) sim = applyOps(sim, shaped);
   }
-  const drawn = images.some(isDrawing) ? drawingsPicked(sim, [...images], tv.voice) : null;
+  // Your drawings lead (style-from-drawings.md): with the flag on, the drawings the Picked card files also lead the look.
+  const drawn = images.some(isDrawing) ? drawingsPicked(sim, [...images], tv.voice, { samples: styleSamplesOn(ctx.caps) }) : null;
   if (drawn) {
     ops.push(...drawn.ops);
     return { ops, shape, drawings: images.filter(isDrawing).length, card: drawn.card };

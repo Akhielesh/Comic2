@@ -45,6 +45,8 @@ import {
 import { ALWAYS_RULE, RATING_RULES, effectiveRating, isKidsAudience, isLittleKidsAudience, softenAction, type ContentRating } from '../../../shared/comic/safety.js';
 import { wordsPerPageFor } from '../../../shared/comic/bookShape.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type StylePreset } from '../../../shared/comic/stylePresets.js';
+import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { fingerprintWords } from '../../../shared/comic/style/samplesSpec.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { extractBalancedJson } from '../ai/jsonCoerce.js';
 import { effectiveLayout, harmonizePanelSizes, layoutPanelCount, parseLayout, synthesizeLayout } from './prompts.js';
@@ -738,6 +740,9 @@ const pageDetail = (doc: ComicDoc, page: Page): string => {
   return lines.join('\n');
 };
 
+/** The drawings in Style the person has not hidden (the count the writer's STYLE line names). */
+const handDrawings = (doc: ComicDoc): number => styleSamplesOf(doc).filter((r) => !r.hidden).length;
+
 /** One page of a story outline (long plans are outlined first, then written in chunks). */
 export interface OutlinePage {
   n: number;
@@ -763,6 +768,8 @@ export const writerUserMessage = (
     task?: string;
     /** A whole new plan whose caller names the comic with it: the default TASK line also asks for the title. */
     title?: boolean;
+    /** COMIC_STYLE_SAMPLES on for this person (style-from-drawings.md): a comic its drawings lead says so in STYLE. */
+    styleSamples?: boolean;
   }
 ): string => {
   const b = doc.brief;
@@ -825,8 +832,11 @@ export const writerUserMessage = (
   if (doc.places.length) {
     parts.push(`PLACES (ids for placeId)\n${doc.places.map((p) => compactJson({ id: p.id, name: clean(p.name), look: clip(clean(p.look), 200) })).join('\n')}`);
   }
-  // The whole art direction (name and spec), so staging, shots and captions suit the look the pages are drawn in.
-  const style = [clip(clean(doc.style.name), 80), clip(clean(doc.style.spec), WRITER_STYLE_LIMIT)].filter(Boolean).join(' — ');
+  // The whole art direction (name and spec), so staging, shots and captions suit the look the pages are drawn in. A
+  // comic its drawings lead is drawn in that hand, not in words: the line says so, with what the drawings measured.
+  const style = opts.styleSamples && samplesLed(doc, true)
+    ? `drawn in the artist's own style (${handDrawings(doc)} drawing${handDrawings(doc) === 1 ? '' : 's'}): ${fingerprintWords(doc.style.profile)}`
+    : [clip(clean(doc.style.name), 80), clip(clean(doc.style.spec), WRITER_STYLE_LIMIT)].filter(Boolean).join(' — ');
   if (style) parts.push(`STYLE (keep it consistent on every page): ${style}`);
 
   const script = doc.source.script || '';
@@ -1655,6 +1665,8 @@ export async function writePagePlan(args: {
    * that uses it asks (the Director's draft of an untitled comic); every other plan pays for no title.
    */
   title?: boolean;
+  /** COMIC_STYLE_SAMPLES on for this person (caps.styleSamples): a comic its drawings lead says so in STYLE. */
+  styleSamples?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1669,6 +1681,8 @@ export async function writePagePlan(args: {
   const { doc } = args;
   const rating = args.rating ?? effectiveRating(doc).rating;
   const storyFixes = args.storyFixes === true;
+  // Every writer message of this plan, with the style-from-drawings flag as the caller read it.
+  const userMessage = (o: Parameters<typeof writerUserMessage>[1]) => writerUserMessage(doc, args.styleSamples ? { ...o, styleSamples: true } : o);
   const revising = Array.isArray(args.pageIds) && args.pageIds.length > 0;
   const targets = revising ? doc.pages.filter((p) => args.pageIds!.includes(p.id)).sort((a, b) => a.n - b.n) : null;
   if (revising && !targets!.length) throw new StudioError('BAD_REQUEST', 'Those pages are no longer in the plan.', { status: 400 });
@@ -1698,7 +1712,7 @@ export async function writePagePlan(args: {
       llm: args.llm,
       role: 'writer',
       system,
-      user: writerUserMessage(doc, { instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
+      user: userMessage({ instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
       schemaName: 'comic_page_plan',
       schema: titled ? TITLED_PLAN_SCHEMA : PAGE_PLAN_SCHEMA,
       validate: (json) => {
@@ -1723,7 +1737,7 @@ export async function writePagePlan(args: {
         llm: args.llm,
         role: 'writer',
         system,
-        user: writerUserMessage(doc, { instructions: args.instructions, targets: group }),
+        user: userMessage({ instructions: args.instructions, targets: group }),
         schemaName: 'comic_page_plan',
         schema: PAGE_PLAN_SCHEMA,
         validate: (json) => {
@@ -1750,7 +1764,7 @@ export async function writePagePlan(args: {
       llm: args.llm,
       role: 'writer',
       system,
-      user: writerUserMessage(doc, {
+      user: userMessage({
         instructions: args.instructions,
         task:
           `Step 1 of 2 — OUTLINE ONLY. Pace the whole story across exactly ${pageCount} pages and return one entry per page (n = 1 to ${pageCount}): ` +
@@ -1791,7 +1805,7 @@ export async function writePagePlan(args: {
         llm: args.llm,
         role: 'writer',
         system,
-        user: writerUserMessage(doc, {
+        user: userMessage({
           instructions: args.instructions,
           outline,
           outlineCast,

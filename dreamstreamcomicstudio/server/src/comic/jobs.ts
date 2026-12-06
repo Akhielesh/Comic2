@@ -110,6 +110,7 @@ import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHeal
 import type { OpsOrigin } from '../../../shared/comic/events.js';
 import { DEFAULT_CAPS, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
+import { measureInBackground, wantsMeasure } from './style/measure.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -5742,6 +5743,7 @@ export async function planPages(
       ...(revising ? { pageIds } : {}),
       // The account-clamped rating: a kids comic (or a young account) is never written above its ceiling.
       rating: ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating,
+      ...(styleSamplesOn(ctx.caps) ? { styleSamples: true } : {}),
       ...(p5FlagOn('storyFixes', ctx.caps?.admin === true) ? { storyFixes: true } : {}),
       // Only a caller that takes the writer's title (a Director draft of an untitled comic) asks for one.
       ...(opts.draft?.written ? { title: true } : {}),
@@ -6216,6 +6218,9 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
   // The doc as the batch builds it, for feature ops that need an earlier op of the same batch: Undo of a
   // removed edition re-creates it and then restores its lines (contract §6), which must find it existing.
   let working = doc;
+  // Your drawings lead (style-from-drawings.md): a batch that files drawings to Style and makes them lead in one tap (a
+  // Picked card's "Draw like this", the tile's Undo) lets its style_lead see them; any other batch is today's.
+  const leadInBatch = ops.some((o) => isObject(o) && o.op === 'style_lead');
   // The saved lettering styles as the batch builds them, for a `line {styleId}` (Pro Edit, C-9): "Save as style…" saves
   // a style and links the line in one batch, and the undo of a delete saves it again before relinking. letter_style
   // itself stays off `working` (PE-SERVER wave note 7: its re-assert compares against the stored look).
@@ -6557,6 +6562,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         out.push(clean);
         if (clean.op === 'letter_style' && clean.patch && clean.patch.named) named = mergeNamedStyles(named, clean.patch.named);
         if (clean.op === 'edition' && clean.patch !== null) working = applyOp(working, clean);
+        else if (leadInBatch && (clean.op === 'ref_add' || clean.op === 'ref_remove') && clean.owner.kind === 'style') working = applyOp(working, clean);
         // Ship 2: later ops of the batch see the panels, overlays and scenes it has built (an undo re-adds a panel, then
         // its balloons, translations and clipped overlays; a scene is created, then a page's continuity names it).
         else if (PRO_PAGE_PATCH_OP_SET.has(clean.op)) working = applyOp(working, clean);
@@ -6656,6 +6662,8 @@ const restoredSheet = (v: unknown, known: Map<string, AssetRef>, restore?: Resto
 function applyPatch(ctx: StudioContext, ops: unknown, opts: RunActionOptions): ActionOutcome {
   const sanitized = sanitizePatchOps(ctx.session.doc, ops, sanitizeCtxFor(ctx, opts));
   commitAs(ctx, sanitized, originOf(opts));
+  // Your drawings lead: drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
+  if (styleSamplesOn(ctx.caps) && wantsMeasure(ctx.session.doc, sanitized)) measureInBackground(ctx);
   return { status: 'done', message: `Saved ${plural(sanitized.length, 'change')}.` };
 }
 
@@ -6716,7 +6724,8 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
 
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));
-  if (doc.style.status === 'empty' || (doc.style.status === 'drafted' && !doc.style.options.length && !doc.style.spec)) add(say('Show me 3 styles'));
+  // Never offered over the comic's own drawings leading its look (style-from-drawings.md).
+  if (!samplesLed(doc, true) && (doc.style.status === 'empty' || (doc.style.status === 'drafted' && !doc.style.options.length && !doc.style.spec))) add(say('Show me 3 styles'));
   if (!doc.cast.length) add(say('Suggest a cast'));
   if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the character sheets', { type: 'render_sheets' }));
   if (doc.planStatus === 'none') add({ label: 'Plan the pages', action: { type: 'plan_pages' }, usd: planPagesUsd(doc, byok, prices) });

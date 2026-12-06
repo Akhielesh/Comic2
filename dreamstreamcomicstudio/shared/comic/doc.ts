@@ -1289,7 +1289,8 @@ export type OptionVisual =
 
 /** The doc ops a Picked-for-you choice may carry (free edits only: the format, settings, a cast member the card made or
  *  takes away again, the lettering, and filing a drawing as the look or on a character). */
-export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'character_remove', 'letter_style', 'ref_add', 'ref_remove']);
+// style_lead: a drawings card's tile makes the drawings lead the look (style-from-drawings.md; the sanitizer checks the flag).
+export const CHOICE_PATCH_OPS: ReadonlySet<string> = new Set(['format', 'settings', 'character', 'character_remove', 'letter_style', 'ref_add', 'ref_remove', 'style_lead']);
 
 /** What tapping a Picked-for-you choice does (pick_option): a style preset, or a small free patch. Never a spend. */
 export type ChoiceAction = { type: 'use_preset'; presetId: string } | { type: 'patch'; ops: import('./ops.js').DocOp[] };

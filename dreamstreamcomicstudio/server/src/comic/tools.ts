@@ -117,7 +117,9 @@ import { LINE_TARGET_SCHEMA, balloonAtPosition, blockedLineIds, commitGuarded, l
 import { MODEL_ASK_RE } from './tools/models.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, materialGaps, nothingNextSteps } from './replies.js';
-import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
+import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
+import { measureInBackground } from './style/measure.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
@@ -957,6 +959,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
   // Every director edit is one undoable step with a short human label (origin 'director', contract §7).
   const commit = (ops: DocOp[], label?: string) => ctx.session.commit(ops, { origin: 'director', ...(label ? { label } : {}) });
   const byok = () => spendIsByok(ctx.keys);
+  // Your drawings lead (COMIC_STYLE_SAMPLES): off, the director sees today's tools byte for byte.
+  const samplesOn = styleSamplesOn(ctx.caps);
   // Prices in the user's terms (governed users: "≈2% of your usage", never dollars).
   const cost = costFormatterFor(ctx);
   /** letterStyle.auto: the preset follows the comic (kids → storybook, manga, webtoon, noir) — free, never over a manual pick. */
@@ -1256,7 +1260,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     define(
       'set_style',
       'free',
-      'Set the art style: presetId (one of the enum), OR a custom name + spec (medium, linework, color, shading). lock:true locks it. attachmentRefs = style reference images.',
+      // Your drawings lead (style-from-drawings.md): the two fields exist only with the flag on, so the director's prompt
+      // with it off is today's byte for byte.
+      `Set the art style: presetId (one of the enum), OR a custom name + spec (medium, linework, color, shading). lock:true locks it. attachmentRefs = style reference images.${samplesOn ? ' drawings:true = their own drawings lead the look (no spec).' : ''}`,
       schema({
         presetId: S('Preset id.', { enum: STYLE_PRESETS.map((p) => p.id) }),
         name: S('Custom style name (2–4 words).'),
@@ -1265,11 +1271,31 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         linework: S('Linework description.'),
         avoid: A({ type: 'string' }, 'Things the art must never do.'),
         lock: B('Lock this style for every render.'),
-        attachmentRefs: A({ type: 'integer' }, 'Image numbers to use as style references.')
+        attachmentRefs: A({ type: 'integer' }, 'Image numbers to use as style references.'),
+        ...(samplesOn ? { drawings: B('Their drawings lead (attached ones join Style).'), switchFrom: S('Only when they ask to replace the look their drawings lead.', { enum: ['samples'] }) } : {})
       }),
       async (args) => {
         const d = doc();
         const refs = attachmentRefs(state, args.attachmentRefs);
+        // Your drawings lead (style-from-drawings.md): the drawings join Style and lead the look, with no style words written.
+        if (args.drawings === true && samplesOn) {
+          const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'style' }, refs)}` : '';
+          const now = doc();
+          if (!styleSamplesOf(now).length) throw argError('There is no drawing in Style yet: ask them to attach one, then call set_style {drawings:true} with attachmentRefs.');
+          const ops: DocOp[] = [{ op: 'style_lead', lead: 'samples', strength: now.style.strength ?? 'exact' }];
+          // No style words are written: the drawings are the style. An empty style counts as drafted, so nothing drafts one.
+          if (now.style.status === 'empty') ops.unshift({ op: 'style', patch: { status: 'drafted' } });
+          commit(ops, 'Your drawings lead');
+          measureInBackground(ctx);
+          const n = styleSamplesOf(doc()).filter((r) => !r.hidden).length;
+          captured('drawn in the artist’s own style');
+          return `Style: led by their drawings (${n} in Style), exactly like theirs. Pages, sheets, covers and edits are drawn from them; no style words to write.${refNote}`;
+        }
+        // A look the drawings lead is only replaced when the person asks (switchFrom), and the drawings stay in Style.
+        const ledNow = d.style.lead === 'samples';
+        if (ledNow && samplesOn && (text(args.presetId) || text(args.spec)) && args.switchFrom !== 'samples') {
+          throw argError("Their drawings lead this comic's look. Keep it, or pass switchFrom:\"samples\" only if they asked for a different style.");
+        }
         const patch: Partial<Omit<StyleBible, 'options'>> = {};
         const ops: DocOp[] = [];
         const presetId = text(args.presetId, 60);
@@ -1314,6 +1340,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         }
         if (!Object.keys(patch).length && !refs.length) throw argError('Pass presetId, or name + spec, or lock:true.');
         if (Object.keys(patch).length) ops.unshift({ op: 'style', patch });
+        // Switching away from the drawings: the words lead again; the drawings are kept in Style (Undo brings them back).
+        if (ledNow && (patch.spec !== undefined || patch.presetId !== undefined)) ops.push({ op: 'style_lead', lead: null });
         if (ops.length) commit(ops, 'Style');
         const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'style' }, refs)}` : '';
         const s = doc().style;

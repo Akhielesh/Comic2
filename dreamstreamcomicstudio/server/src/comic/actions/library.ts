@@ -12,6 +12,8 @@ import { newId, type AssetRef, type Card, type ComicDoc, type Msg, type StyleBib
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops.js';
 import { LIBRARY_MANIFEST_VERSION, styleAnchorId, stylePreviewId } from '../../../../shared/comic/library.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
+import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { samplesLed } from '../../../../shared/comic/style/sampleSet.js';
 import { COMIC_LIBRARY_PRESET_BOARD } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { notAvailableAction, type ActionHandler } from '../extensions.js';
@@ -116,7 +118,17 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
     return { outcome: { status: 'blocked', message, code: 'BAD_REQUEST' }, done: Promise.resolve() };
   }
 
-  const already = doc.style.presetId === preset.id && doc.style.spec === preset.spec && doc.style.status !== 'empty';
+  // Your drawings lead (style-from-drawings.md): a preset never replaces the look the drawings lead unless the person
+  // asked for it (switchFrom: the studio's style controls send it on a tap; the Director only when told to).
+  if (samplesLed(doc, styleSamplesOn(ctx.caps)) && action.switchFrom !== 'samples') {
+    const message = `Your drawings lead this comic's look, so “${preset.name}” wasn't set. Pick it in Style to draw in it instead (your drawings stay in Style).`;
+    say(message, 'warn');
+    return { outcome: { status: 'blocked', message, code: 'CONFLICT' }, done: Promise.resolve() };
+  }
+  // Switching away from the drawings: the words lead again, the drawings are kept in Style (Undo brings the lead back).
+  const unlead: DocOp[] = doc.style.lead === 'samples' ? [{ op: 'style_lead', lead: null }] : [];
+  const kept = unlead.length ? ' Your drawings are kept in Style.' : '';
+  const already = doc.style.presetId === preset.id && doc.style.spec === preset.spec && doc.style.status !== 'empty' && !unlead.length;
   const cardOps = pickCardOps(doc, preset.id);
   if (already && !action.withBoard) {
     if (cardOps.length) ctx.session.commit(cardOps, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user') });
@@ -140,12 +152,12 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   }
 
   const drawn = drawnPages(doc);
-  const ops = [...(already ? [] : presetStyleOps(doc, preset, board)), ...(already && board ? [{ op: 'style', patch: { board } } as DocOp] : []), ...cardOps];
+  const ops = [...(already ? [] : presetStyleOps(doc, preset, board)), ...(already && board ? [{ op: 'style', patch: { board } } as DocOp] : []), ...unlead, ...cardOps];
   ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
-  const message = `Style set to “${preset.name}”. ${FREE_NOTE}${stale}${boardNote}`;
+  const message = `Style set to “${preset.name}”.${kept} ${FREE_NOTE}${stale}${boardNote}`;
   // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
-  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
+  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
   return { outcome: { status: 'done', message }, done: Promise.resolve() };
 }
 

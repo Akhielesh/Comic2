@@ -459,7 +459,8 @@ export type StudioAction =
   | { type: 'cancel' }
   | { type: 'fit_render'; target: RenderTarget; mode?: 'pad' | 'crop' | 'auto' }
   | { type: 'show_breakdown'; pageIds?: string[] }
-  | { type: 'use_preset'; presetId: string; withBoard?: boolean }
+  // switchFrom 'samples': the person asked to replace the look their drawings lead (style-from-drawings.md); the drawings stay in Style.
+  | { type: 'use_preset'; presetId: string; withBoard?: boolean; switchFrom?: 'samples' }
   | { type: 'ref_crop'; owner: RefOwner; path: string; box?: Box; aspect?: '1:1' | '3:4' | '4:3'; reset?: boolean }
   // --- Handmade Books: all free, never a model call ---
   /** Clean one photo into its flat with its recipe (idempotent by recipe hash); the cover's flat becomes the cover. */

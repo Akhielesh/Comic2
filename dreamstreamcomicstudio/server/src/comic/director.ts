@@ -20,12 +20,13 @@ import { costFormatter, costFormatterFor, governCard, governDollars, type CostFo
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
 import { fullReplyText, plainCopy, shapeReply, sourceTailOf } from '../../../shared/comic/voice.js';
-import { simpleOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
-import { carriedImages, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
+import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import {
   composeTurnReply,
   detectNamedIp,
@@ -148,6 +149,23 @@ const NOT_TRANSIENT_FAILURES: ReadonlySet<string> = new Set(['BILLING_DENIED', '
 const GROWING_AMOUNT_RE = /(?:[≈~]\s?)?<?\$[\d.,]*$|[≈~<]\s?$/;
 
 // ── System prompt (§6.8, director.md §3.11) ──────────────────────────────────
+
+/**
+ * Your drawings lead (style-from-drawings.md): the ATTACHMENTS rule for drawings, heard only with COMIC_STYLE_SAMPLES on
+ * (off, the prompt is today's byte for byte). "Like my drawings" is an instruction, not a question.
+ */
+export const STYLE_SAMPLES_RULE =
+  'DRAWINGS: "like my drawings", "my style", "how I draw" (or a drawing they say is how they draw) → set_style {drawings:true} with attachmentRefs for those drawings; no question, no style words. Their drawings then lead every page, sheet, cover and edit.';
+
+/** The STYLE_SAMPLES summary line (flag on): whether the drawings lead, how many, and the one way to replace them. */
+export function styleSamplesLine(doc: ComicDoc): string {
+  const drawings = styleSamplesOf(doc).filter((r) => !r.hidden).length;
+  if (samplesLed(doc, true)) {
+    const how = doc.style.strength === 'inspired' ? 'inspired by them' : 'exactly like theirs';
+    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).`;
+  }
+  return drawings ? `STYLE_SAMPLES: ${drawings} drawing${drawings === 1 ? '' : 's'} in Style, not leading ("like my drawings" → set_style {drawings:true}).` : '';
+}
 
 export const DIRECTOR_SYSTEM_PROMPT = `You are the Comic Director of DreamStream's Comic Studio — a warm, decisive comics editor and art director. The user makes a comic just by talking to you. You keep a structured document (the doc) up to date with tools; every image is compiled from the doc, so anything not in the doc is lost.
 
@@ -844,7 +862,8 @@ async function directorTurnBody(
   const { summary: memory } = parseMemory(doc.memory);
   // With the conflict guard on, the model also hears the A3 rule: ask once before overriding DECIDED or a Conflict: result.
   const contradictions = conflictGuardOn(ctx.caps);
-  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [SIMPLE_START_RULE] : [])];
+  const samplesOn = styleSamplesOn(ctx.caps);
+  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [SIMPLE_START_RULE] : []), ...(samplesOn ? [STYLE_SAMPLES_RULE] : [])];
   if (doc.directorDraft?.status === 'review') {
     rules.push('The creator chose an AI-led first draft and now has an editable page plan. Use the existing pages and cast for changes. Do not repeat the initial writer pass. If a drawing quote is open, direct the creator to review it before drawing. Never interpret the original draft request as permission for more spending, publishing or sharing.');
   }
@@ -859,7 +878,7 @@ async function directorTurnBody(
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   const system = [
     prompt,
-    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
+    summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc)] : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
     voiceRules(tv.profile, intent, { young: tv.young }),
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
@@ -1198,7 +1217,11 @@ async function directorTurnBody(
   if (!cancelled && !refused && !side && !turn.askedUser && images.length && !cards.some((c) => c.type === 'options' && c.blocking !== false)) {
     try {
       if (unassignedImages(after, images).length) {
-        const drawn = drawingsPicked(after, images, tv.voice);
+        // Your drawings lead (style-from-drawings.md, flag on): a young or simple voice keeps the Picked card (now making
+        // the drawings lead, as set_style {drawings:true} does); anyone else is asked what the drawing is for.
+        const ask = samplesOn && tv.voice !== 'young' && tv.voice !== 'simple' ? drawingsAsk(after, images) : null;
+        const drawn = ask ? null : drawingsPicked(after, images, tv.voice, { samples: samplesOn });
+        if (ask) cards.push(ask);
         if (drawn) {
           receiptWatch.record(() => ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' }));
           cards.push(drawn.card);

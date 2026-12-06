@@ -140,8 +140,12 @@ export const drawingsLine = (voice: Voice, hero: string, many: boolean): string 
  * the look (style) and on the lead — created as "Hero" when the comic has none — and the Picked card offers Draw like
  * this · Just the hero · Just the look, each a free patch a tap applies at once (pick_option). Returns the default's ops
  * (the caller commits them) and the card, or null when no drawing is waiting.
+ *
+ * `samples` (COMIC_STYLE_SAMPLES on, style-from-drawings.md): the drawings in Style also LEAD the look, the same as
+ * set_style {drawings:true} — the default and "Draw like this" / "Just the look" make them lead (Exactly like mine);
+ * "Just the hero" hands the look back to what led it before. Off: today's card, op for op.
  */
-export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice): { ops: DocOp[]; card: Card } | null {
+export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice, opts: { samples?: boolean } = {}): { ops: DocOp[]; card: Card } | null {
   const drawings = unassignedImages(doc, (images || []).filter((r) => !!r?.path)).filter(isDrawing);
   if (!drawings.length) return null;
   const createOps: DocOp[] = [];
@@ -160,8 +164,12 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice):
   const asDirector = drawings.map((r) => ({ ...r, addedBy: r.addedBy ?? 'user' }) as RefAsset);
   const toStyle = planRefAdds(sim, style, asDirector);
   const toHero = planRefAdds(applyOps(sim, toStyle.ops), hero, asDirector, {}, { projectUsed: toStyle.projectUsed });
+  // The drawings lead the look (flag on): the same op set_style {drawings:true} commits.
+  const leadOps: DocOp[] = opts.samples ? [{ op: 'style_lead', lead: 'samples', strength: doc.style.strength ?? 'exact' }] : [];
+  const wasLed = doc.style.lead === 'samples';
   const ops = [...createOps, ...toStyle.ops, ...toHero.ops];
   if (!ops.length) return null;
+  if (!wasLed) ops.push(...leadOps);
   const add = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_add', owner, ref: { path: r.path } as RefAsset }));
   const remove = (owner: RefOwner): DocOp[] => drawings.map((r) => ({ op: 'ref_remove', owner, path: r.path }));
   // A hero this card made ("Hero") lives only as long as a tile uses it: "Just the look" takes it away again (the cast is
@@ -175,7 +183,7 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice):
     label: 'Draw like this',
     consequence: 'The look and the hero',
     visual: picture,
-    action: { type: 'patch', ops: [...createOps, ...add(style), ...add(hero)] }
+    action: { type: 'patch', ops: [...createOps, ...add(style), ...add(hero), ...leadOps] }
   };
   const choices: OptionChoice[] = [
     both,
@@ -184,14 +192,15 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice):
       label: 'Just the hero',
       consequence: plain ? 'The hero only' : made ? 'The hero only; the look stays as it was' : `${lead.name.trim() || 'The hero'} only; the look stays as it was`,
       visual: { kind: 'cast', characterId: lead.id },
-      action: { type: 'patch', ops: [...createOps, ...remove(style), ...add(hero)] }
+      // The look goes back to what led it before (the words, unless the drawings already led).
+      action: { type: 'patch', ops: [...createOps, ...remove(style), ...add(hero), ...(leadOps.length && !wasLed ? [{ op: 'style_lead', lead: null } as DocOp] : [])] }
     },
     {
       id: newId('opt'),
       label: 'Just the look',
       consequence: 'Shows how to draw it',
       visual: picture,
-      action: { type: 'patch', ops: [...remove(hero), ...unmake, ...add(style)] }
+      action: { type: 'patch', ops: [...remove(hero), ...unmake, ...add(style), ...leadOps] }
     }
   ];
   const card: Card = {
@@ -204,4 +213,42 @@ export function drawingsPicked(doc: ComicDoc, images: RefAsset[], voice: Voice):
     about: 'drawing'
   };
   return { ops, card };
+}
+
+/**
+ * Drawings nobody filed yet, for a person who is not a young or simple voice, with "Your drawings lead" on
+ * (style-from-drawings.md): one question, "What should I do with this drawing?", leading with "This is how I draw". Each
+ * tile is a reply the Director handles next turn through the carried images ("Image 1 is how I draw" → set_style
+ * {drawings:true}); nothing is filed until they answer. Null when no drawing is waiting.
+ */
+export function drawingsAsk(doc: ComicDoc, images: RefAsset[]): Card | null {
+  const list = (images || []).filter((r) => !!r?.path);
+  const open = new Set(unassignedImages(doc, list).filter(isDrawing).map((r) => r.path));
+  const numbers = list.map((r, i) => (open.has(r.path) ? i + 1 : 0)).filter((n) => n > 0);
+  if (!numbers.length) return null;
+  const many = numbers.length > 1;
+  const span = many ? `Images ${numberRanges(numbers)}` : `Image ${numbers[0]}`;
+  const isAre = many ? 'are' : 'is';
+  const it = many ? 'them' : 'it';
+  const first = list.find((r) => open.has(r.path))!;
+  const choices: OptionChoice[] = [
+    {
+      id: 'drawing_hand',
+      label: 'This is how I draw',
+      consequence: `Every page is drawn like ${it}`,
+      visual: { kind: 'drawing', path: first.path },
+      reply: `${span} ${isAre} how I draw: draw my comic like ${it}`
+    },
+    { id: 'drawing_character', label: 'Someone in the story', reply: `${span} ${isAre} a character in the story` },
+    { id: 'drawing_place', label: 'A place', reply: `${span} ${isAre} a place in the story` },
+    { id: 'drawing_ideas', label: 'Just for ideas', consequence: 'A look to borrow from', reply: `Use ${span.toLowerCase()} only as a style reference` }
+  ];
+  return {
+    type: 'options',
+    id: newId('card'),
+    question: many ? 'What should I do with these drawings?' : 'What should I do with this drawing?',
+    choices,
+    allowCustom: true,
+    about: 'drawing'
+  };
 }

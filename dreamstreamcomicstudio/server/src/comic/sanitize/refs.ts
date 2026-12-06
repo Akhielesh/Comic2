@@ -185,6 +185,13 @@ const refAdd: OpSanitizer<Op<'ref_add'>> = {
     else if (ref.label && !labelFits(owner, ref.label)) delete ref.label; // a view copied from another owner that does not fit here
     const note = cleanNote(op.ref.note);
     if (note) ref.note = note;
+    // A drawing in Style keeps the person's own marks on an Undo of its removal (style-from-drawings.md): starred, hidden,
+    // only an inspiration. Its measured hand (fp) is never taken from a client: the server measures it again.
+    if (owner.kind === 'style') {
+      if (op.ref.best === true && !refs.some((r) => r.best)) ref.best = true; // one star per comic
+      if (op.ref.hidden === true) ref.hidden = true;
+      if (op.ref.role === 'sample' || op.ref.role === 'inspiration') ref.role = op.ref.role;
+    }
     if (!ref.addedBy || ref.addedBy === 'director') ref.addedBy = 'user';
     count(batch, owner, 1);
     return { op: 'ref_add', owner, ref, ...(index !== undefined ? { index } : {}) };
