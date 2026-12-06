@@ -78,6 +78,7 @@ import { createStudioContext, signAssetPaths, type OrchestratorContext, type Stu
 import { notAvailableError } from '../comic/extensions.js';
 import { costFormatterFor, governCard, governDollars, standardPageProviderUsd } from '../comic/costText.js';
 import { ADAPT_SOURCE_IDEA, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, draftShapeOf, runDirectorDraft } from '../comic/directorDraft.js';
+import { draftStyleRead } from '../comic/style/readRun.js';
 import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
@@ -99,7 +100,8 @@ import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
-import { simpleOn } from '../../../shared/comic/capabilities.js';
+import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
+import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
 import {
   LONG_MESSAGE_CHARS,
   getStudioSession,
@@ -591,9 +593,13 @@ async function draftPlanQuote(ctx: OrchestratorContext, session: StudioSession, 
   const cap = budgetOf(doc.settings);
   // The same bound the draft's claim checks (runAction's plan_pages): the pass, its repair round and the targeted
   // page-count repair. An offer the claim would refuse for budget is never made.
-  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + PLAN_WRITER_PASSES * planPagesUsd(doc, byok, prices) > cap + 1e-9;
+  // Drawings that lead are studied first (style-from-drawings.md § What I learned): the read's own price joins the quote.
+  const read = draftStyleRead(ctx, session.doc);
+  const readUsd = read?.usd ?? 0;
+  const overBudget = cap !== undefined && doc.spend.totalUsd + pendingUsdOf(session) + readUsd + PLAN_WRITER_PASSES * planPagesUsd(doc, byok, prices) > cap + 1e-9;
   const cost = costFormatterFor(ctx);
-  return { pages, overBudget, cost, price: planPagesQuoteText(doc, cost, byok, prices), handmade: false as const };
+  const readText = read ? `, plus ${cost.approx(readUsd)} to study your drawings first` : '';
+  return { pages, overBudget, cost, price: `${planPagesQuoteText(doc, cost, byok, prices)}${readText}`, handmade: false as const };
 }
 
 /** The plain words for a draft the comic's budget cap refuses (the price in this person's terms). A handmade book's length
@@ -1331,6 +1337,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         doc = applyOps(doc, kindOps);
       }
       const { byok } = keysFor(req);
+      // New comic with drawings (style-from-drawings.md § What I learned): the drawings added next lead the look, so
+      // nothing picks a preset over them. Only with COMIC_STYLE_SAMPLES on for this person; otherwise ignored.
+      if (body.styleLead === true && !importFrom && body.start === undefined && styleSamplesOn(await capsFor(req, byok))) {
+        doc = applyOps(doc, withLeadDrafted(doc, [{ op: 'style_lead', lead: 'samples' }]));
+      }
       const created = store()
         .create({ projectId, userId, doc })
         .catch(async (err: unknown) => {

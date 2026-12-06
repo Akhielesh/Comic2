@@ -76,6 +76,29 @@ export const quoteStyleRead = (ctx: Pick<StudioContext, 'session' | 'keys'>, doc
   return estimateStyleRead(readSamplesOf(doc), { byok: route?.key.byok ?? spendIsByok(ctx.keys), ...(route ? { model: readModelOf(route.model) } : {}) });
 };
 
+/**
+ * Drawings in Style and no look chosen yet (no preset, spec, name or drawn looks): a draft lets the drawings lead
+ * (directorDraft.ts), so it never picks a preset over them. Flag checks are the caller's.
+ */
+export const drawingsWouldLead = (doc: Pick<ComicDoc, 'style' | 'handmade'>): boolean => {
+  const s = doc.style;
+  return !doc.handmade && s.lead !== 'samples' && !s.spec?.trim() && !s.name?.trim() && !s.presetId && !s.options.length && handSamplesOf(doc).length > 0;
+};
+
+/**
+ * The read a "Draft it for me" runs before its writer, priced: the drawings lead (or will, drawingsWouldLead), the set as
+ * it is now has no read, and a reading model is there. Null when no read would run (or it would cost nothing). The draft's
+ * planning quote (routes/comic.ts draftPlanQuote) adds it, so the price stated is the price run.
+ */
+export const draftStyleRead = (ctx: Pick<StudioContext, 'session' | 'caps' | 'keys'>, doc: ComicDoc = ctx.session.doc): SpendEstimate | null => {
+  if (!styleSamplesOn(ctx.caps) || doc.handmade) return null;
+  if (doc.style.lead !== 'samples' && !drawingsWouldLead(doc)) return null;
+  if (!handSamplesOf(doc).length || styleReadCurrent(doc) || doc.style.profile?.status === 'reading') return null;
+  if (!resolveTextRoute('vision', ctx.keys)) return null;
+  const quote = quoteStyleRead(ctx, doc);
+  return quote.usd > 0 ? quote : null;
+};
+
 /** The direct ask's estimate (jobs.ts runFeatureAction gates against it). */
 export async function estimateStyleReadAction(ctx: StudioContext, _action: ReadStyleAction): Promise<SpendEstimate> {
   return quoteStyleRead(ctx);

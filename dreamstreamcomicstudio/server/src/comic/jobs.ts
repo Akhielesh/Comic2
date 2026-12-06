@@ -1565,9 +1565,10 @@ export async function runFeatureAction(ctx: StudioContext, handler: ActionHandle
   const estimate = await handler.estimate(ctx, action as SpendAction);
   const stale = opts.confirmed && quoteIsStale(action.quotedUsd, estimate);
   // A small direct ask (ActionHandler.directAsk) is its own confirmation only within the big-spend line and while the
-  // person has not asked to approve every spend; past either it waits for the approval card like any other spend.
+  // person has not asked to approve every spend; past either it waits for the approval card like any other spend. A
+  // step of something already approved (a plan of work's row, a draft's read: opts.planStep) was confirmed there.
   const governed = neverAskOffFor(ctx, opts);
-  const asked = opts.confirmed && !stale && !(handler.directAsk && directAskWaits(ctx.session.doc, estimate, opts.priorUsd, governed));
+  const asked = opts.confirmed && !stale && !(handler.directAsk && !opts.planStep && directAskWaits(ctx.session.doc, estimate, opts.priorUsd, governed));
   const reason = gateDecision(ctx.session.doc, estimate, asked, {
     budgetApproved: opts.budgetApproved,
     pendingUsd: pendingUsdOf(ctx.session),
