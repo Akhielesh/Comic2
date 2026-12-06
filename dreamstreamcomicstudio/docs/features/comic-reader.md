@@ -311,7 +311,10 @@ read aloud; the owner's inline Read view opens the full-screen reader for it (be
 - **Opening it reading.** `open_reader {immersive: true, readAloud: true}` (a `ReaderRequest` with `readAloud`) opens the
   owner's full-screen reader past the cover intro and starts reading as soon as the device's voices are known; the tap
   that asked for it unlocks speech (`unlockSpeech`, one silent utterance, as iOS needs a gesture). Young and simple
-  creators get it as the **Read to me** chip on a finished comic (`simple-creation.md` § 6).
+  creators get it as the **Read to me** chip on a finished comic (`simple-creation.md` § 6), offered where the device
+  has a voice for the comic's own language. When the owner has an edition on screen in the Read tab that this device
+  cannot voice, the request opens the book in its own language instead (`ReaderTab`), so the tap reads aloud as the chip
+  promised; an edition the device can voice stays the one read.
 
 ### Table read (the owner's studio Read view)
 
@@ -386,7 +389,11 @@ before it. Governed people see a share of their usage ("about 4% of your usage")
 key reads dollars. When an approval to draw pages is already open in the studio (a `render_pages` approval: the Pages
 tab's rule, `boardModel.openPageRenderGate`), the page says "Waiting for your OK in the studio" and shows no second
 price; an open approval for something else (a translation, the cover, an edit) draws none of these pages and leaves the
-estimate and the Approve in place. A tap that starts nothing says why on this page, since the studio's card and error
+estimate and the Approve in place. A live plan of work holds the Approve back the same way, since a plan step never
+opens an approval (`shared/comic/workPlan.ts` `isPlanLive`): offered (the Plan of work card, or the Book card's
+**Make it!**) or paused (its Resume), the page says "Waiting for your OK in the studio" with no price, because that card
+is the one Approve and the one price; running, it says "Your plan is under way in the studio" (or "Drawing N pages"),
+with no price and nothing to tap, and each page appears in the book as it finishes. A tap that starts nothing says why on this page, since the studio's card and error
 banner sit behind the reader: the credit card's own words (`CreditCard.creditWords`: a share of the usage for governed
 people, "Ask a grown-up for more" for a young creator), a refusal notice, or the studio's error
 (`StoryboardReader.storyboardRefusal`), in ink, with the focus moved to it and **Back to the studio** below. Pages
@@ -507,16 +514,20 @@ and Share. Another language and Download stay. `immersive/PremiereNextSteps.tsx`
 recipes (ink on the paper; nothing coloured beside the price); `premiere/OwnerPremiereSteps.tsx` wires them:
 
 - **Grown-ups:** "What next?" · **Share a private link** (leaves the reader for the normal Share sheet: a read-only
-  link, readers may download) · **Publish to the Library** (the same sheet and its publish, with the PG-13 check and
-  every rule the sheet already has; the sheet is not changed here, and its defaults for young creators belong to
-  KID-4) · **Read again** · **Make a cover · {price}** only while
+  link, readers may download) · **Publish to the Library** (the same sheet opened on its Library choice: `ShareSheet`'s
+  `start="library"` takes the step a tap on "Library + link" takes once the sheet knows where the comic stands, so a
+  comic never published lands on the Library publish with its PG-13 check, a live link gets the usual "List it in the
+  Library?" ask, one already listed shows as it is, and a young creator still meets the grown-up check first) ·
+  **Read again** · **Make a cover · {price}** only while
   the cover has no art and is not drawing: the price in this person's terms (`useCostFormat`: a share of the usage on
   DreamStream's allowance, never dollars), sent as the board's own cover draw (`render_cover` with `quotedUsd`), so the
   server's approval rules and balance check apply exactly as on the Pages tab. The reader closes first, so the draw's
   progress or its approval is in view. "Start issue 2" is not offered.
 - **Young creators and the simple voice** (`kidsFinishFor`: an under-13 account, a young age said in this comic, or a
   young or simple voice): **Read it again** · **Read to me** (only when this device has a voice; it starts the book over,
-  read aloud) · **Make another**. No Library and no price: their steps never read the price sheet.
+  read aloud) · **Make another**, in the done chips' one order (`shared/comic/chipPolicy.ts` `doneSteps`): a young
+  person hears it first, so **Read to me** leads, filled; the simple voice reads first, so **Read it again** leads. With
+  no voice on the device, Read it again leads. No Library and no price: their steps never read the price sheet.
 
 **Replay** lives in the Read tab: once a comic has premiered, **Replay premiere** (`data-action="replay-premiere"`, its
 label folds to the icon below `lg`) shows the layer again; Read it opens the same premiere read. A replay writes

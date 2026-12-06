@@ -18,6 +18,7 @@ import { BookOpen, PenLine, RotateCcw, X } from 'lucide-react';
 import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import type { ComicDoc, Line } from '../../../shared/comic/doc';
 import { youngPersonIn } from '../../../shared/comic/voiceDoc';
+import { isPlanLive } from '../../../shared/comic/workPlan';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND, Z } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { heldBackPages, isBusy, openPageRenderGate, plural } from '../board/boardModel';
@@ -47,11 +48,14 @@ export type StoryboardStudio = Pick<StudioController, 'doc' | 'error' | 'act' | 
 
 /** What the last page offers (pure, so a test can read every case). */
 export type StoryboardEndState =
-  /** An approval to draw pages is already open in the studio: its Approve is the one, so no second price here. */
+  /**
+   * An approval to draw pages is already open in the studio, or a plan of work is offered or paused (the Book card's
+   * Make it!, the plan card's Approve or Resume): that is the one Approve, so no second price here.
+   */
   | { kind: 'waiting' }
   /** Pages to draw: the one estimate and the Approve (a draft plan) or the Draw (an approved one). */
   | { kind: 'draw'; draft: boolean; usd: number; pages: number; sheets: number; drawing: number; held: string }
-  /** Nothing to start: pages are drawing now. */
+  /** Nothing to start: pages are drawing now, or a running plan of work draws them next (`drawing` may be 0 then). */
   | { kind: 'drawing'; drawing: number }
   /** Only pages the plan check holds back are left (too many words for their panels): fixed in the studio, free. */
   | { kind: 'held'; held: string }
@@ -59,12 +63,18 @@ export type StoryboardEndState =
   | { kind: 'done' };
 
 export const storyboardEndState = (doc: ComicDoc, byok: boolean, prices?: Parameters<typeof estimatePlanRender>[2]): StoryboardEndState => {
-  // Only an approval that draws pages holds this Approve back (the Pages tab's rule): one for a translation, a cover or
-  // an edit draws none of these pages, and the server starts this draw beside it.
-  if (openPageRenderGate(doc)) return { kind: 'waiting' };
+  // An approval that draws pages holds this Approve back (the Pages tab's rule): one for a translation, a cover or an
+  // edit draws none of these pages, and the server starts this draw beside it. So does a plan of work that is the
+  // comic's open business (shared/comic/workPlan.ts isPlanLive): offered or paused, its card's Approve (the Book card's
+  // Make it!) or Resume is the one spend, priced once; running, it draws these pages itself. A plan step never opens a
+  // gate, so the gate alone would miss it.
+  const plan = doc.workPlan;
+  if (openPageRenderGate(doc) || (isPlanLive(plan) && plan?.status !== 'running')) return { kind: 'waiting' };
+  const running = isPlanLive(plan);
   const { pages, sheets, heldBack, estimate } = estimatePlanRender(doc, byok, prices);
   const held = heldBackPages(doc, heldBack.map((p) => p.id)).sentence;
   const drawing = busyPages(doc);
+  if (pages.length && running) return { kind: 'drawing', drawing };
   if (pages.length) return { kind: 'draw', draft: doc.planStatus !== 'approved', usd: estimate.usd, pages: pages.length, sheets: sheets.length, drawing, held };
   if (drawing) return { kind: 'drawing', drawing };
   if (held) return { kind: 'held', held };
@@ -221,7 +231,11 @@ export const StoryboardEnd: React.FC<StoryboardEndProps> = ({ studio, doc, activ
       </>
     );
   } else if (state.kind === 'drawing') {
-    body = <p className="max-w-[26rem] text-[14px]">Drawing {plural(state.drawing, 'page')}. Each one appears in this book as it finishes.</p>;
+    body = (
+      <p className="max-w-[26rem] text-[14px]">
+        {state.drawing ? `Drawing ${plural(state.drawing, 'page')}.` : 'Your plan is under way in the studio.'} Each page appears in this book as it finishes.
+      </p>
+    );
   } else if (state.kind === 'held') {
     body = <p className="max-w-[26rem] text-[14px] [overflow-wrap:anywhere]">{state.held}. Fit the words in the studio, free, then draw {state.held.includes(' are ') ? 'them' : 'it'}.</p>;
   } else {

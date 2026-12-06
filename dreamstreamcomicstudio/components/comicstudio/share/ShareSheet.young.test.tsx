@@ -168,3 +168,45 @@ describe('ShareSheet for a young creator', () => {
     expect(screen.getByText('Show my username')).toBeInTheDocument();
   });
 });
+
+describe('ShareSheet opened on the Library (the premiere End card’s "Publish to the Library")', () => {
+  const GROWN = { ...DEFAULT_CAPS, simple: true } as typeof YOUNG;
+
+  it('a comic never published opens on Library + link with its Publish, in place of the link', async () => {
+    const studio = studioWith(NEVER_PUBLISHED, GROWN);
+    vi.mocked(api.publishComic).mockResolvedValue(view({ visibility: 'public' }));
+    render(<ShareSheet studio={studio} open start="library" onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Library + link' })).toHaveAttribute('aria-checked', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(api.publishComic).toHaveBeenCalledWith(studio.doc!.id, expect.objectContaining({ visibility: 'public' })));
+  });
+
+  it('a live link asks first ("List it in the Library?"), as the tap does; nothing changes before the yes', async () => {
+    const studio = studioWith(view(), GROWN);
+    render(<ShareSheet studio={studio} open start="library" onClose={vi.fn()} />);
+    expect(await screen.findByRole('alertdialog', { name: 'List it in the Library?' })).toBeInTheDocument();
+    expect(api.updatePublication).not.toHaveBeenCalled();
+  });
+
+  it('already in the Library: the sheet shows it as it is', async () => {
+    const studio = studioWith(view({ visibility: 'public' }), GROWN);
+    render(<ShareSheet studio={studio} open start="library" onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Library + link' })).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('a young creator still meets the grown-up check first, never a straight Library publish', async () => {
+    const studio = studioWith(NEVER_PUBLISHED);
+    render(<ShareSheet studio={studio} open start="library" onClose={vi.fn()} />);
+    expect(await screen.findByRole('alertdialog', { name: 'Check with a grown-up' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    expect(api.publishComic).not.toHaveBeenCalled();
+  });
+
+  it('without `start` the sheet opens as it always did', async () => {
+    const studio = studioWith(NEVER_PUBLISHED, GROWN);
+    render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
+    expect(await screen.findByRole('radio', { name: 'Private' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+  });
+});

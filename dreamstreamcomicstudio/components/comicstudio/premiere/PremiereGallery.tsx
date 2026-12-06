@@ -175,8 +175,10 @@ const EndDemo: React.FC<{ who: Who }> = ({ who }) => {
             studio={studio}
             doc={doc}
             kids={who === 'young'}
+            {...(who === 'young' ? { voice: 'young' as const } : {})}
             readAgain={noop}
             onShare={noop}
+            onPublish={noop}
             onReadToMe={who === 'young' ? noop : undefined}
             onLeave={noop}
             fixedPrices

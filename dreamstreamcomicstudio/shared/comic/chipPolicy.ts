@@ -98,6 +98,13 @@ export const READ_IT: NextStep = { label: 'Read it', client: { type: 'open_reade
  */
 export const READ_TO_ME: NextStep = { label: 'Read to me', client: { type: 'open_reader', immersive: true, readAloud: true } };
 
+/**
+ * The done steps in their one order (the done chips below and the premiere's End card both read it): a young creator
+ * hears it first (Read to me · Read it); simple reads first (Read it · Read to me). Make another is the quiet last step.
+ */
+export const doneSteps = (voice: 'young' | 'simple'): readonly NextStep[] =>
+  voice === 'young' ? [READ_TO_ME, READ_IT, MAKE_ANOTHER] : [READ_IT, READ_TO_ME, MAKE_ANOTHER];
+
 /** The doc a chip table reads (the live comic; null while none is open). */
 export type ChipDocFacts = ComicDoc | null | undefined;
 
@@ -154,10 +161,8 @@ export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFac
     const read = kept.find((t) => isReadStep(stepOf(t))) ?? make(READ_IT);
     const extras = kept.filter((t) => !isDoneStateStep(stepOf(t)));
     if (extras.length) return [...extras, read];
-    // Done: a young creator hears it first (Read to me · Read it); simple reads first (Read it · Read to me). Make
-    // another is the quiet last chip (outside the cap).
-    const toMe = make(READ_TO_ME);
-    return voice === 'young' ? [toMe, read, make(MAKE_ANOTHER)] : [read, toMe, make(MAKE_ANOTHER)];
+    // Done: doneSteps' order (Make another is the quiet last chip, outside the cap), with the turn's own Read it kept.
+    return doneSteps(voice).map((s) => (s === READ_IT ? read : make(s)));
   }
   const noPlan = (doc?.planStatus ?? 'none') === 'none';
   const out: T[] = [];

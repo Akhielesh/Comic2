@@ -342,6 +342,9 @@ for the whole app (what to say, plain words, sentence-sized pieces, the language
 - **Listen first for the young and simple voices (KID-5).** On a Director reply in the young or simple voice, Listen
   moves up to sit right under the reply's words, before its More and its cards (many of these creators listen before
   they read), and it is there only when this device has a voice for the reply's language: no "no voice" note for them.
+  The check asks what Listen will speak (`ReadReplyAloud.replyReadingOf`: the reply's own language when its words say
+  it, else any local voice, through `useHasVoice(lang, confident)`), never the comic's language, so an English reply on
+  a Japanese comic keeps Listen on a device with an English voice.
   There it is a 48 px target with a hairline edge (`LISTEN_FIRST_BUTTON`), like the speaker on their choices. Every
   other voice keeps the small Listen on the action row beside the thumbs.
 

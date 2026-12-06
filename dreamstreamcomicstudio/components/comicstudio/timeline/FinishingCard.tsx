@@ -68,7 +68,20 @@ export const FinishingCard: React.FC<CardProps<FinishingCardData>> = ({ card, st
 };
 
 /** The card itself (the Gallery renders it with a fixed variant). */
-export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDoc; studio: StudioController; kids: boolean }> = ({ card, doc, studio, kids }) => {
+/**
+ * The studio a card reads: the controller, and (the live one) whether a Director turn is in flight. A plain fake (the
+ * Gallery) has no `messageBusy`, so `busy` stands in for it.
+ */
+type FinishingStudio = StudioController & { messageBusy?: boolean };
+
+/**
+ * A Director turn is in flight, so "Give me title ideas" waits (the composer's own rule, StudioComposer). Never the
+ * studio's `busy`: that stays true for the whole draw this card sits beside (the run's live work arrives on an attach
+ * stream), and the chip is for exactly that time.
+ */
+export const titleAskWaits = (studio: Pick<FinishingStudio, 'busy' | 'messageBusy'>): boolean => studio.messageBusy ?? studio.busy;
+
+export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDoc; studio: FinishingStudio; kids: boolean }> = ({ card, doc, studio, kids }) => {
   const edit = useTimelineEdit(studio);
   const [closing, setClosing] = useState(false);
   const [problem, setProblem] = useState('');
@@ -95,8 +108,9 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
     if (line === (reader.dedication || '')) return;
     edit.commit([{ op: 'reader', patch: { dedication: line } }], line ? 'Dedication added' : 'Dedication removed', { label: 'Change the dedication' });
   };
+  const askWaits = titleAskWaits(studio);
   const askIdeas = () => {
-    if (asked || studio.busy) return;
+    if (asked || askWaits) return;
     setAsked(true);
     void studio.send(TITLE_ASK);
   };
@@ -130,7 +144,7 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
   );
 
   const askChip = (
-    <ChipButton disabled={asked || studio.busy} onClick={askIdeas}>
+    <ChipButton disabled={asked || askWaits} onClick={askIdeas}>
       {asked ? 'Asked the Director' : TITLE_ASK}
     </ChipButton>
   );

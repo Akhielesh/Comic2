@@ -23,7 +23,7 @@
 //     controller kept by identity while only the streaming drafts change (useRowStudio), so a token delta re-renders
 //     only the row it streams into.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Feather, FileText, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
 import { newId, refInboxOf, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
 import { isHiddenSettle, settleOf, type CardSettle, type SettleIndex } from '../../../shared/comic/settle';
@@ -40,7 +40,7 @@ import { tileSources, type IsUnsignable, type TileSources } from './cards/render
 import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
 import { ReplyRating } from './ReplyRating';
-import { ReadReplyAloud } from '../../chat/ReadReplyAloud';
+import { ReadReplyAloud, replyReadingOf } from '../../chat/ReadReplyAloud';
 import { ReceiptRow } from './ReceiptRow';
 import { receiptShows } from '../../../shared/comic/receipt';
 import { DENSITY, FOCUS_RING, INK_TILE, RADIUS_CONTROL, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
@@ -597,6 +597,11 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // Read it · Make another once every page is drawn), then the cap and the no-chips-under-a-question rule.
   // "Read to me" (fn-readaloud) only where this device has a voice for the comic's language.
   const canReadAloud = useHasVoice(studio.doc ? studio.doc.format?.language || 'en' : null);
+  // Listen reads the reply itself, so the young and simple voices' Listen-first asks for a voice in the reply's own
+  // language (ReadReplyAloud's replyReadingOf: the language Listen will speak), not the comic's.
+  const replyWords = [text, folded.more].filter(Boolean).join('\n\n');
+  const replyReading = useMemo(() => (replyWords ? replyReadingOf(replyWords) : null), [replyWords]);
+  const canListen = useHasVoice(replyReading?.lang ?? null, replyReading?.confident ?? true);
   const chips = showSuggestions
     ? chipPolicy(
         voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
@@ -614,9 +619,9 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // the browser cannot speak, and a device with no voice for the reply's language says so (ReadReplyAloud). An older
   // reply keeps it quiet on a pointer that can hover, as its thumbs do.
   // The young and simple voices (KID-5): Listen comes first, right under the reply's words (many of them listen before
-  // they read), and only where this device has a voice for the comic's language (no "install a voice" there).
+  // they read), and only where this device has a voice for the reply's language (no "install a voice" there).
   const calm = !!studio.doc && (sv.voice === 'young' || sv.voice === 'simple');
-  const listenText = !streaming && draft === undefined && text && (!calm || canReadAloud) ? [text, folded.more].filter(Boolean).join('\n\n') : '';
+  const listenText = !streaming && draft === undefined && text && (!calm || canListen) ? replyWords : '';
   // A block of its own, never an inline box: alone in the reply's column an inline row sits in a line box that starts
   // right under the card above it (its gap is inside that line), and the line box takes the taps of a card's last
   // button where it reaches past the card (a finished drawing's Details and View the pages).

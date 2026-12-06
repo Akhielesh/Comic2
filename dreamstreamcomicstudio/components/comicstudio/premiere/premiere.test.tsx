@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { emptyRender, type ComicDoc } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import { doneSteps } from '../../../shared/comic/chipPolicy';
 import { PREMIERE_SINCE } from '../../../shared/comic/finish';
 import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { makeSampleDoc, makeStudio } from '../board/__fixtures__/sampleDoc';
+import { END_CARD_RECIPES } from '../immersive/EndCard';
 import { PremiereNextSteps } from '../immersive/PremiereNextSteps';
 import { OwnerPremiereSteps, coverToMake } from './OwnerPremiereSteps';
 import { PREMIERE_READ, PremiereHost, premieredOps } from './PremiereHost';
@@ -217,6 +219,48 @@ describe('the owner’s next steps at The End', () => {
     expect(readAgain).toHaveBeenCalled();
   });
 
+  it('a young creator hears it first: Read to me leads, filled, in the done chips’ one order (chipPolicy doneSteps)', () => {
+    const readToMe = vi.fn();
+    render(<PremiereNextSteps kids voice="young" readAgain={vi.fn()} onReadToMe={readToMe} onMakeAnother={vi.fn()} />);
+    const steps = document.querySelector('[data-part="premiere-steps"]') as HTMLElement;
+    const buttons = within(steps).getAllByRole('button');
+    const labels = buttons.map((b) => b.textContent!.trim());
+    expect(labels).toEqual(['Read to me', 'Read it again', 'Make another']);
+    // The same order as the young done chips, from the one definition.
+    expect(labels.map((l) => (l === 'Read it again' ? 'Read it' : l))).toEqual(doneSteps('young').map((s) => s.label));
+    expect(buttons[0]).toHaveAttribute('data-primary');
+    expect(buttons[0].className).toBe(END_CARD_RECIPES.filled);
+    expect(buttons[1].className).toBe(END_CARD_RECIPES.outlined);
+    expect(buttons[2].className).toBe(END_CARD_RECIPES.ghost);
+    fireEvent.click(buttons[0]);
+    expect(readToMe).toHaveBeenCalled();
+    cleanup();
+    // No voice for the book on this device: Read it again leads, filled.
+    render(<PremiereNextSteps kids voice="young" readAgain={vi.fn()} onMakeAnother={vi.fn()} />);
+    const without = within(document.querySelector('[data-part="premiere-steps"]') as HTMLElement).getAllByRole('button');
+    expect(without.map((b) => b.textContent!.trim())).toEqual(['Read it again', 'Make another']);
+    expect(without[0]).toHaveAttribute('data-primary');
+    cleanup();
+    // The simple voice reads first, as its done chips do.
+    render(<PremiereNextSteps kids voice="simple" readAgain={vi.fn()} onReadToMe={vi.fn()} onMakeAnother={vi.fn()} />);
+    const simple = within(document.querySelector('[data-part="premiere-steps"]') as HTMLElement).getAllByRole('button');
+    expect(simple.map((b) => b.textContent!.trim())).toEqual(['Read it again', 'Read to me', 'Make another']);
+    expect(doneSteps('simple').map((s) => s.label)).toEqual(['Read it', 'Read to me', 'Make another']);
+  });
+
+  it('grown-ups: Publish to the Library is its own step, not a second Share a private link', () => {
+    const doc = finished();
+    const onShare = vi.fn();
+    const onPublish = vi.fn();
+    render(<OwnerPremiereSteps studio={makeStudio(doc)} doc={doc} kids={false} readAgain={vi.fn()} onShare={onShare} onPublish={onPublish} onLeave={vi.fn()} fixedPrices />);
+    fireEvent.click(screen.getByRole('button', { name: /Publish to the Library/ }));
+    expect(onPublish).toHaveBeenCalledTimes(1);
+    expect(onShare).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Share a private link/ }));
+    expect(onShare).toHaveBeenCalledTimes(1);
+    expect(onPublish).toHaveBeenCalledTimes(1);
+  });
+
   it('the studio side: the cover price in ink from the board’s quote, sent as the board’s cover draw; kids never see it', () => {
     const doc = finished((d) => (d.cover = { ...d.cover, render: emptyRender() }));
     expect(coverToMake(doc)).toBe(true);
@@ -224,7 +268,7 @@ describe('the owner’s next steps at The End', () => {
     expect(coverToMake(finished((d) => (d.cover = { ...d.cover, render: { status: 'rendering', history: [] } })))).toBe(false);
     const studio = makeStudio(doc, { runClientAction: vi.fn() });
     const onLeave = vi.fn();
-    render(<OwnerPremiereSteps studio={studio} doc={doc} kids={false} readAgain={vi.fn()} onShare={vi.fn()} onLeave={onLeave} />);
+    render(<OwnerPremiereSteps studio={studio} doc={doc} kids={false} readAgain={vi.fn()} onShare={vi.fn()} onPublish={vi.fn()} onLeave={onLeave} />);
     const make = screen.getByRole('button', { name: /Make a cover · / });
     fireEvent.click(make);
     expect(onLeave).toHaveBeenCalled();
@@ -232,7 +276,7 @@ describe('the owner’s next steps at The End', () => {
     expect((studio.act as ReturnType<typeof vi.fn>).mock.calls[0][0].quotedUsd).toBeGreaterThan(0);
     cleanup();
     const kidStudio = makeStudio(doc, { runClientAction: vi.fn(), caps: { ...DEFAULT_CAPS, youngCreator: true } });
-    render(<OwnerPremiereSteps studio={kidStudio} doc={doc} kids readAgain={vi.fn()} onShare={vi.fn()} onLeave={onLeave} onReadToMe={vi.fn()} />);
+    render(<OwnerPremiereSteps studio={kidStudio} doc={doc} kids readAgain={vi.fn()} onShare={vi.fn()} onPublish={vi.fn()} onLeave={onLeave} onReadToMe={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /Make a cover/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Make another' }));
     expect(kidStudio.runClientAction).toHaveBeenCalledWith({ type: 'new_comic' });

@@ -68,7 +68,8 @@ describe('The finish line gallery demo', () => {
     const young = demo('end-young');
     const steps = young.querySelector('[data-part="premiere-steps"]') as HTMLElement;
     expect(steps).toHaveAttribute('data-kids');
-    expect(within(steps).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Read it again', 'Read to me', 'Make another']);
+    // A young creator hears it first: the young done chips' order (chipPolicy doneSteps).
+    expect(within(steps).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Read to me', 'Read it again', 'Make another']);
     expect(young.textContent).not.toMatch(/Library|Publish|cover|\$|¢/i);
 
     // Nothing reached the server (no price sheet read, no spend).

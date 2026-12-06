@@ -146,7 +146,7 @@ describe('Listen first for the young and simple voices (KID-5)', () => {
     });
   }
 
-  it('hidden where this device has no voice for the comic (no "install a voice" for them)', () => {
+  it('hidden where this device has no voice for the reply (no "install a voice" for them)', () => {
     synth.getVoices = () => [{ name: 'Cloud', lang: 'en-US', localService: false }] as never;
     try {
       render(<AssistantMessage msg={reply('Page 1 is ready.')} studio={calmStudio(true)} />);
@@ -154,6 +154,27 @@ describe('Listen first for the young and simple voices (KID-5)', () => {
     } finally {
       synth.getVoices = () => VOICES;
     }
+  });
+
+  it('asks for a voice in the reply’s own language, not the comic’s', () => {
+    // A comic in Japanese on a device with English and Arabic voices only: the English reply can be heard.
+    const ja = (young: boolean) => {
+      const studio = calmStudio(young);
+      return { ...studio, doc: { ...studio.doc!, format: { ...studio.doc!.format, language: 'ja' } } };
+    };
+    render(<AssistantMessage msg={reply('The first page is ready and the cat is in it. Shall we draw the next one?')} studio={ja(true)} />);
+    const listen = screen.getByRole('button', { name: 'Listen' });
+    expect(listen.closest('[data-listen-first]')).not.toBeNull();
+    fireEvent.click(listen);
+    expect(spoken[0].voice?.name).toBe('Ava');
+    cleanup();
+    // A Japanese reply on that device: no Japanese voice, so no Listen (and no "install a voice" for them).
+    render(<AssistantMessage msg={reply('最初のページができました。次のページを描きましょうか？')} studio={ja(false)} />);
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+    cleanup();
+    // The reverse: an English comic, an Arabic reply, an Arabic voice on the device: Listen is there.
+    render(<AssistantMessage msg={reply('تم تلوين الصفحة الأولى. هل نرسم الصفحة الثانية؟')} studio={calmStudio(true)} />);
+    expect(screen.getByRole('button', { name: 'Listen' }).closest('[data-listen-first]')).not.toBeNull();
   });
 
   it('every other voice keeps Listen beside the thumbs, after the reply (the quiet link size)', () => {

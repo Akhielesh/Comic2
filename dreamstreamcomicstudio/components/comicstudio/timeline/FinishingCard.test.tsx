@@ -9,7 +9,7 @@ import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { cardSettle } from '../../../shared/comic/settle';
 import { makeFakeStudio, makeSampleDoc } from '../conversation/testing/fixtures';
 import { CardRenderer } from '../conversation/cards/CardRenderer';
-import { FinishingCard, kidsCardFor, shownIdeas, titleOps, TITLE_ASK } from './FinishingCard';
+import { FinishingCard, kidsCardFor, shownIdeas, titleAskWaits, titleOps, TITLE_ASK } from './FinishingCard';
 
 afterEach(cleanup);
 
@@ -121,6 +121,28 @@ describe('the kids card', () => {
     fireEvent.change(who, { target: { value: 'Grandma' } });
     fireEvent.blur(who);
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'reader', patch: { dedication: 'For Grandma' } }], { label: 'Change the dedication' });
+  });
+
+  it('“Give me title ideas” works while the pages draw, and waits only for a Director turn', () => {
+    // Make it! is running: its live work arrives on an attach stream, so the studio is busy the whole draw, but no
+    // Director turn is in flight.
+    const studio = mount({ type: 'finishing', id: 'card_kids' }, { caps: young, busy: true, messageBusy: false });
+    expect(screen.getByText('Pick a title')).toBeTruthy();
+    const chip = screen.getByRole('button', { name: TITLE_ASK }) as HTMLButtonElement;
+    expect(chip.disabled).toBe(false);
+    fireEvent.click(chip);
+    expect(studio.send).toHaveBeenCalledWith(TITLE_ASK);
+    cleanup();
+    // A Director turn in flight: the chip waits (the composer's own rule).
+    const turn = mount({ type: 'finishing', id: 'card_kids' }, { caps: young, busy: true, messageBusy: true });
+    const waiting = screen.getByRole('button', { name: TITLE_ASK }) as HTMLButtonElement;
+    expect(waiting.disabled).toBe(true);
+    fireEvent.click(waiting);
+    expect(turn.send).not.toHaveBeenCalled();
+    // A studio with no turn flag at all (the Gallery's fake) falls back to `busy`.
+    expect(titleAskWaits({ busy: true })).toBe(true);
+    expect(titleAskWaits({ busy: false })).toBe(false);
+    expect(titleAskWaits({ busy: true, messageBusy: false })).toBe(false);
   });
 
   it('applies to young creators and to young or simple voices', () => {

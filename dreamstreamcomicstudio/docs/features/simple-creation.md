@@ -741,8 +741,9 @@ dollars. Running, paused and closed, the book keeps the plan of work's stepper r
 
 **The pickers** (`PicturePicker`) open on the existing bottom sheet on a phone and a popover elsewhere; Escape closes one
 and puts the focus back on its tile. Look offers three sample looks a page ("Different ones" brings the next three) and
-"Your drawing" when there are drawings. Length offers 4 · 6 · 8 pages (4 is a young creator's default), with the comic's
-own count when it is none of them. Friends renames (typed or said), adds and takes out a friend, and stays open for the
+"Your drawing" when there are drawings. Length offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the
+comic's own count when it is none of them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5),
+which the server's shorter book that fits (`shortBookOf`) reads too, so a change to a shape's lengths reaches both. Friends renames (typed or said), adds and takes out a friend, and stays open for the
 next one; a row shows the stored name whenever it is not being typed in (so an Undo brings the old name back). Each pick
 is a free, undoable patch (its own entry in the studio's Undo) with "Changed to 6 pages · Undo" under the tiles: a
 sample look is the Style tab's own patch, and "Your drawing" takes the sample look away again so the drawings guide the

@@ -3,6 +3,7 @@
 // A story's subject is never its reader, and the book's lettering is one the studio may write today.
 import { describe, expect, it } from 'vitest';
 import {
+  BOOK_LENGTHS,
   BOOK_SHAPES,
   SECONDS_PER_PAGE,
   YOUNG_ASK_MAX,
@@ -12,6 +13,7 @@ import {
   bookLine,
   bookShapeFor,
   draftShape,
+  lengthCounts,
   lengthOffered,
   lengthTiles,
   minutesWords,
@@ -221,6 +223,14 @@ describe('lengthTiles', () => {
   it('the comic’s own count joins as its own tile, in order', () => {
     expect(lengthTiles({ lengths: [4, 6, 8], pages: 4 }, 12).map((t) => t.id)).toEqual(['len-4', 'len-6', 'len-8', 'len-12']);
     expect(lengthTiles({ lengths: [4, 6, 8], pages: 4 }, 5).map((t) => t.id)).toEqual(['len-4', 'len-5', 'len-6', 'len-8']);
+  });
+
+  it('BOOK_LENGTHS is every length a shape offers, once, shortest first (the Book card and the server read it)', () => {
+    expect(BOOK_LENGTHS).toEqual([...new Set([...BOOK_SHAPES.littleKids.lengths, ...BOOK_SHAPES.kids.lengths])].sort((a, b) => a - b));
+    expect(BOOK_LENGTHS).toEqual([4, 6, 8]);
+    expect(lengthCounts(BOOK_LENGTHS, 6)).toEqual([4, 6, 8]);
+    expect(lengthCounts(BOOK_LENGTHS, 10)).toEqual([4, 6, 8, 10]);
+    expect(lengthCounts(BOOK_LENGTHS, 0)).toEqual([4, 6, 8]);
   });
 
   it('reading minutes come from about 40 seconds a page', () => {

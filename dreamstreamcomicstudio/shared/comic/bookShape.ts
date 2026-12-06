@@ -67,6 +67,15 @@ export const BOOK_SHAPES: Readonly<{ littleKids: ShapeRow; kids: ShapeRow; grown
   grown: null
 };
 
+/** Every book length a shape offers, shortest first: the Book card's Length tiles and the server's shorter book that
+ *  fits (workPlan.ts shortBookOf) both read this one list, so a change to a shape's lengths reaches both. */
+export const BOOK_LENGTHS: readonly number[] = [...new Set([...BOOK_SHAPES.littleKids.lengths, ...BOOK_SHAPES.kids.lengths])].sort((a, b) => a - b);
+
+/** The counts a Length picker offers: `lengths`, with the comic's own count joining when it is none of them (a young
+ *  creator's 12, say), so the picked tile is always one of them. Shortest first. */
+export const lengthCounts = (lengths: readonly number[], current: number): number[] =>
+  [...new Set([...lengths, current].filter((n) => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+
 /** A picture-book page read aloud takes about this long (the reading minutes on every Length tile). */
 export const SECONDS_PER_PAGE = 40;
 
@@ -249,19 +258,14 @@ export const aBookWords = (kind: ComicKind, pages: number): string => {
  * minutes. The comic's own count joins as its own tile when it is none of the three (a young creator's 12, say), so the
  * picked tile is always one of them.
  */
-export const lengthTiles = (shape: Pick<BookShape, 'lengths' | 'pages'>, current?: number): OptionChoice[] => {
-  const counts: number[] = [...shape.lengths];
-  const now = current ?? shape.pages;
-  if (!counts.includes(now)) counts.push(now);
-  counts.sort((a, b) => a - b);
-  return counts.map((n) => ({
+export const lengthTiles = (shape: Pick<BookShape, 'lengths' | 'pages'>, current?: number): OptionChoice[] =>
+  lengthCounts(shape.lengths, current ?? shape.pages).map((n) => ({
     id: `len-${n}`,
     label: pagesWords(n),
     consequence: minutesWords(n),
     visual: { kind: 'pages', count: n },
     action: { type: 'patch', ops: [{ op: 'format', patch: { pageCount: n } }] }
   }));
-};
 
 /**
  * The ops that make this comic the shape's book, only what differs: the format (kind, the picture-book page — each

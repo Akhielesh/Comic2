@@ -21,7 +21,8 @@ import { stepLabel } from '../../../shared/comic/workPlan';
 import { WorkPlanCard } from '../conversation/cards/WorkPlanCard';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeUndoEntry, type UndoEntry } from '../useUndo';
-import { BookCard, drawingLookOps, friendsWords, lengthWords, lengthsWith, lookChoicesFor } from './BookCard';
+import { BOOK_LENGTHS } from '../../../shared/comic/bookShape';
+import { BookCard, drawingLookOps, friendsWords, lengthWords, lookChoicesFor } from './BookCard';
 
 const SIMPLE = { simple: true } as Partial<StudioCaps> as StudioCaps;
 const YOUNG = {
@@ -123,9 +124,7 @@ const drawingRef = {
 } as never;
 
 describe('Book card words', () => {
-  it('lengths are 4 · 6 · 8, with the comic’s own count joining when it is none of them', () => {
-    expect(lengthsWith(4)).toEqual([4, 6, 8]);
-    expect(lengthsWith(10)).toEqual([4, 6, 8, 10]);
+  it('a length reads its pages and its reading minutes', () => {
     expect(lengthWords(4)).toBe('4 pages · about 3 minutes');
   });
   it('friends read as the lead and how many more', () => {
@@ -253,7 +252,8 @@ describe('Book card', () => {
     fireEvent.click(tile);
     const dialog = await screen.findByRole('dialog', { name: 'How long' });
     const radios = within(dialog).getAllByRole('radio');
-    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual(['4 pages · about 3 minutes', '6 pages · about 4 minutes', '8 pages · about 6 minutes']);
+    // The lengths are bookShape.ts's (owner decision 5), the one list the server's shorter book reads too.
+    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual(BOOK_LENGTHS.map(lengthWords));
     expect(radios[0]).toHaveAttribute('aria-checked', 'true');
     expect(radios[0]).toHaveAttribute('tabindex', '0');
     radios[0].focus();
@@ -267,6 +267,16 @@ describe('Book card', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Changed to 6 pages · Undo'));
     fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
     expect(studio.undo).toHaveBeenCalledTimes(1);
+  });
+
+  it('the comic’s own count joins the Length tiles when it is none of the book lengths, and is the picked one', async () => {
+    const studio = makeFakeStudio({ doc: docWith(bookOf(), { format: { ...makeSampleDoc().format, pageCount: 12 } }), byok: true, caps: SIMPLE });
+    render(<BookCard plan={bookOf()} studio={studio} pickerPresentation="popover" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Length: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'How long' });
+    const radios = within(dialog).getAllByRole('radio');
+    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual([...BOOK_LENGTHS, 12].map(lengthWords));
+    expect(radios[radios.length - 1]).toHaveAttribute('aria-checked', 'true');
   });
 
   it('Escape closes a picker and puts focus back on its tile', async () => {

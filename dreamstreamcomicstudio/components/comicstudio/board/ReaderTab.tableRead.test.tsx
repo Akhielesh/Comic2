@@ -8,7 +8,8 @@ import { ReaderTab } from './ReaderTab';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus';
-import { resetSpeechForTests } from '../../../services/speech';
+import { resetSpeechForTests, unlockSpeech } from '../../../services/speech';
+import { teluguEdition } from '../export/__fixtures__/books';
 import { pageImageCache } from '../immersive/pageImageCache';
 
 type Utterance = { text: string; volume?: number; onend?: () => void };
@@ -145,5 +146,51 @@ describe('ReaderTab: Table read', () => {
     fireEvent.click(screen.getByTestId('reader-hud-read-to-me'));
     expect(screen.getByTestId('narration-bar')).toBeInTheDocument();
     expect(screen.queryByTestId('narration-flag')).toBeNull();
+  });
+});
+
+describe('ReaderTab: Read to me on an edition this device cannot voice', () => {
+  const withTelugu = () =>
+    makeSampleDoc((d) => {
+      d.i18n = { editions: { te: teluguEdition() }, glossary: [] };
+    });
+  const tab = (studio: ReturnType<typeof makeStudio>, doc: ReturnType<typeof makeSampleDoc>) => (
+    <FormFactorProvider value={formFactorFor({ w: 1280, h: 800 })}>
+      <ReaderTab studio={studio} doc={doc} />
+    </FormFactorProvider>
+  );
+  const pickTelugu = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /తెలుగు/ }));
+
+  it('opens the book in its own language and reads it aloud, as the chip promised', () => {
+    // English voices only: the done chip checked the comic's own language (English) and offered Read to me.
+    const doc = withTelugu();
+    const studio = makeStudio(doc);
+    const { rerender } = render(tab(studio, doc));
+    pickTelugu();
+    expect(within(screen.getByRole('radiogroup', { name: 'Reading language' })).getByRole('radio', { name: /తెలుగు/ })).toHaveAttribute('aria-checked', 'true');
+    // The chip's tap (useStudio's open_reader readAloud) unlocks speech, then asks the Read tab.
+    unlockSpeech();
+    rerender(tab({ ...studio, readerRequest: { seq: 1, immersive: true, guided: false, readAloud: true } }, doc));
+    const reader = screen.getByTestId('immersive-reader');
+    expect(within(reader).getByTestId('narration-bar')).toHaveAttribute('data-status', 'playing');
+    expect(spoken.filter((u) => u.text.trim()).map((u) => u.text)).toEqual(['Old Delhi. Before the heat.']);
+  });
+
+  it('an edition the device can voice stays the one read aloud', () => {
+    voices = [
+      { name: 'Ava', lang: 'en-US', localService: true, default: true },
+      { name: 'Geeta', lang: 'te-IN', localService: true }
+    ];
+    const doc = withTelugu();
+    const studio = makeStudio(doc);
+    const { rerender } = render(tab(studio, doc));
+    pickTelugu();
+    unlockSpeech();
+    rerender(tab({ ...studio, readerRequest: { seq: 2, immersive: true, guided: false, readAloud: true } }, doc));
+    const reader = screen.getByTestId('immersive-reader');
+    expect(within(reader).getByTestId('narration-bar')).toHaveAttribute('data-status', 'playing');
+    const said = spoken.filter((u) => u.text.trim()).map((u) => u.text);
+    expect(said).toHaveLength(1);
+    expect(said[0]).not.toBe('Old Delhi. Before the heat.');
   });
 });

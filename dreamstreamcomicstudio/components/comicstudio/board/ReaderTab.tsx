@@ -233,6 +233,8 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [state, setState] = useState<ExportState>({ kind: 'idle' });
   const [sheetOpen, setSheetOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  // The premiere End card's "Publish to the Library" opens the Share sheet on its Library choice.
+  const [shareStart, setShareStart] = useState<'library' | undefined>(undefined);
   const [lookOpen, setLookOpen] = useState(false);
   // `readAloud`: open reading aloud (a Read to me chip, Table read). `tableRead`: the owner's Table read ("Flag this line").
   // `premiere` (fn-premiere): the cover intro once more, ending on the owner's next steps.
@@ -257,6 +259,9 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const L = useReaderLanguage({ doc, includeDrafts: true, persist: false, env: STUDIO_LANGUAGE_ENV });
   const localized = L.localized ?? doc;
   const source = doc.format.language || 'en';
+  // Whether this device has a voice for the edition on screen, and for the comic's own language (Read to me, Table read).
+  const editionHasVoice = useHasVoice(L.lang);
+  const sourceHasVoice = useHasVoice(source);
   const editionName = sameLanguage(L.lang, source) ? '' : languageSpec(L.lang)?.english || L.lang;
   const switchOptions = languageSwitchOptions(doc);
   const shareUrl = liveShareUrl(studio);
@@ -314,7 +319,12 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
     if (request.storyboard) {
       if (storyboardOffered(doc)) setStoryboard(true);
     } else if (request.premiere) openPremiere();
-    else if (request.immersive || request.guided) setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
+    else if (request.immersive || request.guided) {
+      // Read to me (a done chip, offered where this device has a voice for the comic's language) on an edition this
+      // device cannot voice: the book opens in its own language instead, so the tap reads aloud as it promised.
+      if (request.readAloud && !editionHasVoice && sourceHasVoice && !sameLanguage(L.lang, source)) L.setLang(source);
+      setImmersive(request.readAloud ? { intro: false, readAloud: true } : { intro: !!request.intro });
+    }
     else if (request.share) setShareOpen(true);
     // The doc is read once, for this request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -471,7 +481,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   };
   // Table read (fn-readaloud): the owner hears the comic read aloud by this device (free) and flags lines that do not
   // sound right. Offered only when the device has a voice for the edition on screen.
-  const canTableRead = useHasVoice(L.lang);
+  const canTableRead = editionHasVoice;
   const tableFlags = useTableReadFlags(doc);
   const openStoryboard = () => {
     setSheetOpen(false);
@@ -769,7 +779,15 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           <p className="px-2.5 pb-1.5 text-[11px] leading-snug text-[var(--ds-muted)]">Made on your device — free, no AI cost.</p>
         </div>
       </AdaptiveSheet>
-      <ShareSheet studio={studio} open={shareOpen} onClose={() => setShareOpen(false)} />
+      <ShareSheet
+        studio={studio}
+        open={shareOpen}
+        start={shareStart}
+        onClose={() => {
+          setShareOpen(false);
+          setShareStart(undefined);
+        }}
+      />
       {immersive && (
         <ImmersiveReader
           key={readerRun}
@@ -790,9 +808,17 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
                       studio={studio}
                       doc={doc}
                       kids={premiereKids}
+                      // The done chips' order (chipPolicy doneSteps): the simple voice reads first, a young person hears it first.
+                      voice={voice.voice === 'simple' ? 'simple' : 'young'}
                       readAgain={readAgain}
                       onShare={() => {
                         setImmersive(null);
+                        setShareStart(undefined);
+                        setShareOpen(true);
+                      }}
+                      onPublish={() => {
+                        setImmersive(null);
+                        setShareStart('library');
                         setShareOpen(true);
                       }}
                       onReadToMe={

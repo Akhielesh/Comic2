@@ -5,16 +5,21 @@
 //     Library (the same sheet's publish, with its PG-13 check), and Make a cover when the cover is not drawn yet (the
 //     board's own cover draw, so the usual Approve rules apply; its price in ink beside the words). Start issue 2 is
 //     not offered.
-//   - Young creators and the simple voice: Read it again, Read to me, Make another. No Library, no prices.
+//   - Young creators and the simple voice: Read it again, Read to me, Make another, in the done chips' one order
+//     (shared/comic/chipPolicy.ts doneSteps): a young creator hears it first, so Read to me leads; simple reads first.
+//     The first step is the filled one. No Library, no prices.
 // Ink on the paper like the rest of the End card (END_CARD_RECIPES): no colour, no spark, and nothing beside the price.
 
 import React from 'react';
-import { ImagePlus, LibraryBig, Plus, RotateCcw, Share2, Volume2 } from 'lucide-react';
+import { ImagePlus, LibraryBig, Plus, RotateCcw, Share2, Volume2, type LucideIcon } from 'lucide-react';
+import { MAKE_ANOTHER, READ_TO_ME, doneSteps } from '../../../shared/comic/chipPolicy';
 import { END_CARD_RECIPES } from './EndCard';
 
 export interface PremiereNextStepsProps {
   /** Young creators and the simple voice get the kids' three. */
   kids: boolean;
+  /** The kids' order (doneSteps): 'young' puts Read to me first, 'simple' (the default) Read it again. */
+  voice?: 'young' | 'simple';
   readAgain(): void;
   onShare?: () => void;
   onPublish?: () => void;
@@ -26,24 +31,38 @@ export interface PremiereNextStepsProps {
 
 const ICON = 'h-4 w-4 shrink-0';
 
-export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, readAgain, onShare, onPublish, cover, onReadToMe, onMakeAnother }) => {
+interface KidStep {
+  id: string;
+  label: string;
+  Icon: LucideIcon;
+  onClick(): void;
+  quiet: boolean;
+}
+
+export const PremiereNextSteps: React.FC<PremiereNextStepsProps> = ({ kids, voice = 'simple', readAgain, onShare, onPublish, cover, onReadToMe, onMakeAnother }) => {
   const { filled, outlined, ghost } = END_CARD_RECIPES;
   if (kids) {
+    // The done chips' order; a step this reader cannot take (no voice for the book) drops out and the next leads.
+    const steps = doneSteps(voice)
+      .map((s): KidStep | null =>
+        s === READ_TO_ME
+          ? onReadToMe
+            ? { id: 'to-me', label: 'Read to me', Icon: Volume2, onClick: onReadToMe, quiet: false }
+            : null
+          : s === MAKE_ANOTHER
+            ? onMakeAnother
+              ? { id: 'another', label: 'Make another', Icon: Plus, onClick: onMakeAnother, quiet: true }
+              : null
+            : { id: 'again', label: 'Read it again', Icon: RotateCcw, onClick: readAgain, quiet: false }
+      )
+      .filter((s): s is KidStep => !!s);
     return (
       <div className="mt-2 flex max-w-full flex-wrap justify-center gap-2" data-part="premiere-steps" data-kids="">
-        <button type="button" onClick={readAgain} className={filled} data-primary="">
-          <RotateCcw className={ICON} aria-hidden /> Read it again
-        </button>
-        {onReadToMe && (
-          <button type="button" onClick={onReadToMe} className={outlined}>
-            <Volume2 className={ICON} aria-hidden /> Read to me
+        {steps.map(({ id, label, Icon, onClick, quiet }, i) => (
+          <button key={id} type="button" onClick={onClick} className={quiet ? ghost : i === 0 ? filled : outlined} {...(i === 0 && !quiet ? { 'data-primary': '' } : {})}>
+            <Icon className={ICON} aria-hidden /> {label}
           </button>
-        )}
-        {onMakeAnother && (
-          <button type="button" onClick={onMakeAnother} className={ghost}>
-            <Plus className={ICON} aria-hidden /> Make another
-          </button>
-        )}
+        ))}
       </div>
     );
   }

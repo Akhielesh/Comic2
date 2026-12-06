@@ -1,13 +1,14 @@
 // The owner's next steps at The End of their premiere (fn-premiere; docs/features/comic-reader.md § Premiere): the
 // studio side of immersive/PremiereNextSteps, rendered on the End card of the owner's own reader only (ReaderTab).
 //
-//   - Grown-ups: Share a private link and Publish to the Library both open the normal Share sheet (a read-only link
-//     that readers may download; publishing keeps its PG-13 check and every rule the sheet already has). Make a cover
+//   - Grown-ups: Share a private link opens the normal Share sheet (a read-only link that readers may download);
+//     Publish to the Library opens the same sheet on its Library choice (onPublish; publishing keeps its PG-13 check
+//     and every rule the sheet already has, a live comic's ask-first included). Make a cover
 //     shows only while the cover has no art and is not drawing: its price in this person's terms (useCostFormat: never
 //     $ for an allowance account), in ink, sent as the board's own cover draw (render_cover with the quote), so the
 //     server's approval rules and balance check apply as they do on the Pages tab.
-//   - Young creators and the simple voice: Read it again · Read to me · Make another. No Library, no price, and the
-//     price sheet is never even read for them.
+//   - Young creators and the simple voice: Read it again · Read to me · Make another, in the done chips' order for
+//     their voice (`voice`: young hears it first). No Library, no price, and the price sheet is never even read for them.
 
 import React from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
@@ -21,9 +22,13 @@ export interface OwnerPremiereStepsProps {
   studio: StudioController;
   doc: ComicDoc;
   kids: boolean;
+  /** The kids' order (chipPolicy doneSteps): 'young' puts Read to me first. */
+  voice?: 'young' | 'simple';
   readAgain(): void;
-  /** Leave the reader for the Share sheet (Share a private link, Publish to the Library). */
+  /** Leave the reader for the Share sheet (Share a private link). */
   onShare(): void;
+  /** Leave the reader for the Share sheet on its Library choice (Publish to the Library). */
+  onPublish(): void;
   /** Read it aloud from the cover (only when this device has a voice for the book). */
   onReadToMe?: () => void;
   /** Leave the reader (before the cover draw, so its progress or approval is in view). */
@@ -35,7 +40,7 @@ export interface OwnerPremiereStepsProps {
 /** The cover still needs drawing: no art yet and nothing drawing it. */
 export const coverToMake = (doc: Pick<ComicDoc, 'cover'>): boolean => !hasImage(doc.cover?.render) && !isBusy(doc.cover?.render);
 
-export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, doc, kids, readAgain, onShare, onReadToMe, onLeave, fixedPrices }) => {
+export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, doc, kids, voice, readAgain, onShare, onPublish, onReadToMe, onLeave, fixedPrices }) => {
   const cost = useCostFormat(studio.caps);
   // Kids never see a price: their steps never read the price sheet.
   const prices = useStudioPrices(kids || fixedPrices ? null : studio);
@@ -44,9 +49,10 @@ export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, 
   return (
     <PremiereNextSteps
       kids={kids}
+      {...(voice ? { voice } : {})}
       readAgain={readAgain}
       onShare={onShare}
-      onPublish={onShare}
+      onPublish={onPublish}
       cover={
         makeCover
           ? {

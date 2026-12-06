@@ -40,7 +40,7 @@ import {
 } from '../../../shared/comic/doc.js';
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
-import { BOOK_SHAPES } from '../../../shared/comic/bookShape.js';
+import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
 import { plainCopy } from '../../../shared/comic/voice.js';
 import {
   bookPlanFor,
@@ -192,9 +192,6 @@ export async function priceRunSteps(ctx: StudioContext, needs: readonly StepNeed
   }
   return steps;
 }
-
-/** Every book length a shape offers (owner decision 5), shortest first. */
-const BOOK_LENGTHS: readonly number[] = [...new Set([...BOOK_SHAPES.littleKids.lengths, ...BOOK_SHAPES.kids.lengths])].sort((a, b) => a - b);
 
 /**
  * A book offer the payer cannot cover: the longest shorter book that would fit (`fits`), from the book lengths, at

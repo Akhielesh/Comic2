@@ -395,6 +395,32 @@ describe('storyboardEndState', () => {
     expect(storyboardEndState(done, false)).toEqual({ kind: 'done' });
   });
 
+  it('a live plan of work holds the one Approve: no second price or Approve on the last page', () => {
+    const steps = [{ id: 'ws_1', kind: 'pages' as const, label: 'Draw 2 pages', usd: 0.2, status: 'todo' as const }];
+    const planned = (kind: 'run' | 'book', status: 'proposed' | 'running' | 'paused' | 'done' | 'declined') =>
+      planDoc((d) => (d.workPlan = { id: 'wp_sb', kind, status, steps, createdAt: 1 }));
+    // A proposed plan (the Plan of work card, or the Book card's Make it!) and a paused one: their own card is the
+    // Approve, so the last page says it is waiting and shows no price.
+    expect(storyboardEndState(planned('run', 'proposed'), false)).toEqual({ kind: 'waiting' });
+    expect(storyboardEndState(planned('book', 'proposed'), false)).toEqual({ kind: 'waiting' });
+    expect(storyboardEndState(planned('run', 'paused'), false)).toEqual({ kind: 'waiting' });
+    // A running plan draws these pages itself: the last page says so, with no Approve and no price.
+    expect(storyboardEndState(planned('book', 'running'), false)).toEqual({ kind: 'drawing', drawing: 0 });
+    // A finished or declined plan no longer holds anything back.
+    expect(storyboardEndState(planned('run', 'done'), false).kind).toBe('draw');
+    expect(storyboardEndState(planned('book', 'declined'), false).kind).toBe('draw');
+  });
+
+  it('while a running plan draws, the last page names the work under way and offers nothing to approve', async () => {
+    const doc = planDoc((d) => (d.workPlan = { id: 'wp_sb', kind: 'book', status: 'running', steps: [], createdAt: 1 }));
+    render(<StoryboardReader studio={studioOf(doc)} doc={doc} onExit={() => undefined} onReadDrawn={() => undefined} />);
+    key('End');
+    const end = await screen.findByTestId('storyboard-end');
+    expect(end.textContent).toContain('Your plan is under way in the studio.');
+    expect(end.textContent).not.toMatch(NO_DOLLARS);
+    expect(within(end).queryByRole('button', { name: /Approve|Draw/ })).toBeNull();
+  });
+
   it('Read to me stays: it reads the planned pages’ scripted lines too, in reading order', () => {
     const spoken: Array<{ text: string }> = [];
     vi.stubGlobal('speechSynthesis', {

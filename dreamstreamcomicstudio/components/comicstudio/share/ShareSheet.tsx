@@ -53,6 +53,9 @@ export interface ShareSheetProps {
   studio: StudioController;
   open: boolean;
   onClose(): void;
+  /** 'library': open on the Library choice (the premiere End card's "Publish to the Library"), as a tap on
+   *  "Library + link" would: a young creator's grown-up check and a live comic's ask-first still come first. */
+  start?: 'library';
 }
 
 type Layout = 'bottom' | 'side' | 'dialog' | 'wide';
@@ -189,7 +192,7 @@ function useHandmadeKit(on: boolean): { kit: HandmadeShareKit | null; failed: bo
   return { kit, failed, retry: () => setAttempt((n) => n + 1) };
 }
 
-export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose }) => {
+export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, start }) => {
   const doc = studio.doc;
   const { user } = useAuth();
   const view = studio.publication;
@@ -376,6 +379,14 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
   // The names check and the by-line, once per doc (never on each render: the sheet re-renders while it is dragged).
   const handmadeCheck = useMemo(() => (doc?.handmade ? namesCheck(doc) : null), [doc]);
   const handmadeByline = useMemo(() => (doc?.handmade && handmadeKit ? handmadeKit.bylineViewOf(doc) : null), [doc, handmadeKit]);
+  // Opened on the Library (`start`): once the sheet knows where the comic stands, the same step a tap on "Library +
+  // link" takes (`choose`, set below each render), in place of the family link's preselect.
+  const libraryStart = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!open || start !== 'library' || (handmade && !handmadeKit) || preselected.current || check !== 'ok') return;
+    preselected.current = true;
+    libraryStart.current?.();
+  }, [open, start, handmade, handmadeKit, check]);
   useEffect(() => {
     if (!open || !defaults.preselectLink || (handmade && !handmadeKit) || preselected.current || check !== 'ok') return;
     preselected.current = true;
@@ -443,6 +454,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose })
     if (v === 'public') return setConfirm('public');
     setConfirm(null);
     void run(() => updatePublication(doc.id, { visibility: v }));
+  };
+  // Already in the Library: the sheet shows it as it is.
+  libraryStart.current = () => {
+    if (current !== 'public') choose('public');
   };
   const publish = (request: PublishRequest) => void run(() => publishComic(doc.id, request));
   // Pages the owner already left out (consented exclusions) stay out of an Update while publishing would

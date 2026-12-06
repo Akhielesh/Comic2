@@ -217,13 +217,15 @@ export function useSpeechVoices(): readonly SpeechSynthesisVoice[] {
 export const voiceFor = <V extends SpeechSynthesisVoice>(voices: readonly V[], lang: string): V | null => pickReadAloudVoice(voices, lang, true);
 
 /**
- * Whether this device can read `lang` aloud with a local voice (controls that speak hide otherwise). A component
- * re-renders only when the answer changes, not when the list does (every reply in a long thread asks).
+ * Whether this device can read `lang` aloud with a local voice (controls that speak hide otherwise). `confident`
+ * false (a reply whose words did not say its language: Listen then reads it in any local voice) asks for any local
+ * voice, as pickReadAloudVoice picks one. A component re-renders only when the answer changes, not when the list does
+ * (every reply in a long thread asks).
  */
-export function useHasVoice(lang: string | null | undefined): boolean {
+export function useHasVoice(lang: string | null | undefined, confident = true): boolean {
   return useSyncExternalStore(
     subscribeVoices,
-    () => !!lang && speechSupported() && voiceFor(voicesNow(), lang) !== null,
+    () => !!lang && speechSupported() && pickReadAloudVoice(voicesNow(), lang, confident) !== null,
     () => false
   );
 }

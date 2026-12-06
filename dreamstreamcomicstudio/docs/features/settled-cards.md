@@ -514,6 +514,9 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
   - **Young creators and the simple voice** (`kidsCardFor`, the same rule as the premiere's steps): "Who is it for?"
     (writes the dedication as “For {name}”, or keeps a sentence the child wrote, ≤140: `dedicationFor`) and "Pick a
     title" with up to three short picks (labels of at most four words). No book-page switches, no page turn, no price.
+  - **"Give me title ideas"** works the whole time the pages draw: it waits only for a Director turn in flight
+    (`studio.messageBusy`, the composer's own rule, `titleAskWaits`), never for the drawing itself, whose live work
+    keeps `studio.busy` on until the last page lands.
   - **Skip / Done:** the card's one server call, `skip_finishing { cardId }` (free): it stamps the card `skipped: true`
     with a message patch, so a reload and another device read the same settled line. It reads Done once anything on
     the card is set.

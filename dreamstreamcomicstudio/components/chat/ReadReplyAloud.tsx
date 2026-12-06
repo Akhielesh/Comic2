@@ -13,6 +13,20 @@ import { speak, speechSupported, stopSpeaking, type SpeechHandle } from '../../s
 // streaming reply used to cut its own reading off at the next word; Listen now waits for the turn to finish,
 // ChatMessageView).
 
+/**
+ * What Listen reads for `text` and in which language: its spoken text, the language (the reply's own when its words
+ * say so, else the device's), and whether the reply's words said it (`confident`). A control that offers Listen asks
+ * the same question (services/speech.ts useHasVoice with this language), so it never shows Listen for a reply this
+ * device cannot voice, nor hides it for one it can. Null when there is nothing to read.
+ */
+export const replyReadingOf = (text: string): { spokenText: string; lang: string; confident: boolean } | null => {
+  const spokenText = toSpokenText(text);
+  if (!spokenText) return null;
+  const nav = typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [];
+  const { lang, confident } = readAloudLang(spokenText, nav, typeof document !== 'undefined' ? document.documentElement.lang : '');
+  return { spokenText, lang, confident };
+};
+
 /** Stop whatever is being read aloud (the composer calls it when a voice take starts: the mic must not hear it). */
 export const stopReadingAloud = (): void => {
   stopSpeaking();
@@ -60,13 +74,9 @@ export function ReadReplyAloud({ text, resetKey, autoPlay = false, className }: 
 
   const start = (fromAuto: boolean) => {
     const synth = window.speechSynthesis;
-    const spokenText = toSpokenText(textRef.current);
-    if (!spokenText) return;
-    const { lang, confident } = readAloudLang(
-      spokenText,
-      typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [],
-      document.documentElement.lang
-    );
+    const reading = replyReadingOf(textRef.current);
+    if (!reading) return;
+    const { spokenText, lang, confident } = reading;
     const voices = synth.getVoices();
     // An automatic reading that lands before the device listed its voices waits for the list once.
     if (fromAuto && voices.length === 0 && typeof synth.addEventListener === 'function') {

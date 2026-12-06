@@ -18,7 +18,7 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, Plus, Trash2 } from 'lucide-react';
-import { minutesWords, pagesWords } from '../../../shared/comic/bookShape';
+import { BOOK_LENGTHS, lengthCounts, minutesWords, pagesWords } from '../../../shared/comic/bookShape';
 import { newId, type Character, type ComicDoc, type WorkPlan } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { sheetTargets } from '../../../shared/comic/plan';
@@ -42,10 +42,6 @@ import { LookArt } from '../library/LookArt';
 import { PicturePicker, PickerTiles, type PickerTile } from './PicturePicker';
 
 type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor'>;
-
-/** The book's lengths (owner decision 5: 4 · 6 · 8), the comic's own count joining when it is none of them. */
-export const BOOK_CARD_LENGTHS: readonly number[] = [4, 6, 8];
-export const lengthsWith = (pages: number): number[] => [...new Set([...BOOK_CARD_LENGTHS, pages].filter((n) => n > 0))].sort((a, b) => a - b);
 
 /** "4 pages · about 3 minutes". */
 export const lengthWords = (pages: number): string => `${pagesWords(pages)} · ${minutesWords(pages)}`;
@@ -382,7 +378,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
     }))
   ];
 
-  const lengthTiles: PickerTile[] = lengthsWith(pages).map((n) => ({
+  // The book lengths from bookShape.ts (owner decision 5), the comic's own count joining when it is none of them.
+  const lengthTiles: PickerTile[] = lengthCounts(BOOK_LENGTHS, pages).map((n) => ({
     id: `pages-${n}`,
     label: pagesWords(n),
     line: minutesWords(n),
