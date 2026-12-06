@@ -121,9 +121,9 @@ describe('features registry', () => {
   it('folds feature modules: built-ins win, first registration wins, sorted by order', () => {
     // breakdown (mock) wins over timeline's duplicate; refs is the real P1-REFS card.
     // credit is the real usage feature's money card (credit-safety.md); model_outage is the real W-M reliability card;
-    // handmade_plan is Handmade Books' storyboard card; look is the Look card (Your drawings lead); history is Comic
-    // History's (registered last, lowest precedence).
-    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'history']);
+    // handmade_plan is Handmade Books' storyboard card; look is the Look card and style_check the Style check (Your
+    // drawings lead); history is Comic History's (registered last, lowest precedence).
+    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'style_check', 'history']);
     expect(registeredCard('notice')).toBeUndefined();
     expect(BUILTIN_CARD_TYPES.has('recap')).toBe(true);
     // history (real, 510) sits right after the mocked media tab (500).
