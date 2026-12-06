@@ -89,7 +89,10 @@
     "COMIC_QC_V2": "admins",
     // The Director's simple and young voices, the per-comic voice choice and More (docs/features/simple-creation.md).
     // Free: words only, no model call of its own. A kill switch: "off" = everyone hears the balanced voice; + deploy.
-    "COMIC_SIMPLE": "all"
+    "COMIC_SIMPLE": "all",
+    // Your drawings lead (docs/features/style-from-drawings.md): a comic's own drawings as its look on every page.
+    // On for everyone (owner decision #22), kept as a kill switch: "off" = today's behaviour; + deploy.
+    "COMIC_STYLE_SAMPLES": "all"
   },
 
   "d1_databases": [

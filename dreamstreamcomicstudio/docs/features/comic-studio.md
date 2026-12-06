@@ -363,3 +363,30 @@ the preview, on the server for good). The child's cover becomes the comic's cove
 
 The whole feature: [`handmade-books.md`](handmade-books.md).
 
+
+## Your drawings lead (STY-1)
+
+Behind `COMIC_STYLE_SAMPLES` (production `all`, a kill switch; off = today byte for byte). A comic's own drawings can
+lead its look: `doc.style.lead: 'samples'` with a drawing in Style that can be sent. Then every page, sheet, cover and
+edit carries up to 3 of them (the starred one first, hidden ones kept but not sent) on every image model, labelled
+"THE ARTIST'S OWN DRAWING n" (Exactly like mine) or "STYLE SOURCE n" (Inspired by them), and the style words come from
+the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a preset or the default spec.
+
+- Ways in: the composer's "Draw my comic like these drawings? [Use my drawings]", "like my drawings" in chat
+  (`set_style {drawings:true}`, no question), the drawings card ("What should I do with this drawing?", leading with
+  "This is how I draw"; young and simple voices keep the Picked card, which now makes them lead), and the tile's
+  [Draw like these].
+- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Current style,
+  sits above the Style panel's presets and opens the References drawer's Style section: "Led by your drawings (3)",
+  the strip (★ first, hide, remove with Undo), [Add drawings], [Exactly like mine | Inspired by them] and Stop. With
+  the flag on it replaces the Style tab's references strip; "All pictures in Style" opens the drawer.
+- Reference tiles say Drawing or Photo; the model picker says "Keeps 3 of your drawings in view"; a drawn page says
+  "Drawn from 3 of your drawings". Making the drawings lead (or changing the strength) puts drawn pages out of date;
+  nothing is redrawn without Approve.
+- Nothing replaces them unasked: `pick_style`, `use_preset` and `set_style` need `switchFrom:'samples'`, which the
+  studio's style controls send on a tap. A look picked there applies with "Now using “X”. Your drawings are kept in
+  Style. [Undo]".
+- The extra references go on the plan quote's existing "extra references" line; a lost drawing is said in a notice,
+  and when none can be loaded the job stops before anything is reserved ("Nothing was charged.").
+
+The whole feature: [`style-from-drawings.md`](style-from-drawings.md).

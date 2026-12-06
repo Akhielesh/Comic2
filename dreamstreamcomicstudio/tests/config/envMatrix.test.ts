@@ -13,7 +13,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
-import { LIVE_FLAG_DEFAULTS, liveCapsFromEnv } from '../../shared/comic/capabilities';
+import { LIVE_FLAG_DEFAULTS, STYLE_SAMPLES_ENV, STYLE_SAMPLES_FLAG_DEFAULT, liveCapsFromEnv, styleSamplesCapsFromEnv } from '../../shared/comic/capabilities';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const FILE = 'docs/infrastructure/ENV_MATRIX.md';
@@ -122,5 +122,32 @@ describe('Comic Studio stages set in production vars (R00)', () => {
     expect(LIVE_FLAG_DEFAULTS.proEditorV2).toBe('admins');
     const row = text.split('\n').find((l) => l.startsWith('| `COMIC_PRO_EDITOR_V2` |')) ?? '';
     expect(row).toContain('recorded 2026-11-13');
+  });
+});
+
+describe('Your drawings lead (STY-1): COMIC_STYLE_SAMPLES', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is all in production vars and in code (owner decision #22), and off turns it off for everyone', () => {
+    expect(STYLE_SAMPLES_ENV).toBe('COMIC_STYLE_SAMPLES');
+    expect(STYLE_SAMPLES_FLAG_DEFAULT).toBe('all');
+    expect(vars.COMIC_STYLE_SAMPLES).toBe('all');
+    for (const admin of [true, false]) {
+      expect(styleSamplesCapsFromEnv(vars, admin).styleSamples).toBe(true);
+      expect(styleSamplesCapsFromEnv({}, admin).styleSamples).toBe(true);
+      expect(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'off' }, admin).styleSamples).toBe(false);
+    }
+    expect(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'admins' }, true).styleSamples).toBe(true);
+    expect(styleSamplesCapsFromEnv({ COMIC_STYLE_SAMPLES: 'admins' }, false).styleSamples).toBe(false);
+  });
+
+  it('has exactly one matrix row, which states production all, the kill switch and the cost', () => {
+    expect(firstCells.filter((c) => c.split(/[\s/→,`]+/).includes('COMIC_STYLE_SAMPLES'))).toHaveLength(1);
+    const row = rowOf('COMIC_STYLE_SAMPLES');
+    expect(row).toContain('**Production: `all`**');
+    expect(row).toContain('Kill switch');
+    expect(row).toContain('extra references');
+    expect(row).toContain('style-from-drawings.md');
   });
 });
