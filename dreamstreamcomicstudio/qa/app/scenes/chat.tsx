@@ -22,9 +22,17 @@ import type { ChatModelFeatures } from '../../../services/chatFeatures';
 import type { McpServerConfig } from '../../../apiTypes';
 import type { QaAppScene } from '../index';
 
-/** The sidebar buckets chats by the real clock (Today, Yesterday, …), so the fixture is dated from it too. */
-const NOW = Date.now();
 const HOUR = 3_600_000;
+/**
+ * The sidebar buckets chats by the real clock (Today, Yesterday, …), so the fixture is dated from it too: from at least
+ * three hours into today, so "two hours ago" is today at any hour. Dated from the bare clock, the first two hours after
+ * midnight moved that chat to Yesterday, the list gained a heading, and the layout smoke measured another sidebar by
+ * night than by day.
+ */
+const NOW = (() => {
+  const now = new Date();
+  return Math.max(now.getTime(), new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() + 3 * HOUR);
+})();
 
 const turn = (id: string, role: ChatTurn['role'], content: string, at: number): ChatTurn => ({ id, role, content, createdAt: at });
 
