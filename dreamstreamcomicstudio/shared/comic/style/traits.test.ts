@@ -286,7 +286,8 @@ describe('samplesSpec with a read', () => {
   it('without a read or a tune: exactly the measured words', () => {
     const p = measured();
     expect(samplesSpec(p, { tune: {} })).toEqual(samplesSpec(p));
-    expect(samplesSpec({ ...p, status: 'failed' })).toEqual(samplesSpec(p));
+    const failed: StyleProfile = { ...p, status: 'failed' };
+    expect(samplesSpec(failed)).toEqual(samplesSpec(p));
   });
 
   it('with a read: the read\'s words lead, as corrected; struck traits and never-lines are avoided; ≤ 120 words', () => {
