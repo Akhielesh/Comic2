@@ -2,7 +2,7 @@
 // which drawing is starred, hidden or only an inspiration, and the server's measured hand. Pure appliers and inverses;
 // the server's sanitizer is server/src/comic/sanitize/style.ts.
 
-import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StyleProfile, StyleTrait, StyleTune } from '../doc.js';
+import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StylePilot, StyleProfile, StyleTrait, StyleTune } from '../doc.js';
 import type { DocOp } from '../ops.js';
 
 export type StyleStrength = 'exact' | 'inspired';
@@ -15,6 +15,8 @@ export type StyleSampleOp =
   | { op: 'style_sample'; path: string; best?: boolean; hidden?: boolean; role?: SampleRole | null }
   /** SERVER-ONLY: the measured hand of each drawing (fp null clears it) and of the set (null clears it). */
   | { op: 'style_profile'; fps: { path: string; fp: StyleFingerprint | null }[]; profile: StyleProfile | null }
+  /** SERVER-ONLY: page 1's check against the drawings and the person's choice after a miss (null clears it). */
+  | { op: 'style_pilot'; pilot: StylePilot | null }
   /** One trait of the read, as the person corrected it: an alternative picked (null: as drawn), their own words (null
    *  clears them), or struck ("Not this"; false brings it back). Free, undoable. */
   | { op: 'style_trait'; id: string; choice?: number | null; custom?: string | null; off?: boolean }
@@ -24,7 +26,7 @@ export type StyleSampleOp =
   | { op: 'style_look'; name?: string | null; confirmed?: boolean; at?: number };
 
 export const STYLE_CLIENT_OPS = ['style_lead', 'style_sample', 'style_trait', 'style_tune', 'style_look'] as const;
-export const STYLE_SERVER_OPS = ['style_profile'] as const;
+export const STYLE_SERVER_OPS = ['style_profile', 'style_pilot'] as const;
 
 const withStyle = (doc: ComicDoc, style: StyleBible): ComicDoc => ({ ...doc, style });
 
@@ -104,6 +106,19 @@ export const applyStyleOp = (doc: ComicDoc, op: StyleSampleOp): ComicDoc => {
       if (op.profile) next.profile = op.profile;
       else delete next.profile;
       return withStyle(doc, next);
+    }
+    case 'style_pilot': {
+      const pilot = op.pilot;
+      if (!pilot) {
+        if (!style.pilot) return doc;
+        const next: StyleBible = { ...style };
+        delete next.pilot;
+        return withStyle(doc, next);
+      }
+      if (typeof pilot.pageId !== 'string' || !pilot.pageId || !['pass', 'miss', 'kept'].includes(pilot.verdict) || !Number.isFinite(pilot.at)) return doc;
+      const clean: StylePilot = { pageId: pilot.pageId, verdict: pilot.verdict, at: pilot.at, ...(typeof pilot.key === 'string' && pilot.key ? { key: pilot.key } : {}) };
+      if (JSON.stringify(clean) === JSON.stringify(style.pilot ?? null)) return doc;
+      return withStyle(doc, { ...style, pilot: clean });
     }
     case 'style_trait': {
       const profile = style.profile;

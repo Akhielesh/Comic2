@@ -248,6 +248,8 @@ export const stopHeadline = (reason: WorkPlanStopReason): string => {
       return 'Your checkpoint';
     case 'failed':
       return 'A step didn’t finish';
+    case 'style_check':
+      return 'Page 1 missed your drawings';
     case 'stopped':
     default:
       return 'Paused';

@@ -125,6 +125,7 @@ import {
   coverNeedsDraw,
   foldExtraRefs,
   handmadeQcExtraUsd,
+  styleQcExtraUsd,
   missingSheetsFor as planMissingSheets,
   pageTargets as planPageTargets,
   quoteRenderPages,
@@ -1139,8 +1140,9 @@ export const priceImageJobs = (
     byok,
     ...(pin.lock ? { lock: pin.lock } : {}),
     ...(prices ? { prices } : {}),
-    // A handmade book's page check reads the child's cover too (one more image): every checked image says so.
-    ...(handmadeQcExtraUsd(doc) ? { qcExtraUsd: handmadeQcExtraUsd(doc) } : {})
+    // A handmade book's page check reads the child's cover too, and a samples-led comic's reads the best drawing (one
+    // more image either way): every checked image says so (plan.ts styleQcExtraUsd).
+    ...(styleQcExtraUsd(doc) ? { qcExtraUsd: styleQcExtraUsd(doc) } : {})
   });
 
 /**

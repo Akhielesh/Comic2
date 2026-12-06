@@ -32,6 +32,7 @@ import { needMeter, type FitState, type NeedMeter } from './density.js';
 import { samplesLed, samplesSent } from './style/sampleSet.js';
 import { canServeToOwner } from './safety.js';
 import { handmadeCheckReadsCover } from './handmade/measured.js';
+import { styleCheckReadsSample } from './style/check.js';
 import { letteringAspect } from './lettering/layout.js';
 import {
   HANDMADE_QC_EXTRA_USD,
@@ -128,6 +129,14 @@ const lockFor = (doc: ComicDoc, lock: ImageModelLock | null | undefined): ImageM
 export const handmadeQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number => (handmadeCheckReadsCover(doc) ? HANDMADE_QC_EXTRA_USD : 0);
 
 /**
+ * What each page check of THIS comic adds for reading the artist's own drawing beside the page: a handmade book's cover
+ * (handmadeQcExtraUsd), or, when the person's drawings lead, their best drawing (style/check.ts styleCheckReadsSample).
+ * The same NB-4 price either way; 0 for every other comic (their quotes are byte for byte unchanged). Every quote of a
+ * checked image and the server's bill use this one function.
+ */
+export const styleQcExtraUsd = (doc: Pick<ComicDoc, 'handmade' | 'style'>): number => handmadeQcExtraUsd(doc) || (styleCheckReadsSample(doc) ? HANDMADE_QC_EXTRA_USD : 0);
+
+/**
  * The estimate for image jobs on THIS comic's model (the user's PriceBook when given, else the registry list): with a
  * lock every kind (style swatches included) prices
  * on the locked model and the tier only picks the resolution — exactly what the server draws (jobs.ts
@@ -140,7 +149,7 @@ export function estimateDocJobs(
   opts: { byok: boolean; tier?: QualityTier; modelOverride?: string; lock?: ImageModelLock | null; prices?: PriceBook }
 ): SpendEstimate {
   const lock = lockFor(doc, opts.lock);
-  const qcExtraUsd = handmadeQcExtraUsd(doc);
+  const qcExtraUsd = styleQcExtraUsd(doc);
   return estimateJobs(jobs, opts.tier ?? doc.settings.quality, {
     override: opts.modelOverride ?? doc.settings.imageModelOverride,
     byok: opts.byok,
@@ -266,7 +275,7 @@ export function quoteRenderPages(
       { kind: 'cover', count: cover ? 1 : 0, label: 'cover' }
     ],
     opts.tier,
-    { override: opts.modelOverride, byok: opts.byok, ...(lock ? { lock } : {}), ...(opts.prices ? { prices: opts.prices } : {}), ...(handmadeQcExtraUsd(doc) ? { qcExtraUsd: handmadeQcExtraUsd(doc) } : {}) }
+    { override: opts.modelOverride, byok: opts.byok, ...(lock ? { lock } : {}), ...(opts.prices ? { prices: opts.prices } : {}), ...(styleQcExtraUsd(doc) ? { qcExtraUsd: styleQcExtraUsd(doc) } : {}) }
   );
   const base: RenderQuote = {
     ...est,

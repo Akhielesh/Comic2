@@ -250,6 +250,7 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
     case 'renders':
     case 'finishing':
     case 'look':
+    case 'style_check':
       return card.type;
     case 'refs':
       return `refs:${ownerKey(card.owner)}`;
@@ -317,7 +318,12 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
-  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' }
+  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
+  style_check: {
+    kind: 'question',
+    settles: 'Keep going (page 1 kept), page 1 drawn again and passing, a newer Style check, or moved past once decided',
+    staysLive: 'while page 1’s miss waits on a choice (style.pilot is this page’s miss): the paused run waits on it'
+  }
 };
 
 // ── Matching an answer to a card's choices (moved from director.ts normalizeAnswer / pickedChoices) ─────────────
@@ -573,6 +579,16 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
     case 'history':
     case 'look':
       return view();
+    case 'style_check': {
+      // Page 1 missed the drawings and the rest of the run waits on the person: the newest Style check stays open
+      // whatever the chat says next, until they choose (Keep going stamps 'kept'; a closer redraw that passes, 'pass').
+      const pilot = doc.style?.pilot;
+      const mine = !!pilot && pilot.pageId === card.pageId;
+      if (mine && pilot.verdict === 'kept') return settled('picked', { picked: ['keep'] });
+      if (mine && pilot.verdict === 'pass') return settled('done');
+      if (mine && pilot.verdict === 'miss' && latest) return OPEN;
+      return view();
+    }
     case 'notice':
     case 'research':
     case 'credit':
@@ -1157,6 +1173,14 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'share':
       return { text: 'Share link', tone: 'plain' };
+    case 'style_check': {
+      // Words only, never an amount: what the person chose, or that a newer check replaced it.
+      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+      if (settle.outcome === 'newer') return { text: 'Closed — a newer Style check replaced it', tone: 'quiet', link };
+      if (settle.outcome === 'picked') return { text: 'Style check · you kept page 1 and the rest carried on', tone: 'done', link };
+      if (settle.outcome === 'done') return { text: 'Style check · page 1 now matches your drawings', tone: 'done', link };
+      return { text: 'Style check · page 1 against your drawings', tone: 'plain', link };
+    }
     case 'look': {
       // The look as it stands (the person may have renamed it since), never a trait or an amount.
       const profile = doc.style?.profile;
@@ -1216,6 +1240,9 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
       return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
+    case 'style_check':
+      // The Director never asks again about a page 1 the creator kept, nor redraws it on its own.
+      return settle.outcome === 'picked' ? 'the creator kept page 1 as drawn; the rest went on' : settle.outcome === 'done' ? 'page 1 was drawn closer and now matches the drawings' : '';
     case 'finishing': {
       // The Director never offers the finishing touches again once the card is closed (offer_finishing is offered
       // once). Closed with picks (Done) is not a skip: the model reads what the book has now, so it never re-offers

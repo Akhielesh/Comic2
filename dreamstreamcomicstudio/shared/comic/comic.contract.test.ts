@@ -1143,7 +1143,10 @@ describe('v5 §16.5 sets', () => {
       // The finish line: Skip on the "While it draws" card only stamps it
       skip_finishing: true,
       // What I learned from your drawings: the style read is a small text spend (a direct ask or a plan row)
-      read_style: true
+      read_style: true,
+      // Same hand: naming a figure from the drawings and keeping page 1 as drawn are free (Keep going rides the
+      // run's own approval; the rest is charged by its own render_pages)
+      adopt_figure: true, style_keep: true
     };
     for (const t of Object.keys(all)) expect(Number(SPEND_ACTION_TYPES.has(t)) + Number(NON_SPEND_ACTION_TYPES.has(t)), t).toBe(1);
     expect(SPEND_ACTION_TYPES.size + NON_SPEND_ACTION_TYPES.size).toBe(Object.keys(all).length);

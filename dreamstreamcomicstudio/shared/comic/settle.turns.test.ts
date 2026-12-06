@@ -147,7 +147,14 @@ const KINDS: KindCase[] = [
     tap: { card: { type: 'finishing', id: 'k_fin', titles: ['The Kite That Flew Away'], skipped: true }, expect: { state: 'settled', outcome: 'skipped' } }
   },
   // What I learned from your drawings: a live view of the look; the Style panel keeps the live one once the chat moves on.
-  { type: 'look', card: { type: 'look', id: 'k_look' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } }
+  { type: 'look', card: { type: 'look', id: 'k_look' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
+  // Same hand: page 1 missed the drawings in Exactly; Keep going (the server stamps style.pilot 'kept') settles it.
+  {
+    type: 'style_check',
+    card: { type: 'style_check', id: 'k_sc3', pageId: p1.id, rest: ['p_2'] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'kept', at: 5 } } }, expect: { state: 'settled', outcome: 'picked', picked: ['keep'] } }
+  }
 ];
 
 const docOf = (k: KindCase, conversation: Msg[], extra: Partial<ComicDoc> = {}): ComicDoc => ({ ...base, ...(k.doc || {}), ...extra, conversation });
@@ -394,7 +401,8 @@ describe('guard: every card type has a settle rule', () => {
     },
     translation: { card: { type: 'translation', id: 'k_tr', languages: ['te'] }, opts: { working: true } },
     model_outage: { card: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never }, opts: { retrying: ['k_out'] } },
-    work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } }
+    work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } },
+    style_check: { card: { type: 'style_check', id: 'k_sc3', pageId: p1.id }, doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'miss', at: 5 } } } }
   };
 
   it('every rule that says it stays live does, and only those', () => {

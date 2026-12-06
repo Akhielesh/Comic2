@@ -1,0 +1,171 @@
+// Same hand on every page (style-from-drawings.md § Same hand), the pure half: what the check found in words, which page
+// is page 1 of a run, whether its verdict still holds, each tile's status word, and the Redraw closer note. Shared by
+// the server's run (jobs.ts), the chat card (StyleCheckCard), the Pages tab and the quote.
+//
+// Older comics: NB-4's QcReport.handmade and handmade.pilot are read through qcStyleOf / stylePilotOf, so a handmade
+// book's checks and its page 1 read the same way here.
+
+import { STYLE_FLAGS, type ComicDoc, type Page, type QcReport, type QcStyle, type StyleFlag, type StylePilot, type TraitAxis } from '../doc.js';
+import { sampleSet } from './sampleSet.js';
+import { STYLE_PASS, stylePasses } from './thresholds.js';
+
+// ── Words ─────────────────────────────────────────────────────────────────────
+
+/** The status words on a tile (with STATUS_INK and an icon: never colour alone). */
+export const SAME_HAND_WORD = 'Same hand';
+export const DRIFTING_WORD = 'Drifting';
+
+/** What each flag means, as it reads after "Page 4:" (lower case; driftWords capitalises the first). */
+export const DRIFT_WORDS: Readonly<Record<StyleFlag, string>> = {
+  thin_lines: 'lines are thinner than yours',
+  thick_lines: 'lines are thicker than yours',
+  shading: 'added shading',
+  off_palette: 'colours you don’t use',
+  wrong_colour_mode: 'not in your colour mode',
+  too_detailed: 'more detail than yours',
+  texture_lost: 'lost your texture',
+  too_polished: 'smoother and more polished than yours'
+};
+
+const COLOUR_FLAGS: readonly StyleFlag[] = ['off_palette', 'wrong_colour_mode'];
+const LINE_FLAGS: readonly StyleFlag[] = ['thin_lines', 'thick_lines'];
+/** At most this many drifts are named at once (the rest are the same story). */
+export const DRIFT_WORDS_MAX = 3;
+
+const upperFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const stripEnd = (s: string) => s.replace(/[.!\s]+$/u, '');
+
+/**
+ * The check in one sentence: what drifted, then what still matches ("Lines are thinner than yours; added shading;
+ * colours match."). No flag but a check that reads another hand: its own note. Nothing off: "Lines and colours match
+ * yours." `off`: axes not judged (no "match" is claimed for them).
+ */
+export const driftWords = (flags: readonly StyleFlag[], opts: { note?: string; sameHandMiss?: boolean; off?: readonly TraitAxis[] } = {}): string => {
+  const off = new Set(opts.off ?? []);
+  const known = STYLE_FLAGS.filter((f) => flags.includes(f));
+  const parts = known.slice(0, DRIFT_WORDS_MAX).map((f) => DRIFT_WORDS[f]);
+  if (!parts.length && opts.sameHandMiss) {
+    // The measures all match but the hand reads different: say that alone (claiming a match beside it would muddle it).
+    const note = opts.note?.trim();
+    return `${upperFirst(note ? stripEnd(note).slice(0, 90) : 'it doesn’t read as the same hand')}.`;
+  }
+  if (!parts.length) return off.has('lines') || off.has('colour') ? 'Matches your drawings.' : 'Lines and colours match yours.';
+  if (!known.some((f) => COLOUR_FLAGS.includes(f)) && !off.has('colour')) parts.push('colours match');
+  else if (!known.some((f) => LINE_FLAGS.includes(f)) && !off.has('lines')) parts.push('lines match');
+  return `${upperFirst(parts.join('; '))}.`;
+};
+
+// ── Reading a report (older ones included) ────────────────────────────────────
+
+/** A page's same-hand check: QcReport.style, or a handmade book's NB-4 report read the same way. */
+export const qcStyleOf = (qc: Pick<QcReport, 'style' | 'handmade'> | undefined): QcStyle | undefined => {
+  if (qc?.style) return qc.style;
+  const h = qc?.handmade;
+  if (!h) return undefined;
+  return { fit: { score: h.fit.score, flags: (h.fit.flags as readonly string[]).filter((f): f is StyleFlag => (STYLE_FLAGS as readonly string[]).includes(f)) }, ...(h.sameHand !== undefined ? { sameHand: h.sameHand } : {}), ...(h.drift?.length ? { drift: h.drift } : {}) };
+};
+
+/** The page-1 check: style.pilot, or a handmade book's page 1 and the family's verdict on it. */
+export const stylePilotOf = (doc: Pick<ComicDoc, 'style' | 'handmade'>): StylePilot | undefined => {
+  if (doc.style.pilot) return doc.style.pilot;
+  const p = doc.handmade?.pilot;
+  if (!p?.pageId || !p.verdict) return undefined;
+  return { pageId: p.pageId, verdict: p.verdict === 'looks_right' ? 'kept' : 'miss', at: 0 };
+};
+
+// ── Which comics, which page ──────────────────────────────────────────────────
+
+/**
+ * The page check also reads the best drawing (THE ARTIST'S OWN DRAWING, or STYLE SOURCE when Inspired) beside each
+ * drawn page: the drawings lead, they are measured (bands), it is not a handmade book (that reads its cover). The quote
+ * (plan.ts styleQcExtraUsd) and the server's check use this one rule; the server also needs COMIC_STYLE_SAMPLES.
+ */
+export const styleCheckReadsSample = (doc: Pick<ComicDoc, 'style' | 'handmade'>): boolean =>
+  doc.style.lead === 'samples' && !doc.handmade && !!doc.style.profile?.bands && sampleSet(doc).length > 0;
+
+/** Page 1 of a run: the first of `pageIds` in reading order. */
+export const pilotPageFor = (doc: Pick<ComicDoc, 'pages'>, pageIds: readonly string[]): string | undefined => {
+  const want = new Set(pageIds);
+  return doc.pages.filter((p) => want.has(p.id)).sort((a, b) => a.n - b.n)[0]?.id;
+};
+
+/** Page 1's verdict still holds: it passed or the person kept it, for the drawings as they are now. */
+export const pilotSettled = (doc: Pick<ComicDoc, 'style' | 'handmade'>): boolean => {
+  const p = stylePilotOf(doc);
+  if (!p || p.verdict === 'miss') return false;
+  const key = doc.style.profile?.key;
+  return !p.key || !key || p.key === key;
+};
+
+/**
+ * The page a run checks first and may pause on, or null: drawings lead (`on`: COMIC_STYLE_SAMPLES), measured, not a
+ * handmade book (it has its own page 1 first), at least two pages in the run, and no verdict that still holds.
+ */
+export const pilotFor = (doc: Pick<ComicDoc, 'style' | 'handmade' | 'pages'>, on: boolean, pageIds: readonly string[]): string | null => {
+  if (!on || !styleCheckReadsSample(doc) || pageIds.length < 2 || pilotSettled(doc)) return null;
+  return pilotPageFor(doc, pageIds) ?? null;
+};
+
+// ── A tile's status ───────────────────────────────────────────────────────────
+
+export interface PageStyleState {
+  state: 'same' | 'drifting';
+  /** "Same hand" / "Drifting". */
+  word: string;
+  /** Drifting: what moved, in words. */
+  note?: string;
+  flags: StyleFlag[];
+}
+
+/**
+ * The tile's word for a drawn page of a samples-led comic (not a handmade book: its bench says it in its own words):
+ * "Same hand" or "Drifting" with the note. A page the check never read (drawn before, or not measurable) has no word.
+ */
+export const pageStyleState = (doc: Pick<ComicDoc, 'style' | 'handmade'>, page: Pick<Page, 'render'>, on: boolean): PageStyleState | null => {
+  if (!on || doc.handmade || doc.style.lead !== 'samples') return null;
+  if (page.render?.status !== 'ready') return null;
+  const s = qcStyleOf(page.render.qc);
+  const pass = stylePasses(s);
+  if (pass === undefined || !s) return null;
+  if (pass) return { state: 'same', word: SAME_HAND_WORD, flags: [] };
+  const sameHandMiss = s.sameHand !== undefined && s.sameHand < STYLE_PASS.sameHand;
+  return { state: 'drifting', word: DRIFTING_WORD, note: driftWords(s.fit.flags, { sameHandMiss: sameHandMiss || !s.fit.flags.length, note: s.drift?.[0] }), flags: s.fit.flags };
+};
+
+// ── Redraw closer ─────────────────────────────────────────────────────────────
+
+/** At most this many flags ride on one Redraw closer. */
+export const STYLE_NOTE_MAX = STYLE_FLAGS.length;
+
+/** render_pages.styleNote made valid: known flag ids only, each once, in STYLE_FLAGS order; anything else is null. */
+export const styleNoteOf = (raw: unknown): StyleFlag[] | null => {
+  if (!Array.isArray(raw) || !raw.length || raw.length > STYLE_NOTE_MAX) return null;
+  if (!raw.every((f) => typeof f === 'string' && (STYLE_FLAGS as readonly string[]).includes(f))) return null;
+  return STYLE_FLAGS.filter((f) => raw.includes(f));
+};
+
+/** What each flag asks the redraw to correct (the prompt's words; never free text from anyone). */
+export const STYLE_NOTE_FIX: Readonly<Record<StyleFlag, string>> = {
+  thin_lines: 'draw the lines as thick as in the drawings',
+  thick_lines: 'draw the lines as thin as in the drawings',
+  shading: 'keep fills as flat as the drawings, with no added shading',
+  off_palette: 'use only the drawings’ own colours',
+  wrong_colour_mode: 'keep the drawings’ colour mode (colour, or black and white, as they are)',
+  too_detailed: 'keep no more detail than the drawings have',
+  texture_lost: 'bring back the drawings’ own texture',
+  too_polished: 'keep the drawings’ own hand-made finish, not a smooth polished one'
+};
+
+/** The compiled prompt's line for a Redraw closer: "Correct only: …. Keep everything else as it is." */
+export const styleNoteLine = (flags: readonly StyleFlag[]): string => {
+  const known = STYLE_FLAGS.filter((f) => flags.includes(f));
+  if (!known.length) return '';
+  return `Correct only: ${known.map((f) => STYLE_NOTE_FIX[f]).join('; ')}. Keep everything else as it is.`;
+};
+
+/** The flags a Redraw closer of this page asks for: what its check found, or (a sameHand-only miss) the generic drift. */
+export const redrawFlagsOf = (qc: Pick<QcReport, 'style' | 'handmade'> | undefined): StyleFlag[] => {
+  const s = qcStyleOf(qc);
+  if (!s) return ['too_polished'];
+  return s.fit.flags.length ? [...s.fit.flags] : ['too_polished'];
+};
