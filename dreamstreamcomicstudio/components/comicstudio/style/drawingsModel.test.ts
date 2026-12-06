@@ -53,6 +53,16 @@ describe('the ops', () => {
     expect(leadOps(comic(), 'inspired')).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'inspired' }]);
   });
 
+  it('published art (the read said so) leads Inspired, and the view says the strength is locked there', () => {
+    const published = comic((x) => {
+      x.style.strength = 'exact';
+      x.style.profile = { v: 1, key: 'k', status: 'read', readKey: 'k', at: 1, samples: [], centre: {}, bands: {}, palette: [], traits: [], published: true } as unknown as NonNullable<ComicDoc['style']['profile']>;
+    });
+    expect(leadOps(published)).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'inspired' }]);
+    expect(drawingsView(published, ON)).toMatchObject({ strength: 'inspired', published: true });
+    expect(drawingsView(comic(), ON).published).toBe(false);
+  });
+
   it('"Use my drawings" moves the sent drawings from the inbox to Style and makes them lead, in one batch', () => {
     expect(takeDrawingsOps(comic(), ['in/1.png', 'in/2.png'])).toEqual([
       { op: 'ref_transfer', from: { kind: 'inbox' }, to: { kind: 'style' }, path: 'in/1.png' },

@@ -346,6 +346,45 @@ describe('the look a draft uses', () => {
   });
 });
 
+// STY-2: a draft for a comic the person's drawings lead (style-from-drawings.md § What I learned).
+describe('a draft led by the person’s drawings', () => {
+  const ON: StudioCaps = { ...DEFAULT_CAPS, styleSamples: true };
+  const DRAWING = 'u/user-1/p/p/img/d1.png';
+  const led = () => {
+    const doc = createEmptyDoc('p');
+    doc.directorDraft = { status: 'planning', idea };
+    doc.settings.confirm = 'never';
+    doc.style = { ...doc.style, refs: [{ path: DRAWING, source: 'upload', at: 1, w: 384, h: 512, photo: false, addedBy: 'user' }] };
+    return doc;
+  };
+
+  it('a spend budget the read would cross refuses the draft and says why, with its idea kept: the writer never plans without the read', async () => {
+    const doc = led();
+    doc.settings.budgetUsd = 0.000001;
+    const session = newSession(doc);
+    const ctx = testContext(session, { caps: ON });
+    await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED', userMessage: expect.stringContaining('Studying your drawings first would go over the budget') });
+    expect(writePagePlan).not.toHaveBeenCalled();
+    expect(session.doc.pages).toHaveLength(0);
+    expect(session.doc.gate).toBeFalsy();
+    expect(session.doc.directorDraft).toMatchObject({ status: 'interrupted', idea });
+    expect(session.doc.spend.totalUsd).toBe(0);
+  });
+
+  it('a comic started to be led by drawings that never came gets a look picked, not a draft with none', async () => {
+    const doc = createEmptyDoc('p');
+    doc.directorDraft = { status: 'planning', idea };
+    doc.settings.confirm = 'never';
+    doc.style = { ...doc.style, lead: 'samples', strength: 'exact', status: 'drafted' };
+    const session = newSession(doc);
+    const ctx = testContext(session, { caps: ON });
+    await runDirectorDraft(ctx, idea);
+    expect(session.doc.style.lead).toBeUndefined();
+    expect(session.doc.style.presetId).toBeTruthy();
+    expect(vi.mocked(writePagePlan).mock.calls[0][0].doc.style.lead).toBeUndefined();
+  });
+});
+
 // code-server-draft-deadline: the writer stops on the draft's deadline (the turn) as well as on Stop (the session).
 describe('the writer signal of a draft', () => {
   for (const which of ['turn', 'session'] as const) {

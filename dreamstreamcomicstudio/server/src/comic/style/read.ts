@@ -23,6 +23,7 @@ import {
   hasProperNoun,
   NEVER_ITEM_MAX,
   NEVER_MAX,
+  personBannedWords,
   plainWords,
   SUMMARY_MAX,
   TRAIT_ALT_MAX,
@@ -171,6 +172,16 @@ export const keepWords = (raw: unknown, max: number): string => {
   return text;
 };
 
+/**
+ * Words the person typed (their own words for a trait, the Look's name): plain, bounded, and nothing personBannedWords
+ * finds (artist, studio, brand, age or person words, the trademark table, a name said as the maker). Their other
+ * capitals are theirs ("Crayon Days"): the blanket proper-noun rule is for what the read writes (keepWords).
+ */
+export const personWords = (raw: unknown, max: number): string => {
+  const text = plainWords(raw, max);
+  return text && !personBannedWords(text, namedIpOf).length ? text : '';
+};
+
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** A box in thousandths, ordered and clamped; null when it has no area. */
@@ -190,7 +201,8 @@ const pathAt = (paths: readonly string[], n: unknown): string | undefined => (fi
 /**
  * The model's reply as a reading: enums checked (the measured medium stands in for a bad one), every word through
  * keepWords, one trait per axis (ids `t_<axis>`, so a correction can follow the axis to the next read), boxes clamped,
- * drawing numbers turned into sample paths. A reply with no trait left is usable but asked again once.
+ * drawing numbers turned into sample paths. A reply with no trait left is usable but names that problem (readStyle makes
+ * one call only, so the run ends 'failed' and says what it cost).
  */
 export const checkStyleRead = (json: unknown, paths: readonly string[], profile?: Pick<StyleProfile, 'centre'>): StructuredCheck<StyleReading> => {
   if (!isObject(json) || !Array.isArray(json.traits)) return { problems: ['Reply with the reading object: medium, finish, colour, summary, traits, never, groups, publishedArt and notDrawings.'] };
@@ -305,7 +317,9 @@ export async function readStyle(call: StyleReadCall, drawings: readonly { image:
     temperature: 0,
     maxTokens: STYLE_READ_MAX_TOKENS,
     imageTokens,
-    signal: call.signal
+    signal: call.signal,
+    // One call, as quoted: a repair would resend every image (about the price again).
+    repair: false
   });
   return { reading: res.value, attempts: res.attempts };
 }

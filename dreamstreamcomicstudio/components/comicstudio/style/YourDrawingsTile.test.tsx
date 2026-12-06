@@ -93,6 +93,18 @@ describe('YourDrawingsTile', () => {
     expect(within(group).getByRole('radio', { name: 'Inspired by them' })).toHaveFocus();
   });
 
+  it('published art: the strength stays at Inspired by them, the control is locked and one line says why', () => {
+    const profile = { v: 1, key: 'k', status: 'read', readKey: 'k', at: 1, samples: [], centre: {}, bands: {}, palette: [], traits: [], published: true } as unknown as NonNullable<ComicDoc['style']['profile']>;
+    const studio = studioFor(comic({ refs: THREE, lead: 'samples', strength: 'exact', profile }));
+    render(<YourDrawingsTile studio={studio} />);
+    const group = screen.getAllByRole('radiogroup', { name: 'How close to your drawings' })[0];
+    expect(within(group).getByRole('radio', { name: 'Inspired by them' })).toHaveAttribute('aria-checked', 'true');
+    for (const radio of within(group).getAllByRole('radio')) expect(radio).toBeDisabled();
+    fireEvent.click(within(group).getByRole('radio', { name: 'Exactly like mine' }));
+    expect(studio.patch).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Published art is followed loosely, as inspiration.').length).toBeGreaterThan(0);
+  });
+
   it('Stop drawing like these hands the look back to the style words, with Undo', () => {
     const studio = studioFor(comic({ refs: THREE, lead: 'samples' }));
     render(<YourDrawingsTile studio={studio} />);

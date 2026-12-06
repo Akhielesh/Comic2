@@ -5,7 +5,7 @@
 //                 (null) is always allowed, flag or not, so an Undo never sticks.
 //   style_sample  one drawing in Style starred (one per comic), hidden (kept, not sent) or only an inspiration.
 //   style_trait   one trait of the read corrected: an alternative picked (an index the trait has), "Say it your way"
-//                 (plain words, ≤ 90, no artist, brand, age or person word, no proper noun) or struck ("Not this").
+//                 (plain words, ≤ 90, no artist, brand, age or person word; the person's own capitals stay) or struck.
 //   style_tune    the Look's measured steps (Lines, Colour, Detail…): integers -2..2, null clears one.
 //   style_look    the Look's name (plain words, ≤ 40, the same rules as a trait) and "Looks right"; the confirmation's
 //                 time is the server's (an Undo may put back the exact earlier stamp, never one in the future).
@@ -21,7 +21,7 @@ import { styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
 import { TUNE_KEYS } from '../../../../shared/comic/style/ops.js';
 import { LOOK_NAME_MAX, TRAIT_CUSTOM_MAX } from '../../../../shared/comic/style/traits.js';
 import type { OpSanitizer } from '../extensions.js';
-import { keepWords } from '../style/read.js';
+import { personWords } from '../style/read.js';
 import { StudioError } from '../types.js';
 
 type Op<K extends DocOp['op']> = Extract<DocOp, { op: K }>;
@@ -38,14 +38,18 @@ const lead: OpSanitizer<Op<'style_lead'>> = {
   sanitize(doc, op, ctx) {
     onlyKeys(op as unknown as Record<string, unknown>, ['op', 'lead', 'strength'], 'whether your drawings lead the look');
     if (op.lead !== 'samples' && op.lead !== null) throw bad('Should your drawings lead the look?');
-    const strength = op.strength;
+    let strength = op.strength;
     if (strength !== undefined && strength !== null && strength !== 'exact' && strength !== 'inspired') throw bad('Exactly like your drawings, or inspired by them?');
     if (op.lead === 'samples') {
       if (!styleSamplesOn(ctx.caps)) throw new StudioError('NOT_AVAILABLE', "Drawing a comic from your drawings isn't available yet.", { status: 403 });
       if (!styleSamplesOf(doc).length) throw bad('Add a drawing to Style first.');
     }
-    // Published art is inspiration only: "Exactly like mine" stays off while the read says so.
-    if (strength === 'exact' && doc.style.profile?.published) throw bad('These look like published art, so I can only use them as inspiration.');
+    // Published art is inspiration only: "Exactly like mine" stays off while the read says so. No strength (an Undo's
+    // null, or none set yet) draws exactly, so a samples lead on published art is set to Inspired instead.
+    if (doc.style.profile?.published) {
+      if (strength === 'exact') throw bad('These look like published art, so I can only use them as inspiration.');
+      if (op.lead === 'samples' && (strength === undefined ? doc.style.strength : strength) !== 'inspired') strength = 'inspired';
+    }
     return { op: 'style_lead', lead: op.lead, ...(strength !== undefined ? { strength } : {}) };
   }
 };
@@ -76,7 +80,7 @@ const sample: OpSanitizer<Op<'style_sample'>> = {
 /** Words the person typed for a trait or the Look's name: plain, bounded and allowed, else a 400 that says why. */
 const ownWords = (raw: unknown, max: number, what: string): string => {
   if (typeof raw !== 'string') throw bad(`What should ${what} say?`);
-  const words = keepWords(raw, max);
+  const words = personWords(raw, max);
   if (raw.trim() && !words) throw bad(`Describe ${what} in plain words about the drawing (no names of artists, brands or people).`);
   return words;
 };

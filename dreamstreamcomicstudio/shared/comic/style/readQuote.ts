@@ -6,14 +6,11 @@
 import type { ComicDoc } from '../doc.js';
 import type { SpendEstimate } from '../models.js';
 import { estimateStyleRead } from '../priceBook.js';
-import { handSamplesOf, profileKeyOf } from './sampleSet.js';
-import { hasRead, readSamplesOf } from './traits.js';
+import { handSamplesOf } from './sampleSet.js';
+import { readCovers, readSamplesOf } from './traits.js';
 
-/** The set as it is now has a read (the same drawings again cost nothing). */
-export const styleReadCurrent = (doc: Pick<ComicDoc, 'style'>): boolean => {
-  const profile = doc.style.profile;
-  return hasRead(profile) && profile!.readKey === profileKeyOf(handSamplesOf(doc));
-};
+/** The set as it is now has a read (the same drawings again, or some of them, cost nothing). */
+export const styleReadCurrent = (doc: Pick<ComicDoc, 'style'>): boolean => readCovers(doc.style.profile, handSamplesOf(doc).map((r) => r.path));
 
 /** The read of this comic's drawings, priced: $0 when the set as it is now is read already. */
 export const quoteStyleReadOf = (doc: Pick<ComicDoc, 'style'>, opts: { byok?: boolean; model?: string } = {}): SpendEstimate =>

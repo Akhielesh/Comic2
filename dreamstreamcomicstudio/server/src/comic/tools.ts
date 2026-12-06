@@ -121,7 +121,7 @@ import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, materialGap
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { measureInBackground } from './style/measure.js';
-import { keepWords } from './style/read.js';
+import { personWords } from './style/read.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
@@ -1380,7 +1380,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
                 else throw argError(`Pick one of: ${t.alts.map((a, i) => `${i} = ${a}`).join('; ') || 'none (use words)'}.`);
               }
               if (typeof args.words === 'string') {
-                const words = keepWords(args.words, TRAIT_CUSTOM_MAX);
+                const words = personWords(args.words, TRAIT_CUSTOM_MAX);
                 if (args.words.trim() && !words) throw argError('Say how it looks in plain words about the drawing (no names of artists, brands or people, no ages).');
                 op.custom = words || null;
               }

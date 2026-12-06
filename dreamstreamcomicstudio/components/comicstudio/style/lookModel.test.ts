@@ -166,6 +166,44 @@ describe('lookView: the states', () => {
   });
 });
 
+describe('lookView: after a pick, a leave-out or a failed read again', () => {
+  const D = FOUR.map((r) => r.path);
+  const twoStyles = () => read({ groups: [[D[0], D[1]], [D[2], D[3]]], readPaths: D });
+
+  it('picking a style keeps the read: no question left, nothing to buy again, before and after the measure', () => {
+    const picked = FOUR.map((r, i) => (i >= 2 ? { ...r, hidden: true as const } : r));
+    const before = view(comic({ refs: picked, profile: twoStyles() }));
+    expect(before).toMatchObject({ state: 'read', mixed: null, readUsd: 0, canRead: false, learned: true });
+    // The measure that follows: the profile is of the two left, and what was read of them stays.
+    const kept = profileKeyOf(picked.filter((r) => !r.hidden));
+    const after = view(comic({ refs: picked, profile: { ...twoStyles(), key: kept, samples: [D[0], D[1]] } }));
+    expect(after).toMatchObject({ state: 'read', mixed: null, readUsd: 0 });
+    expect(after.rows).toHaveLength(4);
+  });
+
+  it('one drawing left out is free too; a drawing the read never saw still costs', () => {
+    const out = view(comic({ refs: FOUR.map((r, i) => (i === 3 ? { ...r, hidden: true as const } : r)), profile: read({ readPaths: D }) }));
+    expect(out).toMatchObject({ state: 'read', readUsd: 0 });
+    const added = view(comic({ refs: [...FOUR, drawing('u/style/d5.png')], profile: read({ readPaths: D }) }));
+    expect(added.state).toBe('stale');
+    expect(added.readUsd).toBeGreaterThan(0);
+  });
+
+  it('a failed read after an earlier one keeps showing what was learned, and offers Read again', () => {
+    // A drawing was added, and reading the new set did not finish: the earlier read's words still lead the pages.
+    const five = [...FOUR, drawing('u/style/d5.png')];
+    const v = view(comic({ refs: five, profile: read({ status: 'failed', key: profileKeyOf(five), samples: five.map((r) => r.path) }) }));
+    expect(v).toMatchObject({ state: 'failed', learned: true, canRead: true });
+    expect(v.readUsd).toBeGreaterThan(0);
+    expect(v.rows.map((r) => r.axis)).toEqual(['lines', 'colour', 'faces', 'space']);
+    expect(view(comic({ profile: { ...measured(), status: 'failed' } })).learned).toBe(false);
+  });
+
+  it('published art shows Inspired, locked, whatever the comic says', () => {
+    expect(view(comic({ profile: read({ published: true, status: 'failed' }), strength: undefined }))).toMatchObject({ strength: 'inspired', strengthLocked: true });
+  });
+});
+
 describe('lookView: the kids card', () => {
   it('Lines, Colours, Faces in four words at most; no tune, no words, no never-line; titled "Your style"', () => {
     const v = view(comic({ profile: read() }), ON, true);
@@ -197,6 +235,11 @@ describe('the ops a tap writes', () => {
     expect(customWordsOf('  sunny <b>felt-tip</b> colour ')).toEqual({ words: 'sunny b felt-tip /b colour', banned: null });
     expect(customWordsOf('like Disney films').banned).toBe('disney');
     expect(customWordsOf('').words).toBe('');
+    // A name said as the maker comes back; the person's own capitals otherwise stay (the server checks the same way).
+    expect(customWordsOf('lines like Sam draws').banned).toBe('like Sam');
+    expect(customWordsOf('Maya’s wobbly lines').banned).toBe('Maya’s');
+    expect(customWordsOf('thick Black outlines')).toEqual({ words: 'thick Black outlines', banned: null });
+    expect(customWordsOf('It’s all thick lines').banned).toBeNull();
   });
 
   it('picking a style hides the other style\'s drawings (kept in Style, not sent)', () => {

@@ -5,7 +5,8 @@
 //     date; nothing is redrawn until the person approves it);
 //   • a scrolling strip: each drawing with Send first (★, one per comic), Hide (kept, not sent) and Remove (Undo toast);
 //   • [Add drawings] (the shared upload queue, its rows under the strip);
-//   • [Exactly like mine | Inspired by them] (ds Segmented: arrow keys move it);
+//   • [Exactly like mine | Inspired by them] (ds Segmented: arrow keys move it; locked at Inspired, with one line why,
+//     when the read saw published art);
 //   • while the drawings lead: the Look card's panel variant (style/LookCard.tsx: what the read learned, [Read my
 //     drawings · ≈X], every correction free with Undo), and a neutral ink scan line on each drawing while it is studied.
 //
@@ -30,6 +31,7 @@ import type { StudioController } from '../types';
 import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { DRAWINGS_COPY, STRENGTH_OPTIONS, STYLE_OWNER, drawingsView, leadOps, refNoun } from './drawingsModel';
 import { LookCard } from './LookCard';
+import { LOOK_COPY } from './lookModel';
 import '../handmade/handmade.css';
 
 export interface YourDrawingsTileProps {
@@ -173,8 +175,9 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
         )}
         <div className="flex min-w-0 flex-col gap-2">
           {view.leads && (
-            <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} fullWidth />
+            <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} disabled={view.published} fullWidth />
           )}
+          {view.leads && view.published && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{LOOK_COPY.strengthLocked}</p>}
           {!view.leads && count > 0 && (
             <>
               <Button variant="outline" onClick={lead}>

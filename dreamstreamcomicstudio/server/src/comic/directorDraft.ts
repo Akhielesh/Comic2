@@ -194,21 +194,28 @@ const untitled = (title: string | undefined): boolean => !title?.trim() || /^unt
 const styleSignature = (style: StyleBible): string =>
   JSON.stringify({ ...style, profile: undefined, refs: style.refs.map(({ fp: _fp, ...ref }) => ref) });
 
-/** The draft's read: started as approved with the draft (no gate of its own); 'credit' when the payer had too little. */
-async function readBeforeWriter(ctx: StudioContext, idea: string, opts: { fromChat?: boolean }): Promise<'done' | 'credit'> {
+/**
+ * The draft's read: started as approved with the draft (no gate of its own). 'stopped' when the payer had too little
+ * (the "Not enough credit" card is in the chat). A comic spend budget the read would cross refuses the draft the way a
+ * planning estimate over the budget does (BUDGET_EXCEEDED, said to the person): a draft's step never opens a card of its
+ * own, and the writer never plans without the read the person approved. Either way the idea is kept.
+ */
+async function readBeforeWriter(ctx: StudioContext, idea: string, opts: { fromChat?: boolean }): Promise<'done' | 'stopped'> {
   const quote = draftStyleRead(ctx, ctx.session.doc);
   if (!quote) return 'done';
   const started = await startAction(ctx, { type: 'read_style', quotedUsd: quote.usd }, { confirmed: true, planStep: true, origin: 'director', ...(ctx.caps ? { caps: ctx.caps } : {}) });
   const credit = started.outcome.status === 'blocked' && started.outcome.code === 'BILLING_DENIED';
-  if (!credit) await started.done;
-  if (credit || started.stoppedOnCredit?.()) {
-    // Like a planning shortfall: the "Not enough credit" card is in the chat, nothing more is spent, the idea is kept.
-    if (ctx.session.doc.directorDraft?.status === 'planning') {
-      ctx.session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted', ...(opts.fromChat ? { fromChat: true as const } : {}) } }], { origin: 'job' });
-    }
-    return 'credit';
+  const gate = started.outcome.status === 'gated' ? started.outcome.gate : null;
+  if (!credit && !gate) await started.done;
+  if (!credit && !gate && !started.stoppedOnCredit?.()) return 'done';
+  if (ctx.session.doc.directorDraft?.status === 'planning') {
+    ctx.session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted', ...(opts.fromChat ? { fromChat: true as const } : {}) } }], { origin: 'job' });
   }
-  return 'done';
+  if (gate?.reason === 'budget') {
+    throw new StudioError('BUDGET_EXCEEDED', 'Studying your drawings first would go over the budget set for this comic. Change the budget to start the draft. Your idea is kept.', { status: 402 });
+  }
+  if (gate) throw new StudioError('CONFLICT', 'The price of studying your drawings changed. Start the draft again to see it. Your idea is kept.', { status: 409 });
+  return 'stopped';
 }
 
 /**
@@ -273,6 +280,12 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // The title comes from the writer's plan (below), never from the idea's first words.
   if (!before.brief.premise && storyText && !STUDIO_IDEAS.has(storyText)) ops.push({ op: 'brief', patch: { premise: shortIdea.slice(0, 720) } });
   if (ops.length) session.commit(ops, { origin: 'director', label: 'Capture the draft idea' });
+  // A comic started to be led by its drawings (New comic's styleLead) that has none and no other look (every upload
+  // failed): the empty look comes back, so a look is picked below instead of drafting with none.
+  const led = session.doc.style;
+  if (led.lead === 'samples' && !led.refs.length && !led.spec?.trim() && !led.name?.trim() && !led.presetId && !led.options.length) {
+    session.commit([{ op: 'style_lead', lead: null }, ...(led.status === 'drafted' ? [{ op: 'style', patch: { status: 'empty' } } as DocOp] : [])], { origin: 'director', label: 'No drawings came: choose a look' });
+  }
   // Your drawings lead (style-from-drawings.md): drawings in Style and no look chosen yet lead the draft's look, so no
   // preset is picked over them (one undoable step).
   if (styleSamplesOn(ctx.caps) && drawingsWouldLead(session.doc)) {
@@ -295,10 +308,11 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
 
   // What I learned from your drawings (style-from-drawings.md): a comic the drawings lead is read before the writer (the
   // draft's planning quote named the read's price, draftPlanQuote), so the plan is written for the look in words. The
-  // balance check runs; a read that fails (not charged) leaves the measured words, and the draft carries on.
+  // balance check runs; a read that fails leaves the measured words (its notice says what it cost), and the draft
+  // carries on. No credit stops the draft, and a spend budget the read would cross refuses it, with its idea kept.
   if (draftStyleRead(ctx, session.doc)) {
     const read = await readBeforeWriter(ctx, idea, opts);
-    if (read === 'credit') return {};
+    if (read === 'stopped') return {};
     assertActive();
   }
 

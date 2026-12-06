@@ -343,6 +343,25 @@ const delay = (ms: number): { promise: Promise<'timeout'>; cancel: () => void } 
   return { promise, cancel: () => timer && clearTimeout(timer) };
 };
 
+/**
+ * Run `fn` after any director turn that is still writing its reply, so background work that ends later (a render, a
+ * style read the Director started) never lands above the message that started it. Bounded: never waits forever on a
+ * lock. Not for work that holds the session's lock itself (a draft, a plan step): it would wait out the bound.
+ */
+export async function afterDirectorTurn(session: StudioSessionApi, fn: () => void): Promise<void> {
+  const s = session as StudioSessionApi & { runExclusive?: <T>(work: () => Promise<T>) => Promise<T>; turnRunning?: boolean };
+  if (typeof s.runExclusive !== 'function' || !s.turnRunning) return fn();
+  let ran = false;
+  const once = () => {
+    if (ran) return;
+    ran = true;
+    fn();
+  };
+  const timer = delay(JOB_TIMINGS.turnLockWaitMs);
+  await Promise.race([s.runExclusive(async () => once()), timer.promise.then(once)]);
+  timer.cancel();
+}
+
 const asStudioError = (err: unknown, fallback = 'Something went wrong. Please try again.'): StudioError => {
   if (err instanceof StudioError) return err;
   logger.error('comic_job_unexpected_error', { message: (err as Error)?.message, stack: (err as Error)?.stack?.split('\n').slice(0, 4).join(' | ') });
@@ -3580,18 +3599,8 @@ class RenderRun {
    * Run `fn` after any director turn that is still writing its reply, so a completion can
    * never land above the message that started it. Bounded: never waits forever on a lock.
    */
-  private async afterTurn(fn: () => void): Promise<void> {
-    const s = this.session as StudioSessionApi & { runExclusive?: <T>(work: () => Promise<T>) => Promise<T>; turnRunning?: boolean };
-    if (typeof s.runExclusive !== 'function' || !s.turnRunning) return fn();
-    let ran = false;
-    const once = () => {
-      if (ran) return;
-      ran = true;
-      fn();
-    };
-    const timer = delay(JOB_TIMINGS.turnLockWaitMs);
-    await Promise.race([s.runExclusive(async () => once()), timer.promise.then(once)]);
-    timer.cancel();
+  private afterTurn(fn: () => void): Promise<void> {
+    return afterDirectorTurn(this.session, fn);
   }
 
   /** Background work always posts its own message, after a running director turn's reply. */

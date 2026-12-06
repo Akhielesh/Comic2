@@ -529,6 +529,8 @@ export interface StyleProfile {
   // ── The read (style/readRun.ts). Kept over a re-measure: the same set again reads 'read' at no cost. ──
   /** The set the read is of (a profile key): equal to `key` → read; else stale. */
   readKey?: string;
+  /** The drawings that set held (hand sample paths): some of them only (one style picked, a drawing left out) is still read. */
+  readPaths?: string[];
   readAt?: number;
   /** The reading model's id (shown to nobody; the card says "a reading model"). */
   readModel?: string;

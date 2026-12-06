@@ -123,11 +123,12 @@ export const runningPlanOf = (doc: { workPlan?: WorkPlan } | null | undefined): 
 
 /**
  * The newest live activity that can be the running row's own: a drawing for a sheets, pages or cover row, the writer for
- * the plan row. A Director edit beside the run ("Editing dialogue", free) is never the plan's step.
+ * the plan row, the reading model for the read row ("I study your drawings"). A Director edit beside the run ("Editing
+ * dialogue", free) is never the plan's step.
  */
 export const planActivityOf = (plan: Pick<WorkPlan, 'steps'>, active: readonly ActivityItem[]): ActivityItem | undefined => {
   const step = progressOf(plan).step;
-  const want: ActivityCost | null = !step ? null : step.kind === 'plan' ? 'text' : step.kind === 'ready' ? null : 'image';
+  const want: ActivityCost | null = !step ? null : step.kind === 'plan' || step.kind === 'read' ? 'text' : step.kind === 'ready' ? null : 'image';
   if (!want) return undefined;
   for (let i = active.length - 1; i >= 0; i -= 1) if (activityCost(active[i]) === want) return active[i];
   return undefined;

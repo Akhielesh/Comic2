@@ -26,7 +26,7 @@ import type { Card } from '../../../shared/comic/doc';
 import { effectiveRating } from '../../../shared/comic/safety';
 import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { quoteStyleReadOf } from '../../../shared/comic/style/readQuote';
-import { LOOK_NAME_MAX, bannedWords, plainWords, TRAIT_CUSTOM_MAX } from '../../../shared/comic/style/traits';
+import { LOOK_NAME_MAX, personBannedWords, plainWords, TRAIT_CUSTOM_MAX } from '../../../shared/comic/style/traits';
 import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
@@ -35,7 +35,6 @@ import { Segmented } from '../../ds/Segmented';
 import { ART_SCOPE, FIELD, FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, SECTION_CARD, SHADOW_SOFT, WRAP_TEXT } from '../../chat/studioDesign';
 import { actOutcomeOf } from '../actOutcome';
 import { InlineField } from '../board/ui';
-import { GateCard } from '../conversation/cards/GateCard';
 import { SpeakChoices } from '../conversation/cards/SpeakChoices';
 import { useCostFormat } from '../conversation/cost';
 import type { CardProps } from '../extensions';
@@ -48,6 +47,11 @@ import { useVoice } from '../voice/useVoice';
 import { leadOps, STRENGTH_OPTIONS } from './drawingsModel';
 import { chipOp, customWordsOf, groupLeadOps, kidsSpeech, LOOK_COPY, lookView, tuneOp, type LookCardView, type LookTraitRow } from './lookModel';
 import '../handmade/handmade.css';
+
+// The read's approval card, loaded when a read waits for one. A static import would close a loop (the refs drawer →
+// Your drawings → this card → GateCard → the feature registry → the refs feature) that registers the refs card before
+// it exists whenever the drawer loads first. The studio has GateCard loaded already, so this resolves at once.
+const GateCard = React.lazy(() => import('../conversation/cards/GateCard').then((m) => ({ default: m.GateCard })));
 
 export interface DrawingsLookCardProps {
   variant?: 'card' | 'panel';
@@ -310,6 +314,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const [showWords, setShowWords] = useState(false);
   const titleId = useId();
   const wordsId = useId();
+  const questionId = useId();
   const doc = studio.doc;
   const kids = forced ?? kidsFinishFor(youngCreatorOf(studio.caps), doc, voice);
   const byok = !!studio.caps?.byok;
@@ -320,7 +325,8 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const gate = doc.gate && doc.gate.status === 'open' && doc.gate.action.type === 'read_style' ? doc.gate : null;
   const card = variant === 'card';
   const studying = view.state === 'studying';
-  const hasWords = view.state === 'read' || view.state === 'stale';
+  // What a read learned stays on show while stale or after a failed read again: the pages still follow it.
+  const hasWords = view.learned;
 
   const read = async () => {
     if (sending) return;
@@ -331,8 +337,9 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
       const quotedUsd = quoteStyleReadOf(studio.doc ?? doc, { byok }).usd;
       const out = actOutcomeOf(await studio.act({ type: 'read_style', quotedUsd }));
       if (out && !out.ok && !out.aborted) setProblem(out.error || LOOK_COPY.problem);
-    } catch (err) {
-      setProblem(err instanceof Error && err.message ? err.message : LOOK_COPY.problem);
+    } catch {
+      // act resolves its outcome; a throw here is a transport failure, shown in the card's own calm words.
+      setProblem(LOOK_COPY.problem);
     } finally {
       setSending(false);
     }
@@ -363,7 +370,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
 
   const rename = (value: string) => {
     const name = plainWords(value, LOOK_NAME_MAX);
-    const banned = name ? bannedWords(name)[0] : undefined;
+    const banned = name ? personBannedWords(name)[0] : undefined;
     if (banned) {
       setNameProblem(LOOK_COPY.banned(banned));
       return;
@@ -509,8 +516,16 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
 
   const footer = (
     <div className="flex min-w-0 flex-col gap-2" data-slot="look-footer">
+      {hasWords && view.state === 'read' && kids && !view.confirmed && (
+        <p id={questionId} className={cn('m-0 text-[16px] font-semibold leading-snug', INK, WRAP_TEXT)}>
+          {LOOK_COPY.kidsQuestion}
+        </p>
+      )}
       {hasWords && view.state === 'read' && (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div
+          className="flex min-w-0 flex-wrap items-center gap-2"
+          {...(kids && !view.confirmed ? { role: 'group', 'aria-labelledby': questionId } : {})}
+        >
           {view.confirmed ? (
             <p className={cn('m-0 flex items-center gap-1.5 text-[13px] leading-5', INK)}>
               <Check className="size-4 shrink-0" aria-hidden />
@@ -546,7 +561,11 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
           <p className={cn('m-0 min-w-0 text-[12px] leading-4', MUTED)}>{kids ? LOOK_COPY.kidsReadNote : LOOK_COPY.readNote}</p>
         </div>
       )}
-      {gate && !card && <GateCard card={{ type: 'gate', id: `look_${gate.id}`, gateId: gate.id }} studio={studio as ComicStudioController} />}
+      {gate && !card && (
+        <React.Suspense fallback={null}>
+          <GateCard card={{ type: 'gate', id: `look_${gate.id}`, gateId: gate.id }} studio={studio as ComicStudioController} />
+        </React.Suspense>
+      )}
       {problem && (
         <p className="m-0 text-[13px] leading-5 text-[var(--ds-ink)]" role="alert">
           {problem}

@@ -485,6 +485,20 @@ export const recentCommitsOf = (session: StudioSessionApi, sinceRev: number): Re
   session instanceof StudioSession ? session.recentCommits(sinceRev) : [];
 
 /**
+ * A commit the studio made on its own that changes nothing a draft is planned from: the measure of the drawings in
+ * Style (style/measure.ts, one job-origin style_profile op), which lands after the upload that started it has answered.
+ */
+const measureOnly = (c: RecentCommit): boolean => c.origin === 'job' && c.ops.length > 0 && c.ops.every((op) => op.op === 'style_profile');
+
+/**
+ * The revision a draft start's `expectedRev` stands for on `session` now: the live revision when every commit since it
+ * was the drawings' measure (New comic's drawings, measured after their upload answered and the client read the comic),
+ * else `expectedRev` unchanged, and a real change is refused as before. A session double: `expectedRev`.
+ */
+export const draftBaseRevOf = (session: StudioSessionApi, expectedRev: number): number =>
+  session instanceof StudioSession ? session.draftBaseRev(expectedRev) : expectedRev;
+
+/**
  * Open `session`'s steer inbox for a director turn (the director, right before its first model call). Returns the close,
  * which hands back the notes the turn never read (the director answers for them, never silently). A session double
  * has no inbox: nothing opens and the close returns [].
@@ -778,20 +792,29 @@ export class StudioSession implements StudioSessionApi {
   async claimDirectorDraft(expectedRev: number, idea: string, opts: { fromChat?: boolean } = {}): Promise<void> {
     const stale = () => new StudioError('CONFLICT', 'This comic changed. Reopen it before starting a draft.', { status: 409 });
     await this.flush();
-    if (!this.persisted || this.gone || this.current.rev !== expectedRev) throw stale();
+    // The drawings' own measure since the client read the comic changes nothing the draft plans from (draftBaseRev).
+    const base = this.draftBaseRev(expectedRev);
+    if (!this.persisted || this.gone || this.current.rev !== base) throw stale();
     const at = this.now();
     const draft: DirectorDraft = { status: 'planning', idea, startedAt: at, ownerBoot: PROCESS_BOOT_ID, ...(opts.fromChat ? { fromChat: true as const } : {}) };
-    const next = { ...this.current, directorDraft: draft, rev: expectedRev + 1, updatedAt: at };
+    const next = { ...this.current, directorDraft: draft, rev: base + 1, updatedAt: at };
     this.checkSize(next, JSON.stringify(draft).length, 'user');
-    await this.store.save({ projectId: this.projectId, userId: this.userId, doc: next, summary: projectSummary(next), expectedRev });
-    if (this.current.rev !== expectedRev) {
+    await this.store.save({ projectId: this.projectId, userId: this.userId, doc: next, summary: projectSummary(next), expectedRev: base });
+    if (this.draftBaseRev(base) !== this.current.rev) {
       // A manual edit landed while the database was claiming the revision. Keep the edit;
       // do not even start the planner on the earlier document.
       this.commit([{ op: 'director_draft', draft: { ...draft, status: 'interrupted' } }], { origin: 'job' });
       throw stale();
     }
     this.commit([{ op: 'director_draft', draft }], { origin: 'user', label: 'Start a director draft' });
-    this.savedRev = Math.max(this.savedRev, expectedRev + 1);
+    this.savedRev = Math.max(this.savedRev, base + 1);
+  }
+
+  /** See draftBaseRevOf: the live revision when only the drawings' measure landed since `expectedRev`, else `expectedRev`. */
+  draftBaseRev(expectedRev: number): number {
+    const rev = this.current.rev;
+    if (rev <= expectedRev || !this.recentCommitsComplete(expectedRev)) return expectedRev;
+    return this.recentCommits(expectedRev).every(measureOnly) ? rev : expectedRev;
   }
 
   /** True while this session runs its claimed director draft (holdDirectorDraft): the draft is live here. */

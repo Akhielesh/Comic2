@@ -104,6 +104,7 @@ import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js'
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
 import {
   LONG_MESSAGE_CHARS,
+  draftBaseRevOf,
   getStudioSession,
   DIRECTOR_DRAFT_LEASE_MS,
   listRenderTargets,
@@ -1555,7 +1556,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     // turn lock. The reservation is released once this message's turn is over, or on any refusal or failure before.
     const startsDraft = request.kind === 'action' && request.action.type === 'start_director_draft';
     if (request.kind === 'action' && request.action.type === 'start_director_draft') {
-      ensureDraftCanStart(session.doc, request.action.expectedRev, request.action.confirmSwitch === true);
+      ensureDraftCanStart(session.doc, draftBaseRevOf(session, request.action.expectedRev), request.action.confirmSwitch === true);
     }
     if (request.kind === 'message' || startsDraft) {
       const reservation = session.reserveTurn();
@@ -1789,7 +1790,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     turnCtx: OrchestratorContext, session: StudioSession, idea: string, expectedRev: number, screenNote: string | undefined, abort: () => void,
     opts: { offerId?: string; confirmSwitch?: boolean } = {}
   ) {
-    ensureDraftCanStart(session.doc, expectedRev, opts.confirmSwitch === true);
+    ensureDraftCanStart(session.doc, draftBaseRevOf(session, expectedRev), opts.confirmSwitch === true);
     if (turnCtx.signal.aborted) return;
     // The idea came from the chat when it accepts the chat's offer (a card still in the conversation, answered on another
     // device or not), or resumes a chat-born draft unchanged (the Drafting mode sheet after Stop, the deadline or a

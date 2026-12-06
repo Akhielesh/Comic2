@@ -63,10 +63,15 @@ export interface DrawingsView {
   /** …and at least one can be sent (what the pages are actually drawn from). */
   led: boolean;
   strength: StyleStrength;
+  /** The read saw published art: Inspired only (owner decision 10), so the strength control is locked at Inspired. */
+  published: boolean;
   /** Pages already drawn (the "out of date" note before the drawings lead). */
   drawnPages: number;
   cap: number;
 }
+
+/** The comic's strength as it draws: published art is always Inspired (the server keeps it so). */
+const strengthOf = (doc: ComicDoc): StyleStrength => (doc.style.profile?.published === true ? 'inspired' : (doc.style.strength ?? 'exact'));
 
 export const drawingsView = (doc: ComicDoc, caps: StudioCaps | null | undefined): DrawingsView => {
   const on = styleSamplesOn(caps);
@@ -77,14 +82,15 @@ export const drawingsView = (doc: ComicDoc, caps: StudioCaps | null | undefined)
     sent: styleSamplesOf(doc).filter((r) => !r.hidden).length,
     leads: doc.style.lead === 'samples',
     led: samplesLed(doc, on),
-    strength: doc.style.strength ?? 'exact',
+    strength: strengthOf(doc),
+    published: doc.style.profile?.published === true,
     drawnPages: doc.pages.filter((p) => p.render.status === 'ready').length,
     cap: capFor(STYLE_OWNER)
   };
 };
 
-/** The ops that make the drawings lead in the comic's strength (or Exactly like mine). */
-export const leadOps = (doc: ComicDoc, strength?: StyleStrength): DocOp[] => [{ op: 'style_lead', lead: 'samples', strength: strength ?? doc.style.strength ?? 'exact' }];
+/** The ops that make the drawings lead in the comic's strength (or Exactly like mine; Inspired for published art). */
+export const leadOps = (doc: ComicDoc, strength?: StyleStrength): DocOp[] => [{ op: 'style_lead', lead: 'samples', strength: strength ?? strengthOf(doc) }];
 
 /** The composer's "Use my drawings": the sent inbox drawings moved to Style and made to lead, in one batch. */
 export const takeDrawingsOps = (doc: ComicDoc, paths: readonly string[]): DocOp[] => [

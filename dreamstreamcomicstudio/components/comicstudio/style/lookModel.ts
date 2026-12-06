@@ -2,9 +2,12 @@
 // plain data and words for style/LookCard.tsx and its tests. Pure; the price is the one quote the server gates with
 // (shared/comic/style/readQuote.ts), so the button's amount is the amount run.
 //
-// States: measured (no read yet), studying (a read under way), read, failed (measured only), stale (the drawings changed
-// since the read). Read-state notes: mixed (two styles: which should lead?), thin (fewer than three drawings), published
-// art (inspired only, strength locked), and blocked tiles (a sample the read saw as a photo or writing).
+// States: measured (no read yet), studying (a read under way), read, failed (the last read did not finish), stale (the
+// drawings changed since the read). What an earlier read learned stays on show while stale or failed (`learned`): the
+// pages still follow it, so the person can still see and correct it. Read-state notes: mixed (two styles: which should
+// lead? gone once only one style still has drawings in the set), thin (fewer than three drawings), published art
+// (inspired only, strength locked), and blocked tiles (a sample the read saw as a photo or writing). Picking a style or
+// leaving a picture out keeps the read: some of the drawings it read cost nothing to read again (readQuote.ts).
 // The kids card (an under-13 account, or a young or simple voice) shows three rows (Lines, Colours, Faces) of chips of at
 // most four words, no strength, no words panel and no model names.
 
@@ -17,10 +20,11 @@ import { quoteStyleReadOf } from '../../../shared/comic/style/readQuote';
 import { handSamplesOf } from '../../../shared/comic/style/sampleSet';
 import {
   AXIS_LABEL,
-  bannedWords,
   fewWords,
+  hasRead,
   kidsTraits,
   lookName,
+  personBannedWords,
   plainWords,
   profileLine,
   profileStatus,
@@ -154,6 +158,8 @@ export interface LookCardView {
   /** The flag is on, the drawings lead and at least one describes the hand (off: the card shows nothing). */
   on: boolean;
   state: LookState;
+  /** What a read learned is on show: read, stale, or failed with an earlier read (the pages still follow it). */
+  learned: boolean;
   kids: boolean;
   name: string;
   nameEdited: boolean;
@@ -212,7 +218,7 @@ export const tuneOp = (key: keyof StyleTune, step: 'less' | 'same' | 'more'): Do
 /** The person's own words for a trait, checked as the server checks them: '' clears; a banned word comes back. */
 export const customWordsOf = (text: string): { words: string; banned: string | null } => {
   const words = plainWords(text, TRAIT_CUSTOM_MAX);
-  const found = words ? bannedWords(words) : [];
+  const found = words ? personBannedWords(words) : [];
   return { words, banned: found[0] ?? null };
 };
 
@@ -251,7 +257,8 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
   if (state === 'read' && current.usd > 0) state = 'stale';
   const numbers = stripNumbers(doc);
   const byPath = new Map((doc.style.refs ?? []).map((r) => [r.path, r]));
-  const hasWords = state === 'read' || state === 'stale';
+  // A failed read again keeps what the earlier read learned: the pages still follow it, so the card still shows it.
+  const hasWords = state === 'read' || state === 'stale' || (state === 'failed' && hasRead(profile));
   const traits = hasWords ? (profile?.traits ?? []) : [];
 
   const rows: LookTraitRow[] = (kids ? kidsTraits(profile).map((k) => traits.find((t) => t.id === k.traitId)).filter((t): t is StyleTrait => !!t) : traits).map((t) => {
@@ -275,13 +282,16 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
     };
   });
 
-  const groups = hasWords && !profile?.confirmedAt && (profile?.groups?.length ?? 0) >= 2 ? profile!.groups! : null;
-  const mixed: LookGroup[] | null = groups
-    ? groups
-        .map((paths, i) => ({ index: i + 1, paths: paths.filter((p) => byPath.has(p)), cover: paths.map((p) => byPath.get(p)).find((r): r is RefAsset => !!r && !r.hidden) }))
-        .filter((g) => g.paths.length > 0)
-    : null;
   const handPaths = new Set(hand.map((r) => r.path));
+  // Each style by the drawings it still has in the set (a picked style hides the others: the question is answered).
+  const groups = hasWords && !profile?.confirmedAt && (profile?.groups?.length ?? 0) >= 2 ? profile!.groups! : null;
+  const styles: LookGroup[] = (groups ?? [])
+    .map((paths, i) => {
+      const kept = paths.filter((p) => handPaths.has(p));
+      return { index: i + 1, paths: kept, cover: byPath.get(kept[0] ?? '') };
+    })
+    .filter((g) => g.paths.length > 0);
+  const mixed: LookGroup[] | null = styles.length >= 2 ? styles : null;
   const blocked: LookBlocked[] = hasWords
     ? (profile?.notDrawings ?? []).filter((p) => handPaths.has(p)).map((p) => ({ ref: byPath.get(p)!, n: numbers.get(p) ?? 0 }))
     : [];
@@ -291,6 +301,7 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
   return {
     on,
     state,
+    learned: hasWords,
     kids,
     // Before the words (or a read that found no medium) the title is "Your look", never a second "Your drawings"
     // beside the strip's own heading.
@@ -311,8 +322,9 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
     published,
     blocked,
     confirmed: hasWords && typeof profile?.confirmedAt === 'number',
-    strength: published ? 'inspired' : (doc.style.strength ?? 'exact'),
-    strengthLocked: published
+    // The server keeps published art at Inspired whatever the card shows (sanitize/style.ts): the lock follows it.
+    strength: profile?.published === true ? 'inspired' : (doc.style.strength ?? 'exact'),
+    strengthLocked: profile?.published === true
   };
 };
 

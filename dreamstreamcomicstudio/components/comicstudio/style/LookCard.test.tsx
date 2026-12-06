@@ -101,6 +101,16 @@ describe('LookCard: Read my drawings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Not enough usage left for this.');
   });
 
+  it('a lost connection shows the card’s calm words, never the raw error text', async () => {
+    const studio = studioFor(comic({ profile: measured() }));
+    (studio.act as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new TypeError('fetch failed: ECONNRESET'));
+    render(<LookCard studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Read my drawings/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Reading didn’t start. Try again in a moment.');
+    expect(alert).not.toHaveTextContent(/ECONNRESET|fetch failed/);
+  });
+
   it('studying: the strip scans, the live line says so, and there is no button to read twice', () => {
     const { container } = render(<LookCard studio={studioFor(comic({ profile: { ...measured(), status: 'reading' } }))} />);
     expect(container.querySelector('[data-slot="look-card"]')).toHaveAttribute('data-state', 'studying');
@@ -190,6 +200,12 @@ describe('LookCard: what I learned', () => {
     expect(patched(studio)).toEqual([{ op: 'style_sample', path: 'u/style/d1.png', hidden: true }]);
   });
 
+  it('a failed read again keeps the rows an earlier read learned on the card', () => {
+    const four = [...THREE, drawing('u/style/d4.png')];
+    render(<LookCard studio={studioFor(comic({ refs: four, profile: read({ status: 'failed', key: profileKeyOf(four), samples: four.map((r) => r.path) }) }))} />);
+    expect(screen.getAllByRole('radiogroup').map((g) => g.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Lines: pick the words', 'Colour: pick the words', 'Faces: pick the words']));
+  });
+
   it('a photo or writing can be left out', () => {
     const studio = studioFor(comic({ profile: read({ notDrawings: ['u/style/d3.png'] }) }));
     render(<LookCard studio={studio} />);
@@ -210,13 +226,16 @@ describe('LookCard: the kids card', () => {
     expect(screen.queryByRole('button', { name: 'See the words' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Say it your way' })).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, like that!' }));
+    // The question is on the card for a child who reads (and its answers are grouped under it), not only spoken.
+    expect(screen.getByText('Is this how you draw?')).toBeVisible();
+    const answers = screen.getByRole('group', { name: 'Is this how you draw?' });
+    fireEvent.click(within(answers).getByRole('button', { name: 'Yes, like that!' }));
     expect(patched(studio)).toEqual([{ op: 'style_look', confirmed: true }]);
   });
 });
 
 describe('LookCard: the panel variant', () => {
-  it('shows the read\'s approval card when the read waits for one (the chat card leaves that to the chat)', () => {
+  it('shows the read\'s approval card when the read waits for one (the chat card leaves that to the chat)', async () => {
     const gate: Gate = {
       id: 'gate_read',
       action: { type: 'read_style' },
@@ -232,7 +251,7 @@ describe('LookCard: the panel variant', () => {
     const doc = comic({ profile: measured() }, { gate });
     const { container, unmount } = render(<LookCard variant="panel" studio={studioFor(doc)} />);
     expect(container.querySelector('[data-slot="look-panel"]')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /Approve/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Approve/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Read my drawings/ })).toBeNull();
     unmount();
     render(<LookCard variant="card" studio={studioFor(doc)} />);

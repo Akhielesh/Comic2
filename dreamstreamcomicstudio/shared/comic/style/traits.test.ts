@@ -17,10 +17,12 @@ import {
   hasProperNoun,
   kidsTraits,
   lookName,
+  personBannedWords,
   plainWords,
   PROFILE_LINE_MAX,
   profileLine,
   profileStatus,
+  readCovers,
   readSamplesOf,
   STYLE_READ_SAMPLES_MAX,
   styleReadDue,
@@ -88,6 +90,17 @@ describe('bannedWords', () => {
     expect(bannedWords('a Zorblax look', (t) => (/zorblax/i.test(t) ? ['zorblax'] : []))).toEqual(['zorblax']);
   });
 
+  it('what the person typed: a name said as the maker is refused, their other capitals stay', () => {
+    expect(personBannedWords('Crayon Days')).toEqual([]);
+    expect(personBannedWords('thick Black outlines')).toEqual([]);
+    expect(personBannedWords('It’s all bright Red')).toEqual([]);
+    expect(personBannedWords('Maya’s wobbly lines')).toEqual(['Maya’s']);
+    expect(personBannedWords('drawn like Sam does')).toEqual(['like Sam']);
+    expect(personBannedWords('by Ana')).toEqual(['by Ana']);
+    expect(personBannedWords('my daughter’s style')).toEqual(['my daughter']);
+    expect(personBannedWords('like Pixar')).toContain('pixar');
+  });
+
   it('spots a proper noun after the first word; plain words are single-line and bounded', () => {
     expect(hasProperNoun('lines like Sam draws them')).toBe(true);
     expect(hasProperNoun('Thick lines and flat fills')).toBe(false);
@@ -122,6 +135,32 @@ describe('the read on the profile', () => {
     // A read under way keeps its lease (it commits its own result).
     const reading = carryRead(measured('k1'), { ...measured('k1'), status: 'reading', leaseUntil: 99 });
     expect(reading).toMatchObject({ status: 'reading', leaseUntil: 99 });
+  });
+
+  it('some of the drawings it read (a style picked, one left out) stay read and free; a drawing it never saw is stale', () => {
+    const paths = ['a.png', 'b.png', 'c.png'];
+    const all = profileKeyOf(paths.map((path) => ({ path })));
+    const prev = { ...read(all), readPaths: paths };
+    expect(readCovers(prev, paths)).toBe(true);
+    expect(readCovers(prev, ['a.png', 'c.png'])).toBe(true);
+    expect(readCovers(prev, ['a.png', 'z.png'])).toBe(false);
+    expect(readCovers(prev, [])).toBe(false);
+    // An older read without its paths covers its own set only.
+    expect(readCovers(read(all), ['a.png'])).toBe(false);
+    expect(readCovers(read(all), paths)).toBe(true);
+    // The measure of the two left keeps the read 'read'; with a new drawing it is 'stale'.
+    const two = ['a.png', 'c.png'];
+    const kept = carryRead({ ...measured(profileKeyOf(two.map((path) => ({ path })))), samples: two }, prev);
+    expect(kept).toMatchObject({ status: 'read', readKey: all, readPaths: paths });
+    expect(profileStatus(kept)).toBe('read');
+    const grown = ['a.png', 'z.png'];
+    const stale = carryRead({ ...measured(profileKeyOf(grown.map((path) => ({ path })))), samples: grown }, prev);
+    expect(stale.status).toBe('stale');
+    expect(profileStatus(stale)).toBe('stale');
+    // Nothing is due for the two left; the grown set is due again.
+    const refs = paths.map((p) => drawing(p));
+    expect(styleReadDue(comic(refs.map((r) => (r.path === 'b.png' ? { ...r, hidden: true } : r)), { lead: 'samples', profile: kept }))).toBe(0);
+    expect(styleReadDue(comic([drawing('a.png'), drawing('z.png')], { lead: 'samples', profile: stale }))).toBe(2);
   });
 
   it('a read is due when the drawings lead and this set has none: the same set again costs nothing', () => {

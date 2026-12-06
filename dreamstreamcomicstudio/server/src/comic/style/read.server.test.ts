@@ -1,10 +1,12 @@
 // @vitest-environment node
 // What I learned from your drawings (style-from-drawings.md § What I learned) on the server, with synthetic drawings and
 // a fake reading model only (no network, nothing spent): the validator keeps plain words about the drawing and drops
-// names, brands, ages and person words; the read is billed once and the same drawings again cost nothing and call
-// nothing; a failure is not charged and says so; the lease stops a second read and a restart marks an expired one
-// failed; the direct ask against the approval card; the allowance's words; the quotes lock; published art goes
-// Inspired; the plan row and the draft quote use the one price; the Director's line and tools; logs carry no words.
+// names, brands, ages and person words; the read is billed once (one call, never a repair round) and the same drawings
+// again, or some of them, cost nothing and call nothing; a provider failure is not charged, an answer with nothing
+// usable counts its one call, and each says so; the lease stops a second read and a restart marks an expired one failed;
+// the direct ask against the approval card; the allowance's words; the quotes lock; published art goes Inspired, an
+// Undo's empty strength too; the plan row and the draft quote use the one price; the Director's line and tools, and the
+// Look card of a read it started; the drawings' own measure never makes a draft's start stale; logs carry no words.
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
@@ -13,23 +15,25 @@ import type { DocOp } from '../../../../shared/comic/ops.js';
 import { estimateStyleRead } from '../../../../shared/comic/priceBook.js';
 import { synthStyle } from '../../../../shared/comic/style/__fixtures__/synthStyles.js';
 import { handSamplesOf, profileKeyOf } from '../../../../shared/comic/style/sampleSet.js';
-import { profileLine, readSamplesOf } from '../../../../shared/comic/style/traits.js';
+import { profileLine, profileStatus, readSamplesOf } from '../../../../shared/comic/style/traits.js';
 import { styleSamplesLine } from '../director.js';
 import { JOB_TIMINGS, sanitizePatchOps, startAction } from '../jobs.js';
 import { fakeBilling, newSession, plannedDoc, scriptedLlm, testContext, type ScriptedLlm, type TestContext } from '../orchestrator.fakes.js';
-import { recoveryOps } from '../session.js';
+import { draftBaseRevOf, recoveryOps, type StudioSession } from '../session.js';
 import { resolveTextRoute } from '../textModels.js';
 import { buildDirectorTools, createDirectorTurn, type DirectorTool } from '../tools.js';
 import type { LlmRequest } from '../types.js';
 import { planNeedsFor, planOptsFor, priceRunSteps } from '../workPlan.js';
 import { writerUserMessage } from '../writer.js';
 import { readModelOf } from '../handmade/readRun.js';
+import { measureStyleSamples } from './measure.js';
 import { checkStyleRead, measuredData } from './read.js';
 import { draftStyleRead, drawingsWouldLead, estimateStyleReadAction, quoteStyleRead, STYLE_READ_LEASE_MS } from './readRun.js';
 
 const SLOW = 60_000;
 const ON: StudioCaps = { ...DEFAULT_CAPS, styleSamples: true };
 const OFF: StudioCaps = { ...DEFAULT_CAPS, styleSamples: false };
+const SAN_ON = { userId: 'user-1', caps: ON, rating: 'PG-13' as const, now: 2 };
 const D1 = 'u/user-1/p/proj-1/img/d1.png';
 const D2 = 'u/user-1/p/proj-1/img/d2.png';
 
@@ -210,6 +214,20 @@ describe('read_style (the paid read)', () => {
     expect(lastAssistant(ctx.session.doc)?.text).toMatch(/not charged/);
   }, SLOW);
 
+  it('an answer with nothing usable in words is one call, never a repair round: it counts, and every surface says so', async () => {
+    const llm = readingModel({ ...READING, traits: [{ axis: 'lines', value: 'like Marvel comics', alts: [], conf: 1, drawing: 1, box: [] }] });
+    const ctx = ctxFor(styleDoc(), { llm });
+    await read(ctx);
+    expect(readCalls(llm)).toBe(1);
+    expect(ctx.session.doc.style.profile?.status).toBe('failed');
+    expect(ctx.session.doc.spend.entries.filter((e) => e.kind === 'style_read')).toHaveLength(1);
+    expect(lastAssistant(ctx.session.doc)?.text).toMatch(/still counts/);
+    expect(lastAssistant(ctx.session.doc)?.text).not.toMatch(/not charged/);
+    const line = styleSamplesLine(ctx.session.doc, { readPrice: '≈$0.01' });
+    expect(line).toMatch(/did not finish \(its notice said what it cost\)/);
+    expect(line).not.toMatch(/not charged/);
+  }, SLOW);
+
   it('no credit stops it with nothing learned, and the profile goes back as it was', async () => {
     const ctx = ctxFor(styleDoc(), { llm: readingModel(), billing: fakeBilling(0) });
     const started = await read(ctx);
@@ -237,7 +255,62 @@ describe('read_style (the paid read)', () => {
     await read(ctx);
     expect(ctx.session.doc.style.profile?.published).toBe(true);
     expect(ctx.session.doc.style.strength).toBe('inspired');
-    expect(() => sanitizePatchOps(ctx.session.doc, [{ op: 'style_lead', lead: 'samples', strength: 'exact' }] as DocOp[])).toThrow();
+    expect(() => sanitizePatchOps(ctx.session.doc, [{ op: 'style_lead', lead: 'samples', strength: 'exact' }] as DocOp[], SAN_ON)).toThrow(/published art/);
+  }, SLOW);
+
+  it('an Undo’s empty strength on published art goes Inspired too, never exactly', async () => {
+    const ctx = ctxFor(styleDoc(), { llm: readingModel({ ...READING, publishedArt: true }) });
+    await read(ctx);
+    const [op] = sanitizePatchOps(ctx.session.doc, [{ op: 'style_lead', lead: 'samples', strength: null }] as DocOp[], SAN_ON);
+    expect(op).toMatchObject({ op: 'style_lead', lead: 'samples', strength: 'inspired' });
+    const doc = { ...ctx.session.doc, style: { ...ctx.session.doc.style, lead: undefined, strength: undefined } };
+    expect(sanitizePatchOps(doc, [{ op: 'style_lead', lead: 'samples' }] as DocOp[], SAN_ON)[0]).toMatchObject({ strength: 'inspired' });
+    // Leading no more stays as asked.
+    expect(sanitizePatchOps(ctx.session.doc, [{ op: 'style_lead', lead: null, strength: null }] as DocOp[], SAN_ON)[0]).toMatchObject({ lead: null, strength: null });
+  }, SLOW);
+
+  it('one style picked or a drawing left out keeps the read: nothing to buy again, and the measure that follows keeps it', async () => {
+    const llm = readingModel({ ...READING, groups: [[1], [2]] });
+    const ctx = ctxFor(styleDoc(), { llm });
+    await read(ctx);
+    expect(ctx.session.doc.style.profile?.readPaths).toEqual([D1, D2]);
+    ctx.session.commit([{ op: 'style_sample', path: D2, hidden: true }]);
+    expect(quoteStyleRead(ctx).usd).toBe(0);
+    expect(profileStatus(ctx.session.doc.style.profile)).toBe('read');
+    await measureStyleSamples(ctx);
+    const profile = ctx.session.doc.style.profile!;
+    expect(profile.samples).toEqual([D1]);
+    expect(profile.status).toBe('read');
+    expect(profileStatus(profile)).toBe('read');
+    expect(quoteStyleRead(ctx).usd).toBe(0);
+    expect((await read(ctx)).outcome.status).toBe('nothing');
+    expect(readCalls(llm)).toBe(1);
+    // A drawing the read never saw is new to it: that set is read again (and priced).
+    const D3 = 'u/user-1/p/proj-1/img/d3.png';
+    ctx.assetsFake.files.set(D3, FILES[D1]);
+    ctx.session.commit([{ op: 'style', patch: { refs: [...ctx.session.doc.style.refs, drawing(D3)] } }], { origin: 'job' });
+    await measureStyleSamples(ctx);
+    expect(ctx.session.doc.style.profile?.status).toBe('stale');
+    expect(quoteStyleRead(ctx).usd).toBeGreaterThan(0);
+  }, SLOW);
+
+  it('a read the Director started posts its own message with the Look card after the turn, never into a copied turn', async () => {
+    const ctx = ctxFor(styleDoc(), { llm: readingModel() });
+    const turn = createDirectorTurn({ userText: 'learn my style' });
+    const tools = new Map<string, DirectorTool>(buildDirectorTools(ctx, turn).map((t) => [t.spec.function.name, t]));
+    let copied: string[] = [];
+    await (ctx.session as StudioSession).runExclusive(async () => {
+      expect(await tools.get('read_style')!.execute({})).not.toMatch(/^(Error|Refused)/);
+      // The read finishes while the turn still writes its reply; the turn copies its cards at its end.
+      for (let i = 0; i < 400 && ctx.session.doc.style.profile?.status !== 'read'; i += 1) await new Promise((r) => setTimeout(r, 5));
+      expect(ctx.session.doc.style.profile?.status).toBe('read');
+      copied = turn.cards.map((c) => c.type);
+    });
+    await ctx.settled();
+    expect(copied).not.toContain('look');
+    const last = lastAssistant(ctx.session.doc)!;
+    expect(last.text).toMatch(/I studied|learned/i);
+    expect(last.cards?.some((c) => c.type === 'look')).toBe(true);
   }, SLOW);
 
   it('words every price as a share for the allowance, never a dollar', async () => {
@@ -309,8 +382,13 @@ describe('corrections (free, through the sanitizers)', () => {
     expect(() => sanitizePatchOps(doc, [{ op: 'style_trait', id: 't_nope', off: true }] as DocOp[])).toThrow();
     expect(() => sanitizePatchOps(doc, [{ op: 'style_tune', tune: { lines: 3 } }] as DocOp[])).toThrow();
     expect(sanitizePatchOps(doc, [{ op: 'style_tune', tune: { lines: -1 } }] as DocOp[])).toHaveLength(1);
-    expect(() => sanitizePatchOps(doc, [{ op: 'style_look', name: 'Maya Example style' }] as DocOp[])).toThrow();
+    expect(() => sanitizePatchOps(doc, [{ op: 'style_look', name: 'Maya’s style' }] as DocOp[])).toThrow();
+    expect(() => sanitizePatchOps(doc, [{ op: 'style_look', name: 'my daughter’s style' }] as DocOp[])).toThrow();
+    expect(() => sanitizePatchOps(doc, [{ op: 'style_trait', id: 't_lines', custom: 'thin lines like Sam draws' }] as DocOp[])).toThrow();
     expect(sanitizePatchOps(doc, [{ op: 'style_look', name: 'bold marker', confirmed: true }] as DocOp[])).toHaveLength(1);
+    // The person's own capitals are theirs: a Title Case name, a capital in a trait.
+    expect(sanitizePatchOps(doc, [{ op: 'style_look', name: 'Crayon Days' }] as DocOp[])[0]).toMatchObject({ name: 'Crayon Days' });
+    expect(sanitizePatchOps(doc, [{ op: 'style_trait', id: 't_lines', custom: 'thick Black outlines' }] as DocOp[])[0]).toMatchObject({ custom: 'thick Black outlines' });
   }, SLOW);
 
   it('the Director hears the LOOK line and corrects a line for free; with the flag off it has neither tool', async () => {
@@ -321,6 +399,7 @@ describe('corrections (free, through the sanitizers)', () => {
     const tools = new Map<string, DirectorTool>(buildDirectorTools(ctx, createDirectorTurn({ userText: 'the lines are thinner' })).map((t) => [t.spec.function.name, t]));
     expect(tools.has('read_style')).toBe(true);
     expect(await tools.get('edit_style_trait')!.execute({ axis: 'lines', words: 'like a famous Marvel artist' })).toMatch(/^Error: /);
+    expect(await tools.get('edit_style_trait')!.execute({ axis: 'colour', words: 'Bright Red skies' })).toMatch(/^Colour: Bright Red skies/);
     expect(await tools.get('edit_style_trait')!.execute({ axis: 'lines', words: 'thin steady pen lines' })).toMatch(/^Lines: thin steady pen lines/);
     expect(ctx.session.doc.style.profile!.traits.find((t) => t.axis === 'lines')!.custom).toBe('thin steady pen lines');
     // The writer's STYLE line draws from the read as corrected.
@@ -358,4 +437,33 @@ describe('one price for the plan row and the draft', () => {
     expect(drawingsWouldLead(chosen)).toBe(false);
     expect(draftStyleRead(ctxFor(chosen))).toBeNull();
   });
+
+  it('photos alone never lead a draft: only a drawing is the person’s hand', () => {
+    const photos = styleDoc(false);
+    photos.style = { ...photos.style, status: 'empty', spec: undefined, name: undefined, presetId: undefined, options: [], refs: [drawing(D1, { photo: true }), drawing(D2, { photo: true })] };
+    expect(drawingsWouldLead(photos)).toBe(false);
+    expect(draftStyleRead(ctxFor(photos))).toBeNull();
+    photos.style.refs = [drawing(D1, { photo: true }), drawing(D2)];
+    expect(drawingsWouldLead(photos)).toBe(true);
+  });
+
+  it('the drawings’ own measure never makes a draft’s start stale; an edit of the person’s since still does', async () => {
+    const ctx = ctxFor(styleDoc(false));
+    await ctx.session.flush();
+    const rev = ctx.session.doc.rev;
+    await measureStyleSamples(ctx);
+    expect(ctx.session.doc.rev).toBe(rev + 1);
+    expect(draftBaseRevOf(ctx.session, rev)).toBe(rev + 1);
+    await (ctx.session as StudioSession).claimDirectorDraft(rev, 'A fox carries letters.');
+    expect(ctx.session.doc.directorDraft).toMatchObject({ status: 'planning', idea: 'A fox carries letters.' });
+
+    const edited = ctxFor(styleDoc(false));
+    await edited.session.flush();
+    const seen = edited.session.doc.rev;
+    edited.session.commit([{ op: 'note_add', text: 'my own note' }]);
+    await measureStyleSamples(edited);
+    expect(draftBaseRevOf(edited.session, seen)).toBe(seen);
+    await expect((edited.session as StudioSession).claimDirectorDraft(seen, 'A fox carries letters.')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(edited.session.doc.directorDraft?.status).not.toBe('planning');
+  }, SLOW);
 });

@@ -197,6 +197,9 @@ const isRefusal = (err: unknown): boolean => err instanceof StudioError && REFUS
  * comes back as it is, and the caller checks it again: a lossless fix or an honest failure, never a silent pad or
  * drop. A repair call that was refused (credit, budget, a changed or stopped draft) while the reply still has it is
  * rethrown instead; a targeted call that failed otherwise comes back as `mustFixError`.
+ *
+ * `repair: false` makes one call only (the style read: a second call resends every image, so it would cost about the
+ * quote again): a usable first reply is kept as it is, problems and all.
  */
 export async function completeStructured<T>(args: {
   llm: LlmClient;
@@ -216,6 +219,8 @@ export async function completeStructured<T>(args: {
   signal?: AbortSignal;
   /** Problems a usable reply must not keep (the page count of a whole plan); see above. */
   mustFix?: (value: T) => string[];
+  /** false: one call only, no repair round (a call that resends images would cost about its quote again). */
+  repair?: boolean;
 }): Promise<{
   value: T;
   costUsd?: number;
@@ -249,7 +254,8 @@ export async function completeStructured<T>(args: {
     return { check, text };
   };
   const best = (value: T, attempts: number) => ({ value, costUsd, model, attempts });
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  const rounds = args.repair === false ? 1 : 2;
+  for (let attempt = 1; attempt <= rounds; attempt += 1) {
     throwIfAborted(args.signal);
     let result: LlmResult;
     try {
@@ -276,7 +282,7 @@ export async function completeStructured<T>(args: {
     model = result.model || model;
     const { check, text } = readReply(result);
     if (check.value !== undefined && !check.problems.length && got.settled === check.value) return { value: check.value, costUsd, model, attempts: attempt };
-    if (attempt === 2) break;
+    if (attempt === rounds) break;
     // What must be fixed leads the list (only 20 go back), and is never left out.
     const fix = check.value !== undefined ? mustFix(check.value) : [];
     const problems = [...fix, ...check.problems.filter((p) => !fix.includes(p))];
@@ -328,8 +334,8 @@ export async function completeStructured<T>(args: {
     return { ...best((got.settled ?? got.usable) as T, 3), ...(got.settled === undefined && repairFailed ? { mustFixError: repairFailed } : {}) };
   }
   const kept = got.settled ?? got.usable;
-  if (kept !== undefined) return best(kept, 2);
-  if (args.fallback) return { value: args.fallback(), costUsd, model, attempts: 2, fellBack: true };
+  if (kept !== undefined) return best(kept, rounds);
+  if (args.fallback) return { value: args.fallback(), costUsd, model, attempts: rounds, fellBack: true };
   throw new StudioError('PROVIDER_ERROR', args.failure, { status: 502, retryable: true });
 }
 

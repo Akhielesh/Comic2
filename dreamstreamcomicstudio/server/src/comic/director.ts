@@ -169,13 +169,18 @@ export function styleLookLine(doc: ComicDoc, readPrice?: string): string {
   const profile = doc.style.profile;
   const line = profileLine(profile, doc.style.tune);
   const status = profileStatus(profile);
+  const price = readPrice ? ` ${readPrice}` : '';
   if (line) {
-    const stale = status === 'stale' ? ' The drawings changed since it was read: read_style learns the new set.' : '';
+    const stale =
+      status === 'stale'
+        ? ' The drawings changed since it was read: read_style learns the new set.'
+        : status === 'failed'
+          ? ` A newer read did not finish (its notice said what it cost); this one still leads, and read_style tries again${price}.`
+          : '';
     return `LOOK (learned from their drawings; they correct it with edit_style_trait, free): ${line}${stale}`;
   }
   if (status === 'reading') return 'LOOK: studying their drawings now (no word about it until it is done).';
-  const price = readPrice ? ` ${readPrice}` : '';
-  if (status === 'failed') return `LOOK: the last read of their drawings did not finish (not charged); read_style tries again${price}.`;
+  if (status === 'failed') return `LOOK: the last read of their drawings did not finish (its notice said what it cost); read_style tries again${price}.`;
   return `LOOK: not read yet; read_style (PAID${price}) learns the look in words they can correct. Offer it when they ask what you see in their drawings or want their style closer.`;
 }
 

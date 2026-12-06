@@ -81,27 +81,46 @@ export const traitsOff = (profile: Pick<StyleProfile, 'traits'> | undefined): St
 /** Whether the profile carries a read (for this set or another). */
 export const hasRead = (profile: Pick<StyleProfile, 'readKey'> | undefined): boolean => typeof profile?.readKey === 'string' && profile.readKey.length > 0;
 
+const keyOfPaths = (paths: readonly string[]): string => profileKeyOf(paths.map((path) => ({ path })));
+
+/**
+ * Whether the profile's read covers this set of drawings (hand sample paths): the same set, or some of the drawings it
+ * read (one style picked to lead, a drawing left out). Nothing new to read then: the read stays 'read' and costs nothing.
+ * A drawing the read never saw makes it stale.
+ */
+export const readCovers = (profile: Pick<StyleProfile, 'readKey' | 'readPaths'> | undefined, paths: readonly string[]): boolean => {
+  if (!hasRead(profile) || !paths.length) return false;
+  if (profile!.readKey === keyOfPaths(paths)) return true;
+  const read = profile!.readPaths;
+  return !!read?.length && paths.every((p) => read.includes(p));
+};
+
+/** Whether the read covers the set the profile measured (its samples stand for its key only when every one was measured). */
+const readCoversMeasured = (profile: Pick<StyleProfile, 'readKey' | 'readPaths' | 'key' | 'samples'>): boolean =>
+  profile.readKey === profile.key || (!!profile.samples?.length && keyOfPaths(profile.samples) === profile.key && readCovers(profile, profile.samples));
+
 /** The profile's status as the card reads it: an older comic's profile with no status is measured. */
-export const profileStatus = (profile: Pick<StyleProfile, 'status' | 'readKey' | 'key'> | undefined): StyleProfileStatus | null => {
+export const profileStatus = (profile: Pick<StyleProfile, 'status' | 'readKey' | 'readPaths' | 'key' | 'samples'> | undefined): StyleProfileStatus | null => {
   if (!profile) return null;
   if (profile.status === 'reading' || profile.status === 'failed') return profile.status;
-  if (hasRead(profile)) return profile.readKey === profile.key ? 'read' : 'stale';
+  if (hasRead(profile)) return readCoversMeasured(profile) ? 'read' : 'stale';
   return 'measured';
 };
 
 /** The read fields a re-measure keeps (the same set again reads 'read' at no cost). */
-const READ_FIELDS = ['readKey', 'readAt', 'readModel', 'medium', 'finish', 'colour', 'traits', 'never', 'summary', 'groups', 'published', 'notDrawings', 'name', 'confirmedAt'] as const;
+const READ_FIELDS = ['readKey', 'readPaths', 'readAt', 'readModel', 'medium', 'finish', 'colour', 'traits', 'never', 'summary', 'groups', 'published', 'notDrawings', 'name', 'confirmedAt'] as const;
 
 /**
- * A freshly measured profile with what the earlier profile read carried over: status 'read' when it is the same set, else
- * 'stale'. A read under way keeps its lease (it commits its own result). With no earlier read: the measured profile.
+ * A freshly measured profile with what the earlier profile read carried over: status 'read' when the read covers the set
+ * (the same drawings, or some of them), else 'stale'. A read under way keeps its lease (it commits its own result). With
+ * no earlier read: the measured profile.
  */
 export const carryRead = (next: StyleProfile, prev: StyleProfile | undefined): StyleProfile => {
   if (!prev) return next;
   const out: StyleProfile = { ...next };
   if (hasRead(prev)) {
     for (const k of READ_FIELDS) if (prev[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = prev[k];
-    out.status = prev.readKey === next.key ? 'read' : 'stale';
+    out.status = readCoversMeasured(out) ? 'read' : 'stale';
   }
   if (prev.status === 'reading' && typeof prev.leaseUntil === 'number') {
     out.status = 'reading';
@@ -127,8 +146,8 @@ export const styleReadDue = (doc: Pick<ComicDoc, 'style' | 'handmade'>): number 
   if (!hand.length) return 0;
   const profile = doc.style.profile;
   if (profile?.status === 'reading') return 0;
-  // Keyed on the set as it is now (a drawing just added may not be measured yet).
-  if (hasRead(profile) && profile!.readKey === profileKeyOf(hand)) return 0;
+  // Keyed on the set as it is now (a drawing just added may not be measured yet); some of the drawings read is read.
+  if (readCovers(profile, hand.map((r) => r.path))) return 0;
   return Math.min(hand.length, STYLE_READ_SAMPLES_MAX);
 };
 
@@ -161,6 +180,20 @@ export const bannedWords = (text: string, more?: (text: string) => string[]): st
   }
   if (more) for (const w of more(t)) found.push(w);
   return [...new Set(found)];
+};
+
+/** A capitalised name said as the maker ("Maya’s style", "drawn like Sam", "by Ana"); "It’s" and the like are words. */
+export const NAMED_MAKER_RE = /\b(?!(?:It|That|What|There|Here|Where|Who|He|She|Let)['’]s)[A-Z]\p{Ll}+['’]s\b|\b(?:[Ll]ike|[Bb]y)\s+[A-Z]\p{Ll}+/u;
+
+/**
+ * The banned words in what the person typed (a trait in their words, the Look's name): bannedWords, and a name said as
+ * the maker. Their other capitals are theirs ("Crayon Days", "thick Black outlines"): the blanket proper-noun rule
+ * (hasProperNoun) is for what the read writes. The client and the server check the same way.
+ */
+export const personBannedWords = (text: string, more?: (text: string) => string[]): string[] => {
+  const found = bannedWords(text, more);
+  const maker = foldAccents(text || '').match(NAMED_MAKER_RE);
+  return maker ? [...new Set([...found, maker[0]])] : found;
 };
 
 /** A capitalised word after the first, outside a short list of plain words: a proper noun (a name, a brand, a place). */
