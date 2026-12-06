@@ -279,12 +279,16 @@ export const checkStyleRead = (json: unknown, paths: readonly string[], profile?
     .filter((g) => g.length);
   const notDrawings = [...new Set((Array.isArray(json.notDrawings) ? json.notDrawings : []).map((n) => pathAt(paths, n)).filter((p): p is string => !!p))];
 
-  // Characters in your drawings: a known drawing, a box with area, a kind it may offer; the same box once.
+  // Characters in your drawings: a known drawing, a box with area, a kind it may offer; the same box once. Never from art
+  // that looks published (it leads only as an inspiration, owner decision 10) nor from a photo or writing: only the
+  // artist's own drawings give characters used exactly as drawn.
   const figures: StyleFigure[] = [];
-  for (const raw of Array.isArray(json.figures) ? json.figures : []) {
+  const offersFigures = json.publishedArt !== true;
+  for (const raw of offersFigures && Array.isArray(json.figures) ? json.figures : []) {
     if (figures.length >= FIGURES_MAX) break;
     if (!isObject(raw)) continue;
     const sample = pathAt(paths, raw.drawing);
+    if (sample && notDrawings.includes(sample)) continue;
     const box = boxOf(raw.box);
     const kind = (FIGURE_KINDS as readonly unknown[]).includes(raw.kind) ? (raw.kind as StyleFigure['kind']) : null;
     if (!sample || !box || !kind) continue;

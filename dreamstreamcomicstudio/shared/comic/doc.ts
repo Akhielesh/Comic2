@@ -179,6 +179,32 @@ export interface RefAsset extends AssetRef {
   fp?: StyleFingerprint;
   /** SERVER-ONLY. Where a sample came from (never reaches a publication snapshot). */
   provenance?: RefProvenance;
+  /** Server-written: a figure from the drawings used exactly as drawn (adopt_figure). The crop's own record. */
+  figure?: RefFigure;
+}
+
+/**
+ * The record a figure's crop carries (adopt_figure): which of the read's figures it was cut from (its sample is the
+ * ref's derivedFrom), so the Look card knows which figure of a drawing became whom, and what Undo puts back.
+ */
+export interface RefFigure {
+  /** The read's box, [x0, y0, x1, y1] per mille of the drawing (StyleFigure.box). */
+  box: [number, number, number, number];
+  /** What the character was before this adoption (adopt_figure_undo puts it back; absent once used). */
+  undo?: FigureUndo;
+}
+
+export interface FigureUndo {
+  /** The adoption made the character ("Someone new"): Undo takes the character away. */
+  isNew?: true;
+  /** The sheet's picture before (it waits in the sheet's history); absent: there was none. */
+  sheet?: string;
+  /** The sheet's state before, when it had no picture. */
+  sheetStatus?: RenderStatus;
+  /** The character's artSource before (absent: none). */
+  artSource?: 'artwork';
+  /** The drawings an earlier adoption gave the character, which this one replaced, where they sat. */
+  refs?: { ref: RefAsset; index: number }[];
 }
 
 /** Where a style sample came from (SERVER-ONLY). STY-1 files the person's own uploads; later sources add kinds. */
@@ -1673,6 +1699,10 @@ export interface StyleCheckCard {
   /** The run was a new take of pages already drawn (render_pages force): Keep going draws the rest the same way. */
   force?: boolean;
   restUsd?: number;
+  /** When the run stopped: a page of the rest drawn after it is not drawn again by Keep going. */
+  at?: number;
+  /** The plan of work the run was a row of: Keep going is that plan's Resume, and nothing once the plan ended. */
+  planId?: string;
 }
 
 /** StudioAction type names (ops.ts defines the union and re-exports these). Spend actions may be gated. */
@@ -1719,7 +1749,7 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'skip_finishing',
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
-  'adopt_figure', 'style_keep'
+  'adopt_figure', 'adopt_figure_undo', 'style_keep'
 ]);
 
 export type RenderTarget =

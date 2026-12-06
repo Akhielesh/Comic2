@@ -87,7 +87,8 @@ export const qcStyleFrom = (fit: StyleFit, answer?: { sameHand?: number; drift: 
 
 /**
  * Page 1's verdict (decision 7): 'pass', or 'miss' that pauses the run, or 'note' (a miss that never pauses: Inspired,
- * the kill switch off, or the check's answer came after the fail-open timer, so the fit decides alone).
+ * the kill switch off, or the check's answer came after the fail-open timer: then the fit alone says pass or miss, and a
+ * miss is only a note, because a fail-open timeout never pauses).
  */
 export type PilotDecision = 'pass' | 'pause' | 'note';
 export const pilotDecision = (
@@ -99,6 +100,6 @@ export const pilotDecision = (
   const pass = stylePasses(check, { fitOnly: opts.failedOpen === true });
   if (pass === undefined) return null;
   if (pass) return 'pass';
-  if (doc.style.strength === 'inspired' || !stylePauseOn(ctx.caps)) return 'note';
+  if (opts.failedOpen === true || doc.style.strength === 'inspired' || !stylePauseOn(ctx.caps)) return 'note';
   return 'pause';
 };

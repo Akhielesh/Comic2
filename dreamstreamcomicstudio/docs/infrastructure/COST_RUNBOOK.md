@@ -217,14 +217,15 @@ The codebase is genuinely well-architected here; **do not weaken these guardrail
 - **Same hand on every page** (STY-3; no new SpendKind): after each page save the page is measured against the
   drawings ($0, sharp, the shared slot). The page check that already runs on a comic the drawings lead carries the
   best drawing as one more image (768 px), the QC style item: NB-4's `HANDMADE_QC_EXTRA_USD` (≈ $0.0005 a checked
-  page, `plan.ts styleQcExtraUsd`), in every quote of a checked image and in the server's bill, only when the check
-  really reads a drawing; its answer (sameHand, up to three drift notes, borrowed) adds a few dozen output tokens.
-  Every other comic's request and quote are byte for byte unchanged. The read (above) also returns the characters in
+  page, `plan.ts styleQcExtraUsd`), in every quote of a checked image (a page's **Check again** included) and in the
+  server's bill, only when the check really reads a drawing; its answer (sameHand, up to three drift notes, borrowed)
+  adds a few dozen output tokens. Every other comic's request and quote are byte for byte unchanged. The read (above) also returns the characters in
   the drawings: up to about 200 more output tokens in its one call (inside its cap; its quote is unchanged and it
   settles to actuals). Page 1 is drawn first; a measured miss in Exactly pauses the rest (`COMIC_STYLE_PAUSE`, default
   `all`), which spends nothing and saves the pages it holds back (their hold is released). **Redraw closer** (on the
   Style check card or a drifting page in Exactly) is one page render at its own quote, a direct ask that states its
-  cost; it is never automatic. Keep going draws the rest under the approval already given, at the card's price.
+  cost; it is never automatic. Keep going draws the rest under the approval already given, at the card's price; once
+  the plan of work it belonged to ended (End plan) it starts nothing.
   Using a figure exactly as drawn is free (a sharp crop) and skips that character's sheet. The dev-only eval
   (`server/scripts/styleEval.ts --spend`) spends on the owner's own key and never runs in CI. No new service, store or
   timer. See `docs/features/style-from-drawings.md` § 23-30.

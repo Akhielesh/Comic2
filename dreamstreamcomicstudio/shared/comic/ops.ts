@@ -482,6 +482,12 @@ export type StudioAction =
    * cast member it is ("This is… ▸ name"); absent: someone new joins the cast. Undo through the receipt.
    */
   | { type: 'adopt_figure'; sample: string; box: [number, number, number, number]; characterId?: string }
+  /**
+   * Undo of adopt_figure (free): the character goes back to what it was before (its picture, its earlier drawing,
+   * artSource), or leaves the cast when the adoption made it. `path`: the crop. One commit; refused when the character
+   * changed since (a new picture, the crop gone), so it is never half undone.
+   */
+  | { type: 'adopt_figure_undo'; characterId: string; path: string }
   /** "Keep going" on the Style check: page 1 is kept as it is and the paused run carries on under the same approval. */
   | { type: 'style_keep'; pageId: string }
   /**

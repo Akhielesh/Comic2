@@ -5,8 +5,8 @@
 // Older comics: NB-4's QcReport.handmade and handmade.pilot are read through qcStyleOf / stylePilotOf, so a handmade
 // book's checks and its page 1 read the same way here.
 
-import { STYLE_FLAGS, type ComicDoc, type Page, type QcReport, type QcStyle, type StyleCheckCard, type StyleFlag, type StylePilot, type TraitAxis } from '../doc.js';
-import type { SpendAction } from '../ops.js';
+import { STYLE_FLAGS, type ComicDoc, type Page, type QcReport, type QcStyle, type RenderState, type StyleCheckCard, type StyleFlag, type StylePilot, type TraitAxis } from '../doc.js';
+import type { DocOp, SpendAction } from '../ops.js';
 import { sampleSet } from './sampleSet.js';
 import { STYLE_PASS, stylePasses } from './thresholds.js';
 
@@ -174,6 +174,56 @@ export const styleKeepAction = (card: Pick<StyleCheckCard, 'rest' | 'cover' | 'f
   const rest = (card.rest ?? []).filter((id) => typeof id === 'string' && id);
   if (rest.length) return { type: 'render_pages', pageIds: rest, includeCover: card.cover === true, ...(card.force ? { force: true } : {}) };
   return card.cover ? { type: 'render_cover' } : null;
+};
+
+/**
+ * What of a Style check's rest still waits for Keep going: its pages still in the comic and its cover, each not drawing
+ * now and not drawn since the run stopped (`card.at`; an older card: `since`, the verdict's time). A page drawn meanwhile
+ * (on its own, or by an earlier Keep going) is never drawn again by it: a new take stays one take.
+ */
+export const styleRestWaiting = (
+  doc: Pick<ComicDoc, 'pages' | 'cover'>,
+  card: Pick<StyleCheckCard, 'rest' | 'cover' | 'force' | 'at'>,
+  since?: number
+): Pick<StyleCheckCard, 'rest' | 'cover' | 'force'> => {
+  const from = typeof card.at === 'number' ? card.at : since;
+  const waits = (r: RenderState | undefined): boolean => {
+    if (!r || r.status === 'queued' || r.status === 'rendering') return false;
+    const at = r.asset?.at;
+    return !(typeof from === 'number' && typeof at === 'number' && at >= from);
+  };
+  const rest = (card.rest ?? []).filter((id) => typeof id === 'string' && waits(doc.pages.find((p) => p.id === id)?.render));
+  const cover = card.cover === true && waits(doc.cover?.render);
+  return { rest, cover, ...(card.force && rest.length ? { force: true } : {}) };
+};
+
+/** Something of the card's rest still waits (Keep going would draw it). */
+export const styleRestWaits = (doc: Pick<ComicDoc, 'pages' | 'cover'>, card: Pick<StyleCheckCard, 'rest' | 'cover' | 'force' | 'at'>, since?: number): boolean => {
+  const w = styleRestWaiting(doc, card, since);
+  return (w.rest?.length ?? 0) > 0 || w.cover === true;
+};
+
+/**
+ * The card's run was a row of a plan of work that has ended since (End plan, or another plan took its place): Keep going
+ * has nothing to resume, so nothing more runs from it.
+ */
+export const styleCheckPlanEnded = (doc: Pick<ComicDoc, 'workPlan'>, card: Pick<StyleCheckCard, 'planId'>): boolean => {
+  if (!card.planId) return false;
+  const plan = doc.workPlan;
+  return !plan || plan.id !== card.planId || (plan.status !== 'paused' && plan.status !== 'running');
+};
+
+/**
+ * Keep going on page 1 (the card, or a plan's Resume after page 1's miss): the pilot reads 'kept', and its drift finding
+ * is set aside, so the page the person kept serves as the reference for the next page like any other page (a 'style'
+ * finding otherwise keeps it out: visualReferenceQc.ts). The tile still says Drifting, with Redraw closer.
+ */
+export const styleKeptOps = (doc: Pick<ComicDoc, 'pages'>, pilot: StylePilot, at: number): DocOp[] => {
+  const page = doc.pages.find((p) => p.id === pilot.pageId);
+  const dismiss: DocOp[] = (page?.render.qc?.findings ?? [])
+    .filter((f) => f.kind === 'style' && !f.dismissed)
+    .map((f) => ({ op: 'finding', pageId: pilot.pageId, id: f.id, patch: { dismissed: true } }));
+  return [{ op: 'style_pilot', pilot: { ...pilot, verdict: 'kept', at } }, ...dismiss];
 };
 
 /** The flags a Redraw closer of this page asks for: what its check found, or (a sameHand-only miss) the generic drift. */

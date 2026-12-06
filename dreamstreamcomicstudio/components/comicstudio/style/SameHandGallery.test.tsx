@@ -23,9 +23,11 @@ describe('SameHandGallery', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     const { container } = render(<SameHandGallery />);
-    const passed = demo(/^The Style check, page 1 passed/);
+    const passed = demo(/^The Style check, page 1 drawn again closer and passing/);
     expect(within(passed).getByRole('status')).toHaveTextContent('Page 1 now reads as the same hand as your drawings.');
-    expect(within(passed).queryByRole('button')).toBeNull();
+    // Nothing more to redraw: Keep going is the one way on (the rest waits for it, never runs alone).
+    expect(within(passed).queryByRole('button', { name: /^Redraw/ })).toBeNull();
+    expect(within(passed).getByRole('button', { name: 'Keep going' })).toBeInTheDocument();
     const missed = demo(/^The Style check, page 1 missed/);
     expect(within(missed).getByRole('button', { name: /^Redraw page 1 closer/ })).toBeInTheDocument();
     expect(within(demo(/^On a phone/)).getByRole('slider', { name: 'Compare your drawings and page 1' })).toHaveAttribute('aria-valuetext', '50% your drawings, 50% page 1');
@@ -37,7 +39,7 @@ describe('SameHandGallery', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('Keep going settles the missed check on the local copy; Someone new uses the other figure', async () => {
+  it('Keep going settles the missed check on the local copy; Someone new uses the other figure, and Undo takes it back', async () => {
     render(<SameHandGallery />);
     const missed = demo(/^The Style check, page 1 missed/);
     await act(async () => {
@@ -49,5 +51,10 @@ describe('SameHandGallery', () => {
       fireEvent.click(within(figures).getByRole('button', { name: 'Someone new' }));
     });
     expect(within(figures).getByText('Someone new · Drawn by you: used exactly as drawn')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    expect(within(figures).queryByText('Someone new · Drawn by you: used exactly as drawn')).toBeNull();
+    expect(within(figures).getByText('Pip · Drawn by you: used exactly as drawn')).toBeInTheDocument();
   });
 });

@@ -28,7 +28,6 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import { BookOpenText, Camera, Check, ChevronDown, Eye, Palette, ScanSearch, UserPlus, UserRound } from 'lucide-react';
 import { styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
 import type { Card, ComicDoc } from '../../../shared/comic/doc';
-import type { DocOp } from '../../../shared/comic/ops';
 import { effectiveRating } from '../../../shared/comic/safety';
 import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { quoteStyleReadOf } from '../../../shared/comic/style/readQuote';
@@ -53,7 +52,7 @@ import type { ComicStudioController } from '../useStudio';
 import { useVoice } from '../voice/useVoice';
 import { leadOps, STRENGTH_OPTIONS } from './drawingsModel';
 import { chipOp, customWordsOf, groupLeadOps, kidsSpeech, LOOK_COPY, lookView, tuneOp, type LookCardView, type LookTraitRow } from './lookModel';
-import { adoptUndoSteps, figureCast, figureRows, SAME_HAND_COPY, type FigureRow } from './sameHandModel';
+import { figureCast, figureRows, SAME_HAND_COPY, type FigureRow } from './sameHandModel';
 import '../handmade/handmade.css';
 
 // The read's approval card, loaded when a read waits for one. A static import would close a loop (the refs drawer →
@@ -332,12 +331,15 @@ function FigureCrop({ studio, row, rating }: { studio: StudioController; row: Fi
 }
 
 interface AdoptToast extends UndoEntry {
-  steps: DocOp[][];
+  /** What Undo names: the character and the crop it was given (adopt_figure_undo puts back what that crop replaced). */
+  characterId: string;
+  path: string;
 }
 
 /**
  * The figures the read found, each with [This is… ▸ name] and [Someone new]. A tap is adopt_figure (free); once the
- * character shows the drawing, an Undo toast takes it back exactly (sameHandModel adoptUndoSteps).
+ * character shows the drawing, an Undo toast takes it back exactly: adopt_figure_undo, one server commit that puts back
+ * the character's picture, its drawings and how it was made (or removes someone new), and refuses if it changed since.
  */
 function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc: ComicDoc; rating: Rating }) {
   const rows = useMemo(() => figureRows(doc), [doc]);
@@ -346,7 +348,7 @@ function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState('');
-  const [pending, setPending] = useState<{ key: string; before: ComicDoc; characterId?: string } | null>(null);
+  const [pending, setPending] = useState<{ key: string; characterId?: string } | null>(null);
   const [toast, setToast] = useState<AdoptToast | null>(null);
   const titleId = useId();
   const castId = useId();
@@ -357,10 +359,8 @@ function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc
     const row = rows.find((r) => r.key === pending.key);
     const who = row?.adoptedBy;
     if (!who || (pending.characterId && who.id !== pending.characterId)) return;
-    const steps = adoptUndoSteps(pending.before, who.id, !pending.characterId);
     setPending(null);
-    if (!steps.length) return;
-    setToast({ id: claimUndoToast(), message: SAME_HAND_COPY.adopted(who.name), inverse: [], steps });
+    setToast({ id: claimUndoToast(), message: SAME_HAND_COPY.adopted(who.name), inverse: [], characterId: who.id, path: who.path });
   }, [pending, rows]);
   useEffect(() => {
     if (!toast) return;
@@ -372,7 +372,6 @@ function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc
 
   const adopt = async (row: FigureRow, characterId?: string) => {
     if (busy) return;
-    const before = studio.doc ?? doc;
     setProblem(null);
     setSaid('');
     setBusy(row.key);
@@ -381,7 +380,7 @@ function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc
       if (out && !out.ok && !out.aborted) setProblem(out.error || SAME_HAND_COPY.problem);
       else {
         setOpen(null);
-        setPending({ key: row.key, before, ...(characterId ? { characterId } : {}) });
+        setPending({ key: row.key, ...(characterId ? { characterId } : {}) });
       }
     } catch {
       setProblem(SAME_HAND_COPY.problem);
@@ -391,15 +390,17 @@ function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc
   };
 
   const undo = async (entry: UndoEntry) => {
-    const steps = toast?.id === entry.id ? toast.steps : [];
+    const mine = toast?.id === entry.id ? toast : null;
     setToast(null);
-    let failed = false;
-    for (const ops of steps) {
-      if (failed) break;
-      await studio.patch(ops, { undo: false, label: `Undo: ${entry.message}`, onFailed: () => (failed = true) });
+    if (!mine) return;
+    setProblem(null);
+    try {
+      const out = actOutcomeOf(await studio.act({ type: 'adopt_figure_undo', characterId: mine.characterId, path: mine.path }));
+      if (out && !out.ok && !out.aborted) setProblem(out.error || SAME_HAND_COPY.problem);
+      else setSaid(SAME_HAND_COPY.undone);
+    } catch {
+      setProblem(SAME_HAND_COPY.problem);
     }
-    if (failed) setProblem(SAME_HAND_COPY.problem);
-    else setSaid(SAME_HAND_COPY.undone);
   };
 
   return (

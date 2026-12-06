@@ -194,14 +194,14 @@ export const drawingBounds = (img: Rgba, exclude: readonly Box1000[] = []): Box1
 };
 
 /** The image padded with white to `aspect` (w/h), centred; never cropped. */
-export const padToAspect = (img: Rgba, aspect: number): Rgba => {
+export const padToAspect = (img: Rgba, aspect: number, fill: [number, number, number] = WHITE): Rgba => {
   const want = aspect > 0 ? aspect : 0.75;
   let W = img.w;
   let H = img.h;
   if (W / H > want) H = Math.ceil(W / want);
   else W = Math.ceil(H * want);
   if (W === img.w && H === img.h) return img;
-  const out = makeImage(W, H, WHITE);
+  const out = makeImage(W, H, fill);
   const ox = Math.floor((W - img.w) / 2);
   const oy = Math.floor((H - img.h) / 2);
   for (let y = 0; y < img.h; y += 1) out.data.set(img.data.subarray(y * img.w * 4, (y + 1) * img.w * 4), ((y + oy) * W + ox) * 4);
@@ -220,10 +220,33 @@ export const boardOf = (cover: Rgba, opts: { paper?: PaperSpec; writing?: readon
   return { image: cropRect(clean, r.x, r.y, r.w, r.h), box };
 };
 
-/** A figure (or a thing) from a page: its box plus 8 %, rules and paper white, writing white, padded to 3:4. */
-export const cropFigure = (page: Rgba, box: Box1000, opts: { paper?: PaperSpec; writing?: readonly Box1000[] } = {}): Rgba => {
+/** The paper's own tone around a crop: the median of its edge pixels per channel (the figure sits inside its margin). */
+const edgeTone = (img: Rgba): [number, number, number] => {
+  const ch: number[][] = [[], [], []];
+  const take = (x: number, y: number) => {
+    const i = (y * img.w + x) * 4;
+    for (let c = 0; c < 3; c += 1) ch[c].push(img.data[i + c]);
+  };
+  for (let x = 0; x < img.w; x += 1) {
+    take(x, 0);
+    take(x, img.h - 1);
+  }
+  for (let y = 1; y < img.h - 1; y += 1) {
+    take(0, y);
+    take(img.w - 1, y);
+  }
+  const median = (v: number[]) => (v.length ? v.sort((a, b) => a - b)[Math.floor(v.length / 2)] : 255);
+  return [median(ch[0]), median(ch[1]), median(ch[2])];
+};
+
+/**
+ * A figure (or a thing) from a page: its box plus 8 %, rules and paper white, writing white, padded to 3:4. `asDrawn`
+ * (a figure used exactly as drawn): every mark kept as it is, light pencil included, padded with the paper's own tone.
+ */
+export const cropFigure = (page: Rgba, box: Box1000, opts: { paper?: PaperSpec; writing?: readonly Box1000[]; asDrawn?: boolean } = {}): Rgba => {
   const r = rectOfBox(page, box, 0.08);
   const piece = cropRect(page, r.x, r.y, r.w, r.h);
+  if (opts.asDrawn) return padToAspect(piece, 3 / 4, edgeTone(piece));
   // The writing boxes in the crop's own per-mille frame.
   const writing = (opts.writing ?? []).map((b): Box1000 => [
     ((b[0] / 1000) * page.w - r.x) / r.w * 1000,

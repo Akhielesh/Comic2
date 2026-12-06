@@ -1,14 +1,14 @@
 // Same hand's client model (style-from-drawings.md § Same hand), on synthetic comics: the Style check card's view (miss,
 // redrawing, kept, pass) and its Redraw closer (the page's own quote travels as quotedUsd, the flags as styleNote);
 // a tile's word with Redraw closer only when drifting in Exactly and not drawing; the figures the person can use as
-// drawn (and the one already used); and the exact Undo of an adoption.
+// drawn (the one already used by its own box; none for published-looking art); what still waits of the rest after page
+// 1 passes; and a plan that ended.
 import { describe, expect, it } from 'vitest';
 import type { Character, ComicDoc, Page, QcStyle, RefAsset, StyleFigure } from '../../../shared/comic/doc';
-import { applyOps } from '../../../shared/comic/ops';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { pageDrawUsd } from '../board/boardModel';
 import { costFormat } from '../conversation/cost';
-import { adoptUndoSteps, figureCast, figureRows, redrawCloserAction, SAME_HAND_COPY, styleCheckChatView, tileStyleView } from './sameHandModel';
+import { figureCast, figureRows, redrawCloserAction, SAME_HAND_COPY, styleCheckChatView, tileStyleView } from './sameHandModel';
 
 const drawing = (path: string, extra: Partial<RefAsset> = {}): RefAsset => ({ path, source: 'upload', at: 1, w: 800, h: 600, photo: false, ...extra });
 const PASS: QcStyle = { fit: { score: 0.88, flags: [] }, sameHand: 0.8 };
@@ -34,7 +34,8 @@ const comic = (opts: { strength?: 'exact' | 'inspired'; p1?: QcStyle; p1Status?:
   });
 
 const dollars = costFormat({ governed: false });
-const card = (doc: ComicDoc) => ({ pageId: doc.pages[0].id, rest: [doc.pages[1].id, doc.pages[2].id, 'pg_gone'], cover: true });
+// The rest: page 2 (never drawn), page 6 (failed), a page that left the comic, and the cover.
+const card = (doc: ComicDoc) => ({ pageId: doc.pages[0].id, rest: [doc.pages[1].id, doc.pages[5].id, 'pg_gone'], cover: true });
 
 describe('the Style check card view', () => {
   it('a miss: the drift in words, Redraw page 1 closer at its own quote with the flags, and what Keep going draws', () => {
@@ -51,6 +52,37 @@ describe('the Style check card view', () => {
     expect(SAME_HAND_COPY.keepNote(1, view.keep.pages, view.keep.cover)).toBe('Keep going keeps page 1 as it is and draws the other 2 pages and the cover under the approval you already gave.');
     expect(view.sample?.path).toBe('u/style/d1.png');
     expect(view.exact).toBe(true);
+    expect(view.restWaits).toBe(true);
+    expect(view.ended).toBe(false);
+  });
+
+  it('page 1 passed after Redraw closer: the rest still waits for Keep going; what was drawn since does not', () => {
+    const passed = comic({ p1: PASS, pilot: 'pass' });
+    const view = styleCheckChatView(passed, { ...card(passed), at: 5 }, dollars, { byok: false })!;
+    expect(view.state).toBe('pass');
+    expect(view.restWaits).toBe(true);
+    expect(view.keep).toEqual({ pages: 2, cover: true });
+    expect(SAME_HAND_COPY.keepNotePass(view.keep.pages, view.keep.cover)).toBe('Keep going draws the other 2 pages and the cover under the approval you already gave.');
+    // Page 2 and the cover were drawn after the run stopped: only page 6 waits.
+    const drawn = comic({
+      p1: PASS,
+      pilot: 'pass',
+      edit: (d) => {
+        d.pages[1] = { ...d.pages[1], render: { ...d.pages[1].render, status: 'ready', asset: { path: 'u/x/p2.webp', source: 'generated', at: 9 } } };
+        d.cover = { ...d.cover, render: { ...d.cover.render, status: 'ready', asset: { path: 'u/x/cover.webp', source: 'generated', at: 9 } } };
+      }
+    });
+    expect(styleCheckChatView(drawn, { ...card(drawn), at: 5 }, dollars, { byok: false })!.keep).toEqual({ pages: 1, cover: false });
+    const none = { pageId: passed.pages[0].id, rest: [] as string[], cover: false };
+    expect(styleCheckChatView(passed, none, dollars, { byok: false })!.restWaits).toBe(false);
+  });
+
+  it('a card from a plan of work that ended reads as ended', () => {
+    const doc = comic({ p1: MISS, pilot: 'miss', edit: (d) => void (d.workPlan = { id: 'wp_1', status: 'declined' } as never) });
+    expect(styleCheckChatView(doc, { ...card(doc), planId: 'wp_1' }, dollars, { byok: false })!.ended).toBe(true);
+    const paused = comic({ p1: MISS, pilot: 'miss', edit: (d) => void (d.workPlan = { id: 'wp_1', status: 'paused' } as never) });
+    expect(styleCheckChatView(paused, { ...card(paused), planId: 'wp_1' }, dollars, { byok: false })!.ended).toBe(false);
+    expect(styleCheckChatView(paused, { ...card(paused), planId: 'wp_old' }, dollars, { byok: false })!.ended).toBe(true);
   });
 
   it('redrawing, kept and passed read as such', () => {
@@ -101,8 +133,8 @@ describe('a tile’s word', () => {
 });
 
 describe('characters in your drawings', () => {
-  const adopted = (doc: ComicDoc, id: string, sample: string): ComicDoc => {
-    const crop = drawing(`u/refs/${id}-crop.webp`, { source: 'derived', derivedFrom: sample, subject: 'artwork', addedBy: 'import' });
+  const adopted = (doc: ComicDoc, id: string, sample: string, box = FIGURES.find((f) => f.sample === sample)!.box): ComicDoc => {
+    const crop = drawing(`u/refs/${id}-crop.webp`, { source: 'derived', derivedFrom: sample, subject: 'artwork', addedBy: 'import', figure: { box: [...box] } });
     return { ...doc, cast: doc.cast.map((c) => (c.id === id ? ({ ...c, artSource: 'artwork', refs: [crop], sheet: { status: 'ready', asset: { path: crop.path, source: 'derived', at: 2 }, history: [] } } as Character) : c)) };
   };
 
@@ -120,22 +152,25 @@ describe('characters in your drawings', () => {
     const doc = adopted(comic(), 'ch_maya', 'u/style/d2.png');
     const rows = figureRows(doc);
     expect(rows[0].adoptedBy).toBeUndefined();
-    expect(rows[1].adoptedBy).toEqual({ id: 'ch_maya', name: 'Maya' });
+    expect(rows[1].adoptedBy).toEqual({ id: 'ch_maya', name: 'Maya', path: 'u/refs/ch_maya-crop.webp' });
+  });
+
+  it('two figures in one drawing are two figures: using one leaves the other free (its box tells them apart)', () => {
+    const doc = comic({ edit: (d) => void (d.style.profile!.figures = [FIGURES[0], { sample: 'u/style/d1.png', box: [550, 100, 950, 900], kind: 'animal' }]) });
+    const rows = figureRows(adopted(doc, 'ch_maya', 'u/style/d1.png', [101, 99, 501, 900]));
+    expect(rows.map((r) => r.adoptedBy?.id)).toEqual(['ch_maya', undefined]);
+    // An older crop without its box claims no figure.
+    const old = adopted(doc, 'ch_maya', 'u/style/d1.png');
+    const c = old.cast.find((x) => x.id === 'ch_maya')!;
+    delete c.refs[0].figure;
+    expect(figureRows(old).every((r) => !r.adoptedBy)).toBe(true);
+  });
+
+  it('drawings that look like published art offer no figure (they lead only as an inspiration)', () => {
+    expect(figureRows(comic({ edit: (d) => void (d.style.profile!.published = true) }))).toEqual([]);
   });
 
   it('the cast to pick from leaves the extras out', () => {
     expect(figureCast(comic()).map((c) => c.name)).toEqual(['Maya', 'Arjun']);
-  });
-
-  it('Undo of Someone new removes the new character; of an existing one, brings it back exactly as it was', () => {
-    const before = comic();
-    expect(adoptUndoSteps(before, 'c_new', true)).toEqual([[{ op: 'character_remove', id: 'c_new' }]]);
-    const steps = adoptUndoSteps(before, 'ch_maya', false);
-    expect(steps).toHaveLength(2);
-    expect(steps[0]).toEqual([{ op: 'character_remove', id: 'ch_maya' }]);
-    const after = adopted(before, 'ch_maya', 'u/style/d1.png');
-    const undone = steps.reduce((d, ops) => applyOps(d, ops), after);
-    expect(undone.cast.find((c) => c.id === 'ch_maya')).toEqual(before.cast.find((c) => c.id === 'ch_maya'));
-    expect(adoptUndoSteps(before, 'c_unknown', false)).toEqual([]);
   });
 });

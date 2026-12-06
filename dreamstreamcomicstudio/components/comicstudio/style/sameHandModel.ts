@@ -1,15 +1,14 @@
 // Same hand on every page (style-from-drawings.md § Same hand), the client's pure half: the Style check chat card's view
 // ("Your drawings ↔ Page 1", its words and its three buttons), a page tile's status and Redraw closer, the Look card's
-// "Characters in your drawings" rows, and the exact Undo of a figure the person adopted. Every price is the one render
+// "Characters in your drawings" rows and their Undo (adopt_figure_undo, one server commit). Every price is the one render
 // quote the server gates with (board/boardModel.ts pageDrawUsd → plan.ts quoteRenderPages) and travels with the tap as
 // `quotedUsd`; a governed person reads it as a share of their usage, never a dollar. Words only, never colour alone.
 
 import type { Character, ComicDoc, Page, RefAsset, StyleCheckCard, StyleFigure } from '../../../shared/comic/doc';
-import type { DocOp, StudioAction } from '../../../shared/comic/ops';
+import type { StudioAction } from '../../../shared/comic/ops';
 import type { PriceBook } from '../../../shared/comic/modelLock';
-import { pageStyleState, redrawFlagsOf, stylePilotOf, type PageStyleState } from '../../../shared/comic/style/check';
+import { pageStyleState, redrawFlagsOf, styleCheckPlanEnded, stylePilotOf, styleRestWaiting, type PageStyleState } from '../../../shared/comic/style/check';
 import { handSamplesOf, sampleSet } from '../../../shared/comic/style/sampleSet';
-import { inverseOps } from '../../../shared/comic/undo';
 import { pageDrawUsd } from '../board/boardModel';
 import type { CostFormat } from '../conversation/cost';
 import { buttonPrice, type PricedButton } from '../handmade/drawModel';
@@ -20,17 +19,26 @@ export const SAME_HAND_COPY = {
   title: (n: number) => `Your drawings ↔ Page ${n}`,
   name: (n: number) => `Your drawings beside page ${n}`,
   waits: 'The rest waits for you: nothing else was started, and nothing more was used.',
+  waitsPass: 'The rest still waits for you: Keep going draws it.',
+  ended: 'The plan of work ended, so nothing more runs from here.',
   redraw: (n: number) => `Redraw page ${n} closer`,
   keep: 'Keep going',
   keepNote: (n: number, pages: number, cover: boolean) => {
     const what = pages > 0 ? `the other ${pages === 1 ? 'page' : `${pages} pages`}${cover ? ' and the cover' : ''}` : cover ? 'the cover' : '';
     return what ? `Keep going keeps page ${n} as it is and draws ${what} under the approval you already gave.` : `Keep going keeps page ${n} as it is.`;
   },
+  /** After page 1 was drawn again closer and passed: nothing to keep, only the rest to draw. */
+  keepNotePass: (pages: number, cover: boolean) => {
+    const what = pages > 0 ? `the other ${pages === 1 ? 'page' : `${pages} pages`}${cover ? ' and the cover' : ''}` : 'the cover';
+    return `Keep going draws ${what} under the approval you already gave.`;
+  },
   change: 'Change the look',
   redrawing: (n: number) => `Drawing page ${n} again, closer to your drawings…`,
   matches: (n: number) => `Page ${n} now reads as the same hand as your drawings.`,
   problem: 'That didn’t go through. Nothing was spent; you can try again.',
   redrawCloser: 'Redraw closer to your drawings',
+  /** A compact page tile's disclosure: the drift note and Redraw closer. */
+  whatDrifted: 'What drifted',
   figuresTitle: 'Characters in your drawings',
   figuresNote: 'Use one exactly as you drew it: it is never drawn again. Free, with Undo.',
   thisIs: 'This is…',
@@ -75,13 +83,22 @@ export interface StyleCheckChatView {
   words: string;
   /** [Redraw page 1 closer · ≈x]: a direct ask that states its cost. */
   redraw: PricedButton & { action: StudioAction };
-  /** What Keep going draws under the approval already given (no amount: it was approved). */
+  /** What Keep going draws under the approval already given (no amount: it was approved): what still waits of the rest. */
   keep: { pages: number; cover: boolean };
+  /** Something of the rest still waits (after a pass, Keep going is the one way on). */
+  restWaits: boolean;
+  /** The card's run was a plan row and that plan ended: nothing more runs from the card. */
+  ended: boolean;
   /** The drawings lead Exactly (Inspired never pauses, so a card only shows for Exactly; kept for older cards). */
   exact: boolean;
 }
 
-export const styleCheckChatView = (doc: ComicDoc, card: Pick<StyleCheckCard, 'pageId' | 'rest' | 'cover'>, cost: CostFormat, opts: QuoteOpts): StyleCheckChatView | null => {
+export const styleCheckChatView = (
+  doc: ComicDoc,
+  card: Pick<StyleCheckCard, 'pageId' | 'rest' | 'cover' | 'force' | 'at' | 'planId'>,
+  cost: CostFormat,
+  opts: QuoteOpts
+): StyleCheckChatView | null => {
   const page = doc.pages.find((p) => p.id === card.pageId);
   if (!page) return null;
   const sampleItem = sampleSet(doc)[0];
@@ -97,14 +114,17 @@ export const styleCheckChatView = (doc: ComicDoc, card: Pick<StyleCheckCard, 'pa
         ? SAME_HAND_COPY.matches(page.n)
         : (s?.note ?? 'It doesn’t read as the same hand as your drawings.');
   const { usd, action } = redrawCloserAction(doc, page, opts);
-  const known = new Set(doc.pages.map((p) => p.id));
+  const waiting = styleRestWaiting(doc, card, mine?.at);
+  const keep = { pages: waiting.rest?.length ?? 0, cover: waiting.cover === true };
   return {
     page,
     ...(sample ? { sample } : {}),
     state,
     words,
     redraw: { ...priced(cost, SAME_HAND_COPY.redraw(page.n), usd), action },
-    keep: { pages: (card.rest ?? []).filter((id) => typeof id === 'string' && known.has(id)).length, cover: card.cover === true },
+    keep,
+    restWaits: keep.pages > 0 || keep.cover,
+    ended: styleCheckPlanEnded(doc, card),
     exact: doc.style.strength !== 'inspired'
   };
 };
@@ -135,22 +155,32 @@ export interface FigureRow {
   alt: string;
   /** "Someone", "An animal", "A creature". */
   kind: string;
-  /** A cast member this figure already is (its sheet is the crop of this drawing). */
-  adoptedBy?: { id: string; name: string };
+  /** A cast member this figure already is (its sheet is this figure's crop); `path`: the crop (what Undo names). */
+  adoptedBy?: { id: string; name: string; path: string };
 }
 
 const ARTWORK = (r: RefAsset) => r.subject === 'artwork' && r.addedBy === 'import';
 
-/** The read's figures the person can use as drawn: their drawing still in Style and not hidden. */
+/** A crop's figure box is this figure's (the server's own match: within 2 per mille). */
+const sameBox = (a: readonly number[] | undefined, b: readonly number[]): boolean => !!a && a.length === 4 && a.every((n, i) => Math.abs(n - b[i]) <= 2);
+
+/**
+ * The read's figures the person can use as drawn: their drawing still in Style, not hidden, not only an inspiration.
+ * None when the drawings look like published art (they lead only as an inspiration, owner decision 10).
+ */
 export const figureRows = (doc: ComicDoc): FigureRow[] => {
+  if (doc.style.profile?.published) return [];
   const hand = handSamplesOf(doc);
   const byPath = new Map(hand.map((r, i) => [r.path, { ref: r, n: i + 1 }]));
   return (doc.style.profile?.figures ?? []).flatMap((figure, i) => {
     const at = byPath.get(figure.sample);
     if (!at) return [];
     const kind = SAME_HAND_COPY.kind[figure.kind] ?? SAME_HAND_COPY.kind.person;
-    // A character whose drawing came from this sample's crop (the server stores derivedFrom).
-    const who = doc.cast.find((c) => c.artSource === 'artwork' && c.refs.some((r) => ARTWORK(r) && r.derivedFrom === figure.sample && c.sheet.asset?.path === r.path));
+    // A character whose picture is this very figure's crop (the crop records its drawing and its box): another figure
+    // of the same drawing is still free.
+    const own = (r: RefAsset) => ARTWORK(r) && r.derivedFrom === figure.sample && sameBox(r.figure?.box, figure.box);
+    const who = doc.cast.find((c) => c.artSource === 'artwork' && c.refs.some((r) => own(r) && c.sheet.asset?.path === r.path));
+    const crop = who?.refs.find((r) => own(r) && who.sheet.asset?.path === r.path);
     return [
       {
         key: `${figure.sample}#${figure.box.join(',')}#${i}`,
@@ -160,7 +190,7 @@ export const figureRows = (doc: ComicDoc): FigureRow[] => {
         crop: cropOf(figure.box, at.ref.w, at.ref.h),
         alt: `${kind} in drawing ${at.n}`,
         kind,
-        ...(who ? { adoptedBy: { id: who.id, name: who.name } } : {})
+        ...(who && crop ? { adoptedBy: { id: who.id, name: who.name, path: crop.path } } : {})
       }
     ];
   });
@@ -168,15 +198,3 @@ export const figureRows = (doc: ComicDoc): FigureRow[] => {
 
 /** The cast a figure can be ("This is… ▸ name"): every named character but the extras. */
 export const figureCast = (doc: ComicDoc): Pick<Character, 'id' | 'name'>[] => doc.cast.filter((c) => c.tier !== 'extra' && c.name.trim()).map((c) => ({ id: c.id, name: c.name }));
-
-/**
- * The exact Undo of an adoption, as patches to send in order. Someone new: the character goes. An existing character:
- * it goes, then comes back exactly as it was before the tap (its refs, its sheet and the panels it was in), because a
- * live character's sheet is never patched by a client and a sheet that had no picture has no picture to switch back to.
- */
-export const adoptUndoSteps = (before: ComicDoc, characterId: string, isNew: boolean): DocOp[][] => {
-  const remove: DocOp = { op: 'character_remove', id: characterId };
-  if (isNew) return [[remove]];
-  if (!before.cast.some((c) => c.id === characterId)) return [];
-  return [[remove], inverseOps(before, [remove])];
-};

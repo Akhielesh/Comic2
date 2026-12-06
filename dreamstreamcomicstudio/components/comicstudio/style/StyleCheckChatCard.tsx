@@ -7,8 +7,10 @@
 //   • [Keep going]                 page 1 is kept and the rest is drawn under the approval already given (style_keep);
 //                                  a price that grew since asks again (the server's stale-quote rule);
 //   • [Change the look]            free: opens Style, where the Look card is.
-// While page 1 is drawing again the card says so and its buttons wait. The card settles once the person chose (Keep
-// going) or page 1 passes (shared/comic/settle.ts 'style_check'). Ink only: no hue near the price or the buttons.
+// While page 1 is drawing again the card says so and its buttons wait. Page 1 drawn again closer and passing leaves
+// Keep going alone while the rest still waits (nothing runs on its own). A plan of work that ended (End plan) closes the
+// card with one plain line. The card settles once the person chose (Keep going), page 1 passes with nothing waiting, or
+// the plan ended (shared/comic/settle.ts 'style_check'). Ink only: no hue near the price or the buttons.
 
 import React, { useState } from 'react';
 import { Palette, RotateCcw } from 'lucide-react';
@@ -47,7 +49,10 @@ export const StyleCheckChatCard: React.FC<StyleCheckChatCardProps> = ({ card, st
   const sampleSrc = view.sample ? studio.urlFor(view.sample, { width: 720 }) : undefined;
   const pageSrc = view.page.render.asset ? studio.urlFor(view.page.render.asset, { width: 720 }) : undefined;
   const waiting = view.state === 'redrawing';
-  const decided = view.state === 'kept' || view.state === 'pass';
+  // Page 1 passed (drawn again closer): only the rest is left to draw, and only if something of it still waits.
+  const passed = view.state === 'pass';
+  const decided = view.ended || view.state === 'kept' || (passed && !view.restWaits);
+  const subtitle = view.ended ? SAME_HAND_COPY.ended : decided ? undefined : passed ? SAME_HAND_COPY.waitsPass : SAME_HAND_COPY.waits;
 
   const run = async (key: 'redraw' | 'keep', action: Parameters<typeof studio.act>[0]) => {
     if (busy) return;
@@ -66,7 +71,7 @@ export const StyleCheckChatCard: React.FC<StyleCheckChatCardProps> = ({ card, st
   return (
     <StyleCheckCard
       title={SAME_HAND_COPY.title(n)}
-      subtitle={decided ? undefined : SAME_HAND_COPY.waits}
+      subtitle={subtitle}
       name={SAME_HAND_COPY.name(n)}
       left={{ label: SAME_HAND_COPY.drawings, src: sampleSrc, alt: 'One of your drawings, the one the check read' }}
       right={{ label: `Page ${n}`, src: pageSrc, alt: `Page ${n} as it was drawn` }}
@@ -79,11 +84,13 @@ export const StyleCheckChatCard: React.FC<StyleCheckChatCardProps> = ({ card, st
       {!decided && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button onClick={() => void run('redraw', view.redraw.action)} loading={busy === 'redraw'} disabled={!!busy || waiting} aria-label={view.redraw.spoken}>
-              <RotateCcw aria-hidden />
-              {view.redraw.label}
-            </Button>
-            <Button variant="outline" onClick={() => void run('keep', { type: 'style_keep', pageId: view.page.id })} loading={busy === 'keep'} disabled={!!busy || waiting}>
+            {!passed && (
+              <Button onClick={() => void run('redraw', view.redraw.action)} loading={busy === 'redraw'} disabled={!!busy || waiting} aria-label={view.redraw.spoken}>
+                <RotateCcw aria-hidden />
+                {view.redraw.label}
+              </Button>
+            )}
+            <Button variant={passed ? 'default' : 'outline'} onClick={() => void run('keep', { type: 'style_keep', pageId: view.page.id })} loading={busy === 'keep'} disabled={!!busy || waiting}>
               {SAME_HAND_COPY.keep}
             </Button>
             <Button variant="ghost" onClick={() => studio.runClientAction({ type: 'open_tab', tab: 'style' })} disabled={!!busy}>
@@ -91,7 +98,9 @@ export const StyleCheckChatCard: React.FC<StyleCheckChatCardProps> = ({ card, st
               {SAME_HAND_COPY.change}
             </Button>
           </div>
-          <p className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>{SAME_HAND_COPY.keepNote(n, view.keep.pages, view.keep.cover)}</p>
+          <p className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>
+            {passed ? SAME_HAND_COPY.keepNotePass(view.keep.pages, view.keep.cover) : SAME_HAND_COPY.keepNote(n, view.keep.pages, view.keep.cover)}
+          </p>
         </div>
       )}
     </StyleCheckCard>

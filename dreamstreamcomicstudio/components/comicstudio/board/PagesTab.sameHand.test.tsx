@@ -3,7 +3,7 @@
 // reads "Same hand" or "Drifting" as a word plus an icon in its header (never colour alone, and away from every price);
 // a drifting page says what moved and, in Exactly only, offers an ink [Redraw closer to your drawings · ≈x] that sends
 // the page's own quote and the flags (never automatic); Inspired shows the words only; the flag off shows nothing; a
-// compact card keeps the icon and says the word to a screen reader.
+// compact card (a phone's two columns) shows the word too, and "What drifted" opens the note and Redraw closer.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -86,13 +86,34 @@ describe('PagesTab: Same hand', () => {
     expect(screen.queryByRole('button', { name: /Redraw closer/ })).toBeNull();
   });
 
-  it('a compact card keeps the icon and says the word to a screen reader; no note, no button', () => {
+  it('a compact card shows the word, and What drifted opens the note and Redraw closer (a disclosure)', async () => {
     const doc = comic(MISS);
     const studio = makeStudio(doc, { caps: ON });
     render(<PageCard studio={studio} doc={doc} page={doc.pages[0]} selected={false} onToggleSelect={() => undefined} byok compact />);
     const word = document.querySelector('[data-slot="page-style-word"]') as HTMLElement;
-    expect(word.querySelector('.sr-only')).toHaveTextContent('Drifting');
-    expect(word).toHaveAttribute('title', 'Drifting: Lines are thinner than yours; added shading; colours match.');
+    expect(word).toHaveTextContent('Drifting');
+    expect(word.querySelector('.sr-only')).toBeNull();
+    // Closed: the note and the button wait behind the disclosure.
+    const more = screen.getByRole('button', { name: 'What drifted' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Lines are thinner than yours; added shading; colours match.')).toBeNull();
     expect(screen.queryByRole('button', { name: /Redraw closer/ })).toBeNull();
+    fireEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    const note = screen.getByText('Lines are thinner than yours; added shading; colours match.');
+    expect(more.getAttribute('aria-controls')).toBe(note.closest('[data-line="style"]')!.id);
+    const closer = screen.getByTestId('redraw-closer');
+    const usd = pageDrawUsd(doc, 'pg_1', true);
+    await act(async () => {
+      fireEvent.click(closer);
+    });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, includeCover: false, styleNote: ['thin_lines', 'shading'], quotedUsd: usd });
+  });
+
+  it('a compact card of a page in the same hand has no disclosure', () => {
+    const doc = comic(PASS);
+    render(<PageCard studio={makeStudio(doc, { caps: ON })} doc={doc} page={doc.pages[0]} selected={false} onToggleSelect={() => undefined} byok compact />);
+    expect(document.querySelector('[data-slot="page-style-word"]')).toHaveTextContent('Same hand');
+    expect(screen.queryByRole('button', { name: 'What drifted' })).toBeNull();
   });
 });

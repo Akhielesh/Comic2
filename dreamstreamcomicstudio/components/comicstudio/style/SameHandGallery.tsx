@@ -63,7 +63,7 @@ const castMember = (id: string, name: string, extra: Partial<Character> = {}): C
 /** The cast member who is the first drawing's cat, used exactly as drawn (what adopt_figure leaves behind). */
 const ADOPTED = castMember('gl_sh_pip', 'Pip', {
   artSource: 'artwork',
-  refs: [drawing('gallery/figure-1.png', { source: 'derived', derivedFrom: 'gallery/drawing-1.png', subject: 'artwork', addedBy: 'import' })],
+  refs: [drawing('gallery/figure-1.png', { source: 'derived', derivedFrom: 'gallery/drawing-1.png', subject: 'artwork', addedBy: 'import', figure: { box: [180, 120, 820, 880] } })],
   sheet: { status: 'ready', asset: { path: 'gallery/figure-1.png', source: 'derived', at: 1 }, history: [] }
 });
 
@@ -93,15 +93,24 @@ const TILE_INSPIRED = sameHandComic({ strength: 'inspired', pages: [page(1, 'gal
 const FIGURES_COMIC = sameHandComic({ pages: [page(1, 'gallery/page-same.png', PASS)], adopted: true });
 
 /**
- * What the copy does with a tap: Keep going keeps page 1 (the card settles to its kept state); Redraw shows page 1
- * drawing again; a figure becomes the character's own picture (the shape adopt_figure leaves behind). Nothing is sent.
+ * What the copy does with a tap: Keep going keeps a missed page 1 (the card settles to its kept state) or, after page 1
+ * passed, starts the rest; Redraw shows page 1 drawing again; a figure becomes the character's own picture (the shape
+ * adopt_figure leaves behind, its box recorded) and Undo puts the character back. Nothing is sent.
  */
 const playOnCopy = (doc: ComicDoc, action: StudioAction): ComicDoc => {
+  if (action.type === 'style_keep' && doc.style.pilot?.verdict === 'pass') {
+    return { ...doc, pages: doc.pages.map((p) => (p.id === action.pageId ? p : { ...p, render: { ...p.render, status: 'rendering' } })), cover: { ...doc.cover, render: { ...doc.cover.render, status: 'queued' } } };
+  }
   if (action.type === 'style_keep') return { ...doc, style: { ...doc.style, pilot: { pageId: action.pageId, verdict: 'kept', at: 2 } } };
+  if (action.type === 'adopt_figure_undo') {
+    const back = (c: Character): Character => ({ ...c, artSource: undefined, refs: c.refs.filter((r) => r.path !== action.path), sheet: { status: 'none', history: [] } });
+    const cast = doc.cast.flatMap((c) => (c.id !== action.characterId ? [c] : c.id.startsWith('gl_sh_new_') ? [] : [back(c)]));
+    return { ...doc, cast };
+  }
   if (action.type === 'render_pages') return { ...doc, pages: doc.pages.map((p) => (action.pageIds?.includes(p.id) ? { ...p, render: { ...p.render, status: 'rendering' } } : p)) };
   if (action.type === 'adopt_figure') {
     const path = `gallery/figure-${action.sample.replace(/\D/g, '') || '1'}.png`;
-    const ref = drawing(path, { source: 'derived', derivedFrom: action.sample, subject: 'artwork', addedBy: 'import' });
+    const ref = drawing(path, { source: 'derived', derivedFrom: action.sample, subject: 'artwork', addedBy: 'import', figure: { box: [...action.box] as StyleFigure['box'] } });
     const adopt = (c: Character): Character => ({ ...c, artSource: 'artwork', refs: [ref, ...c.refs], sheet: { status: 'ready', asset: { path, source: 'derived', at: 2 }, history: [] } });
     const id = action.characterId ?? `gl_sh_new_${doc.cast.length}`;
     const cast = action.characterId ? doc.cast.map((c) => (c.id === id ? adopt(c) : c)) : [...doc.cast, adopt(castMember(id, 'Someone new', { tier: 'support' }))];
@@ -145,7 +154,7 @@ const FiguresDemo: React.FC = () => {
 export function SameHandGallery() {
   return (
     <div className="grid min-w-0 gap-5">
-      <Demo title="The Style check, page 1 passed: the rest draws on, nothing to choose.">
+      <Demo title="The Style check, page 1 drawn again closer and passing: Keep going draws the rest under the approval already given.">
         <CheckDemo doc={CHECK_PASS} layout="side" />
       </Demo>
       <Demo title="The Style check, page 1 missed in Exactly: Redraw page 1 closer (a direct ask with its cost), Keep going (the same approval), Change the look (free).">

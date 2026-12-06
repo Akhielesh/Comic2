@@ -100,7 +100,7 @@ import type { StudioContext, StudioSessionApi } from './types.js';
 import { PLAN_WRITER_PASSES } from './writer.js';
 import { resolveTextRoute } from './textModels.js';
 import { quoteStyleRead } from './style/readRun.js';
-import { stylePilotOf } from '../../../shared/comic/style/check.js';
+import { styleKeptOps, stylePilotOf } from '../../../shared/comic/style/check.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const finished = (outcome: ActionOutcome): StartedAction => ({ outcome, done: Promise.resolve() });
@@ -624,10 +624,10 @@ export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActi
   const atRow = plan.stop ? plan.steps.find((s) => s.id === plan.stop!.stepId && s.checkpoint) : undefined;
   const running: WorkPlan = { ...plan, status: 'running', steps: plan.steps.map((s) => (s.status === 'running' || s.status === 'failed' ? { ...s, status: 'todo' as const } : s)) };
   delete running.stop;
-  // Paused on page 1's miss: Resume is the person's Keep going (decision 7), so page 1 is kept as it is and the rest
-  // draws without checking it again.
+  // Paused on page 1's miss: Resume is the person's Keep going (decision 7), so page 1 is kept as it is (and serves as
+  // the next page's reference like any page) and the rest draws without checking it again.
   const pilot = plan.stop?.reason === 'style_check' ? stylePilotOf(ctx.session.doc) : undefined;
-  const keep: DocOp[] = pilot?.verdict === 'miss' ? [{ op: 'style_pilot', pilot: { ...pilot, verdict: 'kept', at: Date.now() } }] : [];
+  const keep: DocOp[] = pilot?.verdict === 'miss' ? styleKeptOps(ctx.session.doc, pilot, Date.now()) : [];
   ctx.session.commit([...keep, { op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });
   return {
     outcome: { status: 'done', message: 'Resumed the plan of work under its approval.' },

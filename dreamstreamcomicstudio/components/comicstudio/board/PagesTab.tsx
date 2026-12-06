@@ -175,7 +175,8 @@ const FitButton: React.FC<{ studio: StudioController; target: RenderTarget; want
 
 /**
  * The tile's word for a page the style check read: "Same hand" or "Drifting", a word plus an icon, never colour alone.
- * It sits in the header, away from every price and draw button. Compact cards keep the icon; the word is read aloud.
+ * It sits in the header, away from every price and draw button. Compact cards (a phone's two columns) show it too,
+ * truncated before the page's title is; their drift note and Redraw closer open from "What drifted" below the art.
  */
 const StyleWord: React.FC<{ view: TileStyleView; compact: boolean }> = ({ view, compact }) => {
   const same = view.state === 'same';
@@ -184,11 +185,10 @@ const StyleWord: React.FC<{ view: TileStyleView; compact: boolean }> = ({ view, 
     <span
       data-slot="page-style-word"
       data-state={view.state}
-      className={cx('inline-flex min-w-0 shrink-0 items-center gap-1 text-[11px] font-medium leading-4', STATUS_INK[same ? 'healthy' : 'attention'])}
-      title={compact ? (view.note ? `${view.word}: ${view.note}` : view.word) : undefined}
+      className={cx('inline-flex min-w-0 items-center gap-1 text-[11px] font-medium leading-4', compact ? 'max-w-[60%]' : 'shrink-0', STATUS_INK[same ? 'healthy' : 'attention'])}
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span className={compact ? 'sr-only' : 'truncate'}>{view.word}</span>
+      <span className="truncate">{view.word}</span>
     </span>
   );
 };
@@ -233,6 +233,10 @@ export const PageCard: React.FC<{
   // Same hand (§ Same hand): the check's word for a drawn page, its drift note, and in Exactly an ink "Redraw closer"
   // (the page drawn again with what drifted named; never automatic). Inspired keeps the words only.
   const styleView = tileStyleView(doc, page, styleSamplesOn(studio.caps), { byok, ...(prices ? { prices } : {}) });
+  // Compact cards: the drift note and Redraw closer open from a "What drifted" disclosure (never hidden for good).
+  const [driftOpen, setDriftOpen] = useState(false);
+  // The page's own id (one card per page): no generated id, so a board without the check renders exactly as before.
+  const driftId = `style-drift-${page.id}`;
   const spec = jobModel(doc, 'page');
   // The page and any sheets it still needs (the server draws and bills those first): one price for every way in.
   const price = pageDrawUsd(doc, page.id, byok, prices);
@@ -423,8 +427,14 @@ export const PageCard: React.FC<{
             {DRAWINGS_COPY.pagesLine(fromDrawings)}
           </p>
         )}
-        {!compact && styleView?.note && (
-          <div data-line="style" className="mb-1 flex w-full min-w-0 flex-col items-start gap-1">
+        {compact && styleView?.note && (
+          <GhostButton size="xs" aria-expanded={driftOpen} aria-controls={driftId} onClick={() => setDriftOpen((v) => !v)} data-testid="what-drifted">
+            {SAME_HAND_COPY.whatDrifted}
+            <ChevronDown className={cx('h-3 w-3 shrink-0', driftOpen && 'rotate-180')} aria-hidden />
+          </GhostButton>
+        )}
+        {styleView?.note && (!compact || driftOpen) && (
+          <div id={driftId} data-line="style" className="mb-1 flex w-full min-w-0 flex-col items-start gap-1">
             <p className="m-0 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{styleView.note}</p>
             {styleView.redraw && !waiting && (
               <GhostButton
@@ -435,7 +445,8 @@ export const PageCard: React.FC<{
                 className="max-w-full"
                 data-testid="redraw-closer"
               >
-                <RotateCcw className="h-3 w-3 shrink-0" aria-hidden /> {SAME_HAND_COPY.redrawCloser} <span className="font-normal tabular-nums text-[var(--ds-muted)]">· {cost.quote(styleView.redraw.usd)}</span>
+                <RotateCcw className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{SAME_HAND_COPY.redrawCloser}</span>{' '}
+                <span className="font-normal tabular-nums text-[var(--ds-muted)]">· {cost.quote(styleView.redraw.usd)}</span>
               </GhostButton>
             )}
           </div>

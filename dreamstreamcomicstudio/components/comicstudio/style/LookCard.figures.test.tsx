@@ -2,14 +2,14 @@
 // "Characters in your drawings" on the Look card (style-from-drawings.md § Same hand), on a synthetic comic: each figure
 // the read found shows its crop and what it is; [This is… ▸ name] lists the cast (never the extras) and [Someone new]
 // makes one; a tap is adopt_figure (free); once the character shows the drawing, "Drawn by you: used exactly as drawn"
-// and an Undo that takes it back exactly (Someone new: the character goes; an existing one: back as it was). A
-// suggestion, never a question; not on the kids card; a failed tap says so.
+// and an Undo that takes it back exactly (adopt_figure_undo naming the character and its crop: one server commit). Two
+// figures of one drawing are two figures. A suggestion, never a question; not on the kids card, nor for drawings that
+// look like published art; a failed tap or Undo says so.
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { Character, ComicDoc, RefAsset, StyleFigure, StyleProfile } from '../../../shared/comic/doc';
-import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { STYLE_MEASURES } from '../../../shared/comic/style/fingerprint';
 import { profileKeyOf } from '../../../shared/comic/style/sampleSet';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
@@ -50,9 +50,9 @@ const comic = (): ComicDoc =>
     d.pages = [];
   });
 
-/** What adopt_figure leaves behind: the crop as the character's own picture (a new character for Someone new). */
-const adopted = (doc: ComicDoc, sample: string, id: string): ComicDoc => {
-  const crop = drawing(`u/refs/${id}.webp`, { source: 'derived', derivedFrom: sample, subject: 'artwork', addedBy: 'import' });
+/** What adopt_figure leaves behind: the crop (its drawing and box) as the character's own picture (a new character for Someone new). */
+const adopted = (doc: ComicDoc, sample: string, id: string, box = FIGURES.find((f) => f.sample === sample)!.box): ComicDoc => {
+  const crop = drawing(`u/refs/${id}.webp`, { source: 'derived', derivedFrom: sample, subject: 'artwork', addedBy: 'import', figure: { box: [...box] } });
   const as = (c: Character): Character => ({ ...c, artSource: 'artwork', refs: [crop, ...c.refs], sheet: { status: 'ready', asset: { path: crop.path, source: 'derived', at: 3 }, history: [] } });
   const known = doc.cast.some((c) => c.id === id);
   const cast = known ? doc.cast.map((c) => (c.id === id ? as(c) : c)) : [...doc.cast, as({ id, name: 'Someone new', tier: 'support', look: { summary: '' }, refs: [], sheet: { status: 'none', history: [] } } as Character)];
@@ -93,13 +93,45 @@ describe('LookCard: Characters in your drawings', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     });
-    const calls = (studio.patch as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as DocOp[]);
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual([{ op: 'character_remove', id: 'ch_maya' }]);
-    const undone = calls.reduce((d, ops) => applyOps(d, ops), after);
-    expect(undone.cast.find((c) => c.id === 'ch_maya')).toEqual(doc.cast.find((c) => c.id === 'ch_maya'));
-    // Undo is never recorded as an edit of its own.
-    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({ undo: false });
+    // One server action names the character and its crop; the server puts back what that crop replaced, in one commit.
+    expect(studio.act).toHaveBeenLastCalledWith({ type: 'adopt_figure_undo', characterId: 'ch_maya', path: 'u/refs/ch_maya.webp' });
+    expect(studio.patch).not.toHaveBeenCalled();
+    expect(within(section()).getByText('Back as it was.')).toBeInTheDocument();
+  });
+
+  it('a refused Undo says why, and nothing else is sent', async () => {
+    const doc = comic();
+    const act0 = vi.fn(async (a: { type: string }) => (a.type === 'adopt_figure_undo' ? { ok: false, gated: false, aborted: false, retryable: false, error: 'That character changed since, so Undo left it as it is.' } : { ok: true, gated: false, aborted: false, retryable: false }));
+    const studio = studioFor(doc, { act: act0 as never });
+    const { rerender } = render(<LookCard studio={studio} kids={false} />);
+    await act(async () => {
+      fireEvent.click(within(rowOf('drawing 2')).getByRole('button', { name: 'Someone new' }));
+    });
+    rerender(<LookCard studio={{ ...studio, doc: adopted(doc, 'u/style/d2.png', 'ch_new') }} kids={false} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    expect(within(section()).getByRole('alert')).toHaveTextContent('That character changed since, so Undo left it as it is.');
+    expect(act0).toHaveBeenCalledTimes(2);
+    expect(studio.patch).not.toHaveBeenCalled();
+  });
+
+  it('two figures in one drawing: using one leaves the other free', () => {
+    const doc = comic();
+    doc.style.profile = { ...doc.style.profile!, figures: [FIGURES[0], { sample: 'u/style/d1.png', box: [550, 120, 950, 900], kind: 'animal' }] };
+    render(<LookCard studio={studioFor(adopted(doc, 'u/style/d1.png', 'ch_maya', FIGURES[0].box))} kids={false} />);
+    const rows = within(section()).getAllByRole('listitem').filter((li) => li.hasAttribute('data-figure'));
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText('Maya · Drawn by you: used exactly as drawn')).toBeInTheDocument();
+    expect(within(rows[1]).queryByText(/Drawn by you/)).toBeNull();
+    expect(within(rows[1]).getByRole('button', { name: 'Someone new' })).toBeInTheDocument();
+  });
+
+  it('drawings that look like published art offer no figure to use as drawn', () => {
+    const doc = comic();
+    doc.style.profile = { ...doc.style.profile!, published: true };
+    render(<LookCard studio={studioFor(doc)} kids={false} />);
+    expect(screen.queryByRole('region', { name: 'Characters in your drawings' })).toBeNull();
   });
 
   it('Someone new makes a character; its Undo removes it', async () => {
@@ -115,7 +147,7 @@ describe('LookCard: Characters in your drawings', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     });
-    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual([[{ op: 'character_remove', id: 'ch_new' }]]);
+    expect(studio.act).toHaveBeenLastCalledWith({ type: 'adopt_figure_undo', characterId: 'ch_new', path: 'u/refs/ch_new.webp' });
   });
 
   it('a failed tap says so and changes nothing', async () => {

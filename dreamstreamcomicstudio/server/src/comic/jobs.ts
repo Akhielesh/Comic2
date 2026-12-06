@@ -130,7 +130,6 @@ import {
   LOW_QC_SCORE as PLAN_LOW_QC_SCORE,
   coverNeedsDraw,
   foldExtraRefs,
-  handmadeQcExtraUsd,
   styleQcExtraUsd,
   missingSheetsFor as planMissingSheets,
   pageTargets as planPageTargets,
@@ -1241,8 +1240,9 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   }
   if (action.type === 'recheck_page') {
     // TEXT-priced: one vision call re-reads the page (lettering.md §9), at the book's QC figure. No image is drawn. A
-    // handmade book's check reads its cover too (letterPage): the quote says so.
-    const usd = recheckQuoteUsd(byok, prices, handmadeQcExtraUsd(doc));
+    // handmade book's check reads its cover too, and a comic the drawings lead reads the best drawing (letterPage): the
+    // quote says so (plan.ts styleQcExtraUsd, the one rule).
+    const usd = recheckQuoteUsd(byok, prices, styleQcExtraUsd(doc));
     return { usd, imageCount: 0, model: RECHECK_MODEL_LABEL, lines: [{ label: 'page re-check', count: 1, usd }] };
   }
   const jobs: { kind: ImageJobKind; count: number; label?: string }[] = [];
@@ -3039,6 +3039,11 @@ class RenderRun {
   /** The run stopped on page 1's miss (StartedAction.stoppedOnStyle; its completion carries the Style check card). */
   private styleStopped = false;
   /**
+   * Page 1 missed earlier and this run draws it again (Redraw page 1 closer, or page 1 alone): its check records the new
+   * verdict (a pass lets the Style check's Keep going draw the rest; a miss keeps the card asking), never a stop.
+   */
+  private pilotRejudge = false;
+  /**
    * credit-safety.md: routes whose key was refused for credit in this run (imageClient creditRefusalOf). Never called
    * again by this run: every attempt checks it first and every request excludes it from the image client's fallback.
    */
@@ -3215,8 +3220,13 @@ class RenderRun {
     const jobs = [...sheetJobs, ...anchorJobs, ...pageJobs, ...(coverJob ? [coverJob] : [])];
     // Pages draw in pairs by default, or in full scene chains when enabled.
     const scheduled = this.p5.runChains ? scheduleRun(doc, pages.map((p) => p.id), { chains: true }) : scheduleRun(doc, pages.map((p) => p.id));
-    // Same hand (STY-3): a samples-led run draws page 1 first and alone; its check may stop the rest (Exactly).
-    this.pilotPageId = action.styleNote ? null : pilotFor(doc, styleSamplesOn(this.ctx.caps), pages.map((p) => p.id));
+    // Same hand (STY-3): a samples-led run draws page 1 first and alone; its check may stop the rest (Exactly). A page 1
+    // that missed earlier, drawn again here (Redraw page 1 closer), is judged again so its Style check can move on.
+    const fresh = action.styleNote ? null : pilotFor(doc, styleSamplesOn(this.ctx.caps), pages.map((p) => p.id));
+    const missed = doc.style.pilot?.verdict === 'miss' ? doc.style.pilot.pageId : null;
+    const again = !fresh && missed && styleCheckOn(this.ctx, doc) && pages.some((p) => p.id === missed) ? missed : null;
+    this.pilotPageId = fresh ?? again;
+    this.pilotRejudge = !fresh && !!again;
     const schedule = pilotFirst(scheduled, this.pilotPageId);
     const label = `Drawing ${[pages.length ? pagesPhrase(pages) : '', coverJob ? 'the cover' : ''].filter(Boolean).join(' and ') || 'the pages'}`;
     await this.run(jobs, label, async () => {
@@ -3987,9 +3997,16 @@ class RenderRun {
     const decision = pilotDecision(this.ctx, doc, qcStyleOf(page.render.qc), { failedOpen });
     // Enums and counts only.
     logger.info('comic_style_pilot', { projectId: this.ctx.projectId, decision: decision ?? 'unread', failedOpen, inspired: doc.style.strength === 'inspired' });
-    if (!decision || decision === 'note') return;
+    if (!decision) return;
     const key = doc.style.profile?.key;
     const pilot = { pageId, verdict: decision === 'pass' ? ('pass' as const) : ('miss' as const), at: Date.now(), ...(key ? { key } : {}) };
+    // Page 1 drawn again after its miss: the new verdict is recorded (a miss stays a miss, whatever would pause), and the
+    // card already posted carries on from it. Nothing stops: the run is page 1 alone.
+    if (this.pilotRejudge) {
+      this.commit([{ op: 'style_pilot', pilot }], 'Page 1 checked again');
+      return;
+    }
+    if (decision === 'note') return;
     this.commit([{ op: 'style_pilot', pilot }], 'Page 1 first');
     if (decision !== 'pause' || this.stopReason) return;
     this.stopReason = STYLE_STOP_REASON;
@@ -4004,6 +4021,7 @@ class RenderRun {
    */
   private styleCheckCard(): Card | null {
     if (!this.styleStopped || !this.pilotPageId) return null;
+    const planId = this.opts.planStep ? this.session.doc.workPlan?.id : undefined;
     const skipped = this.results.filter((r) => r.skipped);
     const rest = skipped.flatMap((r) => (r.job.target.kind === 'page' ? [r.job.target.id] : []));
     const cover = skipped.some((r) => r.job.target.kind === 'cover');
@@ -4017,7 +4035,9 @@ class RenderRun {
       ...(rest.length ? { rest } : {}),
       ...(cover ? { cover: true } : {}),
       ...(force && rest.length ? { force: true } : {}),
-      ...(restUsd > 0 ? { restUsd } : {})
+      ...(restUsd > 0 ? { restUsd } : {}),
+      at: Date.now(),
+      ...(planId ? { planId } : {})
     };
   }
 

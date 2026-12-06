@@ -435,11 +435,14 @@ read as the same hand*.
 - **Page 1 first.** Any run that draws pages of a samples-led comic draws its first page (by number) first; every other
   page and the cover wait for that page's whole job, check included (`server/src/comic/consistency/schedule.ts
   pilotFirst`). A page 1 that already passed (or was kept) for the same drawings is not checked first again
-  (`style.pilot` carries the profile key; `pilotSettled`). A Redraw closer run is one page and never a pilot.
+  (`style.pilot` carries the profile key; `pilotSettled`). A Redraw closer run is one page and never stops anything.
+  When it draws again a page 1 whose verdict is a miss, that page is judged again when it lands (`jobs.ts`
+  `pilotRejudge`, *Page 1 checked again*): a pass is recorded (`style.pilot` `pass`) and the Style check's Keep going
+  then draws the rest; a miss is recorded as the new miss and the card keeps asking. No second card is posted.
 - **The verdict** (`style/pageCheck.ts pilotDecision`): *pass* (remembered in `style.pilot`, the run goes on);
   a miss in **Exactly** with the pause switch on: *pause*; any other miss: a *note*. Inspired never pauses, the switch
-  off never pauses, and a check that came after the fail-open timer decides on the fit alone (a late `sameHand` miss is
-  a note).
+  off never pauses, and a check that came after the fail-open timer decides pass or miss on the fit alone, and its miss
+  is only a note with Redraw closer: a fail-open timeout never pauses.
 - **The pause.** The run stops with *Page 1 missed your drawings*: the pages and the cover that had not started never
   start (each restored at $0; the run's hold is given back at its end, so nothing more is spent), `style.pilot` reads
   `miss`, and the run's completion posts one **Style check** card (§25) holding the rest it skipped (page ids, the
@@ -449,6 +452,10 @@ read as the same hand*.
   `style_check` (*Paused at …: page 1 missed your drawings. Keep going on the Style check (or Resume on the plan's
   card) carries on under the same approval; Redraw closer tries page 1 again first.*). Resume on the plan card is the
   person's Keep going: page 1 is kept as it is (`style.pilot` `kept`) and the rest draws without checking it again.
+  The card records the plan its run belonged to (`planId`). **End plan** on the paused plan closes the card (*Style
+  check · closed when the plan of work ended*; one plain line on it, no buttons): nothing more runs from it, and a
+  Keep going that still arrives starts nothing and spends nothing (*That plan of work ended, so nothing more runs from
+  this Style check. Nothing was started.*).
 - **The kill switch**: `COMIC_STYLE_PAUSE` (`off` | `admins` | `all`, default `all`; `caps.stylePause`;
   `docs/infrastructure/ENV_MATRIX.md`). Off: a miss is a note in the chat with its Redraw closer, and the run goes on.
 - One log line per verdict, `comic_style_pilot` with enums only (decision, fail-open, Inspired).
@@ -460,31 +467,39 @@ StyleCheckChatCard.tsx`, its view in `sameHandModel.ts styleCheckChatView`), dra
 (`components/comicstudio/style/StyleCheckCard.tsx`, which the handmade book's Style check also calls):
 
 - **Layout by form factor.** Phone: one picture over the other, a wipe moved by a swipe or a slider (a range whose
-  `aria-valuetext` says how much of each shows: *60% your drawings, 40% page 1*, *Page 1 only*); under reduced motion a
-  cross-fade, nothing slides. Tablet: side by side. Desktop: side by side in the conversation, beside the board. Both
+  `aria-valuetext` says how much of each shows: *60% your drawings, 40% page 1*, *Page 1 only*); the slider's value is
+  where the divider stands from the start edge, so the divider follows the thumb and the finger the same way, and in a
+  right-to-left language both mirror; under reduced motion a cross-fade, nothing slides. Tablet: side by side. Desktop: side by side in the conversation, beside the board. Both
   pictures are named for a screen reader (*One of your drawings, the one the check read*, *Page 1 as it was drawn*).
 - **The check in words plus an icon**, never colour alone: the drift words on a miss, *Page 1 now reads as the same
   hand as your drawings.* on a pass, *Drawing page 1 again, closer to your drawings…* while it draws again (the buttons
-  wait), and under the pause *The rest waits for you: nothing else was started, and nothing more was used.*
+  wait), and under the pause *The rest waits for you: nothing else was started, and nothing more was used.* Page 1
+  drawn again closer and passing while the rest still waits: Redraw goes, *The rest still waits for you: Keep going
+  draws it.*, and Keep going stays alone, its line *Keep going draws the other 2 pages and the cover under the approval
+  you already gave.* (nothing runs on its own).
 - **[Redraw page 1 closer · ≈x]**: a direct ask that states its cost: `render_pages {pageIds: [page 1], force: true,
   includeCover: false, styleNote, quotedUsd}`. It starts at once at the page's own render quote (the board's
   `pageDrawUsd`, the gate's price), the balance check still applies, and a moved price opens the normal Approve. The
   `styleNote` is the flag ids only; the server words them into one line of the page prompt (*CLOSER TO THE DRAWINGS -
   …*, `style/check.ts styleNoteLine`), and only while the drawings lead. Page 1 is checked afresh when it lands.
-- **[Keep going]**: `style_keep {pageId}`: page 1 is kept as it is (`style.pilot` `kept`); a paused plan resumes;
-  otherwise the rest the card held (and the cover) draws under the approval already given at the card's stored price.
-  A price that moved past it opens the normal Approve; a stale card (page 1 checked again since) starts nothing. What
-  was drawn since the verdict is not drawn again. The line under it says what that means: *Keep going keeps page 1 as
+- **[Keep going]**: `style_keep {pageId}`: page 1 is kept as it is (`style.pilot` `kept`, and its drift finding is set
+  aside so it serves as the next page's reference like any page; its tile still says Drifting, with Redraw closer); the
+  plan its run belonged to resumes while it is paused (nothing once it ended); otherwise the rest the card held (and
+  the cover) draws under the approval already given at the card's stored price. After page 1 passed on a redraw it
+  draws that rest with nothing to keep. A price that moved past it opens the normal Approve; a stale card (another
+  page's) starts nothing. What was drawn since the run stopped (the card's `at`) or is drawing now is not drawn again
+  (`style/check.ts styleRestWaiting`). The line under it says what that means: *Keep going keeps page 1 as
   it is and draws the other 2 pages and the cover under the approval you already gave.*
 - **[Change the look]**: free, opens Style.
-- Kept or passed, the card has nothing left to ask (no buttons). A failed tap says so (`role="alert"`). A governed
+- Kept, passed with nothing left waiting, or closed by End plan, the card has nothing left to ask (no buttons). A failed tap says so (`role="alert"`). A governed
   person reads a share of their usage, never a dollar. Ink only: no colour on or beside a price or a button that spends.
 
 ## 26. On the page tiles: Same hand or Drifting
 
 - A checked page's header says **Same hand** (a check icon) or **Drifting** (an alert icon) in words, in the readable
   status inks and away from every price (`board/PagesTab.tsx StyleWord`, `sameHandModel.ts tileStyleView`). A compact
-  card keeps the icon and says the word to a screen reader (and in its title, with what moved).
+  (phone) card shows the word too (shortened with an ellipsis only if it must), and a drifting one a **What drifted**
+  disclosure (`aria-expanded`, `aria-controls`) that opens what moved and, in Exactly, its Redraw closer.
 - A drifting page says what moved under it. In **Exactly** it offers an ink **[Redraw closer to your drawings · ≈x]**
   (the same action as the card's Redraw, the page's own quote, beside the page's usual Re-render); **Inspired** shows
   the words only. Never automatic, never while the page draws, never with the flag off or on a page never checked.
@@ -493,20 +508,30 @@ StyleCheckChatCard.tsx`, its view in `sameHandModel.ts styleCheckChatView`), dra
 
 - **Found by the read, in the same call.** The read (§15) also returns up to six figures drawn in the drawings (a
   person, an animal or a creature; never an object), the clearest first, each a box on its drawing
-  (`StyleProfile.figures`, `{sample, box: [x0, y0, x1, y1] per mille, kind}`).
+  (`StyleProfile.figures`, `{sample, box: [x0, y0, x1, y1] per mille, kind}`). Never from art that looks published (it
+  leads only as an inspiration, owner decision 10), and never from an image the read says is a photo or writing.
 - **On the Look card** (not the kids card, and only once the drawings were read): a section *Characters in your
   drawings*, *Use one exactly as you drew it: it is never drawn again. Free, with Undo.* Each figure shows its crop
   (*Someone in drawing 1*, *An animal in drawing 2*) with **[This is…]** (a disclosure listing the cast, never the
-  extras: *This is Maya*) and **[Someone new]**. A suggestion, never a question.
+  extras: *This is Maya*) and **[Someone new]**. A suggestion, never a question. Each row knows its own figure (the
+  crop records the figure's box), so two figures in one drawing are two separate adoptions. Published-looking art shows
+  no section.
 - **One tap: `adopt_figure {sample, box, characterId?}`, free.** The server takes only the read's own box on a drawing
-  still in Style, cuts it out (the box plus 8 %, on white, 3:4), upscales it with lanczos to at least 512 px and
+  still in Style, cuts it out (the box plus 8 %, every mark as drawn, light pencil included, padded with the paper's
+  own tone to 3:4; `handmade/board.ts cropFigure asDrawn`), upscales it with lanczos to at least 512 px and
   stores it as that character's own picture (`ref_add`: derived from the drawing, artwork, import), uses it as their
   sheet (`render_use`) and marks them drawn by the artist (`artSource 'artwork'`), in one commit: the character is
   never drawn again and no sheet is quoted for them. *Someone new* adds a supporting character named *Someone new* for
-  the person to rename.
+  the person to rename. The crop records which figure it is and what it replaced (`RefAsset.figure {box, undo}`).
+  Refused, changing nothing: art that looks published, a drawing that only inspires or is set aside, a character whose
+  picture is being drawn right now.
 - **After**: the row reads *Maya · Drawn by you: used exactly as drawn*, and an Undo offers itself (*Maya is drawn by
-  you now: used exactly as drawn.*). Undo takes it back exactly: *Someone new* goes; an existing character comes back
-  as it was. Undo is never recorded as an edit of its own. A failed tap says so and changes nothing.
+  you now: used exactly as drawn.*). Undo is one server action, `adopt_figure_undo {characterId, path}`, one commit:
+  *Someone new* goes; an existing character gets back its picture (the sheet's earlier version), the drawing an
+  earlier adoption gave it and its `artSource`; one with no picture before comes back whole with no picture. Never a
+  delete and re-create from the browser, so nothing is lost if a tap fails. When the character changed since (another
+  picture, the crop gone, a picture drawing now) Undo says *That character changed since, so Undo left it as it is.*
+  and changes nothing. A failed tap says so and changes nothing.
 - **The same-hand sheet.** In Exactly, a person or creature who is only in the words (no photo or drawing of their own,
   not drawn by the artist) is drawn as one front figure and three head close-ups on white, with the drawings labelled
   as how the artist draws people (never who this one is) and any adopted figures as HOW THE ARTIST DRAWS PEOPLE.
@@ -515,7 +540,7 @@ StyleCheckChatCard.tsx`, its view in `sameHandModel.ts styleCheckChatView`), dra
 ## 28. Price, privacy and data (STY-3)
 
 - **Price.** The measure and the fit are $0 (sharp). The page check's extra image is NB-4's `HANDMADE_QC_EXTRA_USD`
-  (about $0.0005 a checked page, `plan.ts styleQcExtraUsd`), in every quote of a checked image and in the server's
+  (about $0.0005 a checked page, `plan.ts styleQcExtraUsd`), in every quote of a checked image (Check again's included) and in the server's
   bill, only when the check really reads a drawing (`style/check.ts styleCheckReadsSample`); its answer adds a few dozen
   output tokens. The figures add up to about 200 output tokens to the read's one call (inside its cap; the read's
   quote is unchanged and it settles to the provider's actuals). Redraw closer is one page render at its own quote; Keep
@@ -525,9 +550,10 @@ StyleCheckChatCard.tsx`, its view in `sameHandModel.ts styleCheckChatView`), dra
   enums and counts, never paths or names. A figure's crop is stored with the comic's other pictures.
 - **Data (`shared/comic/doc.ts`, all optional)**: `StyleFlag`, `StyleFit {score, flags}`, `QcStyle {fit, sameHand?,
   drift?, borrowed?}` on `QcReport.style`; `StylePilot {pageId, verdict 'pass' | 'miss' | 'kept', at, key?}` on
-  `style.pilot`; `StyleFigure` on `StyleProfile.figures`; the `style_check` card `{pageId, rest?, cover?, force?,
-  restUsd?}`; the work-plan stop `style_check`; ops: the server-only `style_pilot` (with its inverse); actions:
-  `render_pages.styleNote`, `style_keep`, `adopt_figure`. Older comics keep working: a handmade book's
+  `style.pilot`; `StyleFigure` on `StyleProfile.figures`; `RefAsset.figure {box, undo?}` on an adopted crop; the
+  `style_check` card `{pageId, rest?, cover?, force?, restUsd?, at?, planId?}`; the work-plan stop `style_check`; ops:
+  the server-only `style_pilot` (with its inverse); actions: `render_pages.styleNote`, `style_keep`, `adopt_figure`,
+  `adopt_figure_undo`. Older comics keep working: a handmade book's
   `QcReport.handmade` and `handmade.pilot` read through `qcStyleOf` / `stylePilotOf`.
 
 ## 29. The same-hand eval (dev only)
@@ -544,7 +570,8 @@ CI, and never reads a platform key. Agents and CI never run it; only its guard i
   (`styleQcExtraUsd`), `settle.ts`, `workPlan.ts`, `capabilities.ts` (`stylePause`), `handmade/draw.ts` (the shared
   pass rule).
 - Server: `style/pageCheck.ts`, `vision.ts`, `jobs.ts` (fit after save, the verdict, the stop, the card),
-  `consistency/schedule.ts` (`pilotFirst`), `workPlan.ts`, `actions/style.ts` (`style_keep`, `adopt_figure`),
+  `consistency/schedule.ts` (`pilotFirst`), `workPlan.ts`, `actions/style.ts` (`style_keep`, `adopt_figure`,
+  `adopt_figure_undo`),
   `style/read.ts` (figures), `prompts.ts` (the closer line, the same-hand sheet), `access.ts`; `api-proxy/wrangler.jsonc`
   (`COMIC_STYLE_PAUSE`); `server/scripts/styleEval.ts`.
 - Client: `style/StyleCheckCard.tsx` (the one card), `style/StyleCheckChatCard.tsx`, `style/sameHandModel.ts`,
@@ -559,14 +586,14 @@ CI, and never reads a platform key. Agents and CI never run it; only its guard i
   seeds, flags per medium), `thresholds.test.ts` (the pass line frozen), `check.test.ts`;
   `server/src/comic/jobs.style.test.ts` (a page-1 miss stops the rest with nothing more reserved and one card, a pass
   never stops, page 1 alone first, Inspired and the switch off never pause, a later page drifting, Redraw closer's line,
-  Keep going under the same approval and a moved price, a plan pausing and resuming, adoption's crop and refusals, the
-  same-hand sheet), `consistency/schedule.test.ts`, `vision.test.ts`, `style/read.server.test.ts` (figures),
+  Keep going under the same approval and a moved price, a plan pausing and resuming, End plan closing the card,
+  Redraw page 1 closer judged again, a fail-open timeout never pausing, the kept page 1 as a reference, adoption's crop,
+  figure box and refusals, Undo in each case, Check again's quote, the same-hand sheet), `settle.turns.test.ts`, `consistency/schedule.test.ts`, `vision.test.ts`, `style/read.server.test.ts` (figures),
   `server/scripts/styleEval.test.ts` (the guard), `tests/config/envMatrix.test.ts`; on the client
   `style/sameHandModel.test.ts`, `style/StyleCheckCard.test.tsx` (320, 768 and 1440 wide, reduced motion),
   `board/PagesTab.sameHand.test.tsx`, `style/LookCard.figures.test.tsx`, `style/SameHandGallery.test.tsx`.
 - Left for later: the style item does not check each character against their sheet (the existing identity checks
   do); drawn text inside a figure is not masked from its crop (the read returns no text boxes); no counter table for
-  pause and redraw rates (the log line only); adoption's Undo is the Look card's own toast (two edits: if the second
-  fails, the character stays removed and the card says so), not a receipt row; the Gallery shows adoption on its local
+  pause and redraw rates (the log line only); adoption's Undo is the Look card's own toast, not a receipt row; the Gallery shows adoption on its local
   copy without the server's crop; the kids Look card has no figures; a figure's crop on the card is a CSS crop of the
   drawing (no zoom); the pass line waits on the owner's eval before it moves.

@@ -4,13 +4,16 @@
 //
 // Layout: side by side (`side`: a tablet, a desktop); on a phone (`phone`) one picture over the other with a wipe
 // between them, moved by a swipe across the pictures or by a slider (a range with aria-valuetext saying how much of
-// each shows). Under reduced motion the wipe is a cross-fade, so nothing slides. The check reads as a word plus an icon,
+// each shows). The divider goes where the finger or the slider's thumb goes, the first picture on its start side (the
+// left, or the right in a right-to-left language, as the range itself mirrors). Under reduced motion the wipe is a
+// cross-fade, so nothing slides. The check reads as a word plus an icon,
 // never colour alone. Ink only: no hue sits near a price or a control that spends; the buttons are the caller's.
 
-import React, { useId, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Eye, Hourglass } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { MUTED, OVERLINE, RADIUS_CONTROL, SECTION_CARD } from '../../chat/studioDesign';
+import { isRtl } from '../../ds/roving';
 import { Slider } from '../../ds/Slider';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
 
@@ -61,27 +64,42 @@ function Picture({ picture }: { picture: ComparePicture }) {
   );
 }
 
-/** How much of each picture shows, for a screen reader: "Your drawings only", "60% your drawings, 40% page 1". */
+/**
+ * How much of each picture shows, for a screen reader, where `v` is the divider's place from the start edge (the
+ * slider's value): "Your drawings only" (100), "40% your drawings, 60% page 1" (40), "Page 1 only" (0).
+ */
 export const compareValueText = (left: string, right: string, v: number): string =>
-  v <= 0 ? `${left} only` : v >= 100 ? `${right} only` : `${100 - v}% ${lower(left)}, ${v}% ${lower(right)}`;
+  v >= 100 ? `${left} only` : v <= 0 ? `${right} only` : `${v}% ${lower(left)}, ${100 - v}% ${lower(right)}`;
 
-/** The phone's compare: one picture over the other; the slider (or a swipe) shows more of the right one. */
+/** Right to left here (the page's own `dir`, or what the browser computed). */
+const rtlAt = (el: Element | null): boolean => !!el && (el.closest('[dir]')?.getAttribute('dir') === 'rtl' || isRtl(el));
+
+/**
+ * The phone's compare: one picture over the other. The slider's value is the divider's place from the start edge, so
+ * the divider moves the way the thumb (or the finger) moves: start side the left picture, end side the right one.
+ */
 function Compare({ left, right }: { left: ComparePicture; right: ComparePicture }) {
   const [v, setV] = useState(50);
+  const [rtl, setRtl] = useState(false);
   const reduced = usePrefersReducedMotion();
   const labelId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => setRtl(rtlAt(box.current)), []);
   const swipe = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.type === 'pointermove' && e.buttons === 0 && e.pointerType === 'mouse') return;
-    const box = e.currentTarget.getBoundingClientRect();
-    if (!(box.width > 0)) return;
-    const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
-    // The divider follows the finger: left of it the left picture, right of it the right one.
-    setV(Math.round((1 - x) * 20) * 5);
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!(rect.width > 0)) return;
+    const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    // The divider follows the finger, measured from the start edge as the slider is.
+    setV(Math.round((rtlAt(e.currentTarget) ? 1 - x : x) * 20) * 5);
   };
-  const cut = 100 - v;
+  // Where the divider sits from the left edge, and what of the right picture is cut away (its start side).
+  const at = rtl ? 100 - v : v;
+  const clip = rtl ? `inset(0 ${v}% 0 0)` : `inset(0 0 0 ${v}%)`;
   return (
     <div className="flex min-w-0 flex-col gap-2" role="group" aria-label={`Swipe between ${lower(left.label)} and ${lower(right.label)}`} data-slot="style-compare" data-mode={reduced ? 'fade' : 'wipe'}>
       <div
+        ref={box}
         className={cn('relative aspect-[3/4] w-full touch-pan-y select-none overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)]', RADIUS_CONTROL)}
         onPointerDown={swipe}
         onPointerMove={swipe}
@@ -94,10 +112,10 @@ function Compare({ left, right }: { left: ComparePicture; right: ComparePicture 
             alt=""
             className="absolute inset-0 size-full bg-[var(--ds-well)] object-contain"
             draggable={false}
-            style={reduced ? { opacity: v / 100 } : { clipPath: `inset(0 0 0 ${cut}%)` }}
+            style={reduced ? { opacity: (100 - v) / 100 } : { clipPath: clip }}
           />
         )}
-        {!reduced && v > 0 && v < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-[var(--ds-ink)]" style={{ left: `${cut}%` }} />}
+        {!reduced && v > 0 && v < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-[var(--ds-ink)]" style={{ left: `${at}%` }} data-slot="compare-divider" />}
         {!left.src && !right.src && <span className={cn('absolute inset-0 grid place-items-center text-[13px]', MUTED)}>Loading…</span>}
       </div>
       {/* The pictures' own words for a screen reader, since the stack above is drawn for the eye only. */}
