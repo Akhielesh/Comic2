@@ -14,15 +14,21 @@
 // simple voice): Lines, Colours, Faces as chips of four words at most, 56 px, no strength, no words, no model names,
 // "Yes, like that!" and Read to me.
 //
+// Characters in your drawings (adults; style-from-drawings.md § Same hand): the read found people and animals in the
+// drawings. Each one's crop says what it is and offers [This is… ▸ name] or [Someone new]: a tap uses that drawing as
+// the character's own picture, exactly as drawn and never drawn again (adopt_figure, free, with Undo). A suggestion,
+// never a question; a figure already used reads "<name> · Drawn by you: used exactly as drawn".
+//
 // Reading costs: [Read my drawings · ≈X] is a direct ask (it starts on the tap and states its cost; the balance check
 // still applies; a big spend waits for the approval card). The amount is the one quote the server gates with
 // (shared/comic/style/readQuote.ts) and travels with the tap, so a price that grew asks again. Ink only: no hue, no
 // spark, and the palette never sits beside the price.
 
-import React, { useId, useMemo, useState } from 'react';
-import { BookOpenText, Camera, Check, Eye, Palette, ScanSearch } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import { BookOpenText, Camera, Check, ChevronDown, Eye, Palette, ScanSearch, UserPlus, UserRound } from 'lucide-react';
 import { styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
-import type { Card } from '../../../shared/comic/doc';
+import type { Card, ComicDoc } from '../../../shared/comic/doc';
+import type { DocOp } from '../../../shared/comic/ops';
 import { effectiveRating } from '../../../shared/comic/safety';
 import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { quoteStyleReadOf } from '../../../shared/comic/style/readQuote';
@@ -40,12 +46,14 @@ import { useCostFormat } from '../conversation/cost';
 import type { CardProps } from '../extensions';
 import type { LookView as HandmadeLookView } from '../handmade/castModel';
 import { SafetyVeil } from '../safety/SafetyVeil';
-import { UndoToast, useTimelineEdit, type TimelineEdit } from '../timeline/UndoToast';
+import { claimUndoToast, UndoToast, useTimelineEdit, type TimelineEdit, type UndoEntry } from '../timeline/UndoToast';
+import { endToastClaim } from '../../ds/Toast';
 import type { StudioController } from '../types';
 import type { ComicStudioController } from '../useStudio';
 import { useVoice } from '../voice/useVoice';
 import { leadOps, STRENGTH_OPTIONS } from './drawingsModel';
 import { chipOp, customWordsOf, groupLeadOps, kidsSpeech, LOOK_COPY, lookView, tuneOp, type LookCardView, type LookTraitRow } from './lookModel';
+import { adoptUndoSteps, figureCast, figureRows, SAME_HAND_COPY, type FigureRow } from './sameHandModel';
 import '../handmade/handmade.css';
 
 // The read's approval card, loaded when a read waits for one. A static import would close a loop (the refs drawer →
@@ -300,6 +308,175 @@ function SampleStrip({ studio, view, studying, rating }: { studio: StudioControl
         );
       })}
     </ul>
+  );
+}
+
+// ── Characters in your drawings ─────────────────────────────────────────────────────────────────
+
+type Rating = ReturnType<typeof effectiveRating>['rating'];
+
+/** A figure's crop of the drawing it was found in (CSS only, the signed sample; no new file). */
+function FigureCrop({ studio, row, rating }: { studio: StudioController; row: FigureRow; rating: Rating }) {
+  const src = studio.urlFor(row.ref, { width: 480 });
+  return (
+    <div className={cn('relative size-14 shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE)} data-slot="figure-crop">
+      <SafetyVeil asset={row.ref} rating={rating}>
+        {src ? (
+          <img src={src} alt={row.alt} loading="lazy" decoding="async" draggable={false} className="absolute max-w-none" style={{ width: row.crop.width, height: row.crop.height, left: row.crop.left, top: row.crop.top }} />
+        ) : (
+          <span className="studio-shimmer block h-full w-full" role="img" aria-label={row.alt} />
+        )}
+      </SafetyVeil>
+    </div>
+  );
+}
+
+interface AdoptToast extends UndoEntry {
+  steps: DocOp[][];
+}
+
+/**
+ * The figures the read found, each with [This is… ▸ name] and [Someone new]. A tap is adopt_figure (free); once the
+ * character shows the drawing, an Undo toast takes it back exactly (sameHandModel adoptUndoSteps).
+ */
+function DrawingFigures({ studio, doc, rating }: { studio: StudioController; doc: ComicDoc; rating: Rating }) {
+  const rows = useMemo(() => figureRows(doc), [doc]);
+  const cast = useMemo(() => figureCast(doc), [doc]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [said, setSaid] = useState('');
+  const [pending, setPending] = useState<{ key: string; before: ComicDoc; characterId?: string } | null>(null);
+  const [toast, setToast] = useState<AdoptToast | null>(null);
+  const titleId = useId();
+  const castId = useId();
+
+  // The adoption lands as a server commit: once the row shows its character, the Undo is exact.
+  useEffect(() => {
+    if (!pending) return;
+    const row = rows.find((r) => r.key === pending.key);
+    const who = row?.adoptedBy;
+    if (!who || (pending.characterId && who.id !== pending.characterId)) return;
+    const steps = adoptUndoSteps(pending.before, who.id, !pending.characterId);
+    setPending(null);
+    if (!steps.length) return;
+    setToast({ id: claimUndoToast(), message: SAME_HAND_COPY.adopted(who.name), inverse: [], steps });
+  }, [pending, rows]);
+  useEffect(() => {
+    if (!toast) return;
+    const id = toast.id;
+    return () => endToastClaim(id);
+  }, [toast]);
+
+  if (!rows.length) return null;
+
+  const adopt = async (row: FigureRow, characterId?: string) => {
+    if (busy) return;
+    const before = studio.doc ?? doc;
+    setProblem(null);
+    setSaid('');
+    setBusy(row.key);
+    try {
+      const out = actOutcomeOf(await studio.act({ type: 'adopt_figure', sample: row.figure.sample, box: row.figure.box, ...(characterId ? { characterId } : {}) }));
+      if (out && !out.ok && !out.aborted) setProblem(out.error || SAME_HAND_COPY.problem);
+      else {
+        setOpen(null);
+        setPending({ key: row.key, before, ...(characterId ? { characterId } : {}) });
+      }
+    } catch {
+      setProblem(SAME_HAND_COPY.problem);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const undo = async (entry: UndoEntry) => {
+    const steps = toast?.id === entry.id ? toast.steps : [];
+    setToast(null);
+    let failed = false;
+    for (const ops of steps) {
+      if (failed) break;
+      await studio.patch(ops, { undo: false, label: `Undo: ${entry.message}`, onFailed: () => (failed = true) });
+    }
+    if (failed) setProblem(SAME_HAND_COPY.problem);
+    else setSaid(SAME_HAND_COPY.undone);
+  };
+
+  return (
+    <section className="flex min-w-0 flex-col gap-2 border-t border-[var(--ds-hairline-soft)] pt-3" aria-labelledby={titleId} data-slot="look-figures">
+      <div className="min-w-0">
+        <h4 id={titleId} className={cn(OVERLINE, 'm-0')}>
+          {SAME_HAND_COPY.figuresTitle}
+        </h4>
+        <p className={cn('m-0 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{SAME_HAND_COPY.figuresNote}</p>
+      </div>
+      <ul className="m-0 flex min-w-0 list-none flex-col p-0">
+        {rows.map((row) => {
+          const expanded = open === row.key;
+          return (
+            <li key={row.key} className="flex min-w-0 gap-3 border-t border-[var(--ds-hairline-soft)] py-3 first:border-t-0 first:pt-1" data-figure={row.figure.kind}>
+              <FigureCrop studio={studio} row={row} rating={rating} />
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <p className={cn('m-0 text-[14px] font-medium leading-snug', INK, WRAP_TEXT)}>
+                  {row.kind} <span className={cn('font-normal', MUTED)}>· drawing {row.n}</span>
+                </p>
+                {row.adoptedBy ? (
+                  <p className={cn('m-0 flex items-start gap-1.5 text-[13px] leading-5', INK, WRAP_TEXT)} data-slot="figure-adopted">
+                    <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>
+                      {row.adoptedBy.name} · {SAME_HAND_COPY.asDrawn}
+                    </span>
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex min-w-0 flex-wrap gap-1">
+                      {cast.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-expanded={expanded}
+                          aria-controls={expanded ? `${castId}-${row.key}` : undefined}
+                          disabled={!!busy}
+                          onClick={() => setOpen(expanded ? null : row.key)}
+                        >
+                          <UserRound aria-hidden />
+                          {SAME_HAND_COPY.thisIs}
+                          <ChevronDown aria-hidden className={cn(expanded && 'rotate-180')} />
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" loading={busy === row.key && !expanded} disabled={!!busy} onClick={() => void adopt(row)}>
+                        <UserPlus aria-hidden />
+                        {SAME_HAND_COPY.someoneNew}
+                      </Button>
+                    </div>
+                    {expanded && (
+                      <ul id={`${castId}-${row.key}`} className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0" aria-label={SAME_HAND_COPY.thisIs}>
+                        {cast.map((c) => (
+                          <li key={c.id} className="min-w-0">
+                            <Button size="sm" variant="outline" className="max-w-full" aria-label={SAME_HAND_COPY.thisIsName(c.name)} disabled={!!busy} onClick={() => void adopt(row, c.id)}>
+                              <span className="truncate">{c.name}</span>
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {problem && (
+        <p className="m-0 text-[12.5px] leading-snug text-[var(--ds-ink)]" role="alert">
+          {problem}
+        </p>
+      )}
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
+      <UndoToast entry={toast} onUndo={(e) => void undo(e)} onDismiss={() => setToast(null)} />
+    </section>
   );
 }
 
@@ -584,6 +761,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
       {notes}
       {rows}
       {never}
+      {!kids && hasWords && <DrawingFigures studio={studio} doc={doc} rating={rating} />}
       {footer}
     </>
   );
