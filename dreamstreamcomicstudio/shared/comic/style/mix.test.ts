@@ -2,12 +2,12 @@
 // Originals as looks): which source each trait follows, the merged view the pages read, the bands per source, the
 // words the pages are told, and the free, undoable swap. Synthetic drawings; the kit is the bundled harbor look.
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, type ComicDoc, type StyleFingerprint, type StyleProfile, type StyleTrait } from '../doc';
+import { createEmptyDoc, type ComicDoc, type RefAsset, type StyleFingerprint, type StyleProfile, type StyleTrait } from '../doc';
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, SERVER_ONLY_OPS } from '../ops';
 import { inverseOps } from '../undo';
 import { ORIGINAL_STYLE_KITS, originalLookOf } from '../originalStyles';
 import { STYLE_MEASURES, bandsOf, centreOf } from './fingerprint';
-import { AXIS_MEASURES, MIX_DEFAULT, kitFps, kitKeyOf, kitOnly, lookProfileOf, mixedOf, originalMeasures, traitSource } from './mix';
+import { AXIS_MEASURES, MIX_DEFAULT, isLibraryLook, kitFps, kitKeyOf, kitOnly, libraryLookLed, lookProfileOf, mixedOf, originalMeasures, traitSource } from './mix';
 import { samplesSpec } from './samplesSpec';
 import { hasRead, profileLine } from './traits';
 
@@ -201,5 +201,34 @@ describe('style_mix (free, undoable)', () => {
     expect(after.style.profile!.original!.traits.find((t) => t.id === 'o-harbor-colour')!.custom).toBe('muted sea greens');
     expect(lookProfileOf(after.style.profile)!.traits!.find((t) => t.axis === 'colour')!.custom).toBe('muted sea greens');
     expect(applyOp(after, inverseOps(doc, [op])[0])).toEqual(doc);
+  });
+});
+
+describe('a Library look leads (libraryLookLed)', () => {
+  const ref = (path: string, provenance?: RefAsset['provenance'], extra: Partial<RefAsset> = {}): RefAsset =>
+    ({ path, source: 'upload', at: 1, ...(provenance ? { provenance } : {}), ...extra }) as RefAsset;
+  const kitCrop = ref('u/a/p/b/ref/k1.webp', { kind: 'original', key: 'harbor', title: KIT.title, item: 'original:harbor' }, { role: 'inspiration' });
+  const presetArt = ref('u/a/p/b/ref/p1.webp', { kind: 'preset', presetId: 'noir-ink', item: 'preset:noir-ink' }, { role: 'inspiration' });
+  const own = ref('u/a/p/b/img/d1.png');
+  const led = (refs: RefAsset[], edit: (d: ComicDoc) => void = () => undefined) => {
+    const d = createEmptyDoc('p', 'Test');
+    d.style = { ...d.style, refs, lead: 'samples', strength: 'inspired' };
+    edit(d);
+    return d;
+  };
+
+  it('only a Studio Original’s crops or a preset’s picture, leading, on a book that is not handmade', () => {
+    expect(isLibraryLook(kitCrop)).toBe(true);
+    expect(isLibraryLook(presetArt)).toBe(true);
+    expect(isLibraryLook(own)).toBe(false);
+    expect(libraryLookLed(led([kitCrop]))).toBe(true);
+    expect(libraryLookLed(led([presetArt]))).toBe(true);
+    // The person's own drawing in the set: theirs leads.
+    expect(libraryLookLed(led([kitCrop, own]))).toBe(false);
+    // A hidden drawing of theirs does not lead.
+    expect(libraryLookLed(led([kitCrop, { ...own, hidden: true }]))).toBe(true);
+    expect(libraryLookLed(led([kitCrop], (d) => (d.style.lead = undefined)))).toBe(false);
+    expect(libraryLookLed(led([]))).toBe(false);
+    expect(libraryLookLed(led([kitCrop], (d) => (d.handmade = { photos: [], pages: [] } as unknown as ComicDoc['handmade'])))).toBe(false);
   });
 });

@@ -47,9 +47,12 @@ export const presetLooks = (): StylePreset[] => STYLE_PRESETS.filter((p) => isSa
 /** `preset:<id>`: the item the server adopts (sourceRules itemIdOf). */
 export const presetLookItem = (presetId: string): string => `preset:${presetId}`;
 
-/** The section shows: the flag admits the person, the samples flag is on, and none of their own drawings are in Style. */
+/**
+ * The section shows: the flag admits the person, the samples flag is on, none of their own drawings are in Style, and
+ * the book is not handmade (its look is measured from its own pages; the server refuses a Library look there too).
+ */
 export const presetLooksShown = (doc: ComicDoc | null | undefined, caps: StudioController['caps']): boolean =>
-  !!doc && presetBoardOn(caps) && styleSamplesOn(caps) && handSamplesOf(doc).length === 0;
+  !!doc && !doc.handmade && presetBoardOn(caps) && styleSamplesOn(caps) && handSamplesOf(doc).length === 0;
 
 const presetArtOf = (doc: ComicDoc, presetId: string) => styleSamplesOf(doc).some((r) => r.provenance?.kind === 'preset' && r.provenance.presetId === presetId);
 

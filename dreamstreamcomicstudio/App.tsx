@@ -1,4 +1,4 @@
-import { lookStyleSource, originalLook, pendingOriginalLook, publishedOriginalKey, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
+import { createStyleSource, originalLook, pendingOriginalLook, publishedOriginalKey, rememberOriginalLook } from './components/comicstudio/library/originalLooks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { clearReaderUrlParams, readerDeepLinkId, setReaderUrlParams } from './services/readerUrl';
 import { assistantChrome } from './services/assistantChrome';
@@ -1072,8 +1072,9 @@ const App: React.FC = () => {
       // its look (the server keeps `styleLead` only where caps.styleSamples is on, as the form showed the tray).
       const styleDrawings = start === undefined && drawings?.length ? drawings : undefined;
       // "Start a comic like this" (STY-5): the new comic starts with that Studio Original's real look, free, while the idea
-      // still holds the look's Art direction line (a start of its own, handmade or Make my comic, has its own look).
-      const styleSource = start === undefined ? lookStyleSource(lookSlug, initialIdea) : undefined;
+      // still holds the look's Art direction line, from the Full form or Make my comic alike (a handmade book, or Make my
+      // comic with drawings of their own, has its own look).
+      const styleSource = createStyleSource(lookSlug, initialIdea, start, drawings?.length ?? 0);
       const { projectId, doc: created, look } = await createStudioProject({
         title: name.trim() || undefined,
         ...(directorCreationId && initialIdea ? { directorIdea: initialIdea.trim(), creationId: directorCreationId } : {}),

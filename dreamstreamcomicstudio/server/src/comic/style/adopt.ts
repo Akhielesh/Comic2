@@ -181,7 +181,7 @@ export const __setKitPageReader = (next: KitPageReader | null): KitPageReader =>
 
 // ── Adopting ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type AdoptMiss = 'not_found' | 'no_owner' | 'full' | 'unreadable';
+export type AdoptMiss = 'not_found' | 'no_owner' | 'full' | 'unreadable' | 'handmade';
 
 export interface AdoptInput {
   itemId: string;
@@ -220,7 +220,8 @@ export const MISS_WORDS: Record<AdoptMiss, string> = {
   not_found: "I can't find that picture in your comics or images.",
   no_owner: "That character or place isn't in this comic any more, so nothing was added.",
   full: 'There is no room for another picture there.',
-  unreadable: "That picture couldn't be opened, so nothing was added. Try again."
+  unreadable: "That picture couldn't be opened, so nothing was added. Try again.",
+  handmade: 'A handmade book keeps the look of its own pages, so nothing was added.'
 };
 
 /** A miss is counted like a refusal (by its code only), so adoption failures show beside the rule refusals. */
@@ -279,6 +280,8 @@ export async function adoptItem(ctx: StudioContext, input: AdoptInput, opts: { o
   if (isWebLink(input.itemId)) return refuseOutright(ctx, 'link');
   const id = parseItemId(input.itemId);
   if (!id) return miss('not_found');
+  // A handmade book's look is measured from its own pages (handmade_build): a Library look never replaces it.
+  if ((id.kind === 'original' || id.kind === 'preset') && doc0.handmade) return miss('handmade');
   // A Studio Original's look is always the look (its crops are content-light: a setting, a prop, a texture).
   const to: RefOwner = id.kind === 'original' || id.kind === 'preset' ? { kind: 'style' } : (input.to ?? { kind: 'style' });
   if (!ownerName(doc0, to)) return miss('no_owner');
@@ -475,6 +478,8 @@ export { kitLookWords };
  */
 export async function adoptOriginal(ctx: StudioContext, key: string, itemId: string, origin: 'user' | 'director'): Promise<AdoptResult> {
   const doc = ctx.session.doc;
+  // Every caller (library_use, a new comic's styleSource, a Director pick) meets the same rule as adoptItem's.
+  if (doc.handmade) return miss('handmade');
   const to: RefOwner = { kind: 'style' };
   const ceiling = ctx.caps?.ratingCeiling;
   if (Object.prototype.hasOwnProperty.call(HELD_TITLES, key)) {

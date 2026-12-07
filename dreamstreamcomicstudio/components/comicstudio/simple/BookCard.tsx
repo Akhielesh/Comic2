@@ -4,7 +4,8 @@
 //   - the book's title and its story line;
 //   - three tiles, each a free picker (PicturePicker: a bottom sheet on phones, a popover elsewhere):
 //       Look     the sample look's picture, or the child's drawing ("Your drawing guides the look"; "Like your drawing"
-//                while the drawings lead, COMIC_STYLE_SAMPLES, style-from-drawings.md);
+//                while the drawings lead, COMIC_STYLE_SAMPLES, style-from-drawings.md), or the Studio Original's look a
+//                "Start a comic like this" brought (its title, "A Studio Original's look", STY-5);
 //       Length   the page stack, "4 pages · about 3 minutes";
 //       Friends  the friends' faces, "Bo + 2";
 //     a pick is a free patch (an Undo on the line under the tiles, the patch's own undo entry: a sample look is the
@@ -27,6 +28,8 @@ import { sheetTargets } from '../../../shared/comic/plan';
 import { isSampleLook } from '../../../shared/comic/sampleLooks';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet';
+import { isLibraryLook, kitKeyOfRefs, kitRefsOf } from '../../../shared/comic/style/mix';
+import { kitOf } from '../../../shared/comic/originalStyles';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets';
 import { plainCopy } from '../../../shared/comic/voice';
 import { bookHappens, planMaxUsd, planTotalUsd, scaledBookTotal, stopHeadline } from '../../../shared/comic/workPlan';
@@ -43,6 +46,7 @@ import { PagesGlyph } from '../conversation/cards/OptionsCard';
 import { useAction } from '../conversation/cards/useAction';
 import { leftText, spendButtonName, stepPriceText } from '../conversation/cards/workPlanWords';
 import { LookArt } from '../library/LookArt';
+import { KitArt } from '../library/KitArt';
 import { PicturePicker, PickerTiles, type PickerTile } from './PicturePicker';
 
 type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor'>;
@@ -325,14 +329,19 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const busy = deciding || picking;
   const pages = doc.format.pageCount;
   const cast = friendsOf(doc.cast);
-  const drawing = doc.style.refs[0];
+  // The person's own drawing (a Library look's picture in Style, a Studio Original's crop or a preset's preview, is not).
+  const drawing = doc.style.refs.find((r) => !isLibraryLook(r));
   const drawingUrl = drawing ? studio.urlFor(drawing.path, { width: 320 }) : undefined;
   const presetId = sampleLook(doc.style.presetId) ? doc.style.presetId : undefined;
   const preset = presetId ? getStylePreset(presetId) : undefined;
-  // Your drawings lead (flag on): "Your drawing" is the look exactly while they lead what is drawn; flag off, while no
-  // sample look is set (today's card).
   const samplesOn = styleSamplesOn(studio.caps);
-  const drawingLook = samplesOn ? samplesLed(doc, true) : !presetId && !!drawing;
+  // The Studio Original's look "Start a comic like this" brought (STY-5), when no drawing of their own is in Style.
+  const kit = samplesOn && !drawing ? kitOf(kitKeyOfRefs(kitRefsOf(doc))) : undefined;
+  // Your drawings lead (flag on): "Your drawing" is the look exactly while they lead what is drawn; flag off, while no
+  // sample look is set (today's card). The Original's look is the look while its crops lead.
+  const led = samplesOn ? samplesLed(doc, true) : !presetId && !!drawing;
+  const kitLook = led && !!kit;
+  const drawingLook = led && !kitLook;
   // Flag on, the pages are drawn like the drawing (its words studied first, "What happens" says so); flag off, today's.
   const drawingName = samplesOn ? 'Like your drawing' : 'Your drawing';
   const story = (doc.brief.logline || doc.brief.premise || '').trim();
@@ -374,8 +383,26 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
     if (drawingLook || !ops.length) return setPicker(null);
     pick('Changed the look to your drawing', () => studio.patch(ops, { label: 'look: your drawing' }));
   };
+  // Back to the Original's look after a sample look was picked: its crops (kept in Style) lead again, as inspiration.
+  const pickKitLook = () => {
+    const ops = drawingLookOps(doc, samplesOn).map((op) => (op.op === 'style_lead' ? { ...op, strength: doc.style.strength ?? 'inspired' } : op));
+    if (!kit || kitLook || !ops.length) return setPicker(null);
+    pick(`Changed the look to ${kit.title}`, () => studio.patch(ops, { label: `look: ${kit.title}` }));
+  };
 
   const lookTiles: PickerTile[] = [
+    ...(kit
+      ? [
+          {
+            id: 'original',
+            label: kit.title,
+            line: "A Studio Original's look",
+            art: <KitArt kitKey={kit.key} alt="" />,
+            on: kitLook,
+            onPick: pickKitLook
+          }
+        ]
+      : []),
     ...(drawing
       ? [
           {
@@ -436,11 +463,13 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
                   {...t}
                   name="look"
                   label="Look"
-                  value={preset?.name ?? (drawingLook ? drawingName : 'Picked for you')}
-                  line={drawingLook ? 'Your drawing guides the look' : undefined}
+                  value={kitLook && kit ? kit.title : (preset?.name ?? (drawingLook ? drawingName : 'Picked for you'))}
+                  line={kitLook ? "A Studio Original's look" : drawingLook ? 'Your drawing guides the look' : undefined}
                   disabled={deciding}
                   art={
-                    presetId ? (
+                    kitLook && kit ? (
+                      <KitArt kitKey={kit.key} alt="" />
+                    ) : presetId ? (
                       <LookArt presetId={presetId} size="tile" alt="" />
                     ) : drawingUrl ? (
                       <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} />

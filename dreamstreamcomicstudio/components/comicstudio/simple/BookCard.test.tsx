@@ -413,6 +413,49 @@ describe('Book card', () => {
     expect(leftLed.map((op) => (op.op === 'style' ? op.patch.status : op.op))).toEqual(['empty']);
   });
 
+  it('"Start a comic like this" in Make my comic: the Look tile is the Studio Original\'s look, never "your drawing"', async () => {
+    const seen: { doc?: ComicDoc } = {};
+    const ON = { ...SIMPLE, styleSamples: true } as StudioCaps;
+    const crop = (n: number) =>
+      ({
+        id: `k_${n}`,
+        path: `u/x/p/ref/kit-${n}.webp`,
+        source: 'library',
+        at: 1,
+        role: 'inspiration',
+        addedBy: 'library',
+        provenance: { kind: 'original', key: 'glass-hills', title: 'West of the Glass Hills', item: 'original:glass-hills' }
+      }) as never;
+    // As the create route leaves it (styleSource): the kit's crops in Style, leading at Inspired, no preset.
+    const start = docWith(bookOf(), {
+      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
+    });
+    render(<LiveBook start={start} caps={ON} seen={seen} />);
+    const tile = screen.getByRole('button', { name: "Look: West of the Glass Hills. A Studio Original's look. Change" });
+    expect(tile.querySelector('[data-kit-art="glass-hills"]')).not.toBeNull();
+    expect(screen.queryByText(/your drawing/i)).toBeNull();
+    fireEvent.click(tile);
+    let dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
+    expect(within(dialog).queryByRole('radio', { name: /Your drawing/ })).toBeNull();
+    expect(within(dialog).getByRole('radio', { name: /West of the Glass Hills/ })).toHaveAttribute('aria-checked', 'true');
+    // A sample look: its words lead (the crops stay in Style).
+    const other = within(dialog)
+      .getAllByRole('radio')
+      .find((r) => r.getAttribute('data-picker-tile') !== 'original')!;
+    fireEvent.click(other);
+    await waitFor(() => expect(seen.doc?.style.presetId).toBe(other.getAttribute('data-picker-tile')));
+    expect(seen.doc?.style.lead).toBeUndefined();
+    expect(seen.doc?.style.refs).toHaveLength(2);
+    // Back to the Original's look: its crops lead again, as inspiration.
+    fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /West of the Glass Hills/ }));
+    await waitFor(() => expect(seen.doc?.style.lead).toBe('samples'));
+    expect(seen.doc?.style.strength).toBe('inspired');
+    expect(seen.doc?.style.presetId ?? undefined).toBeUndefined();
+    expect(screen.getByRole('button', { name: "Look: West of the Glass Hills. A Studio Original's look. Change" })).toBeInTheDocument();
+  });
+
   it('Friends: rename, add and take out a friend, each a free patch', async () => {
     const studio = makeFakeStudio({
       doc: docWith(bookOf()),

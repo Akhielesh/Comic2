@@ -371,25 +371,37 @@ export const HELD_TITLES: Readonly<Record<HeldOriginalKey, { title: string; clos
 
 type Alias = { re: RegExp; key: OriginalKey };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A full title or a distinctive short form, any case; a short form that is also an ordinary word ("Harbor", "Hat Shop")
- *  only as written with capitals. */
-const alias = (key: OriginalKey, text: string, cased = false): Alias => ({ key, re: new RegExp(`\\b${escape(text)}\\b`, cased ? 'u' : 'iu') });
+/** A full title (or all of it but its first words): distinctive, so any case, anywhere in the text. */
+const title = (key: OriginalKey, text: string): Alias => ({ key, re: new RegExp(`(?:\\b${escape(text)}\\b)`, 'iu') });
+/** Words that ask for a look by name: "like Harbor", "the style of Glass Hills", "inspired by Table Nine", "à la …". */
+const LEAD_CUE = '(?:\\b(?:[Ll]ike|[Ss]tyle of|[Ll]ook of|[Ll]ook from|[Ii]nspired by|[Aa] la)|[Àà] la)\\s+(?:[Tt]he\\s+)?';
+/** …or after it: "the Hat Shop look", "Glass Hills style". */
+const TAIL_CUE = "(?:['’]s)?\\s+(?:[Ll]ook|[Ss]tyle)\\b";
+/**
+ * A short form ("Harbor", "Glass Hills", "Table Nine") is also an ordinary phrase, or a name the person gives their own
+ * style ("Harbor Dusk"): it names the book only next to words that ask for a look. One that is also an ordinary word
+ * ("Harbor", "Hat Shop") only as written with capitals.
+ */
+const short = (key: OriginalKey, text: string, cased = false): Alias => ({
+  key,
+  re: new RegExp(`(?:${LEAD_CUE}${escape(text)}\\b|\\b${escape(text)}${TAIL_CUE})`, cased ? 'u' : 'iu')
+});
 const ALIASES: readonly Alias[] = [
-  ...(Object.keys(KIT_WORDS) as PublishableOriginalKey[]).map((k) => alias(k, KIT_WORDS[k].title.replace(/^The /, ''))),
-  alias('orchard', 'Last Orchard'),
-  alias('fox', 'Fox Who Borrowed Tomorrow'),
-  alias('table-nine', 'Table Nine'),
-  alias('harbor', 'Harbor That Listened'),
-  alias('harbor', 'Harbor', true),
-  alias('margin', 'Girl in the Margin'),
-  alias('parrots', 'Seventh Parrot'),
-  alias('glass-hills', 'Glass Hills'),
-  alias('night-atlas', 'Night Garden Atlas'),
-  alias('hat-shop', 'Hat Shop', true),
-  alias('tide', HELD_TITLES.tide.title),
-  alias('tide', 'Tide Clock'),
-  alias('bubble', HELD_TITLES.bubble.title.replace(/^Pip and the /, '')),
-  alias('bubble', 'Unsent Bubble')
+  ...(Object.keys(KIT_WORDS) as PublishableOriginalKey[]).map((k) => title(k, KIT_WORDS[k].title.replace(/^The /, ''))),
+  title('fox', 'Fox Who Borrowed Tomorrow'),
+  title('harbor', 'Harbor That Listened'),
+  title('margin', 'Girl in the Margin'),
+  title('night-atlas', 'Night Garden Atlas'),
+  title('tide', HELD_TITLES.tide.title),
+  title('bubble', HELD_TITLES.bubble.title),
+  short('orchard', 'Last Orchard'),
+  short('table-nine', 'Table Nine'),
+  short('harbor', 'Harbor', true),
+  short('parrots', 'Seventh Parrot'),
+  short('glass-hills', 'Glass Hills'),
+  short('hat-shop', 'Hat Shop', true),
+  short('tide', 'Tide Clock'),
+  short('bubble', HELD_TITLES.bubble.title.replace(/^Pip and the /, ''))
 ];
 
 /** The Studio Original a text names, if any: `held` for Tide and Bubble (never a kit). */

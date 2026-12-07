@@ -19,6 +19,9 @@ import { presetBoardOn, styleSamplesOn } from '../../../../shared/comic/capabili
 import { isSampleLook } from '../../../../shared/comic/sampleLooks.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../../shared/comic/style/sampleSet.js';
 import { parseItemId } from '../../../../shared/comic/style/sourceRules.js';
+import { kitKeyOfRefs, kitRefsOf, libraryLookLed } from '../../../../shared/comic/style/mix.js';
+import { kitOf } from '../../../../shared/comic/originalStyles.js';
+import { logSourceAdopt } from '../counters.js';
 import { planRefAdds } from '../refs/addRefs.js';
 import { measureAfter } from '../style/measure.js';
 import { logger } from '../../lib/logger.js';
@@ -126,15 +129,18 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   }
 
   // Your drawings lead (style-from-drawings.md): a preset never replaces the look the drawings lead unless the person
-  // asked for it (switchFrom: the studio's style controls send it on a tap; the Director only when told to).
+  // asked for it (switchFrom: the studio's style controls send it on a tap; the Director only when told to). A Library
+  // look that leads (a Studio Original's, a preset's picture) is named as itself, never as "your drawings".
   if (samplesLed(doc, styleSamplesOn(ctx.caps)) && action.switchFrom !== 'samples') {
-    const message = `Your drawings lead this comic's look, so “${preset.name}” wasn't set. Pick it in Style to draw in it instead (your drawings stay in Style).`;
+    const kit = libraryLookLed(doc) ? kitOf(kitKeyOfRefs(kitRefsOf(doc))) : undefined;
+    const leads = libraryLookLed(doc) ? `${kit ? `The look of ${kit.title}` : "A preset's sample picture"} leads this comic's look` : "Your drawings lead this comic's look";
+    const stays = libraryLookLed(doc) ? 'it stays in Style' : 'your drawings stay in Style';
+    const message = `${leads}, so “${preset.name}” wasn't set. Pick it in Style to draw in it instead (${stays}).`;
     say(message, 'warn');
     return { outcome: { status: 'blocked', message, code: 'CONFLICT' }, done: Promise.resolve() };
   }
   // Switching away from the drawings: the words lead again, the drawings are kept in Style (Undo brings the lead back).
   const unlead: DocOp[] = doc.style.lead === 'samples' ? [{ op: 'style_lead', lead: null }] : [];
-  const kept = unlead.length ? ' Your drawings are kept in Style.' : '';
   const already = doc.style.presetId === preset.id && doc.style.spec === preset.spec && doc.style.status !== 'empty' && !unlead.length;
   const cardOps = pickCardOps(doc, preset.id);
   if (already && !action.withBoard) {
@@ -150,7 +156,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   // Its picture is in Style already (a tap before, then another preset's words): it leads again with these words.
   let hasArt = false;
   const own = handSamplesOf(doc).length > 0;
-  if (action.withBoard && presetBoardOn(ctx.caps) && styleSamplesOn(ctx.caps) && isSampleLook(preset.id) && !own) {
+  if (action.withBoard && presetBoardOn(ctx.caps) && styleSamplesOn(ctx.caps) && isSampleLook(preset.id) && !own && !doc.handmade) {
     hasArt = styleSamplesOf(doc).some((r) => r.provenance?.kind === 'preset' && r.provenance.presetId === preset.id);
     if (!hasArt) {
       let preview: AssetRef | null = null;
@@ -182,11 +188,15 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
     }
   }
   const relead: DocOp[] = hasArt && live.style.lead !== 'samples' ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
+  // What stays in Style once the words lead again: the person's own drawings, or the earlier Library look's pictures. A
+  // preset picture that leads in their place says so itself (the earlier look's pictures made way for it).
+  const kept = !unlead.length || art || hasArt ? '' : own ? ' Your drawings are kept in Style.' : " The earlier look's pictures stay in Style.";
   const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
   ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
   if (art) {
     void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
     measureAfter(ctx, ops);
+    logSourceAdopt('preset', 'style');
   }
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
   const withArt = art || hasArt ? ' Its sample picture is in Style as a style source.' : '';
@@ -227,9 +237,16 @@ export async function runLibraryUse(ctx: StudioContext, action: LibraryUseAction
     return { outcome: { status: 'blocked', message, code: 'BAD_REQUEST' }, done: Promise.resolve() };
   }
   const origin = opts?.origin === 'director' || (!opts?.origin && opts?.collectCard) ? 'director' : 'user';
-  // A preset look (a closest-look tile): its words, and its preview where the flag admits the person (runUsePreset).
+  // A preset look (a closest-look tile, "Use this look" in Style): its words, and its preview where the flag admits the
+  // person (runUsePreset). The person's tap swaps a Library look that leads (a Studio Original's, another preset's
+  // picture) as adopting another Original does; their own drawings still lead until they switch in Style. A handmade
+  // book keeps its own look: adoptItem refuses the tap in one sentence.
   const item = parseItemId(action.itemId);
-  if (item?.kind === 'preset') return runUsePreset(ctx, { type: 'use_preset', presetId: item.presetId, withBoard: true }, { confirmed: false, ...(opts ?? {}), origin });
+  const doc = ctx.session.doc;
+  if (item?.kind === 'preset' && !doc.handmade) {
+    const swap = libraryLookLed(doc) ? { switchFrom: 'samples' as const } : {};
+    return runUsePreset(ctx, { type: 'use_preset', presetId: item.presetId, withBoard: true, ...swap }, { confirmed: false, ...(opts ?? {}), origin });
+  }
   const result = await adoptItem(ctx, { itemId: action.itemId, ...(action.to ? { to: action.to } : {}), ...(action.role ? { role: action.role } : {}) }, { origin });
   if (result.ok === true) {
     const message = result.already ? result.message : `${result.message} ${FREE_NOTE}`;
@@ -243,7 +260,16 @@ export async function runLibraryUse(ctx: StudioContext, action: LibraryUseAction
     const msg: Msg = { id: newId('msg'), role: 'assistant', text: result.words, at: Date.now(), ...(card ? { cards: [card] } : {}) };
     ctx.session.commit([{ op: 'message', msg }], { origin: 'job' });
   }
-  const code = result.code === 'not_found' || result.code === 'no_owner' ? 'NOT_FOUND' : result.code === 'full' ? 'LIMIT' : result.code === 'unreadable' ? 'INTERNAL' : 'CONTENT_POLICY';
+  const code =
+    result.code === 'not_found' || result.code === 'no_owner'
+      ? 'NOT_FOUND'
+      : result.code === 'full'
+        ? 'LIMIT'
+        : result.code === 'unreadable'
+          ? 'INTERNAL'
+          : result.code === 'handmade'
+            ? 'CONFLICT'
+            : 'CONTENT_POLICY';
   return { outcome: { status: 'blocked', message: result.words, code }, done: Promise.resolve() };
 }
 

@@ -151,13 +151,15 @@ breaks once between words ("Start a comic / like this →") and never pushes the
 
 A published Original carries its real look (two or three crops from its pages, its words and palette:
 [`style-from-drawings.md` § 24](style-from-drawings.md#24-studio-originals-as-looks-sty-5)). For a signed-in reader
-the card's actions are one row: **Start a comic like this** and **Use this look**, side by side where the card has the
-room and one under the other on a phone's card, each a 44 px target, their names saying the book ("Use the look of West
+the card's actions are one row of outlined buttons (an ink outline at the control radius, no fill, no colour, no
+underline): **Start a comic like this** and **Use this look**, side by side where the card has the room and one under
+the other on a phone's card, each a 44 px target, their names saying the book ("Use the look of West
 of the Glass Hills"). Signed out, Start a comic like this stays alone and asks for sign-up first. Held books (Tide,
 Bubble) and member comics have no look actions. LAY-5 adds "Use this page design" to the same row.
 
 - **Start a comic like this** opens New comic with the book's brief, and the new comic starts led by the look (its crops
-  in Style, Inspired), free, while the idea still holds the look's Art direction line.
+  in Style, Inspired), free, while the idea still holds the look's Art direction line, from the Full form or Make my
+  comic alike (not with drawings of their own in Make my comic, and never for a handmade book).
 - **Use this look** opens one sheet: [New comic], the reader's newest 6 comics and More… (the list the app already
   holds; nothing is fetched). A comic opens and the look is added there, free, with an Undo toast. A popover on tablets
   and desktops, a bottom sheet on phones (two columns held sideways); focus stays in it and goes back to the button.

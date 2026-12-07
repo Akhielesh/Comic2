@@ -363,6 +363,18 @@ describe('the title exemption (one rule; LAY-5 reuses it)', () => {
     expect(ctx.session.doc.style.refs).toEqual([]);
     expect(ctx.session.doc.style.options).toEqual([]);
   });
+
+  it('a style name of their own that shares a short form ("Harbor Dusk") is their own look, written as asked', async () => {
+    expect(kitTitleRedirect('Harbor Dusk. soft gouache, misty blues', true)).toBeUndefined();
+    expect(kitTitleRedirect('Hat Shop Pastels. chalky pastel fills', true)).toBeUndefined();
+    expect(kitTitleRedirect('Soft hills. soft pastel glass hills at dusk', true)).toBeUndefined();
+    expect(styleTurnRelevant({ userText: 'a diner scene, table nine by the window' }, hereDoc())).toBe(false);
+    const { ctx } = setup(hereDoc(), ON);
+    const setStyle = toolNamed(buildDirectorTools(ctx, createDirectorTurn({ attachments: [], userText: 'call the style Harbor Dusk' })), 'set_style')!;
+    expect(await setStyle.execute({ name: 'Harbor Dusk', spec: 'soft gouache washes, misty blues and pale greys, loose brown ink lines, wide quiet skies' })).toMatch(/^Style: Harbor Dusk \(drafted\)/);
+    expect(ctx.session.doc.style).toMatchObject({ name: 'Harbor Dusk', status: 'drafted' });
+    expect(ctx.session.doc.style.refs).toEqual([]);
+  });
 });
 
 describe('the Director (golden turns, scripted model)', () => {
@@ -474,5 +486,115 @@ describe('a preset’s sample picture (COMIC_LIBRARY_PRESET_BOARD)', () => {
     expect(doc().style.presetId).toBe('watercolor-storybook');
     expect(doc().style.refs).toEqual([]);
     expect(presetArtLed(doc())).toBe(false);
+  });
+
+  /** Every sample look has a published preview here (a synthetic picture). */
+  const allPreviews = async (ctx: TestContext) => {
+    __setPresetBoardLookup(async (id) => ({ path: `library/v1/preview/${id}.webp`, source: 'library', at: 1, w: 1024, h: 1024 }));
+    const png = `data:image/png;base64,${(await sharp({ create: { width: 640, height: 640, channels: 3, background: '#88aacc' } }).png().toBuffer()).toString('base64')}`;
+    for (const id of ['watercolor-storybook', 'noir-ink']) ctx.assetsFake.files.set(`library/v1/preview/${id}.webp`, png);
+  };
+  const presetOf = (d: ComicDoc) => styleSamplesOf(d).map((r) => (r.provenance?.kind === 'preset' ? r.provenance.presetId : r.provenance?.kind));
+
+  it('one Library look at a time: another preset’s "Use this look" swaps the first preset’s picture (counted, free)', async () => {
+    const { ctx, doc } = setup(hereDoc(), { ...ON, presetBoard: true });
+    await allPreviews(ctx);
+    await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    const first = styleSamplesOf(doc())[0]!.path;
+    const out = await startAction(ctx, { type: 'library_use', itemId: 'preset:noir-ink' }, { confirmed: true, origin: 'user' });
+    expect(out.outcome).toMatchObject({ status: 'done' });
+    expect(out.outcome.message).not.toMatch(/drawings/);
+    expect(presetOf(doc())).toEqual(['noir-ink']);
+    expect(doc().style.refs.some((r) => r.path === first)).toBe(false);
+    expect(doc().style).toMatchObject({ presetId: 'noir-ink', lead: 'samples', strength: 'inspired' });
+    expect(ctx.billingFake.reserves).toEqual([]);
+    await ctx.settled();
+    const adopts = logged.lines.filter(([e]) => e === 'comic_source_adopt').map(([, p]) => p);
+    expect(adopts).toEqual([
+      { from: 'preset', to: 'style' },
+      { from: 'preset', to: 'style' }
+    ]);
+  });
+
+  it('a Studio Original’s look then a preset’s: the preset’s picture takes its place; Undo’s re-add brings the Original back', async () => {
+    const { ctx, doc } = setup(hereDoc(), { ...ON, presetBoard: true });
+    await allPreviews(ctx);
+    await adoptItem(ctx, { itemId: 'original:harbor' });
+    await ctx.settled();
+    const out = await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });
+    expect(out.outcome).toMatchObject({ status: 'done' });
+    expect(out.outcome.message).not.toMatch(/drawings/);
+    expect(kitRefs(doc())).toEqual([]);
+    expect(presetArtLed(doc())).toBe(true);
+    await ctx.settled();
+    // The Style panel's Undo re-adds the look the tap replaced (PresetLookRow: library_use original:<key>).
+    const back = await startAction(ctx, { type: 'library_use', itemId: 'original:harbor' }, { confirmed: true, origin: 'user' });
+    expect(back.outcome).toMatchObject({ status: 'done' });
+    expect(kitRefs(doc())).toHaveLength(HARBOR.crops.length);
+    expect(presetOf(doc()).includes('watercolor-storybook')).toBe(false);
+    await ctx.settled();
+  });
+
+  it('a Studio Original’s look, then a preset with no picture to show: its words lead, the Original’s crops stay in Style', async () => {
+    const { ctx, doc } = setup(hereDoc(), ON);
+    await adoptItem(ctx, { itemId: 'original:harbor' });
+    await ctx.settled();
+    const out = await startAction(ctx, { type: 'library_use', itemId: 'preset:noir-ink' }, { confirmed: true, origin: 'user' });
+    expect(out.outcome).toMatchObject({ status: 'done' });
+    expect(out.outcome.message).toContain("The earlier look's pictures stay in Style.");
+    expect(out.outcome.message).not.toMatch(/Your drawings/);
+    expect(doc().style.presetId).toBe('noir-ink');
+    expect(doc().style.lead).toBeUndefined();
+    expect(kitRefs(doc())).toHaveLength(HARBOR.crops.length);
+    await ctx.settled();
+  });
+
+  it('the Director’s use_preset on a comic a Studio Original leads is still refused, in words that name the look', async () => {
+    const { ctx, doc } = setup(hereDoc(), { ...ON, presetBoard: true });
+    await adoptItem(ctx, { itemId: 'original:harbor' });
+    await ctx.settled();
+    const out = await startAction(ctx, { type: 'use_preset', presetId: 'noir-ink' }, { confirmed: true, origin: 'director' });
+    expect(out.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
+    expect(out.outcome.message).toMatch(new RegExp(`^The look of ${HARBOR.title} leads this comic's look, so “Noir ink” wasn't set\\.`));
+    expect(out.outcome.message).not.toMatch(/Your drawings/);
+    expect(kitRefs(doc())).toHaveLength(HARBOR.crops.length);
+    expect(doc().style.presetId).toBeUndefined();
+  });
+
+  it('the person’s own drawings still lead: a preset tap is refused until they switch in Style (their drawings named)', async () => {
+    const own: RefAsset = { path: D1, source: 'upload', at: 1, w: 384, h: 512, photo: false, addedBy: 'user' };
+    const { ctx, doc } = setup(hereDoc((d) => ((d.style.refs = [own]), (d.style.lead = 'samples'), (d.style.strength = 'exact'))), { ...ON, presetBoard: true });
+    await allPreviews(ctx);
+    const out = await startAction(ctx, { type: 'library_use', itemId: 'preset:noir-ink' }, { confirmed: true, origin: 'user' });
+    expect(out.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
+    expect(out.outcome.message).toMatch(/^Your drawings lead this comic's look/);
+    expect(doc().style.refs).toEqual([own]);
+    expect(doc().style.lead).toBe('samples');
+  });
+});
+
+describe('a handmade book keeps the look of its own pages', () => {
+  const handmade = () => hereDoc((d) => (d.handmade = { photos: [], pages: [] } as unknown as ComicDoc['handmade']));
+
+  it('a Studio Original’s look is refused in one sentence; nothing is read, added or led (counted)', async () => {
+    const { ctx, doc } = setup(handmade());
+    const r = await adoptItem(ctx, { itemId: 'original:glass-hills' });
+    expect(r).toMatchObject({ ok: false, code: 'handmade', words: 'A handmade book keeps the look of its own pages, so nothing was added.' });
+    expect(reads).toBe(0);
+    expect(doc().style.refs).toEqual([]);
+    expect(doc().style.lead).toBeUndefined();
+    expect(logged.lines.filter(([e]) => e === 'comic_source_refusal').map(([, p]) => p)).toEqual([{ code: 'handmade' }]);
+  });
+
+  it('library_use of a Studio Original or a preset look is refused (CONFLICT), the style untouched', async () => {
+    const { ctx, doc } = setup(handmade(), { ...ON, presetBoard: true });
+    const before = doc().style;
+    for (const itemId of ['original:harbor', 'preset:watercolor-storybook']) {
+      const out = await startAction(ctx, { type: 'library_use', itemId }, { confirmed: true, origin: 'user' });
+      expect(out.outcome, itemId).toMatchObject({ status: 'blocked', code: 'CONFLICT', message: 'A handmade book keeps the look of its own pages, so nothing was added.' });
+    }
+    expect(doc().style).toEqual(before);
+    expect(reads).toBe(0);
   });
 });

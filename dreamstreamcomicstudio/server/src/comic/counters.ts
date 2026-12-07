@@ -111,7 +111,7 @@ export const logPickedChange = (about: PickedAbout): void => {
 export const SOURCE_FROM = ['comic', 'image', 'original', 'preset'] as const;
 export const SOURCE_TO = ['style', 'character', 'place'] as const;
 /** Why a picture was not adopted: the refusal codes (shared/comic/doc.ts SOURCE_CODES) plus the studio's own misses. */
-export const SOURCE_REFUSALS = [...SOURCE_CODES, 'not_found', 'no_owner', 'full', 'unreadable'] as const;
+export const SOURCE_REFUSALS = [...SOURCE_CODES, 'not_found', 'no_owner', 'full', 'unreadable', 'handmade'] as const;
 export type SourceRefusal = (typeof SOURCE_REFUSALS)[number];
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => (list.includes(v as T) ? (v as T) : fallback);

@@ -62,6 +62,20 @@ export const presetArtLed = (doc: Pick<ComicDoc, 'style'>): boolean => {
   return refs.length > 0 && refs.every((r) => r.provenance?.kind === 'preset');
 };
 
+/** A Library look's picture in Style: a Studio Original's crop or a preset's preview, never the person's own. */
+export const isLibraryLook = (r: Pick<RefAsset, 'provenance'>): boolean => r.provenance?.kind === 'original' || r.provenance?.kind === 'preset';
+
+/**
+ * Only Library looks lead (a Studio Original's crops, a preset's preview): nothing of the person's own is in the set and
+ * the book is not handmade. The person's tap on another Library look swaps it (actions/library.ts), as adopting another
+ * Original does; their own drawings still lead until they switch away from them in Style.
+ */
+export const libraryLookLed = (doc: Pick<ComicDoc, 'style' | 'handmade'>): boolean => {
+  if (doc.style.lead !== 'samples' || doc.handmade) return false;
+  const refs = styleSamplesOf(doc).filter((r) => !r.hidden);
+  return refs.length > 0 && refs.every(isLibraryLook);
+};
+
 /** The Original's look on this comic (its kit key), if any. */
 export const kitKeyOf = (doc: Pick<ComicDoc, 'style'>): string | undefined => doc.style.profile?.original?.key;
 

@@ -626,8 +626,9 @@ an artist or a brand (`shared/comic/originalStyles.test.ts` runs the banned-word
 ### Use this look (Library card, End card, `style/UseLookSheet.tsx`)
 
 On a published Original's Library card, a signed-in reader gets one row of actions: **Start a comic like this** and
-**Use this look**, in the card's own action style (side by side where the card has the room, one under the other on a
-phone's card, each a 44 px target), whose names say the book ("Start a comic like West of the Glass Hills", "Use the
+**Use this look**, outlined buttons (an ink outline at the control radius, no fill and no colour, as the End card's
+outlined actions; side by side where the card has the room, one under the other on a phone's card, each a 44 px
+target), whose names say the book ("Start a comic like West of the Glass Hills", "Use the
 look of West of the Glass Hills"). Signed out, the card keeps Start a comic like this alone (sign-up first). The same row ends the Original's reader for a
 signed-in reader who is not its owner (`public-library.md` § A Studio Original's look). LAY-5 adds "Use this page design" to the
 same row later.
@@ -657,6 +658,14 @@ the lead `samples` at **Inspired** (published art, owner decision 10; Exactly st
 kit's traits, palette and summary in the profile. A refusal or a failure never blocks creation; the answer's `look`
 says what happened and the studio shows a refusal's one sentence once. The Director's draft never turns the brief's
 Art direction line into a style spec or a colour mode when a kit leads (`directorDraft.ts`).
+
+The Full form and **Make my comic** (KID-4's Simple start) carry it the same way (`createStyleSource` in
+`library/originalLooks.ts`): Make my comic with no drawing of the person's own starts led by the kit, so the Simple
+defaults leave the look alone (they pick a sample look only for an empty Style), and the Book card's **Look** tile
+shows the Original: its title, "A Studio Original's look", and the kit's picture. Its picker offers the Original's tile
+first; a sample look hands the lead to its words (the crops stay in Style) and the Original's tile gives the lead back,
+at Inspired, each a free patch with its Undo. Make my comic with drawings of their own starts without it (their
+drawings lead, "Like your drawing"), and a handmade book never takes it (its look is its own pages).
 
 ### The Look card with an Original (`style/LookCard.tsx`, `lookModel.ts`, `shared/comic/style/mix.ts`)
 
@@ -693,7 +702,12 @@ then palette, then the measured hand; a comic rated under PG gets no kit).
 The nine titles and their short names ("Harbor", "Glass Hills", "Night Garden Atlas"…) are the one exemption from
 the artist-and-brand refusal (owner decision 11; `kitTitleIn`, `withoutKitTitles`): `namesArtistOrBrand` takes them out
 first, so "in the style of West of the Glass Hills" passes while the same words with a real artist's name do not.
-LAY-5 reuses this one rule.
+LAY-5 reuses this one rule. A full title ("The Harbor That Listened", "Night Garden Atlas") names the book in any case,
+anywhere. A short form is also an ordinary phrase or a name the person gives their own style, so it names the book
+only beside words that ask for a look: "like Harbor", "the style of Glass Hills", "inspired by Table Nine", "à la
+Seventh Parrot", "the Hat Shop look", "Glass Hills style". "Harbor Dusk", "Hat Shop Pastels", "soft pastel glass hills"
+or "table nine by the window" stay the person's own words (`set_style` writes them as asked). "Harbor" and "Hat Shop"
+count only with capitals.
 
 ### What the server does (`server/src/comic/style/adopt.ts` `adoptOriginal`, `originals/kits.ts`)
 
@@ -709,6 +723,11 @@ person chose stays when they were), another kit's crops and a preset's picture m
 the person's drawings stay), and the profile carries the kit. The counters carry `from: original | preset` and counts
 only.
 
+A handmade book keeps the look of its own pages (measured from them, NB-3): an Original's look or a preset look is
+refused before anything is read, in one sentence, "A handmade book keeps the look of its own pages, so nothing was
+added." (`handmade`, counted with the other refusals; `library_use` answers `CONFLICT`). Every way in meets the same
+rule (`adoptItem` and `adoptOriginal`), and the Style panel's preset row is not shown there.
+
 ### A preset look's sample picture
 
 `COMIC_LIBRARY_PRESET_BOARD` (`off` | `admins` | `all`, a bare `true` is `admins`; production `admins`, owner decision
@@ -718,11 +737,18 @@ style source · free") holds one outlined button per preset ("Use the look of No
 radio). A tap is `library_use preset:<id>` (`runUsePreset` with the board): the preset's words, and its published
 preview copied from the app's own storage into this comic's Style as one inspiration sample with provenance `preset`
 (never the board), leading at Inspired. Its picture already there under another preset's words leads again; nothing is
-copied twice. The preset whose words and picture lead reads "Noir ink · in use". The toast says "Added the look of Noir
+copied twice. A tap on a comic that a Library look leads (a Studio Original's crops, or another preset's picture, and
+nothing of the person's own) swaps that look, as adopting another Original does: the earlier pictures make way for this
+preset's picture, or, with no picture to bring, the words lead and the earlier look's pictures stay in Style ("The
+earlier look's pictures stay in Style."). Only the person's own drawings still lead until they switch in Style. The
+Director's `use_preset` never replaces a look that leads unless the person asked (`switchFrom`); its refusal names the
+look that leads ("The look of The Harbor That Listened leads this comic's look, so “Noir ink” wasn't set. …"), never
+"your drawings". Each picture added counts `comic_source_adopt {from: 'preset', to: 'style'}`. The preset whose words
+and picture lead reads "Noir ink · in use". The toast says "Added the look of Noir
 ink · free · Undo"; Undo removes the picture this tap added, puts the words, the colour mode and the lead back, and
 re-adds a Studio Original's look or another preset's picture the tap replaced (`library_use`). The row is hidden when
-the flag does not admit the person, when the samples switch is off, and while the person's own drawings are in Style
-(a stranger's sample never mixes with them; the preset tiles above still apply the words). Off: the preset's words only,
+the flag does not admit the person, when the samples switch is off, on a handmade book, and while the person's own
+drawings are in Style (a stranger's sample never mixes with them; the preset tiles above still apply the words). Off: the preset's words only,
 as before. Free.
 
 ### Screens, keyboard and direction

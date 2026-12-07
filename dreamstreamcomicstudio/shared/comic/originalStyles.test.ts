@@ -93,6 +93,21 @@ describe('the title exemption (one rule; LAY-5 reuses it)', () => {
     }
   });
 
+  it('a short form names the book only beside words that ask for a look; a name of their own stays theirs', () => {
+    for (const own of ['Harbor Dusk', 'Hat Shop Pastels', 'soft pastel glass hills at dusk', 'a diner, table nine by the window', 'a tide clock on the wall', 'the last orchard of the season', 'an unsent bubble of text']) {
+      expect(kitTitleIn(own), own).toBeUndefined();
+    }
+    expect(kitTitleIn('inspired by Table Nine')).toEqual({ key: 'table-nine' });
+    expect(kitTitleIn('the look of the Glass Hills, softer')).toEqual({ key: 'glass-hills' });
+    expect(kitTitleIn("Harbor's style for the cover")).toEqual({ key: 'harbor' });
+    expect(kitTitleIn('à la Seventh Parrot')).toEqual({ key: 'parrots' });
+    expect(kitTitleIn('like the tide clock one')).toEqual({ key: 'tide', held: true });
+    expect(kitTitleIn('Pip and the Unsent Bubble')).toEqual({ key: 'bubble', held: true });
+    // The full title needs no cue, in any case.
+    expect(kitTitleIn('a cover for the harbor that listened')).toEqual({ key: 'harbor' });
+    expect(withoutKitTitles('Harbor Dusk, soft gouache')).toBe('Harbor Dusk, soft gouache');
+  });
+
   it('takes the titles out (with a "the" before them), leaving the rest for the artist and brand check', () => {
     expect(withoutKitTitles('in the style of The Night Garden Atlas').trim()).toBe('in the style of');
     expect(withoutKitTitles('in the style of West of the Glass Hills with soft edges')).not.toMatch(/Glass|West/);

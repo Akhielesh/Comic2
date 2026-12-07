@@ -83,6 +83,13 @@ describe('PresetLookRow in the Style panel', () => {
     expect(presetLooksShown(null, ADMIN)).toBe(false);
   });
 
+  it('hidden on a handmade book (its look is its own pages)', () => {
+    const handmade = plain((d) => (d.handmade = { photos: [], pages: [] } as unknown as ComicDoc['handmade']));
+    expect(presetLooksShown(handmade, ADMIN)).toBe(false);
+    panel(handmade);
+    expect(screen.queryByRole('region', { name: 'Use this look' })).toBeNull();
+  });
+
   it('a tap adopts the preset with its picture (library_use preset:<id>), free, with an Undo toast', async () => {
     const doc = plain();
     const studio = panel(doc);

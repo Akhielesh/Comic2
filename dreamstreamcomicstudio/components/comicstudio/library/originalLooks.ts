@@ -104,6 +104,21 @@ export function lookStyleSource(slug: string | undefined, idea: string | undefin
   return key && art && idea.split('\n').some((line) => line.trim() === art) ? { kind: 'original', key } : undefined;
 }
 
+/**
+ * The look a new comic is created with (`styleSource`): the Full form's and Make my comic's alike, so "Start a comic like
+ * this" carries the real look whichever way the person starts. Not for a handmade book (its look is its own pages), nor
+ * for Make my comic with drawings of their own (those lead its look, KID-4's "Like your drawing").
+ */
+export function createStyleSource(
+  slug: string | undefined,
+  idea: string | undefined,
+  start?: 'handmade' | 'simple',
+  drawings = 0
+): { kind: 'original'; key: OriginalKey } | undefined {
+  if (start === 'handmade' || (start === 'simple' && drawings > 0)) return undefined;
+  return lookStyleSource(slug, idea);
+}
+
 /** The Original whose "Use this look" an End card link asked for (`/?view=gallery&uselook=<slug>`), read once. */
 export function pendingUseLook(): string | undefined {
   try {

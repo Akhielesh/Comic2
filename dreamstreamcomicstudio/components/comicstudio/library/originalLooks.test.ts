@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOOK_ACTIONS, lookActionHrefs, lookStyleSource, originalLook, pendingOriginalLook, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLookBrief } from './originalLooks';
+import { LOOK_ACTIONS, createStyleSource, lookActionHrefs, lookStyleSource, originalLook, pendingOriginalLook, pendingUseLook, publishedOriginalKey, rememberOriginalLook, withLookBrief } from './originalLooks';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -141,5 +141,18 @@ describe('lookStyleSource: Start a comic like this carries the real look while t
     expect(lookStyleSource(undefined, idea)).toBeUndefined();
     // A held edition never travels, whatever the idea says.
     expect(lookStyleSource('DSOriginalTide001', idea)).toBeUndefined();
+  });
+
+  it('createStyleSource: the Full form and Make my comic both carry it; a handmade book or their own drawings do not', () => {
+    const idea = withLookBrief('Two riders cross the hills.', west);
+    const look = { kind: 'original', key: 'glass-hills' };
+    expect(createStyleSource('DSOriginalWest001', idea)).toEqual(look);
+    expect(createStyleSource('DSOriginalWest001', idea, undefined, 3)).toEqual(look);
+    expect(createStyleSource('DSOriginalWest001', idea, 'simple')).toEqual(look);
+    expect(createStyleSource('DSOriginalWest001', idea, 'simple', 0)).toEqual(look);
+    // Make my comic with drawings of their own: those lead its look ("Like your drawing").
+    expect(createStyleSource('DSOriginalWest001', idea, 'simple', 2)).toBeUndefined();
+    expect(createStyleSource('DSOriginalWest001', idea, 'handmade')).toBeUndefined();
+    expect(createStyleSource(undefined, idea, 'simple')).toBeUndefined();
   });
 });
