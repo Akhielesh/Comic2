@@ -55,7 +55,7 @@ export const withLeadDrafted = (doc: Pick<ComicDoc, 'style'>, ops: readonly DocO
   return [{ op: 'style', patch: { status: 'drafted' } }, ...ops];
 };
 
-const mapRefs = (style: StyleBible, fn: (r: RefAsset) => RefAsset): RefAsset[] | undefined => {
+const mapRefs = (style: StyleBible, fn: (r: RefAsset) => RefAsset): RefAsset[] => {
   if (!style.refs) return style.refs;
   let changed = false;
   const next = style.refs.map((r) => {
