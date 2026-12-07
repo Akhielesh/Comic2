@@ -60,9 +60,11 @@ when a picture was added. A save and a reload keep drawn pages current (the reco
 hash). A comic that is not led keeps exactly the hash it had (pinned in `shared/comic/style/samples.test.ts`), and so do
 the cover and the character sheets, which do not follow the lead (§14).
 
-Two things to know. The digest is cautious: a correction counts even on a row that Inspired by them would not send. And
-with three or more drawings the picker orders them by their measured hand, so a page drawn in the seconds between a new
-drawing arriving and its measure landing can read out of date once the measure changes which drawings go first.
+The digest is cautious: a correction counts even on a row that Inspired by them would not send. With three or more
+drawings the picker orders them by their measured hand, so a page waits for a measure that is still running before it
+is drawn (`server/src/comic/style/measure.ts` `measureSettled`, called from `jobs.ts` `prepare` while the drawings
+lead): it is drawn from the measured set and reads current once the measure lands. Measuring is local and free; the
+wait is bounded (15 seconds), and past it the page is drawn as Style stands.
 
 ## 3. Ways in
 
@@ -883,8 +885,9 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
   `style/originals.server.test.ts` (library_use of the first look while the second is there takes the second's
   pictures away; the put-back of a Studio Original keeps its places, star, hide, Look card corrections and mix, and
   its pages' look; the put-back of a preset's picture keeps the words, the colour mode, the lead and the conversation;
-  a made-up restore is checked field by field), `shared/comic/style/samples.test.ts` and `server/src/comic/session.test.ts`
-  (when a page goes out of date, a save and a reload keep it current, the other hashes unchanged), `YourDrawingsTile.test.tsx` and
+  a made-up restore is checked field by field), `server/src/comic/jobs.measureWait.test.ts` (a page waits for a
+  measure still running, bounded), `shared/comic/style/samples.test.ts` and `server/src/comic/session.test.ts` (when a
+  page goes out of date, a save and a reload keep it current, the other hashes unchanged), `YourDrawingsTile.test.tsx` and
   `drawingsModel.test.ts` (the look named, its whole removal and its Undo by `library_use`, the kids' version without
   a switch), `styleSamples.server.test.ts` (a young creator's Exactly), `director.test.ts` (kit titles in a refusal
   note).

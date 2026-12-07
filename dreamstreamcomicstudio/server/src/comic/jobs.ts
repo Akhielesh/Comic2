@@ -113,7 +113,7 @@ import { DEFAULT_CAPS, styleSamplesOn, youngCreatorOf, type StudioCaps } from '.
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
 import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
 import { readSamplesOf } from '../../../shared/comic/style/traits.js';
-import { measureAfter } from './style/measure.js';
+import { measureAfter, measureSettled } from './style/measure.js';
 import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
@@ -4945,6 +4945,10 @@ class RenderRun {
     job: ImageJob,
     opts: CompileOpts
   ): Promise<{ compiled: CompiledImageJob; references: ImageReference[]; docAtCompile: ComicDoc; jobHash: string; meta: VersionMeta; samplesNote?: string }> {
+    // While the drawings lead, a measure still running decides which of three or more drawings a page sends (they are
+    // picked by their fingerprints): the page waits for it (local, $0, bounded), so it is drawn from the set its spec hash
+    // will read once the measure lands, and never reads out of date the moment it is saved.
+    if (job.target.kind === 'page' && this.session.doc.style.lead === 'samples') await measureSettled({ session: this.session });
     // Use the live doc (freshly drawn sheets/pages) but pin the model/quality to what was
     // quoted and authorised, so a mid-run settings change can't pick a pricier/gated model.
     const live = this.session.doc;

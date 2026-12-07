@@ -173,15 +173,48 @@ export const wantsMeasure = (doc: ComicDoc, ops: readonly DocOp[]): boolean =>
     )) ||
   (!!doc.style.profile?.original && ops.some((op) => op.op === 'style_lead' || (op.op === 'ref_remove' && op.owner.kind === 'style')));
 
+/** The measures still running for a session (measureSettled waits for them). */
+const running = new WeakMap<object, Set<Promise<unknown>>>();
+
 /** Measure in the background of a request (tracked, so a test or shutdown waits for it); a failure is only logged. */
 export const measureInBackground = (ctx: Pick<StudioContext, 'session' | 'assets' | 'projectId' | 'track'>): void => {
-  void ctx.track(
-    measureStyleSamples(ctx).catch((err: unknown) => {
-      logger.warn('comic_style_measure_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
-      return { status: 'nothing' } as MeasureOutcome;
-    })
-  );
+  const run = measureStyleSamples(ctx).catch((err: unknown) => {
+    logger.warn('comic_style_measure_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return { status: 'nothing' } as MeasureOutcome;
+  });
+  const set = running.get(ctx.session) ?? new Set<Promise<unknown>>();
+  running.set(ctx.session, set);
+  set.add(run);
+  void run.finally(() => set.delete(run));
+  void ctx.track(run);
 };
+
+/** How long a page waits for a measure still running before it is drawn (measuring is local and quick: well under this). */
+export const MEASURE_WAIT_MS = 15_000;
+
+/**
+ * Wait for this session's measures still running (style-from-drawings.md § When a page goes out of date): with three or
+ * more drawings, which ones a page sends depends on their measured fingerprints, so a page drawn before the measure lands
+ * would read out of date the moment it lands. A measure started while waiting is waited for too; `maxMs` bounds it all
+ * (a page is never held long: past it, the page is drawn as Style stands).
+ */
+export async function measureSettled(ctx: Pick<StudioContext, 'session'>, maxMs = MEASURE_WAIT_MS): Promise<void> {
+  const until = Date.now() + maxMs;
+  for (;;) {
+    const set = running.get(ctx.session);
+    const left = until - Date.now();
+    if (!set?.size || left <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled([...set]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, left);
+        (timer as { unref?: () => void }).unref?.();
+      })
+    ]);
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /**
  * After a commit: measure when the flag admits this person and the change made the drawings lead, or changed the set
