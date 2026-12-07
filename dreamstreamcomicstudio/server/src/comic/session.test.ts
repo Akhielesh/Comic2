@@ -14,7 +14,8 @@ import {
   type ArchivedVersion,
   type Character,
   type ComicDoc,
-  type Page
+  type Page,
+  type RefAsset
 } from '../../../shared/comic/doc.js';
 import { applyOps } from '../../../shared/comic/ops.js';
 import { DOC_LIMITS as SHARED_LIMITS, MAX_ARCHIVE, MAX_RENDER_HISTORY } from '../../../shared/comic/limits.js';
@@ -466,6 +467,31 @@ describe('back-compat F1: legacy spec hashes are accepted once per load (recover
     const edited = applyOps(stored, [{ op: 'line', pageId: 'pg_1', panelId: 'pn_2', id: 'ln_2', patch: { text: 'Another line' } }]);
     const fixed2 = applyOps(edited, legacySpecHashOps(edited));
     expect(isPageStale(fixed2, fixed2.pages[0])).toBe(true);
+  });
+
+  it('a comic its drawings lead: a save and reload keep drawn pages current, and another look reads them out of date for good', () => {
+    const crop = (key: string, i: number): RefAsset => ({
+      path: `u/x/p/pond/ref/${key}-${i}.webp`, source: 'upload', at: 2, w: 640, h: 640, photo: false, role: 'inspiration', addedBy: 'library', dhash: `${key}${i}`,
+      provenance: { kind: 'original', key, title: key, item: `original:${key}` }
+    });
+    const led = (key: string): ComicDoc => {
+      const { session } = f8312c86Shaped();
+      session.style = {
+        ...session.style, lead: 'samples', strength: 'inspired', tune: { lines: 1 },
+        refs: [crop(key, 1), crop(key, 2), { path: 'u/x/p/pond/ref/mine.webp', source: 'upload', at: 1, w: 800, h: 800, photo: false, best: true }]
+      };
+      for (const p of session.pages) p.render.specHash = pageSpecHash(session, p);
+      return session;
+    };
+    const stored = reload(led('glass-hills'));
+    expect(stored.style.refs.map((r) => r.provenance?.kind ?? 'own')).toEqual(['original', 'original', 'own']);
+    expect(stored.pages.filter((p) => isPageStale(stored, p))).toEqual([]);
+    expect(legacySpecHashOps(stored).filter((o) => o.op === 'render' && o.target.kind === 'page')).toEqual([]);
+    // Drawn in one Studio Original's look, loaded with another's: out of date, and the load leaves them so (no re-stamp).
+    const other = reload({ ...stored, style: { ...stored.style, refs: [crop('night-atlas', 1), crop('night-atlas', 2), stored.style.refs[2]] } });
+    expect(other.pages.filter((p) => isPageStale(other, p))).toHaveLength(5);
+    const fixed = applyOps(other, recoveryOps(other, { now: Date.now(), allInFlight: true }));
+    expect(fixed.pages.filter((p) => isPageStale(fixed, p))).toHaveLength(5);
   });
 
   it('getStudioSession runs it on load and persists the canonical hashes (no false "Out of date", no false redraw quote)', async () => {

@@ -4,8 +4,8 @@
 import type { AssetRef, ComicDoc, RefAsset, StyleFingerprint } from '../doc.js';
 import type { ImageModelSpec } from '../models.js';
 import { canServeToOwner } from '../safety.js';
-import { HANDMADE_PRESET_ID } from '../stylePresets.js';
-import { STYLE_MEASURES } from './fingerprint.js';
+import { HANDMADE_PRESET_ID } from '../handmadePreset.js';
+import { STYLE_MEASURES } from './measures.js';
 import { hashString } from '../hash.js';
 
 /** At most this many samples ride on one image job. */

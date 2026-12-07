@@ -26,6 +26,7 @@ import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
 import { pageContextHash } from './continuity.js';
+import { drawnLookOf } from './style/drawnLook.js';
 import { CONSISTENCY_LIMITS, DOC_LIMITS, EDITOR_LIMITS, FX_LIMITS, MOTION_LIMITS, PRO_PAGE_LIMITS } from './limits.js';
 import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
@@ -4107,9 +4108,11 @@ const pageSpecTuple = (doc: ComicDoc, page: Page): unknown[] => {
     doc.format.colorMode,
     doc.format.lettering
   ];
-  // Your drawings lead (style-from-drawings.md): a page drawn before they led (or in the other strength) reads out of
-  // date, never redrawn unasked. Not led ⇒ the old tuple, so no comic's hash moves until its drawings lead.
-  if (doc.style.lead === 'samples') tuple.push(['samples', doc.style.strength ?? 'exact']);
+  // Your drawings lead (style-from-drawings.md § When a page goes out of date): a page drawn before they led (or in the
+  // other strength) reads out of date, never redrawn unasked; so does one drawn in another look: the pictures sent (the
+  // one shared picker), the Library looks in Style and a digest of the look's words (style/drawnLook.ts). Nothing that
+  // measuring or a page save writes is read. Not led ⇒ the old tuple, so no comic's hash moves until its drawings lead.
+  if (doc.style.lead === 'samples') tuple.push(['samples', doc.style.strength ?? 'exact'], ...drawnLookOf(doc));
   return tuple;
 };
 

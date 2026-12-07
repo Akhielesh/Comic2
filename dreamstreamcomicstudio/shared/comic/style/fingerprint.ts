@@ -17,6 +17,7 @@ import type { FingerprintBands, StyleFingerprint, StyleMeasure } from '../doc.js
 import { boxBlur, chromaOf, deltaE2000, fitLong, fromHex, labQuick, lumaOf, makePlane, quantileByte, resizeArea, rgbToLab, type Rgba, type YieldFn } from '../handmade/image.js';
 import { paletteOf } from '../handmade/palette.js';
 import type { Box1000, HandFingerprint, HandmadeFit, HandmadeFitFlag } from '../handmade/types.js';
+import { STYLE_MEASURES } from './measures.js';
 
 /** Dark marker ink (light paper, crayon and pale rules are not). */
 export const isMarker = (r: number, g: number, b: number): boolean => lumaOf(r, g, b) < 105 && chromaOf(r, g, b) < 80;
@@ -279,8 +280,8 @@ export async function styleMeter(art: Rgba, baseline: HandFingerprint, opts: { t
 
 /** The long edge every sample is measured at. */
 export const MEASURE_LONG = 512;
-/** The numeric measures, in a fixed order (bands, tests, the eval). */
-export const STYLE_MEASURES: readonly StyleMeasure[] = ['strokeW', 'strokeVar', 'lineDark', 'textureHf', 'shadingLf', 'edgeDensity', 'detail', 'chroma', 'satMean', 'whiteSpace', 'screentone'];
+/** The numeric measures, in a fixed order (bands, tests, the eval): one definition, in measures.ts. */
+export { STYLE_MEASURES };
 
 /** Every ink run width through `ink`: the shorter of its horizontal and vertical runs (every other pixel down a column, as strokeWidthPx). */
 const inkRuns = (ink: Uint8Array, w: number, h: number): number[] => {

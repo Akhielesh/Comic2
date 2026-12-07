@@ -22,8 +22,9 @@ a kill switch). `docs/infrastructure/ENV_MATRIX.md` has the row.
 `style_lead` and `style_sample` refused by the sanitizer, the compile and the quote ignore `style.lead`. Golden tests
 pin the prompts and request bodies of a comic that is not led, with the flag on and off. A comic left led when the
 flag is later turned off compiles as it did before it was led. Its pages keep the spec hash they were drawn with (the
-lead and strength are in it, flag or not), so pages drawn while the drawings led stay current; only pages drawn before
-the lead read out of date, as they already did once the lead was set.
+lead, the strength and the look they were drawn from are in it, flag or not: § When a page goes out of date), so pages
+drawn while the drawings led stay current; only pages drawn before the lead read out of date, as they already did once
+the lead was set.
 
 ## 2. When a comic is led
 
@@ -34,6 +35,34 @@ is always sample 1. `strength` is `'exact'` (Exactly like mine, the default) or 
 
 Every hidden drawing means nothing to send: the comic is then not led, and the style words lead again until one is
 shown. Older comics have no `lead` and keep today's behaviour.
+
+### When a page goes out of date
+
+A page drawn while the drawings lead keeps, in its spec hash, what it was drawn from (`shared/comic/doc.ts`
+`pageSpecTuple`, with the parts from `shared/comic/style/drawnLook.ts` `drawnLookOf`). When any of it changes the page
+reads out of date, and it is redrawn only after Approve:
+
+- **The lead and the strength**: Exactly like mine or Inspired by them.
+- **The pictures sent, in order**: the same picker every job uses (`pickSamples(sampleSet(doc), SAMPLES_MAX)`, the
+  starred one first, at most 3). Starring another drawing, hiding or removing one that is sent, or making one only an
+  inspiration changes it; hiding a fourth drawing that was never sent does not. The person's own drawings are known by
+  their file. A Studio Original's or a preset's picture is known by its look and by the picture itself (its `dhash`),
+  so the same look adopted again (an Undo) reads as the same pictures and its pages are current again.
+- **The Library looks in Style** (`original:<key>`, `preset:<id>`): another Studio Original or another preset's
+  picture puts every drawn page out of date.
+- **A short digest of the look's words**: what the read learned and each correction on the Look card (a pick, the
+  person's own words, Not this), the corrections made to a Studio Original's look and which source each row follows,
+  the Look card's steps (Lines, Colour, Detail…), and whether drawings of the person's own are in the set.
+
+Nothing that measuring or saving a page writes is read: the fingerprints, the measured centre, palette and bands, the
+profile's key, status and times, figures, groups, the page 1 check, QC reports, the Look's name and Looks right, and
+when a picture was added. A save and a reload keep drawn pages current (the recovery after a restart reads the same
+hash). A comic that is not led keeps exactly the hash it had (pinned in `shared/comic/style/samples.test.ts`), and so do
+the cover and the character sheets, which do not follow the lead (§14).
+
+Two things to know. The digest is cautious: a correction counts even on a row that Inspired by them would not send. And
+with three or more drawings the picker orders them by their measured hand, so a page drawn in the seconds between a new
+drawing arriving and its measure landing can read out of date once the measure changes which drawings go first.
 
 ## 3. Ways in
 
@@ -57,8 +86,9 @@ Current style), the Style panel (compact, above the presets) and the Style drawe
 own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
 
 - **Not led:** "3 drawings in Style" and [Draw like these]. With drawn pages it says they will show out of date and
-  that nothing is redrawn until you approve it (the page spec hash takes the lead and strength, `shared/comic/doc.ts`
-  `pageSpecTuple`, only while led, so no other comic's pages move).
+  that nothing is redrawn until you approve it (the page spec hash takes the lead, the strength and the look the page
+  was drawn from, `shared/comic/doc.ts` `pageSpecTuple`, only while led, so no other comic's pages move; §2 When a page
+  goes out of date).
 - **Led:** "Led by your drawings (n)", n being what is sent. A strip of the drawings, each with ★ (sent first), hide
   (kept, not sent) and remove; badges "Sent first" and "Kept, not sent". [Add drawings] (upload or paste),
   [Exactly like mine | Inspired by them] (ds `Segmented`), and "Stop drawing like these" (the style words lead again;
@@ -197,7 +227,8 @@ drawings never reach `pub/` or public storage. `isOwnRefLane` is unchanged. Tele
 
 ## 13. Key files and tests
 
-- Shared: `shared/comic/style/{fingerprint,samplesSpec,sampleSet,ops}.ts`, `handmade/fingerprint.ts` (re-exports),
+- Shared: `shared/comic/style/{fingerprint,samplesSpec,sampleSet,ops}.ts`, `style/drawnLook.ts` (what a drawn page's
+  spec hash reads, §2; `style/measures.ts` and `handmadePreset.ts` keep it light for `doc.ts`), `handmade/fingerprint.ts` (re-exports),
   `handmade/style.ts` (`handmadeStyle` is `samplesSpec`'s marker-and-crayon case), `plan.ts`, `anchors.ts`,
   `refRanking.ts`, `capabilities.ts`.
 - Server: `style/measure.ts`, `sanitize/style.ts`, `prompts.ts`, `imageClient.ts`, `jobs.ts`, `tools.ts`,
@@ -222,7 +253,8 @@ drawings never reach `pub/` or public storage. `isOwnRefLane` is unchanged. Tele
   STY-5 (§24), after the person's own comics and Image workspace (STY-4, §23). STY-2's own deferrals are in §22,
   STY-3's in §32.
 - dr-panelfix (release 4) carries the best drawing in `compilePanelFix` the way edits do.
-- Sheets and the cover do not go out of date when the drawings start to lead (pages do).
+- Sheets and the cover do not go out of date when the drawings start to lead or the look changes (pages do, §2 When a
+  page goes out of date).
 - The Style panel's Undo toast lives while the panel is open; Ctrl+Z still undoes from the studio's stack.
 
 ## 15. What I learned from your drawings: the read (STY-2)
@@ -810,7 +842,9 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
 - Release review: `server/src/comic/style/pageCheck.server.test.ts` (a mixed look is judged as that look: no colour
   miss, page 1 passes in Exactly; the Original's measures loose, the person's hand exact), `vision.test.ts` (rows
   from another look are not weighed), `style/check.test.ts` (the Redraw closer words for those rows),
-  `style/mix.test.ts` (a Library look's removal has no studio Undo), `YourDrawingsTile.test.tsx` and
+  `style/mix.test.ts` (a Library look's removal has no studio Undo), `shared/comic/style/samples.test.ts` and
+  `server/src/comic/session.test.ts` (when a page goes out of date, a save and a reload keep it current, the other
+  hashes unchanged), `YourDrawingsTile.test.tsx` and
   `drawingsModel.test.ts` (the look named, its whole removal and its Undo by `library_use`, the kids' version without
   a switch), `styleSamples.server.test.ts` (a young creator's Exactly), `director.test.ts` (kit titles in a refusal
   note).

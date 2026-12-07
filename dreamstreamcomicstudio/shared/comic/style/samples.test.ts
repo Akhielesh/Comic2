@@ -1,7 +1,7 @@
 // "Your drawings lead" (style-from-drawings.md): the words, the sample set and the ops. Synthetic data only.
 import { describe, expect, it } from 'vitest';
 import { harbourComic } from '../__fixtures__/consistencyBooks';
-import { isPageStale, pageSpecHash, type ComicDoc, type RefAsset, type StyleFingerprint, type StyleProfile } from '../doc';
+import { coverSpecHash, isPageStale, pageSpecHash, specHashFor, type ComicDoc, type Page, type RefAsset, type StyleFingerprint, type StyleProfile, type StyleTrait } from '../doc';
 import { IMAGE_MODELS } from '../models';
 import { applyOp, CLIENT_PATCHABLE_OPS, INVERTIBLE_OPS, SERVER_ONLY_OPS } from '../ops';
 import { inverseOps } from '../undo';
@@ -9,6 +9,7 @@ import { handmadeStyle } from '../handmade/style';
 import { STYLE_MEASURES } from './fingerprint';
 import { avoidFrom, DEFAULT_AVOID, fingerprintWords, markerCrayonSpec, samplesSpec, strokePercentOf, type MeasureMids } from './samplesSpec';
 import { isDrawingRef, pickSamples, SAMPLES_MAX, sampleSet, samplesLed, samplesSent, sampleSlots } from './sampleSet';
+import { drawnLookOf } from './drawnLook';
 import { styleSamplesCapsFromEnv, styleSamplesOn } from '../capabilities';
 import { EXTRA_REFS_LABEL, foldExtraRefs, quoteRenderPages } from '../plan';
 
@@ -241,5 +242,141 @@ describe('drawn pages and the lead', () => {
     const drawn = { ...page, render: { ...page.render, status: 'ready' as const, specHash: pageSpecHash(led, page) } };
     expect(isPageStale({ ...led, pages: [drawn, ...led.pages.slice(1)] }, drawn)).toBe(false);
     expect(isPageStale({ ...base, pages: [drawn, ...base.pages.slice(1)] }, drawn)).toBe(true);
+  });
+});
+
+describe('when a drawn page goes out of date while the drawings lead (style/drawnLook.ts)', () => {
+  const kitCrop = (key: string, i: number, extra: Partial<RefAsset> = {}): RefAsset =>
+    drawing(`u/x/p/c/ref/${key}-${i}-${extra.at ?? 1}.webp`, {
+      role: 'inspiration',
+      addedBy: 'library',
+      dhash: `${key}-${i}`,
+      provenance: { kind: 'original', key, title: key, item: `original:${key}` },
+      ...extra
+    } as Partial<RefAsset>);
+  const presetArt = (presetId: string): RefAsset =>
+    drawing(`u/x/p/c/ref/${presetId}.webp`, { role: 'inspiration', addedBy: 'library', dhash: presetId, provenance: { kind: 'preset', presetId, item: `preset:${presetId}` } } as Partial<RefAsset>);
+  const trait = (id: string, axis: StyleTrait['axis'], extra: Partial<StyleTrait> = {}): StyleTrait => ({ id, axis, value: `${axis} as drawn`, alts: [`${axis} thinner`, `${axis} bolder`], conf: 0.8, ...extra });
+  /** A page drawn in `doc` (its spec hash stamped then), set into `now`: is it out of date there? */
+  const drawnIn = (doc: ComicDoc): Page => ({ ...doc.pages[0], render: { ...doc.pages[0].render, status: 'ready', specHash: pageSpecHash(doc, doc.pages[0]) } });
+  const staleIn = (now: ComicDoc, page: Page) => isPageStale({ ...now, pages: [page, ...now.pages.slice(1)] }, page);
+  const led = (refs: RefAsset[], style: Partial<ComicDoc['style']> = {}) => withDrawings(refs, { lead: 'samples', strength: 'inspired', ...style });
+
+  it("a comic its drawings do not lead hashes exactly as before (pinned), and the cover and sheets never read the lead", () => {
+    const plain = withDrawings([drawing('u/x/p/c/img/a.png')]);
+    expect(pageSpecHash(plain, plain.pages[0])).toBe('fa49f100');
+    expect(pageSpecHash(plain, plain.pages[1])).toBe('8ba5bc76');
+    expect(pageSpecHash(harbourComic(), harbourComic().pages[0])).toBe('fa49f100');
+    expect(coverSpecHash(plain)).toBe('f6f55853');
+    const sheet = { kind: 'sheet' as const, id: plain.cast[0].id };
+    expect(specHashFor(plain, sheet)).toBe('56383e86');
+    const ledToo = led([kitCrop('glass-hills', 1)]);
+    expect(coverSpecHash(ledToo)).toBe('f6f55853');
+    expect(specHashFor(ledToo, sheet)).toBe('56383e86');
+  });
+
+  it('every part is a string or a list of strings (the legacy hash reads it as the canonical one does)', () => {
+    const parts = drawnLookOf(led([kitCrop('glass-hills', 1), drawing('u/x/p/c/img/a.png')]));
+    expect(parts).toHaveLength(3);
+    expect(parts[0].every((x) => typeof x === 'string')).toBe(true);
+    expect(parts[1]).toEqual(['original:glass-hills']);
+    expect(typeof parts[2]).toBe('string');
+    expect(drawnLookOf(withDrawings([drawing('u/x/p/c/img/a.png')]))[0]).toEqual([]);
+  });
+
+  it('switching from one Studio Original to another reads pages out of date, though spec, board and strength are the same', () => {
+    const a = led([kitCrop('glass-hills', 1), kitCrop('glass-hills', 2)], { spec: 'same words', board: undefined });
+    const b = led([kitCrop('night-atlas', 1), kitCrop('night-atlas', 2)], { spec: 'same words', board: undefined });
+    expect([a.style.spec, a.style.board, a.style.strength]).toEqual([b.style.spec, b.style.board, b.style.strength]);
+    const page = drawnIn(a);
+    expect(staleIn(a, page)).toBe(false);
+    expect(staleIn(b, page)).toBe(true);
+    // The same look adopted again (an Undo re-adds it: new copies, the same pictures) reads current again.
+    const again = led([kitCrop('glass-hills', 1, { at: 9 }), kitCrop('glass-hills', 2, { at: 9 })], { spec: 'same words', board: undefined });
+    expect(again.style.refs[0].path).not.toBe(a.style.refs[0].path);
+    expect(staleIn(again, page)).toBe(false);
+    // A preset's look in place of the Original: out of date too.
+    expect(staleIn(led([presetArt('noir-ink')], { spec: 'same words', board: undefined }), page)).toBe(true);
+  });
+
+  it('a Look card correction that reaches the words reads pages out of date; a name or "Looks right" does not', () => {
+    const profile: StyleProfile = { ...profileOf({}), readKey: 'k', medium: 'marker_crayon', finish: 'naive', traits: [trait('t1', 'lines'), trait('t2', 'colour')], never: ['shading'] };
+    const doc = led([drawing('u/x/p/c/img/a.png')], { strength: 'exact', profile });
+    const page = drawnIn(doc);
+    for (const op of [
+      { op: 'style_trait', id: 't1', choice: 1 },
+      { op: 'style_trait', id: 't1', custom: 'scratchy pencil lines' },
+      { op: 'style_trait', id: 't2', off: true },
+      { op: 'style_tune', tune: { lines: -1 } }
+    ] as const) {
+      expect(staleIn(applyOp(doc, op), page), JSON.stringify(op)).toBe(true);
+    }
+    expect(staleIn(applyOp(doc, { op: 'style_look', name: 'Crayon days' }), page)).toBe(false);
+    expect(staleIn(applyOp(doc, { op: 'style_look', confirmed: true, at: 5 }), page)).toBe(false);
+    // A step put back to as drawn is the look the page was drawn in.
+    const tuned = applyOp(doc, { op: 'style_tune', tune: { lines: -1 } });
+    expect(staleIn(applyOp(tuned, { op: 'style_tune', tune: { lines: 0 } }), page)).toBe(false);
+  });
+
+  it("a correction to a Studio Original's look (a pick, a row's source) reads pages out of date; the kit's own words arriving does not", () => {
+    const kit = { key: 'glass-hills', title: 'West of the Glass Hills', medium: 'watercolour' as const, finish: 'painterly' as const, colour: 'full' as const, summary: 'Soft washes', never: ['neon'], palette: ['#334455'], centre: profileOf({}).centre, traits: [trait('k1', 'colour', { from: 'original' })] };
+    const refs = [drawing('u/x/p/c/img/a.png'), kitCrop('glass-hills', 1)];
+    const before = led(refs, { profile: { ...profileOf({}) } });
+    const withKit = led(refs, { profile: { ...profileOf({}), original: kit } });
+    const page = drawnIn(before);
+    // The measure that brings the kit's words in moves nothing (its words follow from the look id already hashed).
+    expect(staleIn(withKit, page)).toBe(false);
+    expect(staleIn(applyOp(withKit, { op: 'style_trait', id: 'k1', choice: 0 }), page)).toBe(true);
+    expect(staleIn(applyOp(withKit, { op: 'style_mix', axis: 'lines', from: 'original' }), page)).toBe(true);
+    expect(staleIn(applyOp(withKit, { op: 'style_mix', confirmed: true, at: 3 }), page)).toBe(false);
+  });
+
+  it('starring another drawing changes what is sent and reads pages out of date; hiding a 4th that is never sent does not', () => {
+    const four = ['a', 'b', 'c', 'd'].map((n) => drawing(`u/x/p/c/img/${n}.png`));
+    const doc = led(four, { strength: 'exact' });
+    const page = drawnIn(doc);
+    expect(drawnLookOf(doc)[0]).toEqual(['drawing:u/x/p/c/img/a.png', 'drawing:u/x/p/c/img/b.png', 'drawing:u/x/p/c/img/c.png']);
+    expect(staleIn(applyOp(doc, { op: 'style_sample', path: 'u/x/p/c/img/c.png', best: true }), page)).toBe(true);
+    expect(staleIn(applyOp(doc, { op: 'style_sample', path: 'u/x/p/c/img/d.png', hidden: true }), page)).toBe(false);
+    expect(staleIn(applyOp(doc, { op: 'style_sample', path: 'u/x/p/c/img/b.png', hidden: true }), page)).toBe(true);
+    // A drawing turned into a source (named and instructed differently) is a change too.
+    expect(staleIn(applyOp(doc, { op: 'style_sample', path: 'u/x/p/c/img/b.png', role: 'inspiration' }), page)).toBe(true);
+  });
+
+  it('when measured, the shared picker decides which are sent: hiding the one it leaves out moves nothing', () => {
+    const measured = [
+      drawing('u/x/p/c/img/a.png', { best: true, fp: fp({ strokeW: 0.01 }) }),
+      drawing('u/x/p/c/img/b.png', { fp: fp({ strokeW: 0.011 }) }),
+      drawing('u/x/p/c/img/c.png', { fp: fp({ strokeW: 0.03, satMean: 0.05 }) }),
+      drawing('u/x/p/c/img/d.png', { fp: fp({ strokeW: 0.5 }) })
+    ];
+    const doc = led(measured, { strength: 'exact' });
+    expect(drawnLookOf(doc)[0]).toEqual(pickSamples(sampleSet(doc), SAMPLES_MAX).map((s) => `drawing:${s.path}`));
+    expect(drawnLookOf(doc)[0]).not.toContain('drawing:u/x/p/c/img/b.png');
+    const page = drawnIn(doc);
+    expect(staleIn(applyOp(doc, { op: 'style_sample', path: 'u/x/p/c/img/b.png', hidden: true }), page)).toBe(false);
+    expect(staleIn(applyOp(doc, { op: 'style_sample', path: 'u/x/p/c/img/d.png', hidden: true }), page)).toBe(true);
+  });
+
+  it('what measuring and a page save write back never reads a page out of date', () => {
+    const profile: StyleProfile = { ...profileOf({}), readKey: 'k', medium: 'ink_pen', traits: [trait('t1', 'lines')] };
+    const refs = [drawing('u/x/p/c/img/a.png', { fp: fp() }), drawing('u/x/p/c/img/b.png', { fp: fp({ strokeW: 0.02 }) })];
+    const doc = led(refs, { strength: 'exact', profile });
+    const page = drawnIn(doc);
+    const remeasured = led(
+      refs.map((r) => ({ ...r, fp: fp({ strokeW: 0.03 }), at: 99 })),
+      {
+        strength: 'exact',
+        profile: { ...profileOf({ strokeW: 0.4, satMean: 0.9 }), key: 'other', status: 'stale', at: 77, readKey: 'k', medium: 'ink_pen', traits: [trait('t1', 'lines', { conf: 0.2, evidence: { sample: 'u/x/p/c/img/a.png', box: [0, 0, 10, 10] } })], figures: [{ sample: 'u/x/p/c/img/a.png', box: [1, 1, 2, 2], kind: 'person' }], readAt: 5, summary: 'Other words', name: 'Mine' },
+        pilot: { pageId: page.id, verdict: 'pass', at: 3, key: 'other' }
+      }
+    );
+    expect(staleIn(remeasured, page)).toBe(false);
+    // The page's own save: its QC report and the style check's measure of it.
+    const checked: Page = { ...page, render: { ...page.render, qc: { checkedAt: 4, style: { fit: 0.9 } } as never } };
+    expect(staleIn(remeasured, checked)).toBe(false);
+    // Two drawings whose measures arrive after the page was drawn: the same two are sent.
+    const unmeasured = led(refs.map(({ fp: _fp, ...r }) => r), { strength: 'exact', profile });
+    expect(staleIn(doc, drawnIn(unmeasured))).toBe(false);
   });
 });
