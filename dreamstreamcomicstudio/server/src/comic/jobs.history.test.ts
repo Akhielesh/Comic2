@@ -56,15 +56,16 @@ const USER = 'user-1';
 const TIMINGS = { ...JOB_TIMINGS };
 const own = (name: string) => `u/${USER}/p/proj-1/img/${name}.webp`;
 const QC = { score: 0.9, issues: [] as string[], checkedAt: 1, panelBoxes: [{ x: 0, y: 0, w: 1, h: 0.5 }, { x: 0, y: 0.5, w: 0.5, h: 0.5 }, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }] };
+/** The person confirmed these frames (panelEditBounds: a fixable rectangle per panel). */
 const CUTS: PanelCuts = {
   status: 'ok',
-  by: 'detect',
+  by: 'user',
   at: 1,
   cuts: QC.panelBoxes.map((box, i) => ({ panelId: `pn_1_${i + 1}`, drawn: i + 1, box, conf: 0.9 }))
 };
 const art = (name: string, w = 800, h = 1200): AssetRef => ({ path: own(name), source: 'generated', at: 1, w, h, safety: { assessed: 'G', at: 1 } });
 
-/** plannedDoc, plan approved, cast drawn, page 1 drawn (checked, with detector cuts). */
+/** plannedDoc, plan approved, cast drawn, page 1 drawn (checked, with confirmed cuts). */
 const drawnDoc = (): ComicDoc => {
   const doc = plannedDoc();
   doc.planStatus = 'approved';
@@ -83,7 +84,7 @@ const squareDoc = (): ComicDoc => {
   };
   return doc;
 };
-/** What the B8 hooks will do once filled (the stubs refuse): one panel drawn, pasted into a copy of the page. */
+/** The panel-fix hooks with their raster and model work faked: one panel drawn, pasted into a copy of the page. */
 const fillPanelFix = () => {
   vi.mocked(fixPanelProblem).mockReturnValue(null);
   vi.mocked(compileFixPanel).mockImplementation((doc) => {
@@ -187,8 +188,11 @@ describe('with COMIC_HISTORY on, each action reaches the recorder with its commi
     expect(rows[2].changes.every((c) => c.by === 'ai')).toBe(true);
   });
 
-  it('a UI-started fix_panel (stub): its refusal reaches the recorder as fix_panel and changes nothing, so no row', async () => {
-    const session = await open(drawnDoc());
+  it('a UI-started fix_panel on a panel without verified edges: its refusal reaches the recorder as fix_panel and changes nothing, so no row', async () => {
+    const doc = drawnDoc();
+    // Detector cuts and an old check: no verified rectangle, so fixPanelProblem refuses before any spend.
+    doc.pages[0].render = { ...doc.pages[0].render, cuts: { ...CUTS, by: 'detect' } };
+    const session = await open(doc);
     const ctx = testContext(session);
     await click(session, ctx, { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'Red scarf' });
     expect(actionsAt('message')).toEqual([{ type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix' }]);
@@ -196,7 +200,7 @@ describe('with COMIC_HISTORY on, each action reaches the recorder with its commi
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
-  it('fix_panel once B8 fills the hooks: the background render carries the action, so the AI rows name the panel', async () => {
+  it('fix_panel: the background render carries the action, so the AI rows name the panel', async () => {
     fillPanelFix();
     const session = await open(drawnDoc());
     const ctx = testContext(session);
@@ -211,7 +215,7 @@ describe('with COMIC_HISTORY on, each action reaches the recorder with its commi
     expect(rows[1]).toMatchObject({ actor: 'ai', label: 'AI redrew panel 2 on page 1', parentId: rows[0].id });
   });
 
-  it('fix_panel once B8 fills the hooks: render statuses and the QC report stay "system", the run starts at the drawing, and a late check after your edit opens no AI run', async () => {
+  it('fix_panel: render statuses and the QC report stay "system", the run starts at the drawing, and a late check after your edit opens no AI run', async () => {
     fillPanelFix();
     // The page check is held until your edit has landed (a slow vision reply).
     let release!: () => void;
@@ -241,9 +245,11 @@ describe('with COMIC_HISTORY on, each action reaches the recorder with its commi
     expect(statuses.every((s) => s.actor === 'system')).toBe(true);
     // The run starts at the drawing (its before_ai is taken there), not at the 'queued' commit.
     expect(fix.find((s) => s.actor === 'ai')).toMatchObject({ drawing: true });
-    // The late check: its QC report is 'system' and the free balloon placement the editor's; nothing in it is the AI's.
+    // The late check: its QC report is 'system'; a panel fix leaves the lettering as it is, so the check commits the
+    // report alone (no balloon placement); nothing in it is the AI's.
     const check = fix.find((s) => s.qcActor !== undefined)!;
-    expect(check).toMatchObject({ qcActor: 'system', actor: 'editor' });
+    expect(check).toMatchObject({ qcActor: 'system', actor: 'system' });
+    expect(check.ops).toEqual(['render']);
     expect(seen.find((s) => s.ops.includes('line') && s.origin === 'user')).toMatchObject({ action: undefined, actor: 'you' });
     // One AI run, closed by your edit; no second "Before the AI…" row for the late check; then where you left off.
     const rows = rowsOf(session);

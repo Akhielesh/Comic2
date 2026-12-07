@@ -211,8 +211,9 @@ import { referencesUnavailable } from './legacyArtLocation.js';
 import { pilotFirst, previousPageFor, runDrawsAnchors, scheduleRun, type RunSchedule } from './consistency/schedule.js';
 import { cropForPanel, cropPanelContext, panelContextBox, PANEL_CROP_CONTEXT, pasteRegion, REGION_FEATHER } from './panelize/raster.js';
 import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
+import { scopePanelCheck } from '../../../shared/comic/panelFix.js';
 import { panelizeAfterLetter } from './panelize/server.js';
-import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PANEL_EDIT_REFERENCE_PATH } from './prompts.js';
+import { compileCharacterSheet, compileCover, compileEdit, compilePage, compilePlaceSheet, compileStyleOption, effectiveLayout, paletteWords, PAGE_REFERENCE_PATH, PANEL_EDIT_REFERENCE_PATH, PANEL_REFERENCE_PATH } from './prompts.js';
 import { InflightJobs, findJobHashAsset, findSpecHashVersion, jobHashOf, reusedLabel } from './reuse.js';
 import { checkRenderSafety, mergeRenderVerdicts, onRenderVerdict, screenUploadPreview, takePageCheckSlot, takeRenderSafetyFollowups } from './safety/index.js';
 import { estimateTextCostUsd, resolveTextRoute } from './textModels.js';
@@ -2796,10 +2797,9 @@ interface CompileOpts {
 }
 
 // ── Generated references (pro plan §4.4; prepare() makes them, never stored) ──
-/** The panel's crop of the page's current drawing (fix_panel Image 1; raster.cropForPanel). */
-export const PANEL_REFERENCE_PATH = '__panel__';
-/** The page's current drawing as a reference (fix_panel Image 2). */
-export const PAGE_REFERENCE_PATH = '__page__';
+// `__panel__` (fix_panel Image 1: the panel's crop; raster.cropForPanel) and `__page__` (fix_panel Image 2: the page's
+// current drawing) are named in prompts.ts, which compiles them (compilePanelFix).
+export { PAGE_REFERENCE_PATH, PANEL_REFERENCE_PATH };
 /** The software reference board (consistency/contactSheet.ts boardImage). */
 export const BOARD_REFERENCE_PATH = '__board__';
 const GENERATED_REFERENCES: ReadonlySet<string> = new Set([PANEL_REFERENCE_PATH, PAGE_REFERENCE_PATH, BOARD_REFERENCE_PATH]);
@@ -2925,6 +2925,10 @@ interface ImageJob {
   // --- Ship 2 (pro plan §4.4, §10 K2b) ---
   /** The panel a `__panel__` reference crops (fix_panel). */
   panelId?: string;
+  /** fix_panel: the panel's verified rectangle the `__panel__` crop is made from (panelEditBounds at the start). */
+  panelBox?: Box;
+  /** fix_panel: the page check after the save is scoped to this panel (`parent`: the report of the drawing it replaced). */
+  panelCheck?: { n: number; parent?: QcReport };
   /** Turn the model's image into what is stored (fix_panel: paste into a copy of the page; edit_page: region paste-back). */
   finish?: (input: { drawn: string; base: () => Promise<string>; doc: ComicDoc; aspect: string }) => Promise<string | null>;
   /** The model's image can't be stored as it came: no finished image = the job fails honestly (paid, nothing changed). */
@@ -3552,6 +3556,19 @@ class RenderRun {
     const page = findPage(this.session.doc, action.pageId)!;
     const panel = page.panels.find((p) => p.id === action.panelId)!;
     const where = `panel ${panel.n} on page ${page.n}`;
+    // The one box rule (shared panelEditBounds): the crop, the paste and every recheck use this rectangle.
+    const bounds = panelEditBounds(page, panel.n);
+    if (bounds.ok === false) throw badRequest(bounds.reason);
+    const panelBox = bounds.box;
+    const panelCrop = panelContextBox(panelBox, PANEL_CROP_CONTEXT);
+    const parentPath = page.render.asset?.path;
+    const unchanged = (p: Page | undefined): boolean => {
+      const live = p ? panelEditBounds(p, panel.n) : undefined;
+      return !!p && p.render.asset?.path === parentPath && !!live?.ok && JSON.stringify(live.box) === JSON.stringify(panelBox);
+    };
+    const assertCurrent = () => {
+      if (!unchanged(findPage(this.session.doc, page.id))) throw badRequest('The panel changed before this fix could be placed. Choose it again.');
+    };
     const region = sanitizeBox(action.region);
     const instruction = clean(action.instruction, 2000);
     const job: ImageJob = {
@@ -3559,20 +3576,33 @@ class RenderRun {
       kind: 'panel',
       spend: 'edit',
       label: `Panel ${panel.n} on page ${page.n}`,
-      activityLabel: `Drawing ${where} again`,
-      compile: (doc, opts) => compileFixPanel(doc, action, this.compileOpts(opts)),
+      activityLabel: action.mode === 'redraw' ? `Drawing ${where} again` : `Fixing ${where}`,
+      compile: (doc, opts) => {
+        if (!unchanged(findPage(doc, page.id))) throw badRequest('The panel changed before this fix started. Choose it again; nothing was charged.');
+        return compileFixPanel(doc, action, { ...this.compileOpts(opts), panelBox, panelCrop, hasRegion: !!region });
+      },
       prev: this.prevOf({ kind: 'page', id: page.id }),
       keepStatusOnFailure: true,
       ...(region ? { region } : {}),
       qcPageId: page.id,
       implicit: false,
       ...(instruction ? { note: instruction } : {}),
+      ...(action.safe ? { safe: true } : {}),
       panelId: panel.id,
-      finish: ({ drawn, base, doc }) => finishFixPanel({ doc, action, drawn, base }),
+      panelBox,
+      panelCrop,
+      panelCheck: { n: panel.n, ...(page.render.qc ? { parent: page.render.qc } : {}) },
+      singleRequest: true,
+      losslessSave: true,
+      assertCurrent,
+      finish: async ({ drawn, base, doc, aspect }) => {
+        assertCurrent();
+        return finishFixPanel({ doc, action, drawn, base, box: panelBox, context: PANEL_CROP_CONTEXT, aspect });
+      },
       finishRequired: true,
       extraMeta: (doc) => fixPanelMeta(doc, action)
     };
-    await this.run([job], `Drawing ${where} again`, async () => {
+    await this.run([job], action.mode === 'redraw' ? `Drawing ${where} again` : `Fixing ${where}`, async () => {
       await this.runJob(job);
     });
   }
@@ -4847,7 +4877,8 @@ class RenderRun {
           (async () => {
             // Same hand (STY-3): the stored art measured against the drawings ($0) before the check that reads it.
             const styleFit = job.handmadeFit ? undefined : await measurePageFit(ctx, ctx.session.doc, dataUrl);
-            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), job.handmadeFit ? { handmadeFit: job.handmadeFit } : styleFit ? { styleFit } : {});
+            const fits = job.handmadeFit ? { handmadeFit: job.handmadeFit } : styleFit ? { styleFit } : {};
+            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: job.panelCheck } : {}) });
           })().finally(() => (qcMs = Date.now() - startedAt)),
           capped ? undefined : imageCheck()
         ]);
@@ -5147,10 +5178,11 @@ class RenderRun {
       // Handmade Books: the drawing without the paper (edits and panel fixes never see the notebook lines).
       const pageUrl = await this.loadPageArt(page.render, asset.path, { beforeSpend: true });
       if (path === PAGE_REFERENCE_PATH) return { dataUrl: pageUrl, key: asset.path };
-      const cut = job.panelId ? cutFor(page, job.panelId) : undefined;
-      if (!cut) return null;
-      const crop = await cropForPanel({ dataUrl: pageUrl, box: cut.box, context: PANEL_CROP_CONTEXT });
-      return crop ? { dataUrl: crop, key: `${asset.path}#${job.panelId}@${cut.box.x},${cut.box.y},${cut.box.w},${cut.box.h}` } : null;
+      // fix_panel: the verified rectangle the job started from (panelEditBounds); else the panel's cut.
+      const box = job.panelBox ?? (job.panelId ? cutFor(page, job.panelId)?.box : undefined);
+      if (!box) return null;
+      const crop = await cropForPanel({ dataUrl: pageUrl, box, context: PANEL_CROP_CONTEXT });
+      return crop ? { dataUrl: crop, key: `${asset.path}#${job.panelId}@${box.x},${box.y},${box.w},${box.h}` } : null;
     } catch (err) {
       logger.warn('comic_generated_reference_failed', { projectId: this.ctx.projectId, target: renderTargetKey(job.target), ref: path, message: (err as Error)?.message });
       return null;
@@ -5490,9 +5522,11 @@ export async function letterPage(
   onNotice: (card: Card) => void,
   /**
    * handmadeFit: the style meter's reading of a fresh drawing (Handmade Books; the paper finish made it). styleFit: the
-   * free fit of a fresh drawing to the drawings that lead (STY-3, style/pageCheck.ts measurePageFit).
+   * free fit of a fresh drawing to the drawings that lead (STY-3, style/pageCheck.ts measurePageFit). panel: one panel
+   * was redrawn (fix_panel) — the report is scoped to it (shared scopePanelCheck), the lettering is left exactly as it
+   * is and the frames are not detected again (only that panel's pixels changed).
    */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit } = {}
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport } } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
@@ -5585,6 +5619,8 @@ export async function letterPage(
   if (!qc && !opts.handmadeFit && opts.styleFit && dataUrl && current.render.asset && !current.render.qc) {
     qc = withStyleFinding({ score: 0.5, issues: ['Automatic page check returned no usable result — balloons were placed from the layout; review them.'], checkedAt: Date.now(), style: { fit: opts.styleFit } }, ctx.session.doc);
   }
+  // fix_panel: the fresh reading speaks for the redrawn panel only (no reading: the parent's report says so honestly).
+  if (opts.panel && dataUrl && current.render.asset && !current.render.qc) qc = scopePanelCheck(opts.panel.parent, qc, opts.panel.n);
   // A shape mismatch is a QC fact too (the board and the timeline show it).
   const r = current.render;
   if (qc && r.asset && r.aspect && !aspectMatches(r.aspect, r.asset.w, r.asset.h)) {
@@ -5594,13 +5630,14 @@ export async function letterPage(
   // Free placement (no vision this time): the shared engine over the stored QC — measured panel
   // boxes, faces and speakers' heads — or the panel blueprint when the page was never checked.
   if (!balloons) balloons = overlay ? placeStoredBalloons(ctx.session.doc, current, qc ?? (current.render.asset ? current.render.qc : undefined)) : [];
-  const ops: DocOp[] = [{ op: 'balloons', pageId, balloons: mergeBalloons(current, balloons, overlay) }];
+  // A panel fix leaves the lettering exactly as it is (the frames did not move).
+  const ops: DocOp[] = opts.panel ? [] : [{ op: 'balloons', pageId, balloons: mergeBalloons(current, balloons, overlay) }];
   if (qc) ops.unshift({ op: 'render', target: { kind: 'page', id: pageId }, patch: { qc } });
-  commitAs(ctx, ops, 'job');
+  if (ops.length) commitAs(ctx, ops, 'job');
   // Ship 2 (B2): a fresh drawing is panelized for free (shadow mode stamps cuts; COMIC_AUTO_PANELIZE may show frames).
   // Never awaited: the page job (and the next page of its chain) never waits on it; tracked so the stream stays open
   // until it lands. It commits only while the page still shows this drawing, and never throws.
-  if (dataUrl && current.render.asset?.path && !signal.aborted) void ctx.track(panelizeFresh(ctx, pageId, current.render.asset.path, dataUrl, qc, signal));
+  if (dataUrl && current.render.asset?.path && !signal.aborted && !opts.panel) void ctx.track(panelizeFresh(ctx, pageId, current.render.asset.path, dataUrl, qc, signal));
   // Plan §3 C14 / §4.3 (qcNotice.ts): a calm "Check panels" notice for a major structured problem (count, beats,
   // a speaker who may not be drawn) or a low score, with fix chips (free first; paid ones carry their quote). None
   // when the safety check withheld the page — its safety card speaks.

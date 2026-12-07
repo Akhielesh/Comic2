@@ -148,6 +148,10 @@ export const DEFAULT_STYLE_SPEC =
 export const REGION_REFERENCE_PATH = '__region__';
 /** A bounded panel and its nearby context; generated locally before any image reservation. */
 export const PANEL_EDIT_REFERENCE_PATH = '__panel_edit__';
+/** A panel fix's Image 1: the panel's crop of the page's current drawing (the runner makes it: raster.cropForPanel). */
+export const PANEL_REFERENCE_PATH = '__panel__';
+/** A panel fix's Image 2: the page's current drawing, for continuity only (the runner loads it). */
+export const PAGE_REFERENCE_PATH = '__page__';
 
 /**
  * Path placeholder for the page layout guide (plan C9; panelize/wireframe.ts renders it from
@@ -2396,7 +2400,8 @@ export const compileStyleOption = (doc: ComicDoc, option: StyleOption, opts: Com
 export const compileEdit = (
   doc: ComicDoc,
   page: Page,
-  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box } & CompileOptions
+  /** `fix`: a panel fix (compilePanelFix) — the 'panel' job, its crop and page made by the runner (`__panel__`, `__page__`). */
+  args: { instruction: string; panelN?: number; hasRegion: boolean; panelCrop?: Box; panelBox?: Box; fix?: 'fix' | 'redraw' } & CompileOptions
 ): CompiledRenderJob => {
   // Handmade Books: an edit starts from the drawing without the notebook paper (it is laid under the result again),
   // so the lines never double.
@@ -2409,7 +2414,8 @@ export const compileEdit = (
   const asked = sentence(args.instruction);
   if (!asked) throw new StudioError('BAD_REQUEST', 'Say what to change on the page.', { status: 400 });
   const instruction = sentence(safeText(asked, args)) || asked;
-  const resolved = resolveJob(doc, 'edit');
+  const fix = args.fix && args.panelCrop ? args.fix : undefined;
+  const resolved = resolveJob(doc, fix ? 'panel' : 'edit');
   const { spec } = resolved;
   const aspect = args.panelCrop
     ? aspectFromSize(spec, (page.render.asset?.w || 1) * args.panelCrop.w, (page.render.asset?.h || 1) * args.panelCrop.h) || pageAspectFor(doc, spec, page.panels.length)
@@ -2417,8 +2423,8 @@ export const compileEdit = (
   const rating = artRatingFor(doc, args);
 
   const refs: PlannedReference[] = [
-    ...(args.panelCrop ? [{ kind: 'current_page' as const, slot: 'object' as const, label: 'PANEL WITH NEARBY CONTEXT', path: PANEL_EDIT_REFERENCE_PATH, instruction: 'Edit this crop only; return this crop at the same framing.' }] : []),
-    { kind: 'current_page', slot: 'object', label: 'CURRENT PAGE', path: current, instruction: args.panelCrop ? 'Continuity reference only: retain this page’s identities, palette, lighting and linework. Do not output the whole page.' : 'The page to edit.' }
+    ...(args.panelCrop ? [{ kind: 'current_page' as const, slot: 'object' as const, label: fix ? 'PANEL TO FIX' : 'PANEL WITH NEARBY CONTEXT', path: fix ? PANEL_REFERENCE_PATH : PANEL_EDIT_REFERENCE_PATH, instruction: 'Edit this crop only; return this crop at the same framing.' }] : []),
+    { kind: 'current_page', slot: 'object', label: 'CURRENT PAGE', path: fix ? PAGE_REFERENCE_PATH : current, instruction: args.panelCrop ? 'Continuity reference only: retain this page’s identities, palette, lighting and linework. Do not output the whole page.' : 'The page to edit.' }
   ];
   if (args.hasRegion) {
     refs.push({
@@ -2460,8 +2466,9 @@ export const compileEdit = (
   }
   if (sampleHold) refs.push(...labelSamples(pickSamples(sampleSet(doc), 1), spec.refs.style > 0 ? 'style' : 'object', { total: 1, objects: 1 }));
 
+  const regionImage = refs.findIndex((r) => r.path === REGION_REFERENCE_PATH) + 1;
   const where = args.hasRegion
-    ? `The area to change is outlined in red in Image 2${panel ? ` (in panel ${panel.n})` : ''}.`
+    ? `The area to change is outlined in red in Image ${regionImage || 2}${panel ? ` (in panel ${panel.n})` : ''}.`
     : panel
       ? `The change is in panel ${panel.n}, which shows: ${sentence(clip(safeText(panel.action, args), 180))}`
       : '';
@@ -2478,7 +2485,9 @@ export const compileEdit = (
   const keepAppearance = appearances.size ? "characters' identities and the current appearance in the edited area" : "characters' identities and outfits";
   const keepColor = appearances.size ? 'unchanged colors and art style' : 'colors and art style';
   const prompt = [
-    args.panelCrop ? `Edit Image 1, a bounded comic panel crop. Change only this: ${instruction}` : `Edit Image 1, a finished comic page. Change only this: ${instruction}`,
+    fix === 'redraw'
+      ? `Draw panel ${args.panelN} in Image 1, a bounded comic panel crop, again as a new take of the same moment: ${instruction}`
+      : args.panelCrop ? `Edit Image 1, a bounded comic panel crop. Change only this: ${instruction}` : `Edit Image 1, a finished comic page. Change only this: ${instruction}`,
     bounded,
     where,
     ...(args.panelCrop && panel ? page.panels.filter((other) => Math.abs(other.n - panel.n) === 1).slice(0, 2).map((other) => `Continuity context only — ${other.n < panel.n ? 'previous' : 'next'} panel ${other.n}: ${sentence(clip(safeText(other.action, args), 160))} Do not redraw this neighboring panel.`) : []),
@@ -2498,6 +2507,25 @@ export const compileEdit = (
     .join('\n');
 
   return finishJob(resolved, aspect, prompt, refs);
+};
+
+/**
+ * Fix one panel (fix_panel; docs/features/pro-edit.md § Fix one panel): compileEdit's bounded-crop job run as the
+ * 'panel' job (the comic's model one resolution step down). Image 1 is the panel's crop with a little context
+ * (`__panel__`), Image 2 the whole page for continuity (`__page__`), a marked area outlined on the page next, then the
+ * panel's cast sheets and — when the person's drawings lead — the best drawing (sampleSet), exactly as an edit carries
+ * them. `fix` changes what the words say; `redraw` draws the panel again as a new take (the words, when given, steer it).
+ */
+export const compilePanelFix = (
+  doc: ComicDoc,
+  page: Page,
+  args: { panelN: number; mode: 'fix' | 'redraw'; instruction?: string; panelBox: Box; panelCrop: Box; hasRegion?: boolean } & CompileOptions
+): CompiledRenderJob => {
+  const { panelN, mode, panelBox, panelCrop, hasRegion, instruction: asked, ...opts } = args;
+  const said = sentence(asked ?? '');
+  if (mode === 'fix' && !said) throw new StudioError('BAD_REQUEST', `Say what to fix in panel ${panelN}.`, { status: 400 });
+  const instruction = said || 'the same characters, place and action, drawn better and true to their sheets.';
+  return compileEdit(doc, page, { ...opts, instruction, panelN, hasRegion: !!hasRegion, panelCrop, panelBox, fix: mode });
 };
 
 // ── Cover (§6.6) ─────────────────────────────────────────────────────────────

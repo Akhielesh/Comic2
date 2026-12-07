@@ -877,7 +877,7 @@ export function actionInputText(doc: ComicDoc, action: StudioAction): string {
   if (!isObject(action)) return '';
   const a = action as Record<string, unknown>;
   if (action.type === 'start_director_draft') return action.idea;
-  if (a.type === 'edit_page') return flatText(a.instruction, ACTION_TEXT_LIMITS.instruction);
+  if (a.type === 'edit_page' || a.type === 'fix_panel') return flatText(a.instruction, ACTION_TEXT_LIMITS.instruction);
   if (a.type === 'plan_pages') return flatText(a.instructions, ACTION_TEXT_LIMITS.instructions);
   if (a.type === 'render_style_options') {
     const known = new Set(
@@ -1750,8 +1750,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               throw new StudioError('CONTENT_POLICY', `${ACTION_BLOCKED_MESSAGE}${crisis}`, { status: 422 });
             }
             screenNote = screened.note;
-            // An adapt verdict draws the edit as the safer take (softened wording + the safe-take line).
-            if (screened.decision === 'adapt' && action.type === 'edit_page') action = { ...action, safe: true };
+            // An adapt verdict draws the edit (or the panel fix) as the safer take (softened wording + the safe-take line).
+            if (screened.decision === 'adapt' && (action.type === 'edit_page' || action.type === 'fix_panel')) action = { ...action, safe: true };
           }
           if (action.type === 'start_director_draft') {
             const { idea, expectedRev, offerId, confirmSwitch } = action;

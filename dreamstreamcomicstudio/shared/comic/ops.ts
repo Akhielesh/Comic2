@@ -348,7 +348,8 @@ type Quoted = { quotedUsd?: number };
 /** fix: repair what is wrong; redraw: draw the panel again; draw: an empty panel; extend: a reshaped frame. */
 export type FixPanelMode = 'fix' | 'redraw' | 'draw' | 'extend';
 /** SPEND: one panel drawn again on the comic's locked model (one tier down) and put back into a copy of the page. */
-export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box } & Quoted;
+/** `safe`: draw it as the safer take (set by the server's screen on an adapt verdict, or the Director's tool). */
+export type FixPanelAction = { type: 'fix_panel'; pageId: string; panelId: string; mode: FixPanelMode; instruction?: string; region?: Box; safe?: boolean } & Quoted;
 /** SPEND (text): directions, continuity and scenes for these pages (never story text). */
 export type EnrichPagesAction = { type: 'enrich_pages'; pageIds: string[] } & Quoted;
 /** Free: "Make panels editable". */

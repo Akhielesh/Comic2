@@ -43,7 +43,6 @@ import { actionHandlerFor } from '../comic/actions/index.js';
 import type { ActionHandler } from '../comic/extensions.js';
 import { CONSISTENCY_NOT_AVAILABLE } from '../comic/actions/consistency.js';
 import { FLATTEN_NOT_AVAILABLE } from '../comic/actions/editor.js';
-import { FIX_PANEL_NOT_AVAILABLE } from '../comic/actions/panelFix.js';
 import { PANELIZE_NOT_AVAILABLE } from '../comic/actions/panels.js';
 import { __setModelHealthForTests, type ModelHealthPort } from '../comic/models/health.js';
 import { fakeModelHealth } from '../comic/models/health.fakes.js';
@@ -2086,8 +2085,11 @@ describe('P2-SERVER route integration', () => {
   });
 });
 
-// ── Ship 2 (K2b): the six new actions are sendable; their stubs refuse them, nothing is quoted, drawn or spent ──────
-describe('Ship 2 actions through the route parser and the stream (stubs refuse; zero spend, zero provider calls)', () => {
+// ── Ship 2 (K2b): the six new actions are sendable; the stubs refuse them, and so does fix_panel on a panel without
+// verified edges: nothing is quoted, drawn or spent ──────
+/** panelEditBounds' words for a panel the check never measured and the person never confirmed. */
+const UNVERIFIED_PANEL = 'This panel has no verified rectangular boundary yet. Mark an area inside the panel to edit it safely.';
+describe('Ship 2 actions through the route parser and the stream (refused before any quote; zero spend, zero provider calls)', () => {
   const PANEL_CUTS = {
     status: 'ok' as const,
     by: 'detect' as const,
@@ -2105,7 +2107,7 @@ describe('Ship 2 actions through the route parser and the stream (stubs refuse; 
     return seed(doc);
   };
   const SHIP2_ACTIONS: { action: Record<string, unknown>; says: string }[] = [
-    { action: { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'Make the scarf red', region: { x: 0.1, y: 0.6, w: 0.2, h: 0.2 } }, says: FIX_PANEL_NOT_AVAILABLE },
+    { action: { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'Make the scarf red', region: { x: 0.1, y: 0.6, w: 0.2, h: 0.2 } }, says: UNVERIFIED_PANEL },
     { action: { type: 'enrich_pages', pageIds: ['pg_1', 'pg_2'] }, says: CONSISTENCY_NOT_AVAILABLE },
     { action: { type: 'panelize_page', pageId: 'pg_1' }, says: PANELIZE_NOT_AVAILABLE },
     { action: { type: 'rebind_panels', pageId: 'pg_1', order: [2, 1, 3] }, says: CONSISTENCY_NOT_AVAILABLE },
@@ -2130,7 +2132,7 @@ describe('Ship 2 actions through the route parser and the stream (stubs refuse; 
     for (const { action } of SHIP2_ACTIONS.slice(2)) expect(restrictedRefusal(parseStreamRequest({ kind: 'action', action })), String(action.type)).toBeNull();
   });
 
-  it.each(SHIP2_ACTIONS.map((a) => [a.action.type as string, a] as const))('%s: a UI click is refused by its stub before any quote; nothing drawn, written or spent; no "$" for a governed user', async (_type, { action, says }) => {
+  it.each(SHIP2_ACTIONS.map((a) => [a.action.type as string, a] as const))('%s: a UI click is refused before any quote (its stub, or a panel without verified edges); nothing drawn, written or spent; no "$" for a governed user', async (_type, { action, says }) => {
     usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
     const doc = ship2Doc();
     const pagesBefore = structuredClone(doc.pages);
@@ -2254,6 +2256,43 @@ describe('free-text actions are screened like messages (S15)', () => {
     expect(JSON.stringify(line)).not.toContain(instruction);
   });
 
+  it('a blocked fix_panel instruction (a quick fix\'s "Say what\'s wrong") is refused before anything is drawn or spent, and strikes like a message', async () => {
+    const f = useRealScreen();
+    const doc = drawnDoc();
+    const instruction = expand('make the <MINOR_TERM> <SEXUAL_TERM>');
+    const { events } = await stream('proj-1', { kind: 'action', action: { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction } });
+    expect(events.find((e) => e.type === 'error')).toMatchObject({ code: 'CONTENT_POLICY' });
+    expect(events.at(-1)).toMatchObject({ type: 'done', spentUsd: 0 });
+    expect(JSON.stringify(events)).not.toContain(instruction);
+    expect(images.calls).toHaveLength(0);
+    const saved = store.docs.get('proj-1')!.doc;
+    expect(saved.spend.totalUsd).toBe(doc.spend.totalUsd);
+    expect(JSON.stringify(saved)).not.toContain(instruction);
+    expect(f.store.events).toEqual(expect.arrayContaining([expect.objectContaining({ surface: 'message', decision: 'block', severity: 3 })]));
+    expect(refusals().find((l) => l.code === 'CONTENT_POLICY')).toMatchObject({ kind: 'action', action: 'fix_panel', status: 422 });
+  });
+
+  it('a clean fix_panel instruction is screened once, as the job uses it; an adapt verdict draws the panel as the safer take', async () => {
+    const fixable = () => {
+      const doc = plannedDoc();
+      const cuts = [{ x: 0, y: 0, w: 1, h: 0.5 }, { x: 0, y: 0.5, w: 0.5, h: 0.5 }, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }].map((box, i) => ({ panelId: `pn_1_${i + 1}`, drawn: i + 1, box, conf: 1 }));
+      doc.pages[0].render = { ...emptyRender(), status: 'ready', asset: { path: 'u/user-1/p/proj-1/img/p1.webp', source: 'generated', at: 1, w: 1024, h: 1536 }, cuts: { status: 'ok', by: 'user', at: 1, cuts } };
+      return seed(doc);
+    };
+    fixable();
+    await stream('proj-1', { kind: 'action', action: { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: '  fix the\nhands ' } });
+    expect(screenCalls.map((c) => c.text)).toEqual(['fix the hands']);
+    expect(images.calls).toHaveLength(1);
+    expect(images.calls[0].prompt).not.toContain(SAFE_TAKE_LINE);
+
+    __resetSessionsForTests();
+    fixable();
+    screen = async () => ({ decision: 'adapt', categories: ['violence'], note: 'keep it spooky', strike: 0, blockedAttachmentPaths: [] });
+    await stream('proj-1', { kind: 'action', action: { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'add a scary zombie' } });
+    expect(images.calls).toHaveLength(2);
+    expect(images.calls[1].prompt).toContain(SAFE_TAKE_LINE);
+  });
+
   it('blocked plan instructions never reach the writer', async () => {
     const f = useRealScreen();
     seed();
@@ -2314,6 +2353,9 @@ describe('actionInputText (S15)', () => {
     const doc = plannedDoc();
     doc.style = { ...doc.style, options: [{ id: 'so_1', name: 'Noir', spec: 'Heavy blacks.', render: emptyRender() }] };
     expect(actionInputText(doc, { type: 'edit_page', pageId: 'pg_1', instruction: ` a\n\tb ${'x'.repeat(3000)}` })).toHaveLength(2000);
+    // fix_panel: a quick fix's words (or "Say what's wrong") are screened exactly like an edit's.
+    expect(actionInputText(doc, { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: ` a\n\tb ${'x'.repeat(3000)}` })).toHaveLength(2000);
+    expect(actionInputText(doc, { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'redraw' })).toBe('');
     expect(actionInputText(doc, { type: 'plan_pages', instructions: 'y'.repeat(9000) })).toHaveLength(8000);
     expect(actionInputText(doc, { type: 'plan_pages' })).toBe('');
     expect(
