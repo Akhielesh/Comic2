@@ -1731,6 +1731,8 @@ const PremiereShowcase = React.lazy(() => import('../comicstudio/premiere/Premie
 const StyleSamplesShowcase = React.lazy(() => import('../comicstudio/style/StyleSamplesGallery'));
 /** Use what's already yours: the "Use a look from…" sheet on each tab, a comic opening, no other comics, picture options in the chat, the Look card's "From:" and every reason a picture can't be used (synthetic doodles only). */
 const SourceShowcase = React.lazy(() => import('../comicstudio/style/SourceGallery'));
+/** Studio Originals as looks: a Library card's Use this look and its sheet on every screen, the End card, the Look card of an Original alone and mixed with the person's drawings, and the presets' Use this look (synthetic comics; the Original's own thumbnail). */
+const OriginalLooksShowcase = React.lazy(() => import('../comicstudio/style/OriginalLooksGallery'));
 
 class ShowcaseBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -1848,6 +1850,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the use what’s yours showcase" />}>
         <SourceShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Studio Originals as looks: a published Original’s look, free with Undo — Use this look beside Start a comic like this on its Library card and its End card, asking where the look goes; the Look card with the Original’s crops, words and palette, mixed trait by trait with the person’s drawings; and Use this look for the presets with sample art.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Studio Originals as looks showcase" />}>
+        <OriginalLooksShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
   </section>

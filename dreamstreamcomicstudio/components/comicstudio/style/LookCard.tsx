@@ -206,7 +206,8 @@ interface RowActions {
 function SourceTag({ row, kitTitle, onSwap }: { row: LookTraitRow; kitTitle: string; onSwap(): void }) {
   if (!row.source) return null;
   const word = sourceWord(row.source);
-  const tag = cn(CHIP, CHIP_VARIANT.outline, 'text-[var(--ds-ink)]');
+  // A label that names where the row comes from: the soft ink fill (ink words, no colour).
+  const tag = cn(CHIP, CHIP_VARIANT.filled);
   if (!row.swap) {
     return (
       <span className={tag} data-source={row.source}>
