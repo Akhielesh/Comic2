@@ -1466,8 +1466,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setPanelN(undefined);
   };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
-  // The chosen panel ("Where"), for its quick fixes on a drawn, servable page (they say themselves while it draws).
-  const fixPanel = panelN && !region && artOk ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
+  // The chosen panel ("Where"), for its quick fixes on a drawn, servable page whose edges for it are checked (they say
+  // themselves while it draws). Unchecked edges: the scope line above already says why, once.
+  const fixPanel = panelN && !region && artOk && selectedPanelBounds?.ok === true ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
   const changeMode = (m: Mode) => {
     setMode(m);
     setAddKind(null);

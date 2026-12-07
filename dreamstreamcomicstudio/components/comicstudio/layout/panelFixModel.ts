@@ -10,7 +10,7 @@
 import type { ComicDoc, Gate, Page, Panel } from '../../../shared/comic/doc';
 import type { StudioActOutcome } from '../types';
 import { panelEditBounds } from '../../../shared/comic/panelEdit';
-import type { QuickFixId } from '../../../shared/comic/panelFix';
+import { PANEL_FIX_SAYS, type QuickFixId } from '../../../shared/comic/panelFix';
 import { canServeToOwner } from '../../../shared/comic/safety';
 
 /** The one fix a panel has in hand. */
@@ -28,8 +28,14 @@ export interface PanelFixRun {
   sawBusy?: boolean;
   /** Its Approve opened (a stale quote or the budget). */
   gated?: boolean;
-  /** The refusal's or the failure's words. */
+  /** The refusal's or the failure's words (or "didn't change"). */
   error?: string;
+  /**
+   * It is over for sure: the server refused it, or the doc showed it end without a new drawing. It keeps speaking while
+   * the page shows the drawing it started from, and never reads a later change on the page (another panel's fix) as
+   * its own. (An error the connection gave is not this: the fix may still be drawing, and the doc says.)
+   */
+  over?: boolean;
   /** The drawing it made, once it landed. */
   landed?: string;
   /** Undo was sent: the earlier take is (or is about to be) current again. */
@@ -54,6 +60,12 @@ export type PanelFixView =
 export const offersChips = (view: PanelFixView): boolean => view.kind === 'ready' || view.kind === 'failed' || view.kind === 'landed' || view.kind === 'undone';
 
 const busyStatus = (page: Page): boolean => page.render.status === 'queued' || page.render.status === 'rendering';
+
+/** The quiet line while the page draws (ours or anything else): nothing here may start then. */
+const busyLine = (page: Page): string => `Page ${page.n} is being drawn. Fix a panel when it's done.`;
+
+/** The line for a fix that went to the server and came back without a new drawing (stopped, or the check said no). */
+const unchangedLine = (n: number): string => `Panel ${n} didn't change. Nothing on the page moved; you can try again.`;
 
 /** The panel by id with its page (null when either is gone). */
 export const fixTargetOf = (doc: Pick<ComicDoc, 'pages'>, pageId: string, panelId: string): { page: Page; panel: Panel } | null => {
@@ -85,37 +97,48 @@ const newError = (page: Page, run: PanelFixRun): string | null => {
 /** Why no fix can start on this panel now, or null (the same words the server would refuse with). */
 export function panelFixBlocker(page: Page, panel: Panel): string | null {
   const asset = page.render.asset;
-  if (busyStatus(page)) return `Page ${page.n} is being drawn. Fix a panel when it's done.`;
-  if (page.render.status !== 'ready' || !asset?.path) return `Page ${page.n} isn't drawn yet. Draw it first, then fix a panel.`;
-  if (!canServeToOwner(asset)) return `Page ${page.n}'s current take didn't pass the content check, so a panel can't be fixed. Redraw the page safer instead.`;
+  if (busyStatus(page)) return busyLine(page);
+  if (page.render.status !== 'ready' || !asset?.path) return PANEL_FIX_SAYS.notDrawn(page.n);
+  if (!canServeToOwner(asset)) return PANEL_FIX_SAYS.notServable(page.n);
   const bounds = panelEditBounds(page, panel.n);
   return bounds.ok === false ? bounds.reason : null;
 }
 
 /**
- * The run as the doc now tells it (pure): landed recorded, seen drawing recorded, or dropped (null) once it no longer
- * speaks for the page (an Approve declined with nothing drawn, or the page moved on past what it made). The same
- * object when nothing changed, so a caller can skip a state update.
+ * A sent fix that is over without a new drawing: the failure's words, or "didn't change" once the page went back to
+ * the drawing it started from — seen drawing, or (watched or not: the sheet may have been closed meanwhile) touched by
+ * the run since it was sent (its time moved). Null while it is still on its way.
+ */
+const endedWithout = (page: Page, panel: Panel, run: PanelFixRun): string | null =>
+  newError(page, run) ?? (run.sawBusy || page.render.updatedAt !== run.updatedBefore ? unchangedLine(panel.n) : null);
+
+/**
+ * The run as the doc now tells it (pure): landed recorded, seen drawing recorded, over recorded (its words), or dropped
+ * (null) once it no longer speaks for the page (an Approve declined with nothing drawn, or the page moved on past what
+ * it made or started from). The same object when nothing changed, so a caller can skip a state update.
  */
 export function advancePanelFixRun(doc: Pick<ComicDoc, 'pages' | 'gate'>, pageId: string, panelId: string, run: PanelFixRun | null): PanelFixRun | null {
   if (!run) return null;
   const target = fixTargetOf(doc, pageId, panelId);
   if (!target) return null;
-  const { page } = target;
+  const { page, panel } = target;
   const path = page.render.asset?.path;
   if (run.landed) {
     // Its drawing is current, or Undo put the earlier one back: it still speaks. Anything else moved the page on.
     return path === run.landed || (run.undone && path === run.from) ? run : null;
   }
+  // Over: its words stay while the page shows the drawing it started from; a new drawing (whoever made it) ends them.
+  if (run.over) return path === run.from ? run : null;
   if (landedNow(page, run)) return { ...run, landed: path, gated: false, error: undefined };
-  if (busyStatus(page)) return run.sawBusy ? run : { ...run, sawBusy: true };
-  if (run.gated && !run.sawBusy) {
-    // Still waiting, or approved and about to draw (the page goes busy next): it still speaks. Declined (or replaced by
-    // another approval) with nothing drawn: done with.
-    const gate = ourGateStatus(doc.gate, pageId, panelId);
-    if (gate !== 'open' && gate !== 'approved') return path === run.from && !newError(page, run) ? null : run;
-  }
-  return run;
+  // Drawing: ours (a connection error said nothing about the fix itself, so its words go).
+  if (busyStatus(page)) return run.sawBusy && !run.error ? run : { ...run, sawBusy: true, error: undefined };
+  // Still waiting, or approved and about to draw (the page goes busy next): it still speaks. Declined (or replaced by
+  // another approval) with nothing drawn and nothing said: done with.
+  const gate = ourGateStatus(doc.gate, pageId, panelId);
+  if (run.gated && !run.sawBusy && gate !== 'open' && gate !== 'approved' && path === run.from && !newError(page, run)) return null;
+  if (gate === 'open') return run;
+  const ended = endedWithout(page, panel, run);
+  return ended ? { ...run, error: ended, over: true } : run;
 }
 
 /** What this panel's quick fixes show (pure): the run first, then whether a fix can start at all. */
@@ -124,22 +147,33 @@ export function panelFixView(doc: Pick<ComicDoc, 'pages' | 'gate'>, pageId: stri
   if (!target) return { kind: 'unavailable', line: 'That panel is no longer on the page.' };
   const { page, panel } = target;
   const path = page.render.asset?.path;
+  // Our fix is current (or our run just ended): its line, Undo and the chips — unless the page is drawing again (another
+  // panel's fix, a redraw), when the one quiet line says so and nothing here may start or undo.
+  const settled = (view: PanelFixView): PanelFixView => (busyStatus(page) ? { kind: 'unavailable', line: busyLine(page) } : view);
   if (run) {
     if (run.landed) {
-      if (path === run.landed) return { kind: 'landed' };
+      if (path === run.landed) return settled({ kind: 'landed' });
       if (run.undone && path === run.from) {
         const blocker = panelFixBlocker(page, panel);
         return blocker ? { kind: 'unavailable', line: blocker } : { kind: 'undone' };
       }
+    } else if (run.over) {
+      // Over (refused, failed or stopped): its words with the chips again, while the page shows the drawing it started
+      // from; a new drawing since (another panel's fix) is never read as ours.
+      if (path === run.from) {
+        const blocker = panelFixBlocker(page, panel);
+        return blocker ? { kind: 'unavailable', line: blocker } : { kind: 'failed', line: run.error || unchangedLine(panel.n) };
+      }
     } else {
       if (ourGate(doc.gate, pageId, panelId)) return { kind: 'gated' };
-      if (landedNow(page, run)) return { kind: 'landed' };
+      if (landedNow(page, run)) return settled({ kind: 'landed' });
       if (busyStatus(page)) return { kind: 'fixing' };
+      // Back without a new drawing: the failure's words, or it stopped (cancelled, or the page check said no) — seen
+      // drawing, or touched since it was sent while nobody watched.
+      const ended = endedWithout(page, panel, run);
+      if (ended) return { kind: 'failed', line: ended };
+      // The connection's words (the fix may still be drawing: the doc says when it does).
       if (run.error) return { kind: 'failed', line: run.error };
-      const error = newError(page, run);
-      if (error) return { kind: 'failed', line: error };
-      // Seen drawing and now done without a new drawing: it stopped (cancelled, or the page check said no).
-      if (run.sawBusy) return { kind: 'failed', line: `Panel ${panel.n} didn't change. Nothing on the page moved; you can try again.` };
       // Sent and not yet drawing. A gated one whose Approve closed (declined, or approved and not drawing yet) shows the
       // chips: nothing of it is in flight that a fresh tap could double.
       if (!run.gated) return { kind: 'fixing' };
@@ -149,12 +183,18 @@ export function panelFixView(doc: Pick<ComicDoc, 'pages' | 'gate'>, pageId: stri
   return blocker ? { kind: 'unavailable', line: blocker } : { kind: 'ready' };
 }
 
-/** The run after `studio.act` resolved (null: the click never reached the server). */
+/**
+ * The run after `studio.act` resolved (null: the click never reached the server). A refusal the server reported (the
+ * balance check, a missing key, a page it can't fix: the closing `done`'s `refused`) or any error that a retry would not
+ * change ends it for sure; a connection's error keeps its words but lets the doc say whether the fix is drawing.
+ */
 export function settlePanelFixRun(run: PanelFixRun, outcome: StudioActOutcome | null): PanelFixRun | null {
   if (!outcome) return run; // A controller that resolves void (tests, the QA harness): the doc tells the rest.
   if (outcome.skipped) return null;
   if (outcome.gated) return { ...run, gated: true };
-  if (!outcome.ok && !outcome.aborted) return { ...run, error: outcome.error?.trim() || 'That fix didn’t start. Nothing was drawn.' };
+  if (!outcome.ok && !outcome.aborted) {
+    return { ...run, error: outcome.error?.trim() || 'That fix didn’t start. Nothing was drawn.', ...(outcome.refused || !outcome.retryable ? { over: true } : {}) };
+  }
   return run;
 }
 

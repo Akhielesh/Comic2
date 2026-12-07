@@ -12,7 +12,8 @@ import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import { findPage, type AspectRatio, type AssetRef, type Balloon, type ComicDoc, type PanelCuts, type QcReport } from '../../../shared/comic/doc.js';
 import { aspectRatioOf } from '../../../shared/comic/models.js';
 import type { PriceBook } from '../../../shared/comic/modelLock.js';
-import { panelFixJobs } from '../../../shared/comic/panelFix.js';
+import { panelEditBounds } from '../../../shared/comic/panelEdit.js';
+import { panelCheckPendingLine, panelFixJobs } from '../../../shared/comic/panelFix.js';
 import { estimateDocJobs } from '../../../shared/comic/plan.js';
 import { decodeImageDataUrl } from './assets.js';
 import { runDirectorTurn } from './director.js';
@@ -223,6 +224,55 @@ describe('a tapped fix: starts at once, states its price, redraws only that pane
     expect(session.doc.gate!.reason).toBe('budget');
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(ctx.billingFake.reserves).toHaveLength(0);
+  });
+
+  it('frames from the page check alone (no confirmed cuts): the fixed version keeps checked edges at once, before its own check returns', async () => {
+    const doc = fixableDoc();
+    doc.pages[0] = { ...doc.pages[0], render: { ...doc.pages[0].render, cuts: undefined } };
+    expect(panelEditBounds(doc.pages[0], 2).ok).toBe(true);
+    const { session, ctx } = await setup(doc);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(analyzePageRender).mockImplementation(async () => {
+      await held;
+      return { qc: { ...FRESH_QC }, balloons: [] } as never;
+    });
+    const started = await startAction(ctx, tap, { confirmed: true });
+    await vi.waitFor(() => expect(analyzePageRender).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    // Saved, its check still out: every panel's edges are still checked (the pending report carries the frames), so a
+    // second tap, the board's targets and the editor keep working; the report says panel 2 is not checked yet.
+    const saved = findPage(session.doc, 'pg_1')!;
+    expect(saved.render.asset!.path).not.toBe(own('p1'));
+    expect(saved.render.cuts).toBeUndefined();
+    for (const n of [1, 2, 3]) expect(panelEditBounds(saved, n)).toMatchObject({ ok: true, box: BOXES[n - 1] });
+    expect(saved.render.qc!.issues[0]).toBe(panelCheckPendingLine(2));
+    expect(saved.render.qc!.issues).not.toContain('Panel 2: Maya has six fingers.');
+    // The check returns: scoped onto the parent's report (not the pending one), the frames still the parent's.
+    release();
+    await started.done;
+    const page = findPage(session.doc, 'pg_1')!;
+    expect(page.render.qc).toMatchObject({ score: 0.92, panelBoxes: BOXES, boxesFrom: 'vision' });
+    expect(page.render.qc!.issues).toEqual(['Panel 2: the hands read clearly now.', 'Panel 1: the door is on the wrong side.']);
+    for (const n of [1, 2, 3]) expect(panelEditBounds(page, n).ok).toBe(true);
+  });
+
+  it('an older page with no stored shape: the fixed version keeps none (never the crop’s), and no "Came back" remark', async () => {
+    // Panel 1 is wide (120×90 of a 120×180 page): its crop's shape is nothing like the page's.
+    const wide = { ...tap, panelId: 'pn_1_1' };
+    const { session, ctx } = await setup();
+    expect(findPage(session.doc, 'pg_1')!.render.aspect).toBeUndefined();
+    await (await startAction(ctx, wide, { confirmed: true })).done;
+    expect(aspects[0]).not.toBe('2:3');
+    const page = findPage(session.doc, 'pg_1')!;
+    expect(page.render.asset!.path).not.toBe(own('p1'));
+    expect(page.render.aspect).toBeUndefined();
+    expect(page.render.qc!.issues.some((i) => /^Came back/.test(i))).toBe(false);
+    // With a stored shape, the version keeps the page's.
+    const shaped = fixableDoc();
+    shaped.pages[0] = { ...shaped.pages[0], render: { ...shaped.pages[0].render, aspect: '2:3' } };
+    const second = await setup(shaped);
+    await (await startAction(second.ctx, wide, { confirmed: true })).done;
+    expect(findPage(second.session.doc, 'pg_1')!.render.aspect).toBe('2:3');
   });
 
   it('frames moved while it drew: the fix is not placed, the newer frames and page stay, and the charge is said honestly', async () => {

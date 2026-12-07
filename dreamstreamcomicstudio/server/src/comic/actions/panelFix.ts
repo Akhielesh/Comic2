@@ -9,8 +9,9 @@
 //   compileFixPanel   the image job (prompts.compilePanelFix: Image 1 `__panel__` crop, Image 2 `__page__`, then the
 //                     panel's sheets and, when drawings lead, the best drawing)
 //   finishFixPanel    the model's panel → the page raster to store (raster.pasteIntoCut into a COPY of the page)
-//   fixPanelMeta      the new version's meta (the parent's cuts and shape, parts with this panel's current; no check,
-//                     so the page check runs once — scoped to this panel — for the price the quote already holds)
+//   fixPanelMeta      the new version's meta (the parent's cuts and shape, parts with this panel's current, and the
+//                     parent's check scoped to this panel and marked pending — shared pendingPanelCheck — so the frames
+//                     hold while the page check runs once, scoped to this panel, for the price the quote already holds)
 // A panel is fixed only inside a verified rectangle (shared panelEditBounds: user-confirmed cuts or a measured
 // rectangle); anything else is refused here with the editor's own reason, before any spend.
 
@@ -18,7 +19,7 @@ import type { Box, ComicDoc, VersionMeta } from '../../../../shared/comic/doc.js
 import { findPage } from '../../../../shared/comic/doc.js';
 import type { ImageJobKind } from '../../../../shared/comic/models.js';
 import { panelEditBounds } from '../../../../shared/comic/panelEdit.js';
-import { panelFixJobs } from '../../../../shared/comic/panelFix.js';
+import { PANEL_FIX_SAYS, panelFixJobs, pendingPanelCheck } from '../../../../shared/comic/panelFix.js';
 import { partsOf } from '../../../../shared/comic/parts.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
 import type { ActionHandler } from '../extensions.js';
@@ -50,9 +51,9 @@ export function fixPanelProblem(doc: ComicDoc, action: FixPanelAction): string |
   const panel = page.panels.find((p) => p.id === action.panelId);
   if (!panel) return 'That panel is no longer on the page.';
   const asset = page.render.asset;
-  if (page.render.status !== 'ready' || !asset?.path) return `Page ${page.n} isn't drawn yet. Draw it first, then fix a panel.`;
+  if (page.render.status !== 'ready' || !asset?.path) return PANEL_FIX_SAYS.notDrawn(page.n);
   // Reference gate (safety.md §3.2): a blocked or quarantined take is never sent to a model, not even to fix it.
-  if (!canServeToOwner(asset)) return `Page ${page.n}'s current take didn't pass the content check, so a panel can't be fixed. Redraw the page safer instead.`;
+  if (!canServeToOwner(asset)) return PANEL_FIX_SAYS.notServable(page.n);
   if (action.mode === 'draw') return `Panel ${panel.n} already has art. Fix it or draw it again instead. Nothing was drawn or charged.`;
   if (action.mode === 'extend') return `Redrawing a panel to a new shape isn't available yet. Nothing was drawn or charged.`;
   if (action.mode !== 'fix' && action.mode !== 'redraw') return 'Say how to fix the panel.';
@@ -120,9 +121,12 @@ export async function finishFixPanel(input: FixPanelFinishInput): Promise<string
 }
 
 /**
- * The new version's extra meta: the parent's cuts and page shape (the frames did not move; the crop's shape is not the
- * page's), and parts that certify only this panel — the parent's parts with this panel's current fingerprint (a
- * parent without parts stays without: one panel never certifies the others). No check: the page check runs on it.
+ * The new version's extra meta: the parent's cuts and page shape (the frames did not move; the crop's shape is never
+ * the page's, so a parent without a stored shape leaves the version without one too), parts that certify only this
+ * panel — the parent's parts with this panel's current fingerprint (a parent without parts stays without: one panel
+ * never certifies the others) — and the parent's check scoped to this panel and marked pending (pendingPanelCheck):
+ * the frames it measured stay, so the panel's checked edges hold from the moment the fix lands. The page check that
+ * runs next (letterPage `panel`) replaces that report with its scoped reading.
  */
 export function fixPanelMeta(doc: ComicDoc, action: FixPanelAction): Partial<VersionMeta> {
   const page = findPage(doc, action.pageId);
@@ -135,7 +139,9 @@ export function fixPanelMeta(doc: ComicDoc, action: FixPanelAction): Partial<Ver
     : undefined;
   return {
     ...(parent.cuts ? { cuts: parent.cuts } : {}),
-    ...(parent.aspect ? { aspect: parent.aspect } : {}),
-    parts
+    // Always set (undefined clears it): the compiled job's shape is the crop's, which versionMeta wrote first.
+    aspect: parent.aspect,
+    parts,
+    qc: pendingPanelCheck(parent.qc, panel.n)
   };
 }

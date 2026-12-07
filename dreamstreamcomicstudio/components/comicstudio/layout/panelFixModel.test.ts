@@ -150,6 +150,48 @@ describe('a fix in hand follows the doc', () => {
     const otherGate = drawnDoc((_p, d) => (d.gate = { ...fixGate('open'), action: { ...(fixGate().action as object), panelId: 'pg_1_p3' } as Gate['action'] }));
     expect(panelFixView(otherGate, PAGE, PANEL, sent())).toEqual({ kind: 'fixing' });
   });
+
+  it('landed, then the page draws something else (panel 3’s fix): the one busy line, no chips and no Undo until it is done', () => {
+    const run = sent({ landed: NEW });
+    const drawingAgain = drawnDoc((p) => (p.render = { ...p.render, status: 'rendering', asset: { ...p.render.asset!, path: NEW }, parentPath: FROM }));
+    const view = panelFixView(drawingAgain, PAGE, PANEL, run);
+    expect(view).toEqual({ kind: 'unavailable', line: "Page 1 is being drawn. Fix a panel when it's done." });
+    expect(offersChips(view)).toBe(false);
+    // The run is kept while its drawing is still the page's: "Panel 2 fixed" with Undo comes back once the page is idle.
+    expect(advancePanelFixRun(drawingAgain, PAGE, PANEL, run)).toBe(run);
+    const idle = drawnDoc((p) => (p.render = { ...p.render, asset: { ...p.render.asset!, path: NEW }, parentPath: FROM }));
+    expect(panelFixView(idle, PAGE, PANEL, run)).toEqual({ kind: 'landed' });
+  });
+
+  it('stopped while nobody watched (the sheet closed): the page is back on its drawing with a new time, so "didn’t change", not "fixing" for good', () => {
+    const run = sent();
+    // Never seen drawing (the component was unmounted), no error: the Stop put the earlier render back with a new time.
+    const restored = drawnDoc((p) => (p.render = { ...p.render, updatedAt: (p.render.updatedAt ?? 0) + 5000 }));
+    const line = "Panel 2 didn't change. Nothing on the page moved; you can try again.";
+    expect(panelFixView(restored, PAGE, PANEL, run)).toEqual({ kind: 'failed', line });
+    expect(advancePanelFixRun(restored, PAGE, PANEL, run)).toMatchObject({ error: line, over: true });
+    // Untouched since it was sent (on its way to the queue): still fixing.
+    expect(panelFixView(drawnDoc(), PAGE, PANEL, run)).toEqual({ kind: 'fixing' });
+    expect(advancePanelFixRun(drawnDoc(), PAGE, PANEL, run)).toBe(run);
+  });
+
+  it('a fix that is over never reads a later drawing as its own; a connection error still lets the doc say it landed', () => {
+    const over = sent({ error: 'Your balance is too low for this fix.', over: true });
+    expect(panelFixView(drawnDoc(), PAGE, PANEL, over)).toEqual({ kind: 'failed', line: 'Your balance is too low for this fix.' });
+    expect(advancePanelFixRun(drawnDoc(), PAGE, PANEL, over)).toBe(over);
+    // Panel 3's fix draws from the same start, then lands with the same parent: not panel 2's.
+    const busy = drawnDoc((p) => (p.render = { ...p.render, status: 'rendering', updatedAt: 7 }));
+    expect(panelFixView(busy, PAGE, PANEL, over)).toEqual({ kind: 'unavailable', line: "Page 1 is being drawn. Fix a panel when it's done." });
+    expect(advancePanelFixRun(busy, PAGE, PANEL, over)).toBe(over);
+    const other = drawnDoc((p) => (p.render = { ...p.render, asset: { ...p.render.asset!, path: NEW }, parentPath: FROM, origin: 'edit', updatedAt: 8 }));
+    expect(panelFixView(other, PAGE, PANEL, over)).toEqual({ kind: 'ready' });
+    expect(advancePanelFixRun(other, PAGE, PANEL, over)).toBeNull();
+    // A lost connection (retryable, not over): its words, and the fix it may still have started can still land as ours.
+    const lost = sent({ error: 'The connection dropped.' });
+    expect(panelFixView(drawnDoc(), PAGE, PANEL, lost)).toEqual({ kind: 'failed', line: 'The connection dropped.' });
+    expect(advancePanelFixRun(busy, PAGE, PANEL, lost)).toMatchObject({ sawBusy: true, error: undefined });
+    expect(panelFixView(other, PAGE, PANEL, lost)).toEqual({ kind: 'landed' });
+  });
 });
 
 describe('settlePanelFixRun: what the act said', () => {
@@ -159,6 +201,11 @@ describe('settlePanelFixRun: what the act said', () => {
     expect(settlePanelFixRun(run, outcome({ gated: true }))).toMatchObject({ gated: true });
     expect(settlePanelFixRun(run, outcome({ ok: false, error: 'Your balance is too low for this fix.' }))).toMatchObject({ error: 'Your balance is too low for this fix.' });
     expect(settlePanelFixRun(run, outcome({ ok: false }))).toMatchObject({ error: 'That fix didn’t start. Nothing was drawn.' });
+    // The route's refusal (fix_panel's done carries `refused`) or an error a retry would not change: over for sure.
+    expect(settlePanelFixRun(run, outcome({ ok: false, error: 'Your balance is too low for this fix.', code: 'BILLING_DENIED', refused: true }))).toMatchObject({ over: true });
+    expect(settlePanelFixRun(run, outcome({ ok: false, error: 'Not allowed.', retryable: false }))).toMatchObject({ over: true });
+    // A dropped connection: its words, not over (the doc may still show it drawing and landing).
+    expect(settlePanelFixRun(run, outcome({ ok: false, error: 'The connection dropped.', retryable: true }))).not.toHaveProperty('over');
     expect(settlePanelFixRun(run, outcome({ ok: false, aborted: true }))).toBe(run);
     expect(settlePanelFixRun(run, outcome({}))).toBe(run);
     expect(settlePanelFixRun(run, null)).toBe(run);

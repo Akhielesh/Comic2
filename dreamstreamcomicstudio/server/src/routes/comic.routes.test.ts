@@ -2157,6 +2157,18 @@ describe('Ship 2 actions through the route parser and the stream (refused before
     expect(JSON.stringify(events.filter((e) => e.type !== 'done'))).not.toContain('$');
   });
 
+  it('a quick fix the server blocks reports it on the closing done, so the tap’s line says why (the stubs stay notices only)', async () => {
+    ship2Doc();
+    const fix = await stream('proj-1', { kind: 'action', action: SHIP2_ACTIONS[0].action });
+    expect(fix.events.some((e) => e.type === 'error')).toBe(false);
+    expect(fix.events.at(-1)).toMatchObject({ type: 'done', spentUsd: 0, refused: { message: UNVERIFIED_PANEL } });
+    // An action outside the one-tap set keeps its notice and closes plainly.
+    ship2Doc();
+    const stub = await stream('proj-1', { kind: 'action', action: SHIP2_ACTIONS[2].action });
+    expect(stub.events.at(-1)).toMatchObject({ type: 'done' });
+    expect(stub.events.at(-1)).not.toHaveProperty('refused');
+  });
+
   it('approving an open Ship 2 gate (from an earlier director turn) runs nothing: refused, no spend, no provider call', async () => {
     usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
     for (const { action, says } of SHIP2_ACTIONS.slice(0, 2)) {

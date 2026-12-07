@@ -151,8 +151,12 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 
 /** Every action a client may send (single source: shared/comic/ops.ts). */
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
-/** One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card and adopting a picture (STY-4). */
-const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option']);
+/**
+ * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4) and
+ * a quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed), so the tap's own
+ * line says why instead of waiting on a drawing that never starts.
+ */
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -1779,8 +1783,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
                 origin: 'user',
                 ...(confirmedAt !== undefined ? { runAt: confirmedAt } : {})
               });
-              // A one-tap pick or adoption a rule refused (STY-4): the closing `done` says so, so the tap reports no
-              // success (no Undo toast). Its words are already in the chat or the sheet; never an error banner.
+              // A one-tap pick, adoption or quick fix a rule refused (STY-4, fix_panel): the closing `done` says so, so
+              // the tap reports no success (no Undo toast). Its words are already in the chat or the sheet; never an
+              // error banner.
               const outcome = started.outcome;
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
                 refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };

@@ -5,9 +5,11 @@
 // - QUICK_FIXES / quickFixesFor / quickFixInstruction: the chips a drawn panel offers and the words each one sends
 //   (the server screens them like any typed edit).
 // - scopePanelCheck: the page check after one panel was redrawn, kept to that panel (the frames and every other
-//   panel's marks and findings stay the parent's).
+//   panel's marks and findings stay the parent's). pendingPanelCheck: the report the new version is saved with until
+//   that check lands (the parent's frames, so the panel's checked edges hold the whole time).
+// - PANEL_FIX_SAYS: the refusal sentences the server (actions/panelFix.ts) and the chips (panelFixModel) both use.
 
-import { castKindOf, type Character, type ComicDoc, type Page, type Panel, type QcReport } from './doc.js';
+import { castKindOf, type Character, type ComicDoc, type Panel, type QcReport } from './doc.js';
 import type { FixPanelMode } from './ops.js';
 import type { ImageJobKind } from './models.js';
 
@@ -19,6 +21,12 @@ export const PANEL_FIX_HINT_RE = /\bpanels?\s*(?:#\s*)?\d+\b|\b(?:this|that|the|
 
 /** One panel on the comic's locked model, one resolution step down, plus one check run (estimateJobs adds the QC). */
 export const panelFixJobs = (): { kind: ImageJobKind; count: number; label: string }[] => [{ kind: 'panel', count: 1, label: 'panel fix' }];
+
+/** Why a panel of page `n` can't be fixed now, in the words the server refuses with and the chips show beforehand. */
+export const PANEL_FIX_SAYS = {
+  notDrawn: (n: number): string => `Page ${n} isn't drawn yet. Draw it first, then fix a panel.`,
+  notServable: (n: number): string => `Page ${n}'s current take didn't pass the content check, so a panel can't be fixed. Redraw the page safer instead.`
+} as const;
 
 export type QuickFixId = 'hands' | 'match' | 'closer' | 'brighter' | 'expression' | 'say';
 export const QUICK_FIX_IDS: readonly QuickFixId[] = ['hands', 'match', 'closer', 'brighter', 'expression', 'say'];
@@ -193,9 +201,18 @@ export function scopePanelCheck(parent: QcReport | undefined, fresh: QcReport | 
   };
 }
 
-/** The panel a fix is about, by id, with its page (null when either is gone). */
-export const panelOf = (doc: Pick<ComicDoc, 'pages'>, pageId: string, panelId: string): { page: Page; panel: Panel } | null => {
-  const page = doc.pages.find((p) => p.id === pageId);
-  const panel = page?.panels.find((p) => p.id === panelId);
-  return page && panel ? { page, panel } : null;
-};
+/** The line a fixed panel's new version carries until its check lands (and keeps, should the check never run). */
+export const panelCheckPendingLine = (n: number): string => `Panel ${n} was redrawn and hasn't been checked yet. Run a page check to review it.`;
+
+/**
+ * The report a one-panel fix's new version is saved with (its version meta): the parent's report scoped to panel `n`
+ * with nothing fresh, so the frame geometry (and with it the panel's checked edges: panelEditBounds) holds from the
+ * moment the fix lands, every other panel keeps its marks and findings, panel `n` gets an honest pending line and the
+ * score is no higher than 0.5. The page check that runs next replaces it (scopePanelCheck with the fresh reading).
+ * Undefined without a parent report (a page whose edges the person confirmed and never checked). Pure.
+ */
+export function pendingPanelCheck(parent: QcReport | undefined, n: number, now: number = Date.now()): QcReport | undefined {
+  const scoped = scopePanelCheck(parent, undefined, n, now);
+  if (!scoped || !parent) return undefined;
+  return { ...scoped, issues: [panelCheckPendingLine(n), ...scoped.issues.filter((i) => i !== panelCheckMissedLine(n))] };
+}

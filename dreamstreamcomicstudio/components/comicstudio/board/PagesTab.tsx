@@ -262,11 +262,18 @@ export const PageCard: React.FC<{
     studio.openPage(page.id);
   };
   const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
-  // "Fix a panel": targets over the art, one tap opens that panel's quick fixes (large cards on a drawn, servable page).
+  // "Fix a panel": targets over the art, one tap opens that panel's quick fixes (any drawn, servable page card; on a
+  // phone's compact card the fixes open in the bottom sheet).
   const [picking, setPicking] = useState(false);
-  const canPick = drawn && !blocked && !compact && !waiting && !scriptView && page.panels.length > 0;
+  const canPick = drawn && !blocked && !waiting && !scriptView && page.panels.length > 0;
   // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
   const pickOn = picking && canPick;
+  const pickToggleId = `${pageCardId(page.id)}-fix-a-panel`;
+  // Escape on a target: focus goes back to the toggle (still there: open pick mode keeps it) before the layer unmounts.
+  const closePick = () => {
+    document.getElementById(pickToggleId)?.focus({ preventScroll: true });
+    setPicking(false);
+  };
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
   const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
@@ -329,7 +336,7 @@ export const PageCard: React.FC<{
     >
       {pickOn && (
         <Suspense fallback={null}>
-          <PanelPickLayer studio={studio} page={page} byok={byok} {...(prices ? { prices } : {})} onClose={() => setPicking(false)} />
+          <PanelPickLayer studio={studio} page={page} byok={byok} {...(prices ? { prices } : {})} compact={compact} onClose={closePick} />
         </Suspense>
       )}
     </ComicPageView>
@@ -490,7 +497,7 @@ export const PageCard: React.FC<{
         {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
         {!compact && <VersionsButton studio={studio} target={target} label={`Page ${page.n}`} />}
         {canPick && (pickOn || !busy) && (
-          <GhostButton size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
+          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
             {pickOn ? 'Done' : 'Fix a panel'}
           </GhostButton>
         )}

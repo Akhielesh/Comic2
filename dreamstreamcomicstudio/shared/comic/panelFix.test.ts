@@ -8,7 +8,9 @@ import {
   QUICK_FIX_IDS,
   issuePanel,
   panelCheckMissedLine,
+  panelCheckPendingLine,
   panelFixJobs,
+  pendingPanelCheck,
   quickFixInstruction,
   quickFixesFor,
   scopePanelCheck
@@ -154,5 +156,20 @@ describe('scopePanelCheck: the page check after one panel was redrawn', () => {
     expect(scopePanelCheck(undefined, undefined, 2)).toBeUndefined();
     expect(issuePanel("Panel 12's picture is dark")).toBe(12);
     expect(issuePanel('The page is too busy')).toBeNull();
+  });
+
+  it('pendingPanelCheck: the report a fixed version carries until its check returns — the frames kept, "not checked yet" first', () => {
+    const out = pendingPanelCheck(parent, 2, 55)!;
+    // The frames (and so checked panel edges) carry over from the parent at once.
+    expect(out).toMatchObject({ panelBoxes: parent.panelBoxes, panelShapes: parent.panelShapes, beats: parent.beats, crosses: [], boxesFrom: 'vision', checkedAt: 55 });
+    expect(out.issues[0]).toBe(panelCheckPendingLine(2));
+    expect(out.issues).not.toContain(panelCheckMissedLine(2));
+    expect(out.issues).not.toContain('Panel 2: Ana has six fingers.');
+    expect(out.issues).toContain('Panel 3: the cup floats.');
+    expect(out.score).toBeLessThanOrEqual(0.5);
+    expect(out.findings!.map((f) => f.id)).toEqual(['f2']);
+    // The check then replaces it: the parent it scopes onto stays the version it started from.
+    expect(scopePanelCheck(parent, fresh, 2)!.issues).not.toContain(panelCheckPendingLine(2));
+    expect(pendingPanelCheck(undefined, 2)).toBeUndefined();
   });
 });

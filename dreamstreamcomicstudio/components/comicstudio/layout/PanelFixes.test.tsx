@@ -18,6 +18,7 @@ import { PanelFixes } from './PanelFixes';
 import { PanelFixHost } from './PanelFixHost';
 import PanelPickLayer, { pickHint } from './PanelPickLayer';
 import { PagesTab } from '../board/PagesTab';
+import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { __resetPanelFixRuns } from './panelFixModel';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-panel-fix' } }) }));
@@ -209,14 +210,36 @@ describe('PanelFixes: a tap starts the fix at once with its quote', () => {
   });
 
   it('refused (the pre-spend check): its words, nothing drawn, the chips back', async () => {
+    // What act resolves for a blocked fix_panel: the route reports it as `refused` on the closing done event.
     const studio = makeStudio(drawnDoc(), {
       caps: BYOK_CAPS,
-      act: vi.fn(async () => ({ ok: false, error: 'Your balance is too low for this fix.', aborted: false, retryable: false, gated: false, refused: true }))
+      act: vi.fn(async () => ({ ok: false, error: 'Your balance is too low for this fix.', code: 'BILLING_DENIED', aborted: false, retryable: false, gated: false, refused: true }))
     });
     mount(studio);
     fireEvent.click(chip('hands'));
     await waitFor(() => expect(status()).toBe('Your balance is too low for this fix.'));
     expect(section().getAttribute('data-view')).toBe('failed');
+    expect(chip('hands').disabled).toBe(false);
+  });
+
+  it('a refusal ends that fix for good: another panel landing later is not read as this one', async () => {
+    const doc = drawnDoc();
+    const studio = makeStudio(doc, {
+      caps: BYOK_CAPS,
+      act: vi.fn(async () => ({ ok: false, error: "Panel 2 can't be fixed right now.", code: 'VALIDATION', aborted: false, retryable: false, gated: false, refused: true }))
+    });
+    const view = mount(studio);
+    fireEvent.click(chip('hands'));
+    await waitFor(() => expect(section().getAttribute('data-view')).toBe('failed'));
+    // Panel 3's fix (elsewhere) draws and lands from the same start: panel 2's line stays its own refusal.
+    view.rerenderWith({ ...studio, doc: drawnDoc((p) => (p.render = { ...p.render, status: 'rendering', updatedAt: (p.render.updatedAt ?? 0) + 1 })) });
+    expect(section().getAttribute('data-view')).toBe('unavailable');
+    view.rerenderWith({
+      ...studio,
+      doc: drawnDoc((p) => (p.render = { ...p.render, status: 'ready', asset: { ...p.render.asset!, path: NEW }, history: [...p.render.history, p.render.asset!], origin: 'edit', parentPath: FROM, updatedAt: (p.render.updatedAt ?? 0) + 2 }))
+    });
+    expect(section().getAttribute('data-view')).not.toBe('landed');
+    expect(screen.queryByTestId('panel-fix-undo')).toBeNull();
     expect(chip('hands').disabled).toBe(false);
   });
 });
@@ -328,6 +351,11 @@ describe('PanelPickLayer and the thin host', () => {
     expect(pickHint([1, 3], 4)).toBe("Tap a panel to fix it. Panels 1 and 3 can't be fixed on their own yet; open the page to mark an area there.");
     expect(pickHint([1, 2, 3], 3)).toBe("No panel here has checked edges yet, so one can't be fixed on its own. Open the page and mark an area instead.");
     expect(pickHint([], 0)).toBe('This page has no panels to fix.');
+    // A phone's compact card: short, so the hint leaves the art visible ("Edit" is the card's own button).
+    expect(pickHint([], 3, true)).toBe('Tap a panel.');
+    expect(pickHint([2], 3, true)).toBe('Tap a panel. Panel 2: use Edit.');
+    expect(pickHint([1, 3], 4, true)).toBe('Tap a panel. Panels 1 and 3: use Edit.');
+    expect(pickHint([1, 2, 3], 3, true)).toBe('No checked edges yet. Use Edit to mark an area.');
     const doc = makeSampleDoc();
     render(<PanelPickLayer studio={makeStudio(doc, { caps: BYOK_CAPS })} page={doc.pages[0]} byok onClose={vi.fn()} />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
@@ -366,5 +394,51 @@ describe('Pages board: Fix a panel', () => {
     await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
     expect(actCalls(studio)[0]).toMatchObject({ type: 'fix_panel', pageId: PAGE, panelId: PANEL, mode: 'fix', quotedUsd: expect.any(Number) });
     expect(studio.openPage).not.toHaveBeenCalled();
+  });
+
+  it('Escape on a target leaves pick mode with focus back on the "Fix a panel" toggle, not the page body', async () => {
+    const doc = drawnDoc();
+    render(<PagesTab studio={makeStudio(doc, { caps: BYOK_CAPS })} doc={doc} />);
+    const page1 = screen.getByRole('article', { name: 'Page 1' });
+    const toggle = within(page1).getByTestId('fix-a-panel');
+    fireEvent.click(toggle);
+    const layer = await within(page1).findByTestId('panel-pick');
+    const target = within(layer).getByRole('button', { name: 'Fix panel 1' });
+    expect(document.activeElement).toBe(target);
+    fireEvent.keyDown(target, { key: 'Escape' });
+    expect(within(page1).queryByTestId('panel-pick')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  describe('on a phone (compact cards by default)', () => {
+    const DENSITY_KEY = 'cs.pages.cols';
+    beforeEach(() => {
+      try {
+        localStorage.removeItem(DENSITY_KEY);
+      } catch {
+        /* no storage: the phone default holds */
+      }
+    });
+
+    it('the compact card offers "Fix a panel" too; a target opens the fixes as a bottom sheet with a short hint', async () => {
+      const doc = drawnDoc();
+      const studio = makeStudio(doc, { caps: BYOK_CAPS });
+      render(
+        <FormFactorProvider value={formFactorFor({ w: 360, h: 740, coarse: true })}>
+          <PagesTab studio={studio} doc={doc} />
+        </FormFactorProvider>
+      );
+      const page1 = screen.getByRole('article', { name: 'Page 1' });
+      expect(page1.getAttribute('data-density')).toBe('compact');
+      fireEvent.click(within(page1).getByTestId('fix-a-panel'));
+      const layer = await within(page1).findByTestId('panel-pick');
+      expect(within(layer).getByTestId('panel-pick-hint').textContent).toBe('Tap a panel.');
+      fireEvent.click(within(layer).getByRole('button', { name: 'Fix panel 2' }));
+      expect(studio.openPage).not.toHaveBeenCalled();
+      const host = await screen.findByTestId('panel-fix-host');
+      expect(within(host).getAllByTestId('panel-fixes')).toHaveLength(1);
+      expect(screen.getByRole('dialog', { name: 'Fix panel 2' })).toBeTruthy();
+    });
   });
 });

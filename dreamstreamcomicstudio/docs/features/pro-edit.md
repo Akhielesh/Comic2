@@ -425,9 +425,13 @@ copy of the page, a new version. The lettering stays exactly as it was, and Undo
   `AdaptiveSheet`): a popover anchored to the panel on a tablet or a desktop, a bottom sheet on a phone. Clicks inside
   the layer never open the editor. Panels without checked edges get no target, and one line says so: "Tap a panel to
   fix it. Panel 3 can't be fixed on its own yet; open the page to mark an area there." (or "No panel here has checked
-  edges yet…" when none has).
+  edges yet…" when none has). Compact cards (a phone's default two columns) have it too, with a short line that leaves
+  the art visible ("Tap a panel.", "Tap a panel. Panel 3: use Edit.", "No checked edges yet. Use Edit to mark an
+  area."); their fixes open in the bottom sheet. Escape on a target leaves pick mode with focus back on the **Fix a
+  panel** button.
 - **Page editor:** choosing a panel under **Where** shows the same quick fixes under the edit box, after "Mark an area
-  for a local edit". A marked area stays a local edit (no quick fixes).
+  for a local edit", when that panel's edges are checked. Otherwise the scope line under **Where** gives
+  `panelEditBounds`'s reason once and no quick fixes show. A marked area stays a local edit (no quick fixes).
 - **Director:** "fix the hands in panel 2 on page 3" offers the `fix_panel` tool (Director group `layout`,
   `server/src/comic/tools/layout.ts`; its one `when` is a drawn page plus shared `PANEL_FIX_HINT_RE`). A fix the
   Director starts always waits for Approve (gate reason `redraw`): the card quotes it in the person's money words.
@@ -459,7 +463,10 @@ beside the price or a chip (`PanelFixes.test.tsx` checks every class).
 
 **A tap is the direct ask.** It sends `fix_panel {pageId, panelId, mode, instruction, quotedUsd}` at once. The server's
 pre-spend checks still stop it: the balance check refuses with its words, and a price that moved past the quote, the
-confirm-always setting or the budget opens Approve instead.
+confirm-always setting or the budget opens Approve instead. A tap the server blocks (the balance check, no key, a page
+or panel it can't fix) is reported on the stream's closing `done` as `refused` (`fix_panel` is in the route's
+`REFUSAL_REPORTED`, like the library and pick one-taps), so `act` resolves with its words and the tap's line shows them
+with the chips again.
 
 **States** (`layout/panelFixModel.ts`, pure; read from the doc the studio already streams, with no polling and no
 timers):
@@ -470,12 +477,15 @@ timers):
 | ready | the chips and the price line |
 | fixing | "Fixing panel 2 · ≈ $0.04", the tapped chip busy, the others waiting |
 | gated | "Waiting for your Approve in the chat." Declined with nothing drawn: the chips come back |
-| failed / refused | the outcome's or the page's new error words; the chips come back. A run seen drawing that ended without a new drawing: "Panel 2 didn't change. Nothing on the page moved; you can try again." |
-| landed | "Panel 2 fixed · ≈ $0.04", **Undo** (free: `restore_render` to the drawing it started from) and **History** (the page's versions) |
+| failed / refused | the outcome's or the page's new error words; the chips come back. A run that ended without a new drawing (seen drawing, or the page's render touched since the tap while the sheet was closed, e.g. a Stop): "Panel 2 didn't change. Nothing on the page moved; you can try again." |
+| landed | "Panel 2 fixed · ≈ $0.04", **Undo** (free: `restore_render` to the drawing it started from) and **History** (the page's versions); while the page draws something else (another panel's fix) the one busy line instead, with no chips and no Undo |
 | undone | "Back to the earlier take." and the chips again |
 
 The fix in hand is remembered per comic, page and panel while the studio stays open (a module map in the lazy chunk).
-Closing the popover or the sheet keeps Undo. A reload forgets it, and History still has every version.
+Closing the popover or the sheet keeps Undo. A reload forgets it, and History still has every version. A fix that is
+over for sure (refused, a non-retryable error, or ended without a new drawing) keeps its words only while the page shows
+the drawing it started from, and never reads a later drawing (another panel's fix) as its own. A dropped connection
+keeps its words but lets the doc say whether the fix still draws and lands.
 
 **What the server does** (core spend in `jobs.ts`; `actions/panelFix.ts`, `prompts.ts compilePanelFix`,
 `panelize/raster.ts`):
@@ -494,8 +504,14 @@ Closing the popover or the sheet keeps Undo. A reload forgets it, and History st
    rectangle ("The panel changed before this fix could be placed. Choose it again."). The crop is pasted into exactly
    that rectangle of a copy of the page (`pasteIntoCut`, no feather) and saved lossless as a new version (origin
    `edit`, `parentPath` the drawing it started from).
-4. The balloons are left exactly as they were. The page check re-runs once (already in the quote) and its report is
-   scoped to that panel (shared `scopePanelCheck`): the frames and every other panel's entries stay the parent's.
+4. The balloons are left exactly as they were. The new version carries the frame geometry and shape at once
+   (`fixPanelMeta`): the parent's cuts, the parent's stored `aspect` (or none: never the crop's), and a pending report
+   (shared `pendingPanelCheck`: the parent's frames and other panels' entries, first line "Panel 2 was redrawn and
+   hasn't been checked yet. Run a page check to review it."). So panel edges measured only by the page check stay
+   checked for the board's targets, the editor and a second tap. The page check then re-runs once (already in the
+   quote; `letterPage` runs it although the version carries that report) and its report is scoped to that panel
+   (shared `scopePanelCheck` onto the parent's report): the frames and every other panel's entries stay the parent's.
+   It lands only while that version is still the page's drawing.
 5. A failure leaves the page as it was, with the failure's words on it.
 
 The fix's instruction is screened like an edit's (`routes/comic.ts actionInputText`).
@@ -503,12 +519,16 @@ The fix's instruction is screened like an edit's (`routes/comic.ts actionInputTe
 **Tests:**
 
 - `layout/PanelFixes.test.tsx`: chips, price words (governed: no `$`), the tap and its quote, the typed field, gated,
-  refused, failed, landed with Undo and History, undone, the board's pick layer and host.
-- `layout/panelFixModel.test.ts`: the pure states.
-- `board/PageEditor.test.tsx`: the editor block.
+  refused (the shape `act` resolves for the route's `refused`), failed, landed with Undo and History, undone, the
+  board's pick layer and host, Escape's focus, and a phone's compact card.
+- `layout/panelFixModel.test.ts`: the pure states (landed while the page draws again, stopped while the sheet was
+  closed, a finished fix never reading another panel's drawing as its own).
+- `board/PageEditor.test.tsx`: the editor block; a panel without checked edges says why once.
 - `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0`.
-- Server: `jobs.panelFix.test.ts`, `prompts.panelFix.test.ts`, `panelize/raster.test.ts` (golden crop and paste
-  geometry), and shared `panelFix.test.ts` (client quote equals server quote).
+- Server: `jobs.panelFix.test.ts` (with edges from the page check alone, and a page with no stored shape),
+  `prompts.panelFix.test.ts`, `panelize/raster.test.ts` (golden crop and paste geometry), `routes/comic.routes.test.ts`
+  (a blocked tap's `done` carries `refused`), and shared `panelFix.test.ts` (client quote equals server quote; the
+  pending report).
 
 **Left out on purpose:**
 

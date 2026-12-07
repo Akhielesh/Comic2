@@ -4878,7 +4878,7 @@ class RenderRun {
             // Same hand (STY-3): the stored art measured against the drawings ($0) before the check that reads it.
             const styleFit = job.handmadeFit ? undefined : await measurePageFit(ctx, ctx.session.doc, dataUrl);
             const fits = job.handmadeFit ? { handmadeFit: job.handmadeFit } : styleFit ? { styleFit } : {};
-            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: job.panelCheck } : {}) });
+            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}) });
           })().finally(() => (qcMs = Date.now() - startedAt)),
           capped ? undefined : imageCheck()
         ]);
@@ -5523,16 +5523,19 @@ export async function letterPage(
   /**
    * handmadeFit: the style meter's reading of a fresh drawing (Handmade Books; the paper finish made it). styleFit: the
    * free fit of a fresh drawing to the drawings that lead (STY-3, style/pageCheck.ts measurePageFit). panel: one panel
-   * was redrawn (fix_panel) — the report is scoped to it (shared scopePanelCheck), the lettering is left exactly as it
-   * is and the frames are not detected again (only that panel's pixels changed).
+   * was redrawn (fix_panel) as the version at `path` — it is checked although it carries a report (its pending one,
+   * shared pendingPanelCheck), the report is scoped to that panel (shared scopePanelCheck) and lands only while `path`
+   * is still the page's drawing, the lettering is left exactly as it is and the frames are not detected again (only
+   * that panel's pixels changed).
    */
-  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport } } = {}
+  opts: { forceVision?: boolean; handmadeFit?: HandmadeFit; styleFit?: StyleFit; panel?: { n: number; parent?: QcReport; path: string } } = {}
 ): Promise<LetterResult> {
   const doc = ctx.session.doc;
   const page = findPage(doc, pageId);
   if (!page) return { visionRan: false };
   const overlay = doc.format.lettering !== 'in_art';
-  const stored = page.render.asset ? page.render.qc : undefined;
+  // A fixed panel's version carries its pending report (the parent's frames): never a reason to skip its own check.
+  const stored = page.render.asset && !opts.panel ? page.render.qc : undefined;
   // Handmade Books: the check reads the child's own drawing beside the page; the meter's fit (fresh, else stored) joins it.
   const handmadeFit = opts.handmadeFit ?? stored?.handmade?.fit;
   // Your drawings lead (STY-3): the best drawing rides the check beside the page; the fit (fresh, else stored) joins it.
@@ -5611,16 +5614,20 @@ export async function letterPage(
   // Re-read: lines may have been edited while the check ran.
   const current = findPage(ctx.session.doc, pageId);
   if (!current) return { ...(safety ? { safety } : {}), visionRan, ...(visionError ? { visionError } : {}) };
+  // The drawing checked here is still the page's and has no report of its own yet (a fixed panel's version: still the
+  // page's drawing; its pending report is replaced).
+  const unreported = !!current.render.asset && (opts.panel ? current.render.asset.path === opts.panel.path : !current.render.qc);
   // Handmade Books: a fresh drawing whose check could not run still keeps its style meter reading (the bench shows it).
-  if (!qc && opts.handmadeFit && dataUrl && current.render.asset && !current.render.qc) {
+  if (!qc && opts.handmadeFit && dataUrl && unreported) {
     qc = { score: 0.5, issues: ['Automatic page check returned no usable result — balloons were placed from the layout; review them.'], checkedAt: Date.now(), handmade: { fit: opts.handmadeFit } };
   }
   // Your drawings lead: the same, with the free fit alone (the tile still says Same hand or Drifting).
-  if (!qc && !opts.handmadeFit && opts.styleFit && dataUrl && current.render.asset && !current.render.qc) {
+  if (!qc && !opts.handmadeFit && opts.styleFit && dataUrl && unreported) {
     qc = withStyleFinding({ score: 0.5, issues: ['Automatic page check returned no usable result — balloons were placed from the layout; review them.'], checkedAt: Date.now(), style: { fit: opts.styleFit } }, ctx.session.doc);
   }
-  // fix_panel: the fresh reading speaks for the redrawn panel only (no reading: the parent's report says so honestly).
-  if (opts.panel && dataUrl && current.render.asset && !current.render.qc) qc = scopePanelCheck(opts.panel.parent, qc, opts.panel.n);
+  // fix_panel: the fresh reading speaks for the redrawn panel only (no reading: the parent's report says so honestly),
+  // and only on the version it read (the page moved on: nothing is written).
+  if (opts.panel) qc = dataUrl && unreported ? scopePanelCheck(opts.panel.parent, qc, opts.panel.n) : undefined;
   // A shape mismatch is a QC fact too (the board and the timeline show it).
   const r = current.render;
   if (qc && r.asset && r.aspect && !aspectMatches(r.aspect, r.asset.w, r.asset.h)) {

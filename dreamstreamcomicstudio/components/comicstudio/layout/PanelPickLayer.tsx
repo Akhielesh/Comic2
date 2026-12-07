@@ -19,24 +19,29 @@ export interface PanelPickLayerProps {
   page: Page;
   byok: boolean;
   prices?: PriceBook;
-  /** Leave pick mode (Escape on a target). */
+  /** Leave pick mode (Escape on a target). The owner puts focus back on its "Fix a panel" toggle. */
   onClose: () => void;
   /** Open this panel's fixes at once (the QA scene). */
   initialPanelId?: string;
+  /** A compact board card (two columns on a phone): the hint is short, so it leaves the art visible. */
+  compact?: boolean;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
 
-/** The one line over the art: what to do, and which panels can't be fixed on their own yet. */
-export const pickHint = (missing: number[], total: number): string => {
-  if (!total) return 'This page has no panels to fix.';
-  if (missing.length >= total) return "No panel here has checked edges yet, so one can't be fixed on its own. Open the page and mark an area instead.";
-  if (!missing.length) return 'Tap a panel to fix it.';
+/** The one line over the art: what to do, and which panels can't be fixed on their own yet ("Edit" is the card's button). */
+export const pickHint = (missing: number[], total: number, compact = false): string => {
+  if (!total) return compact ? 'No panels to fix.' : 'This page has no panels to fix.';
+  if (missing.length >= total) {
+    return compact ? 'No checked edges yet. Use Edit to mark an area.' : "No panel here has checked edges yet, so one can't be fixed on its own. Open the page and mark an area instead.";
+  }
+  if (!missing.length) return compact ? 'Tap a panel.' : 'Tap a panel to fix it.';
   const which = missing.length === 1 ? `Panel ${missing[0]}` : `Panels ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`;
+  if (compact) return `Tap a panel. ${which}: use Edit.`;
   return `Tap a panel to fix it. ${which} can't be fixed on ${missing.length === 1 ? 'its' : 'their'} own yet; open the page to mark an area there.`;
 };
 
-const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, prices, onClose, initialPanelId }) => {
+const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, prices, onClose, initialPanelId, compact = false }) => {
   const targets = page.panels.map((panel) => ({ panel, bounds: panelEditBounds(page, panel.n) }));
   const missing = targets.filter((t) => !t.bounds.ok).map((t) => t.panel.n);
   const [openId, setOpenId] = useState<string | null>(initialPanelId && page.panels.some((p) => p.id === initialPanelId) ? initialPanelId : null);
@@ -101,9 +106,12 @@ const PanelPickLayer: React.FC<PanelPickLayerProps> = ({ studio, page, byok, pri
       <p
         role="status"
         data-testid="panel-pick-hint"
-        className="pointer-events-none absolute inset-x-2 bottom-2 m-0 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-strong)] px-2 py-1 text-center text-[11.5px] leading-snug text-[var(--ds-ink)]"
+        className={cn(
+          'pointer-events-none absolute m-0 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-strong)] text-center leading-snug text-[var(--ds-ink)]',
+          compact ? 'inset-x-1 bottom-1 px-1.5 py-0.5 text-[11px]' : 'inset-x-2 bottom-2 px-2 py-1 text-[11.5px]'
+        )}
       >
-        {pickHint(missing, page.panels.length)}
+        {pickHint(missing, page.panels.length, compact)}
       </p>
       {openId && (
         <PanelFixHost open onClose={close} anchorRef={anchorRef} studio={studio} pageId={page.id} panelId={openId} byok={byok} prices={prices} />

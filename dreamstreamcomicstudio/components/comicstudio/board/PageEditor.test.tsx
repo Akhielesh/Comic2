@@ -194,6 +194,16 @@ describe('PageEditor', () => {
     expect(screen.queryByTestId('panel-fixes')).toBeNull();
   });
 
+  it('a panel without checked edges says why once (the scope line), with no quick fixes repeating it', async () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '3' } });
+    const reason = /This panel has no verified rectangular boundary yet/;
+    expect(document.getElementById('pe-panel-scope')).toHaveTextContent(reason);
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(screen.getAllByRole('status').filter((el) => reason.test(el.textContent ?? ''))).toHaveLength(1);
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+  });
+
   it('previews verified panel bounds and sends one panel edit without altering the document', () => {
     const { studio } = open('pg_1', withPanelBounds());
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'Give Arjun his beard' } });
