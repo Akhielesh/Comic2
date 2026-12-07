@@ -2,7 +2,8 @@
 // for my story" (cheap style boards, gated like any spend) and "describe your own".
 // Picking a preset drafts the style bible instantly (a `style` patch, no LLM).
 // Preset tiles show each look's picture through LookArt: static art in the first render, with no
-// library index and no backend call (free either way).
+// library index and no backend call (free either way). Under the grid, where COMIC_LIBRARY_PRESET_BOARD admits the
+// person, the six presets with sample art offer "Use this look": the words with the picture (style/PresetLookRow.tsx).
 
 import React, { useState } from 'react';
 import { Check, Lock, PenLine, Sparkles } from 'lucide-react';
@@ -19,6 +20,7 @@ import type { StudioActOutcome, StudioController } from '../../types';
 import { GhostButton, PrimaryButton, SectionLabel, cx } from '../ui';
 import { YourDrawingsTile } from '../../style/YourDrawingsTile';
 import { useStyleSwitch } from '../../style/useStyleSwitch';
+import { PresetLookRow } from '../../style/PresetLookRow';
 
 import { FOCUS_RING, TWO_LINE_TEXT } from '../../../chat/studioDesign';
 /** Ops that make a preset the (drafted) style: one function, the board's (board/boardModel.ts). */
@@ -55,6 +57,8 @@ interface StylePanelBodyProps extends StylePanelProps {
   /** A preset becomes the style (default: the patch as before). */
   applyPreset?(preset: StylePreset): void;
   top?: React.ReactNode;
+  /** Under the preset grid: "Use this look" for the presets with sample art (STY-5, style/PresetLookRow.tsx). */
+  below?: React.ReactNode;
 }
 
 export const StylePanel: React.FC<StylePanelProps> = (props) =>
@@ -64,13 +68,18 @@ const StylePanelWithDrawings: React.FC<StylePanelProps & { studio: StudioControl
   const sw = useStyleSwitch(props.studio);
   return (
     <>
-      <StylePanelBody {...props} applyPreset={(preset) => sw.applyPreset(props.doc, preset)} top={<YourDrawingsTile studio={props.studio} variant="compact" edit={sw.edit} />} />
+      <StylePanelBody
+        {...props}
+        applyPreset={(preset) => sw.applyPreset(props.doc, preset)}
+        top={<YourDrawingsTile studio={props.studio} variant="compact" edit={sw.edit} />}
+        below={<PresetLookRow studio={props.studio} />}
+      />
       {sw.toasts}
     </>
   );
 };
 
-const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDescribeOwn, onDone, byok = false, caps, applyPreset, top }) => {
+const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDescribeOwn, onDone, byok = false, caps, applyPreset, top, below }) => {
   const [confirming, setConfirming] = useState<StylePreset | null>(null);
   const cost = useCostFormat({ byok, caps });
   const prices = useStudioPrices({ doc });
@@ -191,6 +200,7 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
           })}
         </div>
       </div>
+      {below}
     </div>
   );
 };

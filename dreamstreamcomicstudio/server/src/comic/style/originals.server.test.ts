@@ -451,6 +451,23 @@ describe('a preset’s sample picture (COMIC_LIBRARY_PRESET_BOARD)', () => {
     await ctx.settled();
   });
 
+  it('its picture already in Style under another preset’s words: a tap makes it lead again, nothing copied twice', async () => {
+    const { ctx, doc } = setup(hereDoc(), { ...ON, presetBoard: true });
+    ctx.assetsFake.files.set(PREVIEW, `data:image/png;base64,${(await sharp({ create: { width: 640, height: 640, channels: 3, background: '#88aacc' } }).png().toBuffer()).toString('base64')}`);
+    await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    // The grid's tile for another preset: its words, the lead handed back (boardModel presetOps); the picture stays.
+    await startAction(ctx, { type: 'use_preset', presetId: 'noir-ink', switchFrom: 'samples' }, { confirmed: true, origin: 'user' });
+    expect(doc().style).toMatchObject({ presetId: 'noir-ink' });
+    expect(doc().style.lead).toBeUndefined();
+    const out = await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });
+    expect(out.outcome.status).toBe('done');
+    expect(styleSamplesOf(doc())).toHaveLength(1);
+    expect(doc().style).toMatchObject({ presetId: 'watercolor-storybook', lead: 'samples', strength: 'inspired' });
+    expect(presetArtLed(doc())).toBe(true);
+    await ctx.settled();
+  });
+
   it('off (the default): the preset’s words only, no picture', async () => {
     const { ctx, doc } = setup(hereDoc(), ON);
     await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });

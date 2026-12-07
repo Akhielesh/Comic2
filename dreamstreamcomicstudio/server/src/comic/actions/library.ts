@@ -147,10 +147,12 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   // drawings are not in Style (they would mix with a stranger's sample: the words lead then, as before).
   let art: RefAsset | null = null;
   let boardNote = '';
+  // Its picture is in Style already (a tap before, then another preset's words): it leads again with these words.
+  let hasArt = false;
   const own = handSamplesOf(doc).length > 0;
   if (action.withBoard && presetBoardOn(ctx.caps) && styleSamplesOn(ctx.caps) && isSampleLook(preset.id) && !own) {
-    const has = styleSamplesOf(doc).some((r) => r.provenance?.kind === 'preset' && r.provenance.presetId === preset.id);
-    if (!has) {
+    hasArt = styleSamplesOf(doc).some((r) => r.provenance?.kind === 'preset' && r.provenance.presetId === preset.id);
+    if (!hasArt) {
       let preview: AssetRef | null = null;
       try {
         preview = await boardLookup(preset.id);
@@ -179,14 +181,15 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
       art = null;
     }
   }
-  const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art ? [] : unlead), ...cardOps, ...artOps];
+  const relead: DocOp[] = hasArt && live.style.lead !== 'samples' ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
+  const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
   ctx.session.commit(ops, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user'), label: `Style: ${preset.name}` });
   if (art) {
     void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
     measureAfter(ctx, ops);
   }
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
-  const withArt = art ? ' Its sample picture is in Style as a style source.' : '';
+  const withArt = art || hasArt ? ' Its sample picture is in Style as a style source.' : '';
   const message = `Style set to “${preset.name}”.${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`;
   // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
   say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');

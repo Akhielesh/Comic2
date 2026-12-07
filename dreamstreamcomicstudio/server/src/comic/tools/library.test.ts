@@ -205,9 +205,12 @@ describe('use_preset action', () => {
     });
     const session = newSession(kidsDoc());
     const out = await runUsePreset(testContext(session), { type: 'use_preset', presetId: 'noir-ink', withBoard: true }, { confirmed: true });
-    expect(out.outcome.message).toMatch(/comparison only/);
+    // STY-5: off, the words only (the picture is never the board, and never named when it is not added).
+    expect(out.outcome.message).toMatch(/^Style set to “Noir ink”\./);
+    expect(out.outcome.message).not.toMatch(/sample picture/);
     expect(looked).toBe(0);
     expect(session.doc.style.board).toBeFalsy();
+    expect(session.doc.style.refs ?? []).toEqual([]);
     __setPresetBoardLookup(prev);
   });
 
