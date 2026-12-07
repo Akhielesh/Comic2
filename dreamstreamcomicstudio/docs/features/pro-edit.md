@@ -24,6 +24,11 @@ PE-FONTS, PE-SHELL and PE-INSPECT are merged (§6); the parts `compose`, `kit`, 
 controls in the inspector render but stay behind it. The lead decisions taken at the S2b integration are in §10, with
 the invented numbers and designs to review before the flip.
 
+**Release 4, dr-panelfix:** Fix one panel (§11). A drawn panel's quick fixes (hands, match the sheet, closer, brighter,
+an expression, say what's wrong) redraw only that panel in the same hand, with the cost stated, Undo and History. They
+are on the Pages board, in the page editor and through the Director. This is not behind the Pro switch: it is a paid
+image step like an edit.
+
 Plan: the master plan, Program 2 (§2.1–§2.12). Packages after PE-0: PE-1 (S2) PE-SERVER, PE-COMPOSE, PE-FX,
 PE-MOTION-ENGINE, PE-LETTER, PE-FONTS, PE-SHELL, PE-INSPECT; PE-2 (S3); PE-3 (S4); PE-4 (S5).
 
@@ -406,3 +411,107 @@ over the page and above the zoom controls), `lettering/LetteringInspector.test.t
 - **D15 (a), D16 (b):** the PE-FONTS row in §6.
 - **D17 (a):** §8.
 - **D18 (a):** `docs/features/pro-pages.md` §9 (B1 composition).
+
+## 11. Fix one panel (dr-panelfix, release 4)
+
+**What the person gets.** A drawn panel can be fixed on its own: it is drawn again in the same hand and pasted into a
+copy of the page, a new version. The lettering stays exactly as it was, and Undo puts the earlier take back.
+
+**Where.**
+
+- **Pages board:** a drawn page card has **Fix a panel** (ink, `aria-pressed`). It turns on a layer over the art with
+  one target per panel whose edges are checked (`PanelPickLayer`: a dashed outline and the panel number; keyboard users
+  land on the first target, Escape leaves). A tap opens that panel's quick fixes in a thin host (`PanelFixHost`,
+  `AdaptiveSheet`): a popover anchored to the panel on a tablet or a desktop, a bottom sheet on a phone. Clicks inside
+  the layer never open the editor. Panels without checked edges get no target, and one line says so: "Tap a panel to
+  fix it. Panel 3 can't be fixed on its own yet; open the page to mark an area there." (or "No panel here has checked
+  edges yet…" when none has).
+- **Page editor:** choosing a panel under **Where** shows the same quick fixes under the edit box, after "Mark an area
+  for a local edit". A marked area stays a local edit (no quick fixes).
+- **Director:** "fix the hands in panel 2 on page 3" offers the `fix_panel` tool (Director group `layout`,
+  `server/src/comic/tools/layout.ts`; its one `when` is a drawn page plus shared `PANEL_FIX_HINT_RE`). A fix the
+  Director starts always waits for Approve (gate reason `redraw`): the card quotes it in the person's money words.
+- **The reader:** no entry here. A tap there turns the page; VIS-1's Panel sheet takes `PanelFixes` as its Fix tab
+  (never two sheets for one tap).
+
+**The quick fixes** (`components/comicstudio/layout/PanelFixes.tsx`, one self-contained component in a lazy chunk;
+props `studio, pageId, panelId, byok, prices`). The chips come from shared `quickFixesFor` in this order:
+
+| Chip | Mode | Sends |
+|---|---|---|
+| Fix the hands | fix | natural, readable poses with the right number of fingers; nothing else changes |
+| Match Maya to the sheet (the panel's first cast member with a drawn sheet) | fix | face, hair, outfit and colours as on the sheet |
+| Closer shot | redraw | the same moment framed tighter on the main subject |
+| Brighter | fix | lift the lighting and colours; keep the drawing |
+| Change Maya's expression… (the panel's first named cast member) | fix | asks first ("Maya's new expression"), then sends it |
+| Say what's wrong | fix | asks first ("What is wrong in this panel?"), then sends the words |
+
+Kid words come from the person's voice (`useVoice`: "Make Maya look right", "Move in closer", "Tell me what to fix",
+"Fix panel 2", "Only panel 2 changes. The words stay."). Nothing says "child", an age or a name other than the cast's.
+Chips are `GhostButton size="sm"`, at least 44 px tall on coarse pointers. A typed field closes on Escape without
+closing the sheet.
+
+**Cost words.** One line names the price once for every chip (each chip's `aria-describedby` points at it): "Draws only
+panel 2 again, in the same hand. The lettering stays. Each fix: ≈ $0.04." People on DreamStream's allowance read a
+share of their usage, never `$`. The price is shared `estimateDocJobs(doc, panelFixJobs(), {byok, prices})`, the
+same list the server's quote prices (one panel on the comic's model, plus the page check). Ink only: no colour on or
+beside the price or a chip (`PanelFixes.test.tsx` checks every class).
+
+**A tap is the direct ask.** It sends `fix_panel {pageId, panelId, mode, instruction, quotedUsd}` at once. The server's
+pre-spend checks still stop it: the balance check refuses with its words, and a price that moved past the quote, the
+confirm-always setting or the budget opens Approve instead.
+
+**States** (`layout/panelFixModel.ts`, pure; read from the doc the studio already streams, with no polling and no
+timers):
+
+| State | Shows |
+|---|---|
+| no fix can start | one quiet line: "Page 1 isn't drawn yet…", "Page 1 is being drawn…", the content-check sentence, or `panelEditBounds`'s own reason ("This panel has no verified rectangular boundary yet. Mark an area inside the panel to edit it safely.") |
+| ready | the chips and the price line |
+| fixing | "Fixing panel 2 · ≈ $0.04", the tapped chip busy, the others waiting |
+| gated | "Waiting for your Approve in the chat." Declined with nothing drawn: the chips come back |
+| failed / refused | the outcome's or the page's new error words; the chips come back. A run seen drawing that ended without a new drawing: "Panel 2 didn't change. Nothing on the page moved; you can try again." |
+| landed | "Panel 2 fixed · ≈ $0.04", **Undo** (free: `restore_render` to the drawing it started from) and **History** (the page's versions) |
+| undone | "Back to the earlier take." and the chips again |
+
+The fix in hand is remembered per comic, page and panel while the studio stays open (a module map in the lazy chunk).
+Closing the popover or the sheet keeps Undo. A reload forgets it, and History still has every version.
+
+**What the server does** (core spend in `jobs.ts`; `actions/panelFix.ts`, `prompts.ts compilePanelFix`,
+`panelize/raster.ts`):
+
+1. `fixPanelProblem` refuses before any quote:
+   - a page that isn't drawn or whose take is blocked;
+   - mode `draw` or `extend`, with its reason;
+   - `fix` without words;
+   - a marked area outside the panel;
+   - a panel without checked edges (`panelEditBounds`, the editor's rule).
+2. The run takes the panel's rectangle from `panelEditBounds`. Image 1 is the crop with a little context
+   (`cropForPanel`, `PANEL_CROP_CONTEXT`) and Image 2 is the whole page for continuity. Then come the panel's cast
+   sheets, and the best drawing (`sampleSet`) when the person's drawings lead, exactly as an edit carries them. It is
+   one prompt, run as the `panel` job.
+3. Before drawing and again before placing, the run checks that the page still shows the same drawing and the same
+   rectangle ("The panel changed before this fix could be placed. Choose it again."). The crop is pasted into exactly
+   that rectangle of a copy of the page (`pasteIntoCut`, no feather) and saved lossless as a new version (origin
+   `edit`, `parentPath` the drawing it started from).
+4. The balloons are left exactly as they were. The page check re-runs once (already in the quote) and its report is
+   scoped to that panel (shared `scopePanelCheck`): the frames and every other panel's entries stay the parent's.
+5. A failure leaves the page as it was, with the failure's words on it.
+
+The fix's instruction is screened like an edit's (`routes/comic.ts actionInputText`).
+
+**Tests:**
+
+- `layout/PanelFixes.test.tsx`: chips, price words (governed: no `$`), the tap and its quote, the typed field, gated,
+  refused, failed, landed with Undo and History, undone, the board's pick layer and host.
+- `layout/panelFixModel.test.ts`: the pure states.
+- `board/PageEditor.test.tsx`: the editor block.
+- `qa/app/scenes/panel-fixes.tsx`: `&who=key`, `&state=landed`, `&open=0`.
+- Server: `jobs.panelFix.test.ts`, `prompts.panelFix.test.ts`, `panelize/raster.test.ts` (golden crop and paste
+  geometry), and shared `panelFix.test.ts` (client quote equals server quote).
+
+**Left out on purpose:**
+
+- More than one panel from the UI: one panel per tap. A Director ask about several panels gates each one.
+- Modes `draw` and `extend`: refused with a reason. LAY-3 adds extend.
+- Guessing a panel's edges: the editor's marked-area edit stays the way to fix a panel without checked edges.
