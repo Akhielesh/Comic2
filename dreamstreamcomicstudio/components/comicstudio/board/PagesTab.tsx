@@ -16,7 +16,7 @@
 //   • one price per spend: while a page-render approval is open, the header's draw-all and selection and every card
 //     that approval draws show "Waiting for your OK above" instead of their own button and price.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { aspectMismatch } from '../../../shared/comic/book';
@@ -58,6 +58,9 @@ import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/same
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
+
+/** Fix one panel (docs/features/pro-edit.md § Fix one panel): the pick layer and its quick fixes load on first use. */
+const PanelPickLayer = React.lazy(() => import('../layout/PanelPickLayer'));
 
 /** '1' = large cards, '2' = compact cards (two columns on a phone). mobile.md §3.1. */
 export type PagesDensity = '1' | '2';
@@ -259,6 +262,11 @@ export const PageCard: React.FC<{
     studio.openPage(page.id);
   };
   const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
+  // "Fix a panel": targets over the art, one tap opens that panel's quick fixes (large cards on a drawn, servable page).
+  const [picking, setPicking] = useState(false);
+  const canPick = drawn && !blocked && !compact && !waiting && !scriptView && page.panels.length > 0;
+  // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
+  const pickOn = picking && canPick;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
   const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
@@ -303,6 +311,7 @@ export const PageCard: React.FC<{
       srcWidth={blocked ? undefined : () => imageUrl}
       urlForPath={(path, widthPx) => studio.urlFor(path, widthPx ? { width: widthPx } : undefined)}
       alt={`Page ${page.n}`}
+      className={pickOn ? 'isolate' : undefined}
       overlay={
         <RenderOverlay
           status={status}
@@ -317,7 +326,13 @@ export const PageCard: React.FC<{
           compact
         />
       }
-    />
+    >
+      {pickOn && (
+        <Suspense fallback={null}>
+          <PanelPickLayer studio={studio} page={page} byok={byok} {...(prices ? { prices } : {})} onClose={() => setPicking(false)} />
+        </Suspense>
+      )}
+    </ComicPageView>
   );
 
   return (
@@ -474,6 +489,11 @@ export const PageCard: React.FC<{
         {!waiting && (status === 'failed' || status === 'stale' || status === 'planned' || (status === 'ready' && !compact)) && <PriceNote id={priceId}>{cost.quote(price)}</PriceNote>}
         {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
         {!compact && <VersionsButton studio={studio} target={target} label={`Page ${page.n}`} />}
+        {canPick && (pickOn || !busy) && (
+          <GhostButton size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="fix-a-panel" aria-label={pickOn ? `Done fixing panels on page ${page.n}` : `Fix a panel on page ${page.n}`}>
+            {pickOn ? 'Done' : 'Fix a panel'}
+          </GhostButton>
+        )}
         <GhostButton size="xs" aria-haspopup="dialog" aria-label={`Review continuity on page ${page.n}`} onClick={() => setReviewContinuity(true)}>Continuity</GhostButton>
         {letteringEntry && (
           <GhostButton size="xs" onClick={openLettering} aria-label={`Edit lettering on page ${page.n}`} className="ml-auto" data-testid="edit-lettering">

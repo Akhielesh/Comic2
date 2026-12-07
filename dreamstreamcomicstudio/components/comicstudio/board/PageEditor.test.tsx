@@ -180,6 +180,20 @@ describe('PageEditor', () => {
     expect(screen.queryByTestId('region-chip')).toBeNull();
   });
 
+  it('picking a panel offers its quick fixes under the edit (docs/features/pro-edit.md § Fix one panel); a tap redraws only that panel', async () => {
+    const { studio } = open('pg_1', withPanelBounds());
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '3' } });
+    const fixes = await screen.findByTestId('panel-fixes');
+    expect(within(fixes).getByRole('heading', { name: 'Quick fixes · panel 3' })).toBeInTheDocument();
+    fireEvent.click(within(fixes).getByRole('button', { name: 'Fix the hands' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
+    expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', pageId: 'pg_1', panelId: 'pg_1_p3', mode: 'fix', quotedUsd: expect.any(Number) }));
+    // A marked area is a local edit, not a panel fix.
+    fireEvent.change(screen.getByLabelText('Panel to change'), { target: { value: '' } });
+    expect(screen.queryByTestId('panel-fixes')).toBeNull();
+  });
+
   it('previews verified panel bounds and sends one panel edit without altering the document', () => {
     const { studio } = open('pg_1', withPanelBounds());
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'Give Arjun his beard' } });

@@ -167,6 +167,9 @@ import {
   type ToolsDetent
 } from '../mobile/editor/editorModel';
 
+/** Fix one panel (docs/features/pro-edit.md § Fix one panel): the chosen panel's quick fixes, loaded on first use. */
+const PanelFixes = React.lazy(() => import('../layout/PanelFixes'));
+
 type Mode = EditorMode;
 
 /**
@@ -1463,6 +1466,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setPanelN(undefined);
   };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
+  // The chosen panel ("Where"), for its quick fixes on a drawn, servable page (they say themselves while it draws).
+  const fixPanel = panelN && !region && artOk ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
   const changeMode = (m: Mode) => {
     setMode(m);
     setAddKind(null);
@@ -2212,6 +2217,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         <p className="mt-1.5 text-[11px] leading-snug text-[var(--ds-muted)]">
           Mark an area for a local edit. The previous version is kept below.
         </p>
+        {fixPanel && (
+          <Suspense fallback={null}>
+            <PanelFixes key={fixPanel.id} studio={studio} pageId={sourcePage.id} panelId={fixPanel.id} byok={byok} {...(prices ? { prices } : {})} className="mt-3 border-t border-[var(--ds-hairline)] pt-3" />
+          </Suspense>
+        )}
       </section>
       <PageObjects doc={doc} page={sourcePage} studio={studio} region={region} onMark={() => changeMode('markup')} />
     </>
