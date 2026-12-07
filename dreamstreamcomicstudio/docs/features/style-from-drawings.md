@@ -6,7 +6,9 @@ style (a preset, a written spec, the default) step back: the drawings are the st
 plan. STY-1 (§1-13) makes the drawings lead; STY-2 (§15-22) studies them once, for a small stated price, and shows what
 it learned as the Look card the person corrects with taps; STY-4 (§23) lets a picture the person already has (from
 another of their comics or their Image workspace) become the look, a character or a place, free, and says in one
-sentence why when a rule keeps one out; STY-3 and STY-5 build on them (§14).
+sentence why when a rule keeps one out; STY-5 (§24) lets the nine published Studio Originals' real looks lead a new
+or existing comic, alone or mixed with the person's drawings one trait at a time, free with Undo; STY-3 builds on them
+(§14).
 
 ## 1. The switch: `COMIC_STYLE_SAMPLES`
 
@@ -197,8 +199,9 @@ drawings never reach `pub/` or public storage. `isOwnRefLane` is unchanged. Tele
 
 ## 14. Left for later
 
-- STY-3: the style meter, the page-1 pause and measuring after each page save. STY-5: the Studio Originals' kits and
-  presets as sources (STY-4 brought the person's own comics and Image workspace, §23). STY-2's own deferrals are in §22.
+- STY-3: the style meter, the page-1 pause and measuring after each page save. The Studio Originals' kits and the
+  presets' pictures as sources came with STY-5 (§24), after the person's own comics and Image workspace (STY-4, §23).
+  STY-2's own deferrals are in §22.
 - dr-panelfix (release 4) carries the best drawing in `compilePanelFix` the way edits do.
 - Sheets and the cover do not go out of date when the drawings start to lead (pages do).
 - The Style panel's Undo toast lives while the panel is open; Ctrl+Z still undoes from the studio's stack.
@@ -465,7 +468,7 @@ offered step:
 | Code | Words | Offered |
 |---|---|---|
 | `other_member` | "That comic belongs to another member, so I can't copy its art. These have a similar feel:" | 3 closest looks |
-| `held_original` | "That Studio Original isn't out yet." | the closest looks (fed by STY-5) |
+| `held_original` | "That Studio Original isn't out yet." | the closest published Originals' looks (§24) |
 | `over_rating` | "That one is rated above this comic's PG limit." (this comic's own limit named) | the closest looks at or under it |
 | `blocked` | "That image didn't pass the content check, so it can't be used as a reference." | nothing |
 | `photo_as_style` | "That's a photo, so it shows who someone is, not a drawing style." | [Use it for a character] (then "Which character?") |
@@ -582,8 +585,189 @@ off, so the group never takes another group's seat under the 30-tool cap. `GROUP
 - The Hands On Look shelf is not built; the sheet opens from the three places above.
 - "Let others borrow this look", a creator's opt-in, is not built (owner decision 9): another member's comic is always
   refused with the closest looks.
-- The Studio Originals' kits and presets as sources (`held_original` fed with real data): STY-5. The rule and its card
-  exist and are tested with a synthetic held source.
+- (Done in STY-5, §24: the Studio Originals' kits and the presets' pictures as sources, and `held_original` fed with
+  the real held books.)
 - My images shows the workspace's first page only (no More yet), and `find_images` lists the newest workspace pictures:
   no prompt is stored with them to search.
-- Closest looks rank the six looks with sample art only.
+- Closest looks ranked the six looks with sample art only; STY-5 adds the nine kits (§24).
+
+## 24. Studio Originals as looks (STY-5)
+
+Each of the nine published Studio Originals carries its real look: two or three crops cut from its own pages (a setting,
+a prop or a texture; never a face or a figure), the words of that look and its palette. A signed-in reader can start a
+new comic led by it ("Start a comic like this"), add it to a comic they already have ("Use this look"), ask for it by
+name in the chat, and mix it with their own drawings one trait at a time. Adopting a look is free and instant, with
+Undo, and sends nothing to a model. Tide and Bubble are held (owner decision 11): they are never a source. Behind the
+same switch (§1): off, `library_use` answers today's "Your library isn't available yet.", New comic starts from the
+brief's words alone (the server ignores `styleSource`), and the Director's tools and prompts are today's.
+
+### The kits (`shared/comic/originalStyles.ts`, `originalStyles.data.ts`)
+
+| Book | Crops |
+|---|---|
+| The Last Orchard on Six | p12 a glass-roofed hall of open doors; p5 bark with wrapped graft tags |
+| The Fox Who Borrowed Tomorrow | p6 porcelain cups on an old wooden table; p4 brass gears and filigree |
+| Table Nine Is Missing | p1 diner chairs on a checkered floor; p4 a star-topped table with chrome trim |
+| The Harbor That Listened | p4 a bowl of buttons on blue felt; p14 stepped rooftops and bunting |
+| The Girl in the Margin | p18 a tea ring on paper and wood grain; p20 an easel above pencil studies |
+| The Weaver and the Seventh Parrot | p13 folded cloths ringed with thread; p6 a basket of thread spools; p7 a woven mat and patterned border |
+| West of the Glass Hills | p4 stone spires over a valley; p17 a print roller and a fresh map |
+| The Night Garden Atlas | p8 ivy leaves and a trumpet flower; p14 a drawn ladder and window box; p12 a fire escape and washing line |
+| Four Letters and a Hat Shop | p1 a shop window under a striped awning; p13 paint pots and a brush on a table |
+
+A kit is `{key, title, crops: {page, sha256, box, what, alt}[], profile: {medium, finish, colour, traits, never,
+summary, palette}, fp, thumb}`. The boxes and words were chosen by eye from every page; each crop's long side is at
+least 480 source pixels (`KIT_CROP_MIN_PX`). `originalStyles.data.ts` is generated by `scripts/ops/originalStyleKits.ts`
+and holds only numbers, hashes and colours: each page's sha256, each crop's fingerprint, the kit's centre and palette.
+The same script writes `public/assets/original-looks/<key>.webp`, a small picture of the look for the sheet, the
+chat tiles and the notes. `server/assets/originals/` is read, never written. No kit word names a child, an age, a person,
+an artist or a brand (`shared/comic/originalStyles.test.ts` runs the banned-words check over every word).
+
+### Use this look (Library card, End card, `style/UseLookSheet.tsx`)
+
+On a published Original's Library card, a signed-in reader gets one row of actions: **Start a comic like this** and
+**Use this look**, in the card's own action style (side by side where the card has the room, one under the other on a
+phone's card, each a 44 px target), whose names say the book ("Start a comic like West of the Glass Hills", "Use the
+look of West of the Glass Hills"). Signed out, the card keeps Start a comic like this alone (sign-up first). The same row ends the Original's reader for a
+signed-in reader who is not its owner (`public-library.md` § A Studio Original's look). LAY-5 adds "Use this page design" to the
+same row later.
+
+Use this look opens one sheet ("Use the look of West of the Glass Hills", "Free · you can undo it"): a popover on the
+button on tablets and desktops, a full-width bottom sheet on phones (two columns held sideways), rows of 56 px.
+**New comic** ("Starts with this look") comes first, then the person's newest 6 comics ("Adds the look") and **More…**
+for the rest in the same list. The comics are the list App already holds: the sheet fetches nothing. "Loading your
+comics…" is said in a polite live region; with no comics yet only New comic shows. Focus stays in the sheet and goes
+back to the button; the arrow keys move between rows (mirrored right to left); Escape closes it.
+
+- **New comic** is Start a comic like this (below).
+- **A comic** opens it, and once it has loaded the look is adopted there (`style/PendingLookAdopt.tsx`, a
+  `library_use` of `original:<key>` through `useAdopt`, once per opening): "Added the look of West of the Glass Hills
+  · free · Undo". Undo removes exactly the crops that adoption added and puts the lead, the strength and the look's
+  status back (`adoptUndoOps`). A look already there says so in one line with no Undo. A comic rated under PG says
+  why, with the closest looks, as a refusal note.
+
+### Start a comic like this
+
+The New comic form opens with the book's brief. Its "Format:" and "Art direction:" lines replace the ones already in
+the idea, never stack under them (ag-shell's rule). While the idea still holds the look's Art direction line, the
+create request carries `styleSource: {kind: 'original', key}` (a person who deletes or rewrites that line starts
+without it). `POST /api/comic/projects` takes it only for the nine published keys (a held or unknown key is a 400),
+creates the comic, then adopts the kit (`adoptOriginal`) before the first message: the crops as inspiration samples,
+the lead `samples` at **Inspired** (published art, owner decision 10; Exactly stays one tap away on the card), and the
+kit's traits, palette and summary in the profile. A refusal or a failure never blocks creation; the answer's `look`
+says what happened and the studio shows a refusal's one sentence once. The Director's draft never turns the brief's
+Art direction line into a style spec or a colour mode when a kit leads (`directorDraft.ts`).
+
+### The Look card with an Original (`style/LookCard.tsx`, `lookModel.ts`, `shared/comic/style/mix.ts`)
+
+`lookProfileOf` is the one merged view the pages, the writer, the Director and the card read; the kit itself lives
+apart, in `StyleProfile.original`, so a re-measure or a read never loses it and adding it never makes a read stale.
+
+- **The Original alone** (no drawing of the person's own in Style): the card says "The look", shows the kit's crops in
+  the strip (alt "Texture: cut paper"; a crop's name is its alt), its words, its palette and "From: West of the Glass
+  Hills". There is nothing to read, so the paid `read_style` is not offered.
+- **Mixed** (the person's drawings and an Original both lead): the card asks once, "Your drawings and The Harbor That
+  Listened both lead.", with **Mix them** and **Only my drawings**. Until answered the pages already follow the
+  default mix (`MIX_DEFAULT`): lines, faces, bodies and shapes from the drawings; colour, fill and texture from the
+  Original; space, backgrounds, borders and detail from the drawings. The measures follow the same sources
+  (`AXIS_MEASURES`; `bandsOf` takes each measure's band from its own source), the palette follows colour, the medium
+  and finish follow texture, and "never" is both. Each trait row carries a small tag, **Your drawings** or
+  **Original**; a tap on it swaps that row to the other source when the other source has that row (`style_mix`, free,
+  on the studio's undo stack). **Only my drawings** takes the Original's crops out of Style (the kit goes with them;
+  the drawings lead as before); its toast's Undo adds the look back with `library_use` (provenance is never taken from
+  a client), and the mix choices made before are not kept.
+
+Neither state shows a price; the tags are the filled chip (`CHIP` + `CHIP_VARIANT.filled`), ink on the soft fill.
+
+### In the chat, the notes and the name rule
+
+"In the style of The Night Garden Atlas", "like Harbor": the Director calls `use_image {original: '<key>'}` and the kit
+is adopted, free, with the same Undo. A question can offer looks as `{kind: 'original', key}` visuals (KID-2's one
+question card): each tile shows the kit's picture and title, and one tap is a free `library_use original:<key>`.
+`set_style` and `propose_styles` never send a title to the image model: words that name an Original send the Director
+to `use_image`, and a held title ("Tide", "Bubble") answers "That Studio Original isn't out yet." with the closest
+published look. A refusal note (`held_original`, `other_member`, `over_rating`) now offers the closest kits among its
+closest looks (`closestLooks` ranks the six sample looks and the nine kits together: black and white or colour first,
+then palette, then the measured hand; a comic rated under PG gets no kit).
+
+The nine titles and their short names ("Harbor", "Glass Hills", "Night Garden Atlas"…) are the one exemption from
+the artist-and-brand refusal (owner decision 11; `kitTitleIn`, `withoutKitTitles`): `namesArtistOrBrand` takes them out
+first, so "in the style of West of the Glass Hills" passes while the same words with a real artist's name do not.
+LAY-5 reuses this one rule.
+
+### What the server does (`server/src/comic/style/adopt.ts` `adoptOriginal`, `originals/kits.ts`)
+
+`library_use` reads only the caller's own comic; `isOwnRefLane` and `assertDerivableSource` are unchanged. For
+`original:<key>`: a held book answers `held_original` with the closest kit; an unknown key is not found; a comic rated
+under the books' PG answers `over_rating` with the closest looks under it. Otherwise each crop is cut from the bundled
+page on this machine (`originalsRoot()`: the container's `/app/editorial-originals` when present, else
+`server/assets/originals`; never the network). The page's sha256 must match the kit, or nothing is added. The crop is
+cut under the sharp slot, encoded, saved into this comic's own ref lane and added as an inspiration sample with
+provenance `{kind: 'original', key, title, item}` and the kit's own fingerprint. The content check rates each crop once,
+as for any reference. In the same commit: lead `samples` (Inspired when the drawings were not leading; the strength the
+person chose stays when they were), another kit's crops and a preset's picture make way (one Library look at a time;
+the person's drawings stay), and the profile carries the kit. The counters carry `from: original | preset` and counts
+only.
+
+### A preset look's sample picture
+
+`COMIC_LIBRARY_PRESET_BOARD` (`off` | `admins` | `all`, a bare `true` is `admins`; production `admins`, owner decision
+22; `caps.presetBoard`) lets the six presets the app ships sample pages for bring their picture along. In the Style
+panel, under the preset radios, a separate row **Use this look** ("The preset, with its sample picture in Style as a
+style source · free") holds one outlined button per preset ("Use the look of Noir ink"; a button never sits inside a
+radio). A tap is `library_use preset:<id>` (`runUsePreset` with the board): the preset's words, and its published
+preview copied from the app's own storage into this comic's Style as one inspiration sample with provenance `preset`
+(never the board), leading at Inspired. Its picture already there under another preset's words leads again; nothing is
+copied twice. The preset whose words and picture lead reads "Noir ink · in use". The toast says "Added the look of Noir
+ink · free · Undo"; Undo removes the picture this tap added, puts the words, the colour mode and the lead back, and
+re-adds a Studio Original's look or another preset's picture the tap replaced (`library_use`). The row is hidden when
+the flag does not admit the person, when the samples switch is off, and while the person's own drawings are in Style
+(a stranger's sample never mixes with them; the preset tiles above still apply the words). Off: the preset's words only,
+as before. Free.
+
+### Screens, keyboard and direction
+
+The sheet at 320, 768 and 1440 px wide and at 852×393; the Library card's row wraps whole actions, and Start a comic
+like this keeps its arrow on its last word; the End card's look actions are outlined items of the End card's one row. Right to left mirrors the row, the sheet's arrow keys and the card.
+Every action is a button or link with the book in its name; loading and adoption are announced politely.
+
+### Privacy and data
+
+Provenance never reaches `pub/` or a listing row (a publication's snapshot carries `refs: []`). New and all optional:
+`RefProvenance` `original` and `preset`, `StyleTrait.from`, `StyleProfile.original` (server-written), `OptionVisual`
+`original`, the op `style_mix`, `POST /projects` `styleSource`. Older comics are untouched.
+
+### Key files and tests
+
+- Shared: `originalStyles.ts` (+ `.data.ts`), `style/mix.ts`, `style/fingerprint.ts` (`bandsOf` per source),
+  `style/sourceRules.ts` (kits in `closestLooks`), `style/samplesSpec.ts`, `style/ops.ts`, `doc.ts`, `capabilities.ts`.
+- Server: `style/adopt.ts`, `originals/kits.ts`, `originals/book.ts` (`originalsRoot`), `actions/library.ts`,
+  `style/measure.ts`, `tools.ts`, `tools/style.ts`, `directorDraft.ts`, `writer.ts`, `prompts.ts`,
+  `sanitize/style.ts`, `routes/comic.ts` (`styleSource`).
+- Client: `style/UseLookSheet.tsx`, `style/PendingLookAdopt.tsx`, `style/PresetLookRow.tsx`, `style/LookCard.tsx`,
+  `style/lookModel.ts`, `library/originalLooks.ts`, `library/KitArt.tsx`, `components/PublicGallery.tsx`,
+  `immersive/EndCard.tsx`, `PublicComicReader.tsx`, `conversation/cards/OptionsCard.tsx`, `style/BlockedImageNote.tsx`,
+  `App.tsx`.
+- Gallery: Settings → Gallery → "Studio Originals as looks" (`style/OriginalLooksGallery.tsx`): the card's one row and
+  its sheet with a Screen picker (Phone 320, Sideways, Tablet, Desktop) and a Direction picker, the End card's look
+  actions, the Look card alone and mixed (a swap and Only my drawings work on the local copy), and the presets' Use this
+  look. Nothing is sent.
+- Tests (synthetic comics; the bundled Originals read read-only): `shared/comic/originalStyles.test.ts`,
+  `style/mix.test.ts`, `style/sourceRules.test.ts`; `server/src/comic/originals/kits.server.test.ts` (keys, hashes,
+  boxes, ≥ 480 px, 2-3 crops, banned words, titles, a fresh measure matches the data file),
+  `style/originals.server.test.ts` (no network, fail closed on a hash, held and G refusals, this comic's lane only,
+  free, the mix, the name rule, presets), `sanitize/styleMix.test.ts`, `routes/comic.startLike.test.ts`,
+  `tools/library.test.ts`; `UseLookSheet.test.tsx`, `PendingLookAdopt.test.tsx`, `PresetLookRow.test.tsx`,
+  `LookCard.kit.test.tsx`, `OriginalLooksGallery.test.tsx`, `PublicGallery.test.tsx`, `EndCard.test.tsx`,
+  `PublicComicReader.test.tsx`, `library/originalLooks.test.ts`, `tests/config/envMatrix.test.ts`.
+
+### Left for later
+
+- A member's opt-in to let others borrow their look (owner decision 9).
+- Tide and Bubble as sources (held, owner decision 11).
+- The kit Undo does not bring back a kit or preset picture it replaced (the preset row's Undo does); "Only my drawings"
+  does not keep the mix choices for its Undo.
+- Kit crops are cut from a fixed set of boxes; a person cannot pick their own crop of an Original.
+- The End card's Use this look opens the Library's sheet on that book (the reader stays read-only and never reads the
+  reader's comics).
+- LAY-5's "Use this page design" joins the row later.

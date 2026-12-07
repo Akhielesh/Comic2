@@ -147,6 +147,30 @@ card shows no date. **Start a comic like this** keeps its arrow on the end of it
 has the room (every tablet and desktop width, and phones from about 360 px). On a narrower card (a 320 px phone) it
 breaks once between words ("Start a comic / like this →") and never pushes the arrow to the card's edge.
 
+### A Studio Original's look (STY-5)
+
+A published Original carries its real look (two or three crops from its pages, its words and palette:
+[`style-from-drawings.md` § 24](style-from-drawings.md#24-studio-originals-as-looks-sty-5)). For a signed-in reader
+the card's actions are one row: **Start a comic like this** and **Use this look**, side by side where the card has the
+room and one under the other on a phone's card, each a 44 px target, their names saying the book ("Use the look of West
+of the Glass Hills"). Signed out, Start a comic like this stays alone and asks for sign-up first. Held books (Tide,
+Bubble) and member comics have no look actions. LAY-5 adds "Use this page design" to the same row.
+
+- **Start a comic like this** opens New comic with the book's brief, and the new comic starts led by the look (its crops
+  in Style, Inspired), free, while the idea still holds the look's Art direction line.
+- **Use this look** opens one sheet: [New comic], the reader's newest 6 comics and More… (the list the app already
+  holds; nothing is fetched). A comic opens and the look is added there, free, with an Undo toast. A popover on tablets
+  and desktops, a bottom sheet on phones (two columns held sideways); focus stays in it and goes back to the button.
+
+**The End card.** A published Original read by a signed-in reader who is not its owner ends with the same two actions,
+outlined, in the End card's one row and in place of "Make comics like this". They are links into the app (the reader
+stays read-only and never reads the reader's comics): Start a comic like this opens New comic led by the look
+(`/?view=dashboard&look=<slug>`), and Use this look opens the Library on that book's sheet
+(`/?view=gallery&uselook=<slug>`). Their words and names ("Start a comic like <title>", "Use the look of <title>") are
+in English and the reader's 19 other languages (`i18n/readerStrings.ts`; those 19 wait for a native speaker's
+review).
+An embed, the owner, a signed-out reader, a held book and a member's comic keep the End card as before.
+
 ### Downloads on the Studio Originals
 
 The rule for shared and public links is read-only, and readers may download. `comic_originals_share_card` answered
@@ -252,7 +276,7 @@ in one place (`shared/comic/style/sourceRules.ts` `decideSource`, run again on t
 | Your Image workspace | Yes, the same way |
 | Another member's comic, listed in the Library | No. "That comic belongs to another member, so I can't copy its art. These have a similar feel:" and the 3 closest looks the app ships (owner decision 9; a creator's "Let others borrow this look" is not built) |
 | Another member's comic that is not public | Not found: the studio reads comics with the caller's own id only, so it cannot tell that one exists |
-| A Studio Original | Its kits and presets as sources come with STY-5. One that is not out yet says "That Studio Original isn't out yet." Art that reads as published is followed as inspiration only (owner decision 10) |
+| A Studio Original | Yes, the nine published ones, as a look: its own crops, free with Undo ("Use this look", "Start a comic like this", or by name in the chat; STY-5, [`style-from-drawings.md` § 24](style-from-drawings.md#24-studio-originals-as-looks-sty-5)), led at Inspired (owner decision 10). Never its pages whole. One that is not out yet (Tide, Bubble) says "That Studio Original isn't out yet." with the closest published look |
 | A picture rated above the comic's limit | No: "That one is rated above this comic's PG limit." (the comic's own limit), with the closest looks at or under it |
 | A picture that failed the content check | No, and nothing is offered instead |
 | A web address | Never fetched: "I can use images you add, ones from your comics, and the Studio Originals. Save it and add it if it's yours to use." |
