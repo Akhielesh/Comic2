@@ -10,10 +10,18 @@
 // leaving a picture out keeps the read: some of the drawings it read cost nothing to read again (readQuote.ts).
 // The kids card (an under-13 account, or a young or simple voice) shows three rows (Lines, Colours, Faces) of chips of at
 // most four words, no strength, no words panel and no model names.
+//
+// A Studio Original's look (STY-5; § Studio Originals as looks) reads the ONE merged view (shared/comic/style/mix.ts
+// lookProfileOf): only the Original leads → its crops, its words and palette, "From: West of the Glass Hills"; the person's
+// drawings lead too → each row says where it comes from ("Your drawings" / "Original", a tap swaps it when the other
+// source has that row), and until answered the card asks once: "Your drawings and Harbor both lead." [Mix them]
+// [Only my drawings].
 
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
-import type { ComicDoc, RefAsset, StyleProfile, StyleTrait, StyleTune, TraitAxis } from '../../../shared/comic/doc';
+import type { ComicDoc, RefAsset, StyleProfile, StyleTrait, StyleTune, TraitAxis, TraitSource } from '../../../shared/comic/doc';
+import { kitOf } from '../../../shared/comic/originalStyles';
+import { kitRefsOf, lookProfileOf } from '../../../shared/comic/style/mix';
 import type { DocOp } from '../../../shared/comic/ops';
 import type { StyleStrength } from '../../../shared/comic/style/ops';
 import { quoteStyleReadOf } from '../../../shared/comic/style/readQuote';
@@ -90,7 +98,23 @@ export const LOOK_COPY = {
   kidsQuestion: 'Is this how you draw?',
   stepsLabel: (label: string) => `${label}: a step either way`,
   chipsLabel: (label: string) => `${label}: pick the words`,
-  problem: 'Reading didn’t start. Try again in a moment.'
+  problem: 'Reading didn’t start. Try again in a moment.',
+  // A Studio Original's look (STY-5).
+  kitOverline: 'The look',
+  kitTitle: 'The look you picked',
+  fromKit: (title: string) => `From: ${title}`,
+  kitCrops: (title: string) => `What the look of ${title} is taken from`,
+  bothLead: (title: string) => `Your drawings and ${title} both lead.`,
+  bothLeadBefore: 'Your drawings and ',
+  bothLeadAfter: ' both lead.',
+  mixLine: 'Lines, faces, bodies and shapes from your drawings; colour, fill and texture from the Original.',
+  mixDone: 'Your drawings and the Original are mixed.',
+  onlyMine: 'Only my drawings',
+  onlyMineDone: (title: string) => `The look of ${title} is off. Your drawings lead.`,
+  fromSamples: 'Your drawings',
+  fromOriginal: 'Original',
+  swapLabel: (label: string, now: string, to: string) => `${label} from ${now}. Use ${to} instead`,
+  swapped: (label: string, to: string) => `${label}: from ${to}.`
 } as const;
 
 /** A crop of a sample (CSS only, no new file): the image's size and offset inside a square box, in percent. */
@@ -141,6 +165,19 @@ export interface LookTraitRow {
   /** Lines, Colour, Detail: a step either way, written to the comic's shared tune. */
   tune?: { key: keyof StyleTune; less: string; more: string; value: 'less' | 'same' | 'more' };
   evidence?: { ref: RefAsset; n: number; crop: CropStyle; alt: string };
+  /** Mixed with a Studio Original: where this row comes from (its tag). */
+  source?: TraitSource;
+  /** The source a tap on the tag swaps to (only when that source has this row). */
+  swap?: TraitSource;
+}
+
+/** A Studio Original's look on the comic: its crops (alt "Texture: cut paper") and where it is from. */
+export interface LookKit {
+  key: string;
+  title: string;
+  /** "From: West of the Glass Hills". */
+  from: string;
+  crops: { ref: RefAsset; alt: string }[];
 }
 
 export interface LookGroup {
@@ -186,7 +223,25 @@ export interface LookCardView {
   confirmed: boolean;
   strength: StyleStrength;
   strengthLocked: boolean;
+  /** A Studio Original's look is on this comic. */
+  kit: LookKit | null;
+  /** Only the Original leads (no drawing of the person's own). */
+  kitOnly: boolean;
+  /** The drawings and an Original both lead and "Mix them" is not answered yet. */
+  mixOffer: boolean;
 }
+
+/** The ops a tag's tap writes: this row from the other source (free; the studio's Undo puts it back). */
+export const swapOp = (row: Pick<LookTraitRow, 'axis' | 'swap'>): DocOp[] => (row.swap ? [{ op: 'style_mix', axis: row.axis, from: row.swap }] : []);
+
+/** "Mix them": the question is answered (the pages already follow the mix). */
+export const mixOp = (at: number): DocOp => ({ op: 'style_mix', confirmed: true, at });
+
+/** "Only my drawings": the Original's crops leave Style (the kit goes with them; the drawings lead as before). */
+export const onlyMineOps = (doc: Pick<ComicDoc, 'style'>): DocOp[] => kitRefsOf(doc).map((r): DocOp => ({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path }));
+
+/** The tag's words. */
+export const sourceWord = (source: TraitSource): string => (source === 'original' ? LOOK_COPY.fromOriginal : LOOK_COPY.fromSamples);
 
 const chipsOf = (t: StyleTrait, kids: boolean): LookChip[] => {
   const words = (s: string) => (kids ? fewWords(s) : s);
@@ -249,8 +304,12 @@ export interface LookViewOptions {
 export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opts: LookViewOptions): LookCardView => {
   const kids = opts.kids;
   const hand = handSamplesOf(doc);
-  const on = styleSamplesOn(caps) && !doc.handmade && doc.style.lead === 'samples' && hand.length > 0;
   const profile = doc.style.profile;
+  // A Studio Original's look: the card shows it even with no drawing of the person's own (the look leads alone).
+  const kitLook = profile?.original;
+  const on = styleSamplesOn(caps) && !doc.handmade && doc.style.lead === 'samples' && (hand.length > 0 || !!kitLook);
+  const look = lookProfileOf(profile);
+  const kitOnly = !!kitLook && hand.length === 0;
   let state = stateOf(profile);
   // The read is of another set than the one measured now: the card says so even before the profile is re-measured.
   const current = quoteStyleReadOf(doc, { byok: !!opts.byok });
@@ -258,16 +317,23 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
   const numbers = stripNumbers(doc);
   const byPath = new Map((doc.style.refs ?? []).map((r) => [r.path, r]));
   // A failed read again keeps what the earlier read learned: the pages still follow it, so the card still shows it.
-  const hasWords = state === 'read' || state === 'stale' || (state === 'failed' && hasRead(profile));
-  const traits = hasWords ? (profile?.traits ?? []) : [];
+  const readWords = !kitOnly && (state === 'read' || state === 'stale' || (state === 'failed' && hasRead(profile)));
+  // The Original brings its own words: the rows show at once (the merged view: each axis from its source).
+  const hasWords = readWords || !!kitLook;
+  const traits = hasWords ? (look?.traits ?? []) : [];
+  const readTraits = hasRead(profile) ? (profile?.traits ?? []) : [];
+  const mixedRows = !!kitLook && !kitOnly;
 
-  const rows: LookTraitRow[] = (kids ? kidsTraits(profile).map((k) => traits.find((t) => t.id === k.traitId)).filter((t): t is StyleTrait => !!t) : traits).map((t) => {
+  const rows: LookTraitRow[] = (kids ? kidsTraits(look).map((k) => traits.find((t) => t.id === k.traitId)).filter((t): t is StyleTrait => !!t) : traits).map((t) => {
     const label = kids ? (t.axis === 'colour' ? 'Colours' : AXIS_LABEL[t.axis]) : AXIS_LABEL[t.axis];
     const shown = kids ? fewWords(traitValue(t)) : traitValue(t);
     const step = !kids ? TUNE_STEPS[t.axis] : undefined;
     const tv = step ? (doc.style.tune?.[step.key] ?? 0) : 0;
     const ev = t.evidence ? byPath.get(t.evidence.sample) : undefined;
     const n = ev ? numbers.get(ev.path) : undefined;
+    const source: TraitSource = t.from ?? 'samples';
+    const other: TraitSource = source === 'original' ? 'samples' : 'original';
+    const otherHas = other === 'original' ? !!kitLook?.traits.some((k) => k.axis === t.axis) : readTraits.some((k) => k.axis === t.axis);
     return {
       id: t.id,
       axis: t.axis,
@@ -278,13 +344,18 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
       custom: t.custom?.trim() ?? '',
       off: !!t.off,
       ...(step ? { tune: { key: step.key, less: step.less, more: step.more, value: tv < 0 ? ('less' as const) : tv > 0 ? ('more' as const) : ('same' as const) } } : {}),
-      ...(ev && n && t.evidence && !ev.hidden ? { evidence: { ref: ev, n, crop: cropOf(t.evidence.box, ev.w, ev.h), alt: LOOK_COPY.evidence(label, shown, n) } } : {})
+      ...(ev && n && t.evidence && !ev.hidden ? { evidence: { ref: ev, n, crop: cropOf(t.evidence.box, ev.w, ev.h), alt: LOOK_COPY.evidence(label, shown, n) } } : {}),
+      ...(mixedRows ? { source, ...(otherHas && !kids ? { swap: other } : {}) } : {})
     };
   });
+  const kitTitle = kitLook ? (kitOf(kitLook.key)?.title ?? kitLook.title) : '';
+  const kit: LookKit | null = kitLook
+    ? { key: kitLook.key, title: kitTitle, from: LOOK_COPY.fromKit(kitTitle), crops: kitRefsOf(doc).map((ref) => ({ ref, alt: ref.caption?.trim() || LOOK_COPY.fromKit(kitTitle) })) }
+    : null;
 
   const handPaths = new Set(hand.map((r) => r.path));
   // Each style by the drawings it still has in the set (a picked style hides the others: the question is answered).
-  const groups = hasWords && !profile?.confirmedAt && (profile?.groups?.length ?? 0) >= 2 ? profile!.groups! : null;
+  const groups = readWords && !profile?.confirmedAt && (profile?.groups?.length ?? 0) >= 2 ? profile!.groups! : null;
   const styles: LookGroup[] = (groups ?? [])
     .map((paths, i) => {
       const kept = paths.filter((p) => handPaths.has(p));
@@ -292,10 +363,10 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
     })
     .filter((g) => g.paths.length > 0);
   const mixed: LookGroup[] | null = styles.length >= 2 ? styles : null;
-  const blocked: LookBlocked[] = hasWords
+  const blocked: LookBlocked[] = readWords
     ? (profile?.notDrawings ?? []).filter((p) => handPaths.has(p)).map((p) => ({ ref: byPath.get(p)!, n: numbers.get(p) ?? 0 }))
     : [];
-  const published = hasWords && profile?.published === true;
+  const published = readWords && profile?.published === true;
   const count = hand.length;
 
   return {
@@ -305,26 +376,29 @@ export const lookView = (doc: ComicDoc, caps: StudioCaps | null | undefined, opt
     kids,
     // Before the words (or a read that found no medium) the title is "Your look", never a second "Your drawings"
     // beside the strip's own heading.
-    name: kids ? LOOK_COPY.kidsTitle : hasWords && (profile?.name?.trim() || profile?.medium) ? lookName(profile) : LOOK_COPY.unnamed,
+    name: kids ? LOOK_COPY.kidsTitle : hasWords && (look?.name?.trim() || look?.medium) ? lookName(look) : LOOK_COPY.unnamed,
     nameEdited: !!profile?.name?.trim(),
     fresh: !profile,
-    from: hasWords ? LOOK_COPY.learned(count) : profile ? LOOK_COPY.measured(count) : LOOK_COPY.fresh(count),
+    from: kitOnly ? LOOK_COPY.fromKit(kitTitle) : readWords ? LOOK_COPY.learned(count) : profile ? LOOK_COPY.measured(count) : LOOK_COPY.fresh(count),
     count,
     samples: hand.map((ref) => ({ ref, n: numbers.get(ref.path) ?? 0 })),
-    palette: (profile?.palette ?? []).slice(0, 8),
+    palette: (look?.palette ?? []).slice(0, 8),
     rows,
-    never: hasWords && !kids ? (profile?.never ?? []) : [],
-    words: hasWords && !kids ? profileLine(profile, doc.style.tune) : '',
+    never: hasWords && !kids ? (look?.never ?? []) : [],
+    words: hasWords && !kids ? profileLine(look, doc.style.tune) : '',
     readUsd: current.usd,
     canRead: on && (state === 'measured' || state === 'failed' || state === 'stale') && current.usd > 0,
     thin: count > 0 && count < 3,
     mixed: mixed && mixed.length >= 2 ? mixed : null,
     published,
     blocked,
-    confirmed: hasWords && typeof profile?.confirmedAt === 'number',
+    confirmed: readWords && typeof profile?.confirmedAt === 'number',
     // The server keeps published art at Inspired whatever the card shows (sanitize/style.ts): the lock follows it.
     strength: profile?.published === true ? 'inspired' : (doc.style.strength ?? 'exact'),
-    strengthLocked: profile?.published === true
+    strengthLocked: profile?.published === true,
+    kit,
+    kitOnly,
+    mixOffer: mixedRows && typeof kitLook?.mixedAt !== 'number'
   };
 };
 

@@ -18,9 +18,15 @@
 // still applies; a big spend waits for the approval card). The amount is the one quote the server gates with
 // (shared/comic/style/readQuote.ts) and travels with the tap, so a price that grew asks again. Ink only: no hue, no
 // spark, and the palette never sits beside the price.
+//
+// A Studio Original's look (STY-5; § Studio Originals as looks): only the Original leads → "The look", its 2-3 crops
+// (alt "Texture: cut paper"), its words and palette, "From: West of the Glass Hills", Inspired by default (Exactly is
+// allowed). The drawings lead too → each row's tag says where it comes from ("Your drawings" / "Original"; a tap swaps
+// it when the other source has that row, free, with Undo), and the card asks once "Your drawings and Harbor both lead."
+// [Mix them] (the default mix, answered) [Only my drawings] (the Original's crops leave Style; Undo adds the look back).
 
-import React, { useId, useMemo, useRef, useState } from 'react';
-import { BookOpenText, Camera, Check, Eye, Images, Palette, ScanSearch } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, BookOpenText, Camera, Check, Eye, Images, Palette, ScanSearch } from 'lucide-react';
 import { styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
 import type { Card } from '../../../shared/comic/doc';
 import { effectiveRating } from '../../../shared/comic/safety';
@@ -32,7 +38,8 @@ import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { FilterChips } from '../../ds/FilterChips';
 import { Segmented } from '../../ds/Segmented';
-import { ART_SCOPE, FIELD, FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, SECTION_CARD, SHADOW_SOFT, WRAP_TEXT } from '../../chat/studioDesign';
+import { endToastClaim } from '../../ds/Toast';
+import { ART_SCOPE, CHIP, CHIP_VARIANT, FIELD, FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, SECTION_CARD, SHADOW_SOFT, WRAP_TEXT } from '../../chat/studioDesign';
 import { actOutcomeOf } from '../actOutcome';
 import { InlineField } from '../board/ui';
 import { SpeakChoices } from '../conversation/cards/SpeakChoices';
@@ -40,13 +47,28 @@ import { useCostFormat } from '../conversation/cost';
 import type { CardProps } from '../extensions';
 import type { LookView as HandmadeLookView } from '../handmade/castModel';
 import { SafetyVeil } from '../safety/SafetyVeil';
-import { UndoToast, useTimelineEdit, type TimelineEdit } from '../timeline/UndoToast';
+import { UndoToast, claimUndoToast, useTimelineEdit, type TimelineEdit, type UndoEntry } from '../timeline/UndoToast';
 import type { StudioController } from '../types';
 import type { ComicStudioController } from '../useStudio';
 import { useVoice } from '../voice/useVoice';
 import { leadOps, STRENGTH_OPTIONS } from './drawingsModel';
-import { chipOp, customWordsOf, groupLeadOps, kidsSpeech, LOOK_COPY, lookView, tuneOp, type LookCardView, type LookTraitRow } from './lookModel';
-import { fromLineOf, SOURCE_COPY } from './sourceModel';
+import {
+  chipOp,
+  customWordsOf,
+  groupLeadOps,
+  kidsSpeech,
+  LOOK_COPY,
+  lookView,
+  mixOp,
+  onlyMineOps,
+  sourceWord,
+  swapOp,
+  tuneOp,
+  type LookCardView,
+  type LookKit,
+  type LookTraitRow
+} from './lookModel';
+import { fromLineOf, kitAdoptItem, SOURCE_COPY } from './sourceModel';
 import { SourceSheet } from './SourceSheet';
 import '../handmade/handmade.css';
 
@@ -177,9 +199,74 @@ interface RowActions {
   step(row: LookTraitRow, step: 'less' | 'same' | 'more'): void;
   words(row: LookTraitRow, text: string): string | null;
   off(row: LookTraitRow, off: boolean): void;
+  swap(row: LookTraitRow): void;
 }
 
-function TraitRow({ studio, row, kids, rating, act }: { studio: StudioController; row: LookTraitRow; kids: boolean; rating: ReturnType<typeof effectiveRating>['rating']; act: RowActions }) {
+/** Where a row comes from when the drawings and an Original both lead: a tag; a tap swaps it when the other has it. */
+function SourceTag({ row, kitTitle, onSwap }: { row: LookTraitRow; kitTitle: string; onSwap(): void }) {
+  if (!row.source) return null;
+  const word = sourceWord(row.source);
+  const tag = cn(CHIP, CHIP_VARIANT.outline, 'text-[var(--ds-ink)]');
+  if (!row.swap) {
+    return (
+      <span className={tag} data-source={row.source}>
+        {word}
+      </span>
+    );
+  }
+  const now = row.source === 'original' ? kitTitle : LOOK_COPY.fromSamples.toLowerCase();
+  const to = row.swap === 'original' ? kitTitle : LOOK_COPY.fromSamples.toLowerCase();
+  return (
+    <button type="button" className={cn(tag, 'hover:bg-[var(--ds-hover)] coarse:min-h-11 coarse:px-3', FOCUS_RING)} aria-label={LOOK_COPY.swapLabel(row.label, now, to)} data-source={row.source} onClick={onSwap}>
+      {word}
+      <ArrowLeftRight className="size-3 shrink-0" aria-hidden />
+    </button>
+  );
+}
+
+/** A Studio Original's crops (the signed copies in this comic's Style), each named for what it shows. */
+function KitCrops({ studio, kit, rating, from }: { studio: StudioController; kit: LookKit; rating: ReturnType<typeof effectiveRating>['rating']; from: boolean }) {
+  if (!kit.crops.length && !from) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" data-slot="look-kit">
+      {kit.crops.length > 0 && (
+        <ul className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0" aria-label={LOOK_COPY.kitCrops(kit.title)}>
+          {kit.crops.map(({ ref, alt }) => {
+            const src = studio.urlFor(ref, { width: 240 });
+            return (
+              <li key={ref.path} className={cn('relative size-16 shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE)}>
+                <SafetyVeil asset={ref} rating={rating}>
+                  {src ? (
+                    <img src={src} alt={alt} loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="studio-shimmer block h-full w-full" role="img" aria-label={alt} />
+                  )}
+                </SafetyVeil>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {from && <p className={cn('m-0 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{kit.from}</p>}
+    </div>
+  );
+}
+
+function TraitRow({
+  studio,
+  row,
+  kids,
+  rating,
+  act,
+  kitTitle
+}: {
+  studio: StudioController;
+  row: LookTraitRow;
+  kids: boolean;
+  rating: ReturnType<typeof effectiveRating>['rating'];
+  act: RowActions;
+  kitTitle: string;
+}) {
   const [saying, setSaying] = useState(false);
   const [draft, setDraft] = useState(row.custom);
   const [problem, setProblem] = useState<string | null>(null);
@@ -195,7 +282,10 @@ function TraitRow({ studio, row, kids, rating, act }: { studio: StudioController
       <EvidenceCrop studio={studio} row={row} rating={rating} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="min-w-0">
-          <p className={cn(OVERLINE, 'm-0')}>{row.label}</p>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <p className={cn(OVERLINE, 'm-0')}>{row.label}</p>
+            <SourceTag row={row} kitTitle={kitTitle} onSwap={() => act.swap(row)} />
+          </div>
           <p className={cn('m-0 font-medium leading-snug', INK, WRAP_TEXT, kids ? 'text-[16px]' : 'text-[14px]', row.off && 'line-through decoration-[var(--ds-muted)]')}>{row.shown}</p>
         </div>
         {row.off ? (
@@ -349,6 +439,13 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const titleId = useId();
   const wordsId = useId();
   const questionId = useId();
+  // "Only my drawings": its Undo adds the Original's look back (free), so the kit comes back whole.
+  const [kitOff, setKitOff] = useState<(UndoEntry & { itemId: string }) | null>(null);
+  useEffect(() => {
+    if (!kitOff) return undefined;
+    const id = kitOff.id;
+    return () => endToastClaim(id);
+  }, [kitOff]);
   const doc = studio.doc;
   const kids = forced ?? kidsFinishFor(youngCreatorOf(studio.caps), doc, voice);
   const byok = !!studio.caps?.byok;
@@ -399,7 +496,12 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
       return null;
     },
     off: (row, off) =>
-      edit.commit([{ op: 'style_trait', id: row.id, off }], off ? `${row.label}: kept off the pages.` : `${row.label}: back on the pages.`, { label: off ? 'Not this' : 'Bring a trait back' })
+      edit.commit([{ op: 'style_trait', id: row.id, off }], off ? `${row.label}: kept off the pages.` : `${row.label}: back on the pages.`, { label: off ? 'Not this' : 'Bring a trait back' }),
+    swap: (row) => {
+      if (!row.swap || !view.kit) return;
+      const to = row.swap === 'original' ? view.kit.title : LOOK_COPY.fromSamples.toLowerCase();
+      edit.commit(swapOp(row), LOOK_COPY.swapped(row.label, to), { label: `Swap where ${row.label.toLowerCase()} comes from` });
+    }
   };
 
   const rename = (value: string) => {
@@ -419,6 +521,17 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const pickGroup = (index: number) =>
     edit.commit(groupLeadOps(doc, view.mixed ?? [], index), `Style ${index} leads. The other drawings are kept in Style.`, { label: 'Pick the style that leads' });
   const mix = () => edit.commit([{ op: 'style_look', confirmed: true }], 'Both styles are mixed.', { label: LOOK_COPY.mixThem });
+  // The drawings and a Studio Original both lead: "Mix them" answers the question (the pages already follow the mix).
+  const mixKit = () => edit.commit([mixOp(Date.now())], LOOK_COPY.mixDone, { label: LOOK_COPY.mixThem });
+  const onlyMine = () => {
+    const kit = view.kit;
+    const ops = onlyMineOps(doc);
+    const item = kit ? kitAdoptItem(kit.key) : null;
+    if (!kit || !ops.length) return;
+    // Off the studio's own stack: its Undo (a plain re-add) could not bring the look back; this toast's Undo does.
+    void studio.patch(ops, { undo: false, label: LOOK_COPY.onlyMine });
+    if (item) setKitOff({ id: claimUndoToast(), message: LOOK_COPY.onlyMineDone(kit.title), inverse: [], itemId: item.itemId });
+  };
 
   const readLabel = `${view.state === 'measured' ? LOOK_COPY.read : LOOK_COPY.readAgain} · ${cost.approx(view.readUsd)}`;
   const spoken = studying
@@ -432,7 +545,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const header = (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="min-w-0">
-        {!kids && <p className={cn(OVERLINE, 'm-0')}>{LOOK_COPY.overline}</p>}
+        {!kids && <p className={cn(OVERLINE, 'm-0')}>{view.kitOnly ? LOOK_COPY.kitOverline : LOOK_COPY.overline}</p>}
         {hasWords && !kids ? (
           <InlineField label={LOOK_COPY.nameLabel} value={view.name} maxLength={LOOK_NAME_MAX} onCommit={rename} allowEmpty={view.nameEdited} inputClassName="text-[15px] font-semibold" />
         ) : (
@@ -469,9 +582,27 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
           </span>
         </p>
       )}
-      {view.state === 'measured' && <p className={cn('m-0 text-[13px] leading-5', MUTED)}>{view.fresh ? LOOK_COPY.freshLine : LOOK_COPY.measuredLine}</p>}
-      {view.state === 'failed' && <p className={cn('m-0 text-[13px] leading-5', INK)}>{LOOK_COPY.failed}</p>}
-      {view.state === 'stale' && <p className={cn('m-0 text-[13px] leading-5', INK)}>{LOOK_COPY.stale}</p>}
+      {!view.kitOnly && view.state === 'measured' && <p className={cn('m-0 text-[13px] leading-5', MUTED)}>{view.fresh ? LOOK_COPY.freshLine : LOOK_COPY.measuredLine}</p>}
+      {!view.kitOnly && view.state === 'failed' && <p className={cn('m-0 text-[13px] leading-5', INK)}>{LOOK_COPY.failed}</p>}
+      {!view.kitOnly && view.state === 'stale' && <p className={cn('m-0 text-[13px] leading-5', INK)}>{LOOK_COPY.stale}</p>}
+      {view.mixOffer && view.kit && (
+        <div className="flex min-w-0 flex-col gap-2" role="group" aria-label={LOOK_COPY.bothLead(view.kit.title)} data-slot="look-mix">
+          <p className={cn('m-0 text-[13px] font-medium leading-5', INK, WRAP_TEXT)}>
+            {LOOK_COPY.bothLeadBefore}
+            <em>{view.kit.title}</em>
+            {LOOK_COPY.bothLeadAfter}
+          </p>
+          {!kids && <p className={cn('m-0 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{LOOK_COPY.mixLine}</p>}
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button size="sm" variant="outline" className={cn(kids && 'min-h-14 px-5 text-[16px]')} onClick={mixKit}>
+              {LOOK_COPY.mixThem}
+            </Button>
+            <Button size="sm" variant="ghost" className={cn(kids && 'min-h-14 px-5 text-[16px]')} onClick={onlyMine}>
+              {LOOK_COPY.onlyMine}
+            </Button>
+          </div>
+        </div>
+      )}
       {view.published && <p className={cn('m-0 text-[13px] leading-5', INK)}>{LOOK_COPY.published}</p>}
       {view.thin && !studying && <p className={cn('m-0 text-[13px] leading-5', MUTED)}>{LOOK_COPY.thin}</p>}
       {view.mixed && (
@@ -537,7 +668,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const rows = hasWords && view.rows.length > 0 && (
     <ul className="ds-fade-in m-0 flex min-w-0 list-none flex-col p-0" aria-label={kids ? LOOK_COPY.kidsTitle : LOOK_COPY.title} data-slot="look-rows">
       {view.rows.map((row) => (
-        <TraitRow key={row.id} studio={studio} row={row} kids={kids} rating={rating} act={act} />
+        <TraitRow key={row.id} studio={studio} row={row} kids={kids} rating={rating} act={act} kitTitle={view.kit?.title ?? ''} />
       ))}
     </ul>
   );
@@ -614,6 +745,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
         {spoken}
       </p>
       {header}
+      {view.kit && card && <KitCrops studio={studio} kit={view.kit} rating={rating} from={!view.kitOnly} />}
       {card && <SampleStrip studio={studio} view={view} studying={studying} rating={rating} />}
       {notes}
       {rows}
@@ -622,10 +754,21 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
     </>
   );
 
+  const kitToast = (
+    <UndoToast
+      entry={kitOff}
+      onUndo={(entry) => {
+        setKitOff(null);
+        void studio.act({ type: 'library_use', itemId: (entry as UndoEntry & { itemId: string }).itemId });
+      }}
+      onDismiss={() => setKitOff(null)}
+    />
+  );
+
   if (card) {
     return (
       <section
-        aria-label={kids ? LOOK_COPY.kidsTitle : LOOK_COPY.title}
+        aria-label={kids ? LOOK_COPY.kidsTitle : view.kitOnly ? LOOK_COPY.kitTitle : LOOK_COPY.title}
         data-slot="look-card"
         data-state={view.state}
         data-kids={kids ? '' : undefined}
@@ -633,6 +776,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
       >
         {body}
         {!shared && <UndoToast entry={own.toast} onUndo={own.undo} onDismiss={own.dismiss} />}
+        {kitToast}
       </section>
     );
   }
@@ -647,6 +791,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
     >
       {body}
       {!shared && <UndoToast entry={own.toast} onUndo={own.undo} onDismiss={own.dismiss} />}
+      {kitToast}
     </div>
   );
 }
