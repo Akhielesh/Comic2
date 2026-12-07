@@ -49,7 +49,7 @@ import { withPlanCounts } from '../../../shared/comic/settle.js';
 import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
 import { STEER_LIMITS, type ActivityWhere, type StudioFocus } from '../../../shared/comic/events.js';
 import { canServeToOwner, type ContentRating } from '../../../shared/comic/safety.js';
-import { applyOps, type DocOp, type SpendAction, type StudioAction } from '../../../shared/comic/ops.js';
+import { applyOps, type DocOp, type FixPanelAction, type SpendAction, type StudioAction } from '../../../shared/comic/ops.js';
 import { handmadeDrawScope } from '../../../shared/comic/handmade/draw.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { lineLengthRule } from '../../../shared/comic/languages.js';
@@ -118,6 +118,7 @@ import { addRefs } from './refs/index.js';
 import { recentCommitsOf } from './session.js';
 import { LINE_TARGET_SCHEMA, balloonAtPosition, blockedLineIds, commitGuarded, lineIdsOfOp, sanitizeLetteringOps, styleArgsToPatch } from './tools/lettering.js';
 import { MODEL_ASK_RE } from './tools/models.js';
+import { PANEL_FIX_HINT_RE } from '../../../shared/comic/panelFix.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
@@ -605,7 +606,7 @@ export const planCarries = (doc: ComicDoc, action: { type: string; pageIds?: str
     : null;
 };
 
-async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction | HandmadeDrawAction, forceGate?: Gate['reason']): Promise<string> {
+async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction | HandmadeDrawAction | FixPanelAction, forceGate?: Gate['reason']): Promise<string> {
   // One approval per turn: once a spend is waiting on the user, stop starting more so a turn
   // can't slip many individually-small spends past the 'big' threshold while one is unapproved.
   if (turn.gated) {
@@ -635,6 +636,10 @@ async function spend(ctx: StudioContext, turn: DirectorTurn, action: SpendAction
   void ctx.track(started.done);
   return outcome.message;
 }
+
+/** The Director's one way to start a spend (one approval per turn, the plan's own steps refused, the turn's running
+ *  total for the 'big' gate): feature groups use it too (tools/layout.ts fix_panel). */
+export { spend as directorSpend };
 
 /**
  * Cap the paid writer calls (page planning, revisions, source analysis) a single turn can
@@ -2932,6 +2937,8 @@ export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
       String.raw`|image workspace|images? tab|(?:another|other) (?:member|person|user|creator)|someone(?:'s| else's)|somebody(?:'s| else's))|@[\w.-]{2,}|https?:\/\/|\bwww\.`,
     'i'
   ),
+  // A named panel's art ("fix panel 2 on page 3", "the hands in the last panel"): the layout group's own regex (one list).
+  layout: PANEL_FIX_HINT_RE,
   // `left` only as "what's left / pages left / left to draw": a bare `left` ("top left") made breakdown hot on balloon moves.
   breakdown: new RegExp(String.raw`\b(?:${BREAKDOWN_WORDS})\b|^(?![\s\S]*${PAGE_ACTION})[\s\S]*\b(?:pages?|panels?)\b`, 'i'),
   // models.md §3.8: a model ask ("just switch it to GPT") also wakes the timeline ("switch"); the models group must stay

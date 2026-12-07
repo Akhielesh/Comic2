@@ -52,7 +52,7 @@ const group = (g: Partial<ToolGroup> & Pick<ToolGroup, 'id' | 'priority'>): Tool
 describe('tool registry', () => {
   it('registers every feature group exactly once and never core', () => {
     const ids = toolGroups().map((g) => g.id);
-    expect(ids.sort()).toEqual(['breakdown', 'i18n', 'lettering', 'library', 'models', 'publish', 'reader', 'refs', 'research', 'safety', 'style', 'timeline']);
+    expect(ids.sort()).toEqual(['breakdown', 'i18n', 'layout', 'lettering', 'library', 'models', 'publish', 'reader', 'refs', 'research', 'safety', 'style', 'timeline']);
     expect(TOOL_GROUPS).toBe(toolGroups());
     expect(toolGroupById('core')).toBeUndefined();
     expect(toolGroupById('constructor')).toBeUndefined();
@@ -87,7 +87,7 @@ describe('tool registry', () => {
     }
     // Every group contributes something on some doc (no stub left behind) — refs only when the turn carries photos.
     const contributing = new Set(owner.values());
-    for (const id of ['safety', 'breakdown', 'lettering', 'timeline', 'publish', 'i18n', 'library', 'reader']) expect(contributing, id).toContain(id);
+    for (const id of ['safety', 'breakdown', 'lettering', 'timeline', 'publish', 'i18n', 'library', 'reader', 'layout']) expect(contributing, id).toContain(id);
     expect(toolGroupById('refs')!.activity).toMatchObject({ attach_refs: expect.any(String) });
   });
 
