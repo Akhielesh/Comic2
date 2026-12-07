@@ -200,6 +200,25 @@ describe('adopting a Studio Original’s look', () => {
     await ctx.settled();
   });
 
+  it('the Undo’s re-add: library_use of the first kit while the second is still there takes the second’s crops away; the strength stays', async () => {
+    const own: RefAsset = { path: D1, source: 'upload', at: 1, w: 384, h: 512, photo: false, addedBy: 'user' };
+    const { ctx, doc } = setup(hereDoc((d) => (d.style.refs = [own])));
+    await startAction(ctx, { type: 'library_use', itemId: 'original:harbor' }, { confirmed: true, origin: 'user' });
+    await startAction(ctx, { type: 'patch', ops: [{ op: 'style_lead', lead: 'samples', strength: 'exact' }] }, { confirmed: false, origin: 'user' });
+    await startAction(ctx, { type: 'library_use', itemId: 'original:fox' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    const fox = kitRefs(doc()).map((r) => r.path);
+    const back = await startAction(ctx, { type: 'library_use', itemId: 'original:harbor' }, { confirmed: true, origin: 'user' });
+    expect(back.outcome.status).toBe('done');
+    const keys = kitRefs(doc()).map((r) => (r.provenance?.kind === 'original' ? r.provenance.key : ''));
+    expect(keys).toEqual(HARBOR.crops.map(() => 'harbor'));
+    expect(doc().style.refs.some((r) => fox.includes(r.path))).toBe(false);
+    expect(doc().style.refs.some((r) => r.path === D1)).toBe(true);
+    expect(doc().style).toMatchObject({ lead: 'samples', strength: 'exact' });
+    expect(ctx.billingFake.reserves).toEqual([]);
+    await ctx.settled();
+  });
+
   it('Undo (the toast’s ops) takes the crops away, gives the lead back, and the look goes with its crops', async () => {
     const { ctx, doc } = setup();
     await adoptItem(ctx, { itemId: 'original:margin' });
@@ -533,6 +552,25 @@ describe('a preset’s sample picture (COMIC_LIBRARY_PRESET_BOARD)', () => {
     expect(back.outcome).toMatchObject({ status: 'done' });
     expect(kitRefs(doc())).toHaveLength(HARBOR.crops.length);
     expect(presetOf(doc()).includes('watercolor-storybook')).toBe(false);
+    await ctx.settled();
+  });
+
+  it('a preset’s look then a Studio Original’s: library_use of the preset again (the Undo’s re-add) takes the Original’s crops away', async () => {
+    const { ctx, doc } = setup(hereDoc(), { ...ON, presetBoard: true });
+    await allPreviews(ctx);
+    await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    await startAction(ctx, { type: 'library_use', itemId: 'original:fox' }, { confirmed: true, origin: 'user' });
+    await ctx.settled();
+    expect(presetOf(doc())).not.toContain('watercolor-storybook');
+    expect(kitRefs(doc()).length).toBeGreaterThan(0);
+    const back = await startAction(ctx, { type: 'library_use', itemId: 'preset:watercolor-storybook' }, { confirmed: true, origin: 'user' });
+    expect(back.outcome).toMatchObject({ status: 'done' });
+    expect(kitRefs(doc())).toEqual([]);
+    expect(presetOf(doc())).toEqual(['watercolor-storybook']);
+    expect(doc().style).toMatchObject({ presetId: 'watercolor-storybook', lead: 'samples', strength: 'inspired' });
+    expect(presetArtLed(doc())).toBe(true);
+    expect(ctx.billingFake.reserves).toEqual([]);
     await ctx.settled();
   });
 

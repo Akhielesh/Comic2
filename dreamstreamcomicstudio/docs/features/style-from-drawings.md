@@ -697,8 +697,9 @@ back to the button; the arrow keys move between rows (mirrored right to left); E
 - **A comic** opens it, and once it has loaded the look is adopted there (`style/PendingLookAdopt.tsx`, a
   `library_use` of `original:<key>` through `useAdopt`, once per opening): "Added the look of West of the Glass Hills
   · free · Undo". Undo removes exactly the crops that adoption added and puts the lead, the strength and the look's
-  status back (`adoptUndoOps`). A look already there says so in one line with no Undo. A comic rated under PG says
-  why, with the closest looks, as a refusal note.
+  status back (`adoptUndoOps`); when the look replaced another Studio Original's or a preset's, Undo adopts that one
+  again (below, Undo when one look replaced another). A look already there says so in one line with no Undo. A comic
+  rated under PG says why, with the closest looks, as a refusal note.
 
 ### Start a comic like this
 
@@ -799,10 +800,33 @@ look that leads ("The look of The Harbor That Listened leads this comic's look, 
 "your drawings". Each picture added counts `comic_source_adopt {from: 'preset', to: 'style'}`. The preset whose words
 and picture lead reads "Noir ink · in use". The toast says "Added the look of Noir
 ink · free · Undo"; Undo removes the picture this tap added, puts the words, the colour mode and the lead back, and
-re-adds a Studio Original's look or another preset's picture the tap replaced (`library_use`). The row is hidden when
+re-adds a Studio Original's look or another preset's picture the tap replaced (the same Undo as every other Use this
+look, below). The row is hidden when
 the flag does not admit the person, when the samples switch is off, on a handmade book, and while the person's own
 drawings are in Style (a stranger's sample never mixes with them; the preset tiles above still apply the words). Off: the preset's words only,
 as before. Free.
+
+### Undo when one look replaced another
+
+A comic holds one Library look at a time, so using a Studio Original's look or a preset's picture takes the other
+one's pictures out of Style. Every Use this look has the same Undo (`components/comicstudio/style/useAdopt.tsx`
+`undoAdoption`): the Library's and the End card's button (`PendingLookAdopt`), the sheet's tiles, a picture option in
+the chat, and the Style panel's preset row. It is worked out when Undo is tapped, from the comic as it is then:
+
+1. One change takes back what this adoption added (its pictures, the lead it took, a look nobody had chosen yet back to
+   empty, and on the preset row the words and the colour mode).
+2. If it replaced another look (`AdoptUndo.replaced`, read from Style before the tap), that look is adopted again with
+   `library_use`, free. Where its pictures come from is written by the server, never by the client. The server also
+   takes away any other Library look's pictures still there (`makeWay`, `runUsePreset`).
+3. The lead as it was: a look that was in Style without leading has the lead put back off, and a look that led at
+   Exactly leads at Exactly again (adopting it again leads at Inspired).
+
+So A, then B, then Undo gives A, and the pages drawn in A are current again (§2 When a page goes out of date). With no
+Library look before, Undo only takes B away: the person's own drawings and the lead are exactly as they were. Nothing
+is adopted again once the person has moved on (B's pictures already gone, or A back some other way). If A can't be
+added again, one line says so: "The look of The Harbor That Listened couldn't be put back. Use this look to add it
+again." The Director's `use_image` that replaces a look keeps a receipt with no Undo (`shared/comic/undo.ts` never
+re-adds a Library look's picture).
 
 ### Screens, keyboard and direction
 
@@ -842,9 +866,13 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
 - Release review: `server/src/comic/style/pageCheck.server.test.ts` (a mixed look is judged as that look: no colour
   miss, page 1 passes in Exactly; the Original's measures loose, the person's hand exact), `vision.test.ts` (rows
   from another look are not weighed), `style/check.test.ts` (the Redraw closer words for those rows),
-  `style/mix.test.ts` (a Library look's removal has no studio Undo), `shared/comic/style/samples.test.ts` and
-  `server/src/comic/session.test.ts` (when a page goes out of date, a save and a reload keep it current, the other
-  hashes unchanged), `YourDrawingsTile.test.tsx` and
+  `style/mix.test.ts` (a Library look's removal has no studio Undo), `style/sourceModel.test.ts` and
+  `style/undoAdoption.test.tsx` (A then B then Undo gives A, a preset then an Original then Undo gives the preset with
+  its Exactly, no Library look before leaves the drawings and the lead as they were, one line when it can't be put
+  back, the End card's button), `PresetLookRow.test.tsx` (the preset row runs the same Undo),
+  `style/originals.server.test.ts` (library_use of the first look while the second is there takes the second's
+  pictures away), `shared/comic/style/samples.test.ts` and `server/src/comic/session.test.ts` (when a page goes out of
+  date, a save and a reload keep it current, the other hashes unchanged), `YourDrawingsTile.test.tsx` and
   `drawingsModel.test.ts` (the look named, its whole removal and its Undo by `library_use`, the kids' version without
   a switch), `styleSamples.server.test.ts` (a young creator's Exactly), `director.test.ts` (kit titles in a refusal
   note).
@@ -853,8 +881,8 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
 
 - A member's opt-in to let others borrow their look (owner decision 9).
 - Tide and Bubble as sources (held, owner decision 11).
-- The kit Undo does not bring back a kit or preset picture it replaced (the preset row's Undo does); "Only my drawings"
-  does not keep the mix choices for its Undo.
+- An Undo that adopts a Studio Original's look again does not bring back the picks made on its Look card before it
+  was replaced; "Only my drawings" does not keep the mix choices for its Undo.
 - Kit crops are cut from a fixed set of boxes; a person cannot pick their own crop of an Original.
 - The End card's Use this look opens the Library's sheet on that book (the reader stays read-only and never reads the
   reader's comics).

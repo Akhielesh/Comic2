@@ -9,7 +9,8 @@
 // them; the preset tiles above still apply the words as before). A separate row, because a button cannot sit inside
 // a radio. The Undo is read when it is tapped: it removes the picture this tap added, puts the words, the colour mode
 // and the lead back, and re-adds a Studio Original's look or another preset's picture the tap replaced (library_use,
-// as "Only my drawings" does: provenance is never taken from a client). Nothing here is fetched or repeats.
+// as "Only my drawings" does: provenance is never taken from a client). It is the same Undo as every other "Use this
+// look" (useAdopt.tsx undoAdoption), with the preset's words in its patch. Nothing here is fetched or repeats.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Images } from 'lucide-react';
@@ -29,7 +30,8 @@ import { actOutcomeOf } from '../actOutcome';
 import { presetOps } from '../board/boardModel';
 import { UndoToast, claimUndoToast, type UndoEntry } from '../timeline/UndoToast';
 import type { StudioController } from '../types';
-import { adoptToastWords, adoptUndoOf, adoptUndoOps, type AdoptUndo } from './sourceModel';
+import { adoptToastWords, adoptUndoOf, adoptUndoOps, replacedLookOf, type AdoptUndo } from './sourceModel';
+import { undoAdoption } from './useAdopt';
 
 const STYLE: RefOwner = { kind: 'style' };
 
@@ -61,29 +63,22 @@ export const presetLookInUse = (doc: ComicDoc, presetId: string): boolean =>
   doc.style.status !== 'empty' && doc.style.presetId === presetId && doc.style.lead === 'samples' && presetArtOf(doc, presetId);
 
 /** The Library look a tap on this preset replaces (the server makes way for one): its item, to re-add on Undo. */
-export const replacedLookItem = (doc: ComicDoc, presetId: string): string | undefined => {
-  for (const r of styleSamplesOf(doc)) {
-    const p = r.provenance;
-    if (p?.kind === 'original') return `original:${p.key}`;
-    if (p?.kind === 'preset' && p.presetId !== presetId) return presetLookItem(p.presetId);
-  }
-  return undefined;
-};
+export const replacedLookItem = (doc: ComicDoc, presetId: string): string | undefined => replacedLookOf(doc, presetLookItem(presetId))?.itemId;
 
 export interface PresetLookUndo {
-  /** The picture this tap added, and the lead it took (sourceModel adoptUndoOf). */
+  /** The picture this tap added, the lead it took, and the Library look it replaced (sourceModel adoptUndoOf). */
   adopt: AdoptUndo;
   /** The words, the colour mode and the lead as they were (the inverse of the preset's patch on the doc before). */
   words: DocOp[];
-  /** A Studio Original's look or another preset's picture the tap replaced: re-added on Undo. */
+  /** A Studio Original's look or another preset's picture the tap replaced: re-added on Undo (= adopt.replaced). */
   replaced?: string;
 }
 
 export const presetLookUndoOf = (before: ComicDoc, preset: StylePreset): PresetLookUndo => {
-  const replaced = replacedLookItem(before, preset.id);
+  const adopt = adoptUndoOf(before, presetLookItem(preset.id), STYLE);
   // The lead is the adoption's to give back (or the re-added look's to take): never restated from the words' inverse.
   const words = inverseOps(before, presetOps(before, preset)).filter((op) => op.op !== 'style_lead');
-  return { adopt: adoptUndoOf(before, presetLookItem(preset.id), STYLE), words, ...(replaced ? { replaced } : {}) };
+  return { adopt, words, ...(adopt.replaced ? { replaced: adopt.replaced } : {}) };
 };
 
 /** The Undo's ops on the doc as it is now: the added picture and the lead (adoptUndoOps), then the words back. */
@@ -136,12 +131,8 @@ export const PresetLookRow: React.FC<PresetLookRowProps> = ({ studio }) => {
       entry={kept}
       onUndo={(entry) => {
         setKept(null);
-        const live = studioRef.current;
         const { undo } = entry as Kept;
-        const ops = presetLookUndoOps(live.doc, undo);
-        void Promise.resolve(ops.length ? live.patch(ops, { label: `Undo: ${entry.message}` }) : undefined).then(() => {
-          if (undo.replaced) void live.act({ type: 'library_use', itemId: undo.replaced });
-        });
+        void undoAdoption(() => studioRef.current, undo.adopt, `Undo: ${entry.message}`, undo.words);
       }}
       onDismiss={() => setKept(null)}
     />

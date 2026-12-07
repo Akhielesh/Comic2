@@ -9,6 +9,8 @@ import type { DocOp } from '../../../shared/comic/ops';
 import { refsOf } from '../../../shared/comic/refs';
 import { itemIdOf, kitKeyOfLook, kitLookId, labelMidSentence, parseItemId, sourceItemsOf, type SourceItemKind } from '../../../shared/comic/style/sourceRules';
 import { kitLookWords, kitOf } from '../../../shared/comic/originalStyles';
+import { styleSamplesOf } from '../../../shared/comic/style/sampleSet';
+import { libraryLookOf } from './drawingsModel';
 
 // ── Tabs ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -168,16 +170,49 @@ export interface AdoptUndo {
   statusBefore?: ComicDoc['style']['status'];
   /** Exactly or Inspired before (absent: none set); the adoption's lead sets one. */
   strengthBefore?: ComicDoc['style']['strength'];
+  /** The Library look in Style before (`original:<key>` or `preset:<id>`) that this look replaced: the server keeps one
+   *  Library look at a time, so adopting a Studio Original's or a preset's look takes the other one's pictures away. The
+   *  Undo adopts it again (library_use): where its pictures came from is the server's to write, never a client's. */
+  replaced?: string;
+  /** Its name, for the line when it can't be put back. */
+  replacedTitle?: string;
 }
 
-export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): AdoptUndo => ({
-  itemId,
-  owner,
-  before: (refsOf(doc, owner) ?? []).map((r) => r.path),
-  ledBefore: doc.style.lead === 'samples',
-  statusBefore: doc.style.status,
-  ...(doc.style.strength ? { strengthBefore: doc.style.strength } : {})
-});
+/** A Studio Original's or a preset's look (the ones that make way for each other), by its item id. */
+const isLibraryLookItem = (itemId: string): boolean => itemId.startsWith('original:') || itemId.startsWith('preset:');
+
+/**
+ * The Library look adopting `itemId` replaces: the first other Studio Original's or preset's look with a picture in
+ * Style (the server's makeWay and runUsePreset take every such picture away), or undefined. Only a Library look makes
+ * way; a picture of the person's own never does.
+ */
+export const replacedLookOf = (doc: Pick<ComicDoc, 'style'>, itemId: string): { itemId: string; title: string } | undefined => {
+  if (!isLibraryLookItem(itemId)) return undefined;
+  for (const r of styleSamplesOf(doc)) {
+    const look = libraryLookOf(r);
+    if (look && look.itemId !== itemId) return look;
+  }
+  return undefined;
+};
+
+export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): AdoptUndo => {
+  const replaced = owner.kind === 'style' ? replacedLookOf(doc, itemId) : undefined;
+  return {
+    itemId,
+    owner,
+    before: (refsOf(doc, owner) ?? []).map((r) => r.path),
+    ledBefore: doc.style.lead === 'samples',
+    statusBefore: doc.style.status,
+    ...(doc.style.strength ? { strengthBefore: doc.style.strength } : {}),
+    ...(replaced ? { replaced: replaced.itemId, replacedTitle: replaced.title } : {})
+  };
+};
+
+/** Every copy of this item the adoption added that is still there. */
+const addedBy = (doc: ComicDoc, undo: AdoptUndo): RefAsset[] => {
+  const before = new Set(undo.before);
+  return (refsOf(doc, undo.owner) ?? []).filter((r) => !before.has(r.path) && r.provenance && 'item' in r.provenance && r.provenance.item === undo.itemId);
+};
 
 /**
  * The ops that take an adoption back on the doc as it is now (empty when nothing of it is left): its copies, and when it
@@ -186,14 +221,34 @@ export const adoptUndoOf = (doc: ComicDoc, itemId: string, owner: RefOwner): Ado
  */
 export const adoptUndoOps = (doc: ComicDoc | null | undefined, undo: AdoptUndo): DocOp[] => {
   if (!doc) return [];
-  const before = new Set(undo.before);
-  const added = (refsOf(doc, undo.owner) ?? []).filter((r) => !before.has(r.path) && r.provenance && 'item' in r.provenance && r.provenance.item === undo.itemId);
+  const added = addedBy(doc, undo);
   const ops: DocOp[] = added.map((r) => ({ op: 'ref_remove', owner: undo.owner, path: r.path }));
   if (undo.owner.kind === 'style' && !undo.ledBefore && doc.style.lead === 'samples' && added.length) {
     ops.push({ op: 'style_lead', lead: null, strength: undo.strengthBefore ?? null });
     if (undo.statusBefore === 'empty' && doc.style.status === 'drafted') ops.push({ op: 'style', patch: { status: 'empty' } });
   }
   return ops;
+};
+
+/**
+ * The Library look the Undo adopts again after its ops (library_use), read on the doc as it is when Undo is tapped: the
+ * look this adoption replaced, while the adoption's own pictures are still there to take back (a person who has moved
+ * on since gets nothing back they did not ask for) and that look has not come back some other way.
+ */
+export const adoptUndoReadopt = (doc: ComicDoc | null | undefined, undo: AdoptUndo): string | undefined => {
+  if (!doc || !undo.replaced || !addedBy(doc, undo).length) return undefined;
+  return styleSamplesOf(doc).some((r) => libraryLookOf(r)?.itemId === undo.replaced) ? undefined : undo.replaced;
+};
+
+/**
+ * After the replaced look is back, the lead as it was: adopting it again makes it lead at Inspired (or keeps a lead that
+ * is already on), so a look that was in Style without leading has the lead put back off with the strength it had, and a
+ * look that led at Exactly leads at Exactly again. Nothing when it led at Inspired.
+ */
+export const adoptUndoLeadAfter = (undo: AdoptUndo): DocOp[] => {
+  if (undo.owner.kind !== 'style') return [];
+  if (!undo.ledBefore) return [{ op: 'style_lead', lead: null, strength: undo.strengthBefore ?? null }];
+  return undo.strengthBefore && undo.strengthBefore !== 'inspired' ? [{ op: 'style_lead', lead: 'samples', strength: undo.strengthBefore }] : [];
 };
 
 // ── Where a sample came from (the Look card's strip) ──────────────────────────────────────────────────────────

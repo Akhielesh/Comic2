@@ -3,18 +3,20 @@
 // where COMIC_LIBRARY_PRESET_BOARD admits the person and none of their own drawings are in Style, a separate row under
 // the preset radios (a button never sits inside a radio), one button per preset with sample art. A tap is library_use
 // `preset:<id>`, free, with an Undo toast; the Undo removes the picture, puts the words and the lead back, and re-adds a
-// Studio Original's look the tap replaced. Synthetic comics only.
+// Studio Original's look the tap replaced (useAdopt undoAdoption, the one Undo of every "Use this look"). Synthetic
+// comics only.
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import type { ComicDoc, RefAsset } from '../../../shared/comic/doc';
-import { applyOps, type DocOp } from '../../../shared/comic/ops';
+import { applyOps, type DocOp, type StudioAction } from '../../../shared/comic/ops';
 import { SAMPLE_LOOKS } from '../../../shared/comic/sampleLooks';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { act as rtlAct } from '@testing-library/react';
 import { resetToastsForTests, ToastHost } from '../../ds/Toast';
 import { makeSampleDoc, makeStudio } from '../board/__fixtures__/sampleDoc';
+import type { StudioController } from '../types';
 import { StylePanel } from '../conversation/panels/StylePanel';
 import { presetLookInUse, presetLookUndoOf, presetLookUndoOps, presetLooks, presetLooksShown, replacedLookItem } from './PresetLookRow';
 
@@ -177,16 +179,54 @@ describe('the Undo of a preset look', () => {
     expect(ops.some((op) => op.op === 'style_lead')).toBe(false);
   });
 
-  it('the toast’s Undo re-adds the replaced Original after the patch', async () => {
+  /** A studio whose doc follows the server's commit of a tap (the picture in, the Original's crops out, the lead taken). */
+  const liveStudio = (before: ComicDoc, art: RefAsset) => {
+    const live: { studio: StudioController | null } = { studio: null };
+    const act = vi.fn(async (a: StudioAction) => {
+      const s = live.studio!;
+      if (a.type === 'library_use' && a.itemId === `preset:${art.provenance?.kind === 'preset' ? art.provenance.presetId : ''}`) {
+        const d = s.doc!;
+        const out: DocOp[] = (d.style.refs ?? []).filter((r) => r.provenance?.kind === 'original').map((r): DocOp => ({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path }));
+        (s as { doc: ComicDoc | null }).doc = applyOps(d, [...out, { op: 'ref_add', owner: { kind: 'style' }, ref: art } as DocOp, { op: 'style_lead', lead: 'samples', strength: 'inspired' }]);
+      }
+      return OK;
+    });
+    live.studio = panel(before, ADMIN, act as never);
+    return live.studio;
+  };
+
+  it('the toast’s Undo takes the picture back, then re-adds the replaced Original (the one Undo every "Use this look" has)', async () => {
     const before = plain((d) => {
       d.style.refs = [kitCrop('u/me/p/proj_sample/ref/k1.webp')];
       d.style.lead = 'samples';
+      d.style.strength = 'exact';
     });
-    const studio = panel(before);
+    const art = presetArt('ligne-claire', 'u/me/p/proj_sample/ref/ligne.webp');
+    const studio = liveStudio(before, art);
     fireEvent.click(screen.getByRole('button', { name: 'Use the look of Ligne claire' }));
     await screen.findByText('Added the look of Ligne claire · free');
     fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
     await waitFor(() => expect(studio.act).toHaveBeenLastCalledWith({ type: 'library_use', itemId: 'original:glass-hills' }));
-    expect(studio.patch).toHaveBeenCalled();
+    const patch = studio.patch as unknown as ReturnType<typeof vi.fn>;
+    const [first] = patch.mock.calls[0]!;
+    expect(first).toContainEqual({ op: 'ref_remove', owner: { kind: 'style' }, path: art.path });
+    expect((first as DocOp[]).some((op) => op.op === 'style_lead')).toBe(false);
+    // The patch went first; the re-added look leads at Inspired on the server, so the person's Exactly goes back after it.
+    expect(patch.mock.invocationCallOrder[0]!).toBeLessThan((studio.act as unknown as ReturnType<typeof vi.fn>).mock.invocationCallOrder[1]!);
+    await waitFor(() => expect(patch).toHaveBeenLastCalledWith([{ op: 'style_lead', lead: 'samples', strength: 'exact' }], expect.objectContaining({ undo: false })));
+  });
+
+  it('a look with nothing before it: the Undo puts the words and the lead back and adopts nothing', async () => {
+    const before = plain();
+    const art = presetArt('ligne-claire', 'u/me/p/proj_sample/ref/ligne.webp');
+    const studio = liveStudio(before, art);
+    fireEvent.click(screen.getByRole('button', { name: 'Use the look of Ligne claire' }));
+    await screen.findByText('Added the look of Ligne claire · free');
+    fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
+    const patch = studio.patch as unknown as ReturnType<typeof vi.fn>;
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch.mock.calls[0]![0]).toContainEqual({ op: 'ref_remove', owner: { kind: 'style' }, path: art.path });
+    expect(patch.mock.calls[0]![0]).toContainEqual({ op: 'style_lead', lead: null, strength: null });
+    expect(studio.act).toHaveBeenCalledTimes(1);
   });
 });

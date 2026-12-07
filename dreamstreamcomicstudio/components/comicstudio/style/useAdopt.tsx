@@ -2,7 +2,10 @@
 // an Undo toast ("Added Page 2 from “Sky Lanterns” · free · Undo"). The sheet's tiles run library_use; the chat's
 // picture options run pick_option (the server adopts and answers the question in one go). The Undo is read when it is
 // tapped: it removes every copy of that picture the adoption added (ref_remove) and gives the lead back when the
-// adoption took it, so a later edit is never undone by mistake. The toast is the timeline's UndoToast (one app slot).
+// adoption took it, so a later edit is never undone by mistake. A Studio Original's or a preset's look that the adoption
+// replaced (one Library look at a time) is adopted again through the server (library_use). The toast is the timeline's
+// UndoToast (one app slot). undoAdoption is the one Undo every "Use this look" offers: the sheet's tiles, the Library's
+// and the End card's button (PendingLookAdopt), the chat's picture options, and the Style panel's preset row.
 //
 // Also here: the person's comic list the studio shell already holds (SourceProjectsContext, never fetched again), and
 // the signed URL of a picture from another comic or from Images (useSourceImageUrl: once per picture, on mount; never
@@ -10,6 +13,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { OptionVisual, RefOwner, SourceNoteCard } from '../../../shared/comic/doc';
+import type { DocOp } from '../../../shared/comic/ops';
 import type { Project } from '../../../types';
 import { adoptedIn } from '../../../shared/comic/pickedTile';
 import { endToastClaim, toast as showToast } from '../../ds/Toast';
@@ -17,7 +21,17 @@ import { actOutcomeOf } from '../actOutcome';
 import { signStudioUrls } from '../studioApi';
 import { UndoToast, claimUndoToast, type UndoEntry } from '../timeline/UndoToast';
 import type { StudioController } from '../types';
-import { adoptToastWords, adoptUndoOf, adoptUndoOps, alreadyThereWords, kitAdoptItem, latestSourceNote, type AdoptUndo } from './sourceModel';
+import {
+  adoptToastWords,
+  adoptUndoLeadAfter,
+  adoptUndoOf,
+  adoptUndoOps,
+  adoptUndoReadopt,
+  alreadyThereWords,
+  kitAdoptItem,
+  latestSourceNote,
+  type AdoptUndo
+} from './sourceModel';
 
 // ── The comic list ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -150,6 +164,44 @@ export const useSourceImageUrl = (visual: Extract<OptionVisual, { kind: 'image' 
 
 // ── Adopting ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** The line when the look an Undo puts back could not be added again (nothing else changes; the person can retry). */
+export const putBackFailedWords = (title: string | undefined): string =>
+  `${title ? `The look of ${title}` : 'The look you had'} couldn't be put back. Use this look to add it again.`;
+
+/**
+ * The one Undo of an adoption, read on the doc as it is when tapped (sourceModel adoptUndoOps): the copies it added and
+ * the lead it took, with `extra` (a preset's words) in the same patch. Then the Library look it replaced, adopted again
+ * through the server (library_use, free: provenance is never written by a client), and, when that look was in Style
+ * without leading, the lead put back off. `studio` is read again at each step (the doc moves on between them).
+ */
+export async function undoAdoption(studio: () => Pick<StudioController, 'doc' | 'patch' | 'act'>, undo: AdoptUndo, label: string, extra: readonly DocOp[] = []): Promise<void> {
+  const doc = studio().doc;
+  const ops = [...adoptUndoOps(doc, undo), ...extra];
+  const readopt = adoptUndoReadopt(doc, undo);
+  if (ops.length) {
+    try {
+      await studio().patch(ops, { label });
+    } catch {
+      return; // The patch says so itself; the look is not added on top of pictures that are still there.
+    }
+  }
+  if (!readopt) return;
+  let out: ReturnType<typeof actOutcomeOf> = null;
+  try {
+    out = actOutcomeOf(await studio().act({ type: 'library_use', itemId: readopt }));
+  } catch {
+    showToast({ title: putBackFailedWords(undo.replacedTitle) });
+    return;
+  }
+  if (out?.skipped) return;
+  if (out && !out.ok) {
+    showToast({ title: putBackFailedWords(undo.replacedTitle) });
+    return;
+  }
+  const leadOff = adoptUndoLeadAfter(undo);
+  if (leadOff.length) await studio().patch(leadOff, { undo: false, label }).catch(() => undefined);
+}
+
 /** Where an adopted picture came from, for the toast's "from …" (a Studio Original's look names itself: 'this'). */
 export type AdoptWhere = { kind: 'comic'; title: string } | { kind: 'image' } | { kind: 'this' };
 
@@ -247,9 +299,7 @@ export function useAdopt(studio: StudioController): Adopter {
       entry={kept}
       onUndo={(entry) => {
         setKept(null);
-        const live = studioRef.current;
-        const ops = adoptUndoOps(live.doc, (entry as Kept).undo);
-        if (ops.length) void live.patch(ops, { label: `Undo: ${entry.message}` });
+        void undoAdoption(() => studioRef.current, (entry as Kept).undo, `Undo: ${entry.message}`);
       }}
       onDismiss={() => setKept(null)}
     />

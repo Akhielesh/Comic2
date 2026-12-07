@@ -4,12 +4,15 @@
 // index, and the grid's columns and arrow keys (mirrored right to left). Synthetic data only.
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc, type Msg, type RefAsset, type SourceNoteCard } from '../../../shared/comic/doc';
+import { applyOps } from '../../../shared/comic/ops';
 import type { Project } from '../../../types';
 import { formFactorFor } from '../mobile/useFormFactor';
 import {
   adoptToastWords,
+  adoptUndoLeadAfter,
   adoptUndoOf,
   adoptUndoOps,
+  adoptUndoReadopt,
   alreadyThereWords,
   comicTiles,
   comicsForSheet,
@@ -20,6 +23,7 @@ import {
   latestSourceNote,
   MAX_COMIC_TILES,
   ownerOf,
+  replacedLookOf,
   sheetColumnsFor,
   targetsOf
 } from './sourceModel';
@@ -212,6 +216,100 @@ describe("the Undo of a Studio Original's look (STY-5)", () => {
       { op: 'style_lead', lead: null, strength: null },
       { op: 'style', patch: { status: 'empty' } }
     ]);
+  });
+});
+
+describe('the Undo of a look that replaced another (one Library look at a time)', () => {
+  const STYLE = { kind: 'style' } as const;
+  let n = 0;
+  /** A Studio Original's crop as the server saves it (a new path each adoption). */
+  const crop = (key: string, title: string) =>
+    ref(`u/owner1/p/this-comic/ref/${key}-${++n}.webp`, { role: 'inspiration', addedBy: 'library', provenance: { kind: 'original', key, title, item: `original:${key}` } });
+  const presetArt = (presetId: string) => ref(`u/owner1/p/this-comic/ref/${presetId}-${++n}.webp`, { role: 'inspiration', addedBy: 'library', provenance: { kind: 'preset', presetId, item: `preset:${presetId}` } });
+  const mine = ref('u/owner1/p/this-comic/refs/mine.webp');
+  /** What the server does on library_use of a look: the other Library look's pictures make way, this one's join. */
+  const adopted = (d: ComicDoc, added: RefAsset[], lead = d.style.lead === 'samples' ? {} : { lead: 'samples' as const, strength: 'inspired' as const }): ComicDoc => ({
+    ...d,
+    style: { ...d.style, ...lead, refs: [...d.style.refs.filter((r) => r.provenance?.kind !== 'original' && r.provenance?.kind !== 'preset'), ...added] }
+  });
+
+  it('A then B: the Undo takes B away, leaves the lead to A, and names A to adopt again', () => {
+    const a = [crop('harbor', 'The Harbor That Listened'), crop('harbor', 'The Harbor That Listened')];
+    const withA = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', lead: 'samples', strength: 'inspired', refs: a };
+    });
+    expect(replacedLookOf(withA, 'original:fox')).toEqual({ itemId: 'original:harbor', title: 'The Harbor That Listened' });
+    const undo = adoptUndoOf(withA, 'original:fox', STYLE);
+    expect(undo).toMatchObject({ replaced: 'original:harbor', replacedTitle: 'The Harbor That Listened', ledBefore: true });
+    const b = [crop('fox', 'The Fox Who Borrowed Tomorrow'), crop('fox', 'The Fox Who Borrowed Tomorrow')];
+    const withB = adopted(withA, b);
+    expect(adoptUndoOps(withB, undo)).toEqual(b.map((r) => ({ op: 'ref_remove', owner: STYLE, path: r.path })));
+    expect(adoptUndoReadopt(withB, undo)).toBe('original:harbor');
+    // Adopting A again keeps a lead that is on, and led at Inspired before: nothing more to put back.
+    expect(adoptUndoLeadAfter(undo)).toEqual([]);
+  });
+
+  it('a preset then a Studio Original: the Undo names the preset to adopt again; Exactly comes back after it', () => {
+    const withPreset = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', presetId: 'noir-ink', lead: 'samples', strength: 'exact', refs: [presetArt('noir-ink')] };
+    });
+    const undo = adoptUndoOf(withPreset, 'original:fox', STYLE);
+    expect(undo).toMatchObject({ replaced: 'preset:noir-ink', replacedTitle: 'Noir ink', strengthBefore: 'exact' });
+    const withB = adopted(withPreset, [crop('fox', 'The Fox Who Borrowed Tomorrow')]);
+    expect(adoptUndoReadopt(withB, undo)).toBe('preset:noir-ink');
+    // The preset's picture leads at Inspired when it is adopted again: the person's Exactly goes back.
+    expect(adoptUndoLeadAfter(undo)).toEqual([{ op: 'style_lead', lead: 'samples', strength: 'exact' }]);
+  });
+
+  it('a look that was in Style without leading: the lead goes back off after it is adopted again', () => {
+    const withA = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', strength: 'exact', refs: [crop('harbor', 'The Harbor That Listened')] };
+    });
+    const undo = adoptUndoOf(withA, 'original:fox', STYLE);
+    const b = crop('fox', 'The Fox Who Borrowed Tomorrow');
+    const withB = adopted(withA, [b]);
+    expect(adoptUndoOps(withB, undo)).toEqual([
+      { op: 'ref_remove', owner: STYLE, path: b.path },
+      { op: 'style_lead', lead: null, strength: 'exact' }
+    ]);
+    expect(adoptUndoReadopt(withB, undo)).toBe('original:harbor');
+    expect(adoptUndoLeadAfter(undo)).toEqual([{ op: 'style_lead', lead: null, strength: 'exact' }]);
+  });
+
+  it('no Library look before: nothing to adopt again, and the drawings and the lead are exactly as they were', () => {
+    const before = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', lead: 'samples', strength: 'exact', refs: [mine] };
+    });
+    expect(replacedLookOf(before, 'original:fox')).toBeUndefined();
+    const undo = adoptUndoOf(before, 'original:fox', STYLE);
+    expect(undo.replaced).toBeUndefined();
+    const b = crop('fox', 'The Fox Who Borrowed Tomorrow');
+    const withB = adopted(before, [b]);
+    const ops = adoptUndoOps(withB, undo);
+    expect(ops).toEqual([{ op: 'ref_remove', owner: STYLE, path: b.path }]);
+    expect(adoptUndoReadopt(withB, undo)).toBeUndefined();
+    expect(applyOps(withB, ops).style).toEqual(before.style);
+  });
+
+  it('nothing is adopted again once the person moved on: B already gone, or A back some other way', () => {
+    const withA = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', lead: 'samples', strength: 'inspired', refs: [crop('harbor', 'The Harbor That Listened')] };
+    });
+    const undo = adoptUndoOf(withA, 'original:fox', STYLE);
+    const withB = adopted(withA, [crop('fox', 'The Fox Who Borrowed Tomorrow')]);
+    expect(adoptUndoReadopt({ ...withB, style: { ...withB.style, refs: [] } }, undo)).toBeUndefined();
+    expect(adoptUndoReadopt({ ...withB, style: { ...withB.style, refs: [...withB.style.refs, crop('harbor', 'The Harbor That Listened')] } }, undo)).toBeUndefined();
+    expect(adoptUndoReadopt(null, undo)).toBeUndefined();
+  });
+
+  it('only a Library look makes way: a picture from another comic, the same look again, or a character replaces nothing', () => {
+    const withA = doc((d) => {
+      d.style = { ...d.style, status: 'drafted', lead: 'samples', refs: [crop('harbor', 'The Harbor That Listened')] };
+    });
+    expect(adoptUndoOf(withA, 'comic:sky:u/owner1/p/sky/refs/lantern.webp', STYLE).replaced).toBeUndefined();
+    expect(adoptUndoOf(withA, 'original:harbor', STYLE).replaced).toBeUndefined();
+    expect(adoptUndoOf(withA, 'original:fox', { kind: 'character', id: 'c1' }).replaced).toBeUndefined();
+    expect(adoptUndoLeadAfter(adoptUndoOf(withA, 'original:fox', { kind: 'character', id: 'c1' }))).toEqual([]);
   });
 });
 
