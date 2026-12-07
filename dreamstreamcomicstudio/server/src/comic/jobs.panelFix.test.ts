@@ -9,8 +9,8 @@
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
-import { findPage, type AssetRef, type Balloon, type ComicDoc, type PanelCuts, type QcReport } from '../../../shared/comic/doc.js';
-import { aspectRatioOf, type AspectRatio } from '../../../shared/comic/models.js';
+import { findPage, type AspectRatio, type AssetRef, type Balloon, type ComicDoc, type PanelCuts, type QcReport } from '../../../shared/comic/doc.js';
+import { aspectRatioOf } from '../../../shared/comic/models.js';
 import type { PriceBook } from '../../../shared/comic/modelLock.js';
 import { panelFixJobs } from '../../../shared/comic/panelFix.js';
 import { estimateDocJobs } from '../../../shared/comic/plan.js';
